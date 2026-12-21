@@ -1,0 +1,16 @@
+#!/bin/sh
+# commit-msg hook: check the message against the fleet commit convention.
+# Enable:     git config core.hooksPath scripts/hooks
+# Convention: https://github.com/akira-toriyama/.github/blob/main/CONTRIBUTING.md
+#
+# The grammar is not written here. This repository's glyph.toml is the
+# machine-readable canon for it, and `glyph lint --stdin` is its authoring-time
+# entry point — the same checker CI runs over the range, so a message this hook
+# accepts is one CI accepts.
+
+if ! command -v glyph >/dev/null 2>&1; then
+	echo "commit-msg: glyph is not on PATH — convention check SKIPPED (CI still lints the range)." >&2
+	exit 0
+fi
+
+exec glyph lint --stdin <"$1"

@@ -1,0 +1,54 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Least privilege: this workflow only reads the repo.
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Shared Go CI core (build / vet / race-test / module-hygiene / golangci-lint v2),
+  # SHA-pinned once in the hub. go.mod carries a `toolchain` line, so GOTOOLCHAIN
+  # stays unset: setup-go reads go.mod and pins that toolchain.
+  ci:
+    uses: akira-toriyama/.github/.github/workflows/go-ci.yml@v2
+    with:
+      go-version-file: go.mod
+
+  # Do the tests this pull request adds actually bite? The gate runs them against
+  # the source BEFORE the pull request and fails the ones that all still pass.
+  # Rationale + the two opt-outs: akira-toriyama/.github/blob/main/docs/go-bite.md
+  bite:
+    uses: akira-toriyama/.github/.github/workflows/go-bite.yml@v2
+    with:
+      go-version-file: go.mod
+
+  # The built binary's own surface, which the unit tests do not run. The checks
+  # live in scripts/smoke.sh, shared with scripts/check.sh.
+  extras:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: smoke test
+        run: |
+          go build -o bin/quern ./cmd/quern
+          sh scripts/smoke.sh bin/quern
