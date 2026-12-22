@@ -1,0 +1,89 @@
+name: goreleaser
+
+# The binaries of a release. Publishing the draft that release.yml keeps starts
+# this: GoReleaser builds the tag, adds the archives and checksums.txt to the
+# release and pushes the Homebrew cask (.goreleaser.yaml), and the build
+# provenance is attested. glyph wrote the title and the notes, and GoReleaser
+# keeps them.
+#
+# The release is public for the minutes that this takes, without its files. The
+# cask is pushed after them, so `brew install` never names a missing file.
+#
+# A run that failed can be run again: it replaces the files. If the first run
+# had already pushed the cask, the GoReleaser step fails at the end, because the
+# tap has nothing to commit. The attestation runs all the same.
+#
+# Immutable releases must stay off in this repository: they allow no new file
+# once a release is published.
+on:
+  release:
+    types: [published]
+
+# Least privilege, per job.
+permissions:
+  contents: read
+
+jobs:
+  binaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # contents:write adds the files to the release; id-token and attestations
+    # sign and store the build-provenance attestation.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      # The ref of a release event is the tag of the release.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          # GoReleaser only READS local git. The files go through the API token
+          # and the cask through the tap's deploy key, both passed as env — drop
+          # the persisted checkout token (zizmor artipacked).
+          persist-credentials: false
+
+      # go.mod carries a `toolchain` line, so GOTOOLCHAIN stays unset: setup-go
+      # reads go.mod and installs that toolchain, the one CI tests with.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # Release binaries must not be built from a shared, poisonable module
+          # cache (zizmor cache-poisoning); build.yml's release-dryrun mirrors it.
+          cache: false
+
+      - name: GoReleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          # Pin the GoReleaser tool to the v2 line (never `latest`) so a major
+          # bump can't silently change the release build.
+          version: "~> 2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The tag this run is FOR, stated — never left for GoReleaser to pick
+          # among the tags on this commit.
+          GORELEASER_CURRENT_TAG: ${{ github.event.release.tag_name }}
+          # Private half of homebrew-tap's write deploy key: GoReleaser pushes
+          # the cask over SSH with it. The hub's fleet-sync sets this secret on
+          # each repository whose goreleaser.yml or release.yml names it.
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+
+      # Build provenance: a keyless GitHub attestation binding each archive's
+      # digest to THIS workflow run. Verify with
+      # `gh attestation verify <archive> --repo akira-toriyama/quern`.
+      # The condition: the files are public even if the push of the cask failed.
+      - name: attest build provenance
+        if: ${{ !cancelled() && hashFiles('dist/checksums.txt') != '' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/checksums.txt
+
+      # The same check build.yml runs against every snapshot. The files are
+      # already public by now, so it runs after the attestation: a failure here
+      # marks the run red without leaving files unattested.
+      - name: assert the artifact shape
+        if: ${{ !cancelled() && hashFiles('dist/checksums.txt') != '' }}
+        run: sh scripts/check-release-artifacts.sh dist

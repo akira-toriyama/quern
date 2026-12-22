@@ -2,8 +2,8 @@
 # check-release-artifacts.sh [dist] — assert that a GoReleaser run produced the
 # release .goreleaser.yaml describes, and that the binary in it carries the
 # version GoReleaser stamped. One implementation for three callers: build.yml's
-# release-dryrun job (a snapshot on every pull request), release.yml (the real
-# tag run) and scripts/check.sh (when goreleaser is installed).
+# release-dryrun job (a snapshot on every pull request), goreleaser.yml (a
+# published release) and scripts/check.sh (when goreleaser is installed).
 #
 #   1. one archive per goos × goarch in .goreleaser.yaml, and no other;
 #   2. checksums.txt names each archive exactly once, as a whole field;

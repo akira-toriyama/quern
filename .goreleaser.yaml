@@ -1,9 +1,10 @@
-# GoReleaser v2. Pushing a v* tag runs it from .github/workflows/release.yml;
-# build.yml runs the same config as a snapshot on every pull request.
+# GoReleaser v2. Publishing a release runs it from
+# .github/workflows/goreleaser.yml; build.yml runs the same config as a snapshot
+# on every pull request.
 #
-# What a release carries: four tar.gz archives (linux and darwin, amd64 and
-# arm64), checksums.txt, a build-provenance attestation over both, and the
-# Homebrew cask in akira-toriyama/homebrew-tap. There is no SBOM: the module has
+# What it adds to a release: four tar.gz archives (linux and darwin, amd64 and
+# arm64) and checksums.txt. It also pushes the Homebrew cask to
+# akira-toriyama/homebrew-tap, and goreleaser.yml attests the build provenance. There is no SBOM: the module has
 # no dependencies, so an SBOM would list the standard library only. For the same
 # reason there is no `go mod tidy` hook, and CI fails an untidy module anyway.
 version: 2
@@ -52,8 +53,8 @@ homebrew_casks:
       owner: akira-toriyama
       name: homebrew-tap
       # Pushed over SSH with the tap's write deploy key, which the hub's
-      # fleet-sync gives to each repository whose release.yml names it. No token
-      # of the account is involved.
+      # fleet-sync gives to each repository whose goreleaser.yml names it. No
+      # token of the account is involved.
       git:
         url: "git@github.com:akira-toriyama/homebrew-tap.git"
         private_key: "{{ .Env.HOMEBREW_TAP_DEPLOY_KEY }}"
@@ -75,11 +76,14 @@ homebrew_casks:
             run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/quern"]
           end
 
+# glyph writes the title and the notes of a release (release.yml). GoReleaser
+# finds that release by its tag, keeps both, and adds the files.
+changelog:
+  disable: true
 release:
-  # Published when the tag is pushed, not a draft: the cask is pushed in the
-  # same run, and the assets of a draft are 404 for everyone who runs
-  # `brew install`.
-  draft: false
+  mode: keep-existing
+  # A second run of a failed job replaces the files that the first one added.
+  replace_existing_artifacts: true
   # A tag with a pre-release part is marked as a pre-release, so it does not
   # become "latest".
   prerelease: auto
