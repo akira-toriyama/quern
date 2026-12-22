@@ -1,7 +1,6 @@
 package render
 
 import (
-	"encoding/json/jsontext"
 	"math"
 	"strconv"
 	"strings"
@@ -9,12 +8,12 @@ import (
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
-// Report is what a writer did to the values that the text does not say. TSV
-// fills in only Clipped: its cells are text. It does not count the numbers in
-// the JSON of a nested value, which a reader of that cell may round too.
+// Report is what a writer did to the values that the text does not say. In TSV,
+// NonFinite, Imprecise and Rounded are about the cells that hold JSON: those of a
+// LIST, a STRUCT, a MAP or a JSON. The other cells are text.
 type Report struct {
-	// Clipped are the cells that ShortTSV or ShortJSON cut. The two fields
-	// below do not count them, because a cut cell is a string.
+	// Clipped are the cells that ShortTSV or ShortJSON cut. The fields below do
+	// not count them, because a cut cell is a string or no longer JSON.
 	Clipped Cells
 	// NonFinite are the cells in which JSON has a string in place of a DOUBLE,
 	// because it has no number for NaN and the infinities. A reader that
@@ -23,8 +22,9 @@ type Report struct {
 	NonFinite Cells
 	// Imprecise are the cells with a number that a reader may round, because
 	// it has more digits than a 64-bit float keeps: an integer past 2^53, or a
-	// fraction that such a float changes. JSON has every digit. A DOUBLE never
-	// counts, because it is such a float.
+	// fraction that such a float changes. JSON has every digit. A computed DOUBLE
+	// never counts, because it is such a float; one of the input has the digits
+	// that the input wrote.
 	Imprecise Cells
 	// Rounded is the first number in the Imprecise cells that a 64-bit float
 	// changes, or nil when it changes none of them.
@@ -71,24 +71,23 @@ type numbers struct {
 // inspect looks at v and at the values inside it. The keys of a MAP do not
 // count: JSON writes them as strings.
 func (n *numbers) inspect(v value.Value) {
+	if text, ok := writtenJSON(v); ok {
+		for _, word := range value.JSONWords(text) {
+			if _, ok := value.JSONNonFinite(word); ok {
+				n.nonFinite = true
+			} else if word[0] == '-' || word[0] >= '0' && word[0] <= '9' {
+				n.add(word)
+			}
+		}
+		return
+	}
 	switch v.Kind() {
 	case value.KindDouble:
-		if f := v.Float64(); math.IsNaN(f) || math.IsInf(f, 0) {
+		if _, ok := nonFinite(v.Float64()); ok {
 			n.nonFinite = true
 		}
 	case value.KindInteger, value.KindBigInt, value.KindHugeInt, value.KindUHugeInt, value.KindBigNum, value.KindDecimal:
 		n.add(v.Text())
-	case value.KindJSON:
-		dec := jsontext.NewDecoder(strings.NewReader(v.Str()), jsontext.AllowDuplicateNames(true))
-		for {
-			token, err := dec.ReadToken()
-			if err != nil { // the end: a JSON value is always valid JSON
-				return
-			}
-			if token.Kind() == jsontext.KindNumber {
-				n.add(token.String())
-			}
-		}
 	case value.KindList, value.KindStruct:
 		for _, elem := range v.Elems() {
 			n.inspect(elem)

@@ -208,7 +208,7 @@
     "sql": "select id from stdin where port = '10'",
     "expect": "unsupported",
     "then": "differs: D-013",
-    "returns": {"columns": ["id"], "rows": [[1], [5]]}
+    "duckdb": "select id from stdin where port->>'$' = '10'"
   },
   {
     "name": "mixed-types-equal-to-a-word",
@@ -216,7 +216,7 @@
     "sql": "select id from stdin where port = 'http'",
     "expect": "unsupported",
     "then": "differs: D-013",
-    "returns": {"columns": ["id"], "rows": [[3]]}
+    "duckdb": "select id from stdin where port->>'$' = 'http'"
   },
   {
     "name": "mixed-types-like",
@@ -224,7 +224,7 @@
     "sql": "select id from stdin where port like 'h%'",
     "expect": "unsupported",
     "then": "differs: D-013",
-    "returns": {"columns": ["id"], "rows": [[3]]}
+    "duckdb": "select id from stdin where port->>'$' like 'h%'"
   },
   {
     "name": "mixed-types-in-order",
@@ -232,7 +232,7 @@
     "sql": "select port from stdin order by port",
     "expect": "unsupported",
     "then": "differs: D-013",
-    "returns": {"columns": ["port"], "rows": [[2.5], [9], [10], [100], ["10"], ["http"]]}
+    "returns": {"columns": ["port"], "rows": [[2.5], [9], [10], [100], ["\"10\""], ["\"http\""]]}
   },
   {
     "name": "mixed-types-max",
@@ -240,7 +240,7 @@
     "sql": "select max(port) as m from stdin",
     "expect": "unsupported",
     "then": "differs: D-013",
-    "returns": {"columns": ["m"], "rows": [["http"]]}
+    "returns": {"columns": ["m"], "rows": [["\"http\""]]}
   },
   {
     "name": "mixed-types-equal-to-a-number",
@@ -248,7 +248,7 @@
     "sql": "select id from stdin where v = 10",
     "expect": "unsupported",
     "then": "differs: D-013",
-    "returns": {"columns": ["id"], "rows": [[2], [3]]}
+    "duckdb": "select id from stdin where try_cast(v->>'$' as double) = 10"
   },
   {
     "name": "mixed-types-above-a-number",
@@ -256,7 +256,7 @@
     "sql": "select id from stdin where v > 10",
     "expect": "unsupported",
     "then": "differs: D-013",
-    "returns": {"columns": ["id"], "rows": [[1]]}
+    "duckdb": "select id from stdin where try_cast(v->>'$' as double) > 10"
   },
   {
     "name": "mixed-types-distinct",
@@ -272,7 +272,7 @@
     "sql": "select id, needs[1] as n from stdin",
     "expect": "unsupported",
     "then": "differs: D-013",
-    "returns": {"columns": ["id", "n"], "rows": [[1, "x"], [2, null]]}
+    "returns": {"columns": ["id", "n"], "rows": [[1, "\"x\""], [2, null]]}
   },
   {
     "name": "mixed-types-length",

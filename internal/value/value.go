@@ -32,8 +32,8 @@ import (
 //	MAP                           elems are key, value, key, value, … in entry order
 //	JSON                          text is the JSON, on one line
 //
-// A value of a kind whose payload is a number can also keep the string it was
-// read from (WithSource); text holds it.
+// A value of any kind but VARCHAR, JSON and BIGNUM can also keep the text it
+// was read from (WithSource); text holds it.
 type Value struct {
 	kind  Kind
 	scale uint8
@@ -43,8 +43,15 @@ type Value struct {
 	elems []Value
 }
 
-// Null is SQL NULL: the zero Value.
-var Null Value
+// The two NULLs of the input. They are one value to every operation, and only
+// IsMissing tells them apart, for what quern says about the input.
+var (
+	// Null is SQL NULL: the zero Value. In a row of the input or a STRUCT of it,
+	// it is the NULL of a key that is not there.
+	Null Value
+	// JSONNull is the NULL of a key whose value is null.
+	JSONNull = Null.WithSource("null")
+)
 
 func signed(k Kind, n int64) Value {
 	return Value{kind: k, hi: n >> 63, lo: uint64(n)} // #nosec G115 -- two's complement reinterpretation
@@ -117,12 +124,18 @@ func Struct(fields []Value) Value { return Value{kind: KindStruct, elems: fields
 func Map(entries []Value) Value { return Value{kind: KindMap, elems: entries} }
 
 // JSON returns a JSON value from its text, which must be valid JSON on one
-// line.
+// line. JSONText gives the text of a value of the input.
 func JSON(text string) Value { return Value{kind: KindJSON, text: text} }
 
-// WithSource returns v remembering the string it was read from. A value that
-// passes through a query unchanged is printed as that string, so a timestamp
-// keeps its offset and its precision. A value a query computes has no source.
+// WithSource returns v remembering the text it was read from. A value that
+// passes through a query unchanged is printed as that text, so a timestamp keeps
+// its offset, 12.50 its last digit, and an object its own keys in their order. A
+// value a query computes has no source. s is
+//
+//   - for a kind that JSON has as a string, the characters of the string
+//   - for a number, the number as it is written
+//   - for a LIST, a STRUCT or a MAP, its JSON as JSONText returns it
+//
 // It has no effect on a kind whose payload is already text.
 func (v Value) WithSource(s string) Value {
 	if !v.textPayload() {
@@ -140,6 +153,11 @@ func (v Value) Kind() Kind { return v.kind }
 
 // IsNull reports whether v is NULL.
 func (v Value) IsNull() bool { return v.kind == KindNull }
+
+// IsMissing reports whether v is the NULL of a key that the input does not
+// have, and not that of a null. It is a question about a value of the input:
+// a NULL that a query computed answers true as well.
+func (v Value) IsMissing() bool { return v.kind == KindNull && v.text == "" }
 
 // Bool is the payload of a BOOLEAN.
 func (v Value) Bool() bool { return v.lo != 0 }
@@ -169,7 +187,7 @@ func (v Value) Scale() uint8 { return v.scale }
 // BIGNUM.
 func (v Value) Str() string { return v.text }
 
-// Source returns the string v was read from, when it kept one.
+// Source returns the text v was read from, when it kept one.
 func (v Value) Source() (string, bool) {
 	if v.textPayload() || v.text == "" {
 		return "", false
@@ -181,9 +199,9 @@ func (v Value) Source() (string, bool) {
 // it. The caller must not change it.
 func (v Value) Elems() []Value { return v.elems }
 
-// Text returns a scalar as text: the string it was read from when it kept
-// one, else the form DuckDB's CAST(v AS VARCHAR) gives. NULL is "NULL". A
-// LIST, a STRUCT and a MAP have no text of their own, because their field
+// Text returns a value as text: the text it was read from when it kept one,
+// else the form DuckDB's CAST(v AS VARCHAR) gives a scalar. NULL is "NULL". A
+// LIST, a STRUCT and a MAP without a source have no text, because their field
 // names are in the Type: Text returns "" and the caller walks Elems.
 //
 // Two things need what Text does not have, and Cast to VARCHAR has both. A
@@ -191,7 +209,7 @@ func (v Value) Elems() []Value { return v.elems }
 // query is in the Table. A DECIMAL whose type has no digit before the point
 // comes out as 0.5 where DuckDB prints .5, because the width is in the Type.
 func (v Value) Text() string {
-	if src, ok := v.Source(); ok {
+	if src, ok := v.Source(); ok && !v.IsNull() {
 		return src
 	}
 	switch v.kind {

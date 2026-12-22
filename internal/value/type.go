@@ -19,6 +19,8 @@
 //     Or and Not are its logic; Order is ORDER BY; Value.AppendKey gives the
 //     groups of GROUP BY and DISTINCT.
 //
+// A column that mixes types is where quern differs (json.go).
+//
 // A conversion that DuckDB has and this package lacks is an error that says
 // so (diag.UnsupportedSyntax), never another answer. The tests state what
 // DuckDB answered and the SQL that gave it; duckdb_test.go says how to
@@ -81,12 +83,20 @@ const (
 	// a string that meets no other type is a VARCHAR, and no plan, Value or
 	// Table column has this kind.
 	KindStringLiteral
+	// KindNumber is the type in which a JSON is compared with a number or a
+	// BOOLEAN: every number, unrounded. DuckDB has no such type and rounds the
+	// JSON to the type of the other side. Only CompareType returns it, and no
+	// Table column has it. A value cast to it is a HUGEINT if it is a whole
+	// number in the range of one, and otherwise a DOUBLE. Elem is BOOLEAN if the
+	// other side is one, and then a string such as "true" is converted too.
+	KindNumber
 )
 
 // Type is a SQL type. Compare two with Equal, not ==.
 type Type struct {
 	Kind Kind
-	// Elem is the element type of a LIST and the value type of a MAP.
+	// Elem is the element type of a LIST and the value type of a MAP. KindNumber
+	// says what it means there.
 	Elem *Type
 	// Key is the key type of a MAP.
 	Key *Type
@@ -105,6 +115,42 @@ type Type struct {
 type Field struct {
 	Name string
 	Type Type
+}
+
+// EqualName reports whether two names of columns or fields are the same without
+// regard to case. Only the case of ASCII letters is ignored, as in DuckDB: É and
+// é are two names. A caller looks for the same spelling first (D-015 in
+// docs/duckdb-differences.md).
+func EqualName(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		if a[i] != b[i] && lower(a[i]) != lower(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// pairFields returns the index in b of the partner of each field of a, or -1.
+// Fields with the same spelling pair up first, and then those whose names differ
+// only in case. No field has two partners.
+func pairFields(a, b []Field) []int {
+	pairs, used := make([]int, len(a)), make([]bool, len(b))
+	for i := range pairs {
+		pairs[i] = -1
+	}
+	for _, same := range [...]func(a, b string) bool{func(a, b string) bool { return a == b }, EqualName} {
+		for i, f := range a {
+			for j := 0; j < len(b) && pairs[i] < 0; j++ {
+				if !used[j] && same(f.Name, b[j].Name) {
+					pairs[i], used[j] = j, true
+				}
+			}
+		}
+	}
+	return pairs
 }
 
 // The types that take no parameter.
@@ -189,6 +235,7 @@ var scalarNames = [...]string{
 	KindUUID:          "UUID",
 	KindJSON:          "JSON",
 	KindStringLiteral: "STRING_LITERAL",
+	KindNumber:        "number",
 }
 
 // String returns the type as DuckDB's DESCRIBE prints it, for example

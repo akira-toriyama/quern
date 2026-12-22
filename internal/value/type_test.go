@@ -130,3 +130,18 @@ func TestType_Equal(t *testing.T) {
 		})
 	}
 }
+
+func TestEqualName(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"id", "ID", true}, {"id", "id", true}, {"", "", true}, {"a_1", "A_1", true},
+		{"id", "idx", false}, {"[", "{", false}, {"@", "`", false},
+		{"É", "é", false}, {"É1a", "É1A", true}, {"K", "\u212a", false},
+	} {
+		if got := EqualName(c.a, c.b); got != c.want {
+			t.Errorf("EqualName(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}

@@ -31,14 +31,6 @@ func compare(duck *oracle.Result, got *output, ordered bool) string {
 	if !slices.Equal(names, got.columns) {
 		return fmt.Sprintf("the columns differ: DuckDB has %q, quern has %q", names, got.columns)
 	}
-	for i, row := range duck.Rows {
-		for j, v := range row {
-			if v.Kind() == jsontext.KindString && cellText(v) == "NULL" {
-				return fmt.Sprintf("column %q of row %d is the string NULL, which TSV does not tell from a NULL: change the input", names[j], i+1)
-			}
-		}
-	}
-
 	equal := func(want []jsontext.Value, cells []string) bool {
 		for i, v := range want {
 			if !cellEqual(types[i], v, cells[i]) {
@@ -52,7 +44,7 @@ func compare(duck *oracle.Result, got *output, ordered bool) string {
 		var b strings.Builder
 		b.WriteString("the rows differ:")
 		for _, row := range missing {
-			fmt.Fprintf(&b, "\n    only DuckDB: %q", cells(row))
+			fmt.Fprintf(&b, "\n    only DuckDB: %q", cells(row, duck.Columns))
 		}
 		for _, row := range extra {
 			fmt.Fprintf(&b, "\n    only quern:  %q", row)
@@ -87,8 +79,8 @@ func unmatched(want [][]jsontext.Value, got [][]string, equal func([]jsontext.Va
 // cellEqual reports whether a cell of quern's TSV is the value v of DuckDB,
 // which has the type t.
 func cellEqual(t *sqlType, v jsontext.Value, cell string) bool {
-	if v.Kind() == jsontext.KindNull {
-		return cell == "NULL"
+	if v.Kind() == jsontext.KindNull || cell == null {
+		return v.Kind() == jsontext.KindNull && cell == null
 	}
 	switch t.name {
 	case "LIST", "STRUCT", "MAP", "JSON":
@@ -99,8 +91,11 @@ func cellEqual(t *sqlType, v jsontext.Value, cell string) bool {
 	}
 }
 
-// jsonEqual reports whether two JSON values are equal as values of the type t.
-// The members of an object have to be in the same order.
+// jsonEqual reports whether a, a JSON value of DuckDB, and b, one of quern, are
+// equal as values of the type t. quern prints a nested value as the input wrote
+// it (D-006), so two things do not count: how a number is written, and in a
+// STRUCT the order of the members and those that DuckDB has as null and quern
+// does not have. The members of any other object have to be in the same order.
 func jsonEqual(t *sqlType, a, b jsontext.Value) bool {
 	switch t.name {
 	case "LIST", "STRUCT", "MAP", "JSON":
@@ -118,6 +113,9 @@ func jsonEqual(t *sqlType, a, b jsontext.Value) bool {
 	switch a.Kind() {
 	case jsontext.KindBeginArray, jsontext.KindBeginObject:
 		as, bs := elements(a), elements(b)
+		if t.name == "STRUCT" {
+			return structEqual(t, as, bs)
+		}
 		if len(as) != len(bs) {
 			return false
 		}
@@ -128,10 +126,30 @@ func jsonEqual(t *sqlType, a, b jsontext.Value) bool {
 		}
 		return true
 	case jsontext.KindNumber:
-		return numbersEqual(string(a), string(b))
+		return numbersEqual(string(a), string(b)) || !isWhole(string(a)) && doublesEqual(string(a), string(b))
 	default:
 		return cellText(a) == cellText(b)
 	}
+}
+
+// structEqual compares the members of a STRUCT. as are those of DuckDB, which
+// writes every field of the type t, in the order of the type.
+func structEqual(t *sqlType, as, bs []element) bool {
+	rest := slices.Clone(bs)
+	for i, a := range as {
+		at := slices.IndexFunc(rest, func(b element) bool { return a.name == b.name })
+		switch {
+		case at < 0:
+			if a.value.Kind() != jsontext.KindNull {
+				return false
+			}
+		case !jsonEqual(t.member(i), a.value, rest[at].value):
+			return false
+		default:
+			rest = slices.Delete(rest, at, at+1)
+		}
+	}
+	return len(rest) == 0
 }
 
 // element is a member of a JSON object, or an element of an array with no name.
@@ -167,9 +185,7 @@ func scalarEqual(t *sqlType, a, b string) bool {
 	case t.isNumber() && (!isJSONNumber(a) || !isJSONNumber(b)):
 		return false
 	case t.name == "DOUBLE" || t.name == "FLOAT":
-		x, errX := strconv.ParseFloat(a, 64)
-		y, errY := strconv.ParseFloat(b, 64)
-		return errX == nil && errY == nil && x == y
+		return doublesEqual(a, b)
 	case t.isNumber():
 		return numbersEqual(a, b)
 	case t.name == "UUID":
@@ -186,6 +202,17 @@ func scalarEqual(t *sqlType, a, b string) bool {
 func isJSONNumber(s string) bool {
 	v := jsontext.Value(s)
 	return v.Kind() == jsontext.KindNumber && v.IsValid()
+}
+
+// isWhole reports whether a number is written without a point and an exponent.
+// Inside a JSON, DuckDB keeps the digits of such a number and writes any other
+// one as a DOUBLE.
+func isWhole(number string) bool { return !strings.ContainsAny(number, ".eE") }
+
+func doublesEqual(a, b string) bool {
+	x, errX := strconv.ParseFloat(a, 64)
+	y, errY := strconv.ParseFloat(b, 64)
+	return errX == nil && errY == nil && x == y
 }
 
 func numbersEqual(a, b string) bool {
@@ -388,14 +415,17 @@ func resultText(res *oracle.Result) string {
 	}
 	rows := make([][]string, len(res.Rows))
 	for i, row := range res.Rows {
-		rows[i] = cells(row)
+		rows[i] = cells(row, res.Columns)
 	}
 	return tableText(columns, rows)
 }
 
-// typedText is a result of DuckDB for a report: the columns with their types,
-// then the rows as JSON.
+// typedText is a result of DuckDB for a report: the message of an error, or the
+// columns with their types and then the rows as JSON.
 func typedText(res *oracle.Result) string {
+	if res.Err != "" {
+		return res.Err
+	}
 	var b strings.Builder
 	for i, col := range res.Columns {
 		if i > 0 {

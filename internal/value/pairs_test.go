@@ -51,13 +51,18 @@ func pairOperands(t *testing.T) []operand {
 }
 
 // pairGaps are the pairs where quern knowingly answers something else than
-// DuckDB, with quern's answer. Each is a conversion that Cast does not have
-// yet, except the first two: DuckDB gives an integer literal that fits the
-// type of a UHUGEINT beside it, and MixType does not know a literal from a
-// column (the comment at the top of rules.go).
+// DuckDB, with quern's answer. In the first two, DuckDB gives an integer literal
+// that fits the type of a UHUGEINT beside it, and MixType does not know a
+// literal from a column (the comment at the top of rules.go). In the others, a
+// JSON is a VARCHAR beside a string and a number beside a BIGNUM (D-013 in
+// docs/duckdb-differences.md).
 var pairGaps = map[string]string{
 	"mix 1, u16": "BIGINT",
 	"mix u16, 1": "BIGINT",
+
+	"mix s, j": "VARCHAR", "mix j, s": "VARCHAR", "mix 'x', j": "VARCHAR", "mix j, 'x'": "VARCHAR",
+	"j = 'x'": "false", "'x' = j": "false", "j < 'x'": "false", "'x' < j": "true",
+	"bn = j": failed, "j = bn": failed, "bn < j": failed, "j < bn": failed,
 }
 
 // TestPairs holds MixType, CompareType, CheckCast, Cast and the comparisons
@@ -144,13 +149,10 @@ func comparePair(t *testing.T, x, y operand, ordering bool) string {
 
 // pairsNotYet lists the pairs of TestPairs that DuckDB compares, or refuses
 // for the values at hand, and quern refuses as not supported yet. They are
-// three conversions that Cast lacks: between JSON and a type that is not a
-// string, from a string to a LIST, a STRUCT or a MAP, and from a STRUCT to a
-// MAP. A conversion added to Cast takes its pairs out of here.
+// three conversions that Cast lacks: from a LIST, a STRUCT or a MAP to JSON,
+// from a string to one of the three, and from a STRUCT to a MAP. A conversion added to Cast takes its pairs out of here.
 var pairsNotYet = []string{
 	"'x' with l", "'x' with m", "'x' with st",
-	"1 with j", "b with j", "bn with j", "d with j", "dt with j", "f8 with j",
-	"i16 with j", "i4 with j", "i8 with j",
-	"j with l", "j with m", "j with st", "j with tm", "j with ts", "j with tz", "j with u", "j with u16",
+	"j with l", "j with m", "j with st",
 	"l with s", "m with s", "m with st", "s with st",
 }

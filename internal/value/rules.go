@@ -1,8 +1,10 @@
 package value
 
-import "strings"
-
-// This file is DuckDB 2.0.1's rule for bringing two types to one. The source
+// This file is DuckDB 2.0.1's rule for bringing two types to one, except for
+// JSON, the type of a column that mixes types. The other side then says how the
+// two compare (D-013 in docs/duckdb-differences.md): as text beside a string, as
+// numbers beside a number or a BOOLEAN, and as DuckDB does beside a date or a
+// time. In DuckDB a string beside a JSON becomes a JSON. The source
 // is LogicalType::TryGetMaxLogicalType and ForceMaxLogicalType in
 // src/common/types.cpp, the list in src/function/combine_types_rules.cpp, the
 // costs in src/function/cast_rules.cpp and
@@ -21,7 +23,8 @@ import "strings"
 // type BIGINT and VARCHAR").
 //
 // A quoted string takes the type of the other side, and so does NULL. A
-// VARCHAR that is not a literal mixes with nothing but a string.
+// VARCHAR that is not a literal mixes with nothing but a string and a JSON,
+// which becomes a VARCHAR.
 func MixType(a, b Type) (Type, bool) {
 	return maxType(a, b, false)
 }
@@ -40,6 +43,23 @@ func CompareType(a, b Type, ordering bool) (Type, bool) {
 		return Type{}, false
 	}
 	switch res.Kind {
+	case KindJSON:
+		other := a
+		if a.Kind == KindJSON {
+			other = b
+		}
+		switch k := other.Kind; {
+		case k == KindBoolean:
+			res = Type{Kind: KindNumber, Elem: &BooleanType}
+		case isNumeric(k) || k == KindBigNum:
+			res = Type{Kind: KindNumber}
+		case switchesFromString(k):
+			res = other
+		case k == KindUUID:
+			// DuckDB compares the UUID in quotes with the text of the JSON. For a
+			// JSON that is a string the result is the same.
+			res = VarcharType
+		}
 	case KindDecimal:
 		// Wide enough for the digits before the point and after it of both.
 		aw, as, aok := decimalDigits(a)
@@ -49,7 +69,7 @@ func CompareType(a, b Type, ordering bool) (Type, bool) {
 			width := min(max(scale+max(aw-as, bw-bs), aw, bw), maxDecimalWidth)
 			res = DecimalOf(width, scale)
 		}
-	case KindVarchar, KindJSON:
+	case KindVarchar:
 		// A string compared with a number or a time is read as one.
 		if switchesFromString(a.Kind) {
 			res = a
@@ -87,8 +107,13 @@ func maxType(a, b Type, force bool) (Type, bool) {
 }
 
 func tryMaxType(a, b Type, force bool) (Type, bool) {
-	// JSON is a VARCHAR with a name, and a named type wins over any other.
+	// In DuckDB a JSON wins over a string too.
 	if a.Kind == KindJSON || b.Kind == KindJSON {
+		for _, k := range [...]Kind{a.Kind, b.Kind} {
+			if k == KindVarchar || k == KindStringLiteral {
+				return VarcharType, true
+			}
+		}
 		return JSONType, true
 	}
 	if a.Kind != b.Kind {
@@ -138,22 +163,19 @@ func normalize(t Type) Type {
 }
 
 // maxStruct returns the STRUCT with the fields of both: those of a in their
-// order, each joined with the field of b that has its name, then the fields
-// only b has. Names match without regard to case, as identifiers do.
+// order, each joined with the field of b that has its name (pairFields), then
+// the fields only b has.
 func maxStruct(a, b Type, force bool) (Type, bool) {
 	fields := make([]Field, 0, len(a.Fields)+len(b.Fields))
 	used := make([]bool, len(b.Fields))
-	for _, f := range a.Fields {
-		for i, g := range b.Fields {
-			if used[i] || !strings.EqualFold(f.Name, g.Name) {
-				continue
-			}
-			typ, ok := maxType(f.Type, g.Type, force)
+	for i, at := range pairFields(a.Fields, b.Fields) {
+		f := a.Fields[i]
+		if at >= 0 {
+			typ, ok := maxType(f.Type, b.Fields[at].Type, force)
 			if !ok {
 				return Type{}, false
 			}
-			f.Type, used[i] = typ, true
-			break
+			f.Type, used[at] = typ, true
 		}
 		fields = append(fields, f)
 	}

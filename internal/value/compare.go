@@ -10,7 +10,8 @@ import (
 // Compare orders two values of one type, as DuckDB 2.0.1 does: negative when a
 // sorts before b, zero when they are the same value, positive after. The
 // binder has brought both sides to one type (CompareType) before any value
-// gets here; the result for two different kinds has no meaning.
+// gets here; the result for two different kinds has no meaning, except for a
+// HUGEINT and a DOUBLE, the two kinds of a KindNumber, which compare as numbers.
 //
 // It is a total order, so it has an answer where SQL's comparison has none:
 //
@@ -21,9 +22,16 @@ import (
 //   - A VARCHAR compares by its bytes: 'B' is before 'a'.
 //   - A LIST compares entry by entry, and a shorter list that starts the
 //     longer one is before it. A STRUCT compares field by field.
+//
+// It differs from DuckDB for a JSON, the type of a column that mixes types:
+// the kind of the value comes first and then the value (D-013 in
+// docs/duckdb-differences.md). DuckDB compares the text.
 func Compare(a, b Value) int {
 	if a.kind == KindNull || b.kind == KindNull {
 		return cmp.Compare(btoi(a.kind == KindNull), btoi(b.kind == KindNull))
+	}
+	if a.kind != b.kind {
+		return compareNumbers(a, b)
 	}
 	switch a.kind {
 	case KindBoolean, KindUHugeInt, KindUUID:
@@ -48,8 +56,10 @@ func Compare(a, b Value) int {
 			return cmp.Compare(btoi(math.IsNaN(x)), btoi(math.IsNaN(y)))
 		}
 		return cmp.Compare(x, y)
-	case KindVarchar, KindJSON:
+	case KindVarchar:
 		return strings.Compare(a.text, b.text)
+	case KindJSON:
+		return compareJSON(a.text, b.text)
 	case KindList, KindStruct, KindMap:
 		for i := 0; i < len(a.elems) && i < len(b.elems); i++ {
 			if c := Compare(a.elems[i], b.elems[i]); c != 0 {
@@ -182,8 +192,10 @@ func (v Value) AppendKey(dst []byte) []byte {
 		dst = appendBytes(dst, []byte(text))
 	case KindBigNum:
 		dst = appendBytes(dst, []byte(v.integer().String()))
-	case KindVarchar, KindJSON:
+	case KindVarchar:
 		dst = appendBytes(dst, []byte(v.text))
+	case KindJSON:
+		dst = appendJSONKey(dst, v.text)
 	case KindList, KindStruct, KindMap:
 		dst = binary.BigEndian.AppendUint64(dst, uint64(len(v.elems))) // #nosec G115 -- a length is not negative
 		for _, e := range v.elems {
