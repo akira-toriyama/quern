@@ -6,6 +6,12 @@
 --
 create table stdin as select * from (values ('a', 'ready', 1, true, ['x', 'y'], {'tags': ['p'], 'w': 1}, timestamptz '2026-12-16 17:10:00+09'), ('b', 'done', 2, false, [], {'tags': [], 'w': 2}, timestamptz '2026-12-15 09:00:00+09')) t(id, lane, n, done, repos, facet, updated);
 create table other(id varchar, n integer);
+-- DuckDB reads a schema where quern reads a place in the input.
+attach ':memory:' as stdin;
+create schema stdin.data;
+create table stdin.tasks as select 'a' as id;
+create table stdin.data.items as select 'a' as id;
+create table stdin."a-b" as select 'a' as id;
 
 -- the first stage: names, stars and aliases
 select id, lane from stdin;
@@ -29,6 +35,17 @@ from stdin;
 from stdin where n = 1;
 from stdin select id where n = 1 order by id;
 ;; select id from stdin;;
+select * exclude (id) from stdin;
+select * exclude (id, "lane", 'n', stdin.done,), id from stdin;
+select * exclude id from stdin;
+select * exclude 'id', lane from stdin;
+select stdin.* exclude lane from stdin;
+select * except (id), * except lane from stdin;
+from stdin select * exclude (id) where n = 1;
+select id from stdin.tasks;
+select t.id from stdin.data.items as t where t.id = 'a';
+from stdin."a-b";
+from STDIN . tasks order by id;
 
 -- the first stage: literals and comments
 select 'it''s', 1, 1.5, .5, 1e3, 1.5e-3, 1_000, true, FALSE, null, -1, - 1, $$it's$$, $q$a$$b$q$, n'x' from stdin;
@@ -53,6 +70,23 @@ select id from stdin where done = not done;
 select id from stdin where done;
 select id from stdin where facet.tags[1] = 'p' and facet.w in (1, 2);
 select id = 'a' as is_a, n in (1) as one, not done as open from stdin;
+select id from stdin where done is true or done is not true or done is false or done is not false;
+select id from stdin where not n = 1 is true and done is true = true and done is distinct from false is not false;
+select id from stdin where list_contains(repos, 'x') is not true or len(repos) = 0;
+select id from stdin where lane in 'ready' or lane not in 'ready' or lane in 'ready' in (true);
+select id from stdin where lane ilike 'R%' or lane not ilike 'R%' or lane ilike 'R$_%' escape '$';
+select id from stdin where 'x' = any(repos) or 'x' == any (repos) or 'p' = any(facet.tags) or 'x' = any repos;
+select id from stdin where not 'x' = any(repos) or 'x' = any(repos) is not true;
+select id from stdin where done = 'x' = any(repos) or 'x' = any(repos) in (true) or n is null::varchar = any(repos);
+
+-- the first stage: dates and casts
+select cast(updated as date), cast(updated as timestamp), cast(n as varchar), try_cast(lane as date) from stdin;
+select updated::date, updated::timestamp, updated::timestamptz, n::varchar, n::text, n::string from stdin;
+select updated::timestamp with time zone, updated::timestamp without time zone, updated::"date" as day from stdin;
+select lane::varchar::text date, repos[1]::text, facet.w::varchar, (n)::varchar as text from stdin;
+select id from stdin where updated::date = '2026-12-16' and updated >= '2026-12-16'::timestamptz;
+select id from stdin where n is null::varchar = 'true' or n in (1)::varchar = 'true';
+select strptime('16/12/2026', '%d/%m/%Y'), try_strptime(lane, '%d/%m/%Y') from stdin;
 
 -- the first stage: order and limit
 select id from stdin order by id;
@@ -83,10 +117,9 @@ select id, unnest(repos) as repo from stdin;
 select id, repo from stdin, unnest(stdin.repos) u(repo);
 select id, repo from stdin, unnest(stdin.repos) as u(repo);
 select id, repo from stdin left join unnest(stdin.repos) u(repo) on true;
-select id from stdin where len(repos) = 0 or list_contains(repos, 'x');
 select id from stdin where 'x' in repos;
-select id from stdin where 'x' = any(repos);
 select id from stdin where n < 2 = any([true]);
+select id from stdin where 'x' = some(repos) or 'x' <> all(repos) or 'x' = any(select id from other);
 select id from stdin where repos.len() > 0 and repos.list_contains('x');
 select repos[1:2], repos[:1], repos[1:] from stdin;
 select list_filter(repos, lambda x: x = 'x') from stdin;
@@ -101,10 +134,10 @@ select substring(lane, 1, 2), substring(lane from 1 for 2), left(lane, 1), right
 select trim(lane), trim(both 'r' from lane), trim(leading from lane) from stdin;
 select replace(lane, 'r', 'l'), position('e' in lane), nullif(lane, 'x'), if(done, 1, 2) from stdin;
 select id from stdin where regexp_matches(lane, '^r') or lane ~ '^r' or lane !~ '^r';
-select id from stdin where lane similar to 'r.*' or lane glob 'r*' or lane ilike 'R%' or lane not ilike 'R%';
+select id from stdin where lane similar to 'r.*' or lane glob 'r*';
 select id from stdin where lane ~~ 'r%' or lane !~~ 'r%';
 select updated + interval '1 day', updated - interval 1 day, interval (n) days from stdin;
-select extract(year from updated), date_trunc('day', updated), updated::date from stdin;
+select extract(year from updated), date_trunc('day', updated) from stdin;
 select id from stdin where updated >= date '2026-12-16' and updated < timestamp '2026-12-18 00:00:00';
 select updated at time zone 'UTC' from stdin;
 select current_date, now() from stdin;
@@ -112,11 +145,10 @@ select current_date, now() from stdin;
 -- other expressions
 select n + 1, n - 1, n * 2, n / 2, n // 2, n % 2, n ^ 2, n ** 2, +n from stdin;
 select @n, ~n, n & 1, n | 1, n << 1, n >> 1 from stdin;
-select cast(n as varchar), try_cast(lane as integer), n::varchar, 1.5::decimal(3, 1) from stdin;
+select cast(n as varchar(3)), try_cast(lane as integer), n::int, 1.5::decimal(3, 1), repos::varchar[] from stdin;
 select decimal(3, 1) '2.5', int '1', int[] '[1]', double precision '1.5', timestamp with time zone '2026-12-16' from stdin;
 select id from stdin where n between 1 and 2 and n not between 3 and 4;
 select id from stdin where n between 1 and 2 or n = 3;
-select id from stdin where done is true or done is not true or done is false or done is not false;
 select id from stdin where n in ();
 select id from stdin where (n, id) = (1, 'a');
 select {'a': n, 'b': id}, [n, 1], map {'a': n}, row(n, id), (n, id), array[n] from stdin;
@@ -128,8 +160,7 @@ select to_json(facet)->'w', to_json(facet)->>'w' from stdin;
 select #1 from stdin;
 select facet.* from stdin;
 select columns('i.*') from stdin;
-select * exclude (id) from stdin;
-select * exclude id from stdin;
+select * exclude (id) replace (n + 1 as n) from stdin;
 select * replace (n + 1 as n) from stdin;
 select * rename (id as key) from stdin;
 select * like 'i%' from stdin;

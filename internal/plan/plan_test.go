@@ -46,6 +46,9 @@ func TestColumns_ProjectTakesNameAndTypeFromItems(t *testing.T) {
 		{Name: "p", Expr: priority},
 		{Name: "wide", Expr: &Cast{X: priority, To: value.HugeIntType, Implicit: true}},
 		{Name: "has", Expr: &Compare{Op: Gt, Left: priority, Right: &Const{Value: value.BigInt(1), Typ: value.BigIntType}}},
+		{Name: "is_true", Expr: &IsBool{X: priority, Value: true}},
+		{Name: "in_text", Expr: &InText{X: priority, Text: priority}},
+		{Name: "any", Expr: &EqualsAny{X: priority, List: priority}},
 		{Name: "coalesce(priority, 2.5)", Expr: call},
 	}}
 
@@ -53,6 +56,9 @@ func TestColumns_ProjectTakesNameAndTypeFromItems(t *testing.T) {
 		{Name: "p", Type: value.BigIntType},
 		{Name: "wide", Type: value.HugeIntType},
 		{Name: "has", Type: value.BooleanType},
+		{Name: "is_true", Type: value.BooleanType},
+		{Name: "in_text", Type: value.BooleanType},
+		{Name: "any", Type: value.BooleanType},
 		{Name: "coalesce(priority, 2.5)", Type: value.DecimalOf(11, 1)},
 	})
 }
