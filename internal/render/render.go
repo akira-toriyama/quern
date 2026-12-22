@@ -54,7 +54,8 @@ func TSV(w io.Writer, t value.Table) (Report, error) {
 
 // ShortTSV is TSV with each cell of more than ShortWidth characters cut to its
 // first ShortWidth and ended with "…". The characters are counted before the
-// escapes, so a cut never splits one. The column names are not cut.
+// escapes of TSV, so a cut never splits one of those. The column names are not
+// cut.
 func ShortTSV(w io.Writer, t value.Table) (Report, error) {
 	return writeTSV(w, t, ShortWidth)
 }

@@ -10,8 +10,8 @@ import (
 )
 
 // Report is what a writer did to the values that the text does not say. TSV
-// fills in only Clipped: its cells are text, so no reader takes one for a
-// number.
+// fills in only Clipped: its cells are text. It does not count the numbers in
+// the JSON of a nested value, which a reader of that cell may round too.
 type Report struct {
 	// Clipped are the cells that ShortTSV or ShortJSON cut. The two fields
 	// below do not count them, because a cut cell is a string.
