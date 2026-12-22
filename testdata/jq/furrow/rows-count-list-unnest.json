@@ -1,5 +1,5 @@
 {
-  "jq": "[.[] | select(.matched_field==\"title\") | .matches[] | select(.field==\"body\" and (.headings|length)==0)] | length",
+  "jq": "[.[] | select(.matched_field==\"title\") | .matches[] | select(.field==\"body\" and (.headings|length)==0 and (.snippet|startswith(\"The \")))] | length",
   "flags": [],
   "input": "search.json",
   "expected": "1\n",

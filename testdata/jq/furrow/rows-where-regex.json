@@ -1,10 +1,10 @@
 {
-  "jq": ".[] | select(.title|test(\"^(someday|wishes|suppliers)$\")) | \"\\(.id) \\(.title) standing=\\(.standing) active=\\(.active) repos=\\(.repos|join(\",\"))\"",
+  "jq": ".[] | select(.title|test(\"^(Someday|wishes|suppliers)$\";\"i\")) | \"\\(.id) \\(.title) standing=\\(.standing) active=\\(.active) repos=\\(.repos|join(\",\"))\"",
   "flags": [
     "-r"
   ],
   "input": "epic-ls.json",
   "expected": "e-rpfha someday standing=true active=false repos=acme/bakery\ne-8txmz wishes standing=true active=false repos=acme/shop-site\n",
   "count": 26,
-  "note": "Keep the rows whose title matches a regular expression. Input: `furrow epic ls --all --all-repos --json`."
+  "note": "Keep the rows whose title matches a regular expression in any letter case. Input: `furrow epic ls --all --all-repos --json`."
 }
