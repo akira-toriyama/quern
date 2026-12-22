@@ -217,6 +217,12 @@ func TestCellEqual(t *testing.T) {
 		{typ: "INTERVAL", duck: `"1 day"`, cell: "24:00:00", want: false},
 		{typ: `"NULL"`, duck: `null`, cell: "NULL", want: true},
 
+		{typ: "VARCHAR", duck: `"a\tb\\n"`, cell: `a\tb\\n`, want: true},
+		{typ: "VARCHAR", duck: `"a\\nb"`, cell: `a\nb`, want: false},
+		{typ: "VARCHAR", duck: `"[\"a\nb\"]"`, cell: `["a\nb"]`, want: true},
+
+		{typ: "VARCHAR[]", duck: `["a\nb\\"]`, cell: `["a\nb\\"]`, want: true},
+		{typ: "VARCHAR[]", duck: `["a\nb"]`, cell: `["a\\nb"]`, want: false},
 		{typ: "VARCHAR[]", duck: `["a","b"]`, cell: `["a", "b"]`, want: true},
 		{typ: "VARCHAR[]", duck: `["a","b"]`, cell: `["b","a"]`, want: false},
 		{typ: "VARCHAR[]", duck: `["1"]`, cell: `[1]`, want: false},
