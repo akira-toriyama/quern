@@ -164,6 +164,8 @@ func scalarEqual(t *sqlType, a, b string) bool {
 	switch {
 	case a == b:
 		return true
+	case t.isNumber() && (!isJSONNumber(a) || !isJSONNumber(b)):
+		return false
 	case t.name == "DOUBLE" || t.name == "FLOAT":
 		x, errX := strconv.ParseFloat(a, 64)
 		y, errY := strconv.ParseFloat(b, 64)
@@ -177,6 +179,13 @@ func scalarEqual(t *sqlType, a, b string) bool {
 	x, okX := parseTime(layouts, a)
 	y, okY := parseTime(layouts, b)
 	return okX && okY && x.Equal(y)
+}
+
+// isJSONNumber reports whether s is spelled as a number of JSON. The parsers of
+// Go also take spellings that quern must not print, such as 3/2 and 1_000.
+func isJSONNumber(s string) bool {
+	v := jsontext.Value(s)
+	return v.Kind() == jsontext.KindNumber && v.IsValid()
 }
 
 func numbersEqual(a, b string) bool {

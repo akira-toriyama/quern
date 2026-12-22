@@ -130,10 +130,11 @@ func (c *parityCase) mistakes(ids, kinds []string) []string {
 		add("input and sql are required")
 	}
 	id := c.difference()
-	if c.Expect != same && c.Expect != unsupported && c.Expect != differs+": "+id {
+	isDifference := func(outcome string) bool { return id != "" && outcome == differs+": "+id }
+	if c.Expect != same && c.Expect != unsupported && !isDifference(c.Expect) {
 		add(`expect is %q, want "same", "unsupported" or "differs: <id>"`, c.Expect)
 	}
-	if c.Then != "" && (c.Expect != unsupported || c.Then != differs+": "+id) {
+	if c.Then != "" && (c.Expect != unsupported || !isDifference(c.Then)) {
 		add(`then is only for an "unsupported" case, and only "differs: <id>"`)
 	}
 	if id != "" && !slices.Contains(ids, id) {

@@ -34,7 +34,8 @@
 //   - "differs: D-005": quern does what that entry of
 //     docs/duckdb-differences.md says. The case gives it as "error" or as
 //     "returns": {"columns": ["id"], "rows": [["a"]]}, which is compared as
-//     text and in order. It fails if DuckDB does the same.
+//     text and in order. It fails if DuckDB does the same. For D-007, which is
+//     about order alone, it fails if DuckDB has other rows.
 //
 // A listed difference that quern cannot show yet is "unsupported" with
 // "then": "differs: D-005". Every entry of the list needs a case, by either key.
@@ -58,6 +59,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -195,17 +197,28 @@ func judge(c *parityCase, duck *oracle.Result, got *output) string {
 	}
 }
 
+// fixedOrder is the listed difference about the order of rows without an ORDER
+// BY. DuckDB leaves that order open and changes it from run to run, so on some
+// runs it returns the rows in the order of quern.
+const fixedOrder = "D-007"
+
 // judgeDuckDB checks what the case says about DuckDB, which holds whatever quern
 // supports. It finds a mistake in the SQL of a case while quern cannot run it,
 // and a listed difference that is none.
 func judgeDuckDB(c *parityCase, duck *oracle.Result) string {
 	refused := duck.Err != ""
-	if c.difference() == "" {
+	switch c.difference() {
+	case "":
 		switch {
 		case refused && c.Error == "":
 			return `DuckDB refuses the query: correct it, or name the kind of quern's error in "error"`
 		case !refused && c.Error != "":
 			return "DuckDB runs the query, and the case expects the error " + c.Error
+		}
+		return ""
+	case fixedOrder:
+		if refused || c.Returns == nil || !slices.Equal(sortedLines(resultText(duck)), sortedLines(c.Returns.text())) {
+			return "DuckDB does not return these rows in any order, so this case shows more than " + fixedOrder
 		}
 		return ""
 	}
@@ -214,6 +227,8 @@ func judgeDuckDB(c *parityCase, duck *oracle.Result) string {
 	}
 	return ""
 }
+
+func sortedLines(text string) []string { return slices.Sorted(strings.Lines(text)) }
 
 func (h *harness) report(c *parityCase, duck *oracle.Result, got *output, problem string) string {
 	query := c.query()
