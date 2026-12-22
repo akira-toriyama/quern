@@ -6,5 +6,5 @@
   "input": "windows.json",
   "expected": "[{\"app\":\"Dictionary\",\"titles\":[\"Dictionary\"]},{\"app\":\"Finder\",\"titles\":[\"capsule-seed\"]},{\"app\":\"Terminal\",\"titles\":[\"admin — -zsh — 141×42\"]},{\"app\":\"TextEdit\",\"titles\":[\"plan.txt\",\"作業メモ.txt\",\"review.txt\",\"draft.txt\",\"pad.txt\"]}]\n",
   "count": null,
-  "note": "The managed titles of each app as an array."
+  "note": "The titles of the managed windows of each app, as an array."
 }
