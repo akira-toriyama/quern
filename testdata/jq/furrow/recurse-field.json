@@ -6,5 +6,13 @@
   "input": "set.json",
   "expected": "t-zfjes\nt-zfjes\n",
   "count": 41,
-  "note": "Find every id at any depth. Input: `furrow set <id> --value 5 --json`."
+  "note": "Find every id at any depth. Input: `furrow set <id> --value 5 --json`.",
+  "sql": "select t.value as id from stdin, json_tree(stdin) t where t.key = 'id' order by t.id",
+  "duckdb": "[{\"id\":\"t-zfjes\"},\n{\"id\":\"t-zfjes\"}]\n",
+  "verdict": "same",
+  "stage": 1,
+  "gaps": [
+    "json_tree"
+  ],
+  "sql_note": "docs/design.md leaves a search at any depth to jq, so quern stops here. When the shape is known, select after.id, before.id from stdin gives both ids."
 }

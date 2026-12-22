@@ -6,5 +6,9 @@
   "input": "windows.json",
   "expected": "com.apple.Dictionary\ncom.apple.Terminal\ncom.apple.TextEdit\ncom.apple.finder\n",
   "count": null,
-  "note": "The distinct bundle ids of the managed windows."
+  "note": "The distinct bundle ids of the managed windows.",
+  "sql": "select distinct bundleId from stdin where facet is not null order by bundleId",
+  "duckdb": "[{\"bundleId\":\"com.apple.Dictionary\"},\n{\"bundleId\":\"com.apple.Terminal\"},\n{\"bundleId\":\"com.apple.TextEdit\"},\n{\"bundleId\":\"com.apple.finder\"}]\n",
+  "verdict": "same",
+  "stage": 2
 }

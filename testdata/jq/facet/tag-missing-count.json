@@ -4,5 +4,13 @@
   "input": "windows.json",
   "expected": "39\n",
   "count": null,
-  "note": "How many windows do not carry a tag, unmanaged windows (facet is null) included."
+  "note": "How many windows do not carry a tag, unmanaged windows (facet is null) included.",
+  "sql": "select count(*) as n from stdin where not ('190' = any(facet.tags))",
+  "duckdb": "[{\"n\":39}]\n",
+  "verdict": "same",
+  "stage": 2,
+  "gaps": [
+    "= any(list)"
+  ],
+  "sql_note": "not list_contains(facet.tags, '190') counts 6: it is NULL where facet is null."
 }

@@ -6,5 +6,10 @@
   "input": "done-repeat.json",
   "expected": "{\"t-px1xt\":\"R\"}\n",
   "count": 3,
-  "note": "Build one object, keyed by a value, from the rows that have a key. Input: `furrow done <id> --json`."
+  "note": "Build one object, keyed by a value, from the rows that have a key. Input: `furrow done <id> --json`.",
+  "sql": "select after.id, case when repeat_report.occurrence is not null then 'R' when repeat_report.completed then 'C' else '?' end as state from stdin where repeat_report is not null",
+  "duckdb": "[{\"id\":\"t-px1xt\",\"state\":\"R\"}]\n",
+  "verdict": "shape",
+  "stage": 4,
+  "sql_note": "One row per task instead of one object."
 }

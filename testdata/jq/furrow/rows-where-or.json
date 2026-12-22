@@ -6,5 +6,9 @@
   "input": "epic-ls.json",
   "expected": "{\"id\":\"e-p9n4t\",\"title\":\"spring menu\",\"repos\":[\"acme/bakery\"],\"pinned\":false}\n{\"id\":\"e-rpfha\",\"title\":\"someday\",\"repos\":[\"acme/bakery\"],\"pinned\":true}\n",
   "count": 2,
-  "note": "Keep the rows that meet one of two conditions on different columns. Input: `furrow epic ls --all --all-repos --json`."
+  "note": "Keep the rows that meet one of two conditions on different columns. Input: `furrow epic ls --all --all-repos --json`.",
+  "sql": "select id, title, repos, pinned from stdin where active or pinned",
+  "duckdb": "[{\"id\":\"e-p9n4t\",\"title\":\"spring menu\",\"repos\":[\"acme/bakery\"],\"pinned\":false},\n{\"id\":\"e-rpfha\",\"title\":\"someday\",\"repos\":[\"acme/bakery\"],\"pinned\":true}]\n",
+  "verdict": "same",
+  "stage": 1
 }

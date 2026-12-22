@@ -4,5 +4,9 @@
   "input": "ls.json",
   "expected": "4\n",
   "count": 2,
-  "note": "Count the rows whose title matches a regular expression. Input: `furrow ls --all --all-repos --json`."
+  "note": "Count the rows whose title matches a regular expression. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select count(*) as n from stdin where regexp_matches(title, '(rye|oven)')",
+  "duckdb": "[{\"n\":4}]\n",
+  "verdict": "same",
+  "stage": 4
 }

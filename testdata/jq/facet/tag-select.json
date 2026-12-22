@@ -4,5 +4,12 @@
   "input": "windows.json",
   "expected": "{\n  \"app\": \"TextEdit\",\n  \"bundleId\": \"com.apple.TextEdit\",\n  \"desktop\": 1,\n  \"facet\": {\n    \"floating\": false,\n    \"mark\": null,\n    \"master\": false,\n    \"parked\": false,\n    \"scratchpad\": null,\n    \"sticky\": false,\n    \"tags\": [\n      \"190\"\n    ],\n    \"workspace\": \"Alpha\",\n    \"workspaceIndex\": 1\n  },\n  \"focused\": false,\n  \"frame\": {\n    \"h\": 681,\n    \"w\": 512,\n    \"x\": 0,\n    \"y\": 30\n  },\n  \"id\": 43,\n  \"onscreen\": true,\n  \"pid\": 836,\n  \"title\": \"plan.txt\"\n}\n{\n  \"app\": \"TextEdit\",\n  \"bundleId\": \"com.apple.TextEdit\",\n  \"desktop\": 1,\n  \"facet\": {\n    \"floating\": false,\n    \"mark\": null,\n    \"master\": false,\n    \"parked\": false,\n    \"scratchpad\": null,\n    \"sticky\": false,\n    \"tags\": [\n      \"190\",\n      \"area/cli\",\n      \"review\"\n    ],\n    \"workspace\": \"Alpha\",\n    \"workspaceIndex\": 1\n  },\n  \"focused\": true,\n  \"frame\": {\n    \"h\": 681,\n    \"w\": 256,\n    \"x\": 768,\n    \"y\": 30\n  },\n  \"id\": 48,\n  \"onscreen\": true,\n  \"pid\": 836,\n  \"title\": \"review.txt\"\n}\n",
   "count": null,
-  "note": "Windows that carry one tag, as whole objects. The example of facet's README and --help."
+  "note": "Windows that carry one tag, as whole objects. The example of facet's README and --help.",
+  "sql": "select * from stdin where '190' = any(facet.tags)",
+  "duckdb": "[{\"app\":\"TextEdit\",\"bundleId\":\"com.apple.TextEdit\",\"desktop\":1,\"facet\":{\"floating\":false,\"mark\":null,\"master\":false,\"parked\":false,\"scratchpad\":null,\"sticky\":false,\"tags\":[\"190\"],\"workspace\":\"Alpha\",\"workspaceIndex\":1},\"focused\":false,\"frame\":{\"h\":681,\"w\":512,\"x\":0,\"y\":30},\"id\":43,\"onscreen\":true,\"pid\":836,\"title\":\"plan.txt\"},\n{\"app\":\"TextEdit\",\"bundleId\":\"com.apple.TextEdit\",\"desktop\":1,\"facet\":{\"floating\":false,\"mark\":null,\"master\":false,\"parked\":false,\"scratchpad\":null,\"sticky\":false,\"tags\":[\"190\",\"area/cli\",\"review\"],\"workspace\":\"Alpha\",\"workspaceIndex\":1},\"focused\":true,\"frame\":{\"h\":681,\"w\":256,\"x\":768,\"y\":30},\"id\":48,\"onscreen\":true,\"pid\":836,\"title\":\"review.txt\"}]\n",
+  "verdict": "same",
+  "stage": 1,
+  "gaps": [
+    "= any(list)"
+  ]
 }

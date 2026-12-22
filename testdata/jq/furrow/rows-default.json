@@ -6,5 +6,9 @@
   "input": "ls.json",
   "expected": "t-5dj55\tinbox\t-\tA bread that sings\nt-j7gdw\tbacklog\te-48qz6\tPaint the shop sign\nt-gbnwf\tbacklog\te-48qz6\t特設ページを作る — 開店 9 時\nt-zfjes\tready\te-p9n4t\tBake a rye loaf\nt-px1xt\tready\t-\tClean the oven\nt-yaqag\tin-progress\te-p9n4t\tTry a honey glaze on the rye loaf\nt-8x1ja\twaiting\te-8txmz\tAsk for a price list\nt-20m6q\tdone\te-p9n4t\tFix the \"sticky\" dough recipe\nt-z59dc\tdone\te-yz3gt\tSell the old oven\nt-m3q7f\ticebox\te-rpfha\tFix the kitchen radio\n",
   "count": 5,
-  "note": "Pick columns, with a default for a missing one. Input: `furrow ls --all --all-repos --json`."
+  "note": "Pick columns, with a default for a missing one. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select id, lane, coalesce(epic, '-') as epic, title from stdin",
+  "duckdb": "[{\"id\":\"t-5dj55\",\"lane\":\"inbox\",\"epic\":\"-\",\"title\":\"A bread that sings\"},\n{\"id\":\"t-j7gdw\",\"lane\":\"backlog\",\"epic\":\"e-48qz6\",\"title\":\"Paint the shop sign\"},\n{\"id\":\"t-gbnwf\",\"lane\":\"backlog\",\"epic\":\"e-48qz6\",\"title\":\"特設ページを作る — 開店 9 時\"},\n{\"id\":\"t-zfjes\",\"lane\":\"ready\",\"epic\":\"e-p9n4t\",\"title\":\"Bake a rye loaf\"},\n{\"id\":\"t-px1xt\",\"lane\":\"ready\",\"epic\":\"-\",\"title\":\"Clean the oven\"},\n{\"id\":\"t-yaqag\",\"lane\":\"in-progress\",\"epic\":\"e-p9n4t\",\"title\":\"Try a honey glaze on the rye loaf\"},\n{\"id\":\"t-8x1ja\",\"lane\":\"waiting\",\"epic\":\"e-8txmz\",\"title\":\"Ask for a price list\"},\n{\"id\":\"t-20m6q\",\"lane\":\"done\",\"epic\":\"e-p9n4t\",\"title\":\"Fix the \\\"sticky\\\" dough recipe\"},\n{\"id\":\"t-z59dc\",\"lane\":\"done\",\"epic\":\"e-yz3gt\",\"title\":\"Sell the old oven\"},\n{\"id\":\"t-m3q7f\",\"lane\":\"icebox\",\"epic\":\"e-rpfha\",\"title\":\"Fix the kitchen radio\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

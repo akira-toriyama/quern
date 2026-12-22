@@ -4,5 +4,14 @@
   "input": "search.json",
   "expected": "false\n",
   "count": 1,
-  "note": "Ask whether some row has a key. No row has it. Input: `furrow search dough --all-repos --all-matches --json`."
+  "note": "Ask whether some row has a key. No row has it. Input: `furrow search dough --all-repos --all-matches --json`.",
+  "sql": "select count(*) > 0 as has_body from (describe stdin) where column_name = 'body'",
+  "duckdb": "[{\"has_body\":false}]\n",
+  "verdict": "same",
+  "stage": 2,
+  "gaps": [
+    "condition in the select list",
+    "describe"
+  ],
+  "sql_note": "In quern this is --describe."
 }

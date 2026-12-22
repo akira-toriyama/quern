@@ -6,5 +6,9 @@
   "input": "windows.json",
   "expected": "admin — -zsh — 141×42\ndraft.txt\n",
   "count": null,
-  "note": "Titles of the windows on one workspace."
+  "note": "Titles of the windows on one workspace.",
+  "sql": "select title from stdin where facet.workspace = 'Beta'",
+  "duckdb": "[{\"title\":\"admin — -zsh — 141×42\"},\n{\"title\":\"draft.txt\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

@@ -6,5 +6,9 @@
   "input": "windows.json",
   "expected": "[{\"app\":\"Accessibility\",\"windows\":1},{\"app\":\"Calculator\",\"windows\":5},{\"app\":\"CursorUIViewService\",\"windows\":5},{\"app\":\"Dictionary\",\"windows\":5},{\"app\":\"Finder\",\"windows\":5},{\"app\":\"Open and Save Panel Service\",\"windows\":1},{\"app\":\"Spotlight\",\"windows\":1},{\"app\":\"Terminal\",\"windows\":5},{\"app\":\"TextEdit\",\"windows\":5}]\n",
   "count": null,
-  "note": "How many unmanaged windows each app has."
+  "note": "How many unmanaged windows each app has.",
+  "sql": "select app, count(*) as windows from stdin where facet is null group by app order by app",
+  "duckdb": "[{\"app\":\"Accessibility\",\"windows\":1},\n{\"app\":\"Calculator\",\"windows\":5},\n{\"app\":\"CursorUIViewService\",\"windows\":5},\n{\"app\":\"Dictionary\",\"windows\":5},\n{\"app\":\"Finder\",\"windows\":5},\n{\"app\":\"Open and Save Panel Service\",\"windows\":1},\n{\"app\":\"Spotlight\",\"windows\":1},\n{\"app\":\"Terminal\",\"windows\":5},\n{\"app\":\"TextEdit\",\"windows\":5}]\n",
+  "verdict": "same",
+  "stage": 2
 }

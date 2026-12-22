@@ -6,5 +6,12 @@
   "input": "windows-untagged.json",
   "expected": "",
   "count": null,
-  "note": "Titles of the windows that carry one tag, when no window has any tag: no output. Every facet.tags in the input is empty."
+  "note": "Titles of the windows that carry one tag, when no window has any tag: no output. Every facet.tags in the input is empty.",
+  "sql": "select title from stdin where '190' = any(facet.tags)",
+  "duckdb": "[]\n",
+  "verdict": "same",
+  "stage": 1,
+  "gaps": [
+    "= any(list)"
+  ]
 }

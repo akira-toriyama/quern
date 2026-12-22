@@ -6,5 +6,9 @@
   "input": "windows.json",
   "expected": "Dictionary\n",
   "count": null,
-  "note": "Titles of the managed windows that are not on screen, such as those of a hidden app."
+  "note": "Titles of the managed windows that are not on screen, such as those of a hidden app.",
+  "sql": "select title from stdin where facet is not null and not onscreen",
+  "duckdb": "[{\"title\":\"Dictionary\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

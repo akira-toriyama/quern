@@ -1,0 +1,14 @@
+{
+  "jq": ".[] | [.name, .windows] | @tsv",
+  "flags": [
+    "-r"
+  ],
+  "input": "tags-next.json",
+  "expected": "190\t2\narea/cli\t1\nreview\t1\nweb\t1\n",
+  "count": null,
+  "note": "The input is made by hand: the shape that `facet query --tags` is expected to print next. Every tag in use, with the number of windows that carry it.",
+  "sql": "select name, windows from stdin",
+  "duckdb": "[{\"name\":\"190\",\"windows\":2},\n{\"name\":\"area/cli\",\"windows\":1},\n{\"name\":\"review\",\"windows\":1},\n{\"name\":\"web\",\"windows\":1}]\n",
+  "verdict": "same",
+  "stage": 1
+}

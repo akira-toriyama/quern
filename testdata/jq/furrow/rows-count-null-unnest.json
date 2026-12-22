@@ -4,5 +4,9 @@
   "input": "search.json",
   "expected": "0\n",
   "count": 1,
-  "note": "Count the nested entries by null. The answer is 0. Input: `furrow search dough --all-repos --all-matches --json`."
+  "note": "Count the nested entries by null. The answer is 0. Input: `furrow search dough --all-repos --all-matches --json`.",
+  "sql": "select count(*) as n from stdin, unnest(matches) u(m) where m.headings is null",
+  "duckdb": "[{\"n\":0}]\n",
+  "verdict": "same",
+  "stage": 3
 }

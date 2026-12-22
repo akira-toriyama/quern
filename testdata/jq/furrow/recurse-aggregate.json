@@ -4,5 +4,14 @@
   "input": "brief.json",
   "expected": "3\n",
   "count": 29,
-  "note": "Count the distinct task objects at any depth. Input: `furrow brief --all-repos --json`."
+  "note": "Count the distinct task objects at any depth. Input: `furrow brief --all-repos --json`.",
+  "sql": "select count(distinct t.value->>'id') as n from stdin, json_tree(stdin) t where t.type = 'OBJECT' and t.value->>'id' is not null and t.value->>'lane' is not null",
+  "duckdb": "[{\"n\":3}]\n",
+  "verdict": "same",
+  "stage": 2,
+  "gaps": [
+    "->>",
+    "json_tree"
+  ],
+  "sql_note": "docs/design.md leaves a search at any depth to jq, so quern stops here. When the lists are known, each one can be unnested and counted."
 }

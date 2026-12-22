@@ -6,5 +6,12 @@
   "input": "windows.json",
   "expected": "作業メモ.txt\nDictionary\nadmin — -zsh — 141×42\ndraft.txt\ncapsule-seed\npad.txt\n",
   "count": null,
-  "note": "Titles of the managed windows that do not carry a tag."
+  "note": "Titles of the managed windows that do not carry a tag.",
+  "sql": "select title from stdin where facet is not null and not ('190' = any(facet.tags))",
+  "duckdb": "[{\"title\":\"作業メモ.txt\"},\n{\"title\":\"Dictionary\"},\n{\"title\":\"admin — -zsh — 141×42\"},\n{\"title\":\"draft.txt\"},\n{\"title\":\"capsule-seed\"},\n{\"title\":\"pad.txt\"}]\n",
+  "verdict": "same",
+  "stage": 1,
+  "gaps": [
+    "= any(list)"
+  ]
 }

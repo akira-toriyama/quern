@@ -6,5 +6,9 @@
   "input": "tags.json",
   "expected": "190\narea/cli\nreview\nweb\n",
   "count": null,
-  "note": "Every tag in use, one per line."
+  "note": "Every tag in use, one per line.",
+  "sql": "select * from stdin",
+  "duckdb": "[{\"json\":\"190\"},\n{\"json\":\"area/cli\"},\n{\"json\":\"review\"},\n{\"json\":\"web\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

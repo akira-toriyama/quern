@@ -6,5 +6,15 @@
   "input": "epic-ls.json",
   "expected": "values=2 max_len=15 empty=0\n",
   "count": 1,
-  "note": "Count and measure the values of a free-form object. Input: `furrow epic ls --all --all-repos --json`."
+  "note": "Count and measure the values of a free-form object. Input: `furrow epic ls --all --all-repos --json`.",
+  "sql": "select count(*) as n, max(length(value->>'$')) as max_len, count(*) filter (where value->>'$' = '') as empty from stdin, json_each(meta) where value->>'$' is not null",
+  "duckdb": "[{\"n\":2,\"max_len\":15,\"empty\":0}]\n",
+  "verdict": "shape",
+  "stage": 4,
+  "gaps": [
+    "->>",
+    "filter",
+    "json_each"
+  ],
+  "sql_note": "Columns instead of one string. The condition is needed: DuckDB gives every object all the keys, and value is not null keeps the added ones, because a JSON null is not NULL."
 }

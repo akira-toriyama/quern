@@ -6,5 +6,10 @@
   "input": "ls.json",
   "expected": "backlog\tt-j7gdw\tv2/e3\tdeps=\tPaint the shop sign\nbacklog\tt-gbnwf\tv3/e3\tdeps=t-j7gdw\t特設ページを作る — 開店 9 時\ndone\tt-20m6q\tv5/e2\tdeps=\tFix the \"sticky\" dough recipe\ndone\tt-z59dc\tv2/e4\tdeps=\tSell the old oven\nicebox\tt-m3q7f\tv1/e1\tdeps=\tFix the kitchen radio\nin-progress\tt-yaqag\tv3/e2\tdeps=\tTry a honey glaze on the rye loaf\ninbox\tt-5dj55\tvnull/enull\tdeps=\tA bread that sings\nready\tt-zfjes\tv4/e2\tdeps=t-20m6q\tBake a rye loaf\nready\tt-px1xt\tv3/e1\tdeps=\tClean the oven\nwaiting\tt-8x1ja\tv1/enull\tdeps=\tAsk for a price list\n",
   "count": 3,
-  "note": "Sort by two columns. Input: `furrow ls --all --all-repos --json`."
+  "note": "Sort by two columns. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select lane, id, value, effort, deps, left(title, 60) as title from stdin order by lane, priority",
+  "duckdb": "[{\"lane\":\"backlog\",\"id\":\"t-j7gdw\",\"value\":2,\"effort\":3,\"deps\":[],\"title\":\"Paint the shop sign\"},\n{\"lane\":\"backlog\",\"id\":\"t-gbnwf\",\"value\":3,\"effort\":3,\"deps\":[\"t-j7gdw\"],\"title\":\"特設ページを作る — 開店 9 時\"},\n{\"lane\":\"done\",\"id\":\"t-20m6q\",\"value\":5,\"effort\":2,\"deps\":[],\"title\":\"Fix the \\\"sticky\\\" dough recipe\"},\n{\"lane\":\"done\",\"id\":\"t-z59dc\",\"value\":2,\"effort\":4,\"deps\":[],\"title\":\"Sell the old oven\"},\n{\"lane\":\"icebox\",\"id\":\"t-m3q7f\",\"value\":1,\"effort\":1,\"deps\":[],\"title\":\"Fix the kitchen radio\"},\n{\"lane\":\"in-progress\",\"id\":\"t-yaqag\",\"value\":3,\"effort\":2,\"deps\":[],\"title\":\"Try a honey glaze on the rye loaf\"},\n{\"lane\":\"inbox\",\"id\":\"t-5dj55\",\"value\":null,\"effort\":null,\"deps\":[],\"title\":\"A bread that sings\"},\n{\"lane\":\"ready\",\"id\":\"t-zfjes\",\"value\":4,\"effort\":2,\"deps\":[\"t-20m6q\"],\"title\":\"Bake a rye loaf\"},\n{\"lane\":\"ready\",\"id\":\"t-px1xt\",\"value\":3,\"effort\":1,\"deps\":[],\"title\":\"Clean the oven\"},\n{\"lane\":\"waiting\",\"id\":\"t-8x1ja\",\"value\":1,\"effort\":null,\"deps\":[],\"title\":\"Ask for a price list\"}]\n",
+  "verdict": "shape",
+  "stage": 4,
+  "sql_note": "Plain columns, without the labels in the text, and with the list as JSON."
 }
