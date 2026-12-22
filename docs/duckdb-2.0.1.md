@@ -413,7 +413,7 @@ Binder Error: UNNEST requires a single list or array as input
 
 Its type is `JSON[]`. A string that is compared with an element is then parsed as JSON, and a string that is not JSON
 is an error. A query that turns the elements into rows first, such as `= any(…)`, compares nothing and does not stop.
-Every one of these queries works as soon as one row has an element:
+Every one of these queries works as soon as one row has an element that makes the type `VARCHAR[]`:
 
 ```console
 $ untagged='[{"id":1,"tags":[]},{"id":2,"tags":[]}]'
