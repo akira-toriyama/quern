@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.id==\"e-p9n4t\" or .id==\"e-8txmz\" or .id==\"e-yz3gt\") | [.id, (.active|tostring), (.closed|tostring)] | @tsv",
+  "flags": [
+    "-r"
+  ],
+  "input": "epic-ls.json",
+  "expected": "e-p9n4t\ttrue\tnull\ne-8txmz\tfalse\tnull\ne-yz3gt\tfalse\t2026-12-22T08:22:14Z\n",
+  "count": 38,
+  "note": "Keep the rows whose value is one of several. closed is null in two of them, and prints as the word null. Input: `furrow epic ls --all --all-repos --json`."
+}

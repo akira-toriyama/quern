@@ -1,0 +1,10 @@
+{
+  "jq": ".id,.lane,.priority",
+  "flags": [
+    "-r"
+  ],
+  "input": "show.json",
+  "expected": "t-zfjes\nready\n100\n",
+  "count": 9,
+  "note": "Print several values, one per line. Input: `furrow show <id> --json`."
+}

@@ -1,0 +1,10 @@
+{
+  "jq": ".labels[]?",
+  "flags": [
+    "-r"
+  ],
+  "input": "show.json",
+  "expected": "recipe\n",
+  "count": 2,
+  "note": "Print each entry of a nested list, one per line. Input: `furrow show <id> --json`."
+}

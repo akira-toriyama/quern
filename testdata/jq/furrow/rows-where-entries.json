@@ -1,0 +1,10 @@
+{
+  "jq": "[.[]? | select(.repeat_report) | {(.after.id): (if .repeat_report.occurrence then \"R\" elif .repeat_report.completed then \"C\" else \"?\" end)}] | add // {}",
+  "flags": [
+    "-c"
+  ],
+  "input": "done-repeat.json",
+  "expected": "{\"t-px1xt\":\"R\"}\n",
+  "count": 3,
+  "note": "Build one object, keyed by a value, from the rows that have a key. Input: `furrow done <id> --json`."
+}

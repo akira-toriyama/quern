@@ -1,0 +1,10 @@
+{
+  "jq": "[.[] | select((.refs//[])|length>0) | .refs[]] | .[0:8][]",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "https://example.com/sign?a=1&b=2\nhttps://example.com/issues/7\nrecipes/dough.md:12\n",
+  "count": 6,
+  "note": "Collect the list entries of the rows, and print the first few. Input: `furrow ls --all --all-repos --json`."
+}

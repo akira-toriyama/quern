@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select((.updated // \"\") > \"2026-12-01T00:00:00Z\") | [.id,.lane,.updated,(.title[0:50])] | @tsv",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "t-5dj55\tinbox\t2026-12-10T22:00:00Z\tA bread that sings\nt-gbnwf\tbacklog\t2026-12-05T11:30:45Z\t特設ページを作る — 開店 9 時\nt-zfjes\tready\t2026-12-01T09:00:00Z\tBake a rye loaf\nt-yaqag\tin-progress\t2026-12-12T07:30:00Z\tTry a honey glaze on the rye loaf\n",
+  "count": 4,
+  "note": "Keep the rows after an instant, compared as strings. Input: `furrow ls --all --all-repos --json`."
+}

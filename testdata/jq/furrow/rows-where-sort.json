@@ -1,0 +1,10 @@
+{
+  "jq": "[.[] | select(.lane!=\"done\" and .lane!=\"icebox\")] | sort_by(.lane, .priority) | .[] | [.id,.lane,(.priority|tostring),.title] | @tsv",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "t-j7gdw\tbacklog\t100\tPaint the shop sign\nt-gbnwf\tbacklog\t110\t特設ページを作る — 開店 9 時\nt-yaqag\tin-progress\t100\tTry a honey glaze on the rye loaf\nt-5dj55\tinbox\t100\tA bread that sings\nt-zfjes\tready\t100\tBake a rye loaf\nt-px1xt\tready\t110\tClean the oven\nt-8x1ja\twaiting\t100\tAsk for a price list\n",
+  "count": 13,
+  "note": "Filter, then sort by two columns. Input: `furrow ls --all --all-repos --json`."
+}

@@ -1,0 +1,10 @@
+{
+  "jq": "\"\\(.id) \\(.lane) epic=\\(.epic) repos=\\(.repos|join(\",\"))\"",
+  "flags": [
+    "-r"
+  ],
+  "input": "show.json",
+  "expected": "t-zfjes ready epic=e-p9n4t repos=acme/bakery\n",
+  "count": 42,
+  "note": "Format an object as text, with a list joined into one string. Input: `furrow show <id> --json`."
+}

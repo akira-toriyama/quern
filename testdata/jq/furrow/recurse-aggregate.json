@@ -1,0 +1,8 @@
+{
+  "jq": "[.. | objects | select(has(\"id\") and has(\"lane\"))] | unique_by(.id) | length",
+  "flags": [],
+  "input": "brief.json",
+  "expected": "3\n",
+  "count": 29,
+  "note": "Count the distinct task objects at any depth. Input: `furrow brief --all-repos --json`."
+}

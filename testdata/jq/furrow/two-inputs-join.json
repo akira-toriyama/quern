@@ -1,0 +1,13 @@
+{
+  "jq": "($e[0] | map({key:.id, value:.title}) | from_entries) as $t | .[] | \"\\(.id)\\tdue=\\(.due // \"-\")\\tepic=\\($t[.epic // \"\"] // \"-\")\\t\\(.title[0:40])\"",
+  "flags": [
+    "-r",
+    "--slurpfile",
+    "e",
+    "inputs/epic-ls.json"
+  ],
+  "input": "ls.json",
+  "expected": "t-5dj55\tdue=-\tepic=-\tA bread that sings\nt-j7gdw\tdue=-\tepic=春のパン祭り\tPaint the shop sign\nt-gbnwf\tdue=2027-03-20T23:59:59Z\tepic=春のパン祭り\t特設ページを作る — 開店 9 時\nt-zfjes\tdue=-\tepic=spring menu\tBake a rye loaf\nt-px1xt\tdue=2026-11-30T23:59:59Z\tepic=-\tClean the oven\nt-yaqag\tdue=-\tepic=spring menu\tTry a honey glaze on the rye loaf\nt-8x1ja\tdue=-\tepic=wishes\tAsk for a price list\nt-20m6q\tdue=-\tepic=spring menu\tFix the \"sticky\" dough recipe\nt-z59dc\tdue=-\tepic=old oven\tSell the old oven\nt-m3q7f\tdue=-\tepic=someday\tFix the kitchen radio\n",
+  "count": 12,
+  "note": "Look up the title of each row's epic in a second input. Input: `furrow ls --all --all-repos --json`."
+}

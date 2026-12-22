@@ -1,0 +1,71 @@
+[
+  {
+    "after": {
+      "id": "t-zfjes",
+      "title": "Bake a rye loaf",
+      "lane": "ready",
+      "priority": 100,
+      "value": 5,
+      "effort": 2,
+      "labels": [
+        "recipe"
+      ],
+      "repos": [
+        "acme/bakery"
+      ],
+      "deps": [
+        "t-20m6q"
+      ],
+      "refs": [],
+      "checklist": [
+        {
+          "text": "buy rye flour",
+          "done": false
+        },
+        {
+          "text": "bake\tone loaf",
+          "done": false
+        }
+      ],
+      "created": "2026-10-02T08:16:00Z",
+      "updated": "2026-12-22T08:22:15Z",
+      "closed": null,
+      "epic": "e-p9n4t"
+    },
+    "before": {
+      "id": "t-zfjes",
+      "title": "Bake a rye loaf",
+      "lane": "ready",
+      "priority": 100,
+      "value": 4,
+      "effort": 2,
+      "labels": [
+        "recipe"
+      ],
+      "repos": [
+        "acme/bakery"
+      ],
+      "deps": [
+        "t-20m6q"
+      ],
+      "refs": [],
+      "checklist": [
+        {
+          "text": "buy rye flour",
+          "done": false
+        },
+        {
+          "text": "bake\tone loaf",
+          "done": false
+        }
+      ],
+      "created": "2026-10-02T08:16:00Z",
+      "updated": "2026-12-01T09:00:00Z",
+      "closed": null,
+      "epic": "e-p9n4t"
+    },
+    "changed": [
+      "value"
+    ]
+  }
+]

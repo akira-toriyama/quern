@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | \"\\(.id) \\(.title) — \\([.signals[].code] | join(\",\"))\"",
+  "flags": [
+    "-r"
+  ],
+  "input": "revisit.json",
+  "expected": "t-5dj55 A bread that sings — no-repo,value-unset,effort-unset\nt-j7gdw Paint the shop sign — stale\nt-zfjes Bake a rye loaf — dep-done\n",
+  "count": 2,
+  "note": "Pick columns, with one field of each nested object joined into one string. Input: `furrow revisit --all-repos --json`."
+}

@@ -1,0 +1,10 @@
+{
+  "jq": "\"\\(.id):\" + (if .closed then \"closed\" else \"open\" end) + (if .active then \"+active\" else \"\" end)",
+  "flags": [
+    "-r"
+  ],
+  "input": "epic-show.json",
+  "expected": "e-p9n4t:open+active\n",
+  "count": 17,
+  "note": "Choose a word by a condition. Input: `furrow epic show <epic> --json`."
+}

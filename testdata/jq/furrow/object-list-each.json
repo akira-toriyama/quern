@@ -1,0 +1,10 @@
+{
+  "jq": "{total,drafts,unlabeled,by_label:([.by_label[].count]|add),by_repo:([.by_repo[].count]|add)}",
+  "flags": [
+    "-c"
+  ],
+  "input": "stats.json",
+  "expected": "{\"total\":7,\"drafts\":1,\"unlabeled\":2,\"by_label\":8,\"by_repo\":7}\n",
+  "count": 35,
+  "note": "Pick keys, and reduce nested lists to a sum. Input: `furrow stats --all-repos --since 2026-11-01 --json`."
+}

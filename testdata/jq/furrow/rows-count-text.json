@@ -1,0 +1,12 @@
+{
+  "jq": "[.[] | select(.lane != \"done\" and .lane != \"icebox\" and (.title | contains($m)))] | length",
+  "flags": [
+    "--arg",
+    "m",
+    "rye"
+  ],
+  "input": "ls.json",
+  "expected": "2\n",
+  "count": 37,
+  "note": "Count the open rows whose title contains a string given on the command line. Input: `furrow ls --all --all-repos --json`."
+}

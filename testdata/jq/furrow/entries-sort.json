@@ -1,0 +1,10 @@
+{
+  "jq": ".progress|to_entries|sort_by(-.value)|map(\"\\(.key):\\(.value)\")|.[:25]",
+  "flags": [
+    "-c"
+  ],
+  "input": "epic-show.json",
+  "expected": "[\"total:3\",\"finished:1\"]\n",
+  "count": 1,
+  "note": "Sort the entries of an object by value, largest first. Input: `furrow epic show <epic> --json`."
+}

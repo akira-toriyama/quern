@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | \"\\(.id) \\(.checklist|length) \\(.deps|length) \\(.title)\"",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "t-5dj55 0 0 A bread that sings\nt-j7gdw 0 0 Paint the shop sign\nt-gbnwf 0 1 特設ページを作る — 開店 9 時\nt-zfjes 2 1 Bake a rye loaf\nt-px1xt 0 0 Clean the oven\nt-yaqag 0 0 Try a honey glaze on the rye loaf\nt-8x1ja 0 0 Ask for a price list\nt-20m6q 2 0 Fix the \"sticky\" dough recipe\nt-z59dc 0 0 Sell the old oven\nt-m3q7f 0 0 Fix the kitchen radio\n",
+  "count": 4,
+  "note": "Pick columns, with the lengths of lists. Input: `furrow ls --all --all-repos --json`."
+}

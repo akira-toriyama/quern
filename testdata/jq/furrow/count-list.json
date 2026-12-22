@@ -1,0 +1,8 @@
+{
+  "jq": ".error.candidates|length",
+  "flags": [],
+  "input": "error.json",
+  "expected": "2\n",
+  "count": 4,
+  "note": "Count the entries of a nested list. Input: the error envelope that `furrow epic show o --json` writes to stderr."
+}

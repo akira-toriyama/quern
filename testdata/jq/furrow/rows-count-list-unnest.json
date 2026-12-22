@@ -1,0 +1,8 @@
+{
+  "jq": "[.[] | select(.matched_field==\"title\") | .matches[] | select(.field==\"body\" and (.headings|length)==0)] | length",
+  "flags": [],
+  "input": "search.json",
+  "expected": "1\n",
+  "count": 2,
+  "note": "Count the nested entries that pass a filter, inside the rows that pass another. Input: `furrow search dough --all-repos --all-matches --json`."
+}

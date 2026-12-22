@@ -1,0 +1,8 @@
+{
+  "jq": "[.[]|select(.repeat!=null and .closed==null)]|length",
+  "flags": [],
+  "input": "ls.json",
+  "expected": "1\n",
+  "count": 14,
+  "note": "Count the rows by null. Input: `furrow ls --all --all-repos --json`."
+}

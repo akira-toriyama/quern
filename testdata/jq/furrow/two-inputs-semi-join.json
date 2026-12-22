@@ -1,0 +1,12 @@
+{
+  "jq": "[.[] | select(.epic != null) | select(.epic | IN($open[]))] | length",
+  "flags": [
+    "--argjson",
+    "open",
+    "[\"e-p9n4t\",\"e-48qz6\"]"
+  ],
+  "input": "ls.json",
+  "expected": "5\n",
+  "count": 1,
+  "note": "Count the rows whose epic is in a list given on the command line. Input: `furrow ls --all --all-repos --json`."
+}

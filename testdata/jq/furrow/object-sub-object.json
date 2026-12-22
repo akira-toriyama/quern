@@ -1,0 +1,10 @@
+{
+  "jq": ".window",
+  "flags": [
+    "-c"
+  ],
+  "input": "stats.json",
+  "expected": "{\"since\":\"2026-11-01T00:00:00Z\",\"created_ids\":[\"t-px1xt\",\"t-8x1ja\",\"t-yaqag\",\"t-5dj55\"],\"closed_ids\":[\"t-20m6q\"]}\n",
+  "count": 18,
+  "note": "Print a nested object as JSON. Input: `furrow stats --all-repos --since 2026-11-01 --json`."
+}

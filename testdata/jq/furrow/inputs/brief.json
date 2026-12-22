@@ -1,0 +1,177 @@
+{
+  "repo": "",
+  "active_epics": [
+    {
+      "id": "e-p9n4t",
+      "title": "spring menu",
+      "goal": "12 breads on the shelf",
+      "active": true,
+      "labels": [
+        "menu"
+      ],
+      "repos": [
+        "acme/bakery"
+      ],
+      "meta": {
+        "owner": "Ann \"Crumb\" Lee",
+        "season": "spring"
+      },
+      "created": "2026-12-22T08:22:13Z",
+      "updated": "2026-12-22T08:22:13Z",
+      "closed": null,
+      "deps": [],
+      "standing": false,
+      "pinned": false,
+      "successor": "e-48qz6",
+      "activated": "2026-12-22T08:22:13Z",
+      "progress": {
+        "finished": 1,
+        "total": 3
+      },
+      "stuck": false
+    }
+  ],
+  "epics_declared": true,
+  "pinned_epics": [
+    {
+      "id": "e-rpfha",
+      "title": "someday",
+      "goal": "",
+      "active": false,
+      "labels": [],
+      "repos": [
+        "acme/bakery"
+      ],
+      "meta": {},
+      "created": "2026-12-22T08:22:13Z",
+      "updated": "2026-12-22T08:22:13Z",
+      "closed": null,
+      "deps": [],
+      "standing": true,
+      "pinned": true,
+      "progress": {
+        "finished": 0,
+        "total": 1
+      },
+      "stuck": false
+    }
+  ],
+  "due_now": {
+    "overdue": [
+      {
+        "id": "t-px1xt",
+        "title": "Clean the oven",
+        "lane": "ready",
+        "priority": 110,
+        "value": 3,
+        "effort": 1,
+        "labels": [
+          "kitchen"
+        ],
+        "repos": [
+          "acme/bakery"
+        ],
+        "deps": [],
+        "refs": [],
+        "checklist": [],
+        "created": "2026-11-01T06:00:00Z",
+        "updated": "2026-11-23T06:00:00Z",
+        "closed": null,
+        "due": "2026-11-30T23:59:59Z",
+        "repeat": "FREQ=WEEKLY;BYDAY=MO",
+        "repeat_anchor": "2026-11-30T23:59:59Z",
+        "actionable": true,
+        "blocked_by": []
+      }
+    ],
+    "today": []
+  },
+  "next": [
+    {
+      "id": "t-zfjes",
+      "title": "Bake a rye loaf",
+      "lane": "ready",
+      "priority": 100,
+      "value": 4,
+      "effort": 2,
+      "labels": [
+        "recipe"
+      ],
+      "repos": [
+        "acme/bakery"
+      ],
+      "deps": [
+        "t-20m6q"
+      ],
+      "refs": [],
+      "checklist": [
+        {
+          "text": "buy rye flour",
+          "done": false
+        },
+        {
+          "text": "bake\tone loaf",
+          "done": false
+        }
+      ],
+      "created": "2026-10-02T08:16:00Z",
+      "updated": "2026-12-01T09:00:00Z",
+      "closed": null,
+      "epic": "e-p9n4t",
+      "body": "# Bake a rye loaf\n\nUse the dough from [[t-20m6q]].\n\n## Plan\n\n- mix the dough\n- rest it\n"
+    },
+    {
+      "id": "t-yaqag",
+      "title": "Try a honey glaze on the rye loaf",
+      "lane": "in-progress",
+      "priority": 100,
+      "value": 3,
+      "effort": 2,
+      "labels": [
+        "kitchen",
+        "recipe"
+      ],
+      "repos": [
+        "acme/bakery"
+      ],
+      "deps": [],
+      "refs": [],
+      "checklist": [],
+      "created": "2026-11-25T07:00:00Z",
+      "updated": "2026-12-12T07:30:00Z",
+      "closed": null,
+      "epic": "e-p9n4t",
+      "body": "# Try a honey glaze on the rye loaf\n"
+    },
+    {
+      "id": "t-px1xt",
+      "title": "Clean the oven",
+      "lane": "ready",
+      "priority": 110,
+      "value": 3,
+      "effort": 1,
+      "labels": [
+        "kitchen"
+      ],
+      "repos": [
+        "acme/bakery"
+      ],
+      "deps": [],
+      "refs": [],
+      "checklist": [],
+      "created": "2026-11-01T06:00:00Z",
+      "updated": "2026-11-23T06:00:00Z",
+      "closed": null,
+      "due": "2026-11-30T23:59:59Z",
+      "repeat": "FREQ=WEEKLY;BYDAY=MO",
+      "repeat_anchor": "2026-11-30T23:59:59Z",
+      "body": "# Clean the oven\n"
+    }
+  ],
+  "next_total": 3,
+  "delegated": [],
+  "blocked": [],
+  "blocked_total": 1,
+  "revisit": {},
+  "drafts": 1
+}

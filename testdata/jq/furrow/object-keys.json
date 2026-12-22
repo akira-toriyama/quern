@@ -1,0 +1,10 @@
+{
+  "jq": "{total,drafts,unlabeled,keys:keys}",
+  "flags": [
+    "-c"
+  ],
+  "input": "stats.json",
+  "expected": "{\"total\":7,\"drafts\":1,\"unlabeled\":2,\"keys\":[\"by_label\",\"by_lane\",\"by_repo\",\"drafts\",\"total\",\"unlabeled\",\"window\"]}\n",
+  "count": 36,
+  "note": "Pick keys, and list all the keys beside them. Input: `furrow stats --all-repos --since 2026-11-01 --json`."
+}

@@ -1,0 +1,10 @@
+{
+  "jq": "{appended: (.appended | length), updated: .after.updated}",
+  "flags": [
+    "-c"
+  ],
+  "input": "note.json",
+  "expected": "{\"appended\":31,\"updated\":\"2026-12-22T08:22:14Z\"}\n",
+  "count": 13,
+  "note": "Pick the length of a string and a nested field. Input: `furrow note <id> <text> --json`."
+}

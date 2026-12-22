@@ -1,0 +1,102 @@
+[
+  {
+    "id": "t-zfjes",
+    "title": "Bake a rye loaf",
+    "lane": "ready",
+    "priority": 100,
+    "value": 4,
+    "effort": 2,
+    "labels": [
+      "recipe"
+    ],
+    "repos": [
+      "acme/bakery"
+    ],
+    "deps": [
+      "t-20m6q"
+    ],
+    "refs": [],
+    "checklist": [
+      {
+        "text": "buy rye flour",
+        "done": false
+      },
+      {
+        "text": "bake\tone loaf",
+        "done": false
+      }
+    ],
+    "created": "2026-10-02T08:16:00Z",
+    "updated": "2026-12-01T09:00:00Z",
+    "closed": null,
+    "epic": "e-p9n4t",
+    "matched_field": "body",
+    "snippet": "# Bake a rye loaf Use the dough from [[t-20m6q]]. ## Plan - mix the dough - rest it",
+    "matches": [
+      {
+        "field": "body",
+        "headings": [],
+        "snippet": "Use the dough from [[t-20m6q]]."
+      },
+      {
+        "field": "body",
+        "headings": [
+          "## Plan"
+        ],
+        "snippet": "- mix the dough"
+      }
+    ]
+  },
+  {
+    "id": "t-20m6q",
+    "title": "Fix the \"sticky\" dough recipe",
+    "lane": "done",
+    "priority": 100,
+    "value": 5,
+    "effort": 2,
+    "labels": [
+      "kitchen",
+      "recipe"
+    ],
+    "repos": [
+      "acme/bakery"
+    ],
+    "deps": [],
+    "refs": [
+      "recipes/dough.md:12"
+    ],
+    "checklist": [
+      {
+        "text": "weigh the flour",
+        "done": true
+      },
+      {
+        "text": "note the water",
+        "done": true
+      }
+    ],
+    "created": "2026-10-02T08:15:00Z",
+    "updated": "2026-11-20T17:40:12Z",
+    "closed": "2026-11-20T17:40:12Z",
+    "epic": "e-p9n4t",
+    "matched_field": "title",
+    "snippet": "Fix the \"sticky\" dough recipe",
+    "matches": [
+      {
+        "field": "title",
+        "headings": [],
+        "snippet": "Fix the \"sticky\" dough recipe"
+      },
+      {
+        "field": "refs",
+        "headings": [],
+        "snippet": "recipes/dough.md:12"
+      },
+      {
+        "field": "body",
+        "headings": [],
+        "snippet": "The dough is sticky."
+      }
+    ]
+  }
+]

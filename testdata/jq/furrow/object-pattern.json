@@ -1,0 +1,10 @@
+{
+  "jq": "\"\\(.id) \\(.title) repos=\\(.repos|map(split(\"/\")[1])|join(\"+\")) active=\\(.active)\"",
+  "flags": [
+    "-r"
+  ],
+  "input": "epic-show.json",
+  "expected": "e-p9n4t spring menu repos=bakery active=true\n",
+  "count": 11,
+  "note": "Split each string of a list, and join one part of each. Input: `furrow epic show <epic> --json`."
+}

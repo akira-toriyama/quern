@@ -1,0 +1,10 @@
+{
+  "jq": "[.id,.lane,.repos]",
+  "flags": [
+    "-c"
+  ],
+  "input": "show.json",
+  "expected": "[\"t-zfjes\",\"ready\",[\"acme/bakery\"]]\n",
+  "count": 14,
+  "note": "Pick values into a JSON array. Input: `furrow show <id> --json`."
+}

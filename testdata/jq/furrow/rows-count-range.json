@@ -1,0 +1,8 @@
+{
+  "jq": "[.[]|select(.body!=null and (.body|type)==\"string\" and (.body|length)>0)]|length",
+  "flags": [],
+  "input": "ls.json",
+  "expected": "0\n",
+  "count": 1,
+  "note": "Count the rows by the length of a string. No row has the key body, so the answer is 0. Input: `furrow ls --all --all-repos --json`."
+}

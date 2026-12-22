@@ -1,0 +1,10 @@
+{
+  "jq": "[.[] | select(.lane==\"icebox\")][0].id",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "t-m3q7f\n",
+  "count": 14,
+  "note": "Take the first row that passes a filter. Input: `furrow ls --all --all-repos --json`."
+}

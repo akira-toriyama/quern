@@ -1,0 +1,10 @@
+{
+  "jq": "sort_by(.lane,.priority)|.[]|\"\\(.lane)\\t\\(.id)\\tv\\(.value)/e\\(.effort)\\tdeps=\\(.deps|join(\",\"))\\t\\(.title[0:60])\"",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "backlog\tt-j7gdw\tv2/e3\tdeps=\tPaint the shop sign\nbacklog\tt-gbnwf\tv3/e3\tdeps=t-j7gdw\t特設ページを作る — 開店 9 時\ndone\tt-20m6q\tv5/e2\tdeps=\tFix the \"sticky\" dough recipe\ndone\tt-z59dc\tv2/e4\tdeps=\tSell the old oven\nicebox\tt-m3q7f\tv1/e1\tdeps=\tFix the kitchen radio\nin-progress\tt-yaqag\tv3/e2\tdeps=\tTry a honey glaze on the rye loaf\ninbox\tt-5dj55\tvnull/enull\tdeps=\tA bread that sings\nready\tt-zfjes\tv4/e2\tdeps=t-20m6q\tBake a rye loaf\nready\tt-px1xt\tv3/e1\tdeps=\tClean the oven\nwaiting\tt-8x1ja\tv1/enull\tdeps=\tAsk for a price list\n",
+  "count": 3,
+  "note": "Sort by two columns. Input: `furrow ls --all --all-repos --json`."
+}

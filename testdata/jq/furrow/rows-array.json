@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | [.id,.title,.lane,.due,.repeat,.labels,.priority]",
+  "flags": [
+    "-c"
+  ],
+  "input": "ls.json",
+  "expected": "[\"t-5dj55\",\"A bread that sings\",\"inbox\",null,null,[],100]\n[\"t-j7gdw\",\"Paint the shop sign\",\"backlog\",null,null,[\"design/print\"],100]\n[\"t-gbnwf\",\"特設ページを作る — 開店 9 時\",\"backlog\",\"2027-03-20T23:59:59Z\",null,[\"design/print\",\"web\"],110]\n[\"t-zfjes\",\"Bake a rye loaf\",\"ready\",null,null,[\"recipe\"],100]\n[\"t-px1xt\",\"Clean the oven\",\"ready\",\"2026-11-30T23:59:59Z\",\"FREQ=WEEKLY;BYDAY=MO\",[\"kitchen\"],110]\n[\"t-yaqag\",\"Try a honey glaze on the rye loaf\",\"in-progress\",null,null,[\"kitchen\",\"recipe\"],100]\n[\"t-8x1ja\",\"Ask for a price list\",\"waiting\",null,null,[],100]\n[\"t-20m6q\",\"Fix the \\\"sticky\\\" dough recipe\",\"done\",null,null,[\"kitchen\",\"recipe\"],100]\n[\"t-z59dc\",\"Sell the old oven\",\"done\",null,null,[],110]\n[\"t-m3q7f\",\"Fix the kitchen radio\",\"icebox\",null,null,[],100]\n",
+  "count": 9,
+  "note": "Pick columns of every row, one JSON array per line. due and repeat are null where the key is missing. Input: `furrow ls --all --all-repos --json`."
+}

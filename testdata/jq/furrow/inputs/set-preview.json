@@ -1,0 +1,54 @@
+{
+  "dry_run": true,
+  "tasks": [
+    {
+      "id": "t-px1xt",
+      "title": "Clean the oven",
+      "lane": "ready",
+      "priority": 110,
+      "value": 3,
+      "effort": 1,
+      "labels": [
+        "kitchen"
+      ],
+      "repos": [
+        "acme/bakery"
+      ],
+      "deps": [],
+      "refs": [],
+      "checklist": [],
+      "created": "2026-11-01T06:00:00Z",
+      "updated": "2026-11-23T06:00:00Z",
+      "closed": null,
+      "due": "2026-11-30T23:59:59Z",
+      "repeat": "FREQ=WEEKLY;BYDAY=MO",
+      "repeat_anchor": "2026-11-30T23:59:59Z"
+    },
+    {
+      "id": "t-yaqag",
+      "title": "Try a honey glaze on the rye loaf",
+      "lane": "in-progress",
+      "priority": 100,
+      "value": 3,
+      "effort": 2,
+      "labels": [
+        "kitchen",
+        "recipe"
+      ],
+      "repos": [
+        "acme/bakery"
+      ],
+      "deps": [],
+      "refs": [],
+      "checklist": [],
+      "created": "2026-11-25T07:00:00Z",
+      "updated": "2026-12-22T08:22:14Z",
+      "closed": null,
+      "epic": "e-p9n4t",
+      "claim": {
+        "by": "ann",
+        "until": "2026-12-23T08:22:14Z"
+      }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select((.repos // []) | map(test(\"shop\")) | any) | [.id, .lane, (.epic // \"-\"), (.title|.[0:120])] | @tsv",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "t-j7gdw\tbacklog\te-48qz6\tPaint the shop sign\nt-gbnwf\tbacklog\te-48qz6\t特設ページを作る — 開店 9 時\nt-8x1ja\twaiting\te-8txmz\tAsk for a price list\n",
+  "count": 20,
+  "note": "Keep the rows that have a list entry matching a pattern. Input: `furrow ls --all --all-repos --json`."
+}

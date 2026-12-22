@@ -1,0 +1,10 @@
+{
+  "jq": "{id, due: (.due // \"-\"), epic: (.epic // \"-\")}",
+  "flags": [
+    "-c"
+  ],
+  "input": "show.json",
+  "expected": "{\"id\":\"t-zfjes\",\"due\":\"-\",\"epic\":\"e-p9n4t\"}\n",
+  "count": 57,
+  "note": "Pick keys with a default for the missing ones. This task has no due key. Input: `furrow show <id> --json`."
+}

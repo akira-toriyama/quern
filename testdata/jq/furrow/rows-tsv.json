@@ -1,0 +1,10 @@
+{
+  "jq": ".[]|[.id,.lane,.title]|@tsv",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "t-5dj55\tinbox\tA bread that sings\nt-j7gdw\tbacklog\tPaint the shop sign\nt-gbnwf\tbacklog\t特設ページを作る — 開店 9 時\nt-zfjes\tready\tBake a rye loaf\nt-px1xt\tready\tClean the oven\nt-yaqag\tin-progress\tTry a honey glaze on the rye loaf\nt-8x1ja\twaiting\tAsk for a price list\nt-20m6q\tdone\tFix the \"sticky\" dough recipe\nt-z59dc\tdone\tSell the old oven\nt-m3q7f\ticebox\tFix the kitchen radio\n",
+  "count": 8,
+  "note": "Pick columns as tab-separated text. Input: `furrow ls --all --all-repos --json`."
+}

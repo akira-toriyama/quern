@@ -1,0 +1,10 @@
+{
+  "jq": ".deps",
+  "flags": [
+    "-c"
+  ],
+  "input": "show.json",
+  "expected": "[\"t-20m6q\"]\n",
+  "count": 27,
+  "note": "Print a nested list as JSON. Input: `furrow show <id> --json`."
+}

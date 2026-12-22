@@ -1,0 +1,8 @@
+{
+  "jq": "[.[] | has(\"body\")] | any",
+  "flags": [],
+  "input": "search.json",
+  "expected": "false\n",
+  "count": 1,
+  "note": "Ask whether some row has a key. No row has it. Input: `furrow search dough --all-repos --all-matches --json`."
+}

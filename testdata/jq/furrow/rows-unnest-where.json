@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.lane | IN(\"done\", \"icebox\", \"waiting\") | not) | .repos[]?",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "acme/shop-site\nacme/bakery\nacme/shop-site\nacme/bakery\nacme/bakery\nacme/bakery\n",
+  "count": 18,
+  "note": "Print each list entry of the rows that pass a filter, with repeats. Input: `furrow ls --all --all-repos --json`."
+}

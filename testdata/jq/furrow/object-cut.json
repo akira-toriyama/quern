@@ -1,0 +1,10 @@
+{
+  "jq": "{id, title: (.title[0:8]), lane, epic, repos, labels, priority}",
+  "flags": [
+    "-c"
+  ],
+  "input": "show.json",
+  "expected": "{\"id\":\"t-zfjes\",\"title\":\"Bake a r\",\"lane\":\"ready\",\"epic\":\"e-p9n4t\",\"repos\":[\"acme/bakery\"],\"labels\":[\"recipe\"],\"priority\":100}\n",
+  "count": 20,
+  "note": "Pick keys, with a string cut to a length. Input: `furrow show <id> --json`."
+}

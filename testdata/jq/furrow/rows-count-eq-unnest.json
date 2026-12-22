@@ -1,0 +1,8 @@
+{
+  "jq": "[.[].matches[] | select(.field==\"body\")] | length",
+  "flags": [],
+  "input": "search.json",
+  "expected": "3\n",
+  "count": 6,
+  "note": "Count the nested entries that have a given value. Input: `furrow search dough --all-repos --all-matches --json`."
+}

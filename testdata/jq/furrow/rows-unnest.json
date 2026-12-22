@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | .labels[]",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "design/print\ndesign/print\nweb\nrecipe\nkitchen\nkitchen\nrecipe\nkitchen\nrecipe\n",
+  "count": 8,
+  "note": "Print each list entry of every row. Input: `furrow ls --all --all-repos --json`."
+}

@@ -1,0 +1,10 @@
+{
+  "jq": "\"\\(.id) \\(.lane)\"",
+  "flags": [
+    "-r"
+  ],
+  "input": "show.json",
+  "expected": "t-zfjes ready\n",
+  "count": 35,
+  "note": "Format an object as text. Input: `furrow show <id> --json`."
+}

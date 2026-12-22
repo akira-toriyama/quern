@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | \"\\(.id) \\(.lane) v\\(.value) e\\(.effort) p\\(.priority) \\(.labels|join(\",\"))\"",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "t-5dj55 inbox vnull enull p100 \nt-j7gdw backlog v2 e3 p100 design/print\nt-gbnwf backlog v3 e3 p110 design/print,web\nt-zfjes ready v4 e2 p100 recipe\nt-px1xt ready v3 e1 p110 kitchen\nt-yaqag in-progress v3 e2 p100 kitchen,recipe\nt-8x1ja waiting v1 enull p100 \nt-20m6q done v5 e2 p100 kitchen,recipe\nt-z59dc done v2 e4 p110 \nt-m3q7f icebox v1 e1 p100 \n",
+  "count": 23,
+  "note": "Pick columns, with a list joined into one string. A row with no value prints the word null, and an empty list prints nothing. Input: `furrow ls --all --all-repos --json`."
+}

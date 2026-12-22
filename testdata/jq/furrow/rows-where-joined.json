@@ -1,0 +1,10 @@
+{
+  "jq": "[.[] | select(.closed==null) | .repeat] | join(\",\")",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": ",,,,FREQ=WEEKLY;BYDAY=MO,,,\n",
+  "count": 3,
+  "note": "Filter, then print one column on one line. A null joins as an empty string. Input: `furrow ls --all --all-repos --json`."
+}

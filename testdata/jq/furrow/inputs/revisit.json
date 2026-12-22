@@ -1,0 +1,97 @@
+[
+  {
+    "id": "t-5dj55",
+    "title": "A bread that sings",
+    "lane": "inbox",
+    "priority": 100,
+    "labels": [],
+    "repos": [],
+    "deps": [],
+    "refs": [],
+    "checklist": [],
+    "created": "2026-12-10T22:00:00Z",
+    "updated": "2026-12-10T22:00:00Z",
+    "closed": null,
+    "signals": [
+      {
+        "code": "no-repo",
+        "detail": "attached to no repo (draft)"
+      },
+      {
+        "code": "value-unset",
+        "detail": "value estimate missing"
+      },
+      {
+        "code": "effort-unset",
+        "detail": "effort estimate missing"
+      }
+    ]
+  },
+  {
+    "id": "t-j7gdw",
+    "title": "Paint the shop sign",
+    "lane": "backlog",
+    "priority": 100,
+    "value": 2,
+    "effort": 3,
+    "labels": [
+      "design/print"
+    ],
+    "repos": [
+      "acme/shop-site"
+    ],
+    "deps": [],
+    "refs": [
+      "https://example.com/sign?a=1&b=2"
+    ],
+    "checklist": [],
+    "created": "2026-10-20T10:00:00Z",
+    "updated": "2026-10-20T10:00:00Z",
+    "closed": null,
+    "epic": "e-48qz6",
+    "signals": [
+      {
+        "code": "stale",
+        "detail": "no update in 62d (threshold 30d)"
+      }
+    ]
+  },
+  {
+    "id": "t-zfjes",
+    "title": "Bake a rye loaf",
+    "lane": "ready",
+    "priority": 100,
+    "value": 4,
+    "effort": 2,
+    "labels": [
+      "recipe"
+    ],
+    "repos": [
+      "acme/bakery"
+    ],
+    "deps": [
+      "t-20m6q"
+    ],
+    "refs": [],
+    "checklist": [
+      {
+        "text": "buy rye flour",
+        "done": false
+      },
+      {
+        "text": "bake\tone loaf",
+        "done": false
+      }
+    ],
+    "created": "2026-10-02T08:16:00Z",
+    "updated": "2026-12-01T09:00:00Z",
+    "closed": null,
+    "epic": "e-p9n4t",
+    "signals": [
+      {
+        "code": "dep-done",
+        "detail": "dep t-20m6q is done"
+      }
+    ]
+  }
+]

@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | [.id, .lane, (.epic // \"-\"), .title] | @tsv",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "t-5dj55\tinbox\t-\tA bread that sings\nt-j7gdw\tbacklog\te-48qz6\tPaint the shop sign\nt-gbnwf\tbacklog\te-48qz6\t特設ページを作る — 開店 9 時\nt-zfjes\tready\te-p9n4t\tBake a rye loaf\nt-px1xt\tready\t-\tClean the oven\nt-yaqag\tin-progress\te-p9n4t\tTry a honey glaze on the rye loaf\nt-8x1ja\twaiting\te-8txmz\tAsk for a price list\nt-20m6q\tdone\te-p9n4t\tFix the \"sticky\" dough recipe\nt-z59dc\tdone\te-yz3gt\tSell the old oven\nt-m3q7f\ticebox\te-rpfha\tFix the kitchen radio\n",
+  "count": 5,
+  "note": "Pick columns, with a default for a missing one. Input: `furrow ls --all --all-repos --json`."
+}

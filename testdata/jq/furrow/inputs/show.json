@@ -1,0 +1,37 @@
+{
+  "id": "t-zfjes",
+  "title": "Bake a rye loaf",
+  "lane": "ready",
+  "priority": 100,
+  "value": 4,
+  "effort": 2,
+  "labels": [
+    "recipe"
+  ],
+  "repos": [
+    "acme/bakery"
+  ],
+  "deps": [
+    "t-20m6q"
+  ],
+  "refs": [],
+  "checklist": [
+    {
+      "text": "buy rye flour",
+      "done": false
+    },
+    {
+      "text": "bake\tone loaf",
+      "done": false
+    }
+  ],
+  "created": "2026-10-02T08:16:00Z",
+  "updated": "2026-12-01T09:00:00Z",
+  "closed": null,
+  "epic": "e-p9n4t",
+  "body": "# Bake a rye loaf\n\nUse the dough from [[t-20m6q]].\n\n## Plan\n\n- mix the dough\n- rest it\n",
+  "actionable": true,
+  "blocked_by": [],
+  "blocks": [],
+  "handed_on_to": null
+}

@@ -1,0 +1,10 @@
+{
+  "jq": ".[]|select(.repeat!=null and .closed==null)|.id",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "t-px1xt\n",
+  "count": 37,
+  "note": "Keep the rows by null. repeat is an optional key: a row without it reads as null. Input: `furrow ls --all --all-repos --json`."
+}

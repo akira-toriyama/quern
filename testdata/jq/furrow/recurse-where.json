@@ -1,0 +1,10 @@
+{
+  "jq": ".. | objects | select(has(\"code\")) | .code",
+  "flags": [
+    "-r"
+  ],
+  "input": "doctor.json",
+  "expected": "no-boards\nenv-override\n",
+  "count": 30,
+  "note": "Find the objects at any depth that have a key, and take that key. Input: `furrow doctor --json`."
+}

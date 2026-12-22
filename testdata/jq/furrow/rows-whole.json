@@ -1,0 +1,10 @@
+{
+  "jq": ".[]",
+  "flags": [
+    "-r"
+  ],
+  "input": "vocab-error-kinds.json",
+  "expected": "apply-failed\nboard-busy\nbody-conflict-marker\nclaim-held\nclaim-unnamed\ndoctor-unhealthy\nepic-active-clash\nepic-ambiguous\nepic-not-found\ngit-failed\ngit-missing\ninternal\nlint-errors\nno-git-repo\nnot-found\nquery-parse\nquery-type\nquery-unknown-field\nquery-unknown-flag\nreferenced\nrepo-ambiguous\nrepo-unknown\nschema-too-new\nschema-too-old\nschema-upgrade-required\nstale-read\nsync-busy\nsync-conflict\nsync-detached-head\nsync-interrupted\nsync-lock-stale\nsync-no-upstream\nsync-op-in-progress\nsync-push-rejected\nsync-stash-stranded\nsync-unmerged\nunknown-lane\nunknown-subcommand\nvalidation\nworktree-copy\n",
+  "count": 3,
+  "note": "Print each entry of an array of strings. Input: `furrow vocab error-kinds --json`."
+}
