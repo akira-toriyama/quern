@@ -7,6 +7,7 @@
 #   + gofmt               (CI has no format step)
 #   - go-bite             (needs a pull request's base and head)
 #   - the other OS        (CI runs Linux and macOS)
+#   - parity              (runs scripts/duckdb.sh, which downloads DuckDB)
 #   - golangci-lint and govulncheck when they are not installed: each is
 #     skipped with a line that says so
 set -eu
