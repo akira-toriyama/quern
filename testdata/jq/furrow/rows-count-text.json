@@ -8,5 +8,9 @@
   "input": "ls.json",
   "expected": "2\n",
   "count": 37,
-  "note": "Count the open rows whose title contains a string given on the command line. Input: `furrow ls --all --all-repos --json`."
+  "note": "Count the open rows whose title contains a string given on the command line. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select count(*) as n from stdin where lane not in ('done', 'icebox') and title like '%rye%'",
+  "duckdb": "[{\"n\":2}]\n",
+  "verdict": "same",
+  "stage": 2
 }

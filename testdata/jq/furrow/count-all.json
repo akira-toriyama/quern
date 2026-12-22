@@ -4,5 +4,9 @@
   "input": "ls.json",
   "expected": "10\n",
   "count": 149,
-  "note": "Count the rows. Input: `furrow ls --all --all-repos --json`."
+  "note": "Count the rows. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select count(*) as n from stdin",
+  "duckdb": "[{\"n\":10}]\n",
+  "verdict": "same",
+  "stage": 2
 }

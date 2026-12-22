@@ -6,5 +6,9 @@
   "input": "search.json",
   "expected": "[{\"id\":\"t-zfjes\",\"title\":\"Bake a rye loaf\",\"lane\":\"ready\",\"priority\":100,\"value\":4,\"effort\":2,\"labels\":[\"recipe\"],\"repos\":[\"acme/bakery\"],\"deps\":[\"t-20m6q\"],\"refs\":[],\"checklist\":[{\"text\":\"buy rye flour\",\"done\":false},{\"text\":\"bake\\tone loaf\",\"done\":false}],\"created\":\"2026-10-02T08:16:00Z\",\"updated\":\"2026-12-01T09:00:00Z\",\"closed\":null,\"epic\":\"e-p9n4t\",\"matched_field\":\"body\",\"snippet\":\"# Bake a rye loaf Use the dough from [[t-20m6q]]. ## Plan - mix the dough - rest it\",\"matches\":[{\"field\":\"body\",\"headings\":[],\"snippet\":\"Use the dough from [[t-20m6q]].\"},{\"field\":\"body\",\"headings\":[\"## Plan\"],\"snippet\":\"- mix the dough\"}]}]\n",
   "count": 6,
-  "note": "Keep whole rows, nested lists included. Input: `furrow search dough --all-repos --all-matches --json`."
+  "note": "Keep whole rows, nested lists included. Input: `furrow search dough --all-repos --all-matches --json`.",
+  "sql": "select * from stdin where lane not in ('done', 'icebox')",
+  "duckdb": "[{\"id\":\"t-zfjes\",\"title\":\"Bake a rye loaf\",\"lane\":\"ready\",\"priority\":100,\"value\":4,\"effort\":2,\"labels\":[\"recipe\"],\"repos\":[\"acme/bakery\"],\"deps\":[\"t-20m6q\"],\"refs\":[],\"checklist\":[{\"text\":\"buy rye flour\",\"done\":false},{\"text\":\"bake\\tone loaf\",\"done\":false}],\"created\":\"2026-10-02 08:16:00+00\",\"updated\":\"2026-12-01 09:00:00+00\",\"closed\":null,\"epic\":\"e-p9n4t\",\"matched_field\":\"body\",\"snippet\":\"# Bake a rye loaf Use the dough from [[t-20m6q]]. ## Plan - mix the dough - rest it\",\"matches\":[{\"field\":\"body\",\"headings\":[],\"snippet\":\"Use the dough from [[t-20m6q]].\"},{\"field\":\"body\",\"headings\":[\"## Plan\"],\"snippet\":\"- mix the dough\"}]}]\n",
+  "verdict": "same",
+  "stage": 1
 }

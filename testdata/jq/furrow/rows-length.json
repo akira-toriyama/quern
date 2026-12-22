@@ -6,5 +6,10 @@
   "input": "ls.json",
   "expected": "t-5dj55 0 0 A bread that sings\nt-j7gdw 0 0 Paint the shop sign\nt-gbnwf 0 1 特設ページを作る — 開店 9 時\nt-zfjes 2 1 Bake a rye loaf\nt-px1xt 0 0 Clean the oven\nt-yaqag 0 0 Try a honey glaze on the rye loaf\nt-8x1ja 0 0 Ask for a price list\nt-20m6q 2 0 Fix the \"sticky\" dough recipe\nt-z59dc 0 0 Sell the old oven\nt-m3q7f 0 0 Fix the kitchen radio\n",
   "count": 4,
-  "note": "Pick columns, with the lengths of lists. Input: `furrow ls --all --all-repos --json`."
+  "note": "Pick columns, with the lengths of lists. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select id, len(checklist) as checklist, len(deps) as deps, title from stdin",
+  "duckdb": "[{\"id\":\"t-5dj55\",\"checklist\":0,\"deps\":0,\"title\":\"A bread that sings\"},\n{\"id\":\"t-j7gdw\",\"checklist\":0,\"deps\":0,\"title\":\"Paint the shop sign\"},\n{\"id\":\"t-gbnwf\",\"checklist\":0,\"deps\":1,\"title\":\"特設ページを作る — 開店 9 時\"},\n{\"id\":\"t-zfjes\",\"checklist\":2,\"deps\":1,\"title\":\"Bake a rye loaf\"},\n{\"id\":\"t-px1xt\",\"checklist\":0,\"deps\":0,\"title\":\"Clean the oven\"},\n{\"id\":\"t-yaqag\",\"checklist\":0,\"deps\":0,\"title\":\"Try a honey glaze on the rye loaf\"},\n{\"id\":\"t-8x1ja\",\"checklist\":0,\"deps\":0,\"title\":\"Ask for a price list\"},\n{\"id\":\"t-20m6q\",\"checklist\":2,\"deps\":0,\"title\":\"Fix the \\\"sticky\\\" dough recipe\"},\n{\"id\":\"t-z59dc\",\"checklist\":0,\"deps\":0,\"title\":\"Sell the old oven\"},\n{\"id\":\"t-m3q7f\",\"checklist\":0,\"deps\":0,\"title\":\"Fix the kitchen radio\"}]\n",
+  "verdict": "shape",
+  "stage": 3,
+  "sql_note": "Columns instead of one string."
 }

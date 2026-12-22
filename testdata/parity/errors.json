@@ -1,0 +1,65 @@
+[
+  {
+    "name": "column-not-found",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, priorty from stdin",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "column-not-found-in-where",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priorty = 1",
+    "expect": "unsupported",
+    "error": "column-not-found"
+  },
+  {
+    "name": "table-not-found",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from tasks",
+    "expect": "same",
+    "error": "table-not-found"
+  },
+  {
+    "name": "function-not-found",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lenght(title) from stdin",
+    "expect": "unsupported",
+    "error": "function-not-found"
+  },
+  {
+    "name": "quote-that-is-not-closed",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select \"id from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "clause-without-a-condition",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "clauses-in-the-wrong-order",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin limit 1 where done",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comparison-of-a-list-and-a-number",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where labels = 1",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "comparison-of-a-string-column-and-a-time",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where title >= timestamptz '2026-12-14 00:00:00+09'",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  }
+]

@@ -4,5 +4,9 @@
   "input": "ls.json",
   "expected": "0\n",
   "count": 1,
-  "note": "Count the rows by the length of a string. No row has the key body, so the answer is 0. Input: `furrow ls --all --all-repos --json`."
+  "note": "Count the rows by the length of a string. No row has the key body, so the answer is 0. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select count(*) as n from stdin where length(body) > 0",
+  "duckdb_error": "Binder Error: Referenced column \"body\" not found in FROM clause!",
+  "verdict": "none",
+  "sql_note": "No row has the key body, and no schema lists it for this command, so it is an error in DuckDB and in quern. The error is the answer: no row has it."
 }

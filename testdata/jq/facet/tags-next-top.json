@@ -1,0 +1,14 @@
+{
+  "jq": "sort_by(-.windows, .name) | .[] | [.windows, .name] | @tsv",
+  "flags": [
+    "-r"
+  ],
+  "input": "tags-next.json",
+  "expected": "2\t190\n1\tarea/cli\n1\treview\n1\tweb\n",
+  "count": null,
+  "note": "The input is made by hand: the shape that `facet query --tags` is expected to print next. The tags, the most used first.",
+  "sql": "select windows, name from stdin order by windows desc, name",
+  "duckdb": "[{\"windows\":2,\"name\":\"190\"},\n{\"windows\":1,\"name\":\"area/cli\"},\n{\"windows\":1,\"name\":\"review\"},\n{\"windows\":1,\"name\":\"web\"}]\n",
+  "verdict": "same",
+  "stage": 1
+}

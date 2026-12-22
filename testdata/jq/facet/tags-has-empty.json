@@ -4,5 +4,12 @@
   "input": "tags-untagged.json",
   "expected": "false\n",
   "count": null,
-  "note": "Whether a tag is in use, when no window has a tag and the array is empty."
+  "note": "Whether a tag is in use, when no window has a tag and the array is empty.",
+  "sql": "select count(*) > 0 as used from stdin where json = 'web'",
+  "duckdb": "[{\"used\":false}]\n",
+  "verdict": "same",
+  "stage": 2,
+  "gaps": [
+    "condition in the select list"
+  ]
 }

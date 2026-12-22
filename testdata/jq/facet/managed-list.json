@@ -6,5 +6,10 @@
   "input": "windows.json",
   "expected": "43\tTextEdit\tplan.txt\tAlpha\t190\n46\tTextEdit\t作業メモ.txt\tAlpha\t\n48\tTextEdit\treview.txt\tAlpha\t190,area/cli,review\n76\tDictionary\tDictionary\tAlpha\t\n55\tTerminal\tadmin — -zsh — 141×42\tBeta\tweb\n59\tTextEdit\tdraft.txt\tBeta\t\n62\tFinder\tcapsule-seed\tGamma\t\n64\tTextEdit\tpad.txt\tGamma\t\n",
   "count": null,
-  "note": "A table of the managed windows, with the tags joined into one column."
+  "note": "A table of the managed windows, with the tags joined into one column.",
+  "sql": "select id, app, title, facet.workspace, facet.tags from stdin where facet is not null",
+  "duckdb": "[{\"id\":43,\"app\":\"TextEdit\",\"title\":\"plan.txt\",\"workspace\":\"Alpha\",\"tags\":[\"190\"]},\n{\"id\":46,\"app\":\"TextEdit\",\"title\":\"作業メモ.txt\",\"workspace\":\"Alpha\",\"tags\":[]},\n{\"id\":48,\"app\":\"TextEdit\",\"title\":\"review.txt\",\"workspace\":\"Alpha\",\"tags\":[\"190\",\"area/cli\",\"review\"]},\n{\"id\":76,\"app\":\"Dictionary\",\"title\":\"Dictionary\",\"workspace\":\"Alpha\",\"tags\":[]},\n{\"id\":55,\"app\":\"Terminal\",\"title\":\"admin — -zsh — 141×42\",\"workspace\":\"Beta\",\"tags\":[\"web\"]},\n{\"id\":59,\"app\":\"TextEdit\",\"title\":\"draft.txt\",\"workspace\":\"Beta\",\"tags\":[]},\n{\"id\":62,\"app\":\"Finder\",\"title\":\"capsule-seed\",\"workspace\":\"Gamma\",\"tags\":[]},\n{\"id\":64,\"app\":\"TextEdit\",\"title\":\"pad.txt\",\"workspace\":\"Gamma\",\"tags\":[]}]\n",
+  "verdict": "shape",
+  "stage": 1,
+  "sql_note": "The list is JSON instead of one string."
 }

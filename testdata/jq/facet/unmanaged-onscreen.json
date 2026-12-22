@@ -6,5 +6,9 @@
   "input": "windows.json",
   "expected": "{\"id\":71,\"app\":\"Calculator\",\"title\":\"Calculator\"}\n",
   "count": null,
-  "note": "Unmanaged windows that are on screen."
+  "note": "Unmanaged windows that are on screen.",
+  "sql": "select id, app, title from stdin where facet is null and onscreen",
+  "duckdb": "[{\"id\":71,\"app\":\"Calculator\",\"title\":\"Calculator\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

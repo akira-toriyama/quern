@@ -6,5 +6,9 @@
   "input": "windows.json",
   "expected": "10\tTextEdit\n6\tDictionary\n6\tFinder\n6\tTerminal\n5\tCalculator\n5\tCursorUIViewService\n1\tAccessibility\n1\tOpen and Save Panel Service\n1\tSpotlight\n",
   "count": null,
-  "note": "How many windows each app has, the most first."
+  "note": "How many windows each app has, the most first.",
+  "sql": "select count(*) as windows, app from stdin group by app order by windows desc, app",
+  "duckdb": "[{\"windows\":10,\"app\":\"TextEdit\"},\n{\"windows\":6,\"app\":\"Dictionary\"},\n{\"windows\":6,\"app\":\"Finder\"},\n{\"windows\":6,\"app\":\"Terminal\"},\n{\"windows\":5,\"app\":\"Calculator\"},\n{\"windows\":5,\"app\":\"CursorUIViewService\"},\n{\"windows\":1,\"app\":\"Accessibility\"},\n{\"windows\":1,\"app\":\"Open and Save Panel Service\"},\n{\"windows\":1,\"app\":\"Spotlight\"}]\n",
+  "verdict": "same",
+  "stage": 2
 }

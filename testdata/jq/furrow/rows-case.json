@@ -6,5 +6,10 @@
   "input": "epic-ls.json",
   "expected": "e-p9n4t\tacme/bakery\tACTIVE\tspring menu\ne-rpfha\tacme/bakery\t\tsomeday\ne-48qz6\tacme/bakery,acme/shop-site\t\t春のパン祭り\ne-8txmz\tacme/shop-site\t\twishes\ne-yz3gt\tacme/oven\t\told oven\n",
   "count": 12,
-  "note": "Pick columns, one of them chosen by a condition. Input: `furrow epic ls --all --all-repos --json`."
+  "note": "Pick columns, one of them chosen by a condition. Input: `furrow epic ls --all --all-repos --json`.",
+  "sql": "select id, repos, case when active then 'ACTIVE' else '' end as state, left(title, 90) as title from stdin",
+  "duckdb": "[{\"id\":\"e-p9n4t\",\"repos\":[\"acme/bakery\"],\"state\":\"ACTIVE\",\"title\":\"spring menu\"},\n{\"id\":\"e-rpfha\",\"repos\":[\"acme/bakery\"],\"state\":\"\",\"title\":\"someday\"},\n{\"id\":\"e-48qz6\",\"repos\":[\"acme/bakery\",\"acme/shop-site\"],\"state\":\"\",\"title\":\"春のパン祭り\"},\n{\"id\":\"e-8txmz\",\"repos\":[\"acme/shop-site\"],\"state\":\"\",\"title\":\"wishes\"},\n{\"id\":\"e-yz3gt\",\"repos\":[\"acme/oven\"],\"state\":\"\",\"title\":\"old oven\"}]\n",
+  "verdict": "shape",
+  "stage": 4,
+  "sql_note": "The list is JSON instead of one string."
 }

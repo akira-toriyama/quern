@@ -1,0 +1,14 @@
+{
+  "jq": ".[] | select(.name | startswith(\"area/\")) | .name",
+  "flags": [
+    "-r"
+  ],
+  "input": "tags-next.json",
+  "expected": "area/cli\n",
+  "count": null,
+  "note": "The input is made by hand: the shape that `facet query --tags` is expected to print next. The tags that start with a prefix.",
+  "sql": "select name from stdin where name like 'area/%'",
+  "duckdb": "[{\"name\":\"area/cli\"}]\n",
+  "verdict": "same",
+  "stage": 1
+}

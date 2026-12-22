@@ -7,7 +7,6 @@
 #   + gofmt               (CI has no format step)
 #   - go-bite             (needs a pull request's base and head)
 #   - the other OS        (CI runs Linux and macOS)
-#   - parity              (runs scripts/duckdb.sh, which downloads DuckDB)
 #   - golangci-lint and govulncheck when they are not installed: each is
 #     skipped with a line that says so
 set -eu
@@ -33,6 +32,9 @@ fi
 
 echo "→ go test -race"
 go test -race ./...
+
+echo "→ parity with DuckDB"
+sh scripts/parity.sh
 
 if command -v golangci-lint >/dev/null 2>&1; then
   # The list is the hub go-ci.yml LINT_FLOOR, byte for byte.

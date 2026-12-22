@@ -1,0 +1,102 @@
+[
+  {
+    "name": "empty-array",
+    "input": [],
+    "sql": "select id, lane from stdin",
+    "expect": "differs: D-001",
+    "returns": {"columns": ["id", "lane"], "rows": []}
+  },
+  {
+    "name": "no-input-at-all",
+    "input": "parity/inputs/nothing.txt",
+    "sql": "select id, lane from stdin",
+    "expect": "differs: D-001",
+    "returns": {"columns": ["id", "lane"], "rows": []}
+  },
+  {
+    "name": "furrow-ls-without-a-match",
+    "input": "jq/furrow/inputs/ls-empty.json",
+    "sql": "select id from stdin",
+    "expect": "differs: D-001",
+    "returns": {"columns": ["id"], "rows": []}
+  },
+  {
+    "name": "star-of-an-empty-array",
+    "input": [],
+    "sql": "select * from stdin",
+    "expect": "differs: D-001",
+    "returns": {"columns": [], "rows": []}
+  },
+  {
+    "name": "key-that-only-the-schema-lists",
+    "input": [
+      {"id": "a", "lane": "ready", "priority": 1, "repos": ["x", "y"], "updated": "2026-12-16T17:10:00+09:00"},
+      {"id": "b", "lane": "done", "repos": [], "updated": "2026-12-15T09:00:00+09:00"}
+    ],
+    "schema": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "due": {"type": "string", "format": "date"}}}},
+    "sql": "select id, due from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-002",
+    "returns": {"columns": ["id", "due"], "rows": [["a", null], ["b", null]]}
+  },
+  {
+    "name": "type-from-the-schema",
+    "input": [{"id": "a", "code": "2026-12-16"}],
+    "schema": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "code": {"type": "string"}}}},
+    "sql": "select id from stdin where code < '2026-9-1'",
+    "expect": "unsupported",
+    "then": "differs: D-003",
+    "returns": {"columns": ["id"], "rows": [["a"]]}
+  },
+  {
+    "name": "value-outside-the-schema",
+    "input": [
+      {"id": "a", "lane": "ready", "priority": 1, "repos": ["x", "y"], "updated": "2026-12-16T17:10:00+09:00"},
+      {"id": "b", "lane": "done", "repos": [], "updated": "2026-12-15T09:00:00+09:00"}
+    ],
+    "schema": {"type": "array", "items": {"type": "object", "properties": {"lane": {"enum": ["ready", "done"]}}}},
+    "sql": "select id from stdin where lane = 'redy'",
+    "expect": "unsupported",
+    "then": "differs: D-004",
+    "error": "value-not-in-schema"
+  },
+  {
+    "name": "list-index-zero",
+    "input": [
+      {"id": "a", "lane": "ready", "priority": 1, "repos": ["x", "y"], "updated": "2026-12-16T17:10:00+09:00"},
+      {"id": "b", "lane": "done", "repos": [], "updated": "2026-12-15T09:00:00+09:00"}
+    ],
+    "sql": "select id, repos[0] as first_repo from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-005",
+    "error": "zero-index"
+  },
+  {
+    "name": "time-as-it-was-written",
+    "input": [
+      {"id": "a", "lane": "ready", "priority": 1, "repos": ["x", "y"], "updated": "2026-12-16T17:10:00+09:00"},
+      {"id": "b", "lane": "done", "repos": [], "updated": "2026-12-15T09:00:00+09:00"}
+    ],
+    "sql": "select updated from stdin",
+    "expect": "differs: D-006",
+    "returns": {"columns": ["updated"], "rows": [["2026-12-16T17:10:00+09:00"], ["2026-12-15T09:00:00+09:00"]]}
+  },
+  {
+    "name": "uuid-as-it-was-written",
+    "input": [{"u": "550E8400-E29B-41D4-A716-446655440000"}],
+    "sql": "select u from stdin",
+    "expect": "differs: D-006",
+    "returns": {"columns": ["u"], "rows": [["550E8400-E29B-41D4-A716-446655440000"]]}
+  },
+  {
+    "name": "groups-in-the-order-of-the-input",
+    "input": [
+      {"id": "a", "lane": "ready", "priority": 1, "repos": ["x", "y"], "updated": "2026-12-16T17:10:00+09:00"},
+      {"id": "b", "lane": "done", "repos": [], "updated": "2026-12-15T09:00:00+09:00"}
+    ],
+    "sql": "select lane, count(*) as n from stdin group by lane",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["lane", "n"], "rows": [["ready", 1], ["done", 1]]}
+  }
+]

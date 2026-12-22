@@ -6,5 +6,9 @@
   "input": "windows.json",
   "expected": "plan.txt\n作業メモ.txt\nreview.txt\ndraft.txt\npad.txt\n",
   "count": null,
-  "note": "Titles of the windows of one app, without the untitled helper windows."
+  "note": "Titles of the windows of one app, without the untitled helper windows.",
+  "sql": "select title from stdin where app = 'TextEdit' and title <> ''",
+  "duckdb": "[{\"title\":\"plan.txt\"},\n{\"title\":\"作業メモ.txt\"},\n{\"title\":\"review.txt\"},\n{\"title\":\"draft.txt\"},\n{\"title\":\"pad.txt\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

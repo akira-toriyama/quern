@@ -6,5 +6,9 @@
   "input": "ls.json",
   "expected": "t-m3q7f\n",
   "count": 14,
-  "note": "Take the first row that passes a filter. Input: `furrow ls --all --all-repos --json`."
+  "note": "Take the first row that passes a filter. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select id from stdin where lane = 'icebox' limit 1",
+  "duckdb": "[{\"id\":\"t-m3q7f\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

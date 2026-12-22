@@ -6,5 +6,13 @@
   "input": "stats.json",
   "expected": "{\"total\":7,\"drafts\":1,\"unlabeled\":2,\"by_label\":8,\"by_repo\":7}\n",
   "count": 35,
-  "note": "Pick keys, and reduce nested lists to a sum. Input: `furrow stats --all-repos --since 2026-11-01 --json`."
+  "note": "Pick keys, and reduce nested lists to a sum. Input: `furrow stats --all-repos --since 2026-11-01 --json`.",
+  "sql": "select total, drafts, unlabeled, (select sum(l.count) from unnest(by_label) u(l)) as by_label, (select sum(r.count) from unnest(by_repo) u(r)) as by_repo from stdin",
+  "duckdb": "[{\"total\":7,\"drafts\":1,\"unlabeled\":2,\"by_label\":\"8\",\"by_repo\":\"7\"}]\n",
+  "verdict": "same",
+  "stage": 3,
+  "gaps": [
+    "subquery"
+  ],
+  "sql_note": "DuckDB prints a sum of integers as a string in JSON, because its type is HUGEINT."
 }

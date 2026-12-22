@@ -1,0 +1,120 @@
+[
+  {
+    "name": "field",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select id, facet.workspace from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "field-with-the-table",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select stdin.facet.workspace as ws from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "struct",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select id, frame from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "struct-that-is-null-in-some-rows",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select id, facet from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "list-in-a-struct",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select id, facet.tags as tags from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "boolean-field",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select id from stdin where facet.floating",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-boolean-field",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select id from stdin where not facet.floating",
+    "expect": "unsupported"
+  },
+  {
+    "name": "field-is-not-true",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select id from stdin where facet.floating is not true",
+    "expect": "unsupported"
+  },
+  {
+    "name": "struct-is-null",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select id, app from stdin where facet is null",
+    "expect": "unsupported"
+  },
+  {
+    "name": "filter-on-a-field",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select id, title from stdin where facet.workspace = 'Alpha' order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "order-by-a-field",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select id from stdin order by frame.w desc, frame.x, id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "field-that-does-not-exist",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select facet.nope from stdin",
+    "expect": "unsupported",
+    "error": "column-not-found"
+  },
+  {
+    "name": "field-of-an-object-that-is-always-null",
+    "input": [
+      {"id": 1, "facet": null},
+      {"id": 2, "facet": null}
+    ],
+    "sql": "select id, facet.tags as tags from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "first-element",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, labels[1] as label from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "last-element",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, labels[-1] as label from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "element-past-the-end",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, labels[9] as label from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "slice",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, labels[1:1] as l from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "field-of-an-element",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, steps[1].text as step from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "element-of-a-field",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select id, facet.tags[1] as tag from stdin",
+    "expect": "unsupported"
+  }
+]

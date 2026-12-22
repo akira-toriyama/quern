@@ -4,5 +4,10 @@
   "input": "windows.json",
   "expected": "38\n",
   "count": null,
-  "note": "How many windows do not float. `not` turns null into true, so unmanaged windows count too."
+  "note": "How many windows do not float. `not` turns null into true, so unmanaged windows count too.",
+  "sql": "select count(*) as n from stdin where facet.floating is distinct from true",
+  "duckdb": "[{\"n\":38}]\n",
+  "verdict": "same",
+  "stage": 2,
+  "sql_note": "where not facet.floating counts 5: it leaves out the 33 windows whose facet is null."
 }

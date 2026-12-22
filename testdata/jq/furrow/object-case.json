@@ -6,5 +6,10 @@
   "input": "epic-show.json",
   "expected": "e-p9n4t:open+active\n",
   "count": 17,
-  "note": "Choose a word by a condition. Input: `furrow epic show <epic> --json`."
+  "note": "Choose a word by a condition. Input: `furrow epic show <epic> --json`.",
+  "sql": "select id, case when closed is null then 'open' else 'closed' end as state, active from stdin",
+  "duckdb": "[{\"id\":\"e-p9n4t\",\"state\":\"open\",\"active\":true}]\n",
+  "verdict": "shape",
+  "stage": 4,
+  "sql_note": "Columns instead of one string."
 }

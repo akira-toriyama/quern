@@ -6,5 +6,9 @@
   "input": "ls.json",
   "expected": "t-j7gdw\tbacklog\t100\tPaint the shop sign\nt-gbnwf\tbacklog\t110\t特設ページを作る — 開店 9 時\nt-yaqag\tin-progress\t100\tTry a honey glaze on the rye loaf\nt-5dj55\tinbox\t100\tA bread that sings\nt-zfjes\tready\t100\tBake a rye loaf\nt-px1xt\tready\t110\tClean the oven\nt-8x1ja\twaiting\t100\tAsk for a price list\n",
   "count": 13,
-  "note": "Filter, then sort by two columns. Input: `furrow ls --all --all-repos --json`."
+  "note": "Filter, then sort by two columns. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select id, lane, priority, title from stdin where lane not in ('done', 'icebox') order by lane, priority",
+  "duckdb": "[{\"id\":\"t-j7gdw\",\"lane\":\"backlog\",\"priority\":100,\"title\":\"Paint the shop sign\"},\n{\"id\":\"t-gbnwf\",\"lane\":\"backlog\",\"priority\":110,\"title\":\"特設ページを作る — 開店 9 時\"},\n{\"id\":\"t-yaqag\",\"lane\":\"in-progress\",\"priority\":100,\"title\":\"Try a honey glaze on the rye loaf\"},\n{\"id\":\"t-5dj55\",\"lane\":\"inbox\",\"priority\":100,\"title\":\"A bread that sings\"},\n{\"id\":\"t-zfjes\",\"lane\":\"ready\",\"priority\":100,\"title\":\"Bake a rye loaf\"},\n{\"id\":\"t-px1xt\",\"lane\":\"ready\",\"priority\":110,\"title\":\"Clean the oven\"},\n{\"id\":\"t-8x1ja\",\"lane\":\"waiting\",\"priority\":100,\"title\":\"Ask for a price list\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

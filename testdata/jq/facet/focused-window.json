@@ -4,5 +4,9 @@
   "input": "windows.json",
   "expected": "48\n",
   "count": null,
-  "note": "The id of the focused window."
+  "note": "The id of the focused window.",
+  "sql": "select id from stdin where focused",
+  "duckdb": "[{\"id\":48}]\n",
+  "verdict": "same",
+  "stage": 1
 }

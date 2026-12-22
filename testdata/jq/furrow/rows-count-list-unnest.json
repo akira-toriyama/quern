@@ -4,5 +4,9 @@
   "input": "search.json",
   "expected": "1\n",
   "count": 2,
-  "note": "Count the nested entries that pass a filter, inside the rows that pass another. Input: `furrow search dough --all-repos --all-matches --json`."
+  "note": "Count the nested entries that pass a filter, inside the rows that pass another. Input: `furrow search dough --all-repos --all-matches --json`.",
+  "sql": "select count(*) as n from stdin, unnest(matches) u(m) where matched_field = 'title' and m.field = 'body' and len(m.headings) = 0 and m.snippet like 'The %'",
+  "duckdb": "[{\"n\":1}]\n",
+  "verdict": "same",
+  "stage": 3
 }

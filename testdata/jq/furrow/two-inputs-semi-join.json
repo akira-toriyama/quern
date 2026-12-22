@@ -8,5 +8,10 @@
   "input": "ls.json",
   "expected": "5\n",
   "count": 1,
-  "note": "Count the rows whose epic is in a list given on the command line. Input: `furrow ls --all --all-repos --json`."
+  "note": "Count the rows whose epic is in a list given on the command line. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select count(*) as n from stdin where epic in ('e-p9n4t', 'e-48qz6')",
+  "duckdb": "[{\"n\":5}]\n",
+  "verdict": "same",
+  "stage": 2,
+  "sql_note": "The list is written into the SQL."
 }

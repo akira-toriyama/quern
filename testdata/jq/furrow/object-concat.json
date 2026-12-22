@@ -6,5 +6,10 @@
   "input": "show.json",
   "expected": "ready Bake a rye loaf\n",
   "count": 10,
-  "note": "Join two strings with +. Input: `furrow show <id> --json`."
+  "note": "Join two strings with +. Input: `furrow show <id> --json`.",
+  "sql": "select lane, title from stdin",
+  "duckdb": "[{\"lane\":\"ready\",\"title\":\"Bake a rye loaf\"}]\n",
+  "verdict": "shape",
+  "stage": 1,
+  "sql_note": "Columns instead of one string."
 }
