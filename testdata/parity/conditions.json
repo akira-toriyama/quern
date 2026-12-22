@@ -1,0 +1,44 @@
+[
+  {
+    "name": "case-when",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, case when priority >= 100 then 'high' when priority >= 40 then 'mid' else 'low' end as p from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-without-else",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, case when lane = 'done' then 1 end as d from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-of-a-value",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, case lane when 'done' then 'x' when 'ready' then ' ' else '?' end as mark from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-in-order-by",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin order by case when lane = 'ready' then 0 else 1 end, id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-in-an-aggregate",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select sum(case when done then 1 else 0 end) as n from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "nullif",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, nullif(title, '') as title from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "if",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, if(done, 'x', ' ') as mark from stdin",
+    "expect": "unsupported"
+  }
+]

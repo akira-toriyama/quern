@@ -1,0 +1,147 @@
+[
+  {
+    "name": "count-star",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as n from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "count-star-without-an-alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "count-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(value) as n, count(lane) as lanes from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "count-distinct",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(distinct value) as n from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "count-with-where",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as n from stdin where lane = 'done'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "sum",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select sum(value) as total, sum(size) as size from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "sum-of-no-rows",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select sum(value) as total, count(*) as n from stdin where lane = 'redy'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "min-and-max",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select min(priority) as low, max(priority) as high, min(title) as first from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "min-and-max-of-times",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select min(updated) as first, max(due) as last from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "avg",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select avg(value) as mean, avg(size) as size from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "aggregates-of-a-null-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(closed) as n, max(closed) as m, sum(closed) as s from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "group-by",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, count(*) as n from stdin group by lane order by lane",
+    "expect": "unsupported"
+  },
+  {
+    "name": "group-by-without-order",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select priority, count(*) as n from stdin group by priority",
+    "expect": "unsupported"
+  },
+  {
+    "name": "group-by-two-columns",
+    "input": "jq/furrow/inputs/ls.json",
+    "sql": "select lane, priority, count(*) as n from stdin group by lane, priority order by lane, priority",
+    "expect": "unsupported"
+  },
+  {
+    "name": "group-by-position",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, sum(priority) as p from stdin group by 1 order by 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "group-by-alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select coalesce(lane, '-') as l, count(*) as n from stdin group by l order by l",
+    "expect": "unsupported"
+  },
+  {
+    "name": "group-by-all",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, done, count(*) as n from stdin group by all order by all",
+    "expect": "unsupported"
+  },
+  {
+    "name": "group-by-a-field",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select facet.workspace as ws, count(*) as n from stdin group by facet.workspace order by ws",
+    "expect": "unsupported"
+  },
+  {
+    "name": "order-by-the-count",
+    "input": "jq/furrow/inputs/ls.json",
+    "sql": "select lane, count(*) as n from stdin group by lane order by n desc, lane",
+    "expect": "unsupported"
+  },
+  {
+    "name": "having",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, count(*) as n from stdin group by lane having count(*) > 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "having-alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, count(*) as n from stdin group by lane having n > 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "column-outside-group-by",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, count(*) as n from stdin group by lane",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "distinct",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select distinct priority from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "distinct-rows",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select distinct lane, value from stdin order by lane, value",
+    "expect": "unsupported"
+  }
+]

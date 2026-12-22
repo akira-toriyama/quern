@@ -1,0 +1,80 @@
+[
+  {
+    "name": "cast-to-a-date",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, updated::date as d from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "date-trunc",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, date_trunc('day', updated) as d from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "date-trunc-of-a-date",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, date_trunc('month', due) as m from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "extract",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, extract(hour from updated) as h, date_part('month', due) as m, year(due) as y from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "date-diff",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, date_diff('day', due, date '2026-12-22') as days from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "difference-of-dates",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, due - date '2026-12-01' as days from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "difference-of-times",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select max(updated) - min(updated) as span from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "add-an-interval",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, updated + interval 1 day as next, due + interval 1 month as m from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "older-than-an-interval",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where updated < timestamptz '2026-12-16T18:00:00+09:00' - interval '2 days'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "strftime",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, strftime(updated, '%Y-%m') as month from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "group-by-day",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select updated::date as d, count(*) as n from stdin group by d order by d",
+    "expect": "unsupported"
+  },
+  {
+    "name": "group-by-day-of-furrow-ls",
+    "input": "jq/furrow/inputs/ls.json",
+    "sql": "select created::date as d, count(*) as n from stdin group by all order by d",
+    "expect": "unsupported"
+  },
+  {
+    "name": "now",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where updated < now()",
+    "expect": "unsupported"
+  }
+]

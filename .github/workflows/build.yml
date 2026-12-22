@@ -53,8 +53,8 @@ jobs:
           go build -o bin/quern ./cmd/quern
           sh scripts/smoke.sh bin/quern
 
-  # The DuckDB the tests compare quern against. scripts/duckdb.sh pins it and
-  # says how to run it.
+  # quern and the pinned DuckDB on the same input and SQL. scripts/parity.sh is
+  # shared with scripts/check.sh, and scripts/duckdb.sh pins DuckDB.
   parity:
     strategy:
       fail-fast: false
@@ -66,6 +66,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
 
       - name: DuckDB is the pinned version
         run: |
@@ -73,3 +77,6 @@ jobs:
           got="$("$duckdb" -no-init -json -c "select version() as version")"
           echo "$got"
           [ "$got" = '[{"version":"v2.0.1"}]' ]
+
+      - name: quern gives the results of DuckDB
+        run: sh scripts/parity.sh

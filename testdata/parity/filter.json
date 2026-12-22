@@ -1,0 +1,250 @@
+[
+  {
+    "name": "equal",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane = 'done'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "equal-of-furrow-ls",
+    "input": "jq/furrow/inputs/ls.json",
+    "sql": "select id, title from stdin where lane = 'ready'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "equal-to-a-number",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = 40",
+    "expect": "unsupported"
+  },
+  {
+    "name": "equal-to-a-number-in-quotes",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = '40'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "equal-to-a-word-for-a-number",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = 'high'",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "not-equal",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where value != 3",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-equal-with-angle-brackets",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane <> 'done'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "less-and-greater",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority > 7 and priority < 100",
+    "expect": "unsupported"
+  },
+  {
+    "name": "at-least-and-at-most",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority >= 40 and priority <= 40",
+    "expect": "unsupported"
+  },
+  {
+    "name": "less-than-a-string",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where title < 'Q'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "fractions",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where size > 0.25",
+    "expect": "unsupported"
+  },
+  {
+    "name": "boolean-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where done",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-boolean-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where not done",
+    "expect": "unsupported"
+  },
+  {
+    "name": "and-before-or",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane = 'ready' or lane = 'done' and value = 5",
+    "expect": "unsupported"
+  },
+  {
+    "name": "parentheses",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where (lane = 'ready' or lane = 'done') and value = 5",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-of-a-null-condition",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where not (value = 3)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "or-with-null",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where value = 5 or lane is null",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane in ('ready', 'review')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-numbers",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority in (7, 100)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-in",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane not in ('done')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-in-with-null",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane not in ('done', null)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "is-null",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where value is null",
+    "expect": "unsupported"
+  },
+  {
+    "name": "is-not-null",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane is not null",
+    "expect": "unsupported"
+  },
+  {
+    "name": "is-null-where-the-key-is-missing",
+    "input": "jq/furrow/inputs/ls.json",
+    "sql": "select id from stdin where epic is null",
+    "expect": "unsupported"
+  },
+  {
+    "name": "is-distinct-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where value is distinct from 3",
+    "expect": "unsupported"
+  },
+  {
+    "name": "is-not-distinct-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane is not distinct from null",
+    "expect": "unsupported"
+  },
+  {
+    "name": "like",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where title like '%tab%'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "like-one-character",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane like 'd_ne'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "like-keeps-case",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where title like 'paint%'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-like",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane not like 'd%'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "like-with-escape",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where title like '%$\\%' escape '$'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "null-in-every-row",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where closed = 'x'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "null-in-every-row-is-distinct",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where closed is distinct from 'x'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "coalesce",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where coalesce(value, 0) < 3",
+    "expect": "unsupported"
+  },
+  {
+    "name": "zero-rows",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, lane from stdin where lane = 'redy'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "date-literal",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where due <= '2026-12-20'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "time-literal-without-an-offset",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where updated >= '2026-12-14'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "time-literal-with-an-offset",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where updated >= '2026-12-16T00:00:00Z'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "time-literal-that-is-no-time",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where updated > 'x'",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "comparison-of-columns",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority > value",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unicode",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where title = '特設ページを作る'",
+    "expect": "unsupported"
+  }
+]

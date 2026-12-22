@@ -4,6 +4,9 @@ version: "2"
 
 run:
   timeout: 3m
+  # Without the tag the linters skip the tests that need DuckDB.
+  build-tags:
+    - parity
 
 linters:
   enable:
@@ -31,6 +34,11 @@ linters:
       - path: _test\.go
         linters:
           - errcheck
+          - gosec
+      # test/oracle is a test helper in a plain .go file, because tests of
+      # several packages import it. Running a program is its job.
+      - path: ^test/
+        linters:
           - gosec
 
 formatters:
