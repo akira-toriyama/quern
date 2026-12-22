@@ -1,0 +1,10 @@
+{
+  "jq": ".. | .id? // empty",
+  "flags": [
+    "-r"
+  ],
+  "input": "set.json",
+  "expected": "t-zfjes\nt-zfjes\n",
+  "count": 41,
+  "note": "Find every id at any depth. Input: `furrow set <id> --value 5 --json`."
+}

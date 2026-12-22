@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | [.id, .lane, (.epic // \"-\"), .matched_field, (.title|.[0:20])] | @tsv",
+  "flags": [
+    "-r"
+  ],
+  "input": "search.json",
+  "expected": "t-zfjes\tready\te-p9n4t\tbody\tBake a rye loaf\nt-20m6q\tdone\te-p9n4t\ttitle\tFix the \"sticky\" dou\n",
+  "count": 24,
+  "note": "Pick columns, with the title cut to a length. Input: `furrow search dough --all-repos --all-matches --json`."
+}

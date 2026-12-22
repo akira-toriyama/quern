@@ -1,0 +1,10 @@
+{
+  "jq": ".lane+\" \"+.title",
+  "flags": [
+    "-r"
+  ],
+  "input": "show.json",
+  "expected": "ready Bake a rye loaf\n",
+  "count": 10,
+  "note": "Join two strings with +. Input: `furrow show <id> --json`."
+}

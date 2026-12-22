@@ -1,0 +1,10 @@
+{
+  "jq": "map(.epic)|unique",
+  "flags": [
+    "-c"
+  ],
+  "input": "ls.json",
+  "expected": "[null,\"e-48qz6\",\"e-8txmz\",\"e-p9n4t\",\"e-rpfha\",\"e-yz3gt\"]\n",
+  "count": 8,
+  "note": "List the distinct values of a column. null is one of them. Input: `furrow ls --all --all-repos --json`."
+}

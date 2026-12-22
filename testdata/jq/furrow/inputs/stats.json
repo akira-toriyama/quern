@@ -1,0 +1,75 @@
+{
+  "total": 7,
+  "drafts": 1,
+  "unlabeled": 2,
+  "by_lane": [
+    {
+      "lane": "inbox",
+      "count": 1
+    },
+    {
+      "lane": "backlog",
+      "count": 1
+    },
+    {
+      "lane": "ready",
+      "count": 2
+    },
+    {
+      "lane": "in-progress",
+      "count": 1
+    },
+    {
+      "lane": "waiting",
+      "count": 1
+    },
+    {
+      "lane": "done",
+      "count": 1
+    },
+    {
+      "lane": "icebox",
+      "count": 0
+    }
+  ],
+  "by_repo": [
+    {
+      "repo": "acme/bakery",
+      "count": 5
+    },
+    {
+      "repo": "acme/shop-site",
+      "count": 2
+    }
+  ],
+  "by_label": [
+    {
+      "label": "kitchen",
+      "count": 3
+    },
+    {
+      "label": "recipe",
+      "count": 3
+    },
+    {
+      "label": "design/print",
+      "count": 1
+    },
+    {
+      "label": "web",
+      "count": 1
+    }
+  ],
+  "window": {
+    "since": "2026-11-01T00:00:00Z",
+    "created_ids": [
+      "t-px1xt",
+      "t-8x1ja",
+      "t-yaqag",
+      "t-5dj55"
+    ],
+    "closed_ids": [
+      "t-20m6q"
+    ]
+  }
+}

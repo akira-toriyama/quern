@@ -1,0 +1,62 @@
+[
+  {
+    "after": {
+      "id": "t-px1xt",
+      "title": "Clean the oven",
+      "lane": "done",
+      "priority": 120,
+      "value": 3,
+      "effort": 1,
+      "labels": [
+        "kitchen"
+      ],
+      "repos": [
+        "acme/bakery"
+      ],
+      "deps": [],
+      "refs": [],
+      "checklist": [],
+      "created": "2026-11-01T06:00:00Z",
+      "updated": "2026-12-22T08:22:15Z",
+      "closed": "2026-12-22T08:22:15Z",
+      "due": "2026-11-30T23:59:59Z"
+    },
+    "before": {
+      "id": "t-px1xt",
+      "title": "Clean the oven",
+      "lane": "ready",
+      "priority": 110,
+      "value": 3,
+      "effort": 1,
+      "labels": [
+        "kitchen"
+      ],
+      "repos": [
+        "acme/bakery"
+      ],
+      "deps": [],
+      "refs": [],
+      "checklist": [],
+      "created": "2026-11-01T06:00:00Z",
+      "updated": "2026-11-23T06:00:00Z",
+      "closed": null,
+      "due": "2026-11-30T23:59:59Z",
+      "repeat": "FREQ=WEEKLY;BYDAY=MO",
+      "repeat_anchor": "2026-11-30T23:59:59Z"
+    },
+    "changed": [
+      "lane",
+      "priority",
+      "closed",
+      "repeat",
+      "repeat_anchor"
+    ],
+    "repeat_report": {
+      "occurrence": "t-xbgaw",
+      "due": "2026-12-28T23:59:59Z",
+      "lapsed": 3,
+      "completed": false,
+      "settled": "2026-12-22T23:59:59Z"
+    }
+  }
+]

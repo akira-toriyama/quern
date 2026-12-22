@@ -1,0 +1,10 @@
+{
+  "jq": ".tasks | map({(.id): (if .repeat then \"R\" else \"-\" end)}) | add // {}",
+  "flags": [
+    "-c"
+  ],
+  "input": "set-preview.json",
+  "expected": "{\"t-px1xt\":\"R\",\"t-yaqag\":\"-\"}\n",
+  "count": 11,
+  "note": "Build one object whose keys are values of the rows. Input: `furrow set -q 'label:kitchen lane:ready,in-progress' --value 2 --json`."
+}

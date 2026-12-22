@@ -1,0 +1,10 @@
+{
+  "jq": "sort_by(-(.value / .effort))|map(.title)",
+  "flags": [
+    "-c"
+  ],
+  "input": "next.json",
+  "expected": "[\"Clean the oven\",\"Bake a rye loaf\",\"Try a honey glaze on the rye loaf\"]\n",
+  "count": 2,
+  "note": "Sort by a quotient, largest first. Input: `furrow next --all-repos --json`."
+}

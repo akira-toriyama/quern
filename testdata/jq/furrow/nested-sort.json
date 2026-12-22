@@ -1,0 +1,10 @@
+{
+  "jq": ".by_repo|sort_by(.repo)",
+  "flags": [
+    "-c"
+  ],
+  "input": "stats.json",
+  "expected": "[{\"repo\":\"acme/bakery\",\"count\":5},{\"repo\":\"acme/shop-site\",\"count\":2}]\n",
+  "count": 3,
+  "note": "Sort a nested list. Input: `furrow stats --all-repos --since 2026-11-01 --json`."
+}

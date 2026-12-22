@@ -1,0 +1,13 @@
+{
+  "jq": "($e[0] | map(select(.standing and .closed==null) | .id)) as $s | [.[] | select(.epic as $x | $s | index($x)) | .lane] | group_by(.) | map(\"\\(.[0]) \\(length)\") | .[]",
+  "flags": [
+    "-r",
+    "--slurpfile",
+    "e",
+    "inputs/epic-ls.json"
+  ],
+  "input": "ls.json",
+  "expected": "icebox 1\nwaiting 1\n",
+  "count": 6,
+  "note": "Keep the rows whose epic passes a filter in a second input, then count per value. Input: `furrow ls --all --all-repos --json`."
+}

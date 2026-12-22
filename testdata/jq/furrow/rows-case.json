@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | [.id, (.repos // [] | join(\",\")), (if .active then \"ACTIVE\" else \"\" end), (.title[0:90])] | @tsv",
+  "flags": [
+    "-r"
+  ],
+  "input": "epic-ls.json",
+  "expected": "e-p9n4t\tacme/bakery\tACTIVE\tspring menu\ne-rpfha\tacme/bakery\t\tsomeday\ne-48qz6\tacme/bakery,acme/shop-site\t\t春のパン祭り\ne-8txmz\tacme/shop-site\t\twishes\ne-yz3gt\tacme/oven\t\told oven\n",
+  "count": 12,
+  "note": "Pick columns, one of them chosen by a condition. Input: `furrow epic ls --all --all-repos --json`."
+}

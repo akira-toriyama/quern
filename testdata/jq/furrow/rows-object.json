@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | {id, matched_field, snippet}",
+  "flags": [
+    "-c"
+  ],
+  "input": "search.json",
+  "expected": "{\"id\":\"t-zfjes\",\"matched_field\":\"body\",\"snippet\":\"# Bake a rye loaf Use the dough from [[t-20m6q]]. ## Plan - mix the dough - rest it\"}\n{\"id\":\"t-20m6q\",\"matched_field\":\"title\",\"snippet\":\"Fix the \\\"sticky\\\" dough recipe\"}\n",
+  "count": 52,
+  "note": "Pick columns of every row, one JSON object per line. Input: `furrow search dough --all-repos --all-matches --json`."
+}

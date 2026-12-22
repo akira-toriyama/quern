@@ -1,0 +1,10 @@
+{
+  "jq": "[.[]|select((.meta|length)>0)|.meta|to_entries[]|\"\\(.key)=\\(.value)\"]|.[0:14][]",
+  "flags": [
+    "-r"
+  ],
+  "input": "epic-ls.json",
+  "expected": "owner=Ann \"Crumb\" Lee\nseason=spring\n",
+  "count": 1,
+  "note": "Print the entries of a free-form object as key=value. Input: `furrow epic ls --all --all-repos --json`."
+}

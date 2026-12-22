@@ -1,0 +1,10 @@
+{
+  "jq": "group_by(.lane)|map({(.[0].lane):map(.id)})",
+  "flags": [
+    "-c"
+  ],
+  "input": "ls.json",
+  "expected": "[{\"backlog\":[\"t-j7gdw\",\"t-gbnwf\"]},{\"done\":[\"t-20m6q\",\"t-z59dc\"]},{\"icebox\":[\"t-m3q7f\"]},{\"in-progress\":[\"t-yaqag\"]},{\"inbox\":[\"t-5dj55\"]},{\"ready\":[\"t-zfjes\",\"t-px1xt\"]},{\"waiting\":[\"t-8x1ja\"]}]\n",
+  "count": 6,
+  "note": "List the ids of each group. Input: `furrow ls --all --all-repos --json`."
+}

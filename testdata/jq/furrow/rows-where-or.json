@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.active==true or .pinned==true) | {id,title,repos,pinned}",
+  "flags": [
+    "-c"
+  ],
+  "input": "epic-ls.json",
+  "expected": "{\"id\":\"e-p9n4t\",\"title\":\"spring menu\",\"repos\":[\"acme/bakery\"],\"pinned\":false}\n{\"id\":\"e-rpfha\",\"title\":\"someday\",\"repos\":[\"acme/bakery\"],\"pinned\":true}\n",
+  "count": 2,
+  "note": "Keep the rows that meet one of two conditions on different columns. Input: `furrow epic ls --all --all-repos --json`."
+}

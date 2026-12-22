@@ -1,0 +1,8 @@
+{
+  "jq": "length",
+  "flags": [],
+  "input": "ls.json",
+  "expected": "10\n",
+  "count": 149,
+  "note": "Count the rows. Input: `furrow ls --all --all-repos --json`."
+}

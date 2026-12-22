@@ -1,0 +1,8 @@
+{
+  "jq": "[.[]|select((.labels|length)==0)]|length",
+  "flags": [],
+  "input": "ls.json",
+  "expected": "4\n",
+  "count": 6,
+  "note": "Count the rows whose list is empty. Input: `furrow ls --all --all-repos --json`."
+}

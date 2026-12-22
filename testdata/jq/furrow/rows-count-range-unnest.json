@@ -1,0 +1,10 @@
+{
+  "jq": "[.[]|select((.meta|length)>0)|.meta|to_entries[]|.value|length]|\"values=\\(length) max_len=\\(max) empty=\\(map(select(.==0))|length)\"",
+  "flags": [
+    "-r"
+  ],
+  "input": "epic-ls.json",
+  "expected": "values=2 max_len=15 empty=0\n",
+  "count": 1,
+  "note": "Count and measure the values of a free-form object. Input: `furrow epic ls --all --all-repos --json`."
+}

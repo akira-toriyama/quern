@@ -1,0 +1,10 @@
+{
+  "jq": "[.[]|select((.labels//[])|index(\"kitchen\"))|{id,lane,repos}]",
+  "flags": [
+    "-c"
+  ],
+  "input": "ls.json",
+  "expected": "[{\"id\":\"t-px1xt\",\"lane\":\"ready\",\"repos\":[\"acme/bakery\"]},{\"id\":\"t-yaqag\",\"lane\":\"in-progress\",\"repos\":[\"acme/bakery\"]},{\"id\":\"t-20m6q\",\"lane\":\"done\",\"repos\":[\"acme/bakery\"]}]\n",
+  "count": 14,
+  "note": "Keep the rows whose list holds a value. Input: `furrow ls --all --all-repos --json`."
+}

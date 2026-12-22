@@ -1,0 +1,8 @@
+{
+  "jq": "[.[]|select(.title|test(\"(rye|oven)\"))]|length",
+  "flags": [],
+  "input": "ls.json",
+  "expected": "4\n",
+  "count": 2,
+  "note": "Count the rows whose title matches a regular expression. Input: `furrow ls --all --all-repos --json`."
+}

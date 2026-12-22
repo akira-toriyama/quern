@@ -1,0 +1,8 @@
+{
+  "jq": "[.[].matches[] | select(.headings == null)] | length",
+  "flags": [],
+  "input": "search.json",
+  "expected": "0\n",
+  "count": 1,
+  "note": "Count the nested entries by null. The answer is 0. Input: `furrow search dough --all-repos --all-matches --json`."
+}

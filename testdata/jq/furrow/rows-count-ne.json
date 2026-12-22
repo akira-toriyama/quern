@@ -1,0 +1,8 @@
+{
+  "jq": "[.[] | select(.lane != \"done\" and .lane != \"icebox\") | .id] | length",
+  "flags": [],
+  "input": "ls-empty.json",
+  "expected": "0\n",
+  "count": 3,
+  "note": "Count the rows whose value is not one of two. The input is an empty array, so no column exists. Input: `furrow ls --all-repos -q 'title:nothing-like-this' --json`."
+}

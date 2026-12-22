@@ -1,0 +1,10 @@
+{
+  "jq": ".[0].id",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "t-5dj55\n",
+  "count": 125,
+  "note": "Take one field of the first row. Input: `furrow ls --all --all-repos --json`."
+}

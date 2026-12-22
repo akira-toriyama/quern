@@ -1,0 +1,10 @@
+{
+  "jq": "[.[] | select(.closed==null and .title==\"spring menu\" and (.meta|has(\"season\")))] | map(\"\\(.id) season=\\(.meta.season)\") | .[]",
+  "flags": [
+    "-r"
+  ],
+  "input": "epic-ls.json",
+  "expected": "e-p9n4t season=spring\n",
+  "count": 1,
+  "note": "Keep the rows whose free-form object has a key. Input: `furrow epic ls --all --all-repos --json`."
+}

@@ -1,0 +1,10 @@
+{
+  "jq": "[.[] | .repeat_report.occurrence]",
+  "flags": [
+    "-c"
+  ],
+  "input": "done-repeat.json",
+  "expected": "[\"t-xbgaw\"]\n",
+  "count": 4,
+  "note": "Take a field one level down from every row. Input: `furrow done <id> --json`."
+}

@@ -1,0 +1,8 @@
+{
+  "jq": ".checklist|length-1",
+  "flags": [],
+  "input": "show.json",
+  "expected": "1\n",
+  "count": 1,
+  "note": "Do arithmetic on the length of a list. Input: `furrow show <id> --json`."
+}

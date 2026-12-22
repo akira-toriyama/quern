@@ -1,0 +1,10 @@
+{
+  "jq": ".error.message",
+  "flags": [
+    "-r"
+  ],
+  "input": "error.json",
+  "expected": "epic \"o\" is ambiguous (e-rpfha, e-yz3gt)\n",
+  "count": 104,
+  "note": "Take a field one level down. Input: the error envelope that `furrow epic show o --json` writes to stderr."
+}

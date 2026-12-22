@@ -1,0 +1,10 @@
+{
+  "jq": "[.[] | keys[]] | unique",
+  "flags": [
+    "-c"
+  ],
+  "input": "ls.json",
+  "expected": "[\"actionable\",\"blocked_by\",\"checklist\",\"closed\",\"created\",\"deps\",\"due\",\"effort\",\"epic\",\"follows\",\"id\",\"labels\",\"lane\",\"priority\",\"refs\",\"repeat\",\"repeat_anchor\",\"repos\",\"title\",\"updated\",\"value\"]\n",
+  "count": 4,
+  "note": "List every key that some row has. Input: `furrow ls --all --all-repos --json`."
+}

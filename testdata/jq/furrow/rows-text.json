@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | \"\\(.id) \\(.lane) \\(.title)\"",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "t-5dj55 inbox A bread that sings\nt-j7gdw backlog Paint the shop sign\nt-gbnwf backlog 特設ページを作る — 開店 9 時\nt-zfjes ready Bake a rye loaf\nt-px1xt ready Clean the oven\nt-yaqag in-progress Try a honey glaze on the rye loaf\nt-8x1ja waiting Ask for a price list\nt-20m6q done Fix the \"sticky\" dough recipe\nt-z59dc done Sell the old oven\nt-m3q7f icebox Fix the kitchen radio\n",
+  "count": 27,
+  "note": "Format every row as text. Input: `furrow ls --all --all-repos --json`."
+}

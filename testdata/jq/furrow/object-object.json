@@ -1,0 +1,10 @@
+{
+  "jq": "{id,lane,closed}",
+  "flags": [
+    "-c"
+  ],
+  "input": "show.json",
+  "expected": "{\"id\":\"t-zfjes\",\"lane\":\"ready\",\"closed\":null}\n",
+  "count": 305,
+  "note": "Pick keys of an object. closed is null. Input: `furrow show <id> --json`."
+}

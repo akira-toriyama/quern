@@ -1,0 +1,10 @@
+{
+  "jq": "[.[] | select((.epic // \"\") == \"\")] | group_by(.lane) | map({(.[0].lane): length}) | add",
+  "flags": [
+    "-c"
+  ],
+  "input": "ls.json",
+  "expected": "{\"inbox\":1,\"ready\":1}\n",
+  "count": 9,
+  "note": "Filter, then count per value. Input: `furrow ls --all --all-repos --json`."
+}

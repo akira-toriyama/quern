@@ -1,0 +1,8 @@
+{
+  "jq": "[.[] | .repeat_report.occurrence] | length",
+  "flags": [],
+  "input": "done-repeat.json",
+  "expected": "1\n",
+  "count": 5,
+  "note": "Count a column. jq counts a null too. Input: `furrow done <id> --json`."
+}

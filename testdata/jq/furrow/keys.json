@@ -1,0 +1,10 @@
+{
+  "jq": "keys",
+  "flags": [
+    "-c"
+  ],
+  "input": "show.json",
+  "expected": "[\"actionable\",\"blocked_by\",\"blocks\",\"body\",\"checklist\",\"closed\",\"created\",\"deps\",\"effort\",\"epic\",\"handed_on_to\",\"id\",\"labels\",\"lane\",\"priority\",\"refs\",\"repos\",\"title\",\"updated\",\"value\"]\n",
+  "count": 36,
+  "note": "List the keys of an object, sorted. Input: `furrow show <id> --json`."
+}

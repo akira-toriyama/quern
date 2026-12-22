@@ -1,0 +1,72 @@
+{
+  "config": "/private/tmp/claude/quern-board/home/.config/furrow/config.toml",
+  "env_furrow_dir": "/private/tmp/claude/quern-board/shop/.furrow",
+  "env_furrow_board": "",
+  "boards": [
+    {
+      "store": "/private/tmp/claude/quern-board/shop/.furrow",
+      "scopes": [],
+      "repo": "",
+      "exists": true,
+      "on_disk": true,
+      "lanes": [
+        "inbox",
+        "backlog",
+        "ready",
+        "in-progress",
+        "waiting",
+        "done",
+        "icebox"
+      ],
+      "next_lanes": [
+        "ready",
+        "in-progress"
+      ],
+      "default_lane": "inbox",
+      "done_lane": "done",
+      "terminal": [
+        "waiting",
+        "done",
+        "icebox"
+      ],
+      "epic_id_prefix": "e-",
+      "stale_days": 30,
+      "archive_older_than_days": 30,
+      "timezone": "UTC",
+      "schema_version": 13,
+      "binary_schema_version": 13,
+      "schema_state": "current",
+      "writable": true,
+      "git": {
+        "state": "ok",
+        "ahead": 0,
+        "behind": 0
+      }
+    }
+  ],
+  "resolutions": [
+    {
+      "dir": "/private/tmp/claude/quern-board/shop",
+      "asserted": false,
+      "resolved": true,
+      "store": "/private/tmp/claude/quern-board/shop/.furrow",
+      "source": "env",
+      "scope_repo": ""
+    }
+  ],
+  "problems": [
+    {
+      "severity": "warn",
+      "code": "no-boards",
+      "id": "config",
+      "message": "no usable [[board]] is configured (the config file does not exist) — checkouts without a local .furrow/pointer resolve to no board (bare exit 2); run `furrow config init`, then add a [[board]] with path (the central .furrow), repo = \"auto\", and scopes covering your checkouts"
+    },
+    {
+      "severity": "info",
+      "code": "env-override",
+      "id": "FURROW_DIR",
+      "message": "FURROW_DIR=\"/private/tmp/claude/quern-board/shop/.furrow\" is set — every invocation resolves there, shadowing the configured boards"
+    }
+  ],
+  "healthy": false
+}

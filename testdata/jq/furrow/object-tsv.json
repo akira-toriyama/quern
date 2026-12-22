@@ -1,0 +1,10 @@
+{
+  "jq": "[.id,.lane,.updated]|@tsv",
+  "flags": [
+    "-r"
+  ],
+  "input": "show.json",
+  "expected": "t-zfjes\tready\t2026-12-01T09:00:00Z\n",
+  "count": 12,
+  "note": "Pick values as tab-separated text. Input: `furrow show <id> --json`."
+}

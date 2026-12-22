@@ -1,0 +1,14 @@
+[
+  {
+    "severity": "warn",
+    "code": "epic-no-active",
+    "id": "acme/shop-site",
+    "message": "no active epic for acme/shop-site — pick one with `furrow epic ls -r acme/shop-site` + `furrow epic activate <id>`"
+  },
+  {
+    "severity": "warn",
+    "code": "due-overdue",
+    "id": "t-px1xt",
+    "message": "due 2026-11-30 23:59 +00:00 has passed — do it, close it (`furrow done t-px1xt`), or push the date (`furrow set t-px1xt --due +1d`) / end the series (`--clear-repeat --clear-due`)"
+  }
+]

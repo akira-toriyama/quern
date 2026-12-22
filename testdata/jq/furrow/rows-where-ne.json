@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.lane!=\"done\") | .id",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "t-5dj55\nt-j7gdw\nt-gbnwf\nt-zfjes\nt-px1xt\nt-yaqag\nt-8x1ja\nt-m3q7f\n",
+  "count": 50,
+  "note": "Keep the rows whose value is not a given one. Input: `furrow ls --all --all-repos --json`."
+}

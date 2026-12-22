@@ -1,0 +1,10 @@
+{
+  "jq": "select(.lane!=\"done\" and .lane!=\"icebox\") | [.id,.lane,(.epic // \"-\")] | @tsv",
+  "flags": [
+    "-r"
+  ],
+  "input": "show.json",
+  "expected": "t-zfjes\tready\te-p9n4t\n",
+  "count": 6,
+  "note": "Print an object only when it meets a condition. Input: `furrow show <id> --json`."
+}

@@ -1,0 +1,10 @@
+{
+  "jq": "[.[] | del(.matches)]",
+  "flags": [
+    "-c"
+  ],
+  "input": "epic-search.json",
+  "expected": "[{\"id\":\"e-yz3gt\",\"title\":\"old oven\",\"goal\":\"the oven is sold\",\"active\":false,\"labels\":[],\"repos\":[\"acme/oven\"],\"meta\":{},\"created\":\"2026-12-22T08:22:13Z\",\"updated\":\"2026-12-22T08:22:14Z\",\"closed\":\"2026-12-22T08:22:14Z\",\"deps\":[],\"standing\":false,\"pinned\":false,\"progress\":{\"finished\":1,\"total\":1},\"stuck\":false,\"matched_field\":\"title\",\"snippet\":\"old oven\"}]\n",
+  "count": 3,
+  "note": "Print the rows without one key. Input: `furrow epic search oven --all-repos --all-matches --json`."
+}

@@ -1,0 +1,10 @@
+{
+  "jq": ".id",
+  "flags": [
+    "-r"
+  ],
+  "input": "add.json",
+  "expected": "t-q209p\n",
+  "count": 430,
+  "note": "Take one field of an object. Input: `furrow add <title> --json`."
+}

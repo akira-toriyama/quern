@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.closed==null and (.title|IN(\"someday\",\"wishes\",\"suppliers\")|not)) | [.id, .title, (.repos|join(\",\"))] | @tsv",
+  "flags": [
+    "-r"
+  ],
+  "input": "epic-ls.json",
+  "expected": "e-p9n4t\tspring menu\tacme/bakery\ne-48qz6\t春のパン祭り\tacme/bakery,acme/shop-site\n",
+  "count": 1,
+  "note": "Keep the rows whose value is none of several. Input: `furrow epic ls --all --all-repos --json`."
+}

@@ -1,0 +1,10 @@
+{
+  "jq": ".[0].matches[] | select(.field==\"body\" and (.headings|length)==0) | .snippet[0:60]",
+  "flags": [
+    "-r"
+  ],
+  "input": "search.json",
+  "expected": "Use the dough from [[t-20m6q]].\n",
+  "count": 2,
+  "note": "Filter the nested list of the first row, partly by the length of a list. Input: `furrow search dough --all-repos --all-matches --json`."
+}

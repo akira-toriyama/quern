@@ -1,0 +1,10 @@
+{
+  "jq": "[.[] | .lane] | group_by(.) | map({(.[0]): length}) | add",
+  "flags": [
+    "-c"
+  ],
+  "input": "ls.json",
+  "expected": "{\"backlog\":2,\"done\":2,\"icebox\":1,\"in-progress\":1,\"inbox\":1,\"ready\":2,\"waiting\":1}\n",
+  "count": 47,
+  "note": "Count the rows per value, as one object. Input: `furrow ls --all --all-repos --json`."
+}

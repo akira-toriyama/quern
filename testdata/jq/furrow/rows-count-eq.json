@@ -1,0 +1,8 @@
+{
+  "jq": "[.[]|select(.lane==\"done\")]|length",
+  "flags": [],
+  "input": "ls.json",
+  "expected": "2\n",
+  "count": 10,
+  "note": "Count the rows with a given value. Input: `furrow ls --all --all-repos --json`."
+}

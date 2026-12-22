@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.title==\"wishes\") | .id",
+  "flags": [
+    "-r"
+  ],
+  "input": "epic-ls.json",
+  "expected": "e-8txmz\n",
+  "count": 61,
+  "note": "Look up a row by an exact value. Input: `furrow epic ls --all --all-repos --json`."
+}

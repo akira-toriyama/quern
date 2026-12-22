@@ -1,0 +1,10 @@
+{
+  "jq": "[.[].labels[]] | group_by(.) | map(\"\\(.[0])=\\(length)\") | join(\" \")",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "design/print=2 kitchen=3 recipe=3 web=1\n",
+  "count": 8,
+  "note": "Count the rows per list entry. A row with an empty list is in no group. Input: `furrow ls --all --all-repos --json`."
+}

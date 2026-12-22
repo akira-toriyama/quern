@@ -1,0 +1,10 @@
+{
+  "jq": "(.tasks // []) | group_by(.lane) | map(\"\\(.[0].lane): \\(length) [\\(map(.id)|join(\" \"))]\") | .[]",
+  "flags": [
+    "-r"
+  ],
+  "input": "epic-show.json",
+  "expected": "done: 1 [t-20m6q]\nin-progress: 1 [t-yaqag]\nready: 1 [t-zfjes]\n",
+  "count": 1,
+  "note": "Group a nested list, and print the count and the ids of each group. Input: `furrow epic show <epic> --json`."
+}

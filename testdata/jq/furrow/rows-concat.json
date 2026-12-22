@@ -1,0 +1,10 @@
+{
+  "jq": ".[]|.severity+\" \"+.code",
+  "flags": [
+    "-r"
+  ],
+  "input": "lint.json",
+  "expected": "warn epic-no-active\nwarn due-overdue\n",
+  "count": 5,
+  "note": "Join two columns with +. Input: `furrow lint --json`."
+}

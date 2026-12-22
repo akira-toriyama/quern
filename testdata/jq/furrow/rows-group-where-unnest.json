@@ -1,0 +1,10 @@
+{
+  "jq": "[.[] | select(.title|test(\"rye|dough\")) | .labels[]?] | group_by(.) | map(\"\\(.[0]) \\(length)\") | .[]",
+  "flags": [
+    "-r"
+  ],
+  "input": "ls.json",
+  "expected": "kitchen 2\nrecipe 3\n",
+  "count": 1,
+  "note": "Filter, then count per list entry. Input: `furrow ls --all --all-repos --json`."
+}
