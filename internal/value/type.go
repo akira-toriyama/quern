@@ -1,0 +1,254 @@
+// Package value holds quern's SQL types and values: Type says what a column or
+// an expression is, Value is one datum, and Table is the rows under named,
+// typed columns. Every stage of a query passes these to the next, so the
+// layout here is the contract between them.
+//
+// The types are DuckDB's, and the set is the one a query can reach by reading
+// JSON, writing a literal and comparing: a kind that only a CAST produces is
+// added together with the CAST.
+//
+// It does no I/O and knows no SQL syntax.
+package value
+
+import (
+	"strings"
+
+	"github.com/akira-toriyama/quern/internal/keyword"
+)
+
+// Kind is the family of a Type, and the tag that says which payload a Value
+// carries.
+type Kind uint8
+
+// The kinds, under their DuckDB names. KindNull is the zero Kind, so the zero
+// Type is the type of a bare NULL and the zero Value is SQL NULL.
+const (
+	// KindNull is DuckDB's "NULL" type: the type of the NULL literal and of a
+	// JSON key that is null in every row.
+	KindNull Kind = iota
+	KindBoolean
+	// KindInteger is the 32-bit INTEGER. JSON never infers it; an integer
+	// literal that fits has it.
+	KindInteger
+	KindBigInt
+	// KindHugeInt is the signed 128-bit integer. A JSON column that mixes
+	// negative and non-negative integers, or holds one past BIGINT, has it.
+	KindHugeInt
+	// KindUHugeInt is the unsigned 128-bit integer: only a literal from 2^127
+	// up has it.
+	KindUHugeInt
+	// KindBigNum is the unbounded integer: only a literal from 2^128 up has it.
+	KindBigNum
+	KindDouble
+	// KindDecimal is DECIMAL(width, scale): the type of a literal with a
+	// decimal point and no exponent.
+	KindDecimal
+	KindVarchar
+	KindDate
+	KindTime
+	KindTimestamp
+	// KindTimestampTZ is TIMESTAMP WITH TIME ZONE: an instant, without the
+	// offset it was written with.
+	KindTimestampTZ
+	KindUUID
+	KindList
+	KindStruct
+	KindMap
+	// KindJSON is a value kept as JSON text: a column whose rows disagree on
+	// their type has it.
+	KindJSON
+	// KindStringLiteral is the type of a quoted string in the query until the
+	// expression around it settles one. DuckDB converts such a string to the
+	// type it meets where it refuses a VARCHAR: coalesce(n, '5') is a BIGINT,
+	// and coalesce(n, id) is an error. Only name and type resolution uses it:
+	// a string that meets no other type is a VARCHAR, and no plan, Value or
+	// Table column has this kind.
+	KindStringLiteral
+)
+
+// Type is a SQL type. Compare two with Equal, not ==.
+type Type struct {
+	Kind Kind
+	// Elem is the element type of a LIST and the value type of a MAP.
+	Elem *Type
+	// Key is the key type of a MAP.
+	Key *Type
+	// Fields are the fields of a STRUCT, in their order.
+	Fields []Field
+	// Width and Scale are the digits of a DECIMAL: in all, and after the point.
+	Width, Scale uint8
+	// Allowed is the closed set of values a schema declares for this position,
+	// or nil when none is declared. It is not part of the type: Equal ignores
+	// it. It rides on the type so that it follows a nested field or a list
+	// element through name resolution without a second tree.
+	Allowed []Value
+}
+
+// Field is a named, typed member: a field of a STRUCT or a column of a Table.
+type Field struct {
+	Name string
+	Type Type
+}
+
+// The types that take no parameter.
+var (
+	NullType          = Type{Kind: KindNull}
+	BooleanType       = Type{Kind: KindBoolean}
+	IntegerType       = Type{Kind: KindInteger}
+	BigIntType        = Type{Kind: KindBigInt}
+	HugeIntType       = Type{Kind: KindHugeInt}
+	UHugeIntType      = Type{Kind: KindUHugeInt}
+	BigNumType        = Type{Kind: KindBigNum}
+	DoubleType        = Type{Kind: KindDouble}
+	VarcharType       = Type{Kind: KindVarchar}
+	DateType          = Type{Kind: KindDate}
+	TimeType          = Type{Kind: KindTime}
+	TimestampType     = Type{Kind: KindTimestamp}
+	TimestampTZType   = Type{Kind: KindTimestampTZ}
+	UUIDType          = Type{Kind: KindUUID}
+	JSONType          = Type{Kind: KindJSON}
+	StringLiteralType = Type{Kind: KindStringLiteral}
+)
+
+// DecimalOf returns DECIMAL(width, scale).
+func DecimalOf(width, scale uint8) Type {
+	return Type{Kind: KindDecimal, Width: width, Scale: scale}
+}
+
+// ListOf returns the type of a list of elem.
+func ListOf(elem Type) Type {
+	return Type{Kind: KindList, Elem: &elem}
+}
+
+// StructOf returns the STRUCT with the given fields, in that order.
+func StructOf(fields ...Field) Type {
+	return Type{Kind: KindStruct, Fields: fields}
+}
+
+// MapOf returns MAP(key, val).
+func MapOf(key, val Type) Type {
+	return Type{Kind: KindMap, Key: &key, Elem: &val}
+}
+
+// Equal reports whether t and u are the same type. Allowed does not count.
+func (t Type) Equal(u Type) bool {
+	if t.Kind != u.Kind {
+		return false
+	}
+	switch t.Kind {
+	case KindDecimal:
+		return t.Width == u.Width && t.Scale == u.Scale
+	case KindList:
+		return t.Elem.Equal(*u.Elem)
+	case KindMap:
+		return t.Key.Equal(*u.Key) && t.Elem.Equal(*u.Elem)
+	case KindStruct:
+		if len(t.Fields) != len(u.Fields) {
+			return false
+		}
+		for i, f := range t.Fields {
+			if f.Name != u.Fields[i].Name || !f.Type.Equal(u.Fields[i].Type) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+var scalarNames = [...]string{
+	KindNull:          `"NULL"`,
+	KindBoolean:       "BOOLEAN",
+	KindInteger:       "INTEGER",
+	KindBigInt:        "BIGINT",
+	KindHugeInt:       "HUGEINT",
+	KindUHugeInt:      "UHUGEINT",
+	KindBigNum:        "BIGNUM",
+	KindDouble:        "DOUBLE",
+	KindVarchar:       "VARCHAR",
+	KindDate:          "DATE",
+	KindTime:          "TIME",
+	KindTimestamp:     "TIMESTAMP",
+	KindTimestampTZ:   "TIMESTAMP WITH TIME ZONE",
+	KindUUID:          "UUID",
+	KindJSON:          "JSON",
+	KindStringLiteral: "STRING_LITERAL",
+}
+
+// String returns the type as DuckDB's DESCRIBE prints it, for example
+// STRUCT(id BIGINT, tags VARCHAR[]).
+func (t Type) String() string {
+	var b strings.Builder
+	t.write(&b)
+	return b.String()
+}
+
+func (t Type) write(b *strings.Builder) {
+	switch t.Kind {
+	case KindDecimal:
+		b.WriteString("DECIMAL(")
+		writeUint8(b, t.Width)
+		b.WriteByte(',')
+		writeUint8(b, t.Scale)
+		b.WriteByte(')')
+	case KindList:
+		t.Elem.write(b)
+		b.WriteString("[]")
+	case KindMap:
+		b.WriteString("MAP(")
+		t.Key.write(b)
+		b.WriteString(", ")
+		t.Elem.write(b)
+		b.WriteByte(')')
+	case KindStruct:
+		b.WriteString("STRUCT(")
+		for i, f := range t.Fields {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			writeFieldName(b, f.Name)
+			b.WriteByte(' ')
+			f.Type.write(b)
+		}
+		b.WriteByte(')')
+	default:
+		if int(t.Kind) < len(scalarNames) {
+			b.WriteString(scalarNames[t.Kind])
+		}
+	}
+}
+
+func writeUint8(b *strings.Builder, n uint8) {
+	if n >= 100 {
+		b.WriteByte('0' + n/100)
+	}
+	if n >= 10 {
+		b.WriteByte('0' + n/10%10)
+	}
+	b.WriteByte('0' + n%10)
+}
+
+// writeFieldName quotes a name that is not a plain identifier or that is a
+// keyword of any class, reserved or not ("type", "value"), as DuckDB does.
+func writeFieldName(b *strings.Builder, name string) {
+	if isPlainIdentifier(name) && keyword.Lookup(name) == 0 {
+		b.WriteString(name)
+		return
+	}
+	b.WriteByte('"')
+	b.WriteString(strings.ReplaceAll(name, `"`, `""`))
+	b.WriteByte('"')
+}
+
+func isPlainIdentifier(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		letter := c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		if !letter && (i == 0 || c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
+}

@@ -1,7 +1,8 @@
 // Command quern reads JSON from standard input and queries it with SQL.
 //
-// All logic lives in internal/{cli,version}; main only maps the CLI's resolved
-// exit code to the process.
+// The query engine is package quern (the repository root) and the packages
+// under internal/; internal/cli is the command line around it. main only maps
+// the CLI's resolved exit code to the process.
 package main
 
 import (

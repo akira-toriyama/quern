@@ -1,0 +1,290 @@
+package value
+
+import (
+	"math"
+	"math/big"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Value is one SQL datum. The zero Value is NULL, so a row made with make
+// starts as all NULL and a JSON key that a row lacks needs no assignment.
+//
+// A Value carries its Kind and its payload, not its full Type: the names of a
+// STRUCT's fields and the element type of an empty LIST live only in the Type.
+// Code that prints or compares nested values walks the Type beside the Value.
+//
+// The payload of each kind:
+//
+//	BOOLEAN                       lo is 0 or 1
+//	INTEGER, BIGINT, HUGEINT      hi:lo is the number, two's complement, sign-extended
+//	UHUGEINT                      hi:lo is the number, unsigned
+//	BIGNUM                        text holds the decimal digits, with "-" when negative
+//	DOUBLE                        lo holds the IEEE 754 bits
+//	DECIMAL                       hi:lo is the unscaled number, signed; scale says where the point is
+//	VARCHAR                       text
+//	DATE                          hi:lo is the days since 1970-01-01
+//	TIME                          hi:lo is the microseconds since midnight
+//	TIMESTAMP, TIMESTAMPTZ        hi:lo is the microseconds since 1970-01-01 00:00:00 UTC
+//	UUID                          hi:lo is the 128 bits, big-endian
+//	LIST                          elems are the elements
+//	STRUCT                        elems are the field values, in the Type's field order
+//	MAP                           elems are key, value, key, value, … in entry order
+//	JSON                          text is the JSON, on one line
+//
+// A value of a kind whose payload is a number can also keep the string it was
+// read from (WithSource); text holds it.
+type Value struct {
+	kind  Kind
+	scale uint8
+	hi    int64
+	lo    uint64
+	text  string
+	elems []Value
+}
+
+// Null is SQL NULL: the zero Value.
+var Null Value
+
+func signed(k Kind, n int64) Value {
+	return Value{kind: k, hi: n >> 63, lo: uint64(n)} // #nosec G115 -- two's complement reinterpretation
+}
+
+// Boolean returns a BOOLEAN.
+func Boolean(b bool) Value {
+	if b {
+		return Value{kind: KindBoolean, lo: 1}
+	}
+	return Value{kind: KindBoolean}
+}
+
+// Integer returns an INTEGER.
+func Integer(n int32) Value { return signed(KindInteger, int64(n)) }
+
+// BigInt returns a BIGINT.
+func BigInt(n int64) Value { return signed(KindBigInt, n) }
+
+// HugeInt returns the HUGEINT hi*2^64 + lo.
+func HugeInt(hi int64, lo uint64) Value { return Value{kind: KindHugeInt, hi: hi, lo: lo} }
+
+// UHugeInt returns the UHUGEINT hi*2^64 + lo.
+func UHugeInt(hi, lo uint64) Value {
+	return Value{kind: KindUHugeInt, hi: int64(hi), lo: lo} // #nosec G115 -- the kind says the bits are unsigned
+}
+
+// BigNum returns a BIGNUM from its decimal digits.
+func BigNum(digits string) Value { return Value{kind: KindBigNum, text: digits} }
+
+// Double returns a DOUBLE.
+func Double(f float64) Value { return Value{kind: KindDouble, lo: math.Float64bits(f)} }
+
+// Decimal returns the DECIMAL whose unscaled number is hi*2^64 + lo: with
+// scale 2, the unscaled 1234 is 12.34.
+func Decimal(hi int64, lo uint64, scale uint8) Value {
+	return Value{kind: KindDecimal, scale: scale, hi: hi, lo: lo}
+}
+
+// Varchar returns a VARCHAR.
+func Varchar(s string) Value { return Value{kind: KindVarchar, text: s} }
+
+// Date returns the DATE that many days after 1970-01-01.
+func Date(days int32) Value { return signed(KindDate, int64(days)) }
+
+// Time returns the TIME that many microseconds after midnight.
+func Time(micros int64) Value { return signed(KindTime, micros) }
+
+// Timestamp returns the TIMESTAMP that many microseconds after the epoch.
+func Timestamp(micros int64) Value { return signed(KindTimestamp, micros) }
+
+// TimestampTZ returns the instant that many microseconds after the epoch.
+func TimestampTZ(micros int64) Value { return signed(KindTimestampTZ, micros) }
+
+// UUID returns the UUID whose first eight bytes are hi and last eight are lo.
+func UUID(hi, lo uint64) Value {
+	return Value{kind: KindUUID, hi: int64(hi), lo: lo} // #nosec G115 -- the kind says the bits are unsigned
+}
+
+// List returns a LIST of elems. The Value keeps the slice; the caller must not
+// change it afterwards.
+func List(elems []Value) Value { return Value{kind: KindList, elems: elems} }
+
+// Struct returns a STRUCT whose field values are fields, in the order of the
+// Type's fields. The Value keeps the slice.
+func Struct(fields []Value) Value { return Value{kind: KindStruct, elems: fields} }
+
+// Map returns a MAP from its entries: key, value, key, value, … The Value
+// keeps the slice.
+func Map(entries []Value) Value { return Value{kind: KindMap, elems: entries} }
+
+// JSON returns a JSON value from its text, which must be valid JSON on one
+// line.
+func JSON(text string) Value { return Value{kind: KindJSON, text: text} }
+
+// WithSource returns v remembering the string it was read from. A value that
+// passes through a query unchanged is printed as that string, so a timestamp
+// keeps its offset and its precision. A value a query computes has no source.
+// It has no effect on a kind whose payload is already text.
+func (v Value) WithSource(s string) Value {
+	if !v.textPayload() {
+		v.text = s
+	}
+	return v
+}
+
+func (v Value) textPayload() bool {
+	return v.kind == KindVarchar || v.kind == KindJSON || v.kind == KindBigNum
+}
+
+// Kind is the kind of the value; KindNull for NULL.
+func (v Value) Kind() Kind { return v.kind }
+
+// IsNull reports whether v is NULL.
+func (v Value) IsNull() bool { return v.kind == KindNull }
+
+// Bool is the payload of a BOOLEAN.
+func (v Value) Bool() bool { return v.lo != 0 }
+
+// Int64 is the payload of an INTEGER, a BIGINT, a DATE, a TIME, a TIMESTAMP or
+// a TIMESTAMPTZ.
+func (v Value) Int64() int64 {
+	return int64(v.lo) // #nosec G115 -- two's complement reinterpretation
+}
+
+// Int128 is the payload of a signed integer kind or the unscaled number of a
+// DECIMAL: hi*2^64 + lo.
+func (v Value) Int128() (hi int64, lo uint64) { return v.hi, v.lo }
+
+// Uint128 is the payload of a UHUGEINT or a UUID.
+func (v Value) Uint128() (hi, lo uint64) {
+	return uint64(v.hi), v.lo // #nosec G115 -- the kind says the bits are unsigned
+}
+
+// Float64 is the payload of a DOUBLE.
+func (v Value) Float64() float64 { return math.Float64frombits(v.lo) }
+
+// Scale is the number of digits after the point of a DECIMAL.
+func (v Value) Scale() uint8 { return v.scale }
+
+// Str is the payload of a VARCHAR, the text of a JSON or the digits of a
+// BIGNUM.
+func (v Value) Str() string { return v.text }
+
+// Source returns the string v was read from, when it kept one.
+func (v Value) Source() (string, bool) {
+	if v.textPayload() || v.text == "" {
+		return "", false
+	}
+	return v.text, true
+}
+
+// Elems is the payload of a LIST, a STRUCT or a MAP, as the constructor took
+// it. The caller must not change it.
+func (v Value) Elems() []Value { return v.elems }
+
+// Text returns a scalar as text: the string it was read from when it kept
+// one, else the form DuckDB's CAST(v AS VARCHAR) gives. NULL is "NULL". A
+// LIST, a STRUCT and a MAP have no text of their own, because their field
+// names are in the Type: Text returns "" and the caller walks Elems. A
+// TIMESTAMPTZ without a source comes out in UTC, because the time zone of the
+// query is in the Table: the caller that has it formats Int64 itself.
+func (v Value) Text() string {
+	if src, ok := v.Source(); ok {
+		return src
+	}
+	switch v.kind {
+	case KindNull:
+		return "NULL"
+	case KindBoolean:
+		return strconv.FormatBool(v.Bool())
+	case KindInteger, KindBigInt, KindHugeInt:
+		return int128Text(v.hi, v.lo)
+	case KindUHugeInt:
+		hi, lo := v.Uint128()
+		return uint128Text(hi, lo)
+	case KindDecimal:
+		return decimalText(v.hi, v.lo, v.scale)
+	case KindVarchar, KindJSON, KindBigNum:
+		return v.text
+	case KindUUID:
+		return uuidText(v.Uint128())
+	case KindDouble, KindDate, KindTime, KindTimestamp, KindTimestampTZ:
+		return v.unmatchedText()
+	}
+	return ""
+}
+
+// unmatchedText prints the kinds whose text is not matched to DuckDB yet: the
+// digits of a DOUBLE, and a date or time that a query computed. A value read
+// from the input never gets here for the date and time kinds, because it
+// keeps its source.
+func (v Value) unmatchedText() string {
+	switch v.kind {
+	case KindDouble:
+		return strconv.FormatFloat(v.Float64(), 'g', -1, 64)
+	case KindDate:
+		return time.Unix(v.Int64()*86400, 0).UTC().Format(time.DateOnly)
+	case KindTime:
+		return time.UnixMicro(v.Int64()).UTC().Format("15:04:05.999999")
+	case KindTimestamp:
+		return time.UnixMicro(v.Int64()).UTC().Format("2006-01-02 15:04:05.999999")
+	default:
+		return time.UnixMicro(v.Int64()).UTC().Format(time.RFC3339Nano)
+	}
+}
+
+func int128Text(hi int64, lo uint64) string {
+	switch {
+	case hi == 0:
+		return strconv.FormatUint(lo, 10)
+	case hi == -1 && lo>>63 == 1:
+		return strconv.FormatInt(int64(lo), 10) // #nosec G115 -- fits: the top 65 bits are all ones
+	}
+	n := new(big.Int).Lsh(big.NewInt(hi), 64)
+	return n.Add(n, new(big.Int).SetUint64(lo)).String()
+}
+
+func uint128Text(hi, lo uint64) string {
+	if hi == 0 {
+		return strconv.FormatUint(lo, 10)
+	}
+	n := new(big.Int).Lsh(new(big.Int).SetUint64(hi), 64)
+	return n.Add(n, new(big.Int).SetUint64(lo)).String()
+}
+
+func decimalText(hi int64, lo uint64, scale uint8) string {
+	digits := int128Text(hi, lo)
+	if scale == 0 {
+		return digits
+	}
+	sign := ""
+	if digits[0] == '-' {
+		sign, digits = "-", digits[1:]
+	}
+	// At least one digit stays before the point: 5 at scale 1 is 0.5.
+	if pad := int(scale) + 1 - len(digits); pad > 0 {
+		digits = strings.Repeat("0", pad) + digits
+	}
+	point := len(digits) - int(scale)
+	return sign + digits[:point] + "." + digits[point:]
+}
+
+func uuidText(hi, lo uint64) string {
+	const hex = "0123456789abcdef"
+	var b [36]byte
+	at := 0
+	for i := range 16 {
+		if i == 4 || i == 6 || i == 8 || i == 10 {
+			b[at] = '-'
+			at++
+		}
+		word, shift := hi, 56-8*i
+		if i >= 8 {
+			word, shift = lo, 56-8*(i-8)
+		}
+		octet := byte(word >> shift) // #nosec G115 -- the low 8 bits are the octet
+		b[at], b[at+1] = hex[octet>>4], hex[octet&0x0f]
+		at += 2
+	}
+	return string(b[:])
+}
