@@ -48,10 +48,13 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # build.sh is the build from a checkout, with the version stamped from
+      # git. Building through it here keeps it working on both systems.
+      - name: build
+        run: sh build.sh
+
       - name: smoke test
-        run: |
-          go build -o bin/quern ./cmd/quern
-          sh scripts/smoke.sh bin/quern
+        run: sh scripts/smoke.sh bin/quern
 
   # quern and the pinned DuckDB on the same input and SQL. scripts/parity.sh is
   # shared with scripts/check.sh, and scripts/duckdb.sh pins DuckDB.
@@ -80,3 +83,31 @@ jobs:
 
       - name: quern gives the results of DuckDB
         run: sh scripts/parity.sh
+
+  # release.yml runs only on a tag, so a defect in .goreleaser.yaml would show up
+  # after the tag is pushed. This job runs the same config as a snapshot on every
+  # pull request, with release.yml's toolchain setup, and checks the artifacts
+  # with the script release.yml runs. A snapshot publishes nothing: no release,
+  # no attestation and no push to the tap.
+  release-dryrun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # GoReleaser derives the snapshot version from git history
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # As in release.yml (zizmor cache-poisoning).
+          cache: false
+
+      - name: GoReleaser (snapshot — build, no publish)
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: "~> 2"
+          args: release --snapshot --clean --skip=publish,announce
+
+      - name: assert the artifact shape
+        run: sh scripts/check-release-artifacts.sh dist

@@ -1,0 +1,85 @@
+# GoReleaser v2. Pushing a v* tag runs it from .github/workflows/release.yml;
+# build.yml runs the same config as a snapshot on every pull request.
+#
+# What a release carries: four tar.gz archives (linux and darwin, amd64 and
+# arm64), checksums.txt, a build-provenance attestation over both, and the
+# Homebrew cask in akira-toriyama/homebrew-tap. There is no SBOM: the module has
+# no dependencies, so an SBOM would list the standard library only. For the same
+# reason there is no `go mod tidy` hook, and CI fails an untidy module anyway.
+version: 2
+
+# Written out because GoReleaser otherwise takes it from the URL of origin, and
+# the archive names would change in a clone of a clone.
+project_name: quern
+
+builds:
+  - id: quern
+    main: ./cmd/quern
+    binary: quern
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    # With `archives` below, one tag gives the same archives on every build: the
+    # dates in them are the commit's, never the time of the build or of the
+    # checkout, and no path or user name of the build machine is in them.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -s -w
+      - -X github.com/akira-toriyama/quern/internal/version.Version={{ .Version }}
+      - -X github.com/akira-toriyama/quern/internal/version.Commit={{ .FullCommit }}
+      - -X github.com/akira-toriyama/quern/internal/version.Date={{ .CommitDate }}
+    # scripts/check-release-artifacts.sh reads these two lines: keep each list
+    # on one line.
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    builds_info: {owner: root, group: root}
+    files:
+      - src: LICENSE
+        info: {owner: root, group: root, mtime: "{{ .CommitDate }}"}
+      - src: README.md
+        info: {owner: root, group: root, mtime: "{{ .CommitDate }}"}
+
+checksum:
+  name_template: checksums.txt
+
+# The cask that `brew install akira-toriyama/tap/quern` reads. Each release
+# writes it again.
+homebrew_casks:
+  - repository:
+      owner: akira-toriyama
+      name: homebrew-tap
+      # Pushed over SSH with the tap's write deploy key, which the hub's
+      # fleet-sync gives to each repository whose release.yml names it. No token
+      # of the account is involved.
+      git:
+        url: "git@github.com:akira-toriyama/homebrew-tap.git"
+        private_key: "{{ .Env.HOMEBREW_TAP_DEPLOY_KEY }}"
+    # `auto`: a tag with a pre-release part (v0.2.0-rc.1) leaves the tap as it
+    # is, so `brew upgrade` never installs a candidate.
+    skip_upload: auto
+    directory: Casks
+    homepage: https://github.com/akira-toriyama/quern
+    description: "Query JSON on standard input with SQL"
+    # The tap's own glyph.toml judges this subject, and GoReleaser's default
+    # subject does not pass it.
+    commit_msg_template: ":package:(tap)= bump {{ .ProjectName }} to {{ .Tag }}"
+    # The binary is not signed. Without this, Gatekeeper refuses to start it on
+    # macOS. The Ruby form, hooks.post.install, is deprecated.
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/quern"]
+          end
+
+release:
+  # Published when the tag is pushed, not a draft: the cask is pushed in the
+  # same run, and the assets of a draft are 404 for everyone who runs
+  # `brew install`.
+  draft: false
+  # A tag with a pre-release part is marked as a pre-release, so it does not
+  # become "latest".
+  prerelease: auto

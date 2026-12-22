@@ -1,0 +1,104 @@
+name: release
+
+# Tag-driven release: pushing a vX.Y.Z tag renders the body with glyph's
+# release-notes action, runs GoReleaser (archives, checksums.txt and the Homebrew
+# cask, see .goreleaser.yaml) and attests the build provenance of the archives
+# and of checksums.txt. A push to main does not run it; build.yml's
+# release-dryrun job runs the same config as a snapshot on every pull request.
+# Dispatch workflow_dispatch on a tag ref only: the notes action takes the ref
+# as the tag being released, and a branch name fails it (exit 2). Compute the
+# tag you push with `glyph bump --since-tag`.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+# Least privilege, per job.
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # contents:write publishes the release; id-token and attestations sign and
+    # store the build-provenance attestation.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          # glyph and GoReleaser only READ local git. The release goes through
+          # the API token and the cask through the tap's deploy key, both passed
+          # as env — drop the persisted checkout token (zizmor artipacked).
+          persist-credentials: false
+
+      # go.mod carries a `toolchain` line, so GOTOOLCHAIN stays unset: setup-go
+      # reads go.mod and installs that toolchain, the one CI tests with.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # Release binaries must not be built from a shared, poisonable module
+          # cache (zizmor cache-poisoning); build.yml's release-dryrun mirrors it.
+          cache: false
+
+      # The pin is a CONCRETE glyph release tag — the action verifies the
+      # binary against that release's checksums and build provenance. Keep this
+      # ref, `version:` and the release-notes action's ref below in lockstep
+      # when bumping: that action runs the binary installed here.
+      - name: install glyph
+        uses: akira-toriyama/glyph/.github/actions/install@v8.1.1
+        with:
+          version: v8.1.1
+          token: ${{ github.token }}
+
+      # The tag-time notes rule is the action's (its header), not this file's:
+      # glyph resolves the walk base itself, from the last full release below
+      # the pushed tag. Exits 1 (nothing release-worthy) and 3 (the walk reaches
+      # a commit glyph refuses) publish a placeholder body that says why, so a
+      # pushed tag never ends up without assets; every other exit fails the job.
+      # The walk reads tags and history: keep checkout's fetch-depth: 0.
+      - name: release notes (glyph)
+        id: notes
+        uses: akira-toriyama/glyph/.github/actions/release-notes@v8.1.1
+        with:
+          token: ${{ github.token }}
+
+      - name: GoReleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          # Pin the GoReleaser tool to the v2 line (never `latest`) so a major
+          # bump can't silently change the release build.
+          version: "~> 2"
+          args: release --clean --release-notes ${{ steps.notes.outputs.file }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The tag this run is FOR, stated — never left for GoReleaser to pick
+          # among the tags on this commit. Empty on a non-tag run.
+          GORELEASER_CURRENT_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          # Private half of homebrew-tap's write deploy key: GoReleaser pushes
+          # the cask over SSH with it. The hub's fleet-sync sets this secret on
+          # each repository whose release.yml names it.
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+
+      # Build provenance: a keyless GitHub attestation binding each archive's
+      # digest to THIS workflow run. Verify with
+      # `gh attestation verify <archive> --repo akira-toriyama/quern`.
+      - name: attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/checksums.txt
+
+      # The same shape check build.yml runs against every snapshot: the four
+      # archives, each named exactly once in checksums.txt, and the
+      # linux_amd64 binary reporting the version and commit GoReleaser stamped.
+      # GoReleaser has already published by now, so it runs after the
+      # attestation: a failure here marks the run red without leaving assets
+      # unattested.
+      - name: assert the artifact shape
+        run: sh scripts/check-release-artifacts.sh dist

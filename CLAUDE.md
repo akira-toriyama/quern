@@ -14,6 +14,13 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。今あるのは
 - `cmd/quern/main.go` — `os.Exit(cli.Execute())` だけ。
 - `internal/cli` — 引数、stream、exit code の契約。exit code は定数で、`quern --help` がその定数から出す。
 - `internal/version` — build の版（ldflags で注入し、無ければ VCS の stamp）。
+- `build.sh` — checkout から `bin/quern` を作る。版は git から刻む。
+- `flake.nix` — source からの `nix run`（版は `dev` と答える）と、道具の揃った `nix develop`。依存が 0 の間、
+  `vendorHash` は `null`。
+- `.goreleaser.yaml` と `.github/workflows/release.yml` — release。`v*` の tag を push すると、archive、
+  `checksums.txt`、provenance、Homebrew の cask が公開される。
+- `scripts/check-release-artifacts.sh` — GoReleaser が作ったものの検査。`release.yml` と、pull request ごとに
+  同じ設定を公開なしで流す `build.yml` の job `release-dryrun` が呼ぶ。
 
 層の契約の正本は、各 package の冒頭の doc comment。
 
@@ -54,6 +61,7 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。今あるのは
 
 - 確認は `sh scripts/check.sh`。CI との違いは、その冒頭のコメントにある。binary の確認は `scripts/smoke.sh` に
   足す。`check.sh` と `build.yml` の両方がそれを呼ぶ。
+- release は、`glyph bump --since-tag` が出す tag を push して切る。tag が届くと、すぐに公開される。
 - 本体の依存は 0 を保つ（cgo も使わない）。`go.mod` に `require` を足さない。
 - error は stderr に、payload だけを stdout に出す。
 - テストは stdlib だけで書く（testify も `t.Parallel()` も使わない）。
