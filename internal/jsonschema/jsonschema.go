@@ -401,7 +401,7 @@ func (rd *reader) objectType(p *place) (value.Type, error) {
 	// additionalProperties covers every key only when no other keyword names
 	// some of them.
 	if len(p.keywords["properties"]) == 0 && len(p.keywords["patternProperties"]) == 0 {
-		if rest := p.keywords["additionalProperties"]; len(rest) > 0 && !rest[0].isFalse() {
+		if rest := p.keywords["additionalProperties"]; len(rest) > 0 && !slices.ContainsFunc(rest, func(u *use) bool { return u.isFalse() }) {
 			val, err := rd.nested(p.take("additionalProperties"))
 			return value.MapOf(value.VarcharType, val), err
 		}

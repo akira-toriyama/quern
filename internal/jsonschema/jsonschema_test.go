@@ -183,6 +183,7 @@ func TestRead(t *testing.T) {
 		{name: "enum of strings", prop: `{"type":"string","enum":["ready","in progress",""]}`, want: `p VARCHAR{ready,in progress,}`},
 		{name: "enum of integers", prop: `{"type":"integer","enum":[1,2.0,1e2,-9223372036854775808]}`, want: `p BIGINT{1,2,100,-9223372036854775808}`},
 		{name: "enum of numbers", prop: `{"type":"number","enum":[1,2.5]}`, want: `p DOUBLE{1,2.5}`},
+		{name: "enum of fractions gives the type", prop: `{"enum":[0.5]}`, want: `p DOUBLE{0.5}`},
 		{name: "a number stays one when enum lists only integers", prop: `{"type":"number","enum":[1,2]}`, want: `p DOUBLE{1,2}`},
 		{name: "enum of booleans", prop: `{"type":"boolean","enum":[true]}`, want: `p BOOLEAN{true}`},
 		{name: "enum gives the type", prop: `{"enum":["a","b"]}`, want: `p VARCHAR{a,b}`},
@@ -196,6 +197,7 @@ func TestRead(t *testing.T) {
 		{name: "enum leaves one of several types", prop: `{"type":["string","integer"],"enum":["a"]}`, want: `p VARCHAR{a}`},
 		{name: "enum of mixed types", prop: `{"enum":["auto",1]}`, want: "p JSON\nunchecked #/properties/p/enum"},
 		{name: "enum of dates", prop: `{"type":"string","format":"date","enum":["2026-12-16"]}`, want: "p DATE\nunchecked #/properties/p/enum"},
+		{name: "enum of arrays", prop: `{"type":"array","enum":[["a"]]}`, want: "p \"NULL\"[]\nunchecked #/properties/p/enum"},
 		{name: "enum with an escape", prop: `{"enum":["\u77f3\u81fc"]}`, want: `p VARCHAR{石臼}`},
 
 		// items
@@ -216,6 +218,8 @@ func TestRead(t *testing.T) {
 		{name: "object or null", prop: `{"type":["object","null"],"properties":{"a":{"type":"string"}}}`, want: `p STRUCT(a VARCHAR) ?`},
 		{name: "object that names no key", prop: `{"type":"object"}`, want: `p "NULL"`},
 		{name: "object of any keys", prop: `{"type":"object","additionalProperties":{"type":"integer"}}`, want: `p MAP(VARCHAR, BIGINT)`},
+		{name: "object of any keys without type", prop: `{"additionalProperties":{"type":"integer"}}`, want: `p MAP(VARCHAR, BIGINT) ?`},
+		{name: "object of no keys", prop: `{"type":"object","additionalProperties":false}`, want: "p \"NULL\"\nunchecked #/properties/p/additionalProperties"},
 		{name: "object of any keys and values", prop: `{"type":"object","additionalProperties":true}`, want: `p "NULL"`},
 		{name: "object of named keys and more", prop: `{"type":"object","properties":{"a":{"type":"string"}},"additionalProperties":{"type":"integer"}}`,
 			want: "p STRUCT(a VARCHAR)\nunchecked #/properties/p/additionalProperties"},
@@ -240,6 +244,7 @@ func TestRead(t *testing.T) {
 		{name: "a root that is a $ref", schema: `{"$schema":"http://json-schema.org/draft-07/schema#","$ref":"#/definitions/row","definitions":{"row":{"type":"object","properties":{"id":{"type":"string"}}}}}`,
 			want: "id VARCHAR ?"},
 		{name: "a root without type", schema: `{"properties":{"id":{"type":"string"}}}`, want: "id VARCHAR ?"},
+		{name: "an array of rows or null", schema: `{"type":["null","array"],"items":{"type":"object","properties":{"id":{"type":"string"}}}}`, want: "id VARCHAR ?"},
 
 		// $ref
 		{name: "$ref in the items", schema: `{"type":"object","properties":{"p":{"type":"array","items":{"$ref":"#/$defs/lane"}}},"$defs":{"lane":{"enum":["a"]}}}`,
@@ -260,6 +265,7 @@ func TestRead(t *testing.T) {
 			want: "n BIGINT\nid VARCHAR{x}\nm BOOLEAN ?"},
 		{name: "the second of two enums", schema: `{"type":"object","required":["p"],"properties":{"p":{"enum":["a"],"$ref":"#/$defs/s"}},"$defs":{"s":{"enum":["a","b"]}}}`,
 			want: "p VARCHAR{a}\nunchecked #/$defs/s/enum"},
+		{name: "no keys by $ref", schema: `{"properties":{"p":{"$ref":"#/$defs/a","additionalProperties":{"type":"string"}}},"$defs":{"a":{"additionalProperties":false}}}`, want: "p \"NULL\" ?\nunchecked #/properties/p/additionalProperties\nunchecked #/$defs/a/additionalProperties"},
 		{name: "one definition reached twice for the same key", schema: `{"$ref":"#/$defs/base","properties":{"p":{"$ref":"#/$defs/x"}},"$defs":{"base":{"type":"object","properties":{"p":{"$ref":"#/$defs/x"}}},"x":{"enum":["a"]}}}`,
 			want: "p VARCHAR{a} ?"},
 		{name: "one definition used twice is not a cycle", schema: `{"type":"object","properties":{"a":{"$ref":"#/$defs/x"},"b":{"type":"object","properties":{"c":{"$ref":"#/$defs/x"}}}},"$defs":{"x":{"type":"string","pattern":"^x"}}}`,
@@ -317,6 +323,7 @@ func TestRead_Errors(t *testing.T) {
 		{name: "enum is empty", prop: `{"enum":[]}`, want: `the schema at #/properties/p/enum is an empty array, and enum is an array of values`},
 		{name: "enum has no value of the type", prop: `{"type":"string","enum":[1,2]}`, want: `the schema at #/properties/p/enum lists no value of the type that the schema gives`},
 		{name: "an integer past 64 bits", prop: `{"enum":[1,9223372036854775808]}`, want: `the schema at #/properties/p/enum/1 is 9223372036854775808, which does not fit in a BIGINT`},
+		{name: "an integer below 64 bits", prop: `{"enum":[-9223372036854775809]}`, want: `the schema at #/properties/p/enum/0 is -9223372036854775809, which does not fit in a BIGINT`},
 		{name: "a number past a DOUBLE", prop: `{"type":"number","enum":[1e999]}`, want: `the schema at #/properties/p/enum/0 is 1e999, which does not fit in a DOUBLE`},
 		{name: "format is a number", prop: `{"type":"string","format":1}`, want: `the schema at #/properties/p/format is a number, and format is a string`},
 		{name: "items is a string", prop: `{"type":"array","items":"string"}`, want: `the schema at #/properties/p/items is a string, and a schema is an object`},

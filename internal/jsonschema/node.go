@@ -120,9 +120,10 @@ func (n *node) value(kind value.Kind) (v value.Value, ok bool) {
 			return value.BigInt(i), true
 		}
 		// The digits were read above, so that a float64 loses none of them.
-		// What is left is written like 1.0 or 1e2, or is out of range.
+		// What is left is written like 1.0 or 1e2, or is out of range. A number
+		// just below the range rounds to its lower end, so that end is out too.
 		f, err := strconv.ParseFloat(string(n.raw), 64)
-		return value.BigInt(int64(f)), err == nil && f >= -1<<63 && f < 1<<63
+		return value.BigInt(int64(f)), err == nil && f > -1<<63 && f < 1<<63
 	case value.KindDouble:
 		f, err := strconv.ParseFloat(string(n.raw), 64)
 		return value.Double(f), err == nil
