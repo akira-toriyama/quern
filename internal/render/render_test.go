@@ -48,8 +48,13 @@ func checkRender(t *testing.T, form string, write writer, tab value.Table, wantT
 	if text != wantText {
 		t.Errorf("%s = %q, want %q", form, text, wantText)
 	}
-	if !reflect.DeepEqual(report, want) {
-		t.Errorf("%s reports %+v, want %+v", form, report, want)
+	checkReport(t, form, report, want)
+}
+
+func checkReport(t *testing.T, of string, got, want Report) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s reports %+v, want %+v", of, got, want)
 	}
 }
 
@@ -67,9 +72,9 @@ var (
 )
 
 // Every type as a cell of TSV and as JSON, which is the same in a cell and
-// inside a list. The JSON of an integer or a DECIMAL is what to_json of DuckDB
-// 2.0.1 returns for the same value. The digits of a DOUBLE are value.Value.Text's
-// and are tested there.
+// inside a list. The TSV of an integer or a DECIMAL is what DuckDB 2.0.1 casts
+// the same value to as a VARCHAR. The digits of a DOUBLE are value.Value.Text's
+// and are tested there. TestReport has the numbers that the Report counts.
 func TestCells(t *testing.T) {
 	person := value.StructOf(value.Field{Name: "name", Type: value.VarcharType}, value.Field{Name: `k"`, Type: value.ListOf(value.BigIntType)})
 	cases := []struct {
@@ -79,8 +84,6 @@ func TestCells(t *testing.T) {
 		zone *time.Location
 		tsv  string
 		json string
-		// nonFinite is whether the JSON has a string in place of a DOUBLE.
-		nonFinite bool
 	}{
 		{name: "null", typ: value.VarcharType, v: value.Null, tsv: "NULL", json: "null"},
 		{name: "null in a column that is always null", typ: value.NullType, v: value.Null, tsv: "NULL", json: "null"},
@@ -97,15 +100,14 @@ func TestCells(t *testing.T) {
 		{name: "hugeint, however small", typ: value.HugeIntType, v: value.HugeInt(-1, math.MaxUint64), tsv: "-1", json: "-1"},
 		{name: "uhugeint", typ: value.UHugeIntType, v: value.UHugeInt(1<<63, 0), tsv: "170141183460469231731687303715884105728", json: "170141183460469231731687303715884105728"},
 		{name: "bignum", typ: value.BigNumType, v: value.BigNum("340282366920938463463374607431768211456"), tsv: "340282366920938463463374607431768211456", json: "340282366920938463463374607431768211456"},
-		{name: "decimal of 15 digits", typ: value.DecimalOf(15, 2), v: value.Decimal(0, 150, 2), tsv: "1.50", json: "1.5"},
-		{name: "decimal of 16 digits", typ: value.DecimalOf(16, 2), v: value.Decimal(0, 150, 2), tsv: "1.50", json: "1.50"},
+		{name: "decimal keeps its last zero", typ: value.DecimalOf(3, 2), v: value.Decimal(0, 150, 2), tsv: "1.50", json: "1.50"},
 		{name: "decimal with no digit before the point", typ: value.DecimalOf(1, 1), v: value.Decimal(0, 5, 1), tsv: ".5", json: "0.5"},
 		{name: "decimal with no digit before the point, negative", typ: value.DecimalOf(1, 1), v: value.Decimal(-1, math.MaxUint64-4, 1), tsv: "-.5", json: "-0.5"},
-		{name: "decimal of 16 digits, all after the point", typ: value.DecimalOf(16, 16), v: value.Decimal(-1, math.MaxUint64-5000000000000000+1, 16), tsv: "-.5000000000000000", json: "-0.5000000000000000"},
+		{name: "decimal of 16 digits, none before the point", typ: value.DecimalOf(16, 16), v: value.Decimal(-1, math.MaxUint64-5000000000000000+1, 16), tsv: "-.5000000000000000", json: "-0.5000000000000000"},
 		{name: "double", typ: value.DoubleType, v: value.Double(1.5), tsv: "1.5", json: "1.5"},
-		{name: "double, not a number", typ: value.DoubleType, v: nan, tsv: nan.Text(), json: `"NaN"`, nonFinite: true},
-		{name: "double, infinite", typ: value.DoubleType, v: value.Double(math.Inf(1)), tsv: value.Double(math.Inf(1)).Text(), json: `"Infinity"`, nonFinite: true},
-		{name: "double, infinite and negative", typ: value.DoubleType, v: value.Double(math.Inf(-1)), tsv: value.Double(math.Inf(-1)).Text(), json: `"-Infinity"`, nonFinite: true},
+		{name: "double, not a number", typ: value.DoubleType, v: nan, tsv: nan.Text(), json: `"NaN"`},
+		{name: "double, infinite", typ: value.DoubleType, v: value.Double(math.Inf(1)), tsv: value.Double(math.Inf(1)).Text(), json: `"Infinity"`},
+		{name: "double, infinite and negative", typ: value.DoubleType, v: value.Double(math.Inf(-1)), tsv: value.Double(math.Inf(-1)).Text(), json: `"-Infinity"`},
 		{name: "date", typ: value.DateType, v: value.Date(20803), tsv: "2026-12-16", json: `"2026-12-16"`},
 		{name: "time", typ: value.TimeType, v: value.Time(61800500000), tsv: "17:10:00.5", json: `"17:10:00.5"`},
 		{name: "computed timestamp", typ: value.TimestampType, v: value.Timestamp(noon + 120000), zone: tokyo, tsv: "2026-12-16T08:10:00.12", json: `"2026-12-16T08:10:00.12"`},
@@ -115,20 +117,20 @@ func TestCells(t *testing.T) {
 		{name: "computed timestamptz in a zone RFC 3339 cannot write", typ: value.TimestampTZType, v: value.TimestampTZ(noon), zone: time.FixedZone("", 9*3600+30), tsv: "2026-12-16T08:10:00Z", json: `"2026-12-16T08:10:00Z"`},
 		{name: "timestamptz as it was written", typ: value.TimestampTZType, v: value.TimestampTZ(noon).WithSource(writtenAt), zone: time.UTC, tsv: writtenAt, json: `"` + writtenAt + `"`},
 		{name: "uuid", typ: value.UUIDType, v: value.UUID(0x0123456789abcdef, 0xfedcba9876543210), tsv: "01234567-89ab-cdef-fedc-ba9876543210", json: `"01234567-89ab-cdef-fedc-ba9876543210"`},
-		{name: "json", typ: value.JSONType, v: value.JSON(`{"a":[1,"x\n"]}`), tsv: `{"a":[1,"x\\n"]}`, json: `{"a":[1,"x\n"]}`},
+		{name: "json", typ: value.JSONType, v: value.JSON(`{"a":[1,"x\n"]}`), tsv: `{"a":[1,"x\n"]}`, json: `{"a":[1,"x\n"]}`},
 		{name: "json that is a string", typ: value.JSONType, v: value.JSON(`"x"`), tsv: `"x"`, json: `"x"`},
-		{name: "list", typ: value.ListOf(value.VarcharType), v: value.List([]value.Value{value.Varchar("a\nb"), value.Null}), tsv: `["a\\nb",null]`, json: `["a\nb",null]`},
+		{name: "list", typ: value.ListOf(value.VarcharType), v: value.List([]value.Value{value.Varchar("a\nb"), value.Null}), tsv: `["a\nb",null]`, json: `["a\nb",null]`},
 		{name: "empty list", typ: value.ListOf(value.JSONType), v: value.List(nil), tsv: "[]", json: "[]"},
 		{name: "list of json with a null", typ: value.ListOf(value.JSONType), v: value.List([]value.Value{value.JSON(`"a"`), value.JSON("1"), value.Null}), tsv: `["a",1,null]`, json: `["a",1,null]`},
 		{name: "null in place of a list", typ: value.ListOf(value.VarcharType), v: value.Null, tsv: "NULL", json: "null"},
 		{
 			name: "struct", typ: person, v: value.Struct([]value.Value{value.Varchar("石"), value.List([]value.Value{value.BigInt(1), value.BigInt(2)})}),
-			tsv: `{"name":"石","k\\"":[1,2]}`, json: `{"name":"石","k\"":[1,2]}`,
+			tsv: `{"name":"石","k\"":[1,2]}`, json: `{"name":"石","k\"":[1,2]}`,
 		},
-		{name: "struct of nulls", typ: person, v: value.Struct([]value.Value{value.Null, value.Null}), tsv: `{"name":null,"k\\"":null}`, json: `{"name":null,"k\"":null}`},
+		{name: "struct of nulls", typ: person, v: value.Struct([]value.Value{value.Null, value.Null}), tsv: `{"name":null,"k\"":null}`, json: `{"name":null,"k\"":null}`},
 		{
 			name: "map", typ: value.MapOf(value.VarcharType, value.JSONType), v: value.Map([]value.Value{value.Varchar(`a"`), value.JSON("1"), value.Varchar("b"), value.Null}),
-			tsv: `{"a\\"":1,"b":null}`, json: `{"a\"":1,"b":null}`,
+			tsv: `{"a\"":1,"b":null}`, json: `{"a\"":1,"b":null}`,
 		},
 		{name: "empty map", typ: value.MapOf(value.VarcharType, value.JSONType), v: value.Map(nil), tsv: "{}", json: "{}"},
 		{name: "map with keys that are not strings", typ: value.MapOf(value.DecimalOf(3, 2), value.HugeIntType), v: value.Map([]value.Value{value.Decimal(0, 150, 2), value.HugeInt(0, 1)}), tsv: `{"1.50":1}`, json: `{"1.50":1}`},
@@ -139,49 +141,25 @@ func TestCells(t *testing.T) {
 			tab.Zone = c.zone
 			list := table(value.ListOf(c.typ), value.List([]value.Value{c.v}))
 			list.Zone = c.zone
-			var want Report
-			if c.nonFinite {
-				want.NonFinite = in1()
-			}
 			text := `[{"v":` + c.json + "}]\n"
-			checkRender(t, "TSV", TSV, tab, "v\n"+c.tsv+"\n", Report{})
-			checkRender(t, "JSON", JSON, tab, text, want)
-			checkRender(t, "JSON of a list", JSON, list, `[{"v":[`+c.json+"]}]\n", want)
+			for _, r := range []struct {
+				form  string
+				write writer
+				table value.Table
+				want  string
+			}{
+				{form: "TSV", write: TSV, table: tab, want: "v\n" + c.tsv + "\n"},
+				{form: "JSON", write: JSON, table: tab, want: text},
+				{form: "JSON of a list", write: JSON, table: list, want: `[{"v":[` + c.json + "]}]\n"},
+			} {
+				if got, _ := render(t, r.write, r.table); got != r.want {
+					t.Errorf("%s = %q, want %q", r.form, got, r.want)
+				}
+			}
 			if !json.Valid([]byte(text)) {
 				t.Errorf("%s is not JSON", text)
 			}
 		})
-	}
-}
-
-// The string in place of a number is reported wherever JSON is written, once
-// for a cell, and in no other place.
-func TestReport_NonFinite(t *testing.T) {
-	double := value.DoubleType
-	inf := value.Double(math.Inf(1))
-	tab := value.Table{
-		Columns: []value.Field{{Name: "id", Type: value.VarcharType}, {Name: "ratio", Type: double}, {Name: "ratios", Type: value.ListOf(double)}},
-		Rows: [][]value.Value{
-			{value.Varchar("NaN"), nan, value.List([]value.Value{nan, inf, value.Double(1.5)})},
-			{value.Varchar("b"), value.Double(1.5), value.List([]value.Value{value.Double(1.5)})},
-			{value.Varchar("c"), inf, value.Null},
-		},
-	}
-	inLists := Report{NonFinite: Cells{Count: 1, Columns: []string{"ratios"}}}
-	inAll := Report{NonFinite: Cells{Count: 3, Columns: []string{"ratio", "ratios"}}}
-	for _, c := range []struct {
-		name  string
-		write writer
-		want  Report
-	}{
-		{name: "TSV", write: TSV, want: inLists},
-		{name: "ShortTSV", write: ShortTSV, want: inLists},
-		{name: "JSON", write: JSON, want: inAll},
-		{name: "ShortJSON", write: ShortJSON, want: inAll},
-	} {
-		if _, got := render(t, c.write, tab); !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%s reports %+v, want %+v", c.name, got, c.want)
-		}
 	}
 }
 

@@ -16,8 +16,9 @@
 //     inside it. The JSON is the same in both formats, so a DOUBLE that is not
 //     finite has two spellings in TSV: the "NaN", "Infinity" or "-Infinity" of
 //     JSON inside such a value, and value.Value.Text in a cell of its own.
-//   - Any other value is value.Value.Text. A DECIMAL in JSON keeps its value and
-//     not always that text: 1.50 can be 1.5, and .5 is 0.5.
+//   - Any other value is value.Value.Text, with one exception: a DECIMAL that
+//     has no digit before the point is .5 in TSV, as in DuckDB, and 0.5 in
+//     JSON, which has no other form.
 package render
 
 import (
@@ -25,7 +26,6 @@ import (
 	"encoding/json/jsontext"
 	"io"
 	"math"
-	"strconv"
 	"strings"
 	"time"
 
@@ -37,30 +37,13 @@ import (
 // on real output.
 const ShortWidth = 40
 
-// Report is what a writer did to the values that the text does not say.
-type Report struct {
-	// Clipped are the cells that ShortTSV or ShortJSON cut.
-	Clipped Cells
-	// NonFinite are the cells in which JSON has a string where the type says
-	// DOUBLE, because JSON has no number for NaN and the infinities. A reader
-	// that compares such a cell with a number gets a wrong answer without an
-	// error: jq sorts every string after every number. A cell of TSV counts
-	// only for the JSON of a LIST, a STRUCT or a MAP.
-	NonFinite Cells
-}
-
-// Cells counts cells and says where they are.
-type Cells struct {
-	Count int
-	// Columns names each column that has one, in the order of the table.
-	Columns []string
-}
-
 // TSV writes t as tab-separated lines: the column names, then one line per
-// row. NULL is written NULL. Inside a name or a value, a tab, a newline, a
-// carriage return and a backslash are written \t, \n, \r and \\ (the escapes
-// of jq's @tsv), so a line break always ends a row and a tab always ends a
-// cell. A table with no columns writes nothing.
+// row. NULL is written NULL. A line break always ends a row and a tab always
+// ends a cell: inside a name or a string, a tab, a newline, a carriage return
+// and a backslash are written \t, \n, \r and \\, the escapes of jq's @tsv.
+// The JSON of a LIST, a STRUCT, a MAP or a JSON is written as it is, so that
+// `cut -f2 | jq .` reads it: JSON has those escapes itself, and value.JSON is
+// on one line. A table with no columns writes nothing.
 //
 // The whole text reaches w in one Write, so a failure leaves w with all of the
 // result or none of it. The error is the writer's own, and the Report is then
@@ -82,9 +65,10 @@ func ShortTSV(w io.Writer, t value.Table) (Report, error) {
 // The output is always standard JSON (RFC 8259), so it differs from what DuckDB
 // 2.0.1 prints with -json:
 //
-//   - A number of any type is a JSON number, however many digits it has, as in
-//     DuckDB's to_json. With -json, a column of HUGEINT, UHUGEINT, BIGNUM or
-//     DECIMAL is strings, and sum(n) is a HUGEINT: jq would compare it as text.
+//   - A number of any type is a JSON number with all of its digits, and the
+//     Report counts those that a reader may round. With -json, a column of
+//     HUGEINT, UHUGEINT, BIGNUM or DECIMAL is strings, and sum(n) is a HUGEINT:
+//     jq would compare it as text.
 //   - A DOUBLE that is not finite is the string "NaN", "Infinity" or
 //     "-Infinity", and the Report counts its cell. -json writes the bare word.
 //   - A NULL in a list of JSON is null. -json writes NULL.
@@ -106,14 +90,18 @@ func writeTSV(w io.Writer, t value.Table, width int) (Report, error) {
 	p := newPrinter(t, width)
 	var out bytes.Buffer
 	for i, col := range t.Columns {
-		writeCell(&out, i, col.Name)
+		writeCell(&out, i, escapes.Replace(col.Name))
 	}
 	out.WriteByte('\n')
 	for _, row := range t.Rows {
 		for i, v := range row {
 			text, _ := p.clip(i, p.text(t.Columns[i].Type, v))
+			switch v.Kind() {
+			case value.KindList, value.KindStruct, value.KindMap, value.KindJSON:
+			default:
+				text = escapes.Replace(text)
+			}
 			writeCell(&out, i, text)
-			p.endCell(i)
 		}
 		out.WriteByte('\n')
 	}
@@ -129,7 +117,7 @@ func writeCell(out *bytes.Buffer, i int, text string) {
 	if i > 0 {
 		out.WriteByte('\t')
 	}
-	out.WriteString(escapes.Replace(text))
+	out.WriteString(text)
 }
 
 func writeJSON(w io.Writer, t value.Table, width int) (Report, error) {
@@ -147,7 +135,6 @@ func writeJSON(w io.Writer, t value.Table, width int) (Report, error) {
 			out = appendString(out, t.Columns[i].Name)
 			out = append(out, ':')
 			out = p.appendCell(out, i, v)
-			p.endCell(i)
 		}
 		out = append(out, '}')
 	}
@@ -165,11 +152,9 @@ type printer struct {
 	// width is the number of characters after which a cell is cut, or 0 to cut
 	// none.
 	width int
-	// cuts and nonFinites count the cells of the Report, by column.
-	cuts, nonFinites []int
-	// nonFinite is whether the cell being written holds a DOUBLE that is not
-	// finite. A cell counts once, however many it holds.
-	nonFinite bool
+	// The parts of the Report.
+	clipped, nonFinite, imprecise tally
+	rounded                       *Rounded
 }
 
 func newPrinter(t value.Table, width int) *printer {
@@ -179,7 +164,7 @@ func newPrinter(t value.Table, width int) *printer {
 	}
 	return &printer{
 		columns: t.Columns, zone: zone, width: width,
-		cuts: make([]int, len(t.Columns)), nonFinites: make([]int, len(t.Columns)),
+		clipped: make(tally, len(t.Columns)), nonFinite: make(tally, len(t.Columns)), imprecise: make(tally, len(t.Columns)),
 	}
 }
 
@@ -191,7 +176,7 @@ func (p *printer) clip(col int, text string) (string, bool) {
 	n := 0
 	for at := range text {
 		if n == p.width {
-			p.cuts[col]++
+			p.clipped[col]++
 			return text[:at] + "…", true
 		}
 		n++
@@ -199,27 +184,13 @@ func (p *printer) clip(col int, text string) (string, bool) {
 	return text, false
 }
 
-// endCell closes the cell in column col.
-func (p *printer) endCell(col int) {
-	if p.nonFinite {
-		p.nonFinites[col]++
-		p.nonFinite = false
-	}
-}
-
 func (p *printer) report() Report {
-	return Report{Clipped: p.cells(p.cuts), NonFinite: p.cells(p.nonFinites)}
-}
-
-func (p *printer) cells(counts []int) Cells {
-	var c Cells
-	for col, n := range counts {
-		if n > 0 {
-			c.Count += n
-			c.Columns = append(c.Columns, p.columns[col].Name)
-		}
+	return Report{
+		Clipped:   p.clipped.cells(p.columns),
+		NonFinite: p.nonFinite.cells(p.columns),
+		Imprecise: p.imprecise.cells(p.columns),
+		Rounded:   p.rounded,
 	}
-	return c
 }
 
 // text is v as a cell of TSV shows it, before the escapes and the cut.
@@ -254,13 +225,24 @@ func (p *printer) rfc3339(v value.Value) string {
 	return at.Format(time.RFC3339Nano)
 }
 
-// appendCell appends a cell of JSON: a value that is not inside another one.
+// appendCell appends a cell of JSON, and counts it for the Report.
 func (p *printer) appendCell(out []byte, col int, v value.Value) []byte {
 	typ := p.columns[col].Type
 	if p.width > 0 {
 		if text, cut := p.clip(col, p.text(typ, v)); cut {
 			return appendString(out, text)
 		}
+	}
+	var found numbers
+	found.inspect(v)
+	if found.nonFinite {
+		p.nonFinite[col]++
+	}
+	if found.imprecise {
+		p.imprecise[col]++
+	}
+	if found.written != "" && p.rounded == nil {
+		p.rounded = &Rounded{Column: p.columns[col].Name, Written: found.written, Float: found.float}
 	}
 	return p.appendValue(out, typ, v)
 }
@@ -272,19 +254,10 @@ func (p *printer) appendValue(out []byte, typ value.Type, v value.Value) []byte 
 	case value.KindNull:
 		return append(out, "null"...)
 	case value.KindBoolean, value.KindInteger, value.KindBigInt, value.KindHugeInt,
-		value.KindUHugeInt, value.KindBigNum, value.KindJSON:
+		value.KindUHugeInt, value.KindBigNum, value.KindDecimal, value.KindJSON:
 		return append(out, v.Text()...)
 	case value.KindDouble:
-		return p.appendDouble(out, v)
-	case value.KindDecimal:
-		// to_json converts a DECIMAL of up to 15 digits, which a DOUBLE holds
-		// exactly, and keeps the digits of a longer one: 1.50 is 1.5 as a
-		// DECIMAL(15,2) and 1.50 as a DECIMAL(16,2).
-		if typ.Width > 15 {
-			return append(out, v.Text()...)
-		}
-		f, _ := strconv.ParseFloat(v.Text(), 64) // the text of a DECIMAL is always a number
-		return p.appendDouble(out, value.Double(f))
+		return appendDouble(out, v)
 	case value.KindList:
 		out = append(out, '[')
 		for i, elem := range v.Elems() {
@@ -321,20 +294,16 @@ func (p *printer) appendValue(out []byte, typ value.Type, v value.Value) []byte 
 	return appendString(out, p.text(typ, v))
 }
 
-func (p *printer) appendDouble(out []byte, v value.Value) []byte {
-	var name string
+func appendDouble(out []byte, v value.Value) []byte {
 	switch f := v.Float64(); {
 	case math.IsNaN(f):
-		name = "NaN"
+		return appendString(out, "NaN")
 	case math.IsInf(f, 1):
-		name = "Infinity"
+		return appendString(out, "Infinity")
 	case math.IsInf(f, -1):
-		name = "-Infinity"
-	default:
-		return append(out, v.Text()...)
+		return appendString(out, "-Infinity")
 	}
-	p.nonFinite = true
-	return appendString(out, name)
+	return append(out, v.Text()...)
 }
 
 // appendString appends s as a JSON string. The error of AppendQuote only says
