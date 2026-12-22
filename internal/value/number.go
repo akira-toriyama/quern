@@ -211,7 +211,7 @@ func (v Value) toNumber() Value {
 	case KindDecimal:
 		whole, rest := new(big.Int).QuoRem(v.integer(), pow10(int(v.scale)), new(big.Int))
 		if rest.Sign() != 0 {
-			return Double(v.toDouble())
+			return Double(v.toDouble()).wholeOrDouble()
 		}
 		n, _ := integerOf(KindHugeInt, whole) // 38 digits always fit
 		return n
@@ -222,7 +222,7 @@ func (v Value) toNumber() Value {
 	// Not toDouble, which adds a BIGNUM up as DuckDB does: the same digits in a
 	// JSON are the nearest DOUBLE.
 	f, _ := new(big.Float).SetInt(v.integer()).Float64()
-	return Double(f)
+	return Double(f).wholeOrDouble()
 }
 
 // wholeOrDouble returns the HUGEINT that is the same number as v, a HUGEINT or
