@@ -59,7 +59,7 @@ func Run(input io.Reader, sql string, _ Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	in, err := load.Read(input)
+	in, err := load.Read(input, load.Options{})
 	if err != nil {
 		return nil, err
 	}
