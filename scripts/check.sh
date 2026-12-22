@@ -7,8 +7,8 @@
 #   + gofmt               (CI has no format step)
 #   - go-bite             (needs a pull request's base and head)
 #   - the other OS        (CI runs Linux and macOS)
-#   - golangci-lint and govulncheck when they are not installed: each is
-#     skipped with a line that says so
+#   - golangci-lint, govulncheck and goreleaser when they are not installed:
+#     each is skipped with a line that says so. `nix develop` has all three.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -44,16 +44,39 @@ else
   echo "→ golangci-lint (skipped — not installed; CI runs it)"
 fi
 
-echo "→ build binary for live checks"
-go build -o bin/quern ./cmd/quern
-
 if command -v govulncheck >/dev/null 2>&1; then
+  # A plain build, not build.sh's: it is the binary that CI scans.
   echo "→ govulncheck (source and binary)"
   govulncheck ./...
+  go build -o bin/quern ./cmd/quern
   govulncheck -mode binary bin/quern
 else
   echo "→ govulncheck (skipped — not installed; CI runs it)"
 fi
 
+echo "→ build binary for live checks (sh build.sh)"
+sh build.sh
+head="$(git rev-parse --short=12 HEAD)"
+case "$(bin/quern --version)" in
+  *"($head, "*) ;;
+  *)
+    echo "build.sh: 'quern --version' does not name HEAD ($head): $(bin/quern --version)" >&2
+    exit 1
+    ;;
+esac
 sh scripts/smoke.sh bin/quern
+
+if command -v goreleaser >/dev/null 2>&1; then
+  echo "→ release dry run (goreleaser snapshot, then the artifact checks)"
+  log="$(mktemp)"
+  if ! goreleaser release --snapshot --clean --skip=publish,announce >"$log" 2>&1; then
+    cat "$log" >&2
+    rm -f "$log"
+    exit 1
+  fi
+  rm -f "$log"
+  sh scripts/check-release-artifacts.sh dist
+else
+  echo "→ release dry run (skipped — goreleaser not installed; CI runs it)"
+fi
 echo "✓ all checks passed"

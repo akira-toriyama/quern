@@ -1,0 +1,49 @@
+name: release
+
+# The rolling draft of the next release: a thin caller of glyph's release
+# reusable, in the shape that builds nothing. A push to main makes glyph walk the
+# commits since the last v* tag, compute the next version from their sigils, and
+# write one DRAFT release: its title, its notes and the footer below. There is no
+# tag yet.
+#
+# Publishing the draft is the release. GitHub then tags the commit, and
+# goreleaser.yml builds the binaries for that tag and adds them to the release.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview only (compute the version and the notes, write nothing to GitHub)"
+        type: boolean
+        default: false
+
+# One write of the draft at a time. A run is never canceled: a canceled write
+# could leave a draft whose version and notes do not belong together.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: read # glyph reads the commits of each merged pull request
+
+jobs:
+  release:
+    uses: akira-toriyama/glyph/.github/workflows/release.yml@v8.1.1
+    with:
+      dry-run: ${{ github.event.inputs.dry_run == 'true' }}
+      # glyph puts one `---` before this text. The text names no version: it is
+      # written before glyph has computed one.
+      install-notes: |
+        ## Install
+
+        ```sh
+        brew install akira-toriyama/tap/quern
+        ```
+
+        Or take the archive for your system from the assets below: Linux or macOS, amd64 or arm64. To check that a workflow of this repository built it:
+
+        ```sh
+        gh attestation verify <archive> --repo akira-toriyama/quern
+        ```
