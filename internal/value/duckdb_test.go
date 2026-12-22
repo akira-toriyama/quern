@@ -134,12 +134,11 @@ func typeNamed(t *testing.T, name string) Type {
 	var width, scale uint8
 	if rest, ok := strings.CutPrefix(name, "DECIMAL("); ok {
 		for _, c := range strings.TrimSuffix(rest, ")") {
-			switch {
-			case c == ',':
+			if c == ',' {
 				width, scale = scale, 0
-			default:
-				scale = scale*10 + uint8(c-'0')
+				continue
 			}
+			scale = scale*10 + uint8(c-'0')
 		}
 		return DecimalOf(width, scale)
 	}
