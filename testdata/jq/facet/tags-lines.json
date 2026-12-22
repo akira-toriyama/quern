@@ -1,0 +1,10 @@
+{
+  "jq": ".[]",
+  "flags": [
+    "-r"
+  ],
+  "input": "tags.json",
+  "expected": "190\narea/cli\nreview\nweb\n",
+  "count": null,
+  "note": "Every tag in use, one per line."
+}

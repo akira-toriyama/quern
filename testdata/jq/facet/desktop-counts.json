@@ -1,0 +1,10 @@
+{
+  "jq": "group_by(.desktop) | map({desktop: .[0].desktop, windows: length})",
+  "flags": [
+    "-c"
+  ],
+  "input": "windows.json",
+  "expected": "[{\"desktop\":null,\"windows\":32},{\"desktop\":1,\"windows\":9}]\n",
+  "count": null,
+  "note": "How many windows each mac desktop has. A null desktop is a group of its own, and comes first."
+}

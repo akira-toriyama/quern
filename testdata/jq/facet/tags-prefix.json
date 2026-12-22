@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(startswith(\"area/\"))",
+  "flags": [
+    "-r"
+  ],
+  "input": "tags.json",
+  "expected": "area/cli\n",
+  "count": null,
+  "note": "The tags that start with a prefix."
+}

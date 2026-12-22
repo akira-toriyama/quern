@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.facet.tags[]? == \"190\") | .title",
+  "flags": [
+    "-r"
+  ],
+  "input": "windows-untagged.json",
+  "expected": "",
+  "count": null,
+  "note": "Titles of the windows that carry one tag, when no window has any tag: no output. Every facet.tags in the input is empty."
+}

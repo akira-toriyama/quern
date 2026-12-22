@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.facet != null and (.facet.tags | index(\"190\") | not)) | .title",
+  "flags": [
+    "-r"
+  ],
+  "input": "windows.json",
+  "expected": "作業メモ.txt\nDictionary\nadmin — -zsh — 141×42\ndraft.txt\ncapsule-seed\npad.txt\n",
+  "count": null,
+  "note": "Titles of the managed windows that do not carry a tag."
+}

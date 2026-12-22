@@ -1,0 +1,8 @@
+{
+  "jq": ".[] | select(.facet.tags[]? == \"190\")",
+  "flags": [],
+  "input": "windows.json",
+  "expected": "{\n  \"app\": \"TextEdit\",\n  \"bundleId\": \"com.apple.TextEdit\",\n  \"desktop\": 1,\n  \"facet\": {\n    \"floating\": false,\n    \"mark\": null,\n    \"master\": false,\n    \"parked\": false,\n    \"scratchpad\": null,\n    \"sticky\": false,\n    \"tags\": [\n      \"190\"\n    ],\n    \"workspace\": \"Alpha\",\n    \"workspaceIndex\": 1\n  },\n  \"focused\": false,\n  \"frame\": {\n    \"h\": 681,\n    \"w\": 512,\n    \"x\": 0,\n    \"y\": 30\n  },\n  \"id\": 43,\n  \"onscreen\": true,\n  \"pid\": 836,\n  \"title\": \"plan.txt\"\n}\n{\n  \"app\": \"TextEdit\",\n  \"bundleId\": \"com.apple.TextEdit\",\n  \"desktop\": 1,\n  \"facet\": {\n    \"floating\": false,\n    \"mark\": null,\n    \"master\": false,\n    \"parked\": false,\n    \"scratchpad\": null,\n    \"sticky\": false,\n    \"tags\": [\n      \"190\",\n      \"area/cli\",\n      \"review\"\n    ],\n    \"workspace\": \"Alpha\",\n    \"workspaceIndex\": 1\n  },\n  \"focused\": true,\n  \"frame\": {\n    \"h\": 681,\n    \"w\": 256,\n    \"x\": 768,\n    \"y\": 30\n  },\n  \"id\": 48,\n  \"onscreen\": true,\n  \"pid\": 836,\n  \"title\": \"review.txt\"\n}\n",
+  "count": null,
+  "note": "Windows that carry one tag, as whole objects. The example of facet's README and --help."
+}

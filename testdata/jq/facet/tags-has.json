@@ -1,0 +1,8 @@
+{
+  "jq": "any(. == \"web\")",
+  "flags": [],
+  "input": "tags.json",
+  "expected": "true\n",
+  "count": null,
+  "note": "Whether a tag is in use, from the array of `facet query --tags`."
+}

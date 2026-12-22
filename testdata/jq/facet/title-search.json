@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.title | test(\"^RE\"; \"i\")) | {id, title}",
+  "flags": [
+    "-c"
+  ],
+  "input": "windows.json",
+  "expected": "{\"id\":48,\"title\":\"review.txt\"}\n",
+  "count": null,
+  "note": "Windows whose title matches a pattern, ignoring case."
+}

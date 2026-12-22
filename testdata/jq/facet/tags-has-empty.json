@@ -1,0 +1,8 @@
+{
+  "jq": "any(. == \"web\")",
+  "flags": [],
+  "input": "tags-untagged.json",
+  "expected": "false\n",
+  "count": null,
+  "note": "Whether a tag is in use, when no window has a tag and the array is empty."
+}

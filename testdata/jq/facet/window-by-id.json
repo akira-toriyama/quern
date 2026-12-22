@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.id == 55) | .facet.workspace",
+  "flags": [
+    "-r"
+  ],
+  "input": "windows.json",
+  "expected": "Beta\n",
+  "count": null,
+  "note": "The workspace of the window with a known id."
+}

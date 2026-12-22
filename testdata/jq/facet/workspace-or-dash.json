@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.desktop != null) | [.app, (.facet.workspace // \"-\")] | @tsv",
+  "flags": [
+    "-r"
+  ],
+  "input": "windows.json",
+  "expected": "TextEdit\tAlpha\nTextEdit\tAlpha\nTextEdit\tAlpha\nDictionary\tAlpha\nTerminal\tBeta\nTextEdit\tBeta\nFinder\tGamma\nTextEdit\tGamma\nCalculator\t-\n",
+  "count": null,
+  "note": "The workspace of every window on a desktop, with a placeholder for unmanaged windows."
+}

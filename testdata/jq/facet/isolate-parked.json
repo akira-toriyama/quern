@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.facet.parked) | [.id, .app, .title] | @tsv",
+  "flags": [
+    "-r"
+  ],
+  "input": "windows-isolate.json",
+  "expected": "55\tTerminal\tadmin — -zsh — 141×42\n62\tFinder\tcapsule-seed\n",
+  "count": null,
+  "note": "Windows that an isolate desktop parked because they do not match."
+}

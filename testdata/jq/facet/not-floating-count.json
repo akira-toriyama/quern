@@ -1,0 +1,8 @@
+{
+  "jq": "map(select(.facet.floating | not)) | length",
+  "flags": [],
+  "input": "windows.json",
+  "expected": "38\n",
+  "count": null,
+  "note": "How many windows do not float. `not` turns null into true, so unmanaged windows count too."
+}

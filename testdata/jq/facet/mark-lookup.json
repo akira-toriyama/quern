@@ -1,0 +1,8 @@
+{
+  "jq": ".[] | select(.facet.mark == \"a\") | .id",
+  "flags": [],
+  "input": "windows.json",
+  "expected": "59\n",
+  "count": null,
+  "note": "The id of the window that holds a mark."
+}

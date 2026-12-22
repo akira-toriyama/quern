@@ -1,0 +1,8 @@
+{
+  "jq": "map(select(.facet != null)) | length",
+  "flags": [],
+  "input": "windows.json",
+  "expected": "8\n",
+  "count": null,
+  "note": "How many windows facet manages."
+}

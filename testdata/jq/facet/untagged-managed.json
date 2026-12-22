@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.facet != null and (.facet.tags | length) == 0) | .title",
+  "flags": [
+    "-r"
+  ],
+  "input": "windows.json",
+  "expected": "作業メモ.txt\nDictionary\ndraft.txt\ncapsule-seed\npad.txt\n",
+  "count": null,
+  "note": "Titles of the managed windows with no tag."
+}

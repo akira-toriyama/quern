@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(any(.facet.tags[]?; . == \"web\") and (.facet.floating | not)) | {id, app}",
+  "flags": [
+    "-c"
+  ],
+  "input": "windows.json",
+  "expected": "{\"id\":55,\"app\":\"Terminal\"}\n",
+  "count": null,
+  "note": "Windows with a tag that do not float: the jq form of the --help example --filter 'tag~=web and not floating'."
+}

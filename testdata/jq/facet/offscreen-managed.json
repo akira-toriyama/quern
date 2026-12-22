@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.facet != null and (.onscreen | not)) | .title",
+  "flags": [
+    "-r"
+  ],
+  "input": "windows.json",
+  "expected": "Dictionary\n",
+  "count": null,
+  "note": "Titles of the managed windows that are not on screen, such as those of a hidden app."
+}

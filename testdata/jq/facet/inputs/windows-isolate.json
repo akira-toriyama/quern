@@ -1,0 +1,783 @@
+[
+  {
+    "app" : "TextEdit",
+    "bundleId" : "com.apple.TextEdit",
+    "desktop" : 1,
+    "facet" : {
+      "floating" : false,
+      "mark" : null,
+      "master" : false,
+      "parked" : false,
+      "scratchpad" : null,
+      "sticky" : false,
+      "tags" : [
+
+      ],
+      "workspace" : "",
+      "workspaceIndex" : 1
+    },
+    "focused" : false,
+    "frame" : {
+      "h" : 681,
+      "w" : 256,
+      "x" : 512,
+      "y" : 30
+    },
+    "id" : 43,
+    "onscreen" : true,
+    "pid" : 836,
+    "title" : "plan.txt"
+  },
+  {
+    "app" : "TextEdit",
+    "bundleId" : "com.apple.TextEdit",
+    "desktop" : 1,
+    "facet" : {
+      "floating" : false,
+      "mark" : null,
+      "master" : false,
+      "parked" : false,
+      "scratchpad" : null,
+      "sticky" : false,
+      "tags" : [
+
+      ],
+      "workspace" : "",
+      "workspaceIndex" : 1
+    },
+    "focused" : false,
+    "frame" : {
+      "h" : 681,
+      "w" : 115,
+      "x" : 832,
+      "y" : 30
+    },
+    "id" : 46,
+    "onscreen" : true,
+    "pid" : 836,
+    "title" : "作業メモ.txt"
+  },
+  {
+    "app" : "TextEdit",
+    "bundleId" : "com.apple.TextEdit",
+    "desktop" : 1,
+    "facet" : {
+      "floating" : false,
+      "mark" : null,
+      "master" : false,
+      "parked" : false,
+      "scratchpad" : null,
+      "sticky" : false,
+      "tags" : [
+
+      ],
+      "workspace" : "",
+      "workspaceIndex" : 1
+    },
+    "focused" : true,
+    "frame" : {
+      "h" : 681,
+      "w" : 115,
+      "x" : 768,
+      "y" : 30
+    },
+    "id" : 48,
+    "onscreen" : true,
+    "pid" : 836,
+    "title" : "review.txt"
+  },
+  {
+    "app" : "Terminal",
+    "bundleId" : "com.apple.Terminal",
+    "desktop" : 1,
+    "facet" : {
+      "floating" : false,
+      "mark" : null,
+      "master" : false,
+      "parked" : true,
+      "scratchpad" : null,
+      "sticky" : false,
+      "tags" : [
+
+      ],
+      "workspace" : "",
+      "workspaceIndex" : 1
+    },
+    "focused" : false,
+    "frame" : {
+      "h" : 679,
+      "w" : 1024,
+      "x" : 1023,
+      "y" : 680
+    },
+    "id" : 55,
+    "onscreen" : true,
+    "pid" : 1019,
+    "title" : "admin — -zsh — 141×42"
+  },
+  {
+    "app" : "TextEdit",
+    "bundleId" : "com.apple.TextEdit",
+    "desktop" : 1,
+    "facet" : {
+      "floating" : false,
+      "mark" : null,
+      "master" : false,
+      "parked" : false,
+      "scratchpad" : null,
+      "sticky" : false,
+      "tags" : [
+
+      ],
+      "workspace" : "",
+      "workspaceIndex" : 1
+    },
+    "focused" : false,
+    "frame" : {
+      "h" : 681,
+      "w" : 128,
+      "x" : 896,
+      "y" : 30
+    },
+    "id" : 59,
+    "onscreen" : true,
+    "pid" : 836,
+    "title" : "draft.txt"
+  },
+  {
+    "app" : "Finder",
+    "bundleId" : "com.apple.finder",
+    "desktop" : 1,
+    "facet" : {
+      "floating" : false,
+      "mark" : null,
+      "master" : false,
+      "parked" : true,
+      "scratchpad" : null,
+      "sticky" : false,
+      "tags" : [
+
+      ],
+      "workspace" : "",
+      "workspaceIndex" : 1
+    },
+    "focused" : false,
+    "frame" : {
+      "h" : 679,
+      "w" : 1024,
+      "x" : 1023,
+      "y" : 660
+    },
+    "id" : 62,
+    "onscreen" : true,
+    "pid" : 375,
+    "title" : "capsule-seed"
+  },
+  {
+    "app" : "TextEdit",
+    "bundleId" : "com.apple.TextEdit",
+    "desktop" : 1,
+    "facet" : {
+      "floating" : false,
+      "mark" : null,
+      "master" : false,
+      "parked" : false,
+      "scratchpad" : null,
+      "sticky" : false,
+      "tags" : [
+
+      ],
+      "workspace" : "",
+      "workspaceIndex" : 1
+    },
+    "focused" : false,
+    "frame" : {
+      "h" : 681,
+      "w" : 512,
+      "x" : 0,
+      "y" : 30
+    },
+    "id" : 64,
+    "onscreen" : true,
+    "pid" : 836,
+    "title" : "pad.txt"
+  },
+  {
+    "app" : "Calculator",
+    "bundleId" : "com.apple.calculator",
+    "desktop" : 1,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 408,
+      "w" : 230,
+      "x" : 62,
+      "y" : 354
+    },
+    "id" : 71,
+    "onscreen" : true,
+    "pid" : 1231,
+    "title" : "Calculator"
+  },
+  {
+    "app" : "Dictionary",
+    "bundleId" : "com.apple.Dictionary",
+    "desktop" : 1,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 681,
+      "w" : 400,
+      "x" : 896,
+      "y" : 30
+    },
+    "id" : 76,
+    "onscreen" : false,
+    "pid" : 1258,
+    "title" : "Dictionary"
+  },
+  {
+    "app" : "Finder",
+    "bundleId" : "com.apple.finder",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 14,
+    "onscreen" : false,
+    "pid" : 375,
+    "title" : ""
+  },
+  {
+    "app" : "Finder",
+    "bundleId" : "com.apple.finder",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 15,
+    "onscreen" : false,
+    "pid" : 375,
+    "title" : ""
+  },
+  {
+    "app" : "Finder",
+    "bundleId" : "com.apple.finder",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 16,
+    "onscreen" : false,
+    "pid" : 375,
+    "title" : ""
+  },
+  {
+    "app" : "Finder",
+    "bundleId" : "com.apple.finder",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 17,
+    "onscreen" : false,
+    "pid" : 375,
+    "title" : ""
+  },
+  {
+    "app" : "Finder",
+    "bundleId" : "com.apple.finder",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 64,
+      "w" : 64,
+      "x" : 0,
+      "y" : 268
+    },
+    "id" : 18,
+    "onscreen" : false,
+    "pid" : 375,
+    "title" : ""
+  },
+  {
+    "app" : "Spotlight",
+    "bundleId" : "com.apple.Spotlight",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 64,
+      "w" : 64,
+      "x" : 0,
+      "y" : 268
+    },
+    "id" : 30,
+    "onscreen" : false,
+    "pid" : 486,
+    "title" : ""
+  },
+  {
+    "app" : "CursorUIViewService",
+    "bundleId" : "com.apple.TextInputUI.xpc.CursorUIViewService",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 64,
+      "w" : 64,
+      "x" : 0,
+      "y" : 268
+    },
+    "id" : 31,
+    "onscreen" : false,
+    "pid" : 481,
+    "title" : ""
+  },
+  {
+    "app" : "Accessibility",
+    "bundleId" : "com.apple.AccessibilityUIServer",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 500,
+      "w" : 500,
+      "x" : 0,
+      "y" : 268
+    },
+    "id" : 32,
+    "onscreen" : false,
+    "pid" : 492,
+    "title" : ""
+  },
+  {
+    "app" : "TextEdit",
+    "bundleId" : "com.apple.TextEdit",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 38,
+    "onscreen" : false,
+    "pid" : 836,
+    "title" : ""
+  },
+  {
+    "app" : "TextEdit",
+    "bundleId" : "com.apple.TextEdit",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 39,
+    "onscreen" : false,
+    "pid" : 836,
+    "title" : ""
+  },
+  {
+    "app" : "TextEdit",
+    "bundleId" : "com.apple.TextEdit",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 40,
+    "onscreen" : false,
+    "pid" : 836,
+    "title" : ""
+  },
+  {
+    "app" : "TextEdit",
+    "bundleId" : "com.apple.TextEdit",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 41,
+    "onscreen" : false,
+    "pid" : 836,
+    "title" : ""
+  },
+  {
+    "app" : "TextEdit",
+    "bundleId" : "com.apple.TextEdit",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 500,
+      "w" : 500,
+      "x" : 0,
+      "y" : 268
+    },
+    "id" : 42,
+    "onscreen" : false,
+    "pid" : 836,
+    "title" : ""
+  },
+  {
+    "app" : "Open and Save Panel Service",
+    "bundleId" : "com.apple.appkit.xpc.openAndSavePanelService",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 500,
+      "w" : 500,
+      "x" : 0,
+      "y" : 268
+    },
+    "id" : 45,
+    "onscreen" : false,
+    "pid" : 852,
+    "title" : ""
+  },
+  {
+    "app" : "Terminal",
+    "bundleId" : "com.apple.Terminal",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 51,
+    "onscreen" : false,
+    "pid" : 1019,
+    "title" : ""
+  },
+  {
+    "app" : "Terminal",
+    "bundleId" : "com.apple.Terminal",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 52,
+    "onscreen" : false,
+    "pid" : 1019,
+    "title" : ""
+  },
+  {
+    "app" : "Terminal",
+    "bundleId" : "com.apple.Terminal",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 53,
+    "onscreen" : false,
+    "pid" : 1019,
+    "title" : ""
+  },
+  {
+    "app" : "Terminal",
+    "bundleId" : "com.apple.Terminal",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 54,
+    "onscreen" : false,
+    "pid" : 1019,
+    "title" : ""
+  },
+  {
+    "app" : "Terminal",
+    "bundleId" : "com.apple.Terminal",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 500,
+      "w" : 500,
+      "x" : 0,
+      "y" : 268
+    },
+    "id" : 56,
+    "onscreen" : false,
+    "pid" : 1019,
+    "title" : ""
+  },
+  {
+    "app" : "CursorUIViewService",
+    "bundleId" : "com.apple.TextInputUI.xpc.CursorUIViewService",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 64,
+      "w" : 64,
+      "x" : 0,
+      "y" : 704
+    },
+    "id" : 57,
+    "onscreen" : false,
+    "pid" : 481,
+    "title" : ""
+  },
+  {
+    "app" : "CursorUIViewService",
+    "bundleId" : "com.apple.TextInputUI.xpc.CursorUIViewService",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 64,
+      "w" : 64,
+      "x" : 0,
+      "y" : 268
+    },
+    "id" : 61,
+    "onscreen" : false,
+    "pid" : 481,
+    "title" : ""
+  },
+  {
+    "app" : "Calculator",
+    "bundleId" : "com.apple.calculator",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 67,
+    "onscreen" : false,
+    "pid" : 1231,
+    "title" : ""
+  },
+  {
+    "app" : "Calculator",
+    "bundleId" : "com.apple.calculator",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 68,
+    "onscreen" : false,
+    "pid" : 1231,
+    "title" : ""
+  },
+  {
+    "app" : "Calculator",
+    "bundleId" : "com.apple.calculator",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 69,
+    "onscreen" : false,
+    "pid" : 1231,
+    "title" : ""
+  },
+  {
+    "app" : "Calculator",
+    "bundleId" : "com.apple.calculator",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 70,
+    "onscreen" : false,
+    "pid" : 1231,
+    "title" : ""
+  },
+  {
+    "app" : "Dictionary",
+    "bundleId" : "com.apple.Dictionary",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 72,
+    "onscreen" : false,
+    "pid" : 1258,
+    "title" : ""
+  },
+  {
+    "app" : "Dictionary",
+    "bundleId" : "com.apple.Dictionary",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 73,
+    "onscreen" : false,
+    "pid" : 1258,
+    "title" : ""
+  },
+  {
+    "app" : "Dictionary",
+    "bundleId" : "com.apple.Dictionary",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 74,
+    "onscreen" : false,
+    "pid" : 1258,
+    "title" : ""
+  },
+  {
+    "app" : "Dictionary",
+    "bundleId" : "com.apple.Dictionary",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 30,
+      "w" : 1024,
+      "x" : 0,
+      "y" : 0
+    },
+    "id" : 75,
+    "onscreen" : false,
+    "pid" : 1258,
+    "title" : ""
+  },
+  {
+    "app" : "Dictionary",
+    "bundleId" : "com.apple.Dictionary",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 500,
+      "w" : 500,
+      "x" : 0,
+      "y" : 268
+    },
+    "id" : 77,
+    "onscreen" : false,
+    "pid" : 1258,
+    "title" : ""
+  },
+  {
+    "app" : "CursorUIViewService",
+    "bundleId" : "com.apple.TextInputUI.xpc.CursorUIViewService",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 64,
+      "w" : 64,
+      "x" : 0,
+      "y" : 704
+    },
+    "id" : 78,
+    "onscreen" : false,
+    "pid" : 481,
+    "title" : ""
+  },
+  {
+    "app" : "CursorUIViewService",
+    "bundleId" : "com.apple.TextInputUI.xpc.CursorUIViewService",
+    "desktop" : null,
+    "facet" : null,
+    "focused" : false,
+    "frame" : {
+      "h" : 64,
+      "w" : 64,
+      "x" : 0,
+      "y" : 704
+    },
+    "id" : 80,
+    "onscreen" : false,
+    "pid" : 481,
+    "title" : ""
+  }
+]
