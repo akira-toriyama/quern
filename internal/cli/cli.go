@@ -37,8 +37,9 @@ const (
 
 var usage = fmt.Sprintf(`quern reads JSON from standard input and queries it with SQL.
 
-This build runs only "select <columns> from stdin" and "select * from stdin".
-Any other query stops with an unsupported-syntax error.
+This build runs only a select list of column names and * from stdin. Any other
+SQL that DuckDB runs stops with an unsupported-syntax error, and SQL that is
+wrong with a sql-syntax error.
 
 Usage:
   quern "<query>"
@@ -51,8 +52,8 @@ another. The query calls it stdin, and each key is a column:
   furrow ls --json | quern "select id, lane from stdin"
 
 The result goes to stdout as tab-separated lines, the column names first. NULL
-is written NULL. A tab, a newline or a backslash inside a value is written \t,
-\n or \\.
+is written NULL. An array or an object is JSON on one line. In any other value,
+a tab, a newline or a backslash is written \t, \n or \\.
 
 Flags:
   -h, --help      Print this help

@@ -7,9 +7,8 @@
 //	select keyword_name, keyword_category from duckdb_keywords()
 //
 // Running each word as a name on DuckDB 2.0.1 gave one rule per position
-// (2026-12-22). Without quotes, a column or a table alias can be a word that is
-// Unreserved or ColumnName, and no other keyword. After a dot, and after AS in
-// the select list, every keyword can be a name.
+// (2026-12-22). IsColumn, IsBareAlias and IsFunction are three of them. After a
+// dot, and after AS in the select list, every keyword can be a name.
 //
 // It imports no other quern package.
 package keyword
@@ -35,6 +34,36 @@ const (
 // Lookup returns the class of word, without regard to case.
 func Lookup(word string) Class { return classes()[strings.ToLower(word)] }
 
+// IsColumn reports whether word can be a column, a table or the alias of a table
+// without quotes.
+func IsColumn(word string) bool {
+	class := Lookup(word)
+	return class == 0 || class&(Unreserved|ColumnName) != 0
+}
+
+// IsBareAlias reports whether word can be the alias of a column without quotes
+// and without AS. Fewer words can than IsColumn allows, because the word may go
+// on with the expression in front of it: `interval 1 day`, `sum(n) over (…)`.
+func IsBareAlias(word string) bool { return IsColumn(word) && !needsAs()[strings.ToLower(word)] }
+
+// IsFunction reports whether word can be called without quotes.
+func IsFunction(word string) bool {
+	class := Lookup(word)
+	return class == 0 || class&(Unreserved|TypeFunction) != 0 || callable()[strings.ToLower(word)]
+}
+
+var needsAs = sync.OnceValue(func() map[string]bool { return set(needsAsWords) })
+
+var callable = sync.OnceValue(func() map[string]bool { return set(callableWords) })
+
+func set(words string) map[string]bool {
+	m := map[string]bool{}
+	for word := range strings.FieldsSeq(words) {
+		m[word] = true
+	}
+	return m
+}
+
 var classes = sync.OnceValue(func() map[string]Class {
 	m := map[string]Class{}
 	for _, list := range []struct {
@@ -52,6 +81,21 @@ var classes = sync.OnceValue(func() map[string]Class {
 	}
 	return m
 })
+
+// needsAsWords are the IsColumn words that are not in bare_label_keyword.list of
+// the grammar of DuckDB.
+const needsAsWords = `
+centuries century day days decade decades escape exclude export_state filter hour hours ignore
+microsecond microseconds millennia millennium millisecond milliseconds minute minutes month months
+over precision quarter quarters rename replace respect second seconds varying week weeks within
+without year years
+`
+
+// callableWords are the words that are only ColumnName and that the grammar of
+// DuckDB gives a call syntax of their own.
+const callableWords = `
+coalesce exists extract grouping grouping_id interval nullif overlay position row substring trim
+`
 
 const reserved = `
 all analyse analyze and any array as asc asymmetric both case cast check collate column
