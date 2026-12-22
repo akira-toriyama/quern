@@ -1,0 +1,158 @@
+// Package fn is the table of SQL functions: for each name, how a call is
+// typed and how it is computed. The binder looks a function up and asks it to
+// bind to the argument types; the executor runs what the binding returned; the
+// help text lists the table.
+//
+// Each family of functions has its own file, which declares one Group. This
+// file joins the groups into the built-in Table, so a function is added by
+// editing only its family's file.
+//
+// It knows no SQL syntax: a function sees types and values, never the query.
+package fn
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/akira-toriyama/quern/internal/value"
+)
+
+// Family names a group of functions in the help text.
+type Family string
+
+// The families, one per file.
+const (
+	FamilyUtility   Family = "utility"
+	FamilyString    Family = "string"
+	FamilyRegexp    Family = "regexp"
+	FamilyDateTime  Family = "datetime"
+	FamilyList      Family = "list"
+	FamilyAggregate Family = "aggregate"
+)
+
+// Group is one family's functions.
+type Group struct {
+	Family Family
+	Funcs  []*Func
+}
+
+// Func is one SQL function.
+type Func struct {
+	// Name is how the function is called, in lower case. A call matches it
+	// without regard to case.
+	Name string
+	// Usage is the call as the help text shows it: "coalesce(value, ...)".
+	Usage string
+	// Summary is one line saying what the function returns.
+	Summary string
+	// Bind checks the argument types of one call and returns how to run it.
+	// It fails with a *diag.Error that has no Span; the binder adds the span
+	// of the call.
+	Bind func(args []value.Type) (*Impl, error)
+}
+
+// Impl is a function bound to the argument types of one call. Exactly one of
+// Scalar and Aggregate is set.
+type Impl struct {
+	// Params has one type per argument: the binder casts each argument to it
+	// before the call.
+	Params []value.Type
+	// Result is the type the call returns.
+	Result value.Type
+	// Scalar computes the call for one row.
+	Scalar func(args Args) (value.Value, error)
+	// Aggregate returns the state for one group of rows.
+	Aggregate func() Accumulator
+}
+
+// Args is the argument list of one call. An argument is computed when Arg asks
+// for it and not before, because DuckDB does the same: coalesce(a, 10 // b)
+// returns a for a row where a is not NULL and b is 0, without the division
+// error. A function that needs every argument wraps itself in Eager.
+type Args interface {
+	Len() int
+	Arg(i int) (value.Value, error)
+}
+
+// Values is an Args whose arguments are already computed.
+type Values []value.Value
+
+// Len returns the number of arguments.
+func (v Values) Len() int { return len(v) }
+
+// Arg returns argument i.
+func (v Values) Arg(i int) (value.Value, error) { return v[i], nil }
+
+// Eager adapts a function that takes all its arguments computed. The first
+// argument that fails ends the call with its error.
+func Eager(f func(args []value.Value) (value.Value, error)) func(Args) (value.Value, error) {
+	return func(args Args) (value.Value, error) {
+		vals := make([]value.Value, args.Len())
+		for i := range vals {
+			v, err := args.Arg(i)
+			if err != nil {
+				return value.Null, err
+			}
+			vals[i] = v
+		}
+		return f(vals)
+	}
+}
+
+// Accumulator is the state of an aggregate over one group: Step takes the
+// arguments of each row in turn, and Result returns the aggregate once the
+// group has no more rows.
+type Accumulator interface {
+	Step(args []value.Value) error
+	Result() (value.Value, error)
+}
+
+// Table is a set of functions, looked up by name.
+type Table struct {
+	groups []Group
+	byName map[string]*Func
+}
+
+// NewTable joins groups into a Table. A function with no name, a name that is
+// not lower case, no Bind or a name another function has is an error.
+func NewTable(groups ...Group) (*Table, error) {
+	t := &Table{groups: groups, byName: map[string]*Func{}}
+	for _, g := range groups {
+		for _, f := range g.Funcs {
+			switch {
+			case f.Name == "" || f.Name != strings.ToLower(f.Name):
+				return nil, fmt.Errorf("fn: %s function %q: the name must be lower case and not empty", g.Family, f.Name)
+			case f.Bind == nil:
+				return nil, fmt.Errorf("fn: %s function %q has no Bind", g.Family, f.Name)
+			case t.byName[f.Name] != nil:
+				return nil, fmt.Errorf("fn: function %q is declared twice", f.Name)
+			}
+			t.byName[f.Name] = f
+		}
+	}
+	return t, nil
+}
+
+// Lookup returns the function called name, without regard to case.
+func (t *Table) Lookup(name string) (*Func, bool) {
+	f, ok := t.byName[strings.ToLower(name)]
+	return f, ok
+}
+
+// Groups returns the families in their declared order, for the help text and
+// for suggesting a name close to a misspelled one.
+func (t *Table) Groups() []Group { return t.groups }
+
+var builtins = sync.OnceValue(func() *Table {
+	t, err := NewTable(utilityFuncs, stringFuncs, regexpFuncs, dateTimeFuncs, listFuncs, aggregateFuncs)
+	if err != nil {
+		// A family file declares a function wrongly: a defect in quern that
+		// the first query of any test run meets.
+		panic(err)
+	}
+	return t
+})
+
+// Builtins returns the table of the functions quern ships with.
+func Builtins() *Table { return builtins() }

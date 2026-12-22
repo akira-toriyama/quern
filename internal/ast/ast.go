@@ -1,0 +1,247 @@
+// Package ast is the syntax tree of one query: what the SQL says, before any
+// name is looked up. The parser builds it and the binder reads it.
+//
+// Every node carries its Span in the SQL text, so an error or a warning raised
+// by any later layer can point at the text that caused it. A node's span covers
+// its own tokens and not the parentheses around it.
+//
+// The tree records what was written and decides nothing: whether a name is a
+// column or a table, which type a number has and whether a function exists are
+// the binder's questions. The nodes are the ones the first stage of quern's
+// SQL needs (select, where, order by, limit); a later stage adds its own.
+package ast
+
+import "github.com/akira-toriyama/quern/internal/diag"
+
+// Query is one SELECT statement.
+type Query struct {
+	Span diag.Span
+	// Text is the SQL as given. Every Span in the tree indexes into it.
+	Text   string
+	Select []SelectItem
+	// From is the one table the query reads, or nil when FROM is absent.
+	From *TableRef
+	// Where is the condition after WHERE, or nil.
+	Where   Expr
+	OrderBy []OrderItem
+	// Limit and Offset are the expressions after LIMIT and OFFSET, or nil.
+	Limit  Expr
+	Offset Expr
+}
+
+// SelectItem is one entry of the select list: an expression, or a Star, with
+// an optional alias.
+type SelectItem struct {
+	Span  diag.Span
+	Expr  Expr
+	Alias *Ident
+}
+
+// TableRef is a table named in FROM, with an optional alias.
+type TableRef struct {
+	Span  diag.Span
+	Name  Ident
+	Alias *Ident
+}
+
+// NullsOrder is where an ORDER BY entry puts NULL.
+type NullsOrder uint8
+
+// The NULL placements. NullsDefault means the query did not say.
+const (
+	NullsDefault NullsOrder = iota
+	NullsFirst
+	NullsLast
+)
+
+// OrderItem is one entry of ORDER BY.
+type OrderItem struct {
+	Span  diag.Span
+	Expr  Expr
+	Desc  bool
+	Nulls NullsOrder
+}
+
+// Ident is a name as written. Name has the quotes removed and a doubled quote
+// undone; it keeps the case it was written in, because matching names without
+// regard to case is the binder's job.
+type Ident struct {
+	Span   diag.Span
+	Name   string
+	Quoted bool
+}
+
+// Expr is an expression node.
+type Expr interface {
+	// Pos is the node's span in the SQL text.
+	Pos() diag.Span
+	expr()
+}
+
+// Star is `*` or `table.*` in the select list.
+type Star struct {
+	Span  diag.Span
+	Table *Ident
+}
+
+// ColumnRef is a name or a dotted run of names: `lane`, `stdin.lane`,
+// `checklist.text`. The parser cannot tell a table from a column from a
+// struct field, so it keeps the parts in order and the binder splits them.
+type ColumnRef struct {
+	Span diag.Span
+	Path []Ident
+}
+
+// Field is `.name` after an expression that is not a plain name, as in
+// `checklist[1].text`: there the name can only be a field.
+type Field struct {
+	Span diag.Span
+	X    Expr
+	Name Ident
+}
+
+// Index is `x[i]`.
+type Index struct {
+	Span  diag.Span
+	X     Expr
+	Index Expr
+}
+
+// LiteralKind is the lexical class of a Literal.
+type LiteralKind uint8
+
+// The literal classes.
+const (
+	LiteralNull LiteralKind = iota
+	LiteralBoolean
+	LiteralNumber
+	LiteralString
+)
+
+// Literal is a constant. Text is "true" or "false" for a boolean, the token
+// as written for a number (which type it has is the binder's question, and a
+// sign is a Unary around it), the decoded contents for a string and empty for
+// NULL.
+type Literal struct {
+	Span diag.Span
+	Kind LiteralKind
+	Text string
+}
+
+// UnaryOp is a prefix operator.
+type UnaryOp uint8
+
+// The prefix operators.
+const (
+	OpNot UnaryOp = iota + 1
+	OpNeg
+)
+
+// Unary is a prefix operator and its operand: `not x`, `-1`.
+type Unary struct {
+	Span diag.Span
+	Op   UnaryOp
+	X    Expr
+}
+
+// BinaryOp is an infix operator.
+type BinaryOp uint8
+
+// The infix operators. OpNe is both `<>` and `!=`; OpDistinct and
+// OpNotDistinct are `IS DISTINCT FROM` and `IS NOT DISTINCT FROM`.
+const (
+	OpEq BinaryOp = iota + 1
+	OpNe
+	OpLt
+	OpLe
+	OpGt
+	OpGe
+	OpDistinct
+	OpNotDistinct
+	OpAnd
+	OpOr
+)
+
+// Binary is an infix operator and its operands.
+type Binary struct {
+	Span        diag.Span
+	Op          BinaryOp
+	Left, Right Expr
+}
+
+// IsNull is `x IS NULL`, or `x IS NOT NULL` when Not is set.
+type IsNull struct {
+	Span diag.Span
+	X    Expr
+	Not  bool
+}
+
+// In is `x IN (a, b, …)`, or `x NOT IN (…)` when Not is set.
+type In struct {
+	Span diag.Span
+	X    Expr
+	List []Expr
+	Not  bool
+}
+
+// Like is `x LIKE pattern`, or `x NOT LIKE pattern` when Not is set. Escape is
+// the expression after ESCAPE, or nil.
+type Like struct {
+	Span    diag.Span
+	X       Expr
+	Pattern Expr
+	Escape  Expr
+	Not     bool
+}
+
+// Call is a function call: `coalesce(a, b)`.
+type Call struct {
+	Span diag.Span
+	Name Ident
+	Args []Expr
+}
+
+// Pos returns the node's span.
+func (n *Star) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
+func (n *ColumnRef) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
+func (n *Field) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
+func (n *Index) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
+func (n *Literal) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
+func (n *Unary) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
+func (n *Binary) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
+func (n *IsNull) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
+func (n *In) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
+func (n *Like) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
+func (n *Call) Pos() diag.Span { return n.Span }
+
+func (*Star) expr()      {}
+func (*ColumnRef) expr() {}
+func (*Field) expr()     {}
+func (*Index) expr()     {}
+func (*Literal) expr()   {}
+func (*Unary) expr()     {}
+func (*Binary) expr()    {}
+func (*IsNull) expr()    {}
+func (*In) expr()        {}
+func (*Like) expr()      {}
+func (*Call) expr()      {}

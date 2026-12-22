@@ -1,0 +1,339 @@
+// Package plan is a query with its names and types resolved: a tree of
+// operators over rows, each holding typed expressions. The binder builds it
+// from the syntax tree and the columns of the input; the executor runs it.
+//
+// A plan is complete: every column is an index into its operator's input,
+// every implicit conversion is a Cast node, every function is bound to its
+// argument types and every default (where NULL sorts) is filled in. The
+// executor therefore decides nothing about names or types.
+//
+// Each expression keeps the Span of the SQL it came from, and Query keeps the
+// SQL, so the executor can quote the query in a warning or a run-time error.
+//
+// The package only describes: nothing here evaluates an expression or reads a
+// row.
+package plan
+
+import (
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/fn"
+	"github.com/akira-toriyama/quern/internal/value"
+)
+
+// Query is a bound query.
+type Query struct {
+	// SQL is the query text. Every Span in the plan indexes into it.
+	SQL string
+	// Root is the operator whose rows are the result.
+	Root Node
+}
+
+// Node is an operator: it turns the rows of its input into its own rows.
+type Node interface {
+	// Columns are the names and types of the rows the node produces.
+	Columns() []value.Field
+	node()
+}
+
+// Scan produces the rows of the input table, unchanged. It is the leaf of
+// every plan.
+type Scan struct {
+	// Table is the name the query gave the input: stdin.
+	Table string
+	Cols  []value.Field
+}
+
+// Filter keeps the rows for which Cond is true, and drops those for which it
+// is false or NULL.
+type Filter struct {
+	Input Node
+	Cond  Expr
+}
+
+// Sort orders the rows by Keys, the first key first. Rows that compare equal
+// on every key keep the order of the input.
+type Sort struct {
+	Input Node
+	Keys  []SortKey
+}
+
+// SortKey is one ORDER BY entry. NullsFirst is always decided: the binder
+// fills in DuckDB's default (NULL last, ascending or descending) when the
+// query does not say.
+type SortKey struct {
+	Expr       Expr
+	Desc       bool
+	NullsFirst bool
+}
+
+// Limit skips Offset rows and then keeps Count rows, or every remaining row
+// when HasCount is false. Span covers the LIMIT and OFFSET clauses.
+type Limit struct {
+	Span     diag.Span
+	Input    Node
+	Count    int64
+	HasCount bool
+	Offset   int64
+}
+
+// Project computes one row of Items from each input row.
+type Project struct {
+	Input Node
+	Items []Item
+}
+
+// Item is one output column of a Project: its name in the result and the
+// expression that computes it.
+type Item struct {
+	Name string
+	Expr Expr
+}
+
+// Columns returns the columns of the input table.
+func (n *Scan) Columns() []value.Field { return n.Cols }
+
+// Columns returns the input's columns: a filter changes no column.
+func (n *Filter) Columns() []value.Field { return n.Input.Columns() }
+
+// Columns returns the input's columns: a sort changes no column.
+func (n *Sort) Columns() []value.Field { return n.Input.Columns() }
+
+// Columns returns the input's columns: a limit changes no column.
+func (n *Limit) Columns() []value.Field { return n.Input.Columns() }
+
+// Columns returns one column per item, named and typed after it.
+func (n *Project) Columns() []value.Field {
+	cols := make([]value.Field, len(n.Items))
+	for i, it := range n.Items {
+		cols[i] = value.Field{Name: it.Name, Type: it.Expr.Type()}
+	}
+	return cols
+}
+
+func (*Scan) node()    {}
+func (*Filter) node()  {}
+func (*Sort) node()    {}
+func (*Limit) node()   {}
+func (*Project) node() {}
+
+// Expr is a typed expression over one input row.
+type Expr interface {
+	// Type is the type of the value the expression computes.
+	Type() value.Type
+	// Pos is the span of the SQL the expression came from.
+	Pos() diag.Span
+	expr()
+}
+
+// Column reads column Index of the input row.
+type Column struct {
+	Span  diag.Span
+	Index int
+	Name  string
+	Typ   value.Type
+}
+
+// Const is a value known before any row is read: a literal, or a literal the
+// binder has already converted to the type it is compared with.
+type Const struct {
+	Span  diag.Span
+	Value value.Value
+	Typ   value.Type
+}
+
+// Field reads the field Name of X. When X is a STRUCT, Index is the field's
+// position in its type. When X is JSON, the field is looked up by Name in
+// each row and Index is -1.
+type Field struct {
+	Span  diag.Span
+	X     Expr
+	Name  string
+	Index int
+	Typ   value.Type
+}
+
+// Element is `X[Index]`. What it reads depends on the type of X, as in DuckDB:
+// an element of a LIST counting from 1 (a negative index counts from the end),
+// the value under a key of a MAP, a character of a VARCHAR counting from 1, or
+// an element of a JSON array counting from 0. Out of range is NULL.
+type Element struct {
+	Span  diag.Span
+	X     Expr
+	Index Expr
+	Typ   value.Type
+}
+
+// Cast converts X to the type To. Implicit marks a conversion the binder added
+// to make two types agree, which the query did not write.
+type Cast struct {
+	Span     diag.Span
+	X        Expr
+	To       value.Type
+	Implicit bool
+}
+
+// CompareOp is a comparison operator.
+type CompareOp uint8
+
+// The comparisons. All but the last two are NULL when either side is NULL;
+// Distinct and NotDistinct are IS DISTINCT FROM and IS NOT DISTINCT FROM,
+// which treat NULL as a value and are never NULL.
+const (
+	Eq CompareOp = iota + 1
+	Ne
+	Lt
+	Le
+	Gt
+	Ge
+	Distinct
+	NotDistinct
+)
+
+// Compare compares Left with Right, which the binder has brought to one type.
+type Compare struct {
+	Span        diag.Span
+	Op          CompareOp
+	Left, Right Expr
+}
+
+// LogicOp is AND or OR.
+type LogicOp uint8
+
+// The logical operators, with SQL's three-valued logic.
+const (
+	And LogicOp = iota + 1
+	Or
+)
+
+// Logic is `Left AND Right` or `Left OR Right`.
+type Logic struct {
+	Span        diag.Span
+	Op          LogicOp
+	Left, Right Expr
+}
+
+// Not is `NOT X`.
+type Not struct {
+	Span diag.Span
+	X    Expr
+}
+
+// IsNull is `X IS NULL`, or `X IS NOT NULL` when Negated is set.
+type IsNull struct {
+	Span    diag.Span
+	X       Expr
+	Negated bool
+}
+
+// In is `X IN (List…)`, or `X NOT IN (List…)` when Negated is set. X and every
+// entry of List have one type.
+type In struct {
+	Span    diag.Span
+	X       Expr
+	List    []Expr
+	Negated bool
+}
+
+// Like is `X LIKE Pattern`, or `X NOT LIKE Pattern` when Negated is set.
+// Escape is the ESCAPE expression, or nil.
+type Like struct {
+	Span    diag.Span
+	X       Expr
+	Pattern Expr
+	Escape  Expr
+	Negated bool
+}
+
+// Call calls a function. Impl is what Func bound to for the types of Args,
+// and each argument already has the type Impl.Params asks for.
+type Call struct {
+	Span diag.Span
+	Func *fn.Func
+	Impl *fn.Impl
+	Args []Expr
+}
+
+// Type returns the column's type.
+func (e *Column) Type() value.Type { return e.Typ }
+
+// Type returns the constant's type.
+func (e *Const) Type() value.Type { return e.Typ }
+
+// Type returns the field's type.
+func (e *Field) Type() value.Type { return e.Typ }
+
+// Type returns the element's type.
+func (e *Element) Type() value.Type { return e.Typ }
+
+// Type returns the type the cast converts to.
+func (e *Cast) Type() value.Type { return e.To }
+
+// Type returns BOOLEAN.
+func (*Compare) Type() value.Type { return value.BooleanType }
+
+// Type returns BOOLEAN.
+func (*Logic) Type() value.Type { return value.BooleanType }
+
+// Type returns BOOLEAN.
+func (*Not) Type() value.Type { return value.BooleanType }
+
+// Type returns BOOLEAN.
+func (*IsNull) Type() value.Type { return value.BooleanType }
+
+// Type returns BOOLEAN.
+func (*In) Type() value.Type { return value.BooleanType }
+
+// Type returns BOOLEAN.
+func (*Like) Type() value.Type { return value.BooleanType }
+
+// Type returns the type the bound function returns.
+func (e *Call) Type() value.Type { return e.Impl.Result }
+
+// Pos returns the expression's span.
+func (e *Column) Pos() diag.Span { return e.Span }
+
+// Pos returns the expression's span.
+func (e *Const) Pos() diag.Span { return e.Span }
+
+// Pos returns the expression's span.
+func (e *Field) Pos() diag.Span { return e.Span }
+
+// Pos returns the expression's span.
+func (e *Element) Pos() diag.Span { return e.Span }
+
+// Pos returns the expression's span.
+func (e *Cast) Pos() diag.Span { return e.Span }
+
+// Pos returns the expression's span.
+func (e *Compare) Pos() diag.Span { return e.Span }
+
+// Pos returns the expression's span.
+func (e *Logic) Pos() diag.Span { return e.Span }
+
+// Pos returns the expression's span.
+func (e *Not) Pos() diag.Span { return e.Span }
+
+// Pos returns the expression's span.
+func (e *IsNull) Pos() diag.Span { return e.Span }
+
+// Pos returns the expression's span.
+func (e *In) Pos() diag.Span { return e.Span }
+
+// Pos returns the expression's span.
+func (e *Like) Pos() diag.Span { return e.Span }
+
+// Pos returns the expression's span.
+func (e *Call) Pos() diag.Span { return e.Span }
+
+func (*Column) expr()  {}
+func (*Const) expr()   {}
+func (*Field) expr()   {}
+func (*Element) expr() {}
+func (*Cast) expr()    {}
+func (*Compare) expr() {}
+func (*Logic) expr()   {}
+func (*Not) expr()     {}
+func (*IsNull) expr()  {}
+func (*In) expr()      {}
+func (*Like) expr()    {}
+func (*Call) expr()    {}

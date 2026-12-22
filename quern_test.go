@@ -1,0 +1,74 @@
+package quern
+
+import (
+	"bytes"
+	"errors"
+	"strings"
+	"testing"
+)
+
+const board = `[{"id":"t-1","labels":["cli"],"n":1},{"id":"t-2","labels":[],"n":2}]`
+
+func TestRun(t *testing.T) {
+	result, err := Run(strings.NewReader(board), "select n, labels, id from stdin", Options{})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if got := result.Rows(); got != 2 {
+		t.Errorf("Rows() = %d, want 2", got)
+	}
+	if len(result.Warnings) != 0 {
+		t.Errorf("Warnings = %+v, want none", result.Warnings)
+	}
+	var out bytes.Buffer
+	if err := result.WriteTSV(&out); err != nil {
+		t.Fatalf("WriteTSV: %v", err)
+	}
+	if got, want := out.String(), "n\tlabels\tid\n1\t[\"cli\"]\tt-1\n2\t[]\tt-2\n"; got != want {
+		t.Errorf("TSV = %q, want %q", got, want)
+	}
+}
+
+// A caller of the library branches on the kind of the *Error, as the command
+// does.
+func TestRun_ErrorsAreTyped(t *testing.T) {
+	cases := []struct {
+		name     string
+		input    string
+		sql      string
+		wantKind string
+	}{
+		{name: "syntax this build does not run", input: board, sql: "select id from stdin order by n", wantKind: "unsupported-syntax"},
+		{name: "unknown column", input: board, sql: "select title from stdin", wantKind: "column-not-found"},
+		{name: "unknown table", input: board, sql: "select id from board", wantKind: "table-not-found"},
+		{name: "broken input", input: `[{"id":`, sql: "select id from stdin", wantKind: "input-parse"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			result, err := Run(strings.NewReader(c.input), c.sql, Options{})
+			if err == nil {
+				t.Fatalf("Run returned %d rows, want an error", result.Rows())
+			}
+			qe, ok := errors.AsType[*Error](err)
+			if !ok {
+				t.Fatalf("error %v is %T, want *quern.Error", err, err)
+			}
+			if string(qe.Kind) != c.wantKind {
+				t.Errorf("Kind = %q, want %q", qe.Kind, c.wantKind)
+			}
+		})
+	}
+}
+
+func TestRun_EmptyInputReturnsNoRowsAndAWarning(t *testing.T) {
+	result, err := Run(strings.NewReader(""), "select id from stdin", Options{})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.Rows() != 0 {
+		t.Errorf("Rows() = %d, want 0", result.Rows())
+	}
+	if len(result.Warnings) != 1 || result.Warnings[0].Kind != "columns-unchecked" {
+		t.Errorf("Warnings = %+v, want one columns-unchecked", result.Warnings)
+	}
+}

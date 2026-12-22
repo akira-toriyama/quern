@@ -26,3 +26,45 @@ if [ -n "$out" ]; then
   echo "  'quern --no-such-flag' wrote to stdout: $out" >&2
   exit 1
 fi
+
+# Each query below runs twice, once to capture stdout and once to capture
+# stderr, so the script needs no temporary file.
+BOARD='[{"id":"t-1","lane":"ready"},{"id":"t-2","lane":"done"}]'
+
+# A query prints the column names and then the rows, tab-separated, and says
+# nothing on stderr.
+echo "→ smoke: a query prints a header line and the rows"
+want="$(printf 'lane\tid\nready\tt-1\ndone\tt-2')"
+out="$(printf '%s' "$BOARD" | "$BIN" "select lane, id from stdin" 2>/dev/null)"
+if [ "$out" != "$want" ]; then
+  echo "  'select lane, id from stdin' printed: $out" >&2
+  exit 1
+fi
+err="$(printf '%s' "$BOARD" | "$BIN" "select lane, id from stdin" 2>&1 >/dev/null)"
+if [ -n "$err" ]; then
+  echo "  'select lane, id from stdin' wrote to stderr: $err" >&2
+  exit 1
+fi
+
+# SQL that this build does not run stops with exit 2, an empty stdout and one
+# line of JSON on stderr that names the kind.
+echo "→ smoke: unsupported SQL exits 2 with a JSON error on stderr"
+UNSUPPORTED="select id from stdin where lane = 'ready'"
+rc=0
+out="$(printf '%s' "$BOARD" | "$BIN" "$UNSUPPORTED" 2>/dev/null)" || rc=$?
+if [ "$rc" -ne 2 ]; then
+  echo "  expected exit 2 for a query with WHERE, got $rc" >&2
+  exit 1
+fi
+if [ -n "$out" ]; then
+  echo "  a query with WHERE wrote to stdout: $out" >&2
+  exit 1
+fi
+err="$(printf '%s' "$BOARD" | "$BIN" "$UNSUPPORTED" 2>&1 >/dev/null)" || true
+case "$err" in
+  '{"error":{"kind":"unsupported-syntax","retryable":false,"exit":2,'*) ;;
+  *)
+    echo "  a query with WHERE wrote to stderr: $err" >&2
+    exit 1
+    ;;
+esac
