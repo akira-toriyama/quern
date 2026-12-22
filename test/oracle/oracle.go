@@ -1,0 +1,278 @@
+// Package oracle runs a query on the DuckDB that quern is measured against, so
+// a test can ask what the right answer is instead of having it written down.
+// It knows nothing of quern.
+//
+//	db := oracle.Open(t)
+//	res, err := db.Run(t.Context(), oracle.Query{
+//		JSON: `[{"id":"a","n":1}]`,
+//		SQL:  "select id from stdin where n = 1",
+//	})
+//
+// The result has the type of each column and the values as DuckDB prints them
+// in JSON. A query that DuckDB refuses is a Result with Err set; the error of
+// Run means that there is no answer to compare with. Print Command beside a
+// failure: it repeats the query on DuckDB alone.
+//
+// Every test that calls Open carries the build tag parity, because the plain
+// `go test ./...` runs where there is no DuckDB:
+//
+//	//go:build parity
+//
+// scripts/parity.sh runs those tests, in scripts/check.sh and in CI. The check
+// go-bite does not pass the tag, and stops with exit 2 on a new or changed test
+// that it cannot run. So the doc comment of such a test ends with the line
+//
+//	bite-exempt: needs the build tag parity, which go-bite does not pass
+package oracle
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// DuckDB is the pinned DuckDB command line.
+type DuckDB struct {
+	// Root is the root of the repository. A relative Query.Input starts there.
+	Root string
+	bin  string
+}
+
+// Open returns the DuckDB that scripts/duckdb.sh pins, which the script
+// downloads if it is not there yet. Without it the test fails. It never skips:
+// a comparison that did not run must not look like one that passed.
+func Open(t testing.TB) *DuckDB {
+	t.Helper()
+	root, err := findRoot()
+	if err != nil {
+		t.Fatalf("oracle: %v", err)
+	}
+	// The script gives curl 300 seconds for each of its attempts.
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "scripts/duckdb.sh")
+	cmd.Dir = root
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("oracle: scripts/duckdb.sh gave no DuckDB: %v\n%s", err, stderr.String())
+	}
+	return &DuckDB{Root: root, bin: strings.TrimSpace(string(out))}
+}
+
+func findRoot() (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", errors.New("no go.mod above the working directory")
+		}
+		dir = parent
+	}
+}
+
+// Query is one SQL statement over one input, which the SQL calls stdin.
+type Query struct {
+	// Input is the path of the file with the JSON. Set Input or JSON.
+	Input string
+	// JSON is the input itself.
+	JSON string
+	SQL  string
+}
+
+// Result is what DuckDB answered.
+type Result struct {
+	Columns []Column
+	// Rows holds one JSON value per column in each row, in DuckDB's spelling:
+	// a HUGEINT, a DECIMAL and every kind of time are strings.
+	Rows [][]jsontext.Value
+	// Err is the message of DuckDB when it refused the query or the input, and
+	// is empty when the query ran.
+	Err string
+}
+
+// Column is a name and a type as DuckDB's DESCRIBE spells it, such as
+// STRUCT(tags VARCHAR[], mark "NULL").
+type Column struct {
+	Name string `json:"column_name"`
+	Type string `json:"column_type"`
+}
+
+// File returns the path of the input. JSON is written to a file named after its
+// content, which stays there after the test, so that Command keeps working.
+func (q Query) File() (string, error) {
+	if q.Input != "" {
+		return q.Input, nil
+	}
+	path := q.savedPath()
+	if _, err := os.Stat(path); err == nil {
+		return path, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return "", err
+	}
+	// Tests of several packages, and of several worktrees, write here at the
+	// same time. The rename keeps a half-written file out of sight.
+	tmp, err := os.CreateTemp(filepath.Dir(path), "*.tmp")
+	if err != nil {
+		return "", err
+	}
+	_, err = tmp.WriteString(q.JSON)
+	if err := errors.Join(err, tmp.Close()); err != nil {
+		return "", err
+	}
+	return path, os.Rename(tmp.Name(), path)
+}
+
+func (q Query) savedPath() string {
+	sum := sha256.Sum256([]byte(q.JSON))
+	return filepath.Join(os.TempDir(), "quern-oracle", fmt.Sprintf("%x.json", sum[:6]))
+}
+
+// Run runs q. The error says that DuckDB could not be asked or that its output
+// could not be read, never that DuckDB refused the query.
+func (d *DuckDB) Run(ctx context.Context, q Query) (*Result, error) {
+	path, err := q.File()
+	if err != nil {
+		return nil, fmt.Errorf("oracle: write the input: %w", err)
+	}
+	input, err := os.ReadFile(d.abs(path))
+	if err != nil {
+		return nil, fmt.Errorf("oracle: read the input: %w", err)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	// The types come from a DESCRIBE after the query. JSON does not show them,
+	// and a result without rows does not even show the names.
+	args := append(arguments(path, Zone(input), q.SQL), "-c", "describe "+q.SQL)
+	cmd := exec.CommandContext(ctx, d.bin, args...)
+	cmd.Dir = d.Root
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		exit, ok := errors.AsType[*exec.ExitError](err)
+		if !ok || !exit.Exited() || stderr.Len() == 0 {
+			return nil, fmt.Errorf("oracle: run DuckDB: %w\n%s", err, stderr.String())
+		}
+		return &Result{Err: strings.TrimSpace(stderr.String())}, nil
+	}
+	res, err := decode(&stdout)
+	if err != nil {
+		return nil, fmt.Errorf("oracle: read the output of DuckDB (NaN and Infinity are not JSON): %w", err)
+	}
+	return res, nil
+}
+
+func (d *DuckDB) abs(path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(d.Root, path)
+}
+
+// arguments are the ones that the header of scripts/duckdb.sh asks for, and the
+// view that gives the input its name.
+func arguments(path, zone, sql string) []string {
+	return []string{
+		"-no-init", "-json",
+		"-cmd", "set autoinstall_known_extensions=false",
+		"-cmd", "set TimeZone='" + zone + "'",
+		"-cmd", "create view stdin as select * from read_json('" + strings.ReplaceAll(path, "'", "''") + "', sample_size=-1)",
+		"-c", sql,
+	}
+}
+
+// Command returns the shell command that runs q on DuckDB alone. It is run at
+// the root of the repository.
+func (d *DuckDB) Command(q Query) string {
+	var b strings.Builder
+	path, input := q.Input, []byte(q.JSON)
+	if path == "" {
+		path = q.savedPath()
+		fmt.Fprintf(&b, "mkdir -p %s && printf '%%s' %s > %s\n", quote(filepath.Dir(path)), quote(q.JSON), quote(path))
+	} else {
+		// A file that cannot be read has already failed in Run.
+		input, _ = os.ReadFile(d.abs(path))
+	}
+	b.WriteString(`"$(sh scripts/duckdb.sh)"`)
+	for _, arg := range arguments(path, Zone(input), q.SQL) {
+		b.WriteByte(' ')
+		if strings.HasPrefix(arg, "-") {
+			b.WriteString(arg)
+		} else {
+			b.WriteString(quote(arg))
+		}
+	}
+	return b.String()
+}
+
+func quote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// decode reads the rows of the query and then those of its DESCRIBE.
+func decode(r io.Reader) (*Result, error) {
+	// A result can have two columns of the same name.
+	dec := jsontext.NewDecoder(r, jsontext.AllowDuplicateNames(true))
+	var rows []jsontext.Value
+	if err := json.UnmarshalDecode(dec, &rows); err != nil {
+		return nil, err
+	}
+	res := &Result{}
+	if err := json.UnmarshalDecode(dec, &res.Columns); err != nil {
+		return nil, err
+	}
+	if _, err := dec.ReadToken(); err != io.EOF {
+		return nil, errors.New("more than one result: the SQL must be one statement")
+	}
+	for _, raw := range rows {
+		row, err := members(raw)
+		if err != nil {
+			return nil, err
+		}
+		if len(row) != len(res.Columns) {
+			return nil, fmt.Errorf("a row has %d values, and the result has %d columns", len(row), len(res.Columns))
+		}
+		res.Rows = append(res.Rows, row)
+	}
+	return res, nil
+}
+
+// members returns the values of a JSON object in the order they are written.
+func members(object jsontext.Value) ([]jsontext.Value, error) {
+	dec := jsontext.NewDecoder(bytes.NewReader(object), jsontext.AllowDuplicateNames(true))
+	if _, err := dec.ReadToken(); err != nil {
+		return nil, err
+	}
+	var values []jsontext.Value
+	for dec.PeekKind() != jsontext.KindEndObject {
+		if _, err := dec.ReadToken(); err != nil {
+			return nil, err
+		}
+		v, err := dec.ReadValue()
+		if err != nil {
+			return nil, err
+		}
+		values = append(values, v.Clone())
+	}
+	return values, nil
+}

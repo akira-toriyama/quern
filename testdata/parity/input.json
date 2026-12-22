@@ -1,0 +1,114 @@
+[
+  {
+    "name": "one-object",
+    "input": {"id": "a", "n": 1, "tags": ["x"]},
+    "sql": "select id, n, tags from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "newline-delimited",
+    "input": "parity/inputs/rows.ndjson",
+    "sql": "select id, n from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "strings",
+    "input": "jq/facet/inputs/tags.json",
+    "sql": "select * from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "strings-by-name",
+    "input": "jq/facet/inputs/tags.json",
+    "sql": "select json from stdin where json = '190'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "strings-with-an-alias",
+    "input": "jq/facet/inputs/tags.json",
+    "sql": "select tag from stdin as t(tag) order by tag",
+    "expect": "unsupported"
+  },
+  {
+    "name": "strings-and-a-number",
+    "input": [
+      "web",
+      1
+    ],
+    "sql": "select * from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-row-that-is-null",
+    "input": [
+      {"a": 1},
+      null
+    ],
+    "sql": "select a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "arrays-in-an-array",
+    "input": [
+      [1, 2],
+      [3]
+    ],
+    "sql": "select * from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-key-missing-in-some-rows",
+    "input": [
+      {"id": 1},
+      {"id": 2, "b": "x"},
+      {"id": 3, "b": null}
+    ],
+    "sql": "select id, b from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "null-and-the-empty-string",
+    "input": [
+      {"a": ""},
+      {"a": null}
+    ],
+    "sql": "select a from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "control-characters",
+    "input": [{"a": "tab\tnewline\nreturn\rbackslash\\ quote\" \\t"}],
+    "sql": "select a from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "numbers",
+    "input": [{"i":1,"f":1.50,"e":1e3},{"i":-9007199254740993,"f":0,"e":2}],
+    "sql": "select i, f, e from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "integers-past-bigint",
+    "input": [{"n":1},{"n":18446744073709551615}],
+    "sql": "select n from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "mixed-types",
+    "input": [
+      {"v": 1},
+      {"v": "x"},
+      {"v": [1, 2]},
+      {"v": null}
+    ],
+    "sql": "select v from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "not-json",
+    "input": "parity/inputs/broken.txt",
+    "sql": "select id from stdin",
+    "expect": "same",
+    "error": "input-parse"
+  }
+]
