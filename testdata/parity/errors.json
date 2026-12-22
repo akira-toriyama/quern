@@ -38,14 +38,14 @@
     "name": "clause-without-a-condition",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "sql-syntax"
   },
   {
     "name": "clauses-in-the-wrong-order",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin limit 1 where done",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "sql-syntax"
   },
   {
