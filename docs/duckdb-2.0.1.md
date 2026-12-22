@@ -57,7 +57,7 @@ $ q "$tasks" "select id, repo from stdin left join unnest(stdin.repos) u(repo) o
 ```
 
 A negated comparison is NULL when one side is NULL, and the row drops out. This holds for `NOT` in front of any
-condition, not only for `!=`, `<>` and `NOT IN`:
+condition that is NULL, not only for `!=`, `<>` and `NOT IN`:
 
 ```console
 $ q "$tasks" "select id from stdin where value != 3"
@@ -116,7 +116,7 @@ $ types "$open"
 {"column_name":"n","column_type":"BIGINT"}]
 ```
 
-A comparison with any type is NULL, and so is a function of one type. Neither is an error:
+A comparison with any type is NULL, and so are most functions and operators. None of these is an error:
 
 ```console
 $ q "$open" "select id from stdin where closed = 'x'"
@@ -151,8 +151,8 @@ $ q "$open" "select id from stdin order by closed desc, n"
 {"id":"a"}]
 ```
 
-Two kinds of query stop with an error: `unnest` in `FROM`, and a function or an operator that takes several date and time
-types:
+`unnest` in `FROM` stops with an error. So does a call that fits several overloads of a function or an operator equally
+well, and most of those take dates and times:
 
 ```console
 $ q "$open" "select id, t from stdin, unnest(closed) u(t)"
@@ -165,8 +165,15 @@ $ q "$open" "select closed + interval 1 day as d from stdin" | head -1
 Binder Error: Could not choose a best candidate function for the function call "+("NULL", INTERVAL)". In order to select one, please add explicit type casts.
 ```
 
-`year`, `date_part` and `extract` stop in the same way as `date_trunc`. `strftime`, `date_diff` and a cast such as
-`closed::date` give NULL.
+`year`, `date_part`, `extract` and `at time zone` stop in the same way as `date_trunc`. `date_diff` stops too, unless its
+other argument has the type of a date or a time. `strftime` and a cast are NULL:
+
+```console
+$ q "$open" "select date_diff('day', closed, '2026-12-16') as n from stdin" | head -1 | cut -c1-80
+Binder Error: Could not choose a best candidate function for the function call "
+$ q "$open" "select date_diff('day', closed, now()) as a, strftime(closed, '%Y') as b, closed::date as c from stdin limit 1"
+[{"a":null,"b":null,"c":null}]
+```
 
 ## Dates and times
 
@@ -223,8 +230,8 @@ $ on UTC '' "$times" "$days"
 
 ### A fixed offset as the time zone
 
-`TimeZone` takes a fixed offset only with `GMT` in front, as in `GMT+09:00`. Without it the offset is unknown, and with
-`UTC` in front the minutes are dropped without an error:
+`TimeZone` takes a fixed offset with `GMT` in front, as in `GMT+09:00`. An offset alone is an error. With `UTC` in front
+the minutes are dropped without an error:
 
 ```console
 $ show="select current_setting('TimeZone') as zone, updated from stdin limit 1"
@@ -405,7 +412,8 @@ Binder Error: UNNEST requires a single list or array as input
 ### An array that is empty in every row
 
 Its type is `JSON[]`. A string that is compared with an element is then parsed as JSON, and a string that is not JSON
-is an error. The same query works as soon as one row has an element:
+is an error. A query that turns the elements into rows first, such as `= any(…)`, compares nothing and does not stop.
+Every one of these queries works as soon as one row has an element:
 
 ```console
 $ untagged='[{"id":1,"tags":[]},{"id":2,"tags":[]}]'
@@ -416,6 +424,8 @@ $ q "$untagged" "select id from stdin where list_contains(tags, 'web')"
 Conversion Error: Malformed JSON at byte 0 of input: unexpected character.  Input: "web"
 $ q "$untagged" "select id from stdin where tags[1] = 'web'"
 Conversion Error: Malformed JSON at byte 0 of input: unexpected character.  Input: "web"
+$ q "$untagged" "select id from stdin where 'web' = any(tags)"
+[]
 $ q "$untagged" "select id from stdin where list_contains(tags, '190')"
 []
 $ q "$untagged" "select id, t from stdin, unnest(tags) u(t)"
@@ -477,6 +487,8 @@ first type that reads every value of the column wins, and a NULL counts for ever
   December.
 - `TIMESTAMP WITH TIME ZONE` needs an offset or a `Z` in every value. It has no list of formats, so one column can mix
   spellings.
+- `DATE`, `TIMESTAMP` and `TIMESTAMP WITH TIME ZONE` ignore spaces around a value. They also read the words `epoch`,
+  `infinity` and `-infinity` in any case, next to a value in any format.
 
 `t` prints the type and the values, and the table holds its results. Values that belong to one column are separated by a
 comma:
@@ -485,6 +497,12 @@ comma:
 $ t() { q "[$1]" "select typeof(json) as t, json as v from stdin"; }
 $ t '"2026-9-1"'
 [{"t":"DATE","v":"2026-09-01"}]
+$ t '" 2026-12-16 ","Epoch"'
+[{"t":"DATE","v":"2026-12-16"},
+{"t":"DATE","v":"1970-01-01"}]
+$ t '"2026-12-16T17:10:00Z","infinity"'
+[{"t":"TIMESTAMP WITH TIME ZONE","v":"2026-12-16 17:10:00+00"},
+{"t":"TIMESTAMP WITH TIME ZONE","v":"infinity"}]
 ```
 
 | Values | Type | Printed by DuckDB, in UTC |
