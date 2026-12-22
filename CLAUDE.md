@@ -40,7 +40,7 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。今あるのは
 ## 正解役の DuckDB
 
 - 測定と test でだけ動かす。`sh scripts/duckdb.sh` が固定した版の binary を用意し、その path を stdout に出す。
-- 出力の形式を必ず `-json` で指定する。指定しないと、Claude Code の中では agent mode の表になる。
+- 渡す option は、script の冒頭のコメントに従う。特に `-json` を省くと、Claude Code の中では agent mode の表になる。
 - 置いてよい場所は `~/.cache/quern/` の下だけ。入手元は DuckDB 公式の GitHub だけ。
 - DuckDB のソース（tag `v2.0.1`）も同じ場所に取って読んでよい。ソースは実行しない。
 - auto mode が取得か実行を止めたら、別の方法で通さずに、止められたことをユーザーに伝える。

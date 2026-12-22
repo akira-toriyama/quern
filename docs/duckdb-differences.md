@@ -30,10 +30,14 @@ Each DuckDB result below was measured on 2.0.1 on 2026-12-22. The input is this,
  {"id":"b","lane":"done","repos":[],"updated":"2026-12-15T09:00:00+09:00"}]
 ```
 
-With that in `input.json`, this runs an example on DuckDB:
+With that in `input.json`, this runs an example on DuckDB. The header of
+[`scripts/duckdb.sh`](../scripts/duckdb.sh) explains the options:
 
 ```sh
-"$(sh scripts/duckdb.sh)" -json -c "create view stdin as select * from read_json('input.json', sample_size=-1); select id from stdin"
+"$(sh scripts/duckdb.sh)" -no-init -json \
+  -cmd "set autoinstall_known_extensions=false" \
+  -cmd "create view stdin as select * from read_json('input.json', sample_size=-1)" \
+  -c "select id from stdin"
 ```
 
 ## D-001 Empty input gives zero rows

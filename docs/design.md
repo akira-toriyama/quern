@@ -241,8 +241,7 @@ Decided on 2026-12-18, except where a date is given.
 - [`scripts/duckdb.sh`](../scripts/duckdb.sh) fetches DuckDB 2.0.1 from its GitHub release, pinned by SHA-256.
   Local runs and CI use the same script.
 - It always runs with `-json`, with `sample_size=-1` in `read_json`, and with `TimeZone` set to the offset of the
-  data. Without a stated format it prints the Markdown tables of its agent mode when `AI_AGENT` or `CLAUDECODE` is
-  set (measured on 2.0.1, 2026-12-22).
+  data. The header of the script gives the other options, and the reason for each.
 - A comparison test fails when DuckDB is missing. It does not skip.
 - Tests taken from the DuckDB repository (tag `v2.0.1`, MIT) keep their license notice, and only those in use are
   copied (2026-12-22).
