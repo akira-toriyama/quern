@@ -266,7 +266,7 @@ func (p *parser) noOperand(t token) error {
 			WithHint(p.rewrite(t.span, ""))
 	case t.isOp("?"), t.isOp("$"):
 		at := t.span
-		if after.kind != tokOp && after.span.Offset == at.End() {
+		if (after.kind == tokWord || after.kind == tokNumber) && after.span.Offset == at.End() {
 			at = at.Cover(after.span)
 		}
 		return diag.Errorf(diag.SQLSyntax, "a parameter (%s) has no value: write the value itself", p.sql[at.Offset:at.End()]).At(at)

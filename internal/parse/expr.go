@@ -3,6 +3,7 @@ package parse
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/diag"
@@ -128,7 +129,7 @@ func (p *parser) predicate() (ast.Expr, error) {
 		_, ok := comparisons[t.text]
 		switch {
 		case last == nothing:
-			return x, p.badTest()
+			return x, p.badTest(start, x)
 		case t.kind == tokOp && ok:
 			if last == comparison {
 				return nil, p.chained(t)
@@ -142,7 +143,7 @@ func (p *parser) predicate() (ast.Expr, error) {
 			x, err = p.distinctFrom(start, x)
 			last = distinct
 		default:
-			return x, p.badTest()
+			return x, p.badTest(start, x)
 		}
 		if err != nil {
 			return nil, err
@@ -176,8 +177,9 @@ func (p *parser) nullTest() (isNot, ok bool) {
 func isNull(t token) bool { return t.is("null") || t.is("unknown") }
 
 // badTest is the error for an IS that is followed by neither NULL nor DISTINCT
-// FROM. It is nil if the next token is no IS.
-func (p *parser) badTest() error {
+// FROM. It is nil if the next token is no IS. x is the value in front of it,
+// which started at start.
+func (p *parser) badTest(start int, x ast.Expr) error {
 	is := p.peek()
 	if !is.is("is") {
 		return nil
@@ -192,8 +194,16 @@ func (p *parser) badTest() error {
 	switch {
 	case t.is("true"), t.is("false"):
 		all := is.span.Cover(t.span)
-		return diag.Unsupported(all, strings.ToUpper(strings.Join(strings.Fields(p.sql[all.Offset:all.End()]), " "))).
-			WithHint(p.rewrite(all, distinct+strings.ToLower(t.text)))
+		err := diag.Unsupported(all, strings.ToUpper(strings.Join(strings.Fields(p.sql[all.Offset:all.End()]), " ")))
+		// DuckDB also takes a number here, and then the hint is another condition.
+		fixed := distinct + strings.ToLower(t.text)
+		err.Message += "; for a boolean, write " + strings.ToUpper(fixed)
+		// IS TRUE binds tighter than IS DISTINCT FROM, so the hint needs parentheses.
+		left := p.sql[start:p.end]
+		if b, ok := x.(*ast.Binary); ok && b.Span == p.since(start) && (b.Op == ast.OpDistinct || b.Op == ast.OpNotDistinct) {
+			left = "(" + left + ")"
+		}
+		return err.WithHint(p.rewrite(diag.Span{Offset: start, Length: t.span.End() - start}, "("+left+" "+fixed+")"))
 	case t.is("distinct"):
 		return p.expected(p.peekAt(n+1), "FROM after IS DISTINCT")
 	}
@@ -265,10 +275,25 @@ func (p *parser) comparison() (ast.Expr, error) {
 	chained := p.chained(second)
 	isOrder := func(t token) bool { return t.text[0] == '<' || t.text[0] == '>' }
 	if chained.Kind == diag.SQLSyntax && isOrder(first) && isOrder(second) {
-		middle := p.sql[first.span.End():second.span.Offset]
-		chained.Hint = p.rewrite(diag.Span{Offset: p.end}, " and "+strings.TrimSpace(middle))
+		chained.Hint = p.splitChain(start, first)
 	}
 	return nil, chained
+}
+
+// splitChain returns the query with `a < b < c` as `(a < b and b < c)`, or "" if
+// what follows is no operand or one more comparison. The chain starts at start,
+// first is its first operator, and the second one is next. The parentheses keep
+// `not a < b < c` one condition.
+func (p *parser) splitChain(start int, first token) string {
+	left, middle := p.sql[start:p.end], strings.TrimSpace(p.sql[first.span.End():p.end])
+	second := p.next()
+	if _, bad := p.membership(); bad != nil {
+		return ""
+	}
+	if t := p.peek(); t.kind == tokOp && comparisons[t.text] != 0 {
+		return ""
+	}
+	return p.rewrite(p.since(start), "("+left+" and "+middle+" "+p.sql[second.span.Offset:p.end]+")")
 }
 
 // chained is the error for the comparison operator t, which is next, after a
@@ -731,8 +756,12 @@ func (p *parser) typedString() error {
 		err := diag.Unsupported(at.Cover(text.span), "a string with a type in front of it")
 		word := strings.ToLower(p.peek().text)
 		if p.at > 0 && comparisons[p.tokens[p.at-1].text] != 0 && (strings.HasPrefix(word, "date") || strings.HasPrefix(word, "time")) {
-			// A string gets the type of what it is compared with.
-			return err.WithHint(p.rewrite(diag.Span{Offset: at.Offset, Length: text.span.Offset - at.Offset}, ""))
+			err.Message += "; without the type, the string gets the type of what it is compared with"
+			// Next to a DATE, a string loses its time of day and a TIMESTAMP does not,
+			// so only a string without one gets a hint.
+			if _, bad := time.Parse(time.DateOnly, text.text); bad == nil {
+				err.Hint = p.rewrite(diag.Span{Offset: at.Offset, Length: text.span.Offset - at.Offset}, "")
+			}
 		}
 		return err
 	}

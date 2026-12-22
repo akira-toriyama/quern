@@ -289,8 +289,16 @@ func (p *parser) from(q *ast.Query) error {
 	case isColumn(name) && after.isOp(":"):
 		return diag.Unsupported(name.span.Cover(after.span), "a table alias in front of the table")
 	case isColumn(name) && after.isOp(".") && p.peekAt(2).isName():
-		return diag.Unsupported(name.span.Cover(p.peekAt(2).span), "a table name with a dot (the input is the table "+input+")").
-			WithHint(p.rewrite(name.span.Cover(p.peekAt(2).span), input))
+		last := 2
+		for p.peekAt(last+1).isOp(".") && p.peekAt(last+2).isName() {
+			last += 2
+		}
+		at := name.span.Cover(p.peekAt(last).span)
+		if p.peekAt(last + 1).isOp("(") {
+			return diag.Unsupported(at, "a function in FROM")
+		}
+		return diag.Unsupported(at, "a table name with a dot (the input is the table "+input+")").
+			WithHint(p.rewrite(at, input))
 	case !isColumn(name):
 		if name.kind == tokEOF || name.kind == tokSemicolon || p.endsList() {
 			return diag.Errorf(diag.SQLSyntax, "FROM names no table").
@@ -364,12 +372,13 @@ func (p *parser) clauses(q *ast.Query) error {
 				return diag.Errorf(diag.SQLSyntax, "%s", message).At(t.span)
 			}
 		}
+		end := p.end
 		if err := p.clause(q, word); err != nil {
 			return err
 		}
 		for _, c := range seen {
 			if clauseRank[strings.ToLower(c.text)] > rank {
-				return p.misplaced(t, c)
+				return p.misplaced(t, c, end)
 			}
 		}
 		seen = append(seen, t)
@@ -393,10 +402,12 @@ func clauseName(word string) string {
 }
 
 // misplaced is the error for the clause that starts at t and ends at p.end, and
-// that belongs in front of the clause that starts at before.
-func (p *parser) misplaced(t, before token) error {
+// that belongs in front of the clause that starts at before. end is the end of
+// the last token in front of t: a comment after it stays out of the hint, where
+// it could swallow what follows.
+func (p *parser) misplaced(t, before token, end int) error {
 	fixed := p.sql[:before.span.Offset] + p.sql[t.span.Offset:p.end] + " " +
-		strings.TrimSpace(p.sql[before.span.Offset:t.span.Offset]) + p.sql[p.end:]
+		p.sql[before.span.Offset:end] + p.sql[p.end:]
 	return diag.Errorf(diag.SQLSyntax, "%s goes before %s", clauseName(t.text), clauseName(before.text)).
 		At(t.span).
 		WithHint(fixed)
