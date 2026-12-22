@@ -6,8 +6,8 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。今あるのは
 
 - task は furrow の board（private の [akira-toriyama/projects](https://github.com/akira-toriyama/projects)）にある。
   GitHub の issue は使わない。
-- 設計の決定（SQL の範囲、出力の形、DuckDB と違えるときの決まり）は、epic `e-4y7n` と task `t-2wns` の本文に
-  ある。この repo の `docs/` と CLAUDE.md へ写すのは `t-2wns`。写すまでは、実装の前に本文を読む。
+- 設計の決定（SQL の範囲、入力、出力、罠の既定、エラーの形）は [docs/design.md](docs/design.md) に、DuckDB と
+  違う所の一覧は [docs/duckdb-differences.md](docs/duckdb-differences.md) にある。実装の前に両方を読む。
 
 ## 配置（依存の向き: cmd → cli → version。version は repo の中の何も import しない）
 
@@ -16,6 +16,39 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。今あるのは
 - `internal/version` — build の版（ldflags で注入し、無ければ VCS の stamp）。
 
 層の契約の正本は、各 package の冒頭の doc comment。
+
+## DuckDB と違えるときの決まり
+
+- **既定は DuckDB と同じ動き。迷ったら同じにする。** 違えてよいのは、あまりにも使いにくい所だけ。
+- **違えるときは、必ず先にユーザーに相談する。** Claude が一人で決めない。答えが出るまでは DuckDB と同じに作る。
+- 検討してよいのは、CLI か JSON の操作に特有の課題を解くときだけ。SQL の書き方を理由なく変えない。例: `WHERE` を
+  `FILTER` にする理由は無い。
+- 判断の物差しは、ROI が高いか、Claude Code が使いやすいか（エラーが親切か）。furrow と facet が出す JSON を
+  Claude Code が操作しやすくなることは、それだけで高い ROI とみなす。
+- ROI の根拠に使うもの: 過去の jq の式での頻度、DuckDB と SQL への不満の issue、失敗が黙って起きるか（黙って間違う方が、
+  エラーで止まるより重い）、test を書いていて見えた不満。出力の形のように SQL の互換と関係しない所は、ROI だけで
+  決めてよい。
+- 違え方には add・stop・change の 3 種類がある（定義は `docs/duckdb-differences.md` の冒頭）。add は軽い根拠で足りる。
+  change は一番強い根拠が要り、「迷ったら同じ」が一番効く。
+- 候補を見つけたら、task の本文の `## 見つけたもの` に、furrow か facet の JSON での例、DuckDB 2.0.1 の動き、変えた後の
+  動きを並べて書く。lead がまとめてユーザーに相談する。
+- ユーザーが決めた違いは、日付と理由を付けて `docs/duckdb-differences.md` に足す。突き合わせの test（`t-x4t9`）は、
+  そこに無い違いを落とす。
+- 合わせる版は 2.0.1 に固定する。パッチ版には、突き合わせの test が通ってから上げる。版を上げて DuckDB の動きが
+  変わったら、追うか今のままにするかを相談する。次の LTS に移るときも相談する。
+
+## 正解役の DuckDB
+
+- 測定と test でだけ動かす。`sh scripts/duckdb.sh` が固定した版の binary を用意し、その path を stdout に出す。
+- 渡す option は、script の冒頭のコメントに従う。特に `-json` を省くと、Claude Code の中では agent mode の表になる。
+- 置いてよい場所は `~/.cache/quern/` の下だけ。入手元は DuckDB 公式の GitHub だけ。
+- DuckDB のソース（tag `v2.0.1`）も同じ場所に取って読んでよい。ソースは実行しない。
+- auto mode が取得か実行を止めたら、別の方法で通さずに、止められたことをユーザーに伝える。
+
+## 公開の repo に書かないもの
+
+この repo は public、中央 board は private。**board の中身（title や本文など）を、testdata・docs・pull request に
+写さない。** 例と testdata の JSON は、作り物の値で書く。
 
 ## 規約
 

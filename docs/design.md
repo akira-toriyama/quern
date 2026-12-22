@@ -1,0 +1,247 @@
+# Design
+
+What quern is designed to do, and why. `quern --help` says what this build does.
+
+The date beside a decision is the day it was made. The user made every decision here except the
+[error format](#errors), which the planning session set. Two pages hold the rest:
+
+- [duckdb-differences.md](duckdb-differences.md) lists every place where quern gives a different result from DuckDB.
+- [CLAUDE.md](../CLAUDE.md) holds the rule for adding one.
+
+## What quern is
+
+Decided on 2026-12-16, except where a date is given.
+
+- **One command that runs SQL over JSON from a pipe.** Picking out values and counting them are both SQL. It
+  stands in for `jq` and for the query part of DuckDB.
+- **Its user is Claude Code** (2026-12-18). Every choice below is measured against that reader.
+- **It borrows SQL and adds no language.** Claude has already learned SQL. Compatibility with `jq` has no value
+  here.
+- **A shorthand may be added, but never changes what existing SQL means.** `quern --help` lists each one. The
+  paths of `jq` (`.[0].title`) wait until someone asks for them. They could be told apart by the first
+  character, because no SQL statement starts with `.` or `[`. Only following a path would be added, not the
+  filters and pipes of `jq`.
+- **What quern does not support is an error, never a wrong answer.** That is why it can be released while its
+  range is still growing.
+- **It only reads.** It has no `INSERT` or `UPDATE`, writes no file, opens no network connection and runs no
+  other command, so it can be allowed without a prompt, as `jq` is. Changing data belongs to the command that
+  owns the data.
+- **It is one binary with no configuration**, and it should start about as fast as `jq` (median 31 ms, measured
+  on 2026-12-16).
+- **The SQL engine is a library.** Other commands can call it without the command line.
+- **A schema is optional.** JSON without one, such as the output of `gh --json`, works too.
+
+### The engine is written here
+
+quern is written in Go, has no runtime dependency and does not use cgo. The alternatives were compared from their
+documentation and not tried:
+
+| Alternative | Why not |
+|---|---|
+| Embed DuckDB | Needs cgo from Go, which makes the binary hard to distribute. Counting the rows that an `unnest` drops would mean rewriting the user's SQL. |
+| `modernc.org/sqlite`, `go-mysql-server` | The dependency stays, and they do less than embedding DuckDB. SQLite has no array type. |
+| Borrow the SQL parser of Vitess | It ties the dialect to MySQL. |
+
+DuckDB 2.0 has an agent mode that also prints JSON errors, row counts and a notice when it cuts output. The
+overlap is accepted (2026-12-18): what matters is a command that does queries and nothing else.
+
+### Left to `jq`
+
+- Searching JSON whose shape is unknown (`..`, `paths`).
+- Building arbitrary nested JSON.
+- Changing one part of a document and printing all of it (`.foo = 1`, `del(.x)`).
+
+## Dialect
+
+quern follows **DuckDB 2.0.1**, a release of the 2.0 LTS line (2026-12-18). The same SQL gives the same result,
+except where [duckdb-differences.md](duckdb-differences.md) says otherwise. DuckDB is the reference because the
+tests can then compare arrays, nested values and `unnest` with a real engine.
+
+These DuckDB behaviours are kept although they surprise people. Each comes back to the user if it causes
+trouble in tests or in use (2026-12-18):
+
+- A comparison between a string and a number converts one of them.
+- An alias loses to a column of the same name.
+- Keys that differ only in case collide.
+- `sum` over zero rows is NULL.
+- `count(*)` without an alias is a column named `count_star()`.
+
+## Input
+
+Decided on 2026-12-18.
+
+- Standard input is a table named `stdin`. The name also works in front of a column:
+  `from stdin, unnest(stdin.repos)`.
+- `FROM` is required. If it were optional, `select 1` and a subquery without `FROM` would change meaning.
+- Another table name, or a missing `FROM`, is an error that shows how to fix the query.
+- quern detects the same input shapes as DuckDB: a JSON array, newline-delimited JSON, and a single object.
+- Reading a file (`from 'a.json'`) waits until someone asks for it.
+
+### Types
+
+- quern reads all of the input before it infers a type. The result is that of DuckDB with `sample_size=-1`.
+- A key that is in no row is an error with candidates, as in DuckDB: it cannot be told from a typing mistake. If
+  the [schema](#schema) lists the key, it is a column of NULLs.
+- Empty input is not an error. The query returns zero rows. Without a schema, quern says on stderr that it could
+  not check the column names.
+- **To be settled by the re-measurement (task `t-area`): the type of a column that is null in every row.** DuckDB
+  2.0.1 gives it the type `"NULL"` (measured on 2026-12-22 with `describe`).
+
+## The range of SQL
+
+Decided on 2026-12-18. Each stage is a release. The order follows how often past `jq` expressions needed each
+feature, and stages 3 and 4 may swap once those expressions are counted exactly.
+
+| Stage | What it adds |
+|---|---|
+| 1. Filter and print | `SELECT` (columns, `*`, aliases), `FROM stdin`, `WHERE` (comparisons, `AND`, `OR`, `NOT`, `IN`, `IS NULL`, `IS DISTINCT FROM`, `LIKE`), `ORDER BY`, `LIMIT`, `coalesce`. `.field` and `[1]` reach into nested values, and a nested value can be printed as it is. The notices for negated comparisons and for zero rows, and the error for `list[0]`, are part of this stage. |
+| 2. Count and group | `count`, `sum`, `min`, `max`, `avg`, `GROUP BY`, `HAVING`, `DISTINCT` |
+| 3. Unnest arrays | `unnest` with the notice for dropped rows, `left join unnest(…) on true`, `len`, `list_contains` |
+| 4. Strings and conditions | `CASE`, string functions, regular expressions, date and time arithmetic |
+
+- **Added when someone asks**: subqueries, `WITH`, window functions, `JOIN`, map functions, reading files.
+- **Never added**: `INSERT`, `UPDATE`.
+
+## Output
+
+Decided on 2026-12-18. The output is not part of the database, so it may have things that DuckDB does not.
+
+Claude Code needs five things from it, and an output choice is judged by them:
+
+1. The number of rows is always known, even when the output is cut on its way to the reader, and even when it
+   is zero.
+2. A first look is cheap, and the rows that matter can then be read in full.
+3. Whatever is left out is reported: what, and how many.
+4. Nothing can be misread. There is a header, NULL differs from an empty string, and there is no padding and no
+   color.
+5. A warning or an error says what to do next, down to a fragment of corrected SQL.
+
+### stdout: only the data
+
+| Form | Rules |
+|---|---|
+| TSV (default) | A header line, then one line per row. NULL is `NULL`, which an empty string is not. An array or a struct is JSON on one line. A string is escaped as `@tsv` of `jq` does it: tab, newline, carriage return and backslash become `\t`, `\n`, `\r` and `\\`. |
+| `--json` | One JSON array, as in `furrow --json`. The string `NULL` and a NULL look the same in TSV and differ here. |
+
+- **A value that is printed unchanged is printed as the input wrote it.** This covers every type that is inferred
+  from a string, not only dates. A computed date or time is printed in RFC 3339.
+- The form does not depend on whether stdout is a terminal.
+- `--short` cuts each long cell to a fixed number of characters and ends it with `…`. It never drops a row: that
+  is what `LIMIT` is for. Nothing is cut without `--short`. The width is 40 characters until it is measured on
+  real output.
+- Output without a header, CSV and drawn tables wait until someone asks for them.
+
+### stderr: everything else
+
+- The number of rows, always: `rows: 12`.
+- With `--short`, the number of cells that were cut and their columns: `clipped: 12 cells (title, body)`.
+- The notices under [Silent traps](#silent-traps), and [errors](#errors).
+
+## Silent traps
+
+Decided on 2026-12-18. **The result stays that of DuckDB, and quern reports the rows that went missing.** A notice
+appears only when this run dropped rows, not on every run. The one trap that stops the query is `list[0]`.
+
+| Trap | What quern does |
+|---|---|
+| `!=`, `<>` or `NOT IN` is NULL for a row, and the row drops out | Prints the number of rows, and how to write it with `is distinct from` |
+| `unnest` of an empty array drops its row | Prints the number of rows, and the form that keeps them: `left join unnest(…) on true` |
+| The result has zero rows | Besides `rows: 0`, prints each condition that no row met, the values that its column does hold, and the nearest ones |
+| `list[0]`, with the 0 written in the query | Stops with an error that says lists start at 1 |
+
+Without `ORDER BY`, rows keep the order of the input, and groups and distinct values keep the order in which they
+first appear ([D-007](duckdb-differences.md#d-007-rows-have-a-fixed-order-without-order-by)).
+
+## Dates and times
+
+**To be settled by the re-measurement on DuckDB 2.0.1 (task `t-area`).** Decided on 2026-12-18, on that
+condition:
+
+- Types follow DuckDB. A string with an offset is a `TIMESTAMPTZ`, so comparing, sorting and subtracting work on
+  the instant.
+- The time zone of the machine is never used. DuckDB does use it: the same query printed `17:10:00+09` on a
+  machine in Tokyo and `08:10:00+00` with `TZ=UTC` (measured on 2.0.1, 2026-12-22).
+- quern uses the offset in the data. If the data has one offset, that is the time zone. If it has several or
+  none, the time zone is UTC, and a calculation that depends on the time zone prints a warning.
+- This is expected to equal DuckDB with its `TimeZone` set to the same offset, which leaves the meaning of the
+  SQL as it is.
+
+## Schema
+
+Decided on 2026-12-18. The first form is one flag, `--schema <file>`:
+
+```sh
+furrow ls --json | quern --schema <(furrow schema ls) "select id from stdin where lane = 'ready'"
+```
+
+- quern does not run the command that produced the data to get its schema. It only reads.
+- It reads a part of JSON Schema: `type`, `properties`, `required`, `items`, `enum`, `format`, and `$ref` within
+  the same file. `--describe` lists the keywords that it does not check, such as `minimum`, `maximum` and
+  `pattern`. An ordinary run does not mention them.
+- A schema has an effect in four places:
+  - **Columns**: a key that is missing from the data can be read as a column of NULLs.
+  - **Types**: the schema wins over inference.
+  - **Values**: a comparison with a value that `enum` does not list is an error. Only the command that writes the
+    data knows which values are possible.
+  - **Empty input**: the columns are known.
+- If `--schema <(…)` proves too long or is often forgotten, there are two ideas to weigh: the producer puts the
+  schema in its output, or furrow builds in the engine of quern and passes the schema within the process.
+
+## `--describe`
+
+Lists the columns, their types and their values, so that a query can be written without guessing (2026-12-16).
+
+## Errors
+
+Set on 2026-12-22. An error is one line of JSON on stderr, in the form that furrow uses:
+
+```json
+{"error":{"kind":"column-not-found","retryable":false,"exit":2,"message":"…","position":{"offset":7,"length":6},"candidates":["priority"],"hint":"select priority from stdin"}}
+```
+
+| Key | Meaning |
+|---|---|
+| `kind` | One of the kinds below |
+| `retryable` | `true` if running the same command again is the way to recover |
+| `exit` | The exit code of the process |
+| `message` | What went wrong |
+| `position` | Where in the SQL, in bytes, as DuckDB counts it. `offset` starts at 0. |
+| `candidates` | What may have been meant |
+| `hint` | What to do next, as corrected SQL where possible |
+
+`position`, `candidates` and `hint` are left out when there is nothing to put in them. Candidates for a column
+name are chosen as DuckDB chooses them (2026-12-16).
+
+The list of kinds is closed. A new kind is added here in the same pull request as its code.
+
+| `kind` | Exit code | Meaning |
+|---|---|---|
+| `unsupported-syntax` | 2 | DuckDB runs this SQL and quern does not support it yet |
+| `sql-syntax` | 2 | This is not valid SQL |
+| `table-not-found` | 2 | The query names a table other than `stdin` |
+| `column-not-found` | 2 | No such column, or no such field in a nested value |
+| `function-not-found` | 2 | No such function |
+| `type-mismatch` | 2 | The types do not fit the operation |
+| `zero-index` | 2 | A list index is written as `0` |
+| `value-not-in-schema` | 2 | A comparison uses a value that the schema does not list |
+| `conversion` | 2 | A value could not be converted to the type it needs |
+| `input-parse` | 2 | The input is not valid JSON |
+| `schema-parse` | 2 | The schema could not be read |
+| `usage` | 2 | The command line is wrong |
+| `internal` | 3 | A defect in quern, or a failed read or write |
+
+`unsupported-syntax` and `sql-syntax` are separate because the next step differs: use `jq` for the first, and
+correct the SQL for the second (2026-12-18). A query that matches no row is not an error and exits 0.
+
+## DuckDB in the tests
+
+Decided on 2026-12-18, except where a date is given.
+
+- DuckDB is the reference for the tests only. It is not in the binary, and not among the Go dependencies.
+- [`scripts/duckdb.sh`](../scripts/duckdb.sh) fetches DuckDB 2.0.1 from its GitHub release, pinned by SHA-256.
+  Local runs and CI use the same script.
+- It always runs with `-json`, with `sample_size=-1` in `read_json`, and with `TimeZone` set to the offset of the
+  data. The header of the script gives the other options, and the reason for each.
+- A comparison test fails when DuckDB is missing. It does not skip.
+- Tests taken from the DuckDB repository (tag `v2.0.1`, MIT) keep their license notice, and only those in use are
+  copied (2026-12-22).

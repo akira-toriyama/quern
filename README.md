@@ -12,12 +12,9 @@ from standard input, which the query names `stdin`:
 furrow ls --json | quern "select id, title from stdin where lane = 'ready'"
 ```
 
-The design in short:
-
-- The dialect follows DuckDB. A query that quern does not support is an error,
-  never a wrong answer.
-- quern only reads. It writes no file and opens no network connection.
-- It is one binary with no runtime dependencies and no configuration.
+What quern is designed to do, and why: [docs/design.md](docs/design.md). The
+dialect is that of DuckDB, except for
+[the listed differences](docs/duckdb-differences.md).
 
 A quern is a hand mill for grinding grain.
 
