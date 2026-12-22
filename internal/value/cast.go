@@ -518,8 +518,8 @@ func castClock(s string) (Value, outcome) {
 	return Time(clock), converted
 }
 
-// parseJSON keeps a string that is JSON as it is written, spaces included:
-// two JSON values are the same when their text is.
+// parseJSON keeps a string that is JSON as it is written, spaces included, as
+// DuckDB does. compareJSON does not look at the spaces.
 func parseJSON(s string) (Value, outcome) {
 	if !validJSON(s) {
 		return Null, malformed

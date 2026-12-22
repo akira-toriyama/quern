@@ -150,7 +150,8 @@ func comparePair(t *testing.T, x, y operand, ordering bool) string {
 // pairsNotYet lists the pairs of TestPairs that DuckDB compares, or refuses
 // for the values at hand, and quern refuses as not supported yet. They are
 // three conversions that Cast lacks: from a LIST, a STRUCT or a MAP to JSON,
-// from a string to one of the three, and from a STRUCT to a MAP. A conversion added to Cast takes its pairs out of here.
+// from a string to one of the three, and from a STRUCT to a MAP. A conversion
+// added to Cast takes its pairs out of here.
 var pairsNotYet = []string{
 	"'x' with l", "'x' with m", "'x' with st",
 	"j with l", "j with m", "j with st",

@@ -216,9 +216,9 @@ func jsonEntries(text string) []jsonEntry {
 	return entries
 }
 
-// readJSONNumber returns a number of JSON without losing a digit of a whole
-// one: a HUGEINT if it is written without a point or an exponent and fits, and
-// otherwise a DOUBLE.
+// readJSONNumber returns a number of JSON as a value of KindNumber. A whole
+// number without a point or an exponent keeps every digit that a HUGEINT holds,
+// and any other number is read as a DOUBLE first.
 func readJSONNumber(text string) Value {
 	if digits := strings.TrimPrefix(text, "-"); allDigits(digits) {
 		if n, err := strconv.ParseInt(text, 10, 64); err == nil {
@@ -233,7 +233,7 @@ func readJSONNumber(text string) Value {
 		return Double(f)
 	}
 	f, _ := strconv.ParseFloat(text, 64) // out of range is an infinity or 0
-	return Double(f)
+	return Double(f).wholeOrDouble()
 }
 
 // compareJSON orders the text of two JSON values: false, true, numbers,
@@ -276,7 +276,7 @@ func appendJSONKey(dst []byte, text string) []byte {
 	dst = append(dst, byte(rank))
 	switch rank {
 	case jsonNumber:
-		return readJSONNumber(text).wholeOrDouble().AppendKey(dst)
+		return readJSONNumber(text).AppendKey(dst)
 	case jsonText:
 		return appendBytes(dst, []byte(jsonString(text)))
 	case jsonArray, jsonObject:
@@ -329,8 +329,8 @@ func castJSONNumber(text string, words bool) (Value, bool) {
 	return Null, false
 }
 
-// parseNumber reads a string as a cast to DOUBLE does, but keeps every digit of
-// a whole number that a HUGEINT holds.
+// parseNumber reads a string as a cast to DOUBLE does, into a value of
+// KindNumber, and keeps every digit of a whole number that a HUGEINT holds.
 func parseNumber(s string) (Value, bool) {
 	start := skipSpaces(s, 0)
 	negative := start < len(s) && s[start] == '-'
@@ -343,7 +343,7 @@ func parseNumber(s string) (Value, bool) {
 		}
 	}
 	v, how := parseDouble(s)
-	return v, how == converted
+	return v.wholeOrDouble(), how == converted
 }
 
 // castToJSON is the JSON of a number or a BOOLEAN. A number of the input stays as

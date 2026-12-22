@@ -200,11 +200,12 @@ func (v Value) toDouble() float64 {
 }
 
 // toNumber converts a number or a BOOLEAN to a value of KindNumber: a HUGEINT
-// if it is a whole number in the range of one, and otherwise a DOUBLE.
+// if it is a whole number in the range of one, and otherwise a DOUBLE. So two
+// equal numbers are of one kind, and AppendKey gives them one key.
 func (v Value) toNumber() Value {
 	switch v.kind {
 	case KindDouble:
-		return Double(v.Float64())
+		return Double(v.Float64()).wholeOrDouble()
 	case KindBoolean:
 		return HugeInt(0, v.lo)
 	case KindDecimal:

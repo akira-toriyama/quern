@@ -56,8 +56,9 @@ func CompareType(a, b Type, ordering bool) (Type, bool) {
 		case switchesFromString(k):
 			res = other
 		case k == KindUUID:
-			// DuckDB compares the UUID in quotes with the text of the JSON. For a
-			// JSON that is a string the result is the same.
+			// DuckDB compares the UUID in quotes with the text of the JSON. That
+			// is the same for =, but it sorts every number after the UUID, and
+			// this sorts 1 before one that starts with 5.
 			res = VarcharType
 		}
 	case KindDecimal:

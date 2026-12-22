@@ -209,6 +209,38 @@ func TestJSON_groups(t *testing.T) {
 	}
 }
 
+// Both sides of a comparison with a number are of KindNumber, however they were
+// written: two of its values share a key exactly when they are the same number.
+func TestCast_numbersShareAKey(t *testing.T) {
+	number := Type{Kind: KindNumber}
+	var numbers []typed
+	for _, text := range []string{
+		"10", "10.0", "1e1", `"10"`, `"10.0"`, `" 1e1 "`, "10.5", `"10.5"`, "0", "-0.0", `"-0"`, "true", "1", "NaN", `"nan"`, "1e400",
+		"9007199254740992.0", "9007199254740993", `"9007199254740993"`, "170141183460469231731687303715884105728", "1.7014118346046923e38",
+	} {
+		numbers = append(numbers, typed{v: JSON(text), t: JSONType})
+	}
+	for _, text := range []string{"10", "10.0", "1e1", "10.50", "340282366920938463463374607431768211457"} {
+		numbers = append(numbers, num(t, text))
+	}
+	numbers = append(numbers, val(t, "DOUBLE", "10"), val(t, "DOUBLE", "inf"), val(t, "BOOLEAN", "true"))
+	cast := make([]Value, len(numbers))
+	for i, n := range numbers {
+		v, err := Cast(n.v, n.t, number, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", n.v.Text(), err)
+		}
+		cast[i] = v
+	}
+	for i, a := range cast {
+		for j, b := range cast {
+			if same := string(a.AppendKey(nil)) == string(b.AppendKey(nil)); same != (Compare(a, b) == 0) {
+				t.Errorf("%s %s and %s %s: Compare = %d, one key: %v", numbers[i].t, numbers[i].v.Text(), numbers[j].t, numbers[j].v.Text(), Compare(a, b), same)
+			}
+		}
+	}
+}
+
 // The types that a JSON is brought to, where they are not those of DuckDB.
 func TestJSON_types(t *testing.T) {
 	for _, c := range []struct {
