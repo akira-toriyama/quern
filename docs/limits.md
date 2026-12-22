@@ -89,5 +89,5 @@ almost every run.
 | `count(distinct lane)` ignores NULL, and `like` respects case | Both are what SQL says | `count(distinct coalesce(lane, '-'))`, `ilike` |
 | `'cl' in labels` searches inside a text if `labels` is a text and not a list | It is also the right way to search a text | `'cl' = any(labels)`, which stops if `labels` is a text |
 | Everything after `--` on a line is a comment, also in `5--1` | It is a correct comment | Write `5 - -1` |
-| The shell runs what is between backquotes, and quern gets the result | quern sees only the finished query | Quote names with `"`, and the query with `'` if it has a backquote |
+| The shell runs what is between backticks, and quern gets the result | quern sees only the finished query | Quote names with `"`, and the query with `'` if it has a backtick |
 | Two strings look the same and are different, because of an invisible space or two ways to write `é` | Different text is not a mistake. If the result has zero rows, quern shows the nearest values. | Look at the value with `--json` |
