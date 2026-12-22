@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"os"
+	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,23 +17,45 @@ import (
 
 // Every expectation in this package's tables is what DuckDB 2.0.1 answered
 // for the SQL beside it. The tests themselves never need DuckDB. To measure
-// the expectations again, name the binary:
+// the expectations again, build with the tag that the other tests on DuckDB
+// carry (test/oracle):
 //
-//	QUERN_DUCKDB="$(sh scripts/duckdb.sh)" go test ./internal/value/
+//	go test -tags parity ./internal/value/
 //
-// With that set, reference also runs each query and fails where DuckDB's
-// answer is no longer the expected one. It takes about two minutes.
+// With the tag, reference also runs each query on the DuckDB that
+// scripts/duckdb.sh pins, and fails where its answer is no longer the expected
+// one. That is about 2,400 queries and three minutes, so scripts/parity.sh
+// leaves this package out.
+
+// duckdb returns the path of the pinned DuckDB, which scripts/duckdb.sh
+// downloads if it is not there yet.
+var duckdb = sync.OnceValues(func() (string, error) {
+	cmd := exec.Command("sh", "scripts/duckdb.sh")
+	cmd.Dir = filepath.Join("..", "..")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("scripts/duckdb.sh gave no DuckDB: %w\n%s", err, stderr.String())
+	}
+	return strings.TrimSpace(string(out)), nil
+})
 
 // reference checks that DuckDB answers want for sql, a query of one VARCHAR
 // column: the cell of a one-row result, the rows of a longer one joined by
 // semicolons, NULL for a NULL, or the class of the error ("Conversion
 // Error"). zone is the TimeZone setting, "" for UTC, and setup is a statement
-// to run first, or "".
+// to run first, or "". Without the tag parity it does nothing.
 func reference(t *testing.T, zone, setup, sql, want string) {
 	t.Helper()
-	bin := os.Getenv("QUERN_DUCKDB")
-	if bin == "" {
+	if !withDuckDB {
 		return
+	}
+	// Under the tag, a missing DuckDB fails the test: a comparison that did
+	// not run must not look like one that passed.
+	bin, err := duckdb()
+	if err != nil {
+		t.Fatal(err)
 	}
 	if zone == "" {
 		zone = "UTC"
@@ -48,7 +72,7 @@ func reference(t *testing.T, zone, setup, sql, want string) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command(bin, append(args, "-c", sql)...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
+	err = cmd.Run()
 	got := ""
 	if msg := strings.TrimSpace(stderr.String()); msg != "" {
 		got, _, _ = strings.Cut(msg, ":")
