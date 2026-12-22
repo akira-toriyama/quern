@@ -44,6 +44,8 @@ func stop(kind string) string {
 // Every way in which quern can be wrong fails its case, and the right answer to
 // the same query passes. A comparison that lets one of them through would report
 // green on it from then on.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestCheck(t *testing.T) {
 	db := oracle.Open(t)
 	const byOrder = "select id, n from stdin order by n desc"
@@ -115,6 +117,8 @@ func TestCheck(t *testing.T) {
 }
 
 // A failure has to be enough to work on without running anything first.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestCheck_ReportShowsBothResultsAndHowToRunDuckDB(t *testing.T) {
 	c := &parityCase{Input: jsontext.Value(tasks), SQL: "select id from stdin", Expect: same}
 	h := fakeQuern(t, oracle.Open(t), "id\nz\n", "", 0)
@@ -139,6 +143,7 @@ func TestCheck_ReportShowsBothResultsAndHowToRunDuckDB(t *testing.T) {
 	}
 }
 
+// bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestValidate(t *testing.T) {
 	ids := []string{"D-1"}
 	kinds := []string{"unsupported-syntax", "column-not-found", "zero-index"}
@@ -176,6 +181,7 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+// bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestCellEqual(t *testing.T) {
 	cases := []struct {
 		typ  string
@@ -231,6 +237,7 @@ func TestCellEqual(t *testing.T) {
 	}
 }
 
+// bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestEndsInOrderBy(t *testing.T) {
 	cases := []struct {
 		sql  string

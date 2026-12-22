@@ -33,6 +33,7 @@ func show(res *Result) string {
 	return b.String()
 }
 
+// bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestRun(t *testing.T) {
 	db := Open(t)
 	cases := []struct {
@@ -62,6 +63,7 @@ func TestRun(t *testing.T) {
 	}
 }
 
+// bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestRun_ARefusalIsAResult(t *testing.T) {
 	db := Open(t)
 	cases := []struct {
@@ -83,6 +85,8 @@ func TestRun_ARefusalIsAResult(t *testing.T) {
 
 // What cannot be compared with is an error, not a refusal: a test that expects
 // DuckDB to refuse would pass on it.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestRun_NoAnswerIsAnError(t *testing.T) {
 	db := Open(t)
 	cases := []struct {
@@ -103,6 +107,8 @@ func TestRun_NoAnswerIsAnError(t *testing.T) {
 }
 
 // The command in a failure report is only useful if it gives the same answer.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestCommand_GivesTheSameAnswer(t *testing.T) {
 	db := Open(t)
 	for _, q := range []Query{

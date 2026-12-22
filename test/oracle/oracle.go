@@ -18,7 +18,11 @@
 //
 //	//go:build parity
 //
-// scripts/parity.sh runs those tests, in scripts/check.sh and in CI.
+// scripts/parity.sh runs those tests, in scripts/check.sh and in CI. The check
+// go-bite does not pass the tag, and stops with exit 2 on a new or changed test
+// that it cannot run. So the doc comment of such a test ends with the line
+//
+//	bite-exempt: needs the build tag parity, which go-bite does not pass
 package oracle
 
 import (

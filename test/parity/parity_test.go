@@ -64,6 +64,7 @@ import (
 	"github.com/akira-toriyama/quern/test/oracle"
 )
 
+// bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestParity(t *testing.T) {
 	db := oracle.Open(t)
 	suites, err := loadSuites(filepath.Join(db.Root, "testdata"))
