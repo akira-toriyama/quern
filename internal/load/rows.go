@@ -109,6 +109,8 @@ type reader struct {
 	sheet *sheet
 	cells []cell
 	next  int
+	// bare says that the last row is the word NaN or Infinity itself.
+	bare bool
 
 	order order
 
@@ -119,7 +121,7 @@ type reader struct {
 func newReader(r io.Reader, opts Options, limit int64) *reader {
 	rd := &reader{scanner: newScanner(r, limit), opts: opts}
 	rd.all = opts.Columns == nil || opts.uses(valuesColumn)
-	rd.onRow, rd.onCell, rd.onStep = rd.row, rd.cell, rd.step
+	rd.onRow, rd.onCell, rd.onStep = rd.element, rd.cell, rd.step
 	rd.onElement = func(level int) error { return rd.readRow(&rd.here.sheet, level+1) }
 	return rd
 }
@@ -144,7 +146,7 @@ func (rd *reader) readAll() error {
 			if rd.err != io.EOF {
 				return rd.tooLarge(rd.ended())
 			}
-			return rd.order.finish(rd.trailing)
+			return rd.order.finish(rd.alone)
 		}
 		rd.order.begin(rd.line)
 		if err := rd.top(c); err != nil {
@@ -173,13 +175,34 @@ func (rd *reader) top(c int) error {
 		if rd.line == o.lastBracket {
 			return rd.fault(rd.offset(), "expected a new value or the end of the input")
 		}
-		return rd.notJSON()
+		return rd.notJSON(o.values == 1)
 	}
 	if err := rd.row(0); err != nil {
 		return err
 	}
+	if rd.bare && rd.peek() >= 0 {
+		// DuckDB 2.0.1 reads it only as the last byte of the input.
+		return rd.bareWord()
+	}
 	o.end(rd.line, rd.last)
 	return nil
+}
+
+// element reads one element of a level 0 array.
+func (rd *reader) element(above int) error {
+	if err := rd.row(above); err != nil {
+		return err
+	}
+	if rd.bare && rd.alone == nil {
+		rd.alone = rd.bareWord()
+	}
+	return nil
+}
+
+// bareWord returns the error for the last row, which is NaN or Infinity.
+func (rd *reader) bareWord() error {
+	return diag.Errorf(diag.InputParse, "quern cannot read NaN or Infinity as a row of its own, as DuckDB cannot: row %d is one, at line %d", rd.rows, rd.line).
+		WithHint("put null in its place, or put the number in an object")
 }
 
 // startsWord reports whether a word that is a value is next.
@@ -215,11 +238,7 @@ func (rd *reader) row(above int) error {
 			return err
 		}
 	}
-	if rd.last == 'N' && isLetter(first) && rd.peek() >= 0 {
-		// DuckDB 2.0.1 stops at whatever follows such a row, also at ].
-		return diag.Errorf(diag.InputParse, "quern cannot read NaN or Infinity as a row of its own, as DuckDB cannot: row %d is one, at line %d", rd.rows+1, rd.line).
-			WithHint("put null in its place, or put the number in an object")
-	}
+	rd.bare = rd.last == 'N' && isLetter(first)
 	rd.inRow, rd.level = false, 0
 	rd.rows++
 	return nil
@@ -238,6 +257,7 @@ func (rd *reader) readRow(sh *sheet, at int) error {
 		sh.add(rd.cells)
 		return nil
 	}
+	sh.others++ // before the value, because tooLarge asks for it
 	if rd.all {
 		rd.to = toKept
 	}
@@ -252,8 +272,7 @@ func (rd *reader) readRow(sh *sheet, at int) error {
 	c := cell{col: whole, text: rd.kept.take()}
 	if rd.last == 'n' {
 		c.text = "null"
-	} else {
-		sh.others++
+		sh.others--
 	}
 	rd.cells = append(rd.cells, c)
 	sh.add(rd.cells)
@@ -295,9 +314,11 @@ func (rd *reader) tooLarge(err error) error {
 	}
 	sh := rd.sheet
 	largest, name := int64(0), valuesColumn
-	for col, size := range sh.size {
-		if size > largest {
-			largest, name = size, sh.names[col]
+	if sh.others == 0 { // or else the rows are the one column json
+		for col, size := range sh.size {
+			if size > largest {
+				largest, name = size, sh.names[col]
+			}
 		}
 	}
 	if largest == 0 {
@@ -466,11 +487,10 @@ func (o *order) end(line int, kind kind) {
 }
 
 // finish returns the error for an order of values that DuckDB does not read.
-// trailing is the one for an array that ends after a comma, which DuckDB reads
-// only if it is not the whole input.
-func (o *order) finish(trailing error) error {
+// alone is scanner.alone.
+func (o *order) finish(alone error) error {
 	if o.values == 1 {
-		return trailing
+		return alone
 	}
 	if o.byLine && o.refused == 0 && o.from != o.to {
 		o.refused = o.from

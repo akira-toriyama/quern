@@ -35,6 +35,7 @@ func TestRead_Shapes(t *testing.T) {
 		{"arrays of numbers", "[1,2]\n[3]\n[]", "json JSON\n[1,2]\n[3]\n[]"},
 		{"an array and values around it", "{\"a\":1}\n[\"x\"]\nnull\n", "json JSON\n{\"a\":1}\n[\"x\"]\nNULL"},
 		{"an array of objects and null", "[{\"n\":1}]\nnull", "json JSON\n[{\"n\":1}]\nNULL"},
+		{"arrays, one with NaN in it", "[1]\n[NaN]", "json JSON\n[1]\n[NaN]"},
 		{"arrays with a comma at the end", "[1,]\n[2]", "json JSON\n[1]\n[2]"},
 
 		// Rows that are not objects.
@@ -355,6 +356,9 @@ func TestRead_Limit(t *testing.T) {
 			"leave out body, filter the input before the pipe, or use DuckDB"},
 		{"without the large column", input, Options{Columns: []string{"id"}}, 3, "", ""},
 		{"rows that are no objects", `["1234","5678"]`, Options{}, 8,
+			"quern cannot keep more than 8 bytes of values, and the columns that the query uses hold more: it stopped at row 2, and 100% of that is json",
+			"leave out json, filter the input before the pipe, or use DuckDB"},
+		{"an object, then a row that is none", `[{"a":1},"123456"]`, Options{}, 8,
 			"quern cannot keep more than 8 bytes of values, and the columns that the query uses hold more: it stopped at row 2, and 100% of that is json",
 			"leave out json, filter the input before the pipe, or use DuckDB"},
 		{"rows that are no objects and are not used", `["1234","5678"]`, Options{Columns: []string{"a"}}, 0, "", ""},

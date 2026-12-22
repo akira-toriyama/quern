@@ -71,9 +71,10 @@ type scanner struct {
 	// origin is the level above the row that maxLevels counts from. It is not 0
 	// for rows that lie inside an outer object.
 	origin int
-	// trailing is the error for a comma before the end of a level 0 array. The
-	// reader decides whether it is one.
-	trailing error
+	// alone is the first error of a level 0 array that is one only if the array is
+	// the whole input: DuckDB reads such an array beside other values. The reader
+	// decides.
+	alone error
 
 	// nested reads a member or an element of a nested value. It is a field so
 	// that not every array and object makes a new method value.
@@ -431,8 +432,8 @@ func (s *scanner) array(level int, element func(level int) error) error {
 			return s.ended()
 		}
 		if c == ']' {
-			if f.element > 0 && level == 0 && s.trailing == nil {
-				s.trailing = s.fault(s.offset(), "the array ends after a comma, so an element is missing")
+			if f.element > 0 && level == 0 && s.alone == nil {
+				s.alone = s.fault(s.offset(), "the array ends after a comma, so an element is missing")
 			}
 			break
 		}
@@ -617,6 +618,8 @@ func (s *scanner) emitRune(r rune) {
 	}
 }
 
+const needsDigit = "a minus sign needs a digit after it"
+
 func (s *scanner) number() error {
 	at := s.offset()
 	s.last = '0'
@@ -632,7 +635,7 @@ func (s *scanner) number() error {
 		if isDigit(s.peek()) {
 			return s.fault(at, "a number cannot start with 0")
 		}
-	} else if err := s.digits("a minus sign needs a digit after it"); err != nil {
+	} else if err := s.digits(needsDigit); err != nil {
 		return err
 	}
 	if s.peek() == '.' {
@@ -680,10 +683,9 @@ func (s *scanner) digits(missing string) error {
 // word reads a value that is spelled with letters. negative says that a minus
 // was in front of it.
 func (s *scanner) word(negative bool) error {
-	const longest = len("infinity")
 	at := s.offset()
 	var word []byte
-	for isLetter(s.peek()) && len(word) <= longest {
+	for isLetter(s.peek()) && len(word) < shown {
 		word = append(word, s.buf[s.pos])
 		s.pos++
 	}
@@ -706,8 +708,13 @@ func (s *scanner) word(negative bool) error {
 		}
 		s.emit([]byte("Infinity"))
 	default:
-		if s.peek() < 0 && cutWord(text) {
+		switch {
+		case negative:
+			return s.fault(at, needsDigit)
+		case s.peek() < 0 && cutWord(text):
 			return s.ended()
+		case isLetter(s.peek()):
+			text += "…"
 		}
 		return s.badWord(at, text)
 	}

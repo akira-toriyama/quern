@@ -46,6 +46,8 @@ func TestRead_Faults(t *testing.T) {
 		{"None", `[{"a":None}]`, at("line 1, column 7 (row 1, at a)", "None is not a JSON value; JSON writes null", `[{"a":None}]`), python},
 		{"NULL", `[{"a":NULL}]`, at("line 1, column 7 (row 1, at a)", "NULL is not a JSON value; JSON writes null", `[{"a":NULL}]`), ""},
 		{"undefined", `[{"a":undefined}]`, at("line 1, column 7 (row 1, at a)", "undefined is not a JSON value; JSON writes null", `[{"a":undefined}]`), ""},
+		{"a long word", `[{"a":unauthorized}]`, at("line 1, column 7 (row 1, at a)", "unauthorized is not a JSON value", `[{"a":unauthorized}]`), ""},
+		{"a word without an end", `[{"a":` + strings.Repeat("x", 90) + `}]`, at("line 1, column 7 (row 1, at a)", strings.Repeat("x", 40)+"… is not a JSON value", `[{"a":`+strings.Repeat("x", 40)+"…"), ""},
 		{"longer than Infinity", `[{"a":Infinityx}]`, at("line 1, column 7 (row 1, at a)", "Infinityx is not a JSON value", `[{"a":Infinityx}]`), ""},
 		{"single quotes", `[{'a':1}]`, at("line 1, column 3 (row 1)", "JSON puts strings and keys in double quotes", `[{'a':1}]`), python},
 		{"a key without quotes", `[{a:1}]`, at("line 1, column 3 (row 1)", "expected a key in double quotes", `[{a:1}]`), ""},
@@ -55,6 +57,7 @@ func TestRead_Faults(t *testing.T) {
 		{"a point at the end", `[{"a":1.}]`, at("line 1, column 9 (row 1, at a)", "a number needs a digit after the point", `[{"a":1.}]`), ""},
 		{"a plus", `[{"a":+1}]`, at("line 1, column 7 (row 1, at a)", "a number cannot start with +", `[{"a":+1}]`), ""},
 		{"only a minus", `[{"a":-}]`, at("line 1, column 8 (row 1, at a)", "a minus sign needs a digit after it", `[{"a":-}]`), ""},
+		{"a minus before a word", `[{"a":-true}]`, at("line 1, column 8 (row 1, at a)", "a minus sign needs a digit after it", `[{"a":-true}]`), ""},
 		{"an exponent without a digit", `[{"a":1e+}]`, at("line 1, column 10 (row 1, at a)", "a number needs a digit in its exponent", `[{"a":1e+}]`), ""},
 		{"no colon", `[{"a" 1}]`, at("line 1, column 7 (row 1)", "expected a colon after the key", `[{"a" 1}]`), ""},
 		{"no comma in an object", `[{"a":1 "b":2}]`, at("line 1, column 9 (row 1, at a)", "expected a comma or }", `[{"a":1 "b":2}]`), ""},
@@ -83,6 +86,8 @@ func TestRead_Faults(t *testing.T) {
 		{"a warning first", "warning: old config\n\n[{\"id\":1}]\n", `line 1 is not JSON: "warning: old config"; JSON starts on line 3`, stderr},
 		{"a warning between", "{\"id\":1}\nwarning: slow\n{\"id\":2}\n", `line 2 is not JSON: "warning: slow"; JSON goes on at line 3`, stderr},
 		{"a warning last", "{\"id\":1}\nwarning: slow\n", `line 2 is not JSON: "warning: slow"`, stderr},
+		{"a line after an empty array", "[]\nDone.\n", `line 2 is not JSON: "Done."`, stderr},
+		{"a line between arrays, the first one empty", "[]\nslow\n[1]\n", `line 2 is not JSON: "slow"; JSON goes on at line 3`, stderr},
 		{"a word after the JSON", `[{"id":1}] done`, at("line 1, column 12", "expected a new value or the end of the input", `[{"id":1}] done`), ""},
 		{"a comma between objects", `{"id":1},{"id":2}`, at("line 1, column 9", "expected a new value or the end of the input", `{"id":1},{"id":2}`), ""},
 
@@ -106,6 +111,7 @@ func TestRead_Faults(t *testing.T) {
 		{"numbers on one line", "1 2", "quern cannot read these values one after another, as DuckDB cannot: they are not all objects, so each has to be alone on its line, and line 1 breaks that", lines},
 		{"a value over several lines after one on a line", "1\n{\n\"a\":2\n}", "quern cannot read these values one after another, as DuckDB cannot: they are not all objects, so each has to be alone on its line, and line 2 breaks that", lines},
 		{"two arrays on a later line", "[1]\n[2] [3]", "quern cannot read these values one after another, as DuckDB cannot: they are not all objects, so each has to be alone on its line, and line 2 breaks that", lines},
+		{"NaN on a line of its own", "1\nNaN\n2", "quern cannot read NaN or Infinity as a row of its own, as DuckDB cannot: row 2 is one, at line 2", number},
 		{"NaN as a row", `[1,NaN]`, "quern cannot read NaN or Infinity as a row of its own, as DuckDB cannot: row 2 is one, at line 1", number},
 	}
 	for _, c := range cases {

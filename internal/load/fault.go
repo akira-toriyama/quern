@@ -148,9 +148,10 @@ func (s *scanner) ended() error {
 		WithHint("the command before the pipe failed or was cut off, as by head: run it alone and check its exit code")
 }
 
-// notJSON returns the error for a line that holds something else than JSON. It
-// reads on to say where the JSON begins, if it does.
-func (s *scanner) notJSON() error {
+// notJSON returns the error for a line that holds something else than JSON.
+// first says that no value was before it. It reads on to say where the JSON
+// begins, if it does.
+func (s *scanner) notJSON(first bool) error {
 	line, text := s.line, s.lineText()
 	next := 0
 	for range 1000 {
@@ -166,13 +167,13 @@ func (s *scanner) notJSON() error {
 			break
 		}
 	}
-	if next == 0 && s.rows == 0 {
+	if next == 0 && first {
 		return diag.Errorf(diag.InputParse, `the input is not JSON: it starts with "%s"`, text).
 			WithHint("run the command before the pipe alone: it printed this in place of JSON")
 	}
 	message := fmt.Sprintf(`line %d is not JSON: "%s"`, line, text)
 	switch {
-	case next > 0 && s.rows == 0:
+	case next > 0 && first:
 		message += fmt.Sprintf("; JSON starts on line %d", next)
 	case next > 0:
 		message += fmt.Sprintf("; JSON goes on at line %d", next)

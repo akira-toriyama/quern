@@ -182,6 +182,13 @@
     "error": "input-too-large"
   },
   {
+    "name": "nan-as-a-row",
+    "input": "parity/inputs/nan-in-an-array.json",
+    "sql": "select * from stdin",
+    "expect": "same",
+    "error": "input-parse"
+  },
+  {
     "name": "duplicate-key",
     "input": "parity/inputs/duplicate-key-in-a-row.json",
     "sql": "select id from stdin",
