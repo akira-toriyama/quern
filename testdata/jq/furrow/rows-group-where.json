@@ -6,5 +6,10 @@
   "input": "ls.json",
   "expected": "{\"inbox\":1,\"ready\":1}\n",
   "count": 9,
-  "note": "Filter, then count per value. Input: `furrow ls --all --all-repos --json`."
+  "note": "Filter, then count per value. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select lane, count(*) as n from stdin where epic is null group by lane order by lane",
+  "duckdb": "[{\"lane\":\"inbox\",\"n\":1},\n{\"lane\":\"ready\",\"n\":1}]\n",
+  "verdict": "shape",
+  "stage": 2,
+  "sql_note": "One row per group instead of one object."
 }

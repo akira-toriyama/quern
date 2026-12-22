@@ -6,5 +6,10 @@
   "input": "ls.json",
   "expected": "t-5dj55 inbox - repos= asg=-\nt-j7gdw backlog e-48qz6 repos=shop-site asg=-\nt-gbnwf backlog e-48qz6 repos=bakery+shop-site asg=-\nt-zfjes ready e-p9n4t repos=bakery asg=-\nt-px1xt ready - repos=bakery asg=-\nt-yaqag in-progress e-p9n4t repos=bakery asg=-\nt-8x1ja waiting e-8txmz repos=shop-site asg=-\nt-20m6q done e-p9n4t repos=bakery asg=-\nt-z59dc done e-yz3gt repos=oven asg=-\nt-m3q7f icebox e-rpfha repos=bakery asg=-\n",
   "count": 2,
-  "note": "Pick columns, with one part of each list entry. No row has the key assignee_repo. Input: `furrow ls --all --all-repos --json`."
+  "note": "Pick columns, with one part of each list entry. No row has the key assignee_repo. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select id, lane, coalesce(epic, '-') as epic, repos from stdin",
+  "duckdb": "[{\"id\":\"t-5dj55\",\"lane\":\"inbox\",\"epic\":\"-\",\"repos\":[]},\n{\"id\":\"t-j7gdw\",\"lane\":\"backlog\",\"epic\":\"e-48qz6\",\"repos\":[\"acme/shop-site\"]},\n{\"id\":\"t-gbnwf\",\"lane\":\"backlog\",\"epic\":\"e-48qz6\",\"repos\":[\"acme/bakery\",\"acme/shop-site\"]},\n{\"id\":\"t-zfjes\",\"lane\":\"ready\",\"epic\":\"e-p9n4t\",\"repos\":[\"acme/bakery\"]},\n{\"id\":\"t-px1xt\",\"lane\":\"ready\",\"epic\":\"-\",\"repos\":[\"acme/bakery\"]},\n{\"id\":\"t-yaqag\",\"lane\":\"in-progress\",\"epic\":\"e-p9n4t\",\"repos\":[\"acme/bakery\"]},\n{\"id\":\"t-8x1ja\",\"lane\":\"waiting\",\"epic\":\"e-8txmz\",\"repos\":[\"acme/shop-site\"]},\n{\"id\":\"t-20m6q\",\"lane\":\"done\",\"epic\":\"e-p9n4t\",\"repos\":[\"acme/bakery\"]},\n{\"id\":\"t-z59dc\",\"lane\":\"done\",\"epic\":\"e-yz3gt\",\"repos\":[\"acme/oven\"]},\n{\"id\":\"t-m3q7f\",\"lane\":\"icebox\",\"epic\":\"e-rpfha\",\"repos\":[\"acme/bakery\"]}]\n",
+  "verdict": "shape",
+  "stage": 1,
+  "sql_note": "Columns instead of one string, with the list as JSON. The part before the slash stays on each repository. assignee_repo is left out: no row has it, so naming it is an error."
 }

@@ -1,0 +1,120 @@
+[
+  {
+    "name": "ascending",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, priority from stdin order by priority, id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "descending",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, priority from stdin order by priority desc, id asc",
+    "expect": "unsupported"
+  },
+  {
+    "name": "nulls",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, value from stdin order by value, id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "nulls-descending",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, value from stdin order by value desc, id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "nulls-first",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, value from stdin order by value nulls first, id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "nulls-last",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, value from stdin order by value desc nulls last, id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "strings",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select title from stdin order by title",
+    "expect": "unsupported"
+  },
+  {
+    "name": "times",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, updated from stdin order by updated desc",
+    "expect": "unsupported"
+  },
+  {
+    "name": "times-with-several-offsets",
+    "input": [
+      {"id": "a", "due": "2026-12-16T17:10:00+09:00"},
+      {"id": "b", "due": "2026-12-16T09:00:00Z"},
+      {"id": "c", "due": null}
+    ],
+    "sql": "select id, due from stdin order by due desc",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-column-that-is-not-selected",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin order by size",
+    "expect": "unsupported"
+  },
+  {
+    "name": "position",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, size from stdin order by 2",
+    "expect": "unsupported"
+  },
+  {
+    "name": "alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, -priority as p from stdin order by p, id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "expression",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin order by coalesce(value, 9), id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "limit",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin order by updated desc limit 2",
+    "expect": "unsupported"
+  },
+  {
+    "name": "limit-zero",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin limit 0",
+    "expect": "unsupported"
+  },
+  {
+    "name": "limit-past-the-end",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin limit 100",
+    "expect": "unsupported"
+  },
+  {
+    "name": "limit-without-order",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin limit 2",
+    "expect": "unsupported"
+  },
+  {
+    "name": "limit-and-offset",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin order by id limit 2 offset 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "filter-order-limit",
+    "input": "jq/furrow/inputs/ls.json",
+    "sql": "select id, title from stdin where lane != 'done' order by priority desc, id limit 3",
+    "expect": "unsupported"
+  }
+]

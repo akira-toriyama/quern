@@ -6,5 +6,12 @@
   "input": "ls.json",
   "expected": "t-j7gdw\tbacklog\te-48qz6\tPaint the shop sign\nt-gbnwf\tbacklog\te-48qz6\t特設ページを作る — 開店 9 時\nt-8x1ja\twaiting\te-8txmz\tAsk for a price list\n",
   "count": 20,
-  "note": "Keep the rows that have a list entry matching a pattern. Input: `furrow ls --all --all-repos --json`."
+  "note": "Keep the rows that have a list entry matching a pattern. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select id, lane, coalesce(epic, '-') as epic, left(title, 120) as title from stdin where exists (select 1 from unnest(repos) u(repo) where repo like '%shop%')",
+  "duckdb": "[{\"id\":\"t-j7gdw\",\"lane\":\"backlog\",\"epic\":\"e-48qz6\",\"title\":\"Paint the shop sign\"},\n{\"id\":\"t-gbnwf\",\"lane\":\"backlog\",\"epic\":\"e-48qz6\",\"title\":\"特設ページを作る — 開店 9 時\"},\n{\"id\":\"t-8x1ja\",\"lane\":\"waiting\",\"epic\":\"e-8txmz\",\"title\":\"Ask for a price list\"}]\n",
+  "verdict": "same",
+  "stage": 4,
+  "gaps": [
+    "subquery"
+  ]
 }

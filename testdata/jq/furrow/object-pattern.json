@@ -6,5 +6,10 @@
   "input": "epic-show.json",
   "expected": "e-p9n4t spring menu repos=bakery active=true\n",
   "count": 11,
-  "note": "Cut a prefix from each string of a list, and join them. Input: `furrow epic show <epic> --json`."
+  "note": "Cut a prefix from each string of a list, and join them. Input: `furrow epic show <epic> --json`.",
+  "sql": "select id, title, repos, active from stdin",
+  "duckdb": "[{\"id\":\"e-p9n4t\",\"title\":\"spring menu\",\"repos\":[\"acme/bakery\"],\"active\":true}]\n",
+  "verdict": "shape",
+  "stage": 1,
+  "sql_note": "Columns instead of one string, with the list as JSON. The prefix acme/ stays on each repository."
 }

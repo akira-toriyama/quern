@@ -6,5 +6,9 @@
   "input": "windows.json",
   "expected": "plan.txt\n作業メモ.txt\nreview.txt\nDictionary\nadmin — -zsh — 141×42\n",
   "count": null,
-  "note": "Titles of the managed windows that do not float."
+  "note": "Titles of the managed windows that do not float.",
+  "sql": "select title from stdin where facet.floating = false",
+  "duckdb": "[{\"title\":\"plan.txt\"},\n{\"title\":\"作業メモ.txt\"},\n{\"title\":\"review.txt\"},\n{\"title\":\"Dictionary\"},\n{\"title\":\"admin — -zsh — 141×42\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

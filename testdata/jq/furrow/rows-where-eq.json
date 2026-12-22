@@ -6,5 +6,9 @@
   "input": "epic-ls.json",
   "expected": "e-8txmz\n",
   "count": 61,
-  "note": "Look up a row by an exact value. Input: `furrow epic ls --all --all-repos --json`."
+  "note": "Look up a row by an exact value. Input: `furrow epic ls --all --all-repos --json`.",
+  "sql": "select id from stdin where title = 'wishes'",
+  "duckdb": "[{\"id\":\"e-8txmz\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

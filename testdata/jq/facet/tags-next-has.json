@@ -1,0 +1,15 @@
+{
+  "jq": "any(.name == \"web\")",
+  "flags": [],
+  "input": "tags-next.json",
+  "expected": "true\n",
+  "count": null,
+  "note": "The input is made by hand: the shape that `facet query --tags` is expected to print next. Whether a tag is in use.",
+  "sql": "select count(*) > 0 as used from stdin where name = 'web'",
+  "duckdb": "[{\"used\":true}]\n",
+  "verdict": "same",
+  "stage": 2,
+  "gaps": [
+    "condition in the select list"
+  ]
+}

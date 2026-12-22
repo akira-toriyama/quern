@@ -141,5 +141,5 @@ With that in `input.json`, this runs an example on DuckDB. The header of
   select lane, count(*) as n from stdin group by lane
   ```
 
-  DuckDB: `done`, then `ready`. quern: `ready`, then `done`, the order in which they first appear. Rows that are
-  not grouped keep the order of the input.
+  DuckDB: `done`, then `ready` on most runs, and the reverse on about 1 run in 20. quern: always `ready`, then
+  `done`, the order in which they first appear. Rows that are not grouped keep the order of the input.

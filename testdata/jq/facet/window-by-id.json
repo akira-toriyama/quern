@@ -6,5 +6,9 @@
   "input": "windows.json",
   "expected": "Beta\n",
   "count": null,
-  "note": "The workspace of the window with a known id."
+  "note": "The workspace of the window with a known id.",
+  "sql": "select facet.workspace from stdin where id = 55",
+  "duckdb": "[{\"workspace\":\"Beta\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

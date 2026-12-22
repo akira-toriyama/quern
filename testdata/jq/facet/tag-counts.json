@@ -6,5 +6,9 @@
   "input": "windows.json",
   "expected": "[{\"tag\":\"190\",\"windows\":2},{\"tag\":\"area/cli\",\"windows\":1},{\"tag\":\"review\",\"windows\":1},{\"tag\":\"web\",\"windows\":1}]\n",
   "count": null,
-  "note": "How many windows carry each tag."
+  "note": "How many windows carry each tag.",
+  "sql": "select tag, count(*) as windows from stdin, unnest(facet.tags) u(tag) group by tag order by tag",
+  "duckdb": "[{\"tag\":\"190\",\"windows\":2},\n{\"tag\":\"area/cli\",\"windows\":1},\n{\"tag\":\"review\",\"windows\":1},\n{\"tag\":\"web\",\"windows\":1}]\n",
+  "verdict": "same",
+  "stage": 3
 }

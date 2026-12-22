@@ -6,5 +6,9 @@
   "input": "search.json",
   "expected": "t-zfjes\tready\te-p9n4t\tbody\tBake a rye loaf\nt-20m6q\tdone\te-p9n4t\ttitle\tFix the \"sticky\" dou\n",
   "count": 24,
-  "note": "Pick columns, with the title cut to a length. Input: `furrow search dough --all-repos --all-matches --json`."
+  "note": "Pick columns, with the title cut to a length. Input: `furrow search dough --all-repos --all-matches --json`.",
+  "sql": "select id, lane, coalesce(epic, '-') as epic, matched_field, left(title, 20) as title from stdin",
+  "duckdb": "[{\"id\":\"t-zfjes\",\"lane\":\"ready\",\"epic\":\"e-p9n4t\",\"matched_field\":\"body\",\"title\":\"Bake a rye loaf\"},\n{\"id\":\"t-20m6q\",\"lane\":\"done\",\"epic\":\"e-p9n4t\",\"matched_field\":\"title\",\"title\":\"Fix the \\\"sticky\\\" dou\"}]\n",
+  "verdict": "same",
+  "stage": 4
 }

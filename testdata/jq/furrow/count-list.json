@@ -4,5 +4,9 @@
   "input": "error.json",
   "expected": "2\n",
   "count": 4,
-  "note": "Count the entries of a nested list. Input: the error envelope that `furrow epic show o --json` writes to stderr."
+  "note": "Count the entries of a nested list. Input: the error envelope that `furrow epic show o --json` writes to stderr.",
+  "sql": "select len(error.candidates) as n from stdin",
+  "duckdb": "[{\"n\":2}]\n",
+  "verdict": "same",
+  "stage": 3
 }

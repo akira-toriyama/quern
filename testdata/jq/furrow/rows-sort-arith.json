@@ -6,5 +6,12 @@
   "input": "next.json",
   "expected": "[\"Clean the oven\",\"Bake a rye loaf\",\"Try a honey glaze on the rye loaf\"]\n",
   "count": 2,
-  "note": "Sort by a quotient, largest first. Input: `furrow next --all-repos --json`."
+  "note": "Sort by a quotient, largest first. Input: `furrow next --all-repos --json`.",
+  "sql": "select title from stdin order by value / effort desc",
+  "duckdb": "[{\"title\":\"Clean the oven\"},\n{\"title\":\"Bake a rye loaf\"},\n{\"title\":\"Try a honey glaze on the rye loaf\"}]\n",
+  "verdict": "same",
+  "stage": 1,
+  "gaps": [
+    "arithmetic"
+  ]
 }

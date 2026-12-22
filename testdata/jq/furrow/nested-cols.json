@@ -6,5 +6,9 @@
   "input": "epic-show.json",
   "expected": "{\"id\":\"t-zfjes\",\"lane\":\"ready\",\"labels\":[\"recipe\"],\"repos\":[\"acme/bakery\"]}\n{\"id\":\"t-yaqag\",\"lane\":\"in-progress\",\"labels\":[\"kitchen\",\"recipe\"],\"repos\":[\"acme/bakery\"]}\n{\"id\":\"t-20m6q\",\"lane\":\"done\",\"labels\":[\"kitchen\",\"recipe\"],\"repos\":[\"acme/bakery\"]}\n",
   "count": 24,
-  "note": "Pick columns from each entry of a nested list. Input: `furrow epic show <epic> --json`."
+  "note": "Pick columns from each entry of a nested list. Input: `furrow epic show <epic> --json`.",
+  "sql": "select t.id, t.lane, t.labels, t.repos from stdin, unnest(tasks) u(t)",
+  "duckdb": "[{\"id\":\"t-zfjes\",\"lane\":\"ready\",\"labels\":[\"recipe\"],\"repos\":[\"acme/bakery\"]},\n{\"id\":\"t-yaqag\",\"lane\":\"in-progress\",\"labels\":[\"kitchen\",\"recipe\"],\"repos\":[\"acme/bakery\"]},\n{\"id\":\"t-20m6q\",\"lane\":\"done\",\"labels\":[\"kitchen\",\"recipe\"],\"repos\":[\"acme/bakery\"]}]\n",
+  "verdict": "same",
+  "stage": 3
 }

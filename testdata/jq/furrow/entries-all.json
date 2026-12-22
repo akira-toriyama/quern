@@ -6,5 +6,10 @@
   "input": "set-preview.json",
   "expected": "{\"t-px1xt\":\"R\",\"t-yaqag\":\"-\"}\n",
   "count": 11,
-  "note": "Build one object whose keys are values of the rows. Input: `furrow set -q 'label:kitchen lane:ready,in-progress' --value 2 --json`."
+  "note": "Build one object whose keys are values of the rows. Input: `furrow set -q 'label:kitchen lane:ready,in-progress' --value 2 --json`.",
+  "sql": "select t.id, case when t.repeat is not null then 'R' else '-' end as repeats from stdin, unnest(tasks) u(t)",
+  "duckdb": "[{\"id\":\"t-px1xt\",\"repeats\":\"R\"},\n{\"id\":\"t-yaqag\",\"repeats\":\"-\"}]\n",
+  "verdict": "shape",
+  "stage": 4,
+  "sql_note": "One row per task instead of one object."
 }

@@ -4,5 +4,9 @@
   "input": "windows.json",
   "expected": "8\n",
   "count": null,
-  "note": "How many windows facet manages."
+  "note": "How many windows facet manages.",
+  "sql": "select count(*) as n from stdin where facet is not null",
+  "duckdb": "[{\"n\":8}]\n",
+  "verdict": "same",
+  "stage": 2
 }

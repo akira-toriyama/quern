@@ -6,5 +6,9 @@
   "input": "windows.json",
   "expected": "{\"id\":48,\"title\":\"review.txt\"}\n",
   "count": null,
-  "note": "Windows whose title matches a pattern, ignoring case."
+  "note": "Windows whose title matches a pattern, ignoring case.",
+  "sql": "select id, title from stdin where regexp_matches(title, '^RE', 'i')",
+  "duckdb": "[{\"id\":48,\"title\":\"review.txt\"}]\n",
+  "verdict": "same",
+  "stage": 4
 }

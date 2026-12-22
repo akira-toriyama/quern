@@ -6,5 +6,9 @@
   "input": "set.json",
   "expected": "[\"t-zfjes\",[\"value\"]]\n",
   "count": 1,
-  "note": "Take two fields of the first row into an array. Input: `furrow set <id> --value 5 --json`."
+  "note": "Take two fields of the first row into an array. Input: `furrow set <id> --value 5 --json`.",
+  "sql": "select after.id, changed from stdin limit 1",
+  "duckdb": "[{\"id\":\"t-zfjes\",\"changed\":[\"value\"]}]\n",
+  "verdict": "same",
+  "stage": 1
 }

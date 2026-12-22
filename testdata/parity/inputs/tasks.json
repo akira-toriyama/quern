@@ -1,0 +1,57 @@
+[
+  {
+    "id": "a",
+    "title": "Paint the sign",
+    "lane": "ready",
+    "priority": 100,
+    "value": 3,
+    "size": 1.5,
+    "done": false,
+    "labels": ["cli", "web"],
+    "steps": [{"text": "sand it", "done": true}, {"text": "prime it", "done": false}],
+    "due": "2026-12-20",
+    "updated": "2026-12-16T17:10:00+09:00",
+    "closed": null
+  },
+  {
+    "id": "b",
+    "title": "特設ページを作る",
+    "lane": "done",
+    "priority": 40,
+    "value": null,
+    "size": 0.25,
+    "done": true,
+    "labels": [],
+    "steps": [],
+    "due": null,
+    "updated": "2026-12-14T00:00:00+09:00",
+    "closed": null
+  },
+  {
+    "id": "c",
+    "title": "fix: tab\tand \\ in a title",
+    "lane": "done",
+    "priority": 40,
+    "value": 5,
+    "size": 2,
+    "done": true,
+    "labels": null,
+    "steps": [{"text": "find it", "done": true}],
+    "due": "2026-12-14",
+    "updated": "2026-12-13T20:00:00+09:00",
+    "closed": null
+  },
+  {
+    "id": "d",
+    "title": "",
+    "priority": 7,
+    "value": 3,
+    "size": -0.5,
+    "done": false,
+    "labels": ["web"],
+    "steps": [{"text": "ask", "done": false}],
+    "due": "2027-01-05",
+    "updated": "2026-12-16T09:00:00+09:00",
+    "closed": null
+  }
+]

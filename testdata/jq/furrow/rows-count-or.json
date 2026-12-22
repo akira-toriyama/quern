@@ -4,5 +4,13 @@
   "input": "epic-ls.json",
   "expected": "1\n",
   "count": 1,
-  "note": "Count the rows by a condition on optional keys of a free-form object. Input: `furrow epic ls --all --all-repos --json`."
+  "note": "Count the rows by a condition on optional keys of a free-form object. Input: `furrow epic ls --all --all-repos --json`.",
+  "sql": "select count(*) as n from stdin where closed is null and title = 'spring menu' and (coalesce(meta->>'season', '') <> '' or coalesce(meta->>'missing', '') <> '')",
+  "duckdb": "[{\"n\":1}]\n",
+  "verdict": "same",
+  "stage": 2,
+  "gaps": [
+    "->>"
+  ],
+  "sql_note": "meta.missing is an error, because meta is a STRUCT and no row has that key."
 }

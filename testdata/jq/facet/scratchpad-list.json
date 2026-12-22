@@ -6,5 +6,9 @@
   "input": "windows.json",
   "expected": "{\"name\":\"notes\",\"title\":\"pad.txt\"}\n",
   "count": null,
-  "note": "The windows summoned from a scratchpad shelf, with the name of the shelf."
+  "note": "The windows summoned from a scratchpad shelf, with the name of the shelf.",
+  "sql": "select facet.scratchpad as name, title from stdin where facet.scratchpad is not null",
+  "duckdb": "[{\"name\":\"notes\",\"title\":\"pad.txt\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

@@ -6,5 +6,13 @@
   "input": "ls.json",
   "expected": "[\"actionable\",\"blocked_by\",\"checklist\",\"closed\",\"created\",\"deps\",\"due\",\"effort\",\"epic\",\"follows\",\"id\",\"labels\",\"lane\",\"priority\",\"refs\",\"repeat\",\"repeat_anchor\",\"repos\",\"title\",\"updated\",\"value\"]\n",
   "count": 4,
-  "note": "List every key that some row has. Input: `furrow ls --all --all-repos --json`."
+  "note": "List every key that some row has. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select column_name from (describe stdin) order by column_name",
+  "duckdb": "[{\"column_name\":\"actionable\"},\n{\"column_name\":\"blocked_by\"},\n{\"column_name\":\"checklist\"},\n{\"column_name\":\"closed\"},\n{\"column_name\":\"created\"},\n{\"column_name\":\"deps\"},\n{\"column_name\":\"due\"},\n{\"column_name\":\"effort\"},\n{\"column_name\":\"epic\"},\n{\"column_name\":\"follows\"},\n{\"column_name\":\"id\"},\n{\"column_name\":\"labels\"},\n{\"column_name\":\"lane\"},\n{\"column_name\":\"priority\"},\n{\"column_name\":\"refs\"},\n{\"column_name\":\"repeat\"},\n{\"column_name\":\"repeat_anchor\"},\n{\"column_name\":\"repos\"},\n{\"column_name\":\"title\"},\n{\"column_name\":\"updated\"},\n{\"column_name\":\"value\"}]\n",
+  "verdict": "same",
+  "stage": 1,
+  "gaps": [
+    "describe"
+  ],
+  "sql_note": "In quern this is --describe."
 }

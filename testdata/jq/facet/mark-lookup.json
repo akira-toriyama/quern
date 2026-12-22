@@ -4,5 +4,9 @@
   "input": "windows.json",
   "expected": "59\n",
   "count": null,
-  "note": "The id of the window that holds a mark."
+  "note": "The id of the window that holds a mark.",
+  "sql": "select id from stdin where facet.mark = 'a'",
+  "duckdb": "[{\"id\":59}]\n",
+  "verdict": "same",
+  "stage": 1
 }

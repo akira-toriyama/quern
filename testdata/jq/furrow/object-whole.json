@@ -4,5 +4,9 @@
   "input": "show.json",
   "expected": "{\n  \"id\": \"t-zfjes\",\n  \"title\": \"Bake a rye loaf\",\n  \"lane\": \"ready\",\n  \"priority\": 100,\n  \"value\": 4,\n  \"effort\": 2,\n  \"labels\": [\n    \"recipe\"\n  ],\n  \"repos\": [\n    \"acme/bakery\"\n  ],\n  \"deps\": [\n    \"t-20m6q\"\n  ],\n  \"refs\": [],\n  \"checklist\": [\n    {\n      \"text\": \"buy rye flour\",\n      \"done\": false\n    },\n    {\n      \"text\": \"bake\\tone loaf\",\n      \"done\": false\n    }\n  ],\n  \"created\": \"2026-10-02T08:16:00Z\",\n  \"updated\": \"2026-12-01T09:00:00Z\",\n  \"closed\": null,\n  \"epic\": \"e-p9n4t\",\n  \"body\": \"# Bake a rye loaf\\n\\nUse the dough from [[t-20m6q]].\\n\\n## Plan\\n\\n- mix the dough\\n- rest it\\n\",\n  \"actionable\": true,\n  \"blocked_by\": [],\n  \"blocks\": [],\n  \"handed_on_to\": null\n}\n",
   "count": 22,
-  "note": "Print the whole input, indented. The body holds line breaks, and one checklist item holds a tab. Input: `furrow show <id> --json`."
+  "note": "Print the whole input, indented. The body holds line breaks, and one checklist item holds a tab. Input: `furrow show <id> --json`.",
+  "sql": "select * from stdin",
+  "duckdb": "[{\"id\":\"t-zfjes\",\"title\":\"Bake a rye loaf\",\"lane\":\"ready\",\"priority\":100,\"value\":4,\"effort\":2,\"labels\":[\"recipe\"],\"repos\":[\"acme/bakery\"],\"deps\":[\"t-20m6q\"],\"refs\":[],\"checklist\":[{\"text\":\"buy rye flour\",\"done\":false},{\"text\":\"bake\\tone loaf\",\"done\":false}],\"created\":\"2026-10-02 08:16:00+00\",\"updated\":\"2026-12-01 09:00:00+00\",\"closed\":null,\"epic\":\"e-p9n4t\",\"body\":\"# Bake a rye loaf\\n\\nUse the dough from [[t-20m6q]].\\n\\n## Plan\\n\\n- mix the dough\\n- rest it\\n\",\"actionable\":true,\"blocked_by\":[],\"blocks\":[],\"handed_on_to\":null}]\n",
+  "verdict": "same",
+  "stage": 1
 }
