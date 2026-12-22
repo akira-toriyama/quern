@@ -119,6 +119,7 @@ select id, repo from stdin, unnest(stdin.repos) as u(repo);
 select id, repo from stdin left join unnest(stdin.repos) u(repo) on true;
 select id from stdin where 'x' in repos;
 select id from stdin where n < 2 = any([true]);
+select id from stdin where n is null = not n in (1) = any([true]);
 select id from stdin where 'x' = some(repos) or 'x' <> all(repos) or 'x' = any(select id from other);
 select id from stdin where repos.len() > 0 and repos.list_contains('x');
 select repos[1:2], repos[:1], repos[1:] from stdin;

@@ -77,8 +77,11 @@ func (p *parser) logical(op ast.BinaryOp, word string, operand func() (ast.Expr,
 	}
 }
 
-func (p *parser) not() (ast.Expr, error) {
-	return p.prefixed(ast.OpNot, func(t token) bool { return t.is("not") }, p.predicate)
+func (p *parser) not() (ast.Expr, error) { return p.negated(p.predicate) }
+
+// negated reads any number of NOT and the operand after them.
+func (p *parser) negated(operand func() (ast.Expr, error)) (ast.Expr, error) {
+	return p.prefixed(ast.OpNot, func(t token) bool { return t.is("not") }, operand)
 }
 
 // prefixed reads any number of prefix operators and what they stand in front
@@ -104,6 +107,22 @@ func (p *parser) prefixed(op ast.UnaryOp, isPrefix func(token) bool, operand fun
 }
 
 func (p *parser) predicate() (ast.Expr, error) {
+	start := p.peek().span.Offset
+	x, err := p.tested()
+	if err != nil || !p.quantifierAhead() {
+		return x, err
+	}
+	// The operand in front of `= any` has taken every one that it can, so this
+	// one follows an IN. DuckDB reads it only after a test.
+	left := p.since(start)
+	return nil, diag.Errorf(diag.SQLSyntax, "%s %s cannot follow IN: put what is in front of it in parentheses", p.peek().text, strings.ToUpper(p.peekAt(1).text)).
+		At(left).
+		WithHint(p.rewrite(left, "("+p.sql[left.Offset:left.End()]+")"))
+}
+
+// tested reads an operand, the tests after it, and what may follow a test. It
+// leaves a `= any` that follows an IN, and no test, to the caller.
+func (p *parser) tested() (ast.Expr, error) {
 	start := p.peek().span.Offset
 	x, err := p.distinct()
 	if err != nil {
@@ -131,13 +150,6 @@ func (p *parser) predicate() (ast.Expr, error) {
 		}
 		_, ok := comparisons[t.text]
 		switch {
-		case last == nothing && p.quantifierAhead():
-			// The operand in front of `= any` has taken every one that it can, so
-			// this one follows an IN. DuckDB reads it only after a test.
-			left := p.since(start)
-			return nil, diag.Errorf(diag.SQLSyntax, "%s %s cannot follow IN: put what is in front of it in parentheses", t.text, strings.ToUpper(p.peekAt(1).text)).
-				At(left).
-				WithHint(p.rewrite(left, "("+p.sql[left.Offset:left.End()]+")"))
 		case last == nothing:
 			return x, p.badTest()
 		case t.isOp("::"):
@@ -330,8 +342,10 @@ func (p *parser) compare(start int, left ast.Expr) (ast.Expr, error) {
 	operand := p.membership
 	if p.peek().is("not") {
 		// NOT is looser than the comparison, so it takes all that follows it:
-		// `a = not b = c` is `a = (not (b = c))`.
-		operand = p.not
+		// `a = not b = c` is `a = (not (b = c))`. Only a `= any` after an IN is
+		// left. It belongs to a test in front of all this, if there is one:
+		// `a is null = not b in (1) = any(c)`.
+		operand = func() (ast.Expr, error) { return p.negated(p.tested) }
 	}
 	right, err := operand()
 	if err != nil {
@@ -460,21 +474,23 @@ func (p *parser) in(start int, x ast.Expr, isNot bool) (ast.Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		literal, ok := right.(*ast.Literal)
-		if ok && literal.Kind == ast.LiteralString {
-			return &ast.InText{Span: p.since(start), X: x, Text: literal, Not: isNot}, nil
+		if text, ok := right.(*ast.Literal); ok && text.Kind == ast.LiteralString {
+			return &ast.InText{Span: p.since(start), X: x, Text: text, Not: isNot}, nil
 		}
 		// DuckDB also takes a list or a column of strings here: `'x' in tags`.
 		unsupported := diag.Unsupported(in.span, "IN without a list in parentheses")
 		at := p.since(open.span.Offset)
 		text := p.sql[at.Offset:at.End()]
-		switch {
-		case ok:
+		switch right.(type) {
+		case *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Call:
+			if !isNot {
+				unsupported.Message += "; to look for a value in a list, write = ANY(…)"
+				unsupported.Hint = p.rewrite(p.since(start), left+" = any("+text+")")
+			}
+		default:
+			// No other expression of this package is a list.
 			unsupported.Message += "; to compare with one value, put it in parentheses"
 			unsupported.Hint = p.rewrite(at, "("+text+")")
-		case !isNot:
-			unsupported.Message += "; to look for a value in a list, write = ANY(…)"
-			unsupported.Hint = p.rewrite(p.since(start), left+" = any("+text+")")
 		}
 		return nil, unsupported
 	case p.queryAhead(1):
