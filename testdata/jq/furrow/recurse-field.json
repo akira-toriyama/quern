@@ -7,6 +7,12 @@
   "expected": "t-zfjes\nt-zfjes\n",
   "count": 41,
   "note": "Find every id at any depth. Input: `furrow set <id> --value 5 --json`.",
-  "verdict": "none",
-  "sql_note": "SQL does not search JSON whose shape is unknown. When the shape is known, select after.id, before.id from stdin gives both ids."
+  "sql": "select t.value as id from stdin, json_tree(stdin) t where t.key = 'id' order by t.id",
+  "duckdb": "[{\"id\":\"t-zfjes\"},\n{\"id\":\"t-zfjes\"}]\n",
+  "verdict": "same",
+  "stage": 1,
+  "gaps": [
+    "json_tree"
+  ],
+  "sql_note": "docs/design.md leaves a search at any depth to jq, so quern stops here. When the shape is known, select after.id, before.id from stdin gives both ids."
 }

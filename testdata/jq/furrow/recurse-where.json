@@ -7,6 +7,12 @@
   "expected": "no-boards\nenv-override\n",
   "count": 30,
   "note": "Find the objects at any depth that have a key, and take that key. Input: `furrow doctor --json`.",
-  "verdict": "none",
-  "sql_note": "SQL does not search JSON whose shape is unknown. When the shape is known, select p.code from stdin, unnest(problems) u(p) gives the same codes."
+  "sql": "select t.value as code from stdin, json_tree(stdin) t where t.key = 'code' order by t.id",
+  "duckdb": "[{\"code\":\"no-boards\"},\n{\"code\":\"env-override\"}]\n",
+  "verdict": "same",
+  "stage": 1,
+  "gaps": [
+    "json_tree"
+  ],
+  "sql_note": "docs/design.md leaves a search at any depth to jq, so quern stops here. When the shape is known, select p.code from stdin, unnest(problems) u(p) gives the same codes."
 }

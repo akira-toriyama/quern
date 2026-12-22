@@ -7,9 +7,13 @@
   "expected": "[\"total:3\",\"finished:1\"]\n",
   "count": 1,
   "note": "Sort the entries of an object by value, largest first. Input: `furrow epic show <epic> --json`.",
-  "sql": "select progress.finished, progress.total from stdin",
-  "duckdb": "[{\"finished\":1,\"total\":3}]\n",
+  "sql": "select key, value from stdin, json_each(progress) order by value::int desc limit 25",
+  "duckdb": "[{\"key\":\"total\",\"value\":3},\n{\"key\":\"finished\",\"value\":1}]\n",
   "verdict": "shape",
   "stage": 1,
-  "sql_note": "Columns in a written order: the entries are not sorted by value."
+  "gaps": [
+    "cast",
+    "json_each"
+  ],
+  "sql_note": "Two columns instead of one string per entry. The cast is needed: value is JSON, and JSON sorts as text."
 }

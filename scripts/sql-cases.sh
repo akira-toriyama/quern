@@ -13,8 +13,8 @@
 #             shape       The rows answer the question in another form.
 #             difference  DuckDB stops, and quern answers as jq does. The user
 #                         decided that quern differs here.
-#             none        No SQL gives the answer. If the case has an "sql", it
-#                         stops in DuckDB and in quern.
+#             none        No SQL over the table stdin gives the answer. If the
+#                         case has an "sql", it stops in DuckDB and in quern.
 #   stage     The highest stage of docs/design.md that the SQL needs.
 #   gaps      What the SQL uses that docs/design.md puts in no stage.
 #   sql_note  How a verdict other than "same" comes about, or what to know about

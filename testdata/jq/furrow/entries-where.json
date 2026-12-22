@@ -11,5 +11,5 @@
   "duckdb": "[{\"committed\":true,\"pulled\":true,\"pushed\":true,\"conflict\":false,\"committed_bodies\":[\"e-48qz6\",\"e-8txmz\",\"e-p9n4t\",\"e-rpfha\",\"e-yz3gt\",\"t-20m6q\",\"t-5dj55\",\"t-8x1ja\",\"t-gbnwf\",\"t-j7gdw\",\"t-m3q7f\",\"t-px1xt\",\"t-yaqag\",\"t-z59dc\",\"t-zfjes\"]}]\n",
   "verdict": "same",
   "stage": 1,
-  "sql_note": "The keys are written out, not matched by a pattern."
+  "sql_note": "The keys are written out. columns('pushed|conflict|committed|pulled') picks them by the pattern of the jq program, and no stage has it."
 }
