@@ -1,0 +1,100 @@
+[
+  {
+    "name": "from-with-a-column-name",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label from stdin, unnest(stdin.labels) u(label)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "from-with-as",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label from stdin, unnest(labels) as u(label)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "from-without-a-column-name",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest from stdin, unnest(stdin.labels)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-the-select-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(labels) as label from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "left-join-keeps-empty-lists",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label from stdin left join unnest(stdin.labels) u(label) on true",
+    "expect": "unsupported"
+  },
+  {
+    "name": "objects",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, step.text, step.done from stdin, unnest(stdin.steps) u(step)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "filter-on-the-element",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin, unnest(stdin.steps) u(step) where not step.done",
+    "expect": "unsupported"
+  },
+  {
+    "name": "count-per-element",
+    "input": "jq/furrow/inputs/ls.json",
+    "sql": "select label, count(*) as n from stdin, unnest(stdin.labels) u(label) group by label order by label",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-in-a-struct",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select id, tag from stdin, unnest(stdin.facet.tags) u(tag) order by tag, id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "null-in-every-row",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, t from stdin, unnest(closed) u(t)",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "len",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, len(labels) as n from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "len-in-where",
+    "input": "jq/furrow/inputs/ls.json",
+    "sql": "select id from stdin where len(deps) > 0",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-contains",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where list_contains(labels, 'web')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-list-contains",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where not list_contains(labels, 'cli')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-contains-in-a-struct",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select id, title from stdin where list_contains(facet.tags, 'web')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-contains-in-lists-that-are-all-empty",
+    "input": "jq/facet/inputs/windows-untagged.json",
+    "sql": "select id from stdin where list_contains(facet.tags, 'web')",
+    "expect": "unsupported",
+    "error": "conversion"
+  }
+]

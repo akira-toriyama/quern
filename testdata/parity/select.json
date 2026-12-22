@@ -1,0 +1,135 @@
+[
+  {
+    "name": "columns",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, lane from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "columns-of-furrow-ls",
+    "input": "jq/furrow/inputs/ls.json",
+    "sql": "select id, title, lane, priority, value, epic, actionable from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "columns-of-facet-windows",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select id, app, title, desktop, onscreen from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "star",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "star-of-furrow-ls",
+    "input": "jq/furrow/inputs/ls.json",
+    "sql": "select * from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "star-of-facet-windows",
+    "input": "jq/facet/inputs/windows.json",
+    "sql": "select * from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "a-column-twice",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, id from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "names-in-another-case",
+    "input": "parity/inputs/tasks.json",
+    "sql": "SELECT ID, Lane FROM STDIN",
+    "expect": "same"
+  },
+  {
+    "name": "quoted-name",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select \"id\" from stdin;",
+    "expect": "same"
+  },
+  {
+    "name": "arrays",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, labels from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arrays-of-objects",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, steps from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "times",
+    "input": "jq/furrow/inputs/ls.json",
+    "sql": "select id, created, updated, due from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "dates-and-fractions",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, due, size from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "null-in-every-row",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, closed from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id as task, priority p from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "table-in-front-of-a-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select stdin.id from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "literals",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, 'x' as s, 1 as n, 1.50 as d, true as b, null as z from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "coalesce",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, coalesce(lane, '-') as lane, coalesce(value, 0) as value from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "coalesce-of-columns",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, coalesce(value, priority) as n from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "coalesce-of-a-null-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, coalesce(closed, '-') as closed from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "coalesce-of-another-type",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, coalesce(value, 'none') as value from stdin",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "a-comparison-as-a-value",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, value > 3 as large, lane is null as unset from stdin",
+    "expect": "unsupported"
+  }
+]
