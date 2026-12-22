@@ -197,8 +197,23 @@ func TestBind_Errors(t *testing.T) {
 				q.Text, q.Span, q.From = sql, diag.Span{Length: len(sql)}, nil
 				return q
 			},
-			wantKind: diag.UnsupportedSyntax, wantAt: "select id", wantMsg: "a query without FROM is not supported yet",
+			wantKind: diag.UnsupportedSyntax, wantAt: "select id", wantMsg: "the query has no FROM: the input is the table stdin",
 			wantHint: "select id from stdin",
+		},
+		{
+			name: "no FROM before a WHERE",
+			sql:  "select id where 1;",
+			query: func(sql string) *ast.Query {
+				id := name(t, sql, "id")
+				return &ast.Query{
+					Text:   sql,
+					Span:   spanOf(t, sql, "select id where 1"),
+					Select: []ast.SelectItem{{Span: id.Span, Expr: &ast.ColumnRef{Span: id.Span, Path: []ast.Ident{id}}}},
+					Where:  lit(sql, "1"),
+				}
+			},
+			wantKind: diag.UnsupportedSyntax, wantAt: "select id where 1", wantMsg: "the query has no FROM: the input is the table stdin",
+			wantHint: "select id from stdin where 1;",
 		},
 		{
 			name: "table alias",

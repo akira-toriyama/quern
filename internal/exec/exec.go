@@ -24,7 +24,7 @@ func Run(q *plan.Query, in value.Table) (value.Table, []diag.Warning, error) {
 	if err != nil {
 		return value.Table{}, nil, err
 	}
-	return value.Table{Columns: q.Root.Columns(), Rows: rows}, nil, nil
+	return value.Table{Columns: q.Root.Columns(), Rows: rows, Zone: in.Zone}, nil, nil
 }
 
 func run(n plan.Node, in value.Table) ([][]value.Value, error) {

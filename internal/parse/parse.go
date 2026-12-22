@@ -18,6 +18,7 @@ import (
 
 	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/keyword"
 )
 
 const supported = `this build runs only "select <columns> from stdin" and "select * from stdin"`
@@ -203,11 +204,13 @@ func (p *parser) query() (*ast.Query, error) {
 	return q, nil
 }
 
-// column reads one plain column name. select and from are not names here, so
-// `select from stdin` stops at FROM instead of reading a column called from.
+// column reads one plain column name. A keyword that DuckDB does not take as a
+// column stops the parse, so `select null from stdin` is not a column that the
+// input lacks.
 func (p *parser) column() (*ast.ColumnRef, error) {
 	t := p.next()
-	plain := t.kind == tokIdent && !t.isKeyword("select") && !t.isKeyword("from")
+	class := keyword.Lookup(t.text)
+	plain := t.kind == tokIdent && (class == 0 || class&(keyword.Unreserved|keyword.ColumnName) != 0)
 	if !plain && t.kind != tokQuotedIdent {
 		return nil, p.stop(t)
 	}

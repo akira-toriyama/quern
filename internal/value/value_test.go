@@ -58,6 +58,8 @@ func TestValue_Text(t *testing.T) {
 		{name: "empty varchar", v: Varchar(""), want: ""},
 		{name: "json", v: JSON(`{"a":[1,"x"]}`), want: `{"a":[1,"x"]}`},
 		{name: "uuid", v: UUID(0x0123456789abcdef, 0xfedcba9876543210), want: "01234567-89ab-cdef-fedc-ba9876543210"},
+		// Past 2262 the nanoseconds since 1970 no longer fit in 64 bits.
+		{name: "timestamp in the year 2300", v: Timestamp(10413792000000000), want: "2300-01-01 00:00:00"},
 		{name: "list has no text", v: List([]Value{BigInt(1)}), want: ""},
 	}
 	for _, c := range cases {

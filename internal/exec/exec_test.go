@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/plan"
@@ -90,6 +91,19 @@ func TestRun_Project(t *testing.T) {
 				t.Errorf("result:\n%s\nwant:\n%s", text(got), c.want)
 			}
 		})
+	}
+}
+
+// The renderer prints a computed TIMESTAMPTZ in the zone of the input.
+func TestRun_KeepsTheZoneOfTheInput(t *testing.T) {
+	in := board
+	in.Zone = time.FixedZone("", 9*60*60)
+	got, _, err := Run(&plan.Query{Root: project(scan(), 0)}, in)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if got.Zone != in.Zone {
+		t.Errorf("Zone = %v, want the zone of the input", got.Zone)
 	}
 }
 

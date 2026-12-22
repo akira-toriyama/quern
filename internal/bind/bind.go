@@ -13,6 +13,7 @@ package bind
 
 import (
 	"strings"
+	"time"
 
 	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/diag"
@@ -30,6 +31,9 @@ type Source struct {
 	// input had no rows and no schema). Every column name then binds, to a
 	// column of the NULL type, and Bind warns that it checked none.
 	Open bool
+	// Zone is the time zone of the query, as value.Table has it: a literal
+	// without an offset that meets a TIMESTAMPTZ is read in it.
+	Zone *time.Location
 }
 
 // Bind returns the plan for q over src. Function calls are resolved against
@@ -61,7 +65,12 @@ func Bind(q *ast.Query, src Source, _ *fn.Table) (*plan.Query, []diag.Warning, e
 // checkShape refuses the table and the clauses this build does not bind.
 func checkShape(q *ast.Query, src Source) error {
 	if q.From == nil {
-		return diag.Unsupported(q.Span, "a query without FROM").WithHint(q.Text + " from " + src.Name)
+		// FROM goes after the select list, not at the end: the query may go on
+		// with WHERE or end with a semicolon.
+		at := q.Select[len(q.Select)-1].Span.End()
+		return diag.Errorf(diag.UnsupportedSyntax, "the query has no FROM: the input is the table %s", src.Name).
+			At(q.Span).
+			WithHint(q.Text[:at] + " from " + src.Name + q.Text[at:])
 	}
 	if table := q.From.Name; !strings.EqualFold(table.Name, src.Name) {
 		return diag.Errorf(diag.TableNotFound, "table %q not found: the input is the table %s", table.Name, src.Name).

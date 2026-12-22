@@ -60,7 +60,7 @@ func Run(input io.Reader, sql string, _ Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	src := bind.Source{Name: Input, Columns: in.Table.Columns, Open: in.Open}
+	src := bind.Source{Name: Input, Columns: in.Table.Columns, Open: in.Open, Zone: in.Table.Zone}
 	bound, warnings, err := bind.Bind(query, src, fn.Builtins())
 	if err != nil {
 		return nil, err

@@ -45,6 +45,16 @@ func TestType_String(t *testing.T) {
 			),
 			want: `STRUCT(a STRUCT(b BIGINT[]), c "NULL")`,
 		},
+		{name: "a string literal, as DuckDB names it in an error", typ: StringLiteralType, want: "STRING_LITERAL"},
+		{
+			name: "field names that are keywords, in any case",
+			typ: StructOf(
+				Field{Name: "text", Type: VarcharType},
+				Field{Name: "Value", Type: BigIntType},
+				Field{Name: "done", Type: BooleanType},
+			),
+			want: `STRUCT("text" VARCHAR, "Value" BIGINT, done BOOLEAN)`,
+		},
 		{
 			name: "field names that need quotes",
 			typ: StructOf(

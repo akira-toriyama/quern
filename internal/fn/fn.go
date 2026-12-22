@@ -47,8 +47,10 @@ type Func struct {
 	// Summary is one line saying what the function returns.
 	Summary string
 	// Bind checks the argument types of one call and returns how to run it.
-	// It fails with a *diag.Error that has no Span; the binder adds the span
-	// of the call.
+	// The type of a quoted string is value.StringLiteralType and not VARCHAR,
+	// because it converts where a VARCHAR column does not; Params and Result
+	// never have that type. Bind fails with a *diag.Error that has no Span; the
+	// binder adds the span of the call.
 	Bind func(args []value.Type) (*Impl, error)
 }
 
@@ -60,7 +62,9 @@ type Impl struct {
 	Params []value.Type
 	// Result is the type the call returns.
 	Result value.Type
-	// Scalar computes the call for one row.
+	// Scalar computes the call for one row. It fails with a *diag.Error that
+	// has no Span, to which the executor adds the span of the call and the
+	// number of the row, or with the error of an argument as Arg returned it.
 	Scalar func(args Args) (value.Value, error)
 	// Aggregate returns the state for one group of rows.
 	Aggregate func() Accumulator

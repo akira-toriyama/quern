@@ -40,6 +40,7 @@ const (
 	ColumnNotFound    Kind = "column-not-found"
 	FunctionNotFound  Kind = "function-not-found"
 	TypeMismatch      Kind = "type-mismatch"
+	ZeroIndex         Kind = "zero-index"
 	ValueNotInSchema  Kind = "value-not-in-schema"
 	Conversion        Kind = "conversion"
 	InputParse        Kind = "input-parse"
@@ -114,6 +115,9 @@ const (
 	// NoRowsMatched: the result is empty; the warning says which condition
 	// matched nothing and which values the column does hold.
 	NoRowsMatched WarningKind = "no-rows-matched"
+	// TimeZoneAssumed: a calculation depended on the time zone, the data did
+	// not have exactly one offset to take it from, and UTC was used.
+	TimeZoneAssumed WarningKind = "time-zone-assumed"
 )
 
 // Warning is something a successful query did that its result does not show.

@@ -2,8 +2,11 @@
 // name is looked up. The parser builds it and the binder reads it.
 //
 // Every node carries its Span in the SQL text, so an error or a warning raised
-// by any later layer can point at the text that caused it. A node's span covers
-// its own tokens and not the parentheses around it.
+// by any later layer can point at the text that caused it. A node's span runs
+// from its first token to its last. It leaves out the parentheses around the
+// node itself and holds the ones around its operands, so the span of
+// `(a or b) != c` starts at the parenthesis although the span of its Left does
+// not. A SelectItem and an OrderItem hold every token of the entry.
 //
 // The tree records what was written and decides nothing: whether a name is a
 // column or a table, which type a number has and whether a function exists are
@@ -17,7 +20,8 @@ import "github.com/akira-toriyama/quern/internal/diag"
 type Query struct {
 	Span diag.Span
 	// Text is the SQL as given. Every Span in the tree indexes into it.
-	Text   string
+	Text string
+	// Select is never empty.
 	Select []SelectItem
 	// From is the one table the query reads, or nil when FROM is absent.
 	From *TableRef
@@ -162,9 +166,12 @@ const (
 	OpOr
 )
 
-// Binary is an infix operator and its operands.
+// Binary is an infix operator and its operands. OpSpan covers the operator
+// alone (`!=`, `is distinct from`), so that a later layer can quote the
+// condition with another operator in its place.
 type Binary struct {
 	Span        diag.Span
+	OpSpan      diag.Span
 	Op          BinaryOp
 	Left, Right Expr
 }

@@ -134,7 +134,9 @@ type Column struct {
 }
 
 // Const is a value known before any row is read: a literal, or a literal the
-// binder has already converted to the type it is compared with.
+// binder has already converted to the type it is compared with. A literal that
+// does not convert stays under a Cast, because DuckDB fails only when a row
+// needs the value: coalesce(due, '-') runs while no due is NULL.
 type Const struct {
 	Span  diag.Span
 	Value value.Value
@@ -143,7 +145,7 @@ type Const struct {
 
 // Field reads the field Name of X. When X is a STRUCT, Index is the field's
 // position in its type. When X is JSON, the field is looked up by Name in
-// each row and Index is -1.
+// each row and Index is -1. A name after a MAP is a key: that is an Element.
 type Field struct {
 	Span  diag.Span
 	X     Expr
@@ -190,8 +192,11 @@ const (
 )
 
 // Compare compares Left with Right, which the binder has brought to one type.
+// OpSpan covers the operator alone, so a warning can quote the comparison with
+// `is distinct from` in its place.
 type Compare struct {
 	Span        diag.Span
+	OpSpan      diag.Span
 	Op          CompareOp
 	Left, Right Expr
 }

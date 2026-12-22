@@ -10,7 +10,11 @@
 // It does no I/O and knows no SQL syntax.
 package value
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/akira-toriyama/quern/internal/keyword"
+)
 
 // Kind is the family of a Type, and the tag that says which payload a Value
 // carries.
@@ -53,6 +57,13 @@ const (
 	// KindJSON is a value kept as JSON text: a column whose rows disagree on
 	// their type has it.
 	KindJSON
+	// KindStringLiteral is the type of a quoted string in the query until the
+	// expression around it settles one. DuckDB converts such a string to the
+	// type it meets where it refuses a VARCHAR: coalesce(n, '5') is a BIGINT,
+	// and coalesce(n, id) is an error. Only name and type resolution uses it:
+	// a string that meets no other type is a VARCHAR, and no plan, Value or
+	// Table column has this kind.
+	KindStringLiteral
 )
 
 // Type is a SQL type. Compare two with Equal, not ==.
@@ -81,21 +92,22 @@ type Field struct {
 
 // The types that take no parameter.
 var (
-	NullType        = Type{Kind: KindNull}
-	BooleanType     = Type{Kind: KindBoolean}
-	IntegerType     = Type{Kind: KindInteger}
-	BigIntType      = Type{Kind: KindBigInt}
-	HugeIntType     = Type{Kind: KindHugeInt}
-	UHugeIntType    = Type{Kind: KindUHugeInt}
-	BigNumType      = Type{Kind: KindBigNum}
-	DoubleType      = Type{Kind: KindDouble}
-	VarcharType     = Type{Kind: KindVarchar}
-	DateType        = Type{Kind: KindDate}
-	TimeType        = Type{Kind: KindTime}
-	TimestampType   = Type{Kind: KindTimestamp}
-	TimestampTZType = Type{Kind: KindTimestampTZ}
-	UUIDType        = Type{Kind: KindUUID}
-	JSONType        = Type{Kind: KindJSON}
+	NullType          = Type{Kind: KindNull}
+	BooleanType       = Type{Kind: KindBoolean}
+	IntegerType       = Type{Kind: KindInteger}
+	BigIntType        = Type{Kind: KindBigInt}
+	HugeIntType       = Type{Kind: KindHugeInt}
+	UHugeIntType      = Type{Kind: KindUHugeInt}
+	BigNumType        = Type{Kind: KindBigNum}
+	DoubleType        = Type{Kind: KindDouble}
+	VarcharType       = Type{Kind: KindVarchar}
+	DateType          = Type{Kind: KindDate}
+	TimeType          = Type{Kind: KindTime}
+	TimestampType     = Type{Kind: KindTimestamp}
+	TimestampTZType   = Type{Kind: KindTimestampTZ}
+	UUIDType          = Type{Kind: KindUUID}
+	JSONType          = Type{Kind: KindJSON}
+	StringLiteralType = Type{Kind: KindStringLiteral}
 )
 
 // DecimalOf returns DECIMAL(width, scale).
@@ -144,21 +156,22 @@ func (t Type) Equal(u Type) bool {
 }
 
 var scalarNames = [...]string{
-	KindNull:        `"NULL"`,
-	KindBoolean:     "BOOLEAN",
-	KindInteger:     "INTEGER",
-	KindBigInt:      "BIGINT",
-	KindHugeInt:     "HUGEINT",
-	KindUHugeInt:    "UHUGEINT",
-	KindBigNum:      "BIGNUM",
-	KindDouble:      "DOUBLE",
-	KindVarchar:     "VARCHAR",
-	KindDate:        "DATE",
-	KindTime:        "TIME",
-	KindTimestamp:   "TIMESTAMP",
-	KindTimestampTZ: "TIMESTAMP WITH TIME ZONE",
-	KindUUID:        "UUID",
-	KindJSON:        "JSON",
+	KindNull:          `"NULL"`,
+	KindBoolean:       "BOOLEAN",
+	KindInteger:       "INTEGER",
+	KindBigInt:        "BIGINT",
+	KindHugeInt:       "HUGEINT",
+	KindUHugeInt:      "UHUGEINT",
+	KindBigNum:        "BIGNUM",
+	KindDouble:        "DOUBLE",
+	KindVarchar:       "VARCHAR",
+	KindDate:          "DATE",
+	KindTime:          "TIME",
+	KindTimestamp:     "TIMESTAMP",
+	KindTimestampTZ:   "TIMESTAMP WITH TIME ZONE",
+	KindUUID:          "UUID",
+	KindJSON:          "JSON",
+	KindStringLiteral: "STRING_LITERAL",
 }
 
 // String returns the type as DuckDB's DESCRIBE prints it, for example
@@ -214,11 +227,10 @@ func writeUint8(b *strings.Builder, n uint8) {
 	b.WriteByte('0' + n%10)
 }
 
-// writeFieldName quotes a name that is not a plain identifier. DuckDB also
-// quotes every keyword, reserved or not ("type", "value"); that list is not
-// here yet, so a keyword prints bare.
+// writeFieldName quotes a name that is not a plain identifier or that is a
+// keyword of any class, reserved or not ("type", "value"), as DuckDB does.
 func writeFieldName(b *strings.Builder, name string) {
-	if isPlainIdentifier(name) {
+	if isPlainIdentifier(name) && keyword.Lookup(name) == 0 {
 		b.WriteString(name)
 		return
 	}

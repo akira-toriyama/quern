@@ -62,6 +62,13 @@ func TestParse_Columns(t *testing.T) {
 			wantSpan:  diag.Span{Offset: 0, Length: 20},
 		},
 		{
+			name:      "a keyword that is not reserved is a name",
+			sql:       "select type, position from stdin",
+			want:      []col{{name: "type", span: diag.Span{Offset: 7, Length: 4}}, {name: "position", span: diag.Span{Offset: 13, Length: 8}}},
+			wantTable: "stdin",
+			wantSpan:  diag.Span{Offset: 0, Length: 32},
+		},
+		{
 			// Which tables exist is the binder's question.
 			name:      "any table name parses",
 			sql:       "select id from tasks",
@@ -148,6 +155,8 @@ func TestParse_Errors(t *testing.T) {
 		{name: "insert", sql: "insert into t values (1)", wantKind: diag.UnsupportedSyntax, wantSpan: diag.Span{Offset: 0, Length: 6}, wantMsg: "INSERT is not supported yet"},
 		{name: "second statement", sql: "select * from stdin; select * from stdin", wantKind: diag.UnsupportedSyntax, wantSpan: diag.Span{Offset: 21, Length: 6}, wantMsg: "SELECT is not supported yet"},
 		{name: "no column", sql: "select from stdin", wantKind: diag.UnsupportedSyntax, wantSpan: diag.Span{Offset: 7, Length: 4}, wantMsg: "FROM is not supported yet"},
+		{name: "a constant is not a column", sql: "select null from stdin", wantKind: diag.UnsupportedSyntax, wantSpan: diag.Span{Offset: 7, Length: 4}, wantMsg: "NULL is not supported yet"},
+		{name: "a keyword of functions is not a column", sql: "select at from stdin", wantKind: diag.UnsupportedSyntax, wantSpan: diag.Span{Offset: 7, Length: 2}, wantMsg: "AT is not supported yet"},
 		{name: "no from", sql: "select id", wantKind: diag.UnsupportedSyntax, wantSpan: diag.Span{Offset: 9}, wantMsg: "the query ends early"},
 		{name: "no table", sql: "select id from", wantKind: diag.UnsupportedSyntax, wantSpan: diag.Span{Offset: 14}, wantMsg: "the query ends early"},
 		{name: "a byte that is not UTF-8", sql: "select \xff from stdin", wantKind: diag.UnsupportedSyntax, wantSpan: diag.Span{Offset: 7, Length: 1}, wantMsg: "is not supported yet"},

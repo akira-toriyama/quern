@@ -185,7 +185,9 @@ func (v Value) Elems() []Value { return v.elems }
 // Text returns a scalar as text: the string it was read from when it kept
 // one, else the form DuckDB's CAST(v AS VARCHAR) gives. NULL is "NULL". A
 // LIST, a STRUCT and a MAP have no text of their own, because their field
-// names are in the Type: Text returns "" and the caller walks Elems.
+// names are in the Type: Text returns "" and the caller walks Elems. A
+// TIMESTAMPTZ without a source comes out in UTC, because the time zone of the
+// query is in the Table: the caller that has it formats Int64 itself.
 func (v Value) Text() string {
 	if src, ok := v.Source(); ok {
 		return src
@@ -217,18 +219,17 @@ func (v Value) Text() string {
 // from the input never gets here for the date and time kinds, because it
 // keeps its source.
 func (v Value) unmatchedText() string {
-	const micro = int64(time.Microsecond)
 	switch v.kind {
 	case KindDouble:
 		return strconv.FormatFloat(v.Float64(), 'g', -1, 64)
 	case KindDate:
 		return time.Unix(v.Int64()*86400, 0).UTC().Format(time.DateOnly)
 	case KindTime:
-		return time.Unix(0, v.Int64()*micro).UTC().Format("15:04:05.999999")
+		return time.UnixMicro(v.Int64()).UTC().Format("15:04:05.999999")
 	case KindTimestamp:
-		return time.Unix(0, v.Int64()*micro).UTC().Format("2006-01-02 15:04:05.999999")
+		return time.UnixMicro(v.Int64()).UTC().Format("2006-01-02 15:04:05.999999")
 	default:
-		return time.Unix(0, v.Int64()*micro).UTC().Format(time.RFC3339Nano)
+		return time.UnixMicro(v.Int64()).UTC().Format(time.RFC3339Nano)
 	}
 }
 
