@@ -182,9 +182,9 @@ func TestRead(t *testing.T) {
 		// enum
 		{name: "enum of strings", prop: `{"type":"string","enum":["ready","in progress",""]}`, want: `p VARCHAR{ready,in progress,}`},
 		{name: "enum of integers", prop: `{"type":"integer","enum":[1,2.0,1e2,-9223372036854775808]}`, want: `p BIGINT{1,2,100,-9223372036854775808}`},
-		{name: "enum of numbers", prop: `{"type":"number","enum":[1,2.5]}`, want: `p DOUBLE{1,2.5}`},
+		{name: "enum of numbers", prop: `{"type":"number","enum":[1,2.5]}`, want: `p DOUBLE{1.0,2.5}`},
 		{name: "enum of fractions gives the type", prop: `{"enum":[0.5]}`, want: `p DOUBLE{0.5}`},
-		{name: "a number stays one when enum lists only integers", prop: `{"type":"number","enum":[1,2]}`, want: `p DOUBLE{1,2}`},
+		{name: "a number stays one when enum lists only integers", prop: `{"type":"number","enum":[1,2]}`, want: `p DOUBLE{1.0,2.0}`},
 		{name: "enum of booleans", prop: `{"type":"boolean","enum":[true]}`, want: `p BOOLEAN{true}`},
 		{name: "enum gives the type", prop: `{"enum":["a","b"]}`, want: `p VARCHAR{a,b}`},
 		{name: "enum of integers gives the type", prop: `{"enum":[1,2]}`, want: `p BIGINT{1,2}`},
