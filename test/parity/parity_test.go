@@ -38,7 +38,8 @@
 //     about order alone, it fails if DuckDB has other rows.
 //
 // A listed difference that quern cannot show yet is "unsupported" with
-// "then": "differs: D-005". Every entry of the list needs a case, by either key.
+// "then": "differs: D-005". Every entry of the list needs a case, by either key,
+// unless withoutCase says why it cannot have one.
 //
 // "schema" is a JSON Schema that quern gets with --schema. quern has no such
 // flag yet and refuses it with the kind usage, which counts as unsupported in a
@@ -81,7 +82,7 @@ func TestParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, problem := range validate(suites, ids, kinds) {
+	for _, problem := range validate(suites, ids, kinds, withoutCase) {
 		t.Error(problem)
 	}
 	if t.Failed() {

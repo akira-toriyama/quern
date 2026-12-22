@@ -63,7 +63,8 @@ the stronger the reason has to be:
 **The quern lines are written by hand from the rules, not measured.** quern cannot run most of these queries yet. Each
 entry has cases in `testdata/parity/`, which the comparison tests check as soon as quern runs the query. The exceptions
 are D-025, D-026, D-027 and D-028: the tests compare values, read quern's TSV and keep their inputs in the repository,
-so they cannot show a form of the output or an input of 16 MiB.
+so they cannot show a form of the output or an input of 16 MiB. For each of the four, the list `withoutCase` in
+[`cases_test.go`](../test/parity/cases_test.go) names the package that has to test it instead.
 
 The DuckDB lines are the output of DuckDB 2.0.1, measured on 2026-12-23 in the time zone `Asia/Tokyo`, without its line
 breaks. Both sides are shown as JSON. An `input` that starts with `$` is a command that prints the input. With the input

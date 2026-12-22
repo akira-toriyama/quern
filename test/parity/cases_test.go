@@ -90,11 +90,31 @@ func (c *parityCase) difference() string {
 	return ""
 }
 
+// withoutCase is the listed differences that a case cannot show. Each comment
+// says why, and which package has to test the difference instead when quern gets
+// it. An id leaves the list as soon as a case points at it.
+var withoutCase = []string{
+	// It is about the form of --json, and the harness reads quern's TSV.
+	// internal/render: TestCells has every type as JSON.
+	"D-025",
+	// It is an error of --json alone. TSV prints both columns, as DuckDB does.
+	// internal/cli: its tests pass the flags.
+	"D-026",
+	// It is about how TSV spells a NULL. cellText writes the NULL of DuckDB and
+	// that of "returns" in quern's spelling, so the spelling never differs.
+	// internal/render: TestCells has a NULL beside the string NULL.
+	"D-027",
+	// It needs an input of more than 16 MiB, and the inputs of the cases are
+	// files in the repository. internal/load: its tests build their input.
+	"D-028",
+}
+
 var caseName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // validate returns every mistake in the cases that shows without running them,
-// and every listed difference that no case points at.
-func validate(suites []suite, ids, kinds []string) []string {
+// every listed difference that neither a case nor exempt points at, and every id
+// that exempt should not have.
+func validate(suites []suite, ids, kinds, exempt []string) []string {
 	var problems []string
 	used := map[string]bool{}
 	for _, s := range suites {
@@ -112,8 +132,16 @@ func validate(suites []suite, ids, kinds []string) []string {
 		}
 	}
 	for _, id := range ids {
-		if !used[id] {
+		if !used[id] && !slices.Contains(exempt, id) {
 			problems = append(problems, id+" is in docs/duckdb-differences.md, and no case points at it")
+		}
+	}
+	for _, id := range exempt {
+		if !slices.Contains(ids, id) {
+			problems = append(problems, id+" is in withoutCase, and not in docs/duckdb-differences.md")
+		}
+		if used[id] {
+			problems = append(problems, id+" is in withoutCase, and a case points at it: remove it from withoutCase")
 		}
 	}
 	return problems

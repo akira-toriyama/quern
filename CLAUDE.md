@@ -41,8 +41,8 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。今あるのは
 - ROI の根拠に使うもの: 過去の jq の式での頻度、DuckDB と SQL への不満の issue、失敗が黙って起きるか（黙って間違う方が、
   エラーで止まるより重い）、test を書いていて見えた不満。出力の形のように SQL の互換と関係しない所は、ROI だけで
   決めてよい。
-- 違え方には add・stop・change の 3 種類がある（定義は `docs/duckdb-differences.md` の冒頭）。add は軽い根拠で足りる。
-  change は一番強い根拠が要り、「迷ったら同じ」が一番効く。
+- 違え方には add・stop・change の 3 種類がある（定義は `docs/duckdb-differences.md` の早見表の後）。add は軽い根拠で
+  足りる。change は一番強い根拠が要り、「迷ったら同じ」が一番効く。
 - 候補を見つけたら、task の本文の `## 見つけたもの` に、furrow か facet の JSON での例、DuckDB 2.0.1 の動き、変えた後の
   動きを並べて書く。lead がまとめてユーザーに相談する。
 - ユーザーが決めた違いは、日付と理由を付けて `docs/duckdb-differences.md` に足す。突き合わせの test（`t-x4t9`）は、

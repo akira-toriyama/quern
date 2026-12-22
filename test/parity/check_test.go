@@ -172,16 +172,34 @@ func TestValidate(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			c.c.Input, c.c.SQL = jsontext.Value(`[]`), "select 1"
-			got := strings.Join(validate([]suite{{topic: "t", cases: []*parityCase{&listed, &c.c}}}, ids, kinds), "\n")
+			got := strings.Join(validate([]suite{{topic: "t", cases: []*parityCase{&listed, &c.c}}}, ids, kinds, nil), "\n")
 			if c.want == "" && got != "" || !strings.Contains(got, c.want) {
 				t.Errorf("problems = %q, want %q", got, c.want)
 			}
 		})
 	}
 
-	got := strings.Join(validate([]suite{{topic: "t", cases: []*parityCase{&listed}}}, []string{"D-1", "D-2"}, kinds), "\n")
-	if want := "D-2 is in docs/duckdb-differences.md, and no case points at it"; got != want {
-		t.Errorf("problems = %q, want %q", got, want)
+	// The one case points at D-1.
+	lists := []struct {
+		name   string
+		ids    []string
+		exempt []string
+		want   string
+	}{
+		{name: "every difference has a case", ids: []string{"D-1"}},
+		{name: "a difference without a case", ids: []string{"D-1", "D-2"}, want: "D-2 is in docs/duckdb-differences.md, and no case points at it"},
+		{name: "a difference that cannot have a case", ids: []string{"D-1", "D-2"}, exempt: []string{"D-2"}},
+		{name: "an exemption covers only its own id", ids: []string{"D-1", "D-2", "D-3"}, exempt: []string{"D-2"}, want: "D-3 is in docs/duckdb-differences.md, and no case points at it"},
+		{name: "an exemption that is not listed", ids: []string{"D-1"}, exempt: []string{"D-2"}, want: "D-2 is in withoutCase, and not in docs/duckdb-differences.md"},
+		{name: "an exemption that has a case", ids: []string{"D-1"}, exempt: []string{"D-1"}, want: "D-1 is in withoutCase, and a case points at it: remove it from withoutCase"},
+	}
+	for _, l := range lists {
+		t.Run(l.name, func(t *testing.T) {
+			got := strings.Join(validate([]suite{{topic: "t", cases: []*parityCase{&listed}}}, l.ids, kinds, l.exempt), "\n")
+			if got != l.want {
+				t.Errorf("problems = %q, want %q", got, l.want)
+			}
+		})
 	}
 }
 
