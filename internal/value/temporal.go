@@ -368,28 +368,35 @@ type stamp struct {
 	zone string
 }
 
-// parseStamp reads a date, then optionally a time after a space or a T, then
-// optionally Z, an offset, or a space and a zone name.
+// parseStamp reads a date, then optionally a time and what follows it.
 func parseStamp(s string) (st stamp, ok bool) {
 	days, pos, named, ok := parseDate(s)
 	if !ok {
 		return st, false
 	}
-	st.hasOffset = named
-	if pos == len(s) {
-		switch days {
-		case dateInfinity:
-			st.local = timestampInfinity
-		case -dateInfinity:
-			st.local = -timestampInfinity
-		default:
-			st.local, ok = stampOf(days, 0)
+	var clock int64
+	if pos < len(s) {
+		if clock, st, ok = parseAfterDate(s, pos); !ok {
+			return st, false
 		}
-		return st, ok
 	}
-	if named {
-		return st, false
+	st.hasOffset = st.hasOffset || named
+	switch days {
+	case dateInfinity:
+		st.local = timestampInfinity
+	case -dateInfinity:
+		st.local = -timestampInfinity
+	default:
+		st.local, ok = stampOf(days, clock)
 	}
+	return st, ok
+}
+
+// parseAfterDate reads what follows the date of a timestamp, from pos to the
+// end of s: a time after a space or a T, then optionally Z, an offset, or a
+// space and a zone name. It returns the time of day, and a stamp that lacks
+// only local.
+func parseAfterDate(s string, pos int) (clock int64, st stamp, ok bool) {
 	if s[pos] == ' ' || s[pos] == 'T' {
 		pos++
 	}
@@ -400,32 +407,27 @@ func parseStamp(s string) (st stamp, ok bool) {
 	}
 	clock, read, ok := parseClock(s[pos:end])
 	if !ok || pos+read != end || clock > microsPerDay {
-		return st, false
+		return 0, st, false
 	}
-	if st.local, ok = stampOf(days, clock); !ok {
-		return st, false
+	if pos = end; pos == len(s) {
+		return clock, st, true
 	}
-	if pos = end; pos < len(s) {
-		if s[pos] == 'Z' {
-			st.hasOffset, pos = true, pos+1
-		} else if offset, next, ok := parseOffset(s, pos); ok {
-			st.offset, st.hasOffset, pos = offset, true, next
-		} else {
-			if s[pos] != ' ' {
-				return st, false
-			}
-			start := pos + 1
-			pos = start
-			for pos < len(s) && isZoneChar(s[pos]) {
-				pos++
-			}
-			st.zone = s[start:pos]
+	if s[pos] == 'Z' {
+		st.hasOffset, pos = true, pos+1
+	} else if offset, next, ok := parseOffset(s, pos); ok {
+		st.offset, st.hasOffset, pos = offset, true, next
+	} else {
+		if s[pos] != ' ' {
+			return 0, st, false
 		}
-		if skipSpaces(s, pos) < len(s) {
-			return st, false
+		start := pos + 1
+		pos = start
+		for pos < len(s) && isZoneChar(s[pos]) {
+			pos++
 		}
+		st.zone = s[start:pos]
 	}
-	return st, true
+	return clock, st, skipSpaces(s, pos) == len(s)
 }
 
 func isZoneChar(c byte) bool {

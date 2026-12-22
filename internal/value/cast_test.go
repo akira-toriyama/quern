@@ -1,6 +1,7 @@
 package value
 
 import (
+	"math/big"
 	"strings"
 	"testing"
 )
@@ -101,7 +102,10 @@ func TestCast_stringToInteger(t *testing.T) {
 		{via: "BIGINT", in: "0.5e0", want: "1"},
 		{via: "BIGINT", in: "1e18", want: "1000000000000000000"},
 		{via: "BIGINT", in: "1e19", want: failed},
+		{via: "BIGINT", in: "1e2.", want: "100"},
+		{via: "BIGINT", in: "1e2. ", want: "100"},
 		{via: "BIGINT", in: "1e2.5", want: failed},
+		{via: "BIGINT", in: "1e.", want: failed},
 		{via: "BIGINT", in: "1e 2", want: failed},
 		{via: "BIGINT", in: "1e", want: failed},
 		{via: "BIGINT", in: "1e+", want: failed},
@@ -143,6 +147,8 @@ func TestCast_stringToInteger(t *testing.T) {
 		{via: "BIGINT", in: "9223372036854775807.4", want: "9223372036854775807"},
 		{via: "BIGINT", in: "9223372036854775807.5", want: failed},
 		{via: "BIGINT", in: "92233720368547758070e-1", want: failed},
+		{via: "INTEGER", in: "21474836470e-1", want: "2147483647"},
+		{via: "INTEGER", in: "92233720368547758070e-15", want: failed},
 		{via: "INTEGER", in: "2147483647", want: "2147483647"},
 		{via: "INTEGER", in: "2147483648", want: failed},
 		{via: "INTEGER", in: "2147483647.5", want: failed},
@@ -155,6 +161,12 @@ func TestCast_stringToInteger(t *testing.T) {
 		{via: "HUGEINT", in: "-170141183460469231731687303715884105728", want: "-170141183460469231731687303715884105728"},
 		{via: "HUGEINT", in: "-170141183460469231731687303715884105729", want: failed},
 		{via: "HUGEINT", in: "1e30", want: "1000000000000000000000000000000"},
+		// Digits after the point that do not fit are dropped, except in 128 bits.
+		{via: "BIGINT", in: "1." + strings.Repeat("4", 40), want: "1"},
+		{via: "HUGEINT", in: "1." + strings.Repeat("4", 38), want: "1"},
+		{via: "HUGEINT", in: "1." + strings.Repeat("4", 40), want: failed},
+		{via: "HUGEINT", in: "1." + strings.Repeat("4", 40) + "e-1", want: "0"},
+		{via: "UHUGEINT", in: "1." + strings.Repeat("4", 40), want: failed},
 		{via: "UHUGEINT", in: "340282366920938463463374607431768211455", want: "340282366920938463463374607431768211455"},
 		{via: "UHUGEINT", in: "340282366920938463463374607431768211456", want: failed},
 		{via: "UHUGEINT", in: "0.5", want: "1"},
@@ -321,7 +333,14 @@ func TestCast_stringToDecimal(t *testing.T) {
 		{via: "DECIMAL(2,1)", in: ".", want: failed},
 		{via: "DECIMAL(2,1)", in: "x", want: failed},
 		{via: "DECIMAL(2,1)", in: "0x1", want: failed},
-		{via: "DECIMAL(2,1)", in: "1_0", want: failed},
+		{via: "DECIMAL(2,1)", in: "true", want: failed},
+		// One underscore between two digits.
+		{via: "DECIMAL(5,2)", in: "1_0", want: "10.00"},
+		{via: "DECIMAL(5,2)", in: " -1_0.0_0_5 ", want: "-10.01"},
+		{via: "DECIMAL(5,2)", in: "1__0", want: failed},
+		{via: "DECIMAL(5,2)", in: "1_", want: failed},
+		{via: "DECIMAL(5,2)", in: "_1", want: failed},
+		{via: "DECIMAL(5,2)", in: "1._5", want: failed},
 		{via: "DECIMAL(20,1)", in: "9223372036854775807", want: "9223372036854775807.0"},
 		{via: "DECIMAL(20,1)", in: "1234567890123456789.25", want: "1234567890123456789.3"},
 		{via: "DECIMAL(20,1)", in: "12345678901234567890", want: failed},
@@ -448,6 +467,9 @@ func TestCast_stringToJSON(t *testing.T) {
 		{via: "JSON", in: "-Infinity", want: "-Infinity"},
 		{via: "JSON", in: "[nan]", want: "[nan]"},
 		{via: "JSON", in: `{"a":inf}`, want: `{"a":inf}`},
+		{via: "JSON", in: "[ -inf]", want: "[ -inf]"},
+		{via: "JSON", in: "1e-inf", want: failed},
+		{via: "JSON", in: "[1e-nan]", want: failed},
 		{via: "JSON", in: "+inf", want: failed},
 		{via: "JSON", in: "--inf", want: failed},
 		{via: "JSON", in: "- inf", want: failed},
@@ -503,6 +525,12 @@ func TestCast_stringToDate(t *testing.T) {
 		{via: "DATE", in: "2026-12-16T17:10:00", want: "2026-12-16"},
 		{via: "DATE", in: "2026-12-16T17:10:00+09:00", want: "2026-12-16"},
 		{via: "DATE", in: "2026-12-16T23:30:00-09:00", want: "2026-12-16"},
+		{via: "DATE", in: "2026-12-16 24:00:00", want: "2026-12-16"},
+		{via: "DATE", in: "2026-12-16 24:00:01", want: failed},
+		{via: "DATE", in: "300000-01-01 17:10:00", want: "300000-01-01"},
+		{via: "DATE", in: "0044-03-15 (BC) 17:10:00", want: "0044-03-15 (BC)"},
+		{via: "DATE", in: "0044-03-15 (BC) (BC)", want: failed},
+		{via: "DATE", in: "2026-12-16T", want: failed},
 		{via: "DATE", in: "2026-12-16Z", want: failed},
 		{via: "DATE", in: "2026-12-16+09", want: failed},
 		// Years before 1 and past 9999.
@@ -566,6 +594,13 @@ func TestCast_stringToTime(t *testing.T) {
 		{via: "TIME", in: "17:10:00Z", want: "17:10:00"},
 		{via: "TIME", in: "17:10:00+09", want: "17:10:00"},
 		{via: "TIME", in: "17:10:00+09:00", want: "17:10:00"},
+		{via: "TIME", in: "17:10:00 +09", want: "17:10:00"},
+		{via: "TIME", in: "17:10:00 Z ", want: "17:10:00"},
+		{via: "TIME", in: "17:10:00 UTC", want: failed},
+		{via: "TIME", in: "17:10:00-15:59:59", want: "17:10:00"},
+		{via: "TIME", in: "17:10:00-16", want: failed},
+		{via: "TIME", in: "17:10:00+16", want: failed},
+		{via: "TIME", in: "2026-12-16 17:10:00+16", want: "17:10:00"},
 		{via: "TIME", in: "2026-12-16 17:10:00", want: "17:10:00"},
 		{via: "TIME", in: "2026-12-16T17:10:00.25+09:00", want: "17:10:00.25"},
 		{via: "TIME", in: "2026-12-16", want: "00:00:00"},
@@ -752,6 +787,7 @@ func TestCast_betweenTypes(t *testing.T) {
 		{via: "UHUGEINT::DOUBLE", in: "340282366920938463463374607431768211455", want: "3.402823669209385e+38"},
 		{via: "BIGNUM::DOUBLE", in: "1" + strings.Repeat("0", 308), want: "1e+308"},
 		{via: "BIGNUM::DOUBLE", in: "1" + strings.Repeat("0", 400), want: failed},
+		{via: "BIGNUM::DOUBLE", in: new(big.Int).Lsh(bigOne, 2048).String(), want: failed},
 		{via: "DECIMAL(2,1)::DOUBLE", in: "0.1", want: "0.1"},
 		{via: "DECIMAL(2,1)::DOUBLE", in: "-1.5", want: "-1.5"},
 		{via: "DECIMAL(38,1)::DOUBLE", in: "27670116110564332545.0", want: "2.767011611056433e+19"},
@@ -803,7 +839,17 @@ func TestCast_nested(t *testing.T) {
 		{x: list(t, str("7"), str("x")), to: ListOf(BigIntType), want: failed},
 		{x: list(t, n("1"), n("300")), to: ListOf(DecimalOf(3, 1)), want: failed},
 		{x: null, to: ListOf(DoubleType), want: "NULL"},
+		// A conversion DuckDB does not have fails at a value and not at a NULL,
+		// at any depth.
 		{x: n("1"), to: ListOf(IntegerType), want: failed},
+		{x: nullOf("DATE", DateType), to: ListOf(IntegerType), want: "NULL"},
+		{x: list(t, nullOf("INTEGER", IntegerType)), to: ListOf(TimeType), want: "[NULL]"},
+		{x: list(t, n("1"), null), to: ListOf(TimeType), want: failed},
+		{
+			x:    row("a", nullOf("INTEGER", IntegerType), "b", n("1")),
+			to:   StructOf(field("a", ListOf(TimeType)), field("b", DoubleType)),
+			want: "{'a': NULL, 'b': 1.0}",
+		},
 		// The fields of a STRUCT pair up by name, in any case and any order. One
 		// that only the source has is dropped; one that only the target has is
 		// NULL; and the two have to share at least one.
@@ -857,6 +903,25 @@ func TestCast_nested(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("%s: got %s, want %s", sql, got, want)
+		}
+	}
+}
+
+// A cast to the type a value already has changes nothing, so the value still
+// prints as the input wrote it (D-006 in docs/duckdb-differences.md).
+func TestCast_sameTypeKeepsSource(t *testing.T) {
+	for name, text := range map[string]string{
+		"BIGINT": "1", "DOUBLE": "1.5", "UUID": "550E8400-E29B-41D4-A716-446655440000",
+		"DATE": "2026/12/16", "TIME": "17:10", "TIMESTAMP": "2026-12-16T17:10", "TIMESTAMPTZ": "2026-12-16T17:10+09",
+	} {
+		typ := typeNamed(t, name)
+		v := fromString(t, text, typ, nil).WithSource(text)
+		same, err := Cast(v, typ, typ, nil)
+		if err != nil {
+			t.Fatalf("%s to itself: %v", name, err)
+		}
+		if got, ok := same.Source(); !ok || got != text {
+			t.Errorf("%s to itself: source %q, want %q", name, got, text)
 		}
 	}
 }

@@ -201,7 +201,8 @@ func (v Value) toDouble() float64 {
 
 // bigNumDouble adds the bytes of n from the lowest up, each times its power
 // of 256, as DuckDB does. Every step rounds, so the sum is not always the
-// nearest double: 2^64 + 2^63 + 5121 comes out one step above it.
+// nearest double: 2^64 + 2^63 + 5121 comes out one step above it. Past the
+// range of a DOUBLE it is an infinity, or NaN when a byte that high is zero.
 func bigNumDouble(n *big.Int) float64 {
 	bytes := new(big.Int).Abs(n).Bytes()
 	f := 0.0

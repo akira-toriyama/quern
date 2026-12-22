@@ -287,6 +287,9 @@ func TestCompare_nested(t *testing.T) {
 		{list(t, n("1")), "<", list(t, val(t, "DOUBLE", "1.5")), "true"},
 		{list(t, n("1")), "=", list(t, str("1")), "true"},
 		{list(t, str("a")), "<", list(t, str("B")), "false"},
+		// Entries that are all NULL need no conversion between their types.
+		{list(t, nullOf("INTEGER", IntegerType)), "=", list(t, val(t, "TIME", "17:10:00")), "false"},
+		{list(t, n("1")), "=", list(t, val(t, "TIME", "17:10:00")), failed},
 		{list(t, val(t, "DOUBLE", "nan")), "=", list(t, val(t, "DOUBLE", "nan")), "true"},
 		// A STRUCT compares field by field, and the fields pair up by name.
 		{row("a", n("1")), "=", row("a", n("1")), "true"},

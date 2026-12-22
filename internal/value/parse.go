@@ -93,9 +93,18 @@ func parseInteger(s string, k Kind) (Value, outcome) {
 	if whole == "" && frac == "" {
 		return Null, malformed
 	}
-	// DuckDB collects the digits before the point in the target type before it
-	// looks at the exponent, so they have to fit on their own.
-	if _, ok := integerOf(k, signedDigits(whole, negative)); !ok {
+	// DuckDB collects the digits on either side of the point before it looks at
+	// the exponent, so they have to fit on their own: in 64 bits for an INTEGER
+	// and a BIGINT, where digits after the point that do not fit are dropped,
+	// and else in the type itself, where they are an error.
+	store := k
+	if k == KindInteger {
+		store = KindBigInt
+	}
+	if _, ok := integerOf(store, signedDigits(whole, negative)); !ok {
+		return Null, malformed
+	}
+	if _, ok := integerOf(store, signedDigits(frac, false)); !ok && store != KindBigInt && exponent >= 0 {
 		return Null, malformed
 	}
 	// Move the point by the exponent.
@@ -135,15 +144,21 @@ func signedDigits(digits string, negative bool) *big.Int {
 	return n
 }
 
-// parseExponent reads what follows the e: a sign, digits that fit 16 bits,
-// and spaces after them.
+// parseExponent reads what follows the e: a sign, digits that fit 16 bits, and
+// after them a point with no digits, or not, and spaces.
 func parseExponent(s string) (int, bool) {
 	start := 0
 	if s != "" && (s[0] == '-' || s[0] == '+') {
 		start = 1
 	}
 	digits, pos, ok := digitRun(s, start)
-	if !ok || digits == "" || skipSpaces(s, pos) != len(s) {
+	if !ok || digits == "" {
+		return 0, false
+	}
+	if pos < len(s) && s[pos] == '.' {
+		pos++
+	}
+	if skipSpaces(s, pos) != len(s) {
 		return 0, false
 	}
 	n, err := strconv.ParseInt(s[:start]+digits, 10, 16)
@@ -202,23 +217,26 @@ func parseBigNum(s string) (Value, outcome) {
 	return BigNum(n.String()), converted
 }
 
-// parseDecimal reads a DECIMAL(width, scale): spaces, a sign, digits and a
-// point. Digits past the scale round half away from zero. DuckDB also reads an
-// exponent, by rules that are not matched yet.
+// parseDecimal reads a DECIMAL(width, scale): spaces around it, a sign, digits
+// and a point. Digits past the scale round half away from zero. DuckDB also
+// reads an exponent, by rules that are not matched yet.
 func parseDecimal(s string, width, scale uint8) (Value, outcome) {
 	s = s[skipSpaces(s, 0):]
-	for s != "" && isSpace(s[len(s)-1]) {
-		s = s[:len(s)-1]
-	}
 	negative := strings.HasPrefix(s, "-")
 	if negative || strings.HasPrefix(s, "+") {
 		s = s[1:]
 	}
-	if strings.ContainsAny(s, "eE") {
-		return Null, notYet
+	whole, pos, ok := digitRun(s, 0)
+	frac := ""
+	if ok && pos < len(s) && s[pos] == '.' {
+		frac, pos, ok = digitRun(s, pos+1)
 	}
-	whole, frac, _ := strings.Cut(s, ".")
-	if whole+frac == "" || !allDigits(whole) || !allDigits(frac) {
+	switch {
+	case !ok || whole+frac == "":
+		return Null, malformed
+	case pos < len(s) && lower(s[pos]) == 'e':
+		return Null, notYet
+	case skipSpaces(s, pos) != len(s):
 		return Null, malformed
 	}
 	round := len(frac) > int(scale) && frac[scale] >= '5'

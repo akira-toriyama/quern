@@ -123,9 +123,10 @@ func comparePair(t *testing.T, x, y operand, ordering bool) string {
 	}
 	var sides [2]Value
 	for _, side := range []operand{x, y} {
-		// The binder refuses a missing conversion before any row is read.
-		if err := CheckCast(side.typ, typ); err != nil {
-			return errorClass(t, err)
+		// The binder stops at a conversion that only quern lacks. Cast reports
+		// the others.
+		if err := CheckCast(side.typ, typ); err != nil && errorClass(t, err) == "unsupported" {
+			return "unsupported"
 		}
 	}
 	for i, side := range []operand{x, y} {

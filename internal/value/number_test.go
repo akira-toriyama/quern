@@ -192,8 +192,8 @@ func TestCheckCast(t *testing.T) {
 		if !ok || de.Kind != c.want {
 			t.Errorf("CheckCast(%s, %s) = %v, want a %s error", c.from, c.to, err, c.want)
 		}
-		// Cast refuses the same way, for a value and for NULL.
-		if _, castErr := Cast(Null, c.from, c.to, nil); castErr == nil {
+		// A NULL does not get past a conversion that only quern lacks.
+		if _, castErr := Cast(Null, c.from, c.to, nil); castErr == nil && c.want == diag.UnsupportedSyntax {
 			t.Errorf("Cast(NULL, %s, %s) passed where CheckCast refuses", c.from, c.to)
 		}
 	}

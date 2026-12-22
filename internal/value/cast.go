@@ -14,8 +14,11 @@ import (
 type castStatus uint8
 
 const (
-	// castNone: DuckDB has no such conversion.
-	castNone castStatus = iota
+	// castRefused: DuckDB refuses the conversion whatever the value is.
+	castRefused castStatus = iota
+	// castNone: DuckDB has no such conversion, and says so only when it meets a
+	// value that is not NULL.
+	castNone
 	// castNotYet: DuckDB has the conversion, or may have, and Cast does not.
 	castNotYet
 	castOK
@@ -24,14 +27,17 @@ const (
 // CheckCast reports whether Cast converts a value of the type from to the
 // type to. It returns nil when it does. Otherwise the error is a *diag.Error
 // with no Span: type-mismatch when DuckDB has no such conversion either, and
-// unsupported-syntax when only quern lacks it. The binder calls it for each
-// cast it plans, so a query that cannot be converted stops before it reads a
-// row.
+// unsupported-syntax when only quern lacks it.
+//
+// The binder calls it for each cast it plans and stops at unsupported-syntax,
+// before a row is read. It leaves type-mismatch to Cast: DuckDB fails only
+// when a value that is not NULL has to be converted, so `repos = 3` over no
+// rows is an empty result there, and stopping early would be a difference.
 func CheckCast(from, to Type) error {
 	switch castable(from, to) {
 	case castOK:
 		return nil
-	case castNone:
+	case castNone, castRefused:
 		return diag.Errorf(diag.TypeMismatch, "a %s cannot be converted to %s", from, to)
 	}
 	return diag.Errorf(diag.UnsupportedSyntax, "converting a %s to %s is not supported yet", from, to)
@@ -119,7 +125,7 @@ func castableStruct(from, to Type) castStatus {
 		}
 	}
 	if !shared {
-		return castNone
+		return castRefused
 	}
 	return status
 }
@@ -163,13 +169,19 @@ func missingInDuckDB(from, to Kind) bool {
 //
 // The error is a *diag.Error with no Span, for the caller to place: conversion
 // when this value does not convert ('x' to a BIGINT), and what CheckCast
-// returns when no value of the type does.
+// returns when no value of the type does. Where DuckDB has no such conversion
+// either, a NULL still converts, and so does a LIST, a STRUCT or a MAP whose
+// entries of that type are all NULL.
 func Cast(v Value, from, to Type, z *Zone) (Value, error) {
-	if v.IsNull() {
+	switch status := castable(from, to); {
+	case status == castOK:
+	case status == castNone && (v.IsNull() || from.Kind == to.Kind):
+		// Of one kind and still castNone: a nested type, whose entries decide.
+	default:
 		return Null, CheckCast(from, to)
 	}
-	if err := CheckCast(from, to); err != nil {
-		return Null, err
+	if v.IsNull() {
+		return Null, nil
 	}
 	fail := func() (Value, error) {
 		return Null, diag.Errorf(diag.Conversion, "%s cannot be converted to %s", describe(v, from, z), to)
@@ -255,7 +267,7 @@ func Cast(v Value, from, to Type, z *Zone) (Value, error) {
 	case KindBigNum:
 		if to.Kind == KindDouble {
 			f := v.toDouble()
-			if math.IsInf(f, 0) {
+			if math.IsInf(f, 0) || math.IsNaN(f) {
 				return fail()
 			}
 			return Double(f), nil
@@ -286,8 +298,11 @@ func Cast(v Value, from, to Type, z *Zone) (Value, error) {
 		}
 		return signed(to.Kind, local), nil
 	case KindTimestamp:
+		if to.Kind == KindTimestamp {
+			return v, nil
+		}
 		local := v.Int64()
-		if to.Kind == KindTimestampTZ && local != timestampInfinity && local != -timestampInfinity {
+		if local != timestampInfinity && local != -timestampInfinity {
 			utc, ok := z.toUTC(local)
 			if !ok {
 				return fail()
@@ -358,18 +373,17 @@ func castString(s string, to Type, z *Zone) (Value, outcome) {
 	case KindJSON:
 		return parseJSON(s)
 	case KindDate:
-		if days, pos, _, ok := parseDate(s); ok && skipSpaces(s, pos) == len(s) {
-			return signed(KindDate, days), converted
+		days, pos, _, ok := parseDate(s)
+		if ok && skipSpaces(s, pos) != len(s) {
+			// A date with a time after it converts too. The time is dropped, so
+			// 24:00:00 does not reach the next day and the date may be past the
+			// range of a TIMESTAMP.
+			_, _, ok = parseAfterDate(s, pos)
 		}
-		// A date with a time after it converts too: the time is dropped.
-		st, ok := parseStamp(s)
-		switch {
-		case !ok:
+		if !ok {
 			return Null, malformed
-		case st.local == timestampInfinity || st.local == -timestampInfinity:
-			return signed(KindDate, st.local/timestampInfinity*dateInfinity), converted
 		}
-		return signed(KindDate, floorDiv(st.local, microsPerDay)), converted
+		return signed(KindDate, days), converted
 	case KindTime:
 		return castClock(s)
 	case KindTimestamp:
@@ -406,7 +420,8 @@ func castString(s string, to Type, z *Zone) (Value, outcome) {
 }
 
 // castClock reads a TIME: a time of day up to 24:00:00, or a timestamp, whose
-// date is dropped. An offset after the time is dropped too.
+// date is dropped. An offset after the time is dropped too, but has to be less
+// than 16 hours, which one after a timestamp does not.
 func castClock(s string) (Value, outcome) {
 	clock, pos, ok := parseClock(s)
 	if !ok {
@@ -416,9 +431,12 @@ func castClock(s string) (Value, outcome) {
 		}
 		return Time(st.local - floorDiv(st.local, microsPerDay)*microsPerDay), converted
 	}
-	if pos < len(s) && s[pos] == 'Z' {
+	if pos = skipSpaces(s, pos); pos < len(s) && s[pos] == 'Z' {
 		pos++
-	} else if _, end, ok := parseOffset(s, pos); ok {
+	} else if offset, end, ok := parseOffset(s, pos); ok {
+		if offset <= -16*microsPerHour || offset >= 16*microsPerHour {
+			return Null, malformed
+		}
 		pos = end
 	}
 	if skipSpaces(s, pos) != len(s) || clock > microsPerDay {
@@ -485,9 +503,14 @@ func validJSON(s string) bool {
 func jsonSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
 
 // jsonNonFinite returns the length of the nan, inf or infinity that stands at
-// pos as a whole value, or 0.
+// pos as a whole value, after a minus sign or not, or 0.
 func jsonNonFinite(s string, pos int) int {
-	if pos > 0 && !jsonSpace(s[pos-1]) && !strings.ContainsRune("[,:-", rune(s[pos-1])) {
+	start := pos
+	if start > 0 && s[start-1] == '-' {
+		start--
+	}
+	// Not 1e-inf, where the minus sign belongs to an exponent.
+	if start > 0 && !jsonSpace(s[start-1]) && !strings.ContainsRune("[,:", rune(s[start-1])) {
 		return 0
 	}
 	for _, word := range [...]string{"infinity", "inf", "nan"} {

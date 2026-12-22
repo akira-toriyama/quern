@@ -207,6 +207,9 @@ type typed struct {
 
 var null = typed{v: Null, t: NullType, sql: "NULL"}
 
+// nullOf is a NULL of the type DuckDB calls name.
+func nullOf(name string, typ Type) typed { return typed{v: Null, t: typ, sql: "NULL::" + name} }
+
 // val is the string text cast to the type DuckDB calls name: val(t, "DOUBLE",
 // "nan") is 'nan'::DOUBLE.
 func val(t *testing.T, name, text string) typed {
