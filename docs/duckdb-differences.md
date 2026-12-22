@@ -143,8 +143,3 @@ With that in `input.json`, this runs an example on DuckDB. The header of
 
   DuckDB: `done`, then `ready`. quern: `ready`, then `done`, the order in which they first appear. Rows that are
   not grouped keep the order of the input.
-
-## Not settled
-
-The type of a column that is null in every row has no entry yet. DuckDB 2.0.1 gives it the type `"NULL"`. The
-re-measurement (task `t-area`) settles whether quern differs.

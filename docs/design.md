@@ -3,10 +3,12 @@
 What quern is designed to do, and why. `quern --help` says what this build does.
 
 The date beside a decision is the day it was made. The user made every decision here except the
-[error format](#errors), which the planning session set. Two pages hold the rest:
+[error format](#errors), which the planning session set. Three pages hold the rest:
 
 - [duckdb-differences.md](duckdb-differences.md) lists every place where quern gives a different result from DuckDB.
 - [CLAUDE.md](../CLAUDE.md) holds the rule for adding one.
+- [duckdb-2.0.1.md](duckdb-2.0.1.md) holds what DuckDB returns for the queries that the decisions rest on, with the
+  commands that measure it again.
 
 ## What quern is
 
@@ -84,8 +86,11 @@ Decided on 2026-12-18.
   the [schema](#schema) lists the key, it is a column of NULLs.
 - Empty input is not an error. The query returns zero rows. Without a schema, quern says on stderr that it could
   not check the column names.
-- **To be settled by the re-measurement (task `t-area`): the type of a column that is null in every row.** DuckDB
-  2.0.1 gives it the type `"NULL"` (measured on 2026-12-22 with `describe`).
+- A column that is null in every row has the type `"NULL"`, as in DuckDB. It can be compared, sorted and passed to
+  `coalesce` with a value of any type
+  ([measured](duckdb-2.0.1.md#a-column-that-is-null-in-every-row) on 2026-12-22).
+- The type that a string gets follows the
+  [order and the formats of DuckDB](duckdb-2.0.1.md#which-type-a-string-gets).
 
 ## The range of SQL
 
@@ -154,17 +159,18 @@ first appear ([D-007](duckdb-differences.md#d-007-rows-have-a-fixed-order-withou
 
 ## Dates and times
 
-**To be settled by the re-measurement on DuckDB 2.0.1 (task `t-area`).** Decided on 2026-12-18, on that
-condition:
+Decided on 2026-12-18, and confirmed on 2026-12-22 by [measuring DuckDB 2.0.1](duckdb-2.0.1.md#dates-and-times).
 
 - Types follow DuckDB. A string with an offset is a `TIMESTAMPTZ`, so comparing, sorting and subtracting work on
-  the instant.
-- The time zone of the machine is never used. DuckDB does use it: the same query printed `17:10:00+09` on a
-  machine in Tokyo and `08:10:00+00` with `TZ=UTC` (measured on 2.0.1, 2026-12-22).
+  the instant. If only some of the strings in a column have an offset, the column is a `VARCHAR`.
+- The time zone of the machine is never used. DuckDB does use it, for more than printing: a literal without an
+  offset, as in `updated >= '2026-12-14'`, is midnight in that time zone, so the same query returns different rows on
+  different machines.
 - quern uses the offset in the data. If the data has one offset, that is the time zone. If it has several or
-  none, the time zone is UTC, and a calculation that depends on the time zone prints a warning.
-- This is expected to equal DuckDB with its `TimeZone` set to the same offset, which leaves the meaning of the
-  SQL as it is.
+  none, the time zone is UTC, and a calculation that depends on the time zone prints a warning. Comparing a
+  `TIMESTAMPTZ` with a literal that has no offset is such a calculation.
+- The result equals that of DuckDB with its `TimeZone` set to the same offset, which leaves the meaning of the SQL as
+  it is. DuckDB takes a [fixed offset](duckdb-2.0.1.md#a-fixed-offset-as-the-time-zone) as `GMT+09:00`.
 
 ## Schema
 
@@ -241,7 +247,7 @@ Decided on 2026-12-18, except where a date is given.
 - [`scripts/duckdb.sh`](../scripts/duckdb.sh) fetches DuckDB 2.0.1 from its GitHub release, pinned by SHA-256.
   Local runs and CI use the same script.
 - It always runs with `-json`, with `sample_size=-1` in `read_json`, and with `TimeZone` set to the offset of the
-  data. The header of the script gives the other options, and the reason for each.
+  data, spelled `GMT+09:00`. The header of the script gives the other options, and the reason for each.
 - A comparison test fails when DuckDB is missing. It does not skip.
 - Tests taken from the DuckDB repository (tag `v2.0.1`, MIT) keep their license notice, and only those in use are
   copied (2026-12-22).
