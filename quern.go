@@ -47,7 +47,10 @@ type Result struct {
 func (r *Result) Rows() int { return len(r.table.Rows) }
 
 // WriteTSV writes the result as tab-separated lines, the column names first.
-func (r *Result) WriteTSV(w io.Writer) error { return render.TSV(w, r.table) }
+func (r *Result) WriteTSV(w io.Writer) error {
+	_, err := render.TSV(w, r.table)
+	return err
+}
 
 // Run reads all of input as JSON and runs sql over it. The SQL is parsed
 // first, so a query that cannot be read fails without reading the input.
