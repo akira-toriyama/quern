@@ -28,7 +28,7 @@ quern stops with an error at each of these.
 | What happens | When | What quern says | What to do |
 |---|---|---|---|
 | The query stops | The values of the columns that it uses are more than 1 GB in total. The size of the input does not matter. The 1 GB is not measured yet and may change. | Error `input-too-large`: the row, the largest column and its share | Select fewer columns, or use DuckDB |
-| The query stops | Values are nested more than 126 levels deep, as in DuckDB | Error `input-too-large` | Flatten the input with `jq` |
+| The query stops | A row holds arrays and objects nested more than 126 levels deep, as in DuckDB | Error `input-too-large` | Flatten the input with `jq` |
 | Nothing is printed yet | The input is slow or never ends, as with `tail -f`. All of it is read before the first row is printed, also with `LIMIT`. | A line on stderr after 10 seconds | End the input, for example with `head` |
 | The query stops | Nothing is piped in: standard input is a terminal or `/dev/null` | Error `usage` | Pipe the JSON in |
 | Zero rows | The input has no bytes at all, often because the command before the pipe failed | That the input was empty, which `[]` is not | Run that command alone, or use `set -o pipefail` |
@@ -53,6 +53,9 @@ quern stops with an error at each of these.
 | Dates are compared as text | They are not in an [ISO form](duckdb-differences.md#d-014-only-iso-dates-are-read-as-dates), such as `22/12/2026`. JSON has no type for a date, and `01-02-2026` does not say which part is the month. | The query with the format in it, if the result differs from that of the dates. If two formats fit, both. | `strptime(d, '%d/%m/%Y') > '2026-01-15'` |
 | A whole column of times is text | One value is not a time, such as `"unknown"` | The value and its row, if times are compared as text | `try_strptime`, which gives NULL for that value |
 | "Today" is another day on another machine | The query uses a day or a time without an offset. The time zone is not in the JSON, so it comes from `TZ` or the machine. | `time zone: Asia/Tokyo, from this machine (set TZ to change it)` | `TZ=Asia/Tokyo quern "…"` |
+| `done <= '2026-12-16'` leaves out most of that day | The column holds times, so the date in the query is its midnight, as in DuckDB. `=` and `in` find only midnight. | How many rows of that day did not match | `done < '2026-12-17'` |
+| `due = '2026-12-16T23:00:00-10:00'` finds the whole day | The column holds dates, so the time and the offset in the query are dropped, as in DuckDB | The date that was used | Write only the date |
+| `build = 'nightly'` is an error | Every value of `build` looks like a date, so the column is not text | Error `type-mismatch`, with the reason why the column is a date | `build::varchar = 'nightly'`, or a [`--schema`](design.md#schema) |
 | Two times become equal | They differ only below a microsecond. The rest is cut off, as in DuckDB. | How many values became equal | Pass a [`--schema`](design.md#schema) in which the column is a plain string |
 | `d > '26-12-16'` is true for every row | The year in the query has two digits, and DuckDB reads the year 26 | The date that was used | Write four digits |
 
@@ -62,6 +65,7 @@ quern stops with an error at each of these.
 |---|---|---|---|
 | A missing key and `null` are both NULL | Always. A table has every column in every row. | `--describe` counts them separately | Look at `--describe` |
 | A column that is spelled correctly is an error | No row has the key, as when a producer leaves out empty values. quern cannot tell this from a typing mistake. | Error `column-not-found`, with the number of rows that were read and candidates | Pass [`--schema`](design.md#schema) |
+| A misspelled field is NULL and not an error: `meta.onwer` | The object is NULL or empty in every row, so no row shows which keys it can have | That no row has the key | Look at `--describe` |
 | `id` is NULL in some rows | Those rows spell the key `ID` | How many rows, and which spelling | `coalesce(id, "ID")` |
 | Rows disappear from a condition | A value is NULL, so the condition is NULL | [How many rows](design.md#silent-traps), and the condition that keeps them | `lane is distinct from 'done'` |
 | `n = null` finds nothing | Always in SQL, as with `not in (1, null)` | That it is never true | `n is null` |
@@ -73,7 +77,7 @@ quern stops with an error at each of these.
 | What happens | When | What quern says | What to do |
 |---|---|---|---|
 | The query stops | `--json`, and two columns have the same name. A JSON object can hold only one. | Error `duplicate-column`, with the query and an alias for each column | Run that query |
-| Claude Code shows only the start | The output is longer than about 30,000 characters. It shows about 2,000 of them. | The [number of rows](design.md#stderr-everything-else), before the first row | Select fewer columns, use `--short` or `LIMIT` |
+| Claude Code shows only the start | The output is longer than about 30,000 characters. It shows about 2,000 of them. | Before the first row: the [number of rows](design.md#stderr-everything-else), the size of the output, and the column that takes the most of it | Select fewer columns, use `--short` or `LIMIT` |
 
 ## Silent limits
 

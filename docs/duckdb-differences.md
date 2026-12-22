@@ -171,7 +171,8 @@ quern   error zero-index
   the input did not have.
 - The rule covers columns, fields and list elements, and values that pass through `distinct`, `group by`, `min`, `max`
   or `coalesce`. A value that is calculated, or converted to text, has the form of DuckDB. Comparing, sorting and
-  grouping use the value and not its spelling, as in DuckDB.
+  grouping use the value and not its spelling, as in DuckDB. A group of equal values is printed in the spelling that
+  comes first.
 - A nested object keeps its own keys. A column at the top level is NULL in a row without the key, because every row of a
   table has every column.
 - One thing is rewritten: an escape in a string of a nested value becomes the character, so `\u65e5` is printed as `日`
@@ -334,7 +335,7 @@ element that mixes types:
 
 | The other side | How quern compares |
 |---|---|
-| A text: `=`, `in`, `like`, `<`, `case`, `\|\|`, `coalesce(v, '…')`, text functions | By the characters, as the output shows them. The number `10` and the string `"10"` both equal `'10'`. |
+| A text: `=`, `in`, `like`, `<`, `case`, `\|\|`, `coalesce(v, '…')`, text functions | By the characters of the value, without the quotes of JSON. The number `10` and the string `"10"` both equal `'10'`. |
 | A number or a boolean | As numbers, without rounding. A string is converted. If one cannot be, the query stops, as in DuckDB. |
 | Another value of the column: `order by`, `min`, `max`, `group by`, `distinct` | By type first: false, true, numbers, strings, arrays, objects. `1` and `1.0` are one value. `10` and `"10"` are two. |
 
@@ -388,9 +389,9 @@ quern   error type-mismatch
 - Reason: JSON has no type for dates, and a date such as `01-02-2026` does not say which part is the month. DuckDB tries
   several formats for each value, so the rows before it decide whether it is in January or in February. quern does not
   guess: the query names the format with `strptime`.
-- A column is a `DATE` if every value is written `YYYY-MM-DD`, with a year of four digits. A `TIMESTAMP` is written
-  `YYYY-MM-DD HH:MM:SS`, with or without a fraction, or `YYYY-MM-DDTHH:MM:SS`. Any other date is a string. Times with
-  an offset, times without a date, and UUIDs are read as in DuckDB.
+- A column is a `DATE` if every value is written `YYYY-MM-DD`, with a year of four digits. It is a `TIMESTAMP` if every
+  value has the same one of three forms: `YYYY-MM-DD HH:MM:SS`, that form with a fraction, or `YYYY-MM-DDTHH:MM:SS`. Any
+  other date is a string. Times with an offset, times without a date, and UUIDs are read as in DuckDB.
 - quern decides the type and the format from all rows at once, and DuckDB from
   [2,048 rows at a time](duckdb-2.0.1.md#input-of-more-than-2048-rows).
 - When dates are compared as text and the result differs from that of the dates, quern prints the query with

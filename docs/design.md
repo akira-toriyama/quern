@@ -93,9 +93,9 @@ Decided on 2026-12-18.
 - `from stdin.tasks` reads [one place in the input](duckdb-differences.md#d-023-from-stdintasks-reads-one-place-in-the-input)
   as the table (2026-12-23). quern never opens an outer object without being asked.
 - An input of any size is read, also as one object. The query stops with `input-too-large` when the values of the
-  columns that it uses are more than 1 GB in total, or when values are nested more than 126 levels deep, which is the
-  limit of DuckDB (2026-12-23). The 1 GB is to be set again from a measurement, so that quern stays within 4 GB of
-  memory.
+  columns that it uses are more than 1 GB in total, or when a row holds arrays and objects nested more than 126 levels
+  deep, which is the limit of DuckDB (2026-12-23). The 1 GB is to be set again from a measurement, so that quern stays
+  within 4 GB of memory.
 - Reading a file (`from 'a.json'`) waits until someone asks for it. The error shows `quern "select …" < a.json`
   (2026-12-22).
 
@@ -126,7 +126,7 @@ stage 3 is v0.3.0. The order follows how often past `jq` expressions needed each
 |---|---|
 | 1. Filter and print | `SELECT` (columns, `*`, `* exclude (…)`, aliases, a condition as a column), `FROM stdin` and `FROM stdin.<place>`, `WHERE` (comparisons, `AND`, `OR`, `NOT`, `IN`, `IS NULL`, `IS [NOT] TRUE`, `IS [NOT] FALSE`, `IS DISTINCT FROM`, `LIKE`, `ILIKE`), `ORDER BY`, `LIMIT`, `coalesce`. `.field` and `[1]` reach into nested values, and a nested value can be printed as it is. For lists: `= any(list)`, `list_contains`, `len`. For types: `cast`, `::` and `try_cast` to `date`, `timestamp`, `timestamptz` and `varchar`, and `strptime` and `try_strptime`. |
 | 2. Count and group | `count`, `sum`, `min`, `max`, `avg`, `list`, `string_agg`, `filter (where …)`, `GROUP BY`, `GROUP BY ALL`, `HAVING`, `DISTINCT`, `ORDER BY ALL` |
-| 3. Unnest and reach inside | `unnest`, `left join unnest(…) on true`, `from (select …)`, `WITH`, `exists` and scalar subqueries that read an `unnest`, list comprehensions, `list_filter`, `list_transform`, `list_sum`, `list_min` and `list_max` with `lambda x: …`, `json_each`, `->`, `->>`, `to_json` |
+| 3. Unnest and reach inside | `unnest`, `left join unnest(…) on true`, `from (select …)`, `WITH`, `exists` and scalar subqueries that read an `unnest`, list comprehensions, `list_filter` and `list_transform` with `lambda x: …`, `list_sum`, `list_min`, `list_max`, `json_each`, `->`, `->>`, `to_json` |
 | 4. Strings and conditions | `CASE`, string functions, regular expressions, date and time arithmetic |
 | 5. Combine rows | `JOIN`, `in (select …)`, `distinct on`, `row_number() over` |
 
@@ -153,7 +153,7 @@ Claude Code needs five things from it, and an output choice is judged by them:
 
 | Form | Rules |
 |---|---|
-| TSV (default) | A header line, then one line per row. NULL is `\N`, an empty string is nothing, and the string `NULL` is `NULL` (2026-12-23). An array or a struct is JSON on one line, where NULL is `null`. A string is escaped as `@tsv` of `jq` does it: tab, newline, carriage return and backslash become `\t`, `\n`, `\r` and `\\`. |
+| TSV (default) | A header line, then one line per row. NULL is `\N`, an empty string is nothing, and the string `NULL` is `NULL` (2026-12-23). An array or a struct is JSON on one line, where NULL is `null`. So is a value of a column that mixes types, and its strings keep their quotes: `8080` and `"8080"` differ. Any other string is escaped as `@tsv` of `jq` does it: tab, newline, carriage return and backslash become `\t`, `\n`, `\r` and `\\`. |
 | `--json` | One JSON array, as in `furrow --json`. It is always [standard JSON](duckdb-differences.md#d-025---json-is-always-standard-json): every number is a number, NaN and the infinities are strings, and NULL is `null`. Two columns of one name are the error `duplicate-column` (2026-12-22). |
 
 - **A value that the query does not change is printed as the input wrote it.** This covers
