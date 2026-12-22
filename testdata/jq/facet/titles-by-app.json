@@ -1,0 +1,10 @@
+{
+  "jq": "map(select(.facet != null)) | group_by(.app) | map({app: .[0].app, titles: map(.title)})",
+  "flags": [
+    "-c"
+  ],
+  "input": "windows.json",
+  "expected": "[{\"app\":\"Dictionary\",\"titles\":[\"Dictionary\"]},{\"app\":\"Finder\",\"titles\":[\"capsule-seed\"]},{\"app\":\"Terminal\",\"titles\":[\"admin — -zsh — 141×42\"]},{\"app\":\"TextEdit\",\"titles\":[\"plan.txt\",\"作業メモ.txt\",\"review.txt\",\"draft.txt\",\"pad.txt\"]}]\n",
+  "count": null,
+  "note": "The managed titles of each app as an array."
+}

@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.facet != null) | [.id, .app, .title, .facet.workspace, (.facet.tags | join(\",\"))] | @tsv",
+  "flags": [
+    "-r"
+  ],
+  "input": "windows.json",
+  "expected": "43\tTextEdit\tplan.txt\tAlpha\t190\n46\tTextEdit\t作業メモ.txt\tAlpha\t\n48\tTextEdit\treview.txt\tAlpha\t190,area/cli,review\n76\tDictionary\tDictionary\tAlpha\t\n55\tTerminal\tadmin — -zsh — 141×42\tBeta\tweb\n59\tTextEdit\tdraft.txt\tBeta\t\n62\tFinder\tcapsule-seed\tGamma\t\n64\tTextEdit\tpad.txt\tGamma\t\n",
+  "count": null,
+  "note": "A table of the managed windows, with the tags joined into one column."
+}

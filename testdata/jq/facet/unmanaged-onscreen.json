@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.facet == null and .onscreen) | {id, app, title}",
+  "flags": [
+    "-c"
+  ],
+  "input": "windows.json",
+  "expected": "{\"id\":71,\"app\":\"Calculator\",\"title\":\"Calculator\"}\n",
+  "count": null,
+  "note": "Unmanaged windows that are on screen."
+}

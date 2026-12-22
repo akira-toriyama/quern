@@ -1,0 +1,10 @@
+{
+  "jq": "map(select(.facet == null)) | group_by(.app) | map({app: .[0].app, windows: length})",
+  "flags": [
+    "-c"
+  ],
+  "input": "windows.json",
+  "expected": "[{\"app\":\"Accessibility\",\"windows\":1},{\"app\":\"Calculator\",\"windows\":5},{\"app\":\"CursorUIViewService\",\"windows\":5},{\"app\":\"Dictionary\",\"windows\":5},{\"app\":\"Finder\",\"windows\":5},{\"app\":\"Open and Save Panel Service\",\"windows\":1},{\"app\":\"Spotlight\",\"windows\":1},{\"app\":\"Terminal\",\"windows\":5},{\"app\":\"TextEdit\",\"windows\":5}]\n",
+  "count": null,
+  "note": "How many unmanaged windows each app has."
+}

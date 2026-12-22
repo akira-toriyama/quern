@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.facet.floating == false) | .title",
+  "flags": [
+    "-r"
+  ],
+  "input": "windows.json",
+  "expected": "plan.txt\n作業メモ.txt\nreview.txt\nDictionary\nadmin — -zsh — 141×42\n",
+  "count": null,
+  "note": "Titles of the managed windows that do not float."
+}

@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.facet.scratchpad != null) | {name: .facet.scratchpad, title}",
+  "flags": [
+    "-c"
+  ],
+  "input": "windows.json",
+  "expected": "{\"name\":\"notes\",\"title\":\"pad.txt\"}\n",
+  "count": null,
+  "note": "The windows summoned from a scratchpad shelf, with the name of the shelf."
+}

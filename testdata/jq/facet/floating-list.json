@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.facet.floating) | [.id, .app, .title] | @tsv",
+  "flags": [
+    "-r"
+  ],
+  "input": "windows.json",
+  "expected": "59\tTextEdit\tdraft.txt\n62\tFinder\tcapsule-seed\n64\tTextEdit\tpad.txt\n",
+  "count": null,
+  "note": "Windows that float."
+}

@@ -1,0 +1,8 @@
+{
+  "jq": ".[] | select(.focused) | .id",
+  "flags": [],
+  "input": "windows.json",
+  "expected": "48\n",
+  "count": null,
+  "note": "The id of the focused window."
+}

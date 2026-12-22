@@ -1,0 +1,8 @@
+{
+  "jq": "map(select(any(.facet.tags[]?; . == \"190\") | not)) | length",
+  "flags": [],
+  "input": "windows.json",
+  "expected": "39\n",
+  "count": null,
+  "note": "How many windows do not carry a tag, unmanaged windows (facet is null) included."
+}

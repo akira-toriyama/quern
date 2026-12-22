@@ -1,0 +1,10 @@
+{
+  "jq": "map(select(.facet != null) | .bundleId) | unique | .[]",
+  "flags": [
+    "-r"
+  ],
+  "input": "windows.json",
+  "expected": "com.apple.Dictionary\ncom.apple.Terminal\ncom.apple.TextEdit\ncom.apple.finder\n",
+  "count": null,
+  "note": "The distinct bundle ids of the managed windows."
+}

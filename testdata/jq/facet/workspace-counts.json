@@ -1,0 +1,10 @@
+{
+  "jq": "map(select(.facet != null)) | group_by(.facet.workspaceIndex) | map({workspace: .[0].facet.workspace, windows: length})",
+  "flags": [
+    "-c"
+  ],
+  "input": "windows.json",
+  "expected": "[{\"workspace\":\"Alpha\",\"windows\":4},{\"workspace\":\"Beta\",\"windows\":2},{\"workspace\":\"Gamma\",\"windows\":2}]\n",
+  "count": null,
+  "note": "How many windows each workspace holds, in workspace order."
+}

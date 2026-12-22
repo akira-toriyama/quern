@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.app == \"TextEdit\" and .title != \"\") | .title",
+  "flags": [
+    "-r"
+  ],
+  "input": "windows.json",
+  "expected": "plan.txt\n作業メモ.txt\nreview.txt\ndraft.txt\npad.txt\n",
+  "count": null,
+  "note": "Titles of the windows of one app, without the untitled helper windows."
+}

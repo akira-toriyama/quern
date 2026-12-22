@@ -1,0 +1,8 @@
+{
+  "jq": "length",
+  "flags": [],
+  "input": "tags.json",
+  "expected": "4\n",
+  "count": null,
+  "note": "How many tags are in use."
+}

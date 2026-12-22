@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.facet.workspace == \"Beta\") | .title",
+  "flags": [
+    "-r"
+  ],
+  "input": "windows.json",
+  "expected": "admin — -zsh — 141×42\ndraft.txt\n",
+  "count": null,
+  "note": "Titles of the windows on one workspace."
+}

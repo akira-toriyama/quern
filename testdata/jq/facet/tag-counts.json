@@ -1,0 +1,10 @@
+{
+  "jq": "map(.facet.tags[]?) | group_by(.) | map({tag: .[0], windows: length})",
+  "flags": [
+    "-c"
+  ],
+  "input": "windows.json",
+  "expected": "[{\"tag\":\"190\",\"windows\":2},{\"tag\":\"area/cli\",\"windows\":1},{\"tag\":\"review\",\"windows\":1},{\"tag\":\"web\",\"windows\":1}]\n",
+  "count": null,
+  "note": "How many windows carry each tag."
+}

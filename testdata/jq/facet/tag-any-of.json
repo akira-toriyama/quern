@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(any(.facet.tags[]?; . == \"web\" or . == \"review\")) | .title",
+  "flags": [
+    "-r"
+  ],
+  "input": "windows.json",
+  "expected": "review.txt\nadmin — -zsh — 141×42\n",
+  "count": null,
+  "note": "Titles of the windows that carry at least one of two tags."
+}

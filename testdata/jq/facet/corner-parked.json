@@ -1,0 +1,10 @@
+{
+  "jq": ".[] | select(.facet != null and .frame.x >= 1023) | {title, workspace: .facet.workspace, x: .frame.x, y: .frame.y}",
+  "flags": [
+    "-c"
+  ],
+  "input": "windows.json",
+  "expected": "{\"title\":\"admin — -zsh — 141×42\",\"workspace\":\"Beta\",\"x\":1023,\"y\":678}\n{\"title\":\"draft.txt\",\"workspace\":\"Beta\",\"x\":1023,\"y\":678}\n{\"title\":\"pad.txt\",\"workspace\":\"Gamma\",\"x\":1023,\"y\":678}\n",
+  "count": null,
+  "note": "Windows that facet parked in the bottom right corner of the 1024x768 screen because their workspace is not active. onscreen stays true for them."
+}
