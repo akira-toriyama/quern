@@ -6,5 +6,9 @@
   "input": "ls.json",
   "expected": "https://example.com/sign?a=1&b=2\nhttps://example.com/issues/7\nrecipes/dough.md:12\n",
   "count": 6,
-  "note": "Collect the list entries of the rows, and print the first few. Input: `furrow ls --all --all-repos --json`."
+  "note": "Collect the list entries of the rows, and print the first few. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select unnest(refs) as ref from stdin limit 8",
+  "duckdb": "[{\"ref\":\"https://example.com/sign?a=1&b=2\"},\n{\"ref\":\"https://example.com/issues/7\"},\n{\"ref\":\"recipes/dough.md:12\"}]\n",
+  "verdict": "same",
+  "stage": 3
 }

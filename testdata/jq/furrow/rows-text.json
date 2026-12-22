@@ -6,5 +6,10 @@
   "input": "ls.json",
   "expected": "t-5dj55 inbox A bread that sings\nt-j7gdw backlog Paint the shop sign\nt-gbnwf backlog 特設ページを作る — 開店 9 時\nt-zfjes ready Bake a rye loaf\nt-px1xt ready Clean the oven\nt-yaqag in-progress Try a honey glaze on the rye loaf\nt-8x1ja waiting Ask for a price list\nt-20m6q done Fix the \"sticky\" dough recipe\nt-z59dc done Sell the old oven\nt-m3q7f icebox Fix the kitchen radio\n",
   "count": 27,
-  "note": "Format every row as text. Input: `furrow ls --all --all-repos --json`."
+  "note": "Format every row as text. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select id, lane, title from stdin",
+  "duckdb": "[{\"id\":\"t-5dj55\",\"lane\":\"inbox\",\"title\":\"A bread that sings\"},\n{\"id\":\"t-j7gdw\",\"lane\":\"backlog\",\"title\":\"Paint the shop sign\"},\n{\"id\":\"t-gbnwf\",\"lane\":\"backlog\",\"title\":\"特設ページを作る — 開店 9 時\"},\n{\"id\":\"t-zfjes\",\"lane\":\"ready\",\"title\":\"Bake a rye loaf\"},\n{\"id\":\"t-px1xt\",\"lane\":\"ready\",\"title\":\"Clean the oven\"},\n{\"id\":\"t-yaqag\",\"lane\":\"in-progress\",\"title\":\"Try a honey glaze on the rye loaf\"},\n{\"id\":\"t-8x1ja\",\"lane\":\"waiting\",\"title\":\"Ask for a price list\"},\n{\"id\":\"t-20m6q\",\"lane\":\"done\",\"title\":\"Fix the \\\"sticky\\\" dough recipe\"},\n{\"id\":\"t-z59dc\",\"lane\":\"done\",\"title\":\"Sell the old oven\"},\n{\"id\":\"t-m3q7f\",\"lane\":\"icebox\",\"title\":\"Fix the kitchen radio\"}]\n",
+  "verdict": "shape",
+  "stage": 1,
+  "sql_note": "Columns instead of one string."
 }

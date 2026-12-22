@@ -6,5 +6,9 @@
   "input": "done-repeat.json",
   "expected": "[\"t-xbgaw\"]\n",
   "count": 4,
-  "note": "Take a field one level down from every row. Input: `furrow done <id> --json`."
+  "note": "Take a field one level down from every row. Input: `furrow done <id> --json`.",
+  "sql": "select repeat_report.occurrence from stdin",
+  "duckdb": "[{\"occurrence\":\"t-xbgaw\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

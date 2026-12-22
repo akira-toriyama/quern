@@ -4,5 +4,9 @@
   "input": "tags.json",
   "expected": "4\n",
   "count": null,
-  "note": "How many tags are in use."
+  "note": "How many tags are in use.",
+  "sql": "select count(*) as n from stdin",
+  "duckdb": "[{\"n\":4}]\n",
+  "verdict": "same",
+  "stage": 2
 }

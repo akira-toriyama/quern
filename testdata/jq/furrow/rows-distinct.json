@@ -6,5 +6,10 @@
   "input": "ls.json",
   "expected": "[null,\"e-48qz6\",\"e-8txmz\",\"e-p9n4t\",\"e-rpfha\",\"e-yz3gt\"]\n",
   "count": 8,
-  "note": "List the distinct values of a column. null is one of them. Input: `furrow ls --all --all-repos --json`."
+  "note": "List the distinct values of a column. null is one of them. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select distinct epic from stdin order by epic",
+  "duckdb": "[{\"epic\":\"e-48qz6\"},\n{\"epic\":\"e-8txmz\"},\n{\"epic\":\"e-p9n4t\"},\n{\"epic\":\"e-rpfha\"},\n{\"epic\":\"e-yz3gt\"},\n{\"epic\":null}]\n",
+  "verdict": "shape",
+  "stage": 2,
+  "sql_note": "NULL comes last instead of first."
 }

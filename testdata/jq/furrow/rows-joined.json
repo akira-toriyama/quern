@@ -6,5 +6,10 @@
   "input": "ls.json",
   "expected": "t-5dj55 t-j7gdw t-gbnwf t-zfjes t-px1xt t-yaqag t-8x1ja t-20m6q t-z59dc t-m3q7f\n",
   "count": 12,
-  "note": "Print one column on one line. Input: `furrow ls --all --all-repos --json`."
+  "note": "Print one column on one line. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select id from stdin",
+  "duckdb": "[{\"id\":\"t-5dj55\"},\n{\"id\":\"t-j7gdw\"},\n{\"id\":\"t-gbnwf\"},\n{\"id\":\"t-zfjes\"},\n{\"id\":\"t-px1xt\"},\n{\"id\":\"t-yaqag\"},\n{\"id\":\"t-8x1ja\"},\n{\"id\":\"t-20m6q\"},\n{\"id\":\"t-z59dc\"},\n{\"id\":\"t-m3q7f\"}]\n",
+  "verdict": "shape",
+  "stage": 1,
+  "sql_note": "One row per value instead of one line."
 }

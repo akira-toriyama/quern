@@ -6,5 +6,10 @@
   "input": "show.json",
   "expected": "{\"id\":\"t-zfjes\",\"due\":\"-\",\"epic\":\"e-p9n4t\"}\n",
   "count": 57,
-  "note": "Pick keys with a default for the missing ones. This task has no due key. Input: `furrow show <id> --json`."
+  "note": "Pick keys with a default for the missing ones. This task has no due key. Input: `furrow show <id> --json`.",
+  "sql": "select id, coalesce(due, '-') as due, coalesce(epic, '-') as epic from stdin",
+  "duckdb_error": "Binder Error: Column \"due\" referenced that exists in the SELECT clause - but this column cannot be referenced before it is defined",
+  "verdict": "difference",
+  "stage": 1,
+  "sql_note": "No row has the key due. With a schema that lists it, quern reads a column of NULLs (D-002) and gives the answer of jq. Without one it stops, as DuckDB does."
 }

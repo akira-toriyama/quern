@@ -6,5 +6,9 @@
   "input": "windows.json",
   "expected": "[{\"workspace\":\"Alpha\",\"windows\":4},{\"workspace\":\"Beta\",\"windows\":2},{\"workspace\":\"Gamma\",\"windows\":2}]\n",
   "count": null,
-  "note": "How many windows each workspace holds, in workspace order."
+  "note": "How many windows each workspace holds, in workspace order.",
+  "sql": "select facet.workspace as workspace, count(*) as windows from stdin where facet is not null group by facet.workspace, facet.workspaceIndex order by facet.workspaceIndex",
+  "duckdb": "[{\"workspace\":\"Alpha\",\"windows\":4},\n{\"workspace\":\"Beta\",\"windows\":2},\n{\"workspace\":\"Gamma\",\"windows\":2}]\n",
+  "verdict": "same",
+  "stage": 2
 }

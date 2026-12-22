@@ -6,5 +6,9 @@
   "input": "ls.json",
   "expected": "design/print\ndesign/print\nweb\nrecipe\nkitchen\nkitchen\nrecipe\nkitchen\nrecipe\n",
   "count": 8,
-  "note": "Print each list entry of every row. Input: `furrow ls --all --all-repos --json`."
+  "note": "Print each list entry of every row. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select label from stdin, unnest(labels) u(label)",
+  "duckdb": "[{\"label\":\"design/print\"},\n{\"label\":\"design/print\"},\n{\"label\":\"web\"},\n{\"label\":\"recipe\"},\n{\"label\":\"kitchen\"},\n{\"label\":\"kitchen\"},\n{\"label\":\"recipe\"},\n{\"label\":\"kitchen\"},\n{\"label\":\"recipe\"}]\n",
+  "verdict": "same",
+  "stage": 3
 }

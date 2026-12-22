@@ -6,5 +6,10 @@
   "input": "lint.json",
   "expected": "warn epic-no-active\nwarn due-overdue\n",
   "count": 5,
-  "note": "Join two columns with +. Input: `furrow lint --json`."
+  "note": "Join two columns with +. Input: `furrow lint --json`.",
+  "sql": "select severity, code from stdin",
+  "duckdb": "[{\"severity\":\"warn\",\"code\":\"epic-no-active\"},\n{\"severity\":\"warn\",\"code\":\"due-overdue\"}]\n",
+  "verdict": "shape",
+  "stage": 1,
+  "sql_note": "Columns instead of one string."
 }

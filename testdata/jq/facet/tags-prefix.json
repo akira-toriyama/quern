@@ -6,5 +6,9 @@
   "input": "tags.json",
   "expected": "area/cli\n",
   "count": null,
-  "note": "The tags that start with a prefix."
+  "note": "The tags that start with a prefix.",
+  "sql": "select json from stdin where json like 'area/%'",
+  "duckdb": "[{\"json\":\"area/cli\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

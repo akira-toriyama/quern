@@ -6,5 +6,9 @@
   "input": "show.json",
   "expected": "{\"id\":\"t-zfjes\",\"lane\":\"ready\",\"closed\":null}\n",
   "count": 305,
-  "note": "Pick keys of an object. closed is null. Input: `furrow show <id> --json`."
+  "note": "Pick keys of an object. closed is null. Input: `furrow show <id> --json`.",
+  "sql": "select id, lane, closed from stdin",
+  "duckdb": "[{\"id\":\"t-zfjes\",\"lane\":\"ready\",\"closed\":null}]\n",
+  "verdict": "same",
+  "stage": 1
 }

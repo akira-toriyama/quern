@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/akira-toriyama/furrow/main/docs/schema/furrow.task.v2.json",
+  "title": "furrow task shard v2",
+  "description": "Schema for one .furrow/tasks/<id>.json shard (a single task's metadata). The board-wide schema_version lives in .furrow/meta.json, never in a shard. v2 adds the required repos set (owner/repo identifiers; [] = draft, attached to no repo). Board layout v6 removed parent and type and added epic (the epic a task belongs to); v8 added the optional due stamp (the instant a task is promised for); v10 added the optional repeat rule and its series anchor (a task that regenerates itself when closed); v11 added the optional anchor (the epic whose calendar day this task's due follows); v13 renamed it follows and added the optional assignee_repo (the one repo that works the task) and the optional claim (the writer working the task, and until when). Pin to a tagged URL or vendor this file.",
+  "type": "object",
+  "additionalProperties": true,
+  "$comment": "true, deliberately: furrow PRESERVES top-level keys it does not know (a field written by a newer furrow that did not bump the layout version) and re-emits them on write, so a shard furrow itself produces may legitimately carry extras. Declaring them invalid here would make this artifact call furrow's own output non-conforming. Typo detection therefore lives in furrow lint, which warns unknown-shard-key (naming the task) — nothing else can, since no write drops an extra implicitly: it stays until the operator prunes it with furrow tidy --unknown-keys. NOTE $defs/checklistItem and $defs/claim below keep additionalProperties:false, because passthrough is TOP-LEVEL ONLY — an unknown key inside a checklist item or a claim really is still dropped, and this schema must not promise what the marshaller does not do.",
+  "required": ["id", "title", "lane", "priority", "labels", "repos", "deps", "refs", "checklist", "created", "updated", "closed"],
+  "properties": {
+    "id": { "type": "string", "description": "frozen id; == the shard filename stem and bodies/<id>.md stem" },
+    "title": { "type": "string" },
+    "lane": { "type": "string", "description": "a lane from config.toml [lanes].order" },
+    "priority": { "type": "integer", "description": "sparse 10-step ordering key" },
+    "value": { "type": "integer", "minimum": 1, "maximum": 5, "description": "optional coarse 1..5 value (importance) estimate; absent = unset" },
+    "effort": { "type": "integer", "minimum": 1, "maximum": 5, "description": "optional coarse 1..5 effort (cost) estimate; absent = unset" },
+    "labels": { "type": "array", "items": { "type": "string" }, "description": "free-form tags (labels are NOT repos; see repos)" },
+    "repos": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$" }, "description": "repositories this task relates to, owner/repo form, sorted+deduped; [] = draft (no repo yet)" },
+    "deps": { "type": "array", "items": { "type": "string" } },
+    "refs": { "type": "array", "items": { "type": "string" } },
+    "checklist": { "type": "array", "items": { "$ref": "#/$defs/checklistItem" } },
+    "created": { "type": "string", "format": "date-time" },
+    "updated": { "type": "string", "format": "date-time" },
+    "closed": { "type": ["string", "null"], "format": "date-time" },
+    "epic": { "type": "string", "description": "the epic this task belongs to, 0..1 — an epics/<id>.json id. Absent = unfiled, which is legal; a board that sets [lint].epic_required has furrow lint error epic-required on an open unfiled task. furrow next scopes to the ACTIVE epic, which is why this is a schema field and not a label." },
+    "repeat": { "type": "string", "description": "the recurrence rule this task runs on: ONE RFC 5545 RRULE line, with no DTSTART line (repeat_anchor carries the series start); absent = not repeating. Closing a repeating task generates its next occurrence and MOVES this field (and repeat_anchor) to it, so the rule is held by exactly one task at a time — re-closing therefore cannot mint a second occurrence." },
+    "repeat_anchor": { "type": "string", "format": "date-time", "description": "the series start the rule is expanded from: the FIRST occurrence's due. Immutable for the life of the series and inherited unchanged by each occurrence, which is what lets COUNT terminate and keeps a snooze (set --due) from re-latticing later occurrences. Present iff repeat is." },
+    "due": { "type": "string", "format": "date-time", "description": "the instant this task is promised for; absent = no date (which is why it is not in required). An INSTANT, not a day: a date-only input (--due 2026-08-04) is bound to the END of that day in the board's [due].timezone (undeclared: the zone of the machine that writes it), so the day itself never starts out overdue. furrow lint warns due-overdue and due-today, and furrow brief leads with the arrived ones — board-wide, not scoped to the active epic." },
+    "follows": { "type": "string", "description": "the epic whose day (its anchor) this task's due FOLLOWS: an epics/<id>.json id; absent = the due follows nothing. When that epic's anchor moves (furrow epic set --anchor), the due moves by the same calendar-day delta; the derivation (D-N) is never stored — due stays the absolute instant, and the offset is due minus the epic's anchor. Invariants the write path enforces and furrow lint backstops (anchor-missing, anchor-unset, anchor-undated, anchor-on-repeat): the epic exists and has an anchor, the task carries a due, and it does not repeat (a series follows its own repeat_anchor). A done task keeps the pointer as history and is never moved." },
+    "assignee_repo": { "type": "string", "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$", "description": "the one repository that WORKS this task (board layout v13), owner/repo form; absent = none is named. repos says where the change lands, this says which checkout carries it out. A value that names none of repos makes the task delegated (-q is:delegated); one that names a member of repos narrows a task of several repos to the one that works it. At most one: it names THE worker. furrow next hands the task out in this repository's scope alone, and furrow brief lists there the delegated tasks in an open lane; every other read's repo scope keeps asking repos. furrow set --assignee-repo writes it and --clear-assignee-repo removes it, and furrow add writes it too: --assignee-repo names it, and without that flag a task an explicit -r files outside the scope repo gets the scope repo; -q assignee-repo:<repo> and has:assignee-repo select by it; furrow lint warns repo-shape on a value that is not owner/repo." },
+    "claim": { "$ref": "#/$defs/claim", "description": "the writer working this task and the instant that word runs out (board layout v13); absent = no claim is recorded. furrow claim writes it, 24 hours ahead, and refuses a second holder while it holds; furrow release removes it. It holds only until its until, and only while the task is open: a claim past its until, or on a task in a terminal lane, stays in the shard and reads as nobody holding the task. No other command writes it." }
+  },
+  "$defs": {
+    "checklistItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "done"],
+      "properties": {
+        "text": { "type": "string" },
+        "done": { "type": "boolean" }
+      }
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["by", "until"],
+      "properties": {
+        "by": { "type": "string", "pattern": "^\\S+$", "description": "the holder: the name its writer ran furrow under (the FURROW_AS environment variable), one word that furrow does not interpret" },
+        "until": { "type": "string", "format": "date-time", "description": "the instant the claim stops holding" }
+      }
+    }
+  }
+}

@@ -6,5 +6,9 @@
   "input": "windows.json",
   "expected": "TextEdit\tAlpha\nTextEdit\tAlpha\nTextEdit\tAlpha\nDictionary\tAlpha\nTerminal\tBeta\nTextEdit\tBeta\nFinder\tGamma\nTextEdit\tGamma\nCalculator\t-\n",
   "count": null,
-  "note": "The workspace of every window on a desktop, with a placeholder for unmanaged windows."
+  "note": "The workspace of every window on a desktop, with a placeholder for unmanaged windows.",
+  "sql": "select app, coalesce(facet.workspace, '-') as workspace from stdin where desktop is not null",
+  "duckdb": "[{\"app\":\"TextEdit\",\"workspace\":\"Alpha\"},\n{\"app\":\"TextEdit\",\"workspace\":\"Alpha\"},\n{\"app\":\"TextEdit\",\"workspace\":\"Alpha\"},\n{\"app\":\"Dictionary\",\"workspace\":\"Alpha\"},\n{\"app\":\"Terminal\",\"workspace\":\"Beta\"},\n{\"app\":\"TextEdit\",\"workspace\":\"Beta\"},\n{\"app\":\"Finder\",\"workspace\":\"Gamma\"},\n{\"app\":\"TextEdit\",\"workspace\":\"Gamma\"},\n{\"app\":\"Calculator\",\"workspace\":\"-\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

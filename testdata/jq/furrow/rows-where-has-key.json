@@ -6,5 +6,10 @@
   "input": "epic-ls.json",
   "expected": "e-p9n4t season=spring\n",
   "count": 1,
-  "note": "Keep the rows whose free-form object has a key. Input: `furrow epic ls --all --all-repos --json`."
+  "note": "Keep the rows whose free-form object has a key. Input: `furrow epic ls --all --all-repos --json`.",
+  "sql": "select id, meta.season from stdin where closed is null and title = 'spring menu' and meta.season is not null",
+  "duckdb": "[{\"id\":\"e-p9n4t\",\"season\":\"spring\"}]\n",
+  "verdict": "shape",
+  "stage": 1,
+  "sql_note": "Columns instead of one string."
 }

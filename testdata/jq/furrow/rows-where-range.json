@@ -6,5 +6,9 @@
   "input": "ls.json",
   "expected": "t-5dj55\tinbox\t2026-12-10T22:00:00Z\tA bread that sings\nt-gbnwf\tbacklog\t2026-12-05T11:30:45Z\t特設ページを作る — 開店 9 時\nt-zfjes\tready\t2026-12-01T09:00:00Z\tBake a rye loaf\nt-yaqag\tin-progress\t2026-12-12T07:30:00Z\tTry a honey glaze on the rye loaf\n",
   "count": 4,
-  "note": "Keep the rows after an instant, compared as strings. Input: `furrow ls --all --all-repos --json`."
+  "note": "Keep the rows after an instant, compared as strings. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select id, lane, updated, left(title, 50) as title from stdin where updated > '2026-12-01T00:00:00Z'",
+  "duckdb": "[{\"id\":\"t-5dj55\",\"lane\":\"inbox\",\"updated\":\"2026-12-10 22:00:00+00\",\"title\":\"A bread that sings\"},\n{\"id\":\"t-gbnwf\",\"lane\":\"backlog\",\"updated\":\"2026-12-05 11:30:45+00\",\"title\":\"特設ページを作る — 開店 9 時\"},\n{\"id\":\"t-zfjes\",\"lane\":\"ready\",\"updated\":\"2026-12-01 09:00:00+00\",\"title\":\"Bake a rye loaf\"},\n{\"id\":\"t-yaqag\",\"lane\":\"in-progress\",\"updated\":\"2026-12-12 07:30:00+00\",\"title\":\"Try a honey glaze on the rye loaf\"}]\n",
+  "verdict": "same",
+  "stage": 4
 }

@@ -6,5 +6,10 @@
   "input": "show.json",
   "expected": "t-zfjes\nready\n100\n",
   "count": 9,
-  "note": "Print several values, one per line. Input: `furrow show <id> --json`."
+  "note": "Print several values, one per line. Input: `furrow show <id> --json`.",
+  "sql": "select id, lane, priority from stdin",
+  "duckdb": "[{\"id\":\"t-zfjes\",\"lane\":\"ready\",\"priority\":100}]\n",
+  "verdict": "shape",
+  "stage": 1,
+  "sql_note": "One row instead of one line per value."
 }

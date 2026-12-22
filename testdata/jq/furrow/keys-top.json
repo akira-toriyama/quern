@@ -6,5 +6,7 @@
   "input": "ls.json",
   "expected": "[\"actionable\",\"blocked_by\",\"checklist\",\"closed\",\"created\",\"deps\",\"id\",\"labels\",\"lane\",\"priority\",\"refs\",\"repos\",\"title\",\"updated\"]\n",
   "count": 28,
-  "note": "List the keys of the first row. An optional key that the row does not have is not in the list. Input: `furrow ls --all --all-repos --json`."
+  "note": "List the keys of the first row. An optional key that the row does not have is not in the list. Input: `furrow ls --all --all-repos --json`.",
+  "verdict": "none",
+  "sql_note": "A key that is missing from a row and a key that is null there are both NULL, so the keys of one row are not known. --describe answers the question behind the program: which columns exist."
 }

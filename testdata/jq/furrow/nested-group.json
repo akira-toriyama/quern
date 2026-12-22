@@ -6,5 +6,13 @@
   "input": "epic-show.json",
   "expected": "done: 1 [t-20m6q]\nin-progress: 1 [t-yaqag]\nready: 1 [t-zfjes]\n",
   "count": 1,
-  "note": "Group a nested list, and print the count and the ids of each group. Input: `furrow epic show <epic> --json`."
+  "note": "Group a nested list, and print the count and the ids of each group. Input: `furrow epic show <epic> --json`.",
+  "sql": "select t.lane, count(*) as n, list(t.id) as ids from stdin, unnest(tasks) u(t) group by t.lane order by t.lane",
+  "duckdb": "[{\"lane\":\"done\",\"n\":1,\"ids\":[\"t-20m6q\"]},\n{\"lane\":\"in-progress\",\"n\":1,\"ids\":[\"t-yaqag\"]},\n{\"lane\":\"ready\",\"n\":1,\"ids\":[\"t-zfjes\"]}]\n",
+  "verdict": "shape",
+  "stage": 3,
+  "gaps": [
+    "list aggregate"
+  ],
+  "sql_note": "Columns instead of one string, with the ids as a list."
 }

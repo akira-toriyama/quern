@@ -6,5 +6,10 @@
   "input": "ls.json",
   "expected": ",,,,FREQ=WEEKLY;BYDAY=MO,,,\n",
   "count": 3,
-  "note": "Filter, then print one column on one line. A null joins as an empty string. Input: `furrow ls --all --all-repos --json`."
+  "note": "Filter, then print one column on one line. A null joins as an empty string. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select repeat from stdin where closed is null",
+  "duckdb": "[{\"repeat\":null},\n{\"repeat\":null},\n{\"repeat\":null},\n{\"repeat\":null},\n{\"repeat\":\"FREQ=WEEKLY;BYDAY=MO\"},\n{\"repeat\":null},\n{\"repeat\":null},\n{\"repeat\":null}]\n",
+  "verdict": "shape",
+  "stage": 1,
+  "sql_note": "One row per value instead of one line, and NULL instead of an empty string."
 }

@@ -6,5 +6,9 @@
   "input": "windows.json",
   "expected": "作業メモ.txt\nDictionary\ndraft.txt\ncapsule-seed\npad.txt\n",
   "count": null,
-  "note": "Titles of the managed windows with no tag."
+  "note": "Titles of the managed windows with no tag.",
+  "sql": "select title from stdin where facet is not null and len(facet.tags) = 0",
+  "duckdb": "[{\"title\":\"作業メモ.txt\"},\n{\"title\":\"Dictionary\"},\n{\"title\":\"draft.txt\"},\n{\"title\":\"capsule-seed\"},\n{\"title\":\"pad.txt\"}]\n",
+  "verdict": "same",
+  "stage": 3
 }

@@ -6,5 +6,9 @@
   "input": "show.json",
   "expected": "recipe\n",
   "count": 2,
-  "note": "Print each entry of a nested list, one per line. Input: `furrow show <id> --json`."
+  "note": "Print each entry of a nested list, one per line. Input: `furrow show <id> --json`.",
+  "sql": "select unnest(labels) as label from stdin",
+  "duckdb": "[{\"label\":\"recipe\"}]\n",
+  "verdict": "same",
+  "stage": 3
 }

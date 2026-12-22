@@ -6,5 +6,9 @@
   "input": "note.json",
   "expected": "{\"appended\":31,\"updated\":\"2026-12-22T08:22:14Z\"}\n",
   "count": 13,
-  "note": "Pick the length of a string and a nested field. Input: `furrow note <id> <text> --json`."
+  "note": "Pick the length of a string and a nested field. Input: `furrow note <id> <text> --json`.",
+  "sql": "select length(appended) as appended, after.updated as updated from stdin",
+  "duckdb": "[{\"appended\":31,\"updated\":\"2026-12-22 08:22:14+00\"}]\n",
+  "verdict": "same",
+  "stage": 4
 }

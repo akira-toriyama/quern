@@ -6,5 +6,10 @@
   "input": "ls.json",
   "expected": "kitchen 2\nrecipe 3\n",
   "count": 1,
-  "note": "Filter, then count per list entry. Input: `furrow ls --all --all-repos --json`."
+  "note": "Filter, then count per list entry. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select label, count(*) as n from stdin, unnest(labels) u(label) where regexp_matches(title, 'rye|dough') group by label order by label",
+  "duckdb": "[{\"label\":\"kitchen\",\"n\":2},\n{\"label\":\"recipe\",\"n\":3}]\n",
+  "verdict": "shape",
+  "stage": 4,
+  "sql_note": "Columns instead of one string."
 }
