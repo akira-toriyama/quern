@@ -6,5 +6,9 @@
   "input": "show.json",
   "expected": "t-zfjes\tready\t2026-12-01T09:00:00Z\n",
   "count": 12,
-  "note": "Pick values as tab-separated text. Input: `furrow show <id> --json`."
+  "note": "Pick values as tab-separated text. Input: `furrow show <id> --json`.",
+  "sql": "select id, lane, updated from stdin",
+  "duckdb": "[{\"id\":\"t-zfjes\",\"lane\":\"ready\",\"updated\":\"2026-12-01 09:00:00+00\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

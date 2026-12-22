@@ -4,5 +4,7 @@
   "input": "brief.json",
   "expected": "3\n",
   "count": 29,
-  "note": "Count the distinct task objects at any depth. Input: `furrow brief --all-repos --json`."
+  "note": "Count the distinct task objects at any depth. Input: `furrow brief --all-repos --json`.",
+  "verdict": "none",
+  "sql_note": "SQL does not search JSON whose shape is unknown. When the lists are known, each one can be unnested and counted."
 }

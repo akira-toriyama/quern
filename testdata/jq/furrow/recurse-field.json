@@ -6,5 +6,7 @@
   "input": "set.json",
   "expected": "t-zfjes\nt-zfjes\n",
   "count": 41,
-  "note": "Find every id at any depth. Input: `furrow set <id> --value 5 --json`."
+  "note": "Find every id at any depth. Input: `furrow set <id> --value 5 --json`.",
+  "verdict": "none",
+  "sql_note": "SQL does not search JSON whose shape is unknown. When the shape is known, select after.id, before.id from stdin gives both ids."
 }

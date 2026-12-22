@@ -6,5 +6,15 @@
   "input": "stats.json",
   "expected": "{\"total\":7,\"drafts\":1,\"unlabeled\":2,\"keys\":[\"by_label\",\"by_lane\",\"by_repo\",\"drafts\",\"total\",\"unlabeled\",\"window\"]}\n",
   "count": 36,
-  "note": "Pick keys, and list all the keys beside them. Input: `furrow stats --all-repos --since 2026-11-01 --json`."
+  "note": "Pick keys, and list all the keys beside them. Input: `furrow stats --all-repos --since 2026-11-01 --json`.",
+  "sql": "select total, drafts, unlabeled, (select list(column_name order by column_name) from (describe stdin)) as keys from stdin",
+  "duckdb": "[{\"total\":7,\"drafts\":1,\"unlabeled\":2,\"keys\":[\"by_label\",\"by_lane\",\"by_repo\",\"drafts\",\"total\",\"unlabeled\",\"window\"]}]\n",
+  "verdict": "same",
+  "stage": 1,
+  "gaps": [
+    "describe",
+    "list aggregate",
+    "subquery"
+  ],
+  "sql_note": "In quern these are two runs: the columns, and --describe."
 }

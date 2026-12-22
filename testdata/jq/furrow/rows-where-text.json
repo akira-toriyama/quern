@@ -9,5 +9,9 @@
   "input": "ls.json",
   "expected": "{\"id\":\"t-px1xt\",\"lane\":\"ready\",\"title\":\"Clean the oven\"}\n{\"id\":\"t-z59dc\",\"lane\":\"done\",\"title\":\"Sell the old oven\"}\n",
   "count": 11,
-  "note": "Keep the rows whose title contains a string given on the command line. Input: `furrow ls --all --all-repos --json`."
+  "note": "Keep the rows whose title contains a string given on the command line. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select id, lane, left(title, 50) as title from stdin where contains(title, 'oven')",
+  "duckdb": "[{\"id\":\"t-px1xt\",\"lane\":\"ready\",\"title\":\"Clean the oven\"},\n{\"id\":\"t-z59dc\",\"lane\":\"done\",\"title\":\"Sell the old oven\"}]\n",
+  "verdict": "same",
+  "stage": 4
 }

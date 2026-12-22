@@ -4,5 +4,9 @@
   "input": "ls.json",
   "expected": "4\n",
   "count": 6,
-  "note": "Count the rows whose list is empty. Input: `furrow ls --all --all-repos --json`."
+  "note": "Count the rows whose list is empty. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select count(*) as n from stdin where len(labels) = 0",
+  "duckdb": "[{\"n\":4}]\n",
+  "verdict": "same",
+  "stage": 3
 }

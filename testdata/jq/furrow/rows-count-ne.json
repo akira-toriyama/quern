@@ -4,5 +4,10 @@
   "input": "ls-empty.json",
   "expected": "0\n",
   "count": 3,
-  "note": "Count the rows whose value is not one of two. The input is an empty array, so no column exists. Input: `furrow ls --all-repos -q 'title:nothing-like-this' --json`."
+  "note": "Count the rows whose value is not one of two. The input is an empty array, so no column exists. Input: `furrow ls --all-repos -q 'title:nothing-like-this' --json`.",
+  "sql": "select count(*) as n from stdin where lane not in ('done', 'icebox')",
+  "duckdb_error": "Binder Error: Referenced column \"lane\" not found in FROM clause!",
+  "verdict": "difference",
+  "stage": 2,
+  "sql_note": "The input is empty, so DuckDB does not know the column. quern gives zero rows (D-001), and so the count of jq."
 }

@@ -6,5 +6,9 @@
   "input": "ls.json",
   "expected": "t-5dj55\nt-j7gdw\nt-gbnwf\nt-zfjes\nt-px1xt\nt-yaqag\nt-8x1ja\nt-m3q7f\n",
   "count": 50,
-  "note": "Keep the rows whose value is not a given one. Input: `furrow ls --all --all-repos --json`."
+  "note": "Keep the rows whose value is not a given one. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select id from stdin where lane <> 'done'",
+  "duckdb": "[{\"id\":\"t-5dj55\"},\n{\"id\":\"t-j7gdw\"},\n{\"id\":\"t-gbnwf\"},\n{\"id\":\"t-zfjes\"},\n{\"id\":\"t-px1xt\"},\n{\"id\":\"t-yaqag\"},\n{\"id\":\"t-8x1ja\"},\n{\"id\":\"t-m3q7f\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

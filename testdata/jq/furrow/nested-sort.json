@@ -6,5 +6,9 @@
   "input": "stats.json",
   "expected": "[{\"repo\":\"acme/bakery\",\"count\":5},{\"repo\":\"acme/shop-site\",\"count\":2}]\n",
   "count": 3,
-  "note": "Sort a nested list. Input: `furrow stats --all-repos --since 2026-11-01 --json`."
+  "note": "Sort a nested list. Input: `furrow stats --all-repos --since 2026-11-01 --json`.",
+  "sql": "select r.repo, r.count from stdin, unnest(by_repo) u(r) order by r.repo",
+  "duckdb": "[{\"repo\":\"acme/bakery\",\"count\":5},\n{\"repo\":\"acme/shop-site\",\"count\":2}]\n",
+  "verdict": "same",
+  "stage": 3
 }

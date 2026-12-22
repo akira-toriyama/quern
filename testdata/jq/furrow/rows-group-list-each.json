@@ -6,5 +6,13 @@
   "input": "ls.json",
   "expected": "[{\"backlog\":[\"t-j7gdw\",\"t-gbnwf\"]},{\"done\":[\"t-20m6q\",\"t-z59dc\"]},{\"icebox\":[\"t-m3q7f\"]},{\"in-progress\":[\"t-yaqag\"]},{\"inbox\":[\"t-5dj55\"]},{\"ready\":[\"t-zfjes\",\"t-px1xt\"]},{\"waiting\":[\"t-8x1ja\"]}]\n",
   "count": 6,
-  "note": "List the ids of each group. Input: `furrow ls --all --all-repos --json`."
+  "note": "List the ids of each group. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select lane, list(id) as ids from stdin group by lane order by lane",
+  "duckdb": "[{\"lane\":\"backlog\",\"ids\":[\"t-j7gdw\",\"t-gbnwf\"]},\n{\"lane\":\"done\",\"ids\":[\"t-20m6q\",\"t-z59dc\"]},\n{\"lane\":\"icebox\",\"ids\":[\"t-m3q7f\"]},\n{\"lane\":\"in-progress\",\"ids\":[\"t-yaqag\"]},\n{\"lane\":\"inbox\",\"ids\":[\"t-5dj55\"]},\n{\"lane\":\"ready\",\"ids\":[\"t-zfjes\",\"t-px1xt\"]},\n{\"lane\":\"waiting\",\"ids\":[\"t-8x1ja\"]}]\n",
+  "verdict": "shape",
+  "stage": 2,
+  "gaps": [
+    "list aggregate"
+  ],
+  "sql_note": "Rows with a lane and its ids instead of objects keyed by the lane."
 }

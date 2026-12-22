@@ -6,5 +6,10 @@
   "input": "epic-ls.json",
   "expected": "e-rpfha someday standing=true active=false repos=acme/bakery\ne-8txmz wishes standing=true active=false repos=acme/shop-site\n",
   "count": 26,
-  "note": "Keep the rows whose title matches a regular expression in any letter case. Input: `furrow epic ls --all --all-repos --json`."
+  "note": "Keep the rows whose title matches a regular expression in any letter case. Input: `furrow epic ls --all --all-repos --json`.",
+  "sql": "select id, title, standing, active, repos from stdin where regexp_matches(title, '^(Someday|wishes|suppliers)$', 'i')",
+  "duckdb": "[{\"id\":\"e-rpfha\",\"title\":\"someday\",\"standing\":true,\"active\":false,\"repos\":[\"acme/bakery\"]},\n{\"id\":\"e-8txmz\",\"title\":\"wishes\",\"standing\":true,\"active\":false,\"repos\":[\"acme/shop-site\"]}]\n",
+  "verdict": "shape",
+  "stage": 4,
+  "sql_note": "Columns instead of one string, with the list as JSON."
 }

@@ -6,5 +6,12 @@
   "input": "ls.json",
   "expected": "[10,4]\n",
   "count": 42,
-  "note": "Answer two questions in one program: all rows, and the rows whose list is empty. Input: `furrow ls --all --all-repos --json`."
+  "note": "Answer two questions in one program: all rows, and the rows whose list is empty. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select count(*) as total, count(*) filter (where len(labels) = 0) as unlabeled from stdin",
+  "duckdb": "[{\"total\":10,\"unlabeled\":4}]\n",
+  "verdict": "same",
+  "stage": 3,
+  "gaps": [
+    "filter"
+  ]
 }

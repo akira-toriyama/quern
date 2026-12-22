@@ -6,5 +6,10 @@
   "input": "ls.json",
   "expected": "t-5dj55 inbox vnull enull p100 \nt-j7gdw backlog v2 e3 p100 design/print\nt-gbnwf backlog v3 e3 p110 design/print,web\nt-zfjes ready v4 e2 p100 recipe\nt-px1xt ready v3 e1 p110 kitchen\nt-yaqag in-progress v3 e2 p100 kitchen,recipe\nt-8x1ja waiting v1 enull p100 \nt-20m6q done v5 e2 p100 kitchen,recipe\nt-z59dc done v2 e4 p110 \nt-m3q7f icebox v1 e1 p100 \n",
   "count": 23,
-  "note": "Pick columns, with a list joined into one string. A row with no value prints the word null, and an empty list prints nothing. Input: `furrow ls --all --all-repos --json`."
+  "note": "Pick columns, with a list joined into one string. A row with no value prints the word null, and an empty list prints nothing. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select id, lane, value, effort, priority, labels from stdin",
+  "duckdb": "[{\"id\":\"t-5dj55\",\"lane\":\"inbox\",\"value\":null,\"effort\":null,\"priority\":100,\"labels\":[]},\n{\"id\":\"t-j7gdw\",\"lane\":\"backlog\",\"value\":2,\"effort\":3,\"priority\":100,\"labels\":[\"design/print\"]},\n{\"id\":\"t-gbnwf\",\"lane\":\"backlog\",\"value\":3,\"effort\":3,\"priority\":110,\"labels\":[\"design/print\",\"web\"]},\n{\"id\":\"t-zfjes\",\"lane\":\"ready\",\"value\":4,\"effort\":2,\"priority\":100,\"labels\":[\"recipe\"]},\n{\"id\":\"t-px1xt\",\"lane\":\"ready\",\"value\":3,\"effort\":1,\"priority\":110,\"labels\":[\"kitchen\"]},\n{\"id\":\"t-yaqag\",\"lane\":\"in-progress\",\"value\":3,\"effort\":2,\"priority\":100,\"labels\":[\"kitchen\",\"recipe\"]},\n{\"id\":\"t-8x1ja\",\"lane\":\"waiting\",\"value\":1,\"effort\":null,\"priority\":100,\"labels\":[]},\n{\"id\":\"t-20m6q\",\"lane\":\"done\",\"value\":5,\"effort\":2,\"priority\":100,\"labels\":[\"kitchen\",\"recipe\"]},\n{\"id\":\"t-z59dc\",\"lane\":\"done\",\"value\":2,\"effort\":4,\"priority\":110,\"labels\":[]},\n{\"id\":\"t-m3q7f\",\"lane\":\"icebox\",\"value\":1,\"effort\":1,\"priority\":100,\"labels\":[]}]\n",
+  "verdict": "shape",
+  "stage": 1,
+  "sql_note": "Columns instead of one string, with the list as JSON."
 }

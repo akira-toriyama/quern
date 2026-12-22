@@ -6,5 +6,14 @@
   "input": "epic-ls.json",
   "expected": "owner=Ann \"Crumb\" Lee\nseason=spring\n",
   "count": 1,
-  "note": "Print the entries of a free-form object as key=value. Input: `furrow epic ls --all --all-repos --json`."
+  "note": "Print the entries of a free-form object as key=value. Input: `furrow epic ls --all --all-repos --json`.",
+  "sql": "select key, value->>'$' as value from stdin, json_each(meta) where value->>'$' is not null order by key limit 14",
+  "duckdb": "[{\"key\":\"owner\",\"value\":\"Ann \\\"Crumb\\\" Lee\"},\n{\"key\":\"season\",\"value\":\"spring\"}]\n",
+  "verdict": "shape",
+  "stage": 1,
+  "gaps": [
+    "->>",
+    "json_each"
+  ],
+  "sql_note": "Two columns instead of one string."
 }

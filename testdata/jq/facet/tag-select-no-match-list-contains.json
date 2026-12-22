@@ -1,0 +1,15 @@
+{
+  "jq": ".[] | select(.facet.tags[]? == \"web\") | .title",
+  "flags": [
+    "-r"
+  ],
+  "input": "windows-untagged.json",
+  "expected": "",
+  "count": null,
+  "note": "Titles of the windows that carry a tag, when no window has any tag: no output. The SQL asks with list_contains instead of any.",
+  "sql": "select title from stdin where list_contains(facet.tags, 'web')",
+  "duckdb_error": "Conversion Error: Malformed JSON at byte 0 of input: unexpected character.  Input: \"web\"",
+  "verdict": "difference",
+  "stage": 3,
+  "sql_note": "Every list is empty, so DuckDB gives them the type JSON[] and cannot read web as JSON. quern gives zero rows (decided on 2026-12-22)."
+}

@@ -4,5 +4,12 @@
   "input": "show.json",
   "expected": "1\n",
   "count": 1,
-  "note": "Do arithmetic on the length of a list. Input: `furrow show <id> --json`."
+  "note": "Do arithmetic on the length of a list. Input: `furrow show <id> --json`.",
+  "sql": "select len(checklist) - 1 as n from stdin",
+  "duckdb": "[{\"n\":1}]\n",
+  "verdict": "same",
+  "stage": 3,
+  "gaps": [
+    "arithmetic"
+  ]
 }

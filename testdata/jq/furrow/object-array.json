@@ -6,5 +6,9 @@
   "input": "show.json",
   "expected": "[\"t-zfjes\",\"ready\",[\"acme/bakery\"]]\n",
   "count": 14,
-  "note": "Pick values into a JSON array. Input: `furrow show <id> --json`."
+  "note": "Pick values into a JSON array. Input: `furrow show <id> --json`.",
+  "sql": "select id, lane, repos from stdin",
+  "duckdb": "[{\"id\":\"t-zfjes\",\"lane\":\"ready\",\"repos\":[\"acme/bakery\"]}]\n",
+  "verdict": "same",
+  "stage": 1
 }

@@ -6,5 +6,10 @@
   "input": "ls.json",
   "expected": "{\"backlog\":2,\"done\":2,\"icebox\":1,\"in-progress\":1,\"inbox\":1,\"ready\":2,\"waiting\":1}\n",
   "count": 47,
-  "note": "Count the rows per value, as one object. Input: `furrow ls --all --all-repos --json`."
+  "note": "Count the rows per value, as one object. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select lane, count(*) as n from stdin group by lane order by lane",
+  "duckdb": "[{\"lane\":\"backlog\",\"n\":2},\n{\"lane\":\"done\",\"n\":2},\n{\"lane\":\"icebox\",\"n\":1},\n{\"lane\":\"in-progress\",\"n\":1},\n{\"lane\":\"inbox\",\"n\":1},\n{\"lane\":\"ready\",\"n\":2},\n{\"lane\":\"waiting\",\"n\":1}]\n",
+  "verdict": "shape",
+  "stage": 2,
+  "sql_note": "One row per group instead of one object."
 }

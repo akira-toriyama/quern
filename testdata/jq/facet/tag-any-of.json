@@ -6,5 +6,12 @@
   "input": "windows.json",
   "expected": "review.txt\nadmin — -zsh — 141×42\n",
   "count": null,
-  "note": "Titles of the windows that carry at least one of two tags."
+  "note": "Titles of the windows that carry at least one of two tags.",
+  "sql": "select title from stdin where 'web' = any(facet.tags) or 'review' = any(facet.tags)",
+  "duckdb": "[{\"title\":\"review.txt\"},\n{\"title\":\"admin — -zsh — 141×42\"}]\n",
+  "verdict": "same",
+  "stage": 1,
+  "gaps": [
+    "= any(list)"
+  ]
 }

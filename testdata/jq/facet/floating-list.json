@@ -6,5 +6,9 @@
   "input": "windows.json",
   "expected": "59\tTextEdit\tdraft.txt\n62\tFinder\tcapsule-seed\n64\tTextEdit\tpad.txt\n",
   "count": null,
-  "note": "Windows that float."
+  "note": "Windows that float.",
+  "sql": "select id, app, title from stdin where facet.floating",
+  "duckdb": "[{\"id\":59,\"app\":\"TextEdit\",\"title\":\"draft.txt\"},\n{\"id\":62,\"app\":\"Finder\",\"title\":\"capsule-seed\"},\n{\"id\":64,\"app\":\"TextEdit\",\"title\":\"pad.txt\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

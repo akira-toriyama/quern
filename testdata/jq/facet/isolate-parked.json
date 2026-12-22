@@ -6,5 +6,9 @@
   "input": "windows-isolate.json",
   "expected": "55\tTerminal\tadmin — -zsh — 141×42\n62\tFinder\tcapsule-seed\n",
   "count": null,
-  "note": "Windows that an isolate desktop parked because they do not match."
+  "note": "Windows that an isolate desktop parked because they do not match.",
+  "sql": "select id, app, title from stdin where facet.parked",
+  "duckdb": "[{\"id\":55,\"app\":\"Terminal\",\"title\":\"admin — -zsh — 141×42\"},\n{\"id\":62,\"app\":\"Finder\",\"title\":\"capsule-seed\"}]\n",
+  "verdict": "same",
+  "stage": 1
 }

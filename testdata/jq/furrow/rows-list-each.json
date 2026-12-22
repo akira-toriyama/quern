@@ -6,5 +6,10 @@
   "input": "revisit.json",
   "expected": "t-5dj55 A bread that sings — no-repo,value-unset,effort-unset\nt-j7gdw Paint the shop sign — stale\nt-zfjes Bake a rye loaf — dep-done\n",
   "count": 2,
-  "note": "Pick columns, with one field of each nested object joined into one string. Input: `furrow revisit --all-repos --json`."
+  "note": "Pick columns, with one field of each nested object joined into one string. Input: `furrow revisit --all-repos --json`.",
+  "sql": "select id, title, s.code from stdin, unnest(signals) u(s)",
+  "duckdb": "[{\"id\":\"t-5dj55\",\"title\":\"A bread that sings\",\"code\":\"no-repo\"},\n{\"id\":\"t-5dj55\",\"title\":\"A bread that sings\",\"code\":\"value-unset\"},\n{\"id\":\"t-5dj55\",\"title\":\"A bread that sings\",\"code\":\"effort-unset\"},\n{\"id\":\"t-j7gdw\",\"title\":\"Paint the shop sign\",\"code\":\"stale\"},\n{\"id\":\"t-zfjes\",\"title\":\"Bake a rye loaf\",\"code\":\"dep-done\"}]\n",
+  "verdict": "shape",
+  "stage": 3,
+  "sql_note": "One row per signal instead of the codes joined into one string."
 }

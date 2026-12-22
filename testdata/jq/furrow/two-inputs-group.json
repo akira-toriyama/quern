@@ -9,5 +9,14 @@
   "input": "ls.json",
   "expected": "icebox 1\nwaiting 1\n",
   "count": 6,
-  "note": "Keep the rows whose epic passes a filter in a second input, then count per value. Input: `furrow ls --all --all-repos --json`."
+  "note": "Keep the rows whose epic passes a filter in a second input, then count per value. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select lane, count(*) as n from stdin where epic in (select id from read_json('inputs/epic-ls.json', sample_size=-1) where standing and closed is null) group by lane order by lane",
+  "duckdb": "[{\"lane\":\"icebox\",\"n\":1},\n{\"lane\":\"waiting\",\"n\":1}]\n",
+  "verdict": "shape",
+  "stage": 2,
+  "gaps": [
+    "second input",
+    "subquery"
+  ],
+  "sql_note": "Columns instead of one string."
 }

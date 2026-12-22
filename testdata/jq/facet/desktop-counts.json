@@ -6,5 +6,10 @@
   "input": "windows.json",
   "expected": "[{\"desktop\":null,\"windows\":32},{\"desktop\":1,\"windows\":9}]\n",
   "count": null,
-  "note": "How many windows each mac desktop has. A null desktop is a group of its own, and comes first."
+  "note": "How many windows each mac desktop has. A null desktop is a group of its own, and comes first.",
+  "sql": "select desktop, count(*) as windows from stdin group by desktop order by desktop",
+  "duckdb": "[{\"desktop\":1,\"windows\":9},\n{\"desktop\":null,\"windows\":32}]\n",
+  "verdict": "shape",
+  "stage": 2,
+  "sql_note": "NULL comes last instead of first."
 }
