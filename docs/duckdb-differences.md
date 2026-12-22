@@ -335,7 +335,7 @@ element that mixes types:
 
 | The other side | How quern compares |
 |---|---|
-| A text: `=`, `in`, `like`, `<`, `case`, `\|\|`, `coalesce(v, '…')`, text functions | By the characters of the value, without the quotes of JSON. The number `10` and the string `"10"` both equal `'10'`. |
+| A text: `=`, `in`, `like`, `<`, `case`, `\|\|`, `coalesce(v, '…')`, text functions | As text: a number as the input wrote it, and a string without the quotes and escapes of JSON. `1.50` equals `'1.50'` and not `'1.5'`. The number `10` and the string `"10"` both equal `'10'`. |
 | A number or a boolean | As numbers, without rounding. A string is converted. If one cannot be, the query stops, as in DuckDB. |
 | Another value of the column: `order by`, `min`, `max`, `group by`, `distinct` | By type first: false, true, numbers, strings, arrays, objects. `1` and `1.0` are one value. `10` and `"10"` are two. |
 
