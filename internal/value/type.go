@@ -7,6 +7,23 @@
 // JSON, writing a literal and comparing: a kind that only a CAST produces is
 // added together with the CAST.
 //
+// What the values mean is DuckDB 2.0.1's too, and lives here so that every
+// stage agrees on it:
+//
+//   - NumberLiteral and NegateLiteral type a number as the query wrote it.
+//   - MixType and CompareType give the one type that two types are brought to,
+//     for values that share a place and for the two sides of a comparison.
+//   - CheckCast says whether a conversion exists and Cast converts one value,
+//     reading and printing times in the query's zone (Zone).
+//   - Eq, Lt and the rest compare two values of one type with SQL's NULL; And,
+//     Or and Not are its logic; Order is ORDER BY; Value.AppendKey gives the
+//     groups of GROUP BY and DISTINCT.
+//
+// A conversion that DuckDB has and this package lacks is an error that says
+// so (diag.UnsupportedSyntax), never another answer. The tests state what
+// DuckDB answered and the SQL that gave it; duckdb_test.go says how to
+// measure again.
+//
 // It does no I/O and knows no SQL syntax.
 package value
 
