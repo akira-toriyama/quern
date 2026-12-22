@@ -2,6 +2,7 @@ package load
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -272,19 +273,12 @@ func (r *manyKeys) Read(p []byte) (int, error) {
 		if r.at == r.rows {
 			return 0, io.EOF
 		}
-		r.line = []byte(`{"level":"info","attr_` + strings.Repeat("x", 4) + string(rune('a'+r.at%26)) + itoa(r.at) + `":1}` + "\n")
+		r.line = fmt.Appendf(nil, "{\"level\":\"info\",\"attr_%d\":1}\n", r.at)
 		r.at++
 	}
 	n := copy(p, r.line)
 	r.line = r.line[n:]
 	return n, nil
-}
-
-func itoa(n int) string {
-	if n < 10 {
-		return string(rune('0' + n))
-	}
-	return itoa(n/10) + string(rune('0'+n%10))
 }
 
 // 20,000 rows with 20,000 keys would be 400 million cells.
