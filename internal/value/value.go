@@ -5,7 +5,6 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // Value is one SQL datum. The zero Value is NULL, so a row made with make
@@ -185,9 +184,12 @@ func (v Value) Elems() []Value { return v.elems }
 // Text returns a scalar as text: the string it was read from when it kept
 // one, else the form DuckDB's CAST(v AS VARCHAR) gives. NULL is "NULL". A
 // LIST, a STRUCT and a MAP have no text of their own, because their field
-// names are in the Type: Text returns "" and the caller walks Elems. A
+// names are in the Type: Text returns "" and the caller walks Elems.
+//
+// Two things need what Text does not have, and Cast to VARCHAR has both. A
 // TIMESTAMPTZ without a source comes out in UTC, because the time zone of the
-// query is in the Table: the caller that has it formats Int64 itself.
+// query is in the Table. A DECIMAL whose type has no digit before the point
+// comes out as 0.5 where DuckDB prints .5, because the width is in the Type.
 func (v Value) Text() string {
 	if src, ok := v.Source(); ok {
 		return src
@@ -208,29 +210,18 @@ func (v Value) Text() string {
 		return v.text
 	case KindUUID:
 		return uuidText(v.Uint128())
-	case KindDouble, KindDate, KindTime, KindTimestamp, KindTimestampTZ:
-		return v.unmatchedText()
+	case KindDouble:
+		return doubleText(v.Float64())
+	case KindDate:
+		return dateText(v.Int64())
+	case KindTime:
+		return clockText(v.Int64())
+	case KindTimestamp:
+		return timestampText(v.Int64())
+	case KindTimestampTZ:
+		return timestampTZText(v.Int64(), nil)
 	}
 	return ""
-}
-
-// unmatchedText prints the kinds whose text is not matched to DuckDB yet: the
-// digits of a DOUBLE, and a date or time that a query computed. A value read
-// from the input never gets here for the date and time kinds, because it
-// keeps its source.
-func (v Value) unmatchedText() string {
-	switch v.kind {
-	case KindDouble:
-		return strconv.FormatFloat(v.Float64(), 'g', -1, 64)
-	case KindDate:
-		return time.Unix(v.Int64()*86400, 0).UTC().Format(time.DateOnly)
-	case KindTime:
-		return time.UnixMicro(v.Int64()).UTC().Format("15:04:05.999999")
-	case KindTimestamp:
-		return time.UnixMicro(v.Int64()).UTC().Format("2006-01-02 15:04:05.999999")
-	default:
-		return time.UnixMicro(v.Int64()).UTC().Format(time.RFC3339Nano)
-	}
 }
 
 func int128Text(hi int64, lo uint64) string {
