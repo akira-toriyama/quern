@@ -279,7 +279,8 @@ func parseClock(s string) (micros int64, pos int, ok bool) {
 		}
 		hour = hour*10 + int64(s[pos]-'0')
 	}
-	if pos >= len(s) || s[pos] != ':' {
+	// Ten digits of hours are more microseconds than 64 bits hold.
+	if pos >= len(s) || s[pos] != ':' || hour >= math.MaxInt64/microsPerHour {
 		return 0, pos, false
 	}
 	pos++

@@ -96,7 +96,8 @@ func parseInteger(s string, k Kind) (Value, outcome) {
 	// DuckDB collects the digits on either side of the point before it looks at
 	// the exponent, so they have to fit on their own: in 64 bits for an INTEGER
 	// and a BIGINT, where digits after the point that do not fit are dropped,
-	// and else in the type itself, where they are an error.
+	// and else in the type itself, where they are an error. The dropped digits
+	// still round here: '0.9999999999999999999e18' is 10^18, one less in DuckDB.
 	store := k
 	if k == KindInteger {
 		store = KindBigInt

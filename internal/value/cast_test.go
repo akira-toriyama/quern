@@ -587,6 +587,8 @@ func TestCast_stringToTime(t *testing.T) {
 		{via: "TIME", in: "24:00:00", want: "24:00:00"},
 		{via: "TIME", in: "24:00:01", want: failed},
 		{via: "TIME", in: "25:00", want: failed},
+		{via: "TIME", in: "3000000000:00:00", want: failed},
+		{via: "TIME", in: "5124095577:00:00", want: failed},
 		{via: "TIME", in: "99:00:00", want: failed},
 		{via: "TIME", in: "17:60", want: failed},
 		{via: "TIME", in: "17:10:60", want: failed},
@@ -627,6 +629,7 @@ func TestCast_stringToTimestamp(t *testing.T) {
 		{via: "TIMESTAMP", in: "2026-12-16 17:10:00.1234567", want: "2026-12-16 17:10:00.123456"},
 		{via: "TIMESTAMP", in: "2026-12-16 24:00:00", want: "2026-12-17 00:00:00"},
 		{via: "TIMESTAMP", in: "2026-12-16 24:00:01", want: failed},
+		{via: "TIMESTAMP", in: "2026-12-16 5124095577:00:00", want: failed},
 		// What follows the time.
 		{via: "TIMESTAMP", in: "2026-12-16T17:10:00Z", want: "2026-12-16 17:10:00"},
 		{via: "TIMESTAMP", in: "2026-12-16T17:10:00+09:00", want: "2026-12-16 17:10:00"},
