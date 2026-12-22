@@ -1,0 +1,169 @@
+package parse
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/akira-toriyama/quern/internal/ast"
+	"github.com/akira-toriyama/quern/internal/diag"
+)
+
+// dump writes a query with every operator in front of its operands, so that a
+// test shows which operand belongs to which operator:
+//
+//	select (= lane 'ready') as x | from stdin | where … | order … | limit …
+func dump(q *ast.Query) string {
+	var items []string
+	for _, item := range q.Select {
+		items = append(items, dumpExpr(item.Expr)+dumpAlias(item.Alias))
+	}
+	out := []string{"select " + strings.Join(items, ", ")}
+	if q.From != nil {
+		out = append(out, "from "+dumpIdent(q.From.Name)+dumpAlias(q.From.Alias))
+	}
+	if q.Where != nil {
+		out = append(out, "where "+dumpExpr(q.Where))
+	}
+	if len(q.OrderBy) > 0 {
+		items = nil
+		for _, item := range q.OrderBy {
+			s := dumpExpr(item.Expr)
+			if item.Desc {
+				s += " desc"
+			}
+			items = append(items, s+[]string{"", " nulls first", " nulls last"}[item.Nulls])
+		}
+		out = append(out, "order "+strings.Join(items, ", "))
+	}
+	if q.Limit != nil {
+		out = append(out, "limit "+dumpExpr(q.Limit))
+	}
+	if q.Offset != nil {
+		out = append(out, "offset "+dumpExpr(q.Offset))
+	}
+	return strings.Join(out, " | ")
+}
+
+func dumpAlias(alias *ast.Ident) string {
+	if alias == nil {
+		return ""
+	}
+	return " as " + dumpIdent(*alias)
+}
+
+func dumpIdent(name ast.Ident) string {
+	if name.Quoted {
+		return `"` + name.Name + `"`
+	}
+	return name.Name
+}
+
+var opNames = map[ast.BinaryOp]string{
+	ast.OpEq: "=", ast.OpNe: "!=", ast.OpLt: "<", ast.OpLe: "<=", ast.OpGt: ">", ast.OpGe: ">=",
+	ast.OpDistinct: "distinct", ast.OpNotDistinct: "same", ast.OpAnd: "and", ast.OpOr: "or",
+}
+
+func dumpExpr(x ast.Expr) string {
+	list := func(name string, not bool, xs ...ast.Expr) string {
+		if not {
+			name = "not-" + name
+		}
+		for _, x := range xs {
+			name += " " + dumpExpr(x)
+		}
+		return "(" + name + ")"
+	}
+	switch n := x.(type) {
+	case *ast.Star:
+		if n.Table != nil {
+			return dumpIdent(*n.Table) + ".*"
+		}
+		return "*"
+	case *ast.ColumnRef:
+		var parts []string
+		for _, part := range n.Path {
+			parts = append(parts, dumpIdent(part))
+		}
+		return strings.Join(parts, ".")
+	case *ast.Field:
+		return "(field " + dumpExpr(n.X) + " " + dumpIdent(n.Name) + ")"
+	case *ast.Index:
+		return list("index", false, n.X, n.Index)
+	case *ast.Literal:
+		switch n.Kind {
+		case ast.LiteralNull:
+			return "null"
+		case ast.LiteralString:
+			return "'" + n.Text + "'"
+		}
+		return n.Text
+	case *ast.Unary:
+		return list(map[ast.UnaryOp]string{ast.OpNot: "not", ast.OpNeg: "neg"}[n.Op], false, n.X)
+	case *ast.Binary:
+		return list(opNames[n.Op], false, n.Left, n.Right)
+	case *ast.IsNull:
+		return list("null?", n.Not, n.X)
+	case *ast.In:
+		return list("in", n.Not, append([]ast.Expr{n.X}, n.List...)...)
+	case *ast.Like:
+		if n.Escape != nil {
+			return list("like", n.Not, n.X, n.Pattern, n.Escape)
+		}
+		return list("like", n.Not, n.X, n.Pattern)
+	case *ast.Call:
+		return list("call "+dumpIdent(n.Name), false, n.Args...)
+	}
+	return fmt.Sprintf("<%T>", x)
+}
+
+// children returns the nodes and names directly under x, in the order of the
+// text.
+func children(x ast.Expr) (exprs []ast.Expr, spans []diag.Span) {
+	switch n := x.(type) {
+	case *ast.Star:
+		if n.Table != nil {
+			spans = append(spans, n.Table.Span)
+		}
+	case *ast.ColumnRef:
+		for _, part := range n.Path {
+			spans = append(spans, part.Span)
+		}
+	case *ast.Field:
+		exprs, spans = []ast.Expr{n.X}, []diag.Span{n.Name.Span}
+	case *ast.Index:
+		exprs = []ast.Expr{n.X, n.Index}
+	case *ast.Unary:
+		exprs = []ast.Expr{n.X}
+	case *ast.Binary:
+		exprs, spans = []ast.Expr{n.Left, n.Right}, []diag.Span{n.OpSpan}
+	case *ast.IsNull:
+		exprs = []ast.Expr{n.X}
+	case *ast.In:
+		exprs = append([]ast.Expr{n.X}, n.List...)
+	case *ast.Like:
+		exprs = []ast.Expr{n.X, n.Pattern}
+		if n.Escape != nil {
+			exprs = append(exprs, n.Escape)
+		}
+	case *ast.Call:
+		exprs, spans = n.Args, []diag.Span{n.Name.Span}
+	}
+	return exprs, spans
+}
+
+// roots returns the expressions of q that are under no other expression.
+func roots(q *ast.Query) []ast.Expr {
+	var out []ast.Expr
+	for _, item := range q.Select {
+		out = append(out, item.Expr)
+	}
+	for _, item := range q.OrderBy {
+		out = append(out, item.Expr)
+	}
+	for _, x := range []ast.Expr{q.Where, q.Limit, q.Offset} {
+		if x != nil {
+			out = append(out, x)
+		}
+	}
+	return out
+}

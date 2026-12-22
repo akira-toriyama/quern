@@ -37,8 +37,9 @@ const (
 
 var usage = fmt.Sprintf(`quern reads JSON from standard input and queries it with SQL.
 
-This build runs only "select <columns> from stdin" and "select * from stdin".
-Any other query stops with an unsupported-syntax error.
+This build runs only a select list of column names and * from stdin. Any other
+SQL that DuckDB runs stops with an unsupported-syntax error, and SQL that is
+wrong with a sql-syntax error.
 
 Usage:
   quern "<query>"

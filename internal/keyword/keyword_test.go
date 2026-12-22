@@ -26,6 +26,57 @@ func TestLookup(t *testing.T) {
 	}
 }
 
+// Running `select id W from t`, `select W from t` and `select W(n) from t` on
+// DuckDB 2.0.1 gave these answers (2026-12-22).
+func TestNamePositions(t *testing.T) {
+	cases := []struct {
+		word                        string
+		column, bareAlias, function bool
+	}{
+		{"lane", true, true, true},
+		{"value", true, true, true},
+		{"VALUE", true, true, true},
+		{"day", true, false, true},
+		{"DAY", true, false, true},
+		{"over", true, false, true},
+		{"position", true, true, true},
+		{"values", true, true, false},
+		{"coalesce", true, true, true},
+		{"left", false, false, true},
+		{"at", false, false, true},
+		{"select", false, false, false},
+		{"end", false, false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.word, func(t *testing.T) {
+			if got := IsColumn(c.word); got != c.column {
+				t.Errorf("IsColumn = %v, want %v", got, c.column)
+			}
+			if got := IsBareAlias(c.word); got != c.bareAlias {
+				t.Errorf("IsBareAlias = %v, want %v", got, c.bareAlias)
+			}
+			if got := IsFunction(c.word); got != c.function {
+				t.Errorf("IsFunction = %v, want %v", got, c.function)
+			}
+		})
+	}
+}
+
+// The words of the smaller lists must be keywords, or a typing mistake in them
+// would go unseen.
+func TestNamePositions_ListsHoldKeywords(t *testing.T) {
+	for word := range needsAs() {
+		if !IsColumn(word) || Lookup(word) == 0 {
+			t.Errorf("%q needs no AS: it is no keyword that can be a column", word)
+		}
+	}
+	for word := range callable() {
+		if Lookup(word) != ColumnName {
+			t.Errorf("%q has the class %04b, want only ColumnName", word, Lookup(word))
+		}
+	}
+}
+
 // 508 rows of duckdb_keywords() name 502 words, because six are in two classes.
 func TestLookup_HoldsTheWholeList(t *testing.T) {
 	perClass := map[Class]int{}

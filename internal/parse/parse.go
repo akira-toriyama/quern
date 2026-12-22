@@ -2,26 +2,30 @@
 // only what the text says: it knows no column, no type and no function, so the
 // same text parses the same way over any input.
 //
-// It separates two failures, because the caller's next step differs. A query
-// that DuckDB would run and quern cannot read yet is unsupported-syntax; text
-// that is not SQL is sql-syntax. Both carry the span of the token that stopped
-// the parse.
+// It reads the first stage of docs/design.md, "Filter and print", with the
+// precedence of DuckDB 2.0.1. The grammar it follows is DuckDB's own
+// (src/parser/peg/grammar/statements/select.gram and expression.gram).
 //
-// This build reads `select <columns> from <table>` and `select * from <table>`
-// and stops at anything else with unsupported-syntax.
+// It separates two failures, because the caller's next step differs, and it
+// reads from left to right and stops at the first of either:
+//
+//   - unsupported-syntax: a construct that DuckDB has and this package does not
+//     read. It is raised where the construct starts, and what follows is not
+//     checked, because mending the rest would not make the query run.
+//   - sql-syntax: DuckDB would not run the query either. A query that DuckDB
+//     runs never gets this kind: testdata/duckdb-runs.sql lists such queries.
+//
+// An expression nests at most maxDepth levels. A chain of AND or OR does not
+// count, as in DuckDB: `a or b or c …` is as deep a tree as it is long.
 package parse
 
 import (
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/keyword"
 )
-
-const supported = `this build runs only "select <columns> from stdin" and "select * from stdin"`
 
 // Parse reads one query. The error, if any, is a *diag.Error.
 func Parse(sql string) (*ast.Query, error) {
@@ -33,190 +37,475 @@ func Parse(sql string) (*ast.Query, error) {
 	return p.query()
 }
 
-type tokenKind uint8
-
-const (
-	tokEOF tokenKind = iota
-	tokIdent
-	tokQuotedIdent
-	tokStar
-	tokComma
-	tokSemicolon
-	// tokOther is text this build's grammar has no use for: a number, a
-	// string, an operator.
-	tokOther
-)
-
-type token struct {
-	kind tokenKind
-	span diag.Span
-	// text is the name of an identifier, with the quotes of a quoted one
-	// removed and a doubled quote undone.
-	text string
-}
-
-func lex(sql string) ([]token, error) {
-	var tokens []token
-	for i := 0; i < len(sql); {
-		r, size := utf8.DecodeRuneInString(sql[i:])
-		start := i
-		switch {
-		case unicode.IsSpace(r):
-			i += size
-			continue
-		case r == '*':
-			i += size
-			tokens = append(tokens, token{kind: tokStar, span: diag.Span{Offset: start, Length: size}})
-		case r == ',':
-			i += size
-			tokens = append(tokens, token{kind: tokComma, span: diag.Span{Offset: start, Length: size}})
-		case r == ';':
-			i += size
-			tokens = append(tokens, token{kind: tokSemicolon, span: diag.Span{Offset: start, Length: size}})
-		case r == '"':
-			name, end, ok := quotedIdent(sql, start)
-			if !ok {
-				return nil, diag.Errorf(diag.SQLSyntax, "the quoted name that starts here has no closing %q", `"`).
-					At(diag.Span{Offset: start, Length: len(sql) - start})
-			}
-			i = end
-			tokens = append(tokens, token{kind: tokQuotedIdent, span: diag.Span{Offset: start, Length: end - start}, text: name})
-		case isIdentStart(r):
-			i += size
-			for i < len(sql) {
-				r, size := utf8.DecodeRuneInString(sql[i:])
-				if !isIdentPart(r) {
-					break
-				}
-				i += size
-			}
-			tokens = append(tokens, token{kind: tokIdent, span: diag.Span{Offset: start, Length: i - start}, text: sql[start:i]})
-		default:
-			i += size
-			tokens = append(tokens, token{kind: tokOther, span: diag.Span{Offset: start, Length: size}})
-		}
-	}
-	return append(tokens, token{kind: tokEOF, span: diag.Span{Offset: len(sql)}}), nil
-}
-
-// quotedIdent reads the "quoted name" that starts at start and returns the
-// name and the offset just past its closing quote.
-func quotedIdent(sql string, start int) (name string, end int, ok bool) {
-	var b strings.Builder
-	for i := start + 1; i < len(sql); i++ {
-		if sql[i] != '"' {
-			b.WriteByte(sql[i])
-			continue
-		}
-		if i+1 < len(sql) && sql[i+1] == '"' {
-			b.WriteByte('"')
-			i++
-			continue
-		}
-		return b.String(), i + 1, true
-	}
-	return "", 0, false
-}
-
-func isIdentStart(r rune) bool { return r == '_' || unicode.IsLetter(r) }
-
-func isIdentPart(r rune) bool { return isIdentStart(r) || unicode.IsDigit(r) || r == '$' }
-
 type parser struct {
 	sql    string
 	tokens []token
 	at     int
+	// end is the offset just past the last token read.
+	end   int
+	depth int
+	// closing is what closingBrackets returns, once it is needed.
+	closing map[int]int
 }
 
-func (p *parser) peek() token { return p.tokens[p.at] }
+func (p *parser) peek() token { return p.peekAt(0) }
+
+// peekAt returns the token n places ahead, or the tokEOF past the end.
+func (p *parser) peekAt(n int) token { return p.tokens[min(p.at+n, len(p.tokens)-1)] }
 
 func (p *parser) next() token {
-	t := p.tokens[p.at]
+	t := p.peek()
 	if t.kind != tokEOF {
 		p.at++
+		p.end = t.span.End()
 	}
 	return t
 }
 
-func (t token) isKeyword(word string) bool {
-	return t.kind == tokIdent && strings.EqualFold(t.text, word)
+// accept reads the next token if it is the keyword word.
+func (p *parser) accept(word string) bool {
+	if !p.peek().is(word) {
+		return false
+	}
+	p.next()
+	return true
 }
 
-// stop is the error for a token this build cannot read. It is
-// unsupported-syntax whether or not DuckDB would accept the query: telling the
-// two apart needs the whole grammar.
-func (p *parser) stop(t token) *diag.Error {
-	switch t.kind {
-	case tokEOF:
-		return diag.Errorf(diag.UnsupportedSyntax, "the query ends early: %s", supported).At(t.span)
-	case tokIdent:
-		return diag.Errorf(diag.UnsupportedSyntax, "%s is not supported yet: %s", strings.ToUpper(t.text), supported).At(t.span)
-	default:
-		return diag.Errorf(diag.UnsupportedSyntax, "%q is not supported yet: %s", p.sql[t.span.Offset:t.span.End()], supported).At(t.span)
+// acceptOp reads the next token if it is the operator op.
+func (p *parser) acceptOp(op string) bool {
+	if !p.peek().isOp(op) {
+		return false
 	}
+	p.next()
+	return true
+}
+
+// since is the span from the offset start to the end of the last token read.
+func (p *parser) since(start int) diag.Span { return diag.Span{Offset: start, Length: p.end - start} }
+
+// rewrite returns the query with the text at span replaced.
+func (p *parser) rewrite(at diag.Span, text string) string {
+	return p.sql[:at.Offset] + text + p.sql[at.End():]
 }
 
 func (p *parser) query() (*ast.Query, error) {
-	first := p.next()
-	if first.kind == tokEOF || first.kind == tokSemicolon && p.peek().kind == tokEOF {
+	for p.peek().kind == tokSemicolon {
+		p.next()
+	}
+	first := p.peek()
+	q := &ast.Query{Text: p.sql}
+	var err error
+	switch {
+	case first.kind == tokEOF:
 		return nil, diag.Errorf(diag.SQLSyntax, "the query is empty").
 			At(diag.Span{Length: len(p.sql)}).
-			WithHint("select * from stdin")
-	}
-	if !first.isKeyword("select") {
-		return nil, p.stop(first)
-	}
-	q := &ast.Query{Text: p.sql}
-
-	if star := p.peek(); star.kind == tokStar {
-		p.next()
-		q.Select = []ast.SelectItem{{Span: star.span, Expr: &ast.Star{Span: star.span}}}
-	} else {
-		for {
-			col, err := p.column()
-			if err != nil {
-				return nil, err
-			}
-			q.Select = append(q.Select, ast.SelectItem{Span: col.Span, Expr: col})
-			if p.peek().kind != tokComma {
-				break
-			}
-			p.next()
+			WithHint("select * from " + input)
+	case first.is("select"):
+		if err = p.selectList(q); err == nil && p.peek().is("from") {
+			err = p.from(q)
 		}
+	case first.is("from"):
+		// DuckDB reads FROM first, and `from t` alone as `select * from t`.
+		if err = p.from(q); err != nil {
+			break
+		}
+		if p.peek().is("select") {
+			err = p.selectList(q)
+		} else {
+			from := p.since(first.span.Offset)
+			q.Select = []ast.SelectItem{{Span: from, Expr: &ast.Star{Span: from}}}
+		}
+	default:
+		return nil, p.notASelect(first)
 	}
-
-	if from := p.next(); !from.isKeyword("from") {
-		return nil, p.stop(from)
+	if err == nil {
+		err = p.clauses(q)
 	}
-	table := p.next()
-	if table.kind != tokIdent && table.kind != tokQuotedIdent {
-		return nil, p.stop(table)
+	if err != nil {
+		return nil, err
 	}
-	q.From = &ast.TableRef{Span: table.span, Name: ident(table)}
-	q.Span = first.span.Cover(table.span)
-
-	if p.peek().kind == tokSemicolon {
+	q.Span = p.since(first.span.Offset)
+	for p.peek().kind == tokSemicolon {
 		p.next()
 	}
 	if rest := p.peek(); rest.kind != tokEOF {
-		return nil, p.stop(rest)
+		if startsStatement(rest) || rest.isOp("(") {
+			return nil, diag.Unsupported(rest.span, "more than one statement")
+		}
+		return nil, p.unexpected(rest, "the end of the query")
 	}
 	return q, nil
 }
 
-// column reads one plain column name. A keyword that DuckDB does not take as a
-// column stops the parse, so `select null from stdin` is not a column that the
-// input lacks.
-func (p *parser) column() (*ast.ColumnRef, error) {
-	t := p.next()
-	class := keyword.Lookup(t.text)
-	plain := t.kind == tokIdent && (class == 0 || class&(keyword.Unreserved|keyword.ColumnName) != 0)
-	if !plain && t.kind != tokQuotedIdent {
-		return nil, p.stop(t)
+// selectList reads SELECT and its entries.
+func (p *parser) selectList(q *ast.Query) error {
+	word := p.next()
+	if t := p.peek(); t.is("distinct") {
+		return diag.Unsupported(t.span, "SELECT DISTINCT")
 	}
-	return &ast.ColumnRef{Span: t.span, Path: []ast.Ident{ident(t)}}, nil
+	p.accept("all")
+	if t := p.peek(); t.is("from") && !p.usedAsName() || t.kind == tokEOF || t.kind == tokSemicolon {
+		return diag.Errorf(diag.SQLSyntax, "SELECT names no column").
+			At(word.span).
+			WithHint(p.rewrite(diag.Span{Offset: p.end}, " *"))
+	}
+	var err error
+	if q.Select, err = p.selectItems(); err != nil {
+		return err
+	}
+	switch t := p.peek(); {
+	case t.is("from") || p.endsList():
+		return nil
+	case needsAs(t) && q.Select[len(q.Select)-1].Alias == nil:
+		return diag.Errorf(diag.SQLSyntax, "%s needs AS in front of it to be a column alias", t.text).
+			At(t.span).
+			WithHint(p.rewrite(diag.Span{Offset: t.span.Offset}, "as "))
+	default:
+		return p.unexpected(t, "a comma or FROM")
+	}
 }
 
-func ident(t token) ast.Ident {
-	return ast.Ident{Span: t.span, Name: t.text, Quoted: t.kind == tokQuotedIdent}
+func (p *parser) selectItems() ([]ast.SelectItem, error) {
+	var items []ast.SelectItem
+	for {
+		item, err := p.selectItem()
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+		if !p.acceptOp(",") || p.endsList() {
+			return items, nil
+		}
+	}
+}
+
+// endsList reports that the next token starts the clause after a list, or ends
+// the query. A list may end with a comma, so it is also asked after one. In
+// `id, group, lane` the word group starts no clause: it is a name without the
+// quotes that it needs.
+func (p *parser) endsList() bool {
+	t := p.peek()
+	if t.kind == tokEOF || t.kind == tokSemicolon {
+		return true
+	}
+	if (t.is("union") || t.is("except") || t.is("intersect")) && p.peekAt(1).is("from") {
+		// `select id from a union from b`: the second query starts with FROM.
+		return true
+	}
+	word := strings.ToLower(t.text)
+	_, read := clauseRank[word]
+	return t.kind == tokWord && (read || laterClauses[word] != "") && !p.usedAsName()
+}
+
+func (p *parser) selectItem() (ast.SelectItem, error) {
+	start := p.peek().span.Offset
+	if star := p.star(); star != nil {
+		if err := p.afterStar(star); err != nil {
+			return ast.SelectItem{}, err
+		}
+		return ast.SelectItem{Span: star.Span, Expr: star}, nil
+	}
+	var item ast.SelectItem
+	// DuckDB also takes the alias in front: `x: id`.
+	if t := p.peek(); isColumn(t) && p.peekAt(1).isOp(":") {
+		alias := p.next().ident()
+		p.next()
+		item.Alias = &alias
+	}
+	var err error
+	if item.Expr, err = p.expr(); err != nil {
+		return item, err
+	}
+	switch t := p.peek(); {
+	case item.Alias != nil:
+	case p.accept("as"):
+		// Any keyword can stand here, and a string as in MySQL.
+		if t = p.peek(); !t.isName() && t.kind != tokString {
+			return item, p.unexpected(t, "a name after AS")
+		}
+		alias := p.next().ident()
+		item.Alias = &alias
+	case t.is("operator") && p.peekAt(1).isOp("("):
+		// `a operator(+) b` is a sum; selectList has the error for it.
+	case t.kind == tokQuoted || t.kind == tokWord && keyword.IsBareAlias(t.text):
+		alias := p.next().ident()
+		item.Alias = &alias
+	}
+	item.Span = p.since(start)
+	return item, nil
+}
+
+// star reads `*` or `table.*`, or returns nil and reads nothing.
+func (p *parser) star() *ast.Star {
+	t := p.peek()
+	if t.isOp("*") {
+		p.next()
+		return &ast.Star{Span: t.span}
+	}
+	if !isColumn(t) || !p.peekAt(1).isOp(".") || !p.peekAt(2).isOp("*") {
+		return nil
+	}
+	table := p.next().ident()
+	p.next()
+	p.next()
+	return &ast.Star{Span: p.since(t.span.Offset), Table: &table}
+}
+
+// afterStar refuses what DuckDB allows after a star in the select list and this
+// package does not read.
+func (p *parser) afterStar(star *ast.Star) error {
+	t := p.peek()
+	switch {
+	case t.is("exclude"), t.is("except") && p.peekAt(1).isOp("("), t.is("replace"), t.is("rename"):
+		return diag.Unsupported(t.span, "* "+strings.ToUpper(t.text))
+	case t.is("as"), t.kind == tokQuoted, t.kind == tokWord && keyword.IsBareAlias(t.text):
+		return diag.Unsupported(star.Span.Cover(t.span), "an alias for *")
+	case t.isOp("::"), t.isOp("."), t.isOp("["), t.kind == tokOp && isOperator(t.text[0]), t.kind == tokWord && continuesExpr[strings.ToLower(t.text)]:
+		return diag.Unsupported(star.Span.Cover(t.span), "* in an expression")
+	}
+	return nil
+}
+
+// from reads FROM and the one table.
+func (p *parser) from(q *ast.Query) error {
+	p.next()
+	name := p.peek()
+	after := p.peekAt(1)
+	switch {
+	case name.kind == tokString:
+		return diag.Unsupported(name.span, "a file as the table (quern reads the JSON from standard input)").
+			WithHint(p.rewrite(name.span, input))
+	case name.isOp("("):
+		if p.queryAhead(1) {
+			return diag.Unsupported(name.span, "a subquery in FROM")
+		}
+		return diag.Unsupported(name.span, "a parenthesis in FROM")
+	case name.is("lateral"):
+		return diag.Unsupported(name.span, "LATERAL")
+	case name.is("values") && after.isOp("("):
+		return diag.Unsupported(name.span, "VALUES")
+	case name.isName() && after.isOp("(") && (name.kind == tokQuoted || keyword.IsFunction(name.text)):
+		return diag.Unsupported(name.span, "a function in FROM")
+	case isColumn(name) && after.isOp(":"):
+		return diag.Unsupported(name.span.Cover(after.span), "a table alias in front of the table")
+	case isColumn(name) && after.isOp(".") && p.peekAt(2).isName():
+		last := 2
+		for p.peekAt(last+1).isOp(".") && p.peekAt(last+2).isName() {
+			last += 2
+		}
+		at := name.span.Cover(p.peekAt(last).span)
+		if p.peekAt(last + 1).isOp("(") {
+			return diag.Unsupported(at, "a function in FROM")
+		}
+		return diag.Unsupported(at, "a table name with a dot (the input is the table "+input+")").
+			WithHint(p.rewrite(at, input))
+	case !isColumn(name):
+		if name.kind == tokEOF || name.kind == tokSemicolon || p.endsList() {
+			return diag.Errorf(diag.SQLSyntax, "FROM names no table").
+				At(name.span).
+				WithHint(p.rewrite(diag.Span{Offset: p.end}, " "+input))
+		}
+		return p.unexpected(name, "the table "+input)
+	}
+	p.next()
+	table := &ast.TableRef{Name: name.ident()}
+	q.From = table
+
+	as := p.accept("as")
+	switch t := p.peek(); {
+	case isColumn(t), as && t.kind == tokString:
+		alias := p.next().ident()
+		table.Alias = &alias
+	case as:
+		return p.unexpected(t, "a name after AS")
+	}
+	table.Span = p.since(name.span.Offset)
+
+	t := p.peek()
+	word := strings.ToLower(t.text)
+	switch {
+	case t.kind == tokWord && joinWords[word]:
+		return diag.Unsupported(t.span, "JOIN")
+	case t.is("tablesample"), t.is("pivot"), t.is("unpivot"):
+		return diag.Unsupported(t.span, strings.ToUpper(word))
+	case t.is("at") && p.peekAt(1).isOp("("):
+		return diag.Unsupported(t.span, "AT in FROM")
+	case t.isOp("(") && table.Alias != nil:
+		return diag.Unsupported(t.span, "a list of column names after a table alias")
+	case p.acceptOp(",") && !p.endsList() && !p.peek().is("select"):
+		if second := p.peek(); second.is("unnest") {
+			return diag.Unsupported(second.span, "UNNEST in FROM")
+		}
+		return diag.Unsupported(p.peek().span, "a second table in FROM")
+	}
+	return nil
+}
+
+// clauses reads what follows the select list and FROM.
+func (p *parser) clauses(q *ast.Query) error {
+	var seen []token
+	want := "WHERE, ORDER BY, LIMIT or the end of the query"
+	if q.From != nil {
+		seen = append(seen, token{text: "from"})
+	}
+	for {
+		t := p.peek()
+		if t.kind == tokEOF || t.kind == tokSemicolon {
+			return nil
+		}
+		word := strings.ToLower(t.text)
+		rank, ok := clauseRank[word]
+		switch {
+		case t.kind == tokWord && laterClauses[word] != "":
+			return diag.Unsupported(t.span, laterClauses[word])
+		case t.is("select"):
+			return diag.Errorf(diag.SQLSyntax, "SELECT goes at the start of the query, or right after FROM").At(t.span)
+		case t.kind != tokWord || !ok:
+			return p.unexpected(t, want)
+		}
+		for _, c := range seen {
+			if t.is(c.text) {
+				message := "the query has " + clauseName(word) + " twice"
+				if word == "where" {
+					message += ": join the conditions with AND"
+				}
+				return diag.Errorf(diag.SQLSyntax, "%s", message).At(t.span)
+			}
+		}
+		end := p.end
+		if err := p.clause(q, word); err != nil {
+			return err
+		}
+		for _, c := range seen {
+			if clauseRank[strings.ToLower(c.text)] > rank {
+				return p.misplaced(t, c, end)
+			}
+		}
+		seen = append(seen, t)
+		switch word {
+		case "where":
+			want = "an operator, AND, OR or the next clause"
+		case "order":
+			want = "a comma, ASC, DESC or the next clause"
+		default:
+			want = "the next clause or the end of the query"
+		}
+	}
+}
+
+// clauseName returns the clause that starts with word as a message names it.
+func clauseName(word string) string {
+	if strings.EqualFold(word, "order") {
+		return "ORDER BY"
+	}
+	return strings.ToUpper(word)
+}
+
+// misplaced is the error for the clause that starts at t and ends at p.end, and
+// that belongs in front of the clause that starts at before. end is the end of
+// the last token in front of t: a comment after it stays out of the hint, where
+// it could swallow what follows.
+func (p *parser) misplaced(t, before token, end int) error {
+	fixed := p.sql[:before.span.Offset] + p.sql[t.span.Offset:p.end] + " " +
+		p.sql[before.span.Offset:end] + p.sql[p.end:]
+	return diag.Errorf(diag.SQLSyntax, "%s goes before %s", clauseName(t.text), clauseName(before.text)).
+		At(t.span).
+		WithHint(fixed)
+}
+
+// clause reads the clause that starts with word.
+func (p *parser) clause(q *ast.Query, word string) (err error) {
+	if word == "from" {
+		return p.from(q)
+	}
+	start := p.next().span.Offset
+	switch word {
+	case "where":
+		q.Where, err = p.expr()
+	case "order":
+		err = p.orderBy(q)
+	case "limit":
+		if p.accept("all") {
+			return nil
+		}
+		if t := p.peekAt(1); p.peek().kind == tokNumber && t.isOp("%") {
+			return diag.Unsupported(t.span, "LIMIT with a percentage")
+		}
+		q.Limit, err = p.expr()
+		if err != nil {
+			return err
+		}
+		if t := p.peek(); t.is("percent") {
+			return diag.Unsupported(t.span, "LIMIT with a percentage")
+		}
+		if comma := p.peek(); p.acceptOp(",") {
+			return p.limitWithComma(q.Limit, start, comma)
+		}
+	case "offset":
+		q.Offset, err = p.expr()
+		if err == nil && !p.accept("row") {
+			p.accept("rows")
+		}
+	}
+	return err
+}
+
+// limitWithComma is the error for `limit 20, 10` of MySQL, which skips 20 rows.
+func (p *parser) limitWithComma(skip ast.Expr, start int, comma token) error {
+	err := diag.Errorf(diag.SQLSyntax, "LIMIT takes one number: the rows to skip go in OFFSET").At(comma.span)
+	from := p.peek().span.Offset
+	if _, bad := p.expr(); bad != nil {
+		return err
+	}
+	at := skip.Pos()
+	return err.WithHint(p.rewrite(p.since(start), "limit "+p.sql[from:p.end]+" offset "+p.sql[at.Offset:at.End()]))
+}
+
+func (p *parser) orderBy(q *ast.Query) error {
+	if t := p.peek(); !p.accept("by") {
+		return p.unexpected(t, "BY after ORDER")
+	}
+	if t := p.peek(); t.is("all") {
+		return diag.Unsupported(t.span, "ORDER BY ALL")
+	}
+	for {
+		start := p.peek().span.Offset
+		x, err := p.expr()
+		if err != nil {
+			return err
+		}
+		item := ast.OrderItem{Expr: x}
+		switch t := p.peek(); {
+		case t.is("desc"), t.is("descending"):
+			item.Desc = true
+			p.next()
+		case t.is("asc"), t.is("ascending"):
+			p.next()
+		}
+		if p.accept("nulls") {
+			switch t := p.next(); {
+			case t.is("first"):
+				item.Nulls = ast.NullsFirst
+			case t.is("last"):
+				item.Nulls = ast.NullsLast
+			default:
+				return p.unexpected(t, "FIRST or LAST after NULLS")
+			}
+		}
+		item.Span = p.since(start)
+		q.OrderBy = append(q.OrderBy, item)
+		if !p.acceptOp(",") || p.endsList() {
+			return nil
+		}
+	}
+}
+
+// needsAs reports a word that is the alias of a column only after AS.
+func needsAs(t token) bool {
+	return t.kind == tokWord && keyword.IsColumn(t.text) && !keyword.IsBareAlias(t.text)
+}
+
+// isColumn reports a token that can name a column, a table or a table alias.
+func isColumn(t token) bool {
+	return t.kind == tokQuoted || t.kind == tokWord && keyword.IsColumn(t.text)
 }
