@@ -29,6 +29,23 @@ func TestRun(t *testing.T) {
 	}
 }
 
+// A nested value reaches TSV as JSON that another program can read, on one line
+// and in one cell however the input was laid out.
+func TestRun_NestedValueInTSVIsJSON(t *testing.T) {
+	input := "[{\"id\":\"t-1\",\"meta\":{\r\n\t\"note\" :\t\"Ann \\\"Crumb\\\"\\tLee\",\n\t\"n\": [ 1,\n2 ]\n}}]"
+	result, err := Run(strings.NewReader(input), "select id, meta from stdin", Options{})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	var out bytes.Buffer
+	if err := result.WriteTSV(&out); err != nil {
+		t.Fatalf("WriteTSV: %v", err)
+	}
+	if got, want := out.String(), "id\tmeta\nt-1\t"+`{"note":"Ann \"Crumb\"\tLee","n":[1,2]}`+"\n"; got != want {
+		t.Errorf("TSV = %q, want %q", got, want)
+	}
+}
+
 // A caller of the library branches on the kind of the *Error, as the command
 // does.
 func TestRun_ErrorsAreTyped(t *testing.T) {

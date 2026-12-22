@@ -95,7 +95,7 @@ func cellEqual(t *sqlType, v jsontext.Value, cell string) bool {
 		parsed := jsontext.Value(cell)
 		return parsed.IsValid(jsontext.AllowDuplicateNames(true)) && jsonEqual(t, v, parsed)
 	default:
-		return scalarEqual(t, cellText(v), cell)
+		return scalarEqual(t, cellText(v), unescape.Replace(cell))
 	}
 }
 

@@ -20,7 +20,8 @@ type output struct {
 	stdout, stderr string
 	// kind is the kind of the error, or "" when the query ran.
 	kind string
-	// columns and rows are the cells of the TSV, with the escapes undone.
+	// columns are the names, with the escapes undone. rows are the cells as they
+	// are printed: whether a cell has escapes of TSV depends on its type.
 	columns []string
 	rows    [][]string
 	// broken says how the output is neither a result nor an error.
@@ -71,7 +72,10 @@ func (o *output) readError(exit int) {
 	o.kind = line.Error.Kind
 }
 
-var unescape = strings.NewReplacer(`\\`, `\`, `\t`, "\t", `\n`, "\n", `\r`, "\r")
+var (
+	escape   = strings.NewReplacer(`\`, `\\`, "\t", `\t`, "\n", `\n`, "\r", `\r`)
+	unescape = strings.NewReplacer(`\\`, `\`, `\t`, "\t", `\n`, "\n", `\r`, "\r")
+)
 
 func (o *output) readTSV() {
 	// A result without columns prints nothing.
@@ -85,10 +89,10 @@ func (o *output) readTSV() {
 	}
 	for i, line := range strings.Split(text, "\n") {
 		cells := strings.Split(line, "\t")
-		for j, cell := range cells {
-			cells[j] = unescape.Replace(cell)
-		}
 		if i == 0 {
+			for j, name := range cells {
+				cells[j] = unescape.Replace(name)
+			}
 			o.columns = cells
 			continue
 		}
@@ -130,11 +134,15 @@ func tableText(columns []string, rows [][]string) string {
 	return b.String()
 }
 
-// cells returns the values as quern prints them in TSV, before escaping.
+// cells returns the values as quern prints them in TSV: only a string has the
+// escapes of TSV, because JSON has its own.
 func cells(row []jsontext.Value) []string {
 	out := make([]string, len(row))
 	for i, v := range row {
 		out[i] = cellText(v)
+		if v.Kind() == jsontext.KindString {
+			out[i] = escape.Replace(out[i])
+		}
 	}
 	return out
 }
