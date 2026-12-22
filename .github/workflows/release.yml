@@ -42,9 +42,7 @@ jobs:
         brew install akira-toriyama/tap/quern
         ```
 
-        Or take the archive for your system from the assets below: Linux or
-        macOS, amd64 or arm64. To check that a workflow of this repository
-        built it:
+        Or take the archive for your system from the assets below: Linux or macOS, amd64 or arm64. To check that a workflow of this repository built it:
 
         ```sh
         gh attestation verify <archive> --repo akira-toriyama/quern

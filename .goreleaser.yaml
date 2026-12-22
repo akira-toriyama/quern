@@ -77,7 +77,8 @@ homebrew_casks:
           end
 
 # glyph writes the title and the notes of a release (release.yml). GoReleaser
-# finds that release by its tag, keeps both, and adds the files.
+# finds that release by its tag, keeps the notes, sets the title to the tag (the
+# title glyph gives it too), and adds the files.
 changelog:
   disable: true
 release:
