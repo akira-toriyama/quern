@@ -469,7 +469,7 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		{"select id from stdin order by «all»", "ORDER BY ALL", ""},
 		{"select id, unnest(repos) from stdin, «unnest»(repos) u(repo)", "UNNEST in FROM", ""},
 		{"select id from stdin where 'x' «in» repos", "IN without a list in parentheses", ""},
-		{"select id from stdin where lane «in» 'ready'", "IN without a list in parentheses", "select id from stdin where lane in ('ready')"},
+		{"select id from stdin where lane «in» 'ready'", "IN without a list in parentheses is not supported yet; to compare with one value, put it in parentheses", "select id from stdin where lane in ('ready')"},
 		{"select id from stdin where 'x' «= any»(repos)", "a comparison with ANY", ""},
 		{"select id from stdin where «repos.len»() > 0", "a call with a dot in front of the function", "select id from stdin where len(repos) > 0"},
 		{"select id from stdin where «repos.list_contains»('x')", "a call with a dot in front of the function", "select id from stdin where list_contains(repos, 'x')"},

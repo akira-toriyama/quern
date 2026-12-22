@@ -377,6 +377,9 @@ func (p *parser) inList() ([]ast.Expr, error) {
 		}
 		unsupported := diag.Unsupported(in.span, "IN without a list in parentheses")
 		if _, ok := x.(*ast.Literal); ok {
+			// DuckDB looks for a part of the string here, so the hint is another
+			// condition, and the message says when it is the right one.
+			unsupported.Message += "; to compare with one value, put it in parentheses"
 			at := p.since(open.span.Offset)
 			unsupported.Hint = p.rewrite(at, "("+p.sql[at.Offset:at.End()]+")")
 		}
