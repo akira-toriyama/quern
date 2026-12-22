@@ -107,11 +107,11 @@ func TestExecute_Errors(t *testing.T) {
 			want: errorBody{Kind: diag.Usage, Exit: codeRejected, Message: `unexpected argument "extra" after the query`},
 		},
 		{
-			name: "SQL outside what this build runs", args: []string{"select id from stdin where lane = 'ready'"}, stdin: board, wantCode: codeRejected,
+			name: "SQL outside what this build runs", args: []string{"select lane from stdin group by lane"}, stdin: board, wantCode: codeRejected,
 			want: errorBody{
 				Kind: diag.UnsupportedSyntax, Exit: codeRejected,
-				Message:  `WHERE is not supported yet: this build runs only "select <columns> from stdin" and "select * from stdin"`,
-				Position: &diag.Span{Offset: 21, Length: 5},
+				Message:  "GROUP BY is not supported yet",
+				Position: &diag.Span{Offset: 23, Length: 5},
 			},
 		},
 		{
@@ -180,10 +180,10 @@ func TestExecute_ErrorLineBytes(t *testing.T) {
 	}
 
 	stderr.Reset()
-	execute([]string{"select 1 from stdin"}, strings.NewReader(board), &stdout, &stderr)
+	execute([]string{"select id->>'x' from stdin"}, strings.NewReader(board), &stdout, &stderr)
 	want = `{"error":{"kind":"unsupported-syntax","retryable":false,"exit":2,` +
-		`"message":"\"1\" is not supported yet: this build runs only \"select <columns> from stdin\" and \"select * from stdin\"",` +
-		`"position":{"offset":7,"length":1}}}` + "\n"
+		`"message":"the operator ->> is not supported yet",` +
+		`"position":{"offset":9,"length":3}}}` + "\n"
 	if got := stderr.String(); got != want {
 		t.Errorf("stderr = %s want     %s", got, want)
 	}
@@ -278,7 +278,7 @@ func TestExecute_StreamFailuresAreInternal(t *testing.T) {
 // A query that cannot be read fails before quern waits for any input.
 func TestExecute_BadQueryDoesNotReadStdin(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	got := execute([]string{"select id from stdin limit 1"}, failingReader{}, &stdout, &stderr)
+	got := execute([]string{"select lane from stdin group by lane"}, failingReader{}, &stdout, &stderr)
 	if got != codeRejected {
 		t.Fatalf("exit code = %d, want %d (stderr: %q)", got, codeRejected, stderr.String())
 	}
