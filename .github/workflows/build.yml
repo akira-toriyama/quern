@@ -52,3 +52,24 @@ jobs:
         run: |
           go build -o bin/quern ./cmd/quern
           sh scripts/smoke.sh bin/quern
+
+  # The DuckDB the tests compare quern against. scripts/duckdb.sh pins it and
+  # says how to run it.
+  parity:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: DuckDB is the pinned version
+        run: |
+          duckdb="$(sh scripts/duckdb.sh)"
+          got="$("$duckdb" -no-init -json -c "select version() as version")"
+          echo "$got"
+          [ "$got" = '[{"version":"v2.0.1"}]' ]
