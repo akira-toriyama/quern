@@ -28,6 +28,14 @@
     "returns": {"columns": [], "rows": []}
   },
   {
+    "name": "null-is-no-rows",
+    "input": null,
+    "sql": "select count(*) as n from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-001",
+    "returns": {"columns": ["n"], "rows": [[0]]}
+  },
+  {
     "name": "key-that-only-the-schema-lists",
     "input": [
       {"id": "a", "lane": "ready", "priority": 1, "repos": ["x", "y"], "updated": "2026-12-16T17:10:00+09:00"},
@@ -72,6 +80,14 @@
     "error": "zero-index"
   },
   {
+    "name": "list-index-zero-in-a-column-of-mixed-types",
+    "input": [{"id": 1, "needs": ["x", "y"]}, {"id": 2, "needs": "z"}],
+    "sql": "select id, needs[0] as n from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-005",
+    "error": "zero-index"
+  },
+  {
     "name": "time-as-it-was-written",
     "input": [
       {"id": "a", "lane": "ready", "priority": 1, "repos": ["x", "y"], "updated": "2026-12-16T17:10:00+09:00"},
@@ -89,6 +105,13 @@
     "returns": {"columns": ["u"], "rows": [["550E8400-E29B-41D4-A716-446655440000"]]}
   },
   {
+    "name": "number-and-object-as-they-were-written",
+    "input": [{"id": "a", "price": 12.50, "meta": {"owner": "ann"}}, {"id": "b", "price": 8, "meta": {}}],
+    "sql": "select id, price, meta from stdin",
+    "expect": "differs: D-006",
+    "returns": {"columns": ["id", "price", "meta"], "rows": [["a", 12.50, {"owner": "ann"}], ["b", 8, {}]]}
+  },
+  {
     "name": "groups-in-the-order-of-the-input",
     "input": [
       {"id": "a", "lane": "ready", "priority": 1, "repos": ["x", "y"], "updated": "2026-12-16T17:10:00+09:00"},
@@ -98,5 +121,335 @@
     "expect": "unsupported",
     "then": "differs: D-007",
     "returns": {"columns": ["lane", "n"], "rows": [["ready", 1], ["done", 1]]}
+  },
+  {
+    "name": "computed-time",
+    "input": [{"id": "a", "updated": "2026-12-16T17:10:00+09:00"}, {"id": "b", "updated": null}],
+    "sql": "select id, updated + interval 1 day as next from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-008",
+    "returns": {"columns": ["id", "next"], "rows": [["a", "2026-12-17T17:10:00+09:00"], ["b", null]]}
+  },
+  {
+    "name": "default-for-a-time",
+    "input": [{"id": "a", "updated": "2026-12-16T17:10:00+09:00"}, {"id": "b", "updated": null}],
+    "sql": "select id, coalesce(updated, '2026-01-01') as updated from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-008",
+    "returns": {"columns": ["id", "updated"], "rows": [["a", "2026-12-16T17:10:00+09:00"], ["b", "2026-01-01T00:00:00+09:00"]]}
+  },
+  {
+    "name": "arrays-that-are-all-empty",
+    "input": [{"id": 1, "tags": []}, {"id": 2, "tags": []}],
+    "sql": "select id from stdin where list_contains(tags, 'web')",
+    "expect": "unsupported",
+    "then": "differs: D-009",
+    "returns": {"columns": ["id"], "rows": []}
+  },
+  {
+    "name": "objects-that-are-all-empty",
+    "input": [{"id": 1, "meta": {}}, {"id": 2, "meta": {}}],
+    "sql": "select id from stdin where meta.gh = 'x'",
+    "expect": "unsupported",
+    "then": "differs: D-009",
+    "returns": {"columns": ["id"], "rows": []}
+  },
+  {
+    "name": "function-of-an-all-null-column",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, date_trunc('day', closed) as d from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-010",
+    "returns": {"columns": ["id", "d"], "rows": [["a", null], ["b", null]]}
+  },
+  {
+    "name": "unnest-of-an-all-null-column",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, t from stdin, unnest(closed) as u(t)",
+    "expect": "unsupported",
+    "then": "differs: D-010",
+    "returns": {"columns": ["id", "t"], "rows": []}
+  },
+  {
+    "name": "large-ids-are-told-apart",
+    "input": [{"id": 18446744073709551617, "x": 1}, {"id": 18446744073709551616, "x": 2}, {"id": 5, "x": 3}],
+    "sql": "select x from stdin where id = 18446744073709551617",
+    "expect": "unsupported",
+    "then": "differs: D-011",
+    "returns": {"columns": ["x"], "rows": [[1]]}
+  },
+  {
+    "name": "large-ids-are-counted",
+    "input": [{"id": 18446744073709551617, "x": 1}, {"id": 18446744073709551616, "x": 2}, {"id": 5, "x": 3}],
+    "sql": "select count(distinct id) as n from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-011",
+    "returns": {"columns": ["n"], "rows": [[3]]}
+  },
+  {
+    "name": "field-of-a-rare-key",
+    "input": "parity/inputs/rare-key.json",
+    "sql": "select id from stdin where meta.Env = 'prod'",
+    "expect": "unsupported",
+    "then": "differs: D-012",
+    "returns": {"columns": ["id"], "rows": [[30]]}
+  },
+  {
+    "name": "rows-with-keys-of-their-own",
+    "input": "parity/inputs/own-keys.json",
+    "sql": "select type, count(*) as n from stdin group by type order by type",
+    "expect": "unsupported",
+    "then": "differs: D-012",
+    "returns": {"columns": ["type", "n"], "rows": [["t0", 10], ["t1", 10], ["t2", 10]]}
+  },
+  {
+    "name": "mixed-types-equal-to-a-text",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
+    "sql": "select id from stdin where port = '10'",
+    "expect": "unsupported",
+    "then": "differs: D-013",
+    "returns": {"columns": ["id"], "rows": [[1], [5]]}
+  },
+  {
+    "name": "mixed-types-equal-to-a-word",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
+    "sql": "select id from stdin where port = 'http'",
+    "expect": "unsupported",
+    "then": "differs: D-013",
+    "returns": {"columns": ["id"], "rows": [[3]]}
+  },
+  {
+    "name": "mixed-types-like",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
+    "sql": "select id from stdin where port like 'h%'",
+    "expect": "unsupported",
+    "then": "differs: D-013",
+    "returns": {"columns": ["id"], "rows": [[3]]}
+  },
+  {
+    "name": "mixed-types-in-order",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
+    "sql": "select port from stdin order by port",
+    "expect": "unsupported",
+    "then": "differs: D-013",
+    "returns": {"columns": ["port"], "rows": [[2.5], [9], [10], [100], ["10"], ["http"]]}
+  },
+  {
+    "name": "mixed-types-max",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
+    "sql": "select max(port) as m from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-013",
+    "returns": {"columns": ["m"], "rows": [["http"]]}
+  },
+  {
+    "name": "mixed-types-equal-to-a-number",
+    "input": [{"id": 1, "v": 10.5}, {"id": 2, "v": "10"}, {"id": 3, "v": 10}, {"id": 4, "v": 9.5}],
+    "sql": "select id from stdin where v = 10",
+    "expect": "unsupported",
+    "then": "differs: D-013",
+    "returns": {"columns": ["id"], "rows": [[2], [3]]}
+  },
+  {
+    "name": "mixed-types-above-a-number",
+    "input": [{"id": 1, "v": 10.5}, {"id": 2, "v": "10"}, {"id": 3, "v": 10}, {"id": 4, "v": 9.5}],
+    "sql": "select id from stdin where v > 10",
+    "expect": "unsupported",
+    "then": "differs: D-013",
+    "returns": {"columns": ["id"], "rows": [[1]]}
+  },
+  {
+    "name": "mixed-types-distinct",
+    "input": [{"v": 10}, {"v": "10"}, {"v": 10.0}],
+    "sql": "select count(distinct v) as n from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-013",
+    "returns": {"columns": ["n"], "rows": [[2]]}
+  },
+  {
+    "name": "mixed-types-first-element",
+    "input": [{"id": 1, "needs": ["x", "y"]}, {"id": 2, "needs": "z"}],
+    "sql": "select id, needs[1] as n from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-013",
+    "returns": {"columns": ["id", "n"], "rows": [[1, "x"], [2, null]]}
+  },
+  {
+    "name": "mixed-types-length",
+    "input": [{"id": 1, "needs": ["x", "y"]}, {"id": 2, "needs": "z"}],
+    "sql": "select id, len(needs) as n from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-013",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "day-first-dates-are-text",
+    "input": [{"id": "a", "d": "22-12-2026"}, {"id": "b", "d": "05-01-2027"}, {"id": "c", "d": "31-12-1999"}],
+    "sql": "select id from stdin where d > '2000-12-31'",
+    "expect": "unsupported",
+    "then": "differs: D-014",
+    "returns": {"columns": ["id"], "rows": [["a"], ["c"]]}
+  },
+  {
+    "name": "day-first-dates-with-strptime",
+    "input": [{"id": "a", "d": "22-12-2026"}, {"id": "b", "d": "05-01-2027"}, {"id": "c", "d": "31-12-1999"}],
+    "sql": "select id from stdin where strptime(d, '%d-%m-%Y') > '2000-12-31'",
+    "expect": "unsupported",
+    "then": "differs: D-014",
+    "returns": {"columns": ["id"], "rows": [["a"], ["b"]]}
+  },
+  {
+    "name": "two-digit-years-are-text",
+    "input": [{"id": "a", "v": "26-12-16"}, {"id": "b", "v": "26-12-17"}],
+    "sql": "select id from stdin where v = '26-12-16'",
+    "expect": "unsupported",
+    "then": "differs: D-014",
+    "returns": {"columns": ["id"], "rows": [["a"]]}
+  },
+  {
+    "name": "keys-that-differ-in-case",
+    "input": [{"id": 1, "ID": 2}],
+    "sql": "select id, ID from stdin",
+    "expect": "differs: D-015",
+    "returns": {"columns": ["id", "ID"], "rows": [[1, 2]]}
+  },
+  {
+    "name": "star-with-keys-that-differ-in-case",
+    "input": [{"id": 1, "ID": 2}],
+    "sql": "select * from stdin",
+    "expect": "differs: D-015",
+    "returns": {"columns": ["id", "ID"], "rows": [[1, 2]]}
+  },
+  {
+    "name": "two-keys-in-another-case",
+    "input": [{"id": 1, "ID": 2}],
+    "sql": "select ID as n from stdin where Id = 1",
+    "expect": "unsupported",
+    "then": "differs: D-015",
+    "error": "column-not-found"
+  },
+  {
+    "name": "nested-keys-that-differ-in-case",
+    "input": [{"id": 1, "o": {"http_proxy": "a", "HTTP_PROXY": "b"}}],
+    "sql": "select id from stdin",
+    "expect": "differs: D-015",
+    "returns": {"columns": ["id"], "rows": [[1]]}
+  },
+  {
+    "name": "order-by-the-same-spelling",
+    "input": [{"n": 2, "id": 1}, {"n": 1, "id": 2}],
+    "sql": "select n as ID, id from stdin order by id",
+    "expect": "unsupported",
+    "then": "differs: D-015",
+    "returns": {"columns": ["ID", "id"], "rows": [[2, 1], [1, 2]]}
+  },
+  {
+    "name": "arrays-one-after-another",
+    "input": "parity/inputs/arrays.json",
+    "sql": "select n from stdin",
+    "expect": "differs: D-016",
+    "returns": {"columns": ["n"], "rows": [[1], [2], [3], [4]]}
+  },
+  {
+    "name": "arrays-one-after-another-counted",
+    "input": "parity/inputs/arrays.json",
+    "sql": "select count(*) as rows from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-016",
+    "returns": {"columns": ["rows"], "rows": [[4]]}
+  },
+  {
+    "name": "array-cut-off-after-a-comma",
+    "input": "parity/inputs/cut-off.json",
+    "sql": "select count(*) as n from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-017",
+    "error": "input-parse"
+  },
+  {
+    "name": "byte-order-mark-before-an-array",
+    "input": "parity/inputs/bom.json",
+    "sql": "select count(*) as n from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-018",
+    "returns": {"columns": ["n"], "rows": [[2]]}
+  },
+  {
+    "name": "duplicate-key-in-a-column-of-mixed-types",
+    "input": "parity/inputs/duplicate-key.json",
+    "sql": "select o.a as a from stdin",
+    "expect": "differs: D-019",
+    "error": "input-parse"
+  },
+  {
+    "name": "text-that-is-no-number",
+    "input": [{"id": 1, "lane": "done", "n": 5, "repos": ["x"]}],
+    "sql": "select id from stdin where lane = 'ready' and n = 'high'",
+    "expect": "unsupported",
+    "then": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "list-compared-with-a-number",
+    "input": [{"id": 1, "lane": "done", "n": 5, "repos": ["x"]}],
+    "sql": "select id from stdin where lane = 'ready' and repos = 3",
+    "expect": "unsupported",
+    "then": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "user-without-the-key",
+    "input": [{"id": 1}],
+    "sql": "select user from stdin",
+    "expect": "differs: D-021",
+    "error": "column-not-found"
+  },
+  {
+    "name": "condition-on-user-without-the-key",
+    "input": [{"id": 1}],
+    "sql": "select id from stdin where user = 'bob'",
+    "expect": "unsupported",
+    "then": "differs: D-021",
+    "error": "column-not-found"
+  },
+  {
+    "name": "default-text-for-a-date",
+    "input": [{"id": "a", "due": "2026-12-16"}, {"id": "b", "due": null}],
+    "sql": "select id, coalesce(due, '-') as due from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-022",
+    "returns": {"columns": ["id", "due"], "rows": [["a", "2026-12-16"], ["b", "-"]]}
+  },
+  {
+    "name": "rows-in-one-place",
+    "input": {"total": 2, "tasks": [{"id": "a"}, {"id": "b"}]},
+    "sql": "select id from stdin.tasks",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["id"], "rows": [["a"], ["b"]]}
+  },
+  {
+    "name": "json-each-orders-numbers",
+    "input": {"Go": 123, "Shell": 4},
+    "sql": "select key, value from stdin, json_each(stdin) order by value desc",
+    "expect": "unsupported",
+    "then": "differs: D-024",
+    "returns": {"columns": ["key", "value"], "rows": [["Go", 123], ["Shell", 4]]}
+  },
+  {
+    "name": "json-each-skips-missing-keys",
+    "input": [{"id": "a", "deps": {"x": 10, "y": 9}}, {"id": "b", "deps": {"x": 2}}],
+    "sql": "select stdin.id, key, value from stdin, json_each(deps) order by stdin.id, key",
+    "expect": "unsupported",
+    "then": "differs: D-024",
+    "returns": {"columns": ["id", "key", "value"], "rows": [["a", "x", 10], ["a", "y", 9], ["b", "x", 2]]}
+  },
+  {
+    "name": "json-each-has-no-id",
+    "input": [{"id": "a", "deps": {"x": 10, "y": 9}}, {"id": "b", "deps": {"x": 2}}],
+    "sql": "select id, key, value from stdin, json_each(deps) order by id, key",
+    "expect": "unsupported",
+    "then": "differs: D-024",
+    "returns": {"columns": ["id", "key", "value"], "rows": [["a", "x", 10], ["a", "y", 9], ["b", "x", 2]]}
   }
 ]

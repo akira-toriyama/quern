@@ -3,10 +3,11 @@
 What quern is designed to do, and why. `quern --help` says what this build does.
 
 The date beside a decision is the day it was made. The user made every decision here except the
-[error format](#errors), which the planning session set. Three pages hold the rest:
+[error format](#errors), which the planning session set. Four pages hold the rest:
 
 - [duckdb-differences.md](duckdb-differences.md) lists every place where quern gives a different result from DuckDB.
 - [CLAUDE.md](../CLAUDE.md) holds the rule for adding one.
+- [limits.md](limits.md) lists what quern cannot do, what it says when that happens, and what to do instead.
 - [duckdb-2.0.1.md](duckdb-2.0.1.md) holds what DuckDB returns for the queries that the decisions rest on, with the
   commands that measure it again.
 
@@ -32,6 +33,13 @@ Decided on 2026-12-16, except where a date is given.
   on 2026-12-16).
 - **The SQL engine is a library.** Other commands can call it without the command line.
 - **A schema is optional.** JSON without one, such as the output of `gh --json`, works too.
+- **It is neutral to every producer of JSON** (2026-12-22). No code looks at the name, the keys or the output of one
+  command. A difference from DuckDB has a reason that the shape of the JSON alone explains, such as "an array that is
+  empty in every row".
+- **A limit is never implicit** (2026-12-22). quern is not a database, so it has limits, and they are a premise and
+  not a defect. They are told in three places: `quern --help` before the query is written, stderr in the run where one
+  changes something, and [limits.md](limits.md). A message says plainly what quern cannot do, then what happened in this
+  run, then what to type next.
 
 ### The engine is written here
 
@@ -62,9 +70,12 @@ tests can then compare arrays, nested values and `unnest` with a real engine.
 These DuckDB behaviours are kept although they surprise people. Each comes back to the user if it causes
 trouble in tests or in use (2026-12-18):
 
-- A comparison between a string and a number converts one of them.
+- A comparison between a string and a number converts one of them. For a column of whole numbers, `'2.5'` is rounded to
+  3 first.
+- A comparison with a written `NULL`, as in `due = null` and `lane not in ('done', null)`, is never true.
+- `lane in 'ready'`, without parentheses, searches for the value of `lane` inside the text.
+- `n!=-1`, without a space, is an error.
 - An alias loses to a column of the same name.
-- Keys that differ only in case collide.
 - `sum` over zero rows is NULL.
 - `count(*)` without an alias is a column named `count_star()`.
 
@@ -76,35 +87,52 @@ Decided on 2026-12-18.
   `from stdin, unnest(stdin.repos)`.
 - `FROM` is required. If it were optional, `select 1` and a subquery without `FROM` would change meaning.
 - Another table name, or a missing `FROM`, is an error that shows how to fix the query.
-- quern detects the same input shapes as DuckDB: a JSON array, newline-delimited JSON, and a single object.
-- Reading a file (`from 'a.json'`) waits until someone asks for it.
+- quern detects the same input shapes as DuckDB: a JSON array, newline-delimited JSON, and a single object. It also
+  reads [arrays of objects one after another](duckdb-differences.md#d-016-arrays-of-objects-one-after-another-give-all-their-elements)
+  as one table (2026-12-22).
+- `from stdin.tasks` reads [one place in the input](duckdb-differences.md#d-023-from-stdintasks-reads-one-place-in-the-input)
+  as the table (2026-12-23). quern never opens an outer object without being asked.
+- An input of any size is read, also as one object. The query stops with `input-too-large` when the values of the
+  columns that it uses are more than 1 GB in total, or when values are nested more than 126 levels deep, which is the
+  limit of DuckDB (2026-12-23). The 1 GB is to be set again from a measurement, so that quern stays within 4 GB of
+  memory.
+- Reading a file (`from 'a.json'`) waits until someone asks for it. The error shows `quern "select …" < a.json`
+  (2026-12-22).
 
 ### Types
 
 - quern reads all of the input before it infers a type. The result is that of DuckDB with `sample_size=-1`.
 - A key that is in no row is an error with candidates, as in DuckDB: it cannot be told from a typing mistake. If
   the [schema](#schema) lists the key, it is a column of NULLs.
-- Empty input is not an error. The query returns zero rows. Without a schema, quern says on stderr that it could
-  not check the column names.
+- Empty input is not an error, and neither is an input that is only `null` (2026-12-22). The query returns zero rows.
+  Without a schema, quern says on stderr that it could not check the column names.
 - A column that is null in every row has the type `"NULL"`, as in DuckDB. It can be compared, sorted and passed to
   `coalesce` with a value of any type
-  ([measured](duckdb-2.0.1.md#a-column-that-is-null-in-every-row) on 2026-12-22).
-- The type that a string gets follows the
-  [order and the formats of DuckDB](duckdb-2.0.1.md#which-type-a-string-gets).
+  ([measured](duckdb-2.0.1.md#a-column-that-is-null-in-every-row) on 2026-12-22), and in quern
+  [to every function](duckdb-differences.md#d-010-a-column-that-is-null-in-every-row-fits-every-function).
+- Types are inferred as in DuckDB, except for these (2026-12-22):
+  - [whole numbers](duckdb-differences.md#d-011-whole-numbers-keep-every-digit-below-2127) of 2^64 or more, or below -2^63
+  - [objects with rare or many keys](duckdb-differences.md#d-012-an-object-always-has-fields)
+  - [columns that mix types](duckdb-differences.md#d-013-a-column-that-mixes-types-compares-by-the-other-side)
+  - [dates that are not in an ISO form](duckdb-differences.md#d-014-only-iso-dates-are-read-as-dates)
+  - [arrays and objects that are empty in every row](duckdb-differences.md#d-009-an-array-or-object-that-is-empty-in-every-row-matches-any-type)
 
 ## The range of SQL
 
-Decided on 2026-12-18. Each stage is a release. The order follows how often past `jq` expressions needed each
-feature, and stages 3 and 4 may swap once those expressions are counted exactly.
+Decided on 2026-12-18, and widened on 2026-12-23. Each stage is a release: stage 1 is v0.1.0, stage 2 is v0.2.0 and
+stage 3 is v0.3.0. The order follows how often past `jq` expressions needed each feature.
 
 | Stage | What it adds |
 |---|---|
-| 1. Filter and print | `SELECT` (columns, `*`, aliases), `FROM stdin`, `WHERE` (comparisons, `AND`, `OR`, `NOT`, `IN`, `IS NULL`, `IS DISTINCT FROM`, `LIKE`), `ORDER BY`, `LIMIT`, `coalesce`. `.field` and `[1]` reach into nested values, and a nested value can be printed as it is. The notices for negated comparisons and for zero rows, and the error for `list[0]`, are part of this stage. |
-| 2. Count and group | `count`, `sum`, `min`, `max`, `avg`, `GROUP BY`, `HAVING`, `DISTINCT` |
-| 3. Unnest arrays | `unnest` with the notice for dropped rows, `left join unnest(…) on true`, `len`, `list_contains` |
+| 1. Filter and print | `SELECT` (columns, `*`, `* exclude (…)`, aliases, a condition as a column), `FROM stdin` and `FROM stdin.<place>`, `WHERE` (comparisons, `AND`, `OR`, `NOT`, `IN`, `IS NULL`, `IS [NOT] TRUE`, `IS [NOT] FALSE`, `IS DISTINCT FROM`, `LIKE`, `ILIKE`), `ORDER BY`, `LIMIT`, `coalesce`. `.field` and `[1]` reach into nested values, and a nested value can be printed as it is. For lists: `= any(list)`, `list_contains`, `len`. For types: `cast`, `::` and `try_cast` to `date`, `timestamp`, `timestamptz` and `varchar`, and `strptime` and `try_strptime`. |
+| 2. Count and group | `count`, `sum`, `min`, `max`, `avg`, `list`, `string_agg`, `filter (where …)`, `GROUP BY`, `GROUP BY ALL`, `HAVING`, `DISTINCT`, `ORDER BY ALL` |
+| 3. Unnest and reach inside | `unnest`, `left join unnest(…) on true`, `from (select …)`, `WITH`, `exists` and scalar subqueries that read an `unnest`, list comprehensions, `list_filter`, `list_transform`, `list_sum`, `list_min` and `list_max` with `lambda x: …`, `json_each`, `->`, `->>`, `to_json` |
 | 4. Strings and conditions | `CASE`, string functions, regular expressions, date and time arithmetic |
+| 5. Combine rows | `JOIN`, `in (select …)`, `distinct on`, `row_number() over` |
 
-- **Added when someone asks**: subqueries, `WITH`, window functions, `JOIN`, map functions, reading files.
+- The notices and errors for the [silent traps](#silent-traps) are part of the stage that adds the SQL they are about.
+- The other way to write a lambda, `x -> …`, stops with a hint that shows `lambda x: …`.
+- **Added when someone asks**: map functions, reading files, a second input.
 - **Never added**: `INSERT`, `UPDATE`.
 
 ## Output
@@ -125,11 +153,14 @@ Claude Code needs five things from it, and an output choice is judged by them:
 
 | Form | Rules |
 |---|---|
-| TSV (default) | A header line, then one line per row. NULL is `NULL`, which an empty string is not. An array or a struct is JSON on one line. A string is escaped as `@tsv` of `jq` does it: tab, newline, carriage return and backslash become `\t`, `\n`, `\r` and `\\`. |
-| `--json` | One JSON array, as in `furrow --json`. The string `NULL` and a NULL look the same in TSV and differ here. |
+| TSV (default) | A header line, then one line per row. NULL is `\N`, an empty string is nothing, and the string `NULL` is `NULL` (2026-12-23). An array or a struct is JSON on one line, where NULL is `null`. A string is escaped as `@tsv` of `jq` does it: tab, newline, carriage return and backslash become `\t`, `\n`, `\r` and `\\`. |
+| `--json` | One JSON array, as in `furrow --json`. It is always [standard JSON](duckdb-differences.md#d-025---json-is-always-standard-json): every number is a number, NaN and the infinities are strings, and NULL is `null`. Two columns of one name are the error `duplicate-column` (2026-12-22). |
 
-- **A value that is printed unchanged is printed as the input wrote it.** This covers every type that is inferred
-  from a string, not only dates. A computed date or time is printed in RFC 3339.
+- **A value that the query does not change is printed as the input wrote it.** This covers
+  [numbers, nested values and every type that is inferred from a string](duckdb-differences.md#d-006-a-value-that-the-query-does-not-change-is-printed-as-the-input-wrote-it)
+  (2026-12-22). A computed date or time is printed
+  [in RFC 3339](duckdb-differences.md#d-008-a-computed-time-is-printed-in-rfc-3339), and any other computed value in the
+  form of DuckDB.
 - The form does not depend on whether stdout is a terminal.
 - `--short` cuts each long cell to a fixed number of characters and ends it with `…`. It never drops a row: that
   is what `LIMIT` is for. Nothing is cut without `--short`. The width is 40 characters until it is measured on
@@ -138,9 +169,14 @@ Claude Code needs five things from it, and an output choice is judged by them:
 
 ### stderr: everything else
 
-- The number of rows, always: `rows: 12`.
+**It is written before stdout** (2026-12-23). Claude Code shows only about the first 2,000 characters of an output that
+is longer than about 30,000, so a line after the rows would not be seen.
+
+- The number of rows of the result, and the number that was read, always: `rows: 232 (read 1391)`. If `LIMIT` cut the
+  result: `rows: 5 of 232, cut by limit 5 (read 1391)`.
 - With `--short`, the number of cells that were cut and their columns: `clipped: 12 cells (title, body)`.
-- The notices under [Silent traps](#silent-traps), and [errors](#errors).
+- The time zone, if the result depends on [it](#dates-and-times).
+- The notices under [Silent traps](#silent-traps) and in [limits.md](limits.md), and [errors](#errors).
 
 ## Silent traps
 
@@ -149,13 +185,26 @@ appears only when this run dropped rows, not on every run. The one trap that sto
 
 | Trap | What quern does |
 |---|---|
-| `!=`, `<>` or `NOT IN` is NULL for a row, and the row drops out | Prints the number of rows, and how to write it with `is distinct from` |
+| A condition is NULL for a row, and the row drops out | Prints one line for each condition: the number of rows, the column, and the condition that keeps them, such as `lane is distinct from 'done'` or `done is not true`. It [counts only](#rows-that-a-null-drops) the rows that were probably meant to stay. |
 | `unnest` of an empty array drops its row | Prints the number of rows, and the form that keeps them: `left join unnest(…) on true` |
 | The result has zero rows | Besides `rows: 0`, prints each condition that no row met, the values that its column does hold, and the nearest ones |
 | `list[0]`, with the 0 written in the query | Stops with an error that says lists start at 1 |
 
+The hint for "does not contain" is `list_contains(tags, 'web') is not true` (2026-12-23). `not ('web' = any(tags))`
+drops a row whose list has a NULL. For "contains", the hint is `'web' = any(tags)`.
+
 Without `ORDER BY`, rows keep the order of the input, and groups and distinct values keep the order in which they
 first appear ([D-007](duckdb-differences.md#d-007-rows-have-a-fixed-order-without-order-by)).
+
+### Rows that a NULL drops
+
+Decided on 2026-12-23. Most rows that a NULL drops were meant to go: `priority > 50` is not about a row without a
+priority. So quern counts a dropped row only if it would have stayed with an empty value in place of the NULL: `false`,
+`0`, `''`, `[]`, or a struct whose fields are all empty. A type without an empty value, such as a date or a UUID, counts
+as equal to nothing.
+
+This covers `WHERE`, `HAVING` and `filter (where …)`. Of three rows with `done` as `true`, `false` and missing,
+`where not done` returns the second, and quern reports the third.
 
 ## Dates and times
 
@@ -163,14 +212,16 @@ Decided on 2026-12-18, and confirmed on 2026-12-22 by [measuring DuckDB 2.0.1](d
 
 - Types follow DuckDB. A string with an offset is a `TIMESTAMPTZ`, so comparing, sorting and subtracting work on
   the instant. If only some of the strings in a column have an offset, the column is a `VARCHAR`.
-- The time zone of the machine is never used. DuckDB does use it, for more than printing: a literal without an
-  offset, as in `updated >= '2026-12-14'`, is midnight in that time zone, so the same query returns different rows on
-  different machines.
-- quern uses the offset in the data. If the data has one offset, that is the time zone. If it has several or
-  none, the time zone is UTC, and a calculation that depends on the time zone prints a warning. Comparing a
-  `TIMESTAMPTZ` with a literal that has no offset is such a calculation.
-- The result equals that of DuckDB with its `TimeZone` set to the same offset, which leaves the meaning of the SQL as
-  it is. DuckDB takes a [fixed offset](duckdb-2.0.1.md#a-fixed-offset-as-the-time-zone) as `GMT+09:00`.
+- **The time zone comes from the environment variable `TZ`, or else from the machine** (2026-12-22), as in DuckDB. It is
+  not in the JSON: an offset in the input says which instant is meant, and not where the reader is.
+- The time zone decides more than how a time is printed. A literal without an offset, as in `updated >= '2026-12-14'`,
+  is midnight in that time zone, so the same query can return different rows on different machines. A run in which the
+  result depends on it says so on stderr: `time zone: Asia/Tokyo, from this machine (set TZ to change it)`.
+- A computed `TIMESTAMPTZ` is printed in RFC 3339 with the offset of this time zone. A computed `TIMESTAMP` has no
+  offset and is printed without one.
+- Only ISO dates are [read as dates](duckdb-differences.md#d-014-only-iso-dates-are-read-as-dates) (2026-12-22). For any
+  other form the query names the format: `strptime(d, '%d/%m/%Y')`. There is no flag for it. If comparing such dates as
+  text changed the result, quern prints the query with the format in it.
 
 ## Schema
 
@@ -218,7 +269,8 @@ Set on 2026-12-22. An error is one line of JSON on stderr, in the form that furr
 `position`, `candidates` and `hint` are left out when there is nothing to put in them. Candidates for a column
 name are chosen as DuckDB chooses them (2026-12-16).
 
-The list of kinds is closed. A new kind is added here in the same pull request as its code.
+The list of kinds is closed. `duplicate-column` and `input-too-large` were decided before their code exists. Any other
+new kind is added here in the same pull request as its code.
 
 | `kind` | Exit code | Meaning |
 |---|---|---|
@@ -227,11 +279,13 @@ The list of kinds is closed. A new kind is added here in the same pull request a
 | `table-not-found` | 2 | The query names a table other than `stdin` |
 | `column-not-found` | 2 | No such column, or no such field in a nested value |
 | `function-not-found` | 2 | No such function |
-| `type-mismatch` | 2 | The types do not fit the operation |
+| `duplicate-column` | 2 | Two columns of the result have the same name, with `--json` |
+| `type-mismatch` | 2 | The types do not fit the operation. A comparison stops with it before any row is read. |
 | `zero-index` | 2 | A list index is written as `0` |
 | `value-not-in-schema` | 2 | A comparison uses a value that the schema does not list |
 | `conversion` | 2 | A value could not be converted to the type it needs |
 | `input-parse` | 2 | The input is not valid JSON |
+| `input-too-large` | 2 | The values that the query uses, or their nesting, exceed a [limit](limits.md#input) |
 | `schema-parse` | 2 | The schema could not be read |
 | `usage` | 2 | The command line is wrong |
 | `internal` | 3 | A defect in quern, or a failed read or write |
@@ -246,8 +300,13 @@ Decided on 2026-12-18, except where a date is given.
 - DuckDB is the reference for the tests only. It is not in the binary, and not among the Go dependencies.
 - [`scripts/duckdb.sh`](../scripts/duckdb.sh) fetches DuckDB 2.0.1 from its GitHub release, pinned by SHA-256.
   Local runs and CI use the same script.
-- It always runs with `-json`, with `sample_size=-1` in `read_json`, and with `TimeZone` set to the offset of the
-  data, spelled `GMT+09:00`. The header of the script gives the other options, and the reason for each.
+- It always runs with `-json`, and with `sample_size=-1` in `read_json`. The header of the script gives the other
+  options, and the reason for each.
+- Three settings follow from decisions of 2026-12-22 and 2026-12-23, and the tests do not use them yet:
+  - `TimeZone` and the `TZ` of quern name the same time zone. Today the tests set `TimeZone` to the offset of the data.
+  - `field_appearance_threshold=0, map_inference_threshold=-1` in `read_json`, so that DuckDB reads
+    objects as quern does.
+  - a large `maximum_object_size` in `read_json`, so that DuckDB reads large objects.
 - A comparison test fails when DuckDB is missing. It does not skip.
 - Tests taken from the DuckDB repository (tag `v2.0.1`, MIT) keep their license notice, and only those in use are
   copied (2026-12-22).
