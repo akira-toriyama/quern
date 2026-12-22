@@ -109,7 +109,8 @@ With that in `input.json`, this runs an example on DuckDB. The header of
   ```
 
   DuckDB: `first_repo` is NULL in both rows. quern: the error `zero-index`. Only a `0` written in the query is an
-  error.
+  error, and only on a list. A column that mixes types has the type `JSON`, where `[0]` is the first element, as in
+  DuckDB.
 
 ## D-006 A value inferred from a string is printed as the input wrote it
 

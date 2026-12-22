@@ -99,8 +99,8 @@ feature, and stages 3 and 4 may swap once those expressions are counted exactly.
 | 3. Unnest arrays | `unnest` with the notice for dropped rows, `left join unnest(…) on true`, `len`, `list_contains` |
 | 4. Strings and conditions | `CASE`, string functions, regular expressions, date and time arithmetic |
 
-- **Added when someone asks**: subqueries, `WITH`, window functions, `JOIN`, map functions.
-- **Never added**: `INSERT`, `UPDATE`, reading files.
+- **Added when someone asks**: subqueries, `WITH`, window functions, `JOIN`, map functions, reading files.
+- **Never added**: `INSERT`, `UPDATE`.
 
 ## Output
 
@@ -205,7 +205,7 @@ Set on 2026-12-22. An error is one line of JSON on stderr, in the form that furr
 | `retryable` | `true` if running the same command again is the way to recover |
 | `exit` | The exit code of the process |
 | `message` | What went wrong |
-| `position` | Where in the SQL, in characters. `offset` starts at 0. |
+| `position` | Where in the SQL, in bytes, as DuckDB counts it. `offset` starts at 0. |
 | `candidates` | What may have been meant |
 | `hint` | What to do next, as corrected SQL where possible |
 
