@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json/jsontext"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -143,8 +144,10 @@ func TestDropRepeats(t *testing.T) {
 	}
 	same := &source{picks: []pick{
 		of(1, "[1]", "SELECT x"),
-		of(2, "[1]", "select  X"),
+		of(2, "[1]", "SELECT x"),
 		of(3, "[2]", "SELECT x"),
+		of(4, "[1]", "SELECT upper('a')"),
+		of(5, "[1]", "SELECT upper('A')"),
 	}}
 	var many []*source
 	for i := range maxPerSQL + 3 {
@@ -154,8 +157,12 @@ func TestDropRepeats(t *testing.T) {
 	if len(loop.picks) != maxPerLine {
 		t.Errorf("one line kept %d queries, want %d", len(loop.picks), maxPerLine)
 	}
-	if len(same.picks) != 2 || same.picks[0].Line != 1 || same.picks[1].Line != 3 {
-		t.Errorf("the same query on the same input: kept %+v, want the lines 1 and 3", same.picks)
+	var kept []int
+	for _, p := range same.picks {
+		kept = append(kept, p.Line)
+	}
+	if want := []int{1, 3, 4, 5}; !slices.Equal(kept, want) {
+		t.Errorf("the same query on the same input: kept the lines %v, want %v", kept, want)
 	}
 	left := 0
 	for _, s := range many {

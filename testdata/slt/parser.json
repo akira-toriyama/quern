@@ -9,9 +9,7 @@
       {"line":30,"stage":1,"input":0,"sql":"SELECT 'one'\n'two'\n'three' FROM stdin"},
       {"line":37,"stage":1,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT DATE '2020-'\n'01-01'::VARCHAR FROM stdin"},
       {"line":43,"stage":1,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT N'national'\n' string' FROM stdin"},
-      {"line":49,"stage":4,"input":0,"sql":"SELECT E'escape\\n'\n'string' = 'escape' || chr(10) || 'string' FROM stdin"},
-      {"line":55,"stage":1,"input":0,"sql":"SELECT X'48656C6C6F'\n'20576F726C64'::VARCHAR FROM stdin"},
-      {"line":61,"stage":1,"input":0,"sql":"SELECT B'1010'\n'0101' FROM stdin"}
+      {"line":49,"stage":4,"input":0,"sql":"SELECT E'escape\\n'\n'string' = 'escape' || chr(10) || 'string' FROM stdin"}
     ]
   },
   {
@@ -236,16 +234,6 @@
     ]
   },
   {
-    "source": "test/sql/parser/hex_string_literal.test",
-    "inputs": [
-      [{"one":1}]
-    ],
-    "cases": [
-      {"line":11,"stage":1,"input":0,"sql":"SELECT X'41'::VARCHAR FROM stdin"},
-      {"line":16,"stage":1,"input":0,"sql":"SELECT X'48656C6C6F'::VARCHAR FROM stdin"}
-    ]
-  },
-  {
     "source": "test/sql/parser/indirection.test",
     "inputs": [
       [{"one":1}]
@@ -292,17 +280,16 @@
   {
     "source": "test/sql/parser/literal_round_trip.test",
     "inputs": [
-      [{"one":1}],
       [{"i":1000,"s":"it's","d":"2020-01-01","f":1000.0},{"i":1000,"s":"it's","d":"2020-01-01","f":1000.0}],
+      [{"one":1}],
       [{"v":{"a":1,"b":"x","c":7}},{"v":{"a":1,"b":"x","c":7}}]
     ],
     "cases": [
-      {"line":9,"stage":4,"gaps":["a type in front of a string","arithmetic"],"input":0,"sql":"SELECT 1_000, 1e3, 1.50, -9223372036854775808, -170141183460469231731687303715884105728, X'FF', B'0101', E'a\\x41b', $$a'b$$, N'x', 'it''s', DATE '2020-01-01', -(-5), 2 - -5, .5, 170141183460469231731687303715884105728, 123456789012345678901234567890123456789012345678901234567890, TRUE FROM stdin"},
-      {"line":82,"stage":2,"input":1,"ordered":true,"sql":"SELECT i FROM stdin GROUP BY 1 ORDER BY 1"},
-      {"line":87,"stage":1,"input":1,"fails":true,"sql":"SELECT i FROM stdin ORDER BY 0"},
-      {"line":92,"stage":1,"input":1,"fails":true,"sql":"SELECT i FROM stdin ORDER BY 'i'"},
-      {"line":134,"stage":4,"gaps":["list literal","slice"],"input":0,"sql":"SELECT [1, 2, 3, 4, 5][2:[]], [1, 2, 3, 4, 5][[]:2] FROM stdin"},
-      {"line":139,"stage":4,"gaps":["list literal","slice"],"input":0,"fails":true,"sql":"SELECT [1, 2, 3][[1]:2] FROM stdin"},
+      {"line":82,"stage":2,"input":0,"ordered":true,"sql":"SELECT i FROM stdin GROUP BY 1 ORDER BY 1"},
+      {"line":87,"stage":1,"input":0,"fails":true,"sql":"SELECT i FROM stdin ORDER BY 0"},
+      {"line":92,"stage":1,"input":0,"fails":true,"sql":"SELECT i FROM stdin ORDER BY 'i'"},
+      {"line":134,"stage":4,"gaps":["list literal","slice"],"input":1,"sql":"SELECT [1, 2, 3, 4, 5][2:[]], [1, 2, 3, 4, 5][[]:2] FROM stdin"},
+      {"line":139,"stage":4,"gaps":["list literal","slice"],"input":1,"fails":true,"sql":"SELECT [1, 2, 3][[1]:2] FROM stdin"},
       {"line":159,"stage":2,"input":2,"ordered":true,"sql":"SELECT v FROM stdin ORDER BY ALL"}
     ]
   },
@@ -401,8 +388,7 @@
       [{"one":1}]
     ],
     "cases": [
-      {"line":104,"stage":1,"input":0,"sql":"SELECT 1.5, .5, 1., 1e5, 1.5e-3, 1_000.5 FROM stdin"},
-      {"line":128,"stage":1,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT x'41', e'ab', b'101', n'abc' FROM stdin"}
+      {"line":104,"stage":1,"input":0,"sql":"SELECT 1.5, .5, 1., 1e5, 1.5e-3, 1_000.5 FROM stdin"}
     ]
   },
   {
@@ -446,7 +432,6 @@
       [{"id":1,"index1":42,"index2":84},{"id":2,"index1":13,"index2":14}]
     ],
     "cases": [
-      {"line":96,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY COLUMNS('index[0-9]')"},
       {"line":102,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY COLUMNS(*)"}
     ]
   },
@@ -457,20 +442,6 @@
     ],
     "cases": [
       {"line":77,"stage":4,"gaps":["arithmetic"],"input":0,"fails":true,"sql":"SELECT * + 42 FROM stdin"}
-    ]
-  },
-  {
-    "source": "test/sql/parser/test_columns_order.test",
-    "inputs": [
-      [{"col1":1,"col2":200,"col3":10},{"col1":2,"col2":100,"col3":20},{"col1":3,"col2":200,"col3":0}]
-    ],
-    "cases": [
-      {"line":12,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY COLUMNS('col1|col3')"},
-      {"line":19,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY COLUMNS('col2|col3')"},
-      {"line":26,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY COLUMNS('col2|col3') DESC"},
-      {"line":33,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY COLUMNS('col2') DESC, COLUMNS('col3') ASC"},
-      {"line":40,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY COLUMNS(lambda x: x[-1] IN ('2', '3'))"},
-      {"line":56,"stage":2,"input":0,"fails":true,"sql":"SELECT * FROM stdin ORDER BY COLUMNS('xxxx')"}
     ]
   },
   {
@@ -519,6 +490,7 @@
     ],
     "cases": [
       {"line":15,"stage":1,"input":0,"sql":"SELECT user FROM stdin"},
+      {"line":20,"stage":1,"input":0,"sql":"SELECT UsEr FROM stdin"},
       {"line":40,"stage":1,"input":0,"sql":"SELECT current_catalog FROM stdin"},
       {"line":40,"stage":1,"input":0,"sql":"SELECT current_schema FROM stdin"},
       {"line":40,"stage":1,"input":0,"sql":"SELECT current_role FROM stdin"},

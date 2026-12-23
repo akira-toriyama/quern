@@ -250,6 +250,19 @@
     ]
   },
   {
+    "source": "test/sql/index/art/nodes/test_art_nested_leaf_coverage.test",
+    "inputs": [
+      [{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2}],
+      [{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2}],
+      [{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2},{"i":2}]
+    ],
+    "cases": [
+      {"line":24,"stage":2,"input":0,"sql":"SELECT COUNT(*) FROM stdin"},
+      {"line":40,"stage":2,"input":1,"sql":"SELECT COUNT(*) FROM stdin"},
+      {"line":56,"stage":2,"input":2,"sql":"SELECT COUNT(*) FROM stdin"}
+    ]
+  },
+  {
     "source": "test/sql/index/art/nodes/test_art_node_16.test",
     "inputs": [
       [{"i":1},{"i":2},{"i":3},{"i":4},{"i":5},{"i":6}]

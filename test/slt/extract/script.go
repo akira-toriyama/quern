@@ -168,9 +168,12 @@ func (p *scriptParser) record(i, end int, fields []string, vars []variable) (rec
 		r.sql = strings.ReplaceAll(r.sql, "${"+v.name+"}", v.value)
 		r.sql = strings.ReplaceAll(r.sql, "{"+v.name+"}", v.value)
 	}
-	// The expected result, which nothing reads, ends at an empty line.
-	for i < end && p.lines[i] != "" {
-		i++
+	// Nothing reads the expected result, which ends at an empty line. Without one,
+	// the next line can be a directive.
+	if i < end && p.lines[i] == "----" {
+		for i < end && p.lines[i] != "" {
+			i++
+		}
 	}
 	return r, i
 }

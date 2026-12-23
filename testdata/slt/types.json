@@ -104,6 +104,7 @@
       {"line":72,"stage":1,"input":0,"sql":"SELECT '1992 09 20'::DATE::VARCHAR == '1992-09-20' FROM stdin"},
       {"line":77,"stage":1,"input":0,"sql":"SELECT '1992\\09\\20'::DATE::VARCHAR == '1992-09-20' FROM stdin"},
       {"line":83,"stage":1,"input":0,"fails":true,"sql":"SELECT CAST('2020-01-01 garbage' AS DATE) FROM stdin"},
+      {"line":88,"stage":1,"input":0,"fails":true,"sql":"SELECT CAST('2020-01-01          garbage' AS DATE) FROM stdin"},
       {"line":93,"stage":1,"input":0,"fails":true,"sql":"SELECT CAST('2020-01-01abc' AS DATE) FROM stdin"},
       {"line":98,"stage":1,"input":0,"sql":"SELECT TRY_CAST('2020-01-01 garbage' AS DATE) IS NULL FROM stdin"},
       {"line":103,"stage":1,"input":0,"sql":"SELECT CAST('2020-01-01          12:34:56' AS DATE) FROM stdin"},
@@ -701,6 +702,7 @@
       {"line":271,"stage":4,"gaps":["cast to another type","number function"],"input":2,"sql":"SELECT ROUND('-1049578239572094512.32415'::DECIMAL(30,10), 0)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -1)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -2)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -3)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -4)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -5)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -6)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -7)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -8)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -9)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -10)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -11)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -12)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -13)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -14)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -15)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -16)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -18)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -19)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -20)::VARCHAR,\n\t   ROUND('-1049578239572094512.32415'::DECIMAL(30,10), -19842)::VARCHAR FROM stdin"},
       {"line":330,"stage":4,"gaps":["arithmetic","cast to another type","number function"],"input":2,"sql":"SELECT ROUND(4999::DECIMAL(4,0), -4),\n       ROUND(5000::DECIMAL(4,0), -4),\n       ROUND(-5000::DECIMAL(4,0), -4),\n       ROUND(9999::DECIMAL(4,0), -5) FROM stdin"},
       {"line":353,"stage":4,"gaps":["cast to another type","number function"],"input":2,"sql":"SELECT ROUND(99999999999999999999999999999999999999::DECIMAL(38,0), -39) FROM stdin"},
+      {"line":358,"stage":4,"gaps":["cast to another type","number function"],"input":2,"fails":true,"sql":"SELECT ROUND(99999999999999999999999999999999999999::DECIMAL(38,0), -1) FROM stdin"},
       {"line":363,"stage":4,"gaps":["arithmetic","cast to another type","number function"],"input":2,"fails":true,"sql":"SELECT ROUND(-99999999999999999999999999999999999999::DECIMAL(38,0), -1) FROM stdin"},
       {"line":368,"stage":4,"gaps":["cast to another type","number function"],"input":2,"sql":"SELECT ROUND(12::DECIMAL(3,0)) FROM stdin"},
       {"line":380,"stage":4,"gaps":["cast to another type","number function"],"input":2,"sql":"SELECT ROUND(12::DECIMAL(3,0), NULL) FROM stdin"},
@@ -1777,6 +1779,17 @@
     ]
   },
   {
+    "source": "test/sql/types/list/list_update_with_many_matches.test",
+    "inputs": [
+      [{"id":1,"i":[1,2,3]},{"id":2,"i":[4,5]},{"id":3,"i":[null]}],
+      [{"id":2,"i":[4,5]},{"id":3,"i":[null]},{"id":1,"i":[5,6,7]}]
+    ],
+    "cases": [
+      {"line":12,"stage":1,"input":0,"ordered":true,"sql":"select * from stdin order by id"},
+      {"line":22,"stage":1,"input":1,"ordered":true,"sql":"select * from stdin order by id"}
+    ]
+  },
+  {
     "source": "test/sql/types/list/nested_comparison_validity.test",
     "inputs": [
       [{"id":1,"x":[1,null],"y":[0,null]},{"id":2,"x":[2,null],"y":[2,null]},{"id":3,"x":null,"y":[2,null]},{"id":4,"x":[2,null],"y":null},{"id":5,"x":[null,2],"y":[null,2]},{"id":6,"x":[null,2],"y":[3,2]},{"id":7,"x":[null,3],"y":[null,2]},{"id":8,"x":[2,null],"y":[2,3]}]
@@ -2049,13 +2062,9 @@
       [{"g":0,"l":[0,5,10,15]},{"g":1,"l":[1,null,11,16]},{"g":2,"l":[2,7,12,17]},{"g":3,"l":[3,null,13,18]},{"g":4,"l":[4,9,14,19]}]
     ],
     "cases": [
-      {"line":7,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT 1=ALL([1, 2, 3]) FROM stdin"},
-      {"line":12,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT 1=ALL([1, 2, 3, NULL]) FROM stdin"},
       {"line":17,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT 1=ANY([1, 2, 3]) FROM stdin"},
       {"line":22,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT 4=ANY([1, 2, 3]) FROM stdin"},
       {"line":27,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT 4=ANY([1, 2, 3, NULL]) FROM stdin"},
-      {"line":32,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT 4>ALL([1, 2, 3]) FROM stdin"},
-      {"line":37,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT 4>ALL([1, 2, 3, NULL]) FROM stdin"},
       {"line":42,"stage":1,"input":0,"sql":"SELECT 1=ANY(NULL) FROM stdin"},
       {"line":51,"stage":1,"input":1,"sql":"SELECT 1=ANY(l) FROM stdin"},
       {"line":56,"stage":1,"input":1,"sql":"SELECT 6=ANY(l) FROM stdin"},
@@ -2064,8 +2073,6 @@
       {"line":75,"stage":1,"input":2,"sql":"SELECT 6=ANY(l) FROM stdin"},
       {"line":80,"stage":1,"input":2,"sql":"SELECT NULL=ANY(l) FROM stdin"},
       {"line":95,"stage":1,"input":3,"ordered":true,"sql":"SELECT g, 5=ANY(l) FROM stdin ORDER BY g"},
-      {"line":104,"stage":1,"input":3,"ordered":true,"sql":"SELECT g, 3>ANY(l) FROM stdin ORDER BY g"},
-      {"line":113,"stage":1,"input":3,"ordered":true,"sql":"SELECT g, 100>ALL(l) FROM stdin ORDER BY g"},
       {"line":123,"stage":3,"gaps":["subquery over a table"],"input":3,"ordered":true,"sql":"SELECT g, (SELECT 5=ANY(l)) FROM stdin ORDER BY g"}
     ]
   },
@@ -2616,6 +2623,7 @@
     ],
     "cases": [
       {"line":9,"stage":1,"input":0,"sql":"SELECT col['HELLO'] FROM stdin"},
+      {"line":14,"stage":1,"input":0,"sql":"SELECT col['hello'] FROM stdin"},
       {"line":19,"stage":1,"input":0,"sql":"SELECT col.hello FROM stdin"},
       {"line":24,"stage":1,"input":0,"sql":"SELECT \"COL\".\"HELLO\" FROM stdin"},
       {"line":41,"stage":1,"input":0,"fails":true,"sql":"SELECT col['HELL'] FROM stdin"}
@@ -2837,6 +2845,17 @@
     ]
   },
   {
+    "source": "test/sql/types/test_null_type.test",
+    "inputs": [
+      [{"i":null},{"i":[null]}],
+      [{"i":null},{"i":{"n":null}}]
+    ],
+    "cases": [
+      {"line":37,"stage":1,"input":0,"sql":"select i from stdin"},
+      {"line":64,"stage":1,"input":1,"sql":"select i from stdin"}
+    ]
+  },
+  {
     "source": "test/sql/types/test_qualified_type_cast.test",
     "inputs": [
       [{"one":1}]
@@ -2867,6 +2886,7 @@
       {"line":21,"stage":1,"input":0,"sql":"SELECT cast(i AS VARCHAR) FROM stdin"},
       {"line":30,"stage":1,"gaps":["cast to another type"],"input":1,"fails":true,"sql":"SELECT ''::TIME FROM stdin"},
       {"line":35,"stage":1,"gaps":["cast to another type"],"input":1,"fails":true,"sql":"SELECT '  '::TIME FROM stdin"},
+      {"line":40,"stage":1,"gaps":["cast to another type"],"input":1,"fails":true,"sql":"SELECT '  \t'::TIME FROM stdin"},
       {"line":45,"stage":1,"gaps":["cast to another type"],"input":1,"fails":true,"sql":"SELECT '1'::TIME FROM stdin"},
       {"line":50,"stage":1,"gaps":["cast to another type"],"input":1,"fails":true,"sql":"SELECT '11'::TIME FROM stdin"},
       {"line":55,"stage":1,"gaps":["cast to another type"],"input":1,"sql":"SELECT '11:'::TIME FROM stdin"},
@@ -3014,10 +3034,10 @@
     ],
     "cases": [
       {"line":17,"stage":1,"input":0,"sql":"SELECT 'infinity'::TIMESTAMP, '-infinity'::TIMESTAMP FROM stdin"},
+      {"line":17,"stage":1,"input":0,"sql":"SELECT 'Infinity'::TIMESTAMP, '-Infinity'::TIMESTAMP FROM stdin"},
+      {"line":17,"stage":1,"input":0,"sql":"SELECT 'INFINITY'::TIMESTAMP, '-INFINITY'::TIMESTAMP FROM stdin"},
+      {"line":17,"stage":1,"input":0,"sql":"SELECT 'inFinIty'::TIMESTAMP, '-inFinIty'::TIMESTAMP FROM stdin"},
       {"line":17,"stage":1,"input":0,"sql":"SELECT 'inf'::TIMESTAMP, '-inf'::TIMESTAMP FROM stdin"},
-      {"line":17,"stage":1,"input":0,"sql":"SELECT 'infinity'::TIMESTAMPTZ, '-infinity'::TIMESTAMPTZ FROM stdin"},
-      {"line":17,"stage":1,"input":0,"sql":"SELECT 'inf'::TIMESTAMPTZ, '-inf'::TIMESTAMPTZ FROM stdin"},
-      {"line":17,"stage":1,"input":0,"sql":"SELECT 'infinity'::DATE, '-infinity'::DATE FROM stdin"},
       {"line":31,"stage":1,"input":0,"fails":true,"sql":"SELECT 'infinity 00:00:00'::TIMESTAMP FROM stdin"},
       {"line":31,"stage":1,"input":0,"fails":true,"sql":"SELECT '-infinity 00:00:00'::TIMESTAMP FROM stdin"},
       {"line":31,"stage":1,"input":0,"fails":true,"sql":"SELECT 'epoch 00:00:00'::TIMESTAMP FROM stdin"},
@@ -3204,6 +3224,8 @@
     ],
     "cases": [
       {"line":7,"stage":1,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2021-05-25 04:55:03.382494 UTC' FROM stdin"},
+      {"line":12,"stage":1,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2021-05-25 04:55:03.382494 utc' FROM stdin"},
+      {"line":17,"stage":1,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2021-05-25 04:55:03.382494 uTc' FROM stdin"},
       {"line":22,"stage":1,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2021-05-25 04:55:03.382494 EST' FROM stdin"},
       {"line":40,"stage":1,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMPTZ '2021-05-25 04:55:03.382494 EST' FROM stdin"},
       {"line":48,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT\n  DATE_DIFF(\n  \t'HOUR',  \n  \tTIMESTAMP '2010-07-07 10:20:00' AT TIME ZONE 'Asia/Bangkok', \n  \tTIMESTAMP '2010-07-07 10:20:00+00') AS hours FROM stdin"}
@@ -3233,7 +3255,9 @@
       {"line":83,"stage":1,"input":0,"sql":"select try_cast('290309-12-21 (BC) 12:59:59.999999' as timestamp) FROM stdin"},
       {"line":88,"stage":1,"input":0,"sql":"select try_cast('294247-01-10 04:00:54.775807' as timestamp) FROM stdin"},
       {"line":93,"stage":1,"input":0,"sql":"select try_cast('290309-12-22 (BC) 00:00:00' as timestamp) FROM stdin"},
-      {"line":98,"stage":1,"input":0,"sql":"select try_cast('294247-01-10 04:00:54.775806' as timestamp) FROM stdin"}
+      {"line":98,"stage":1,"input":0,"sql":"select try_cast('294247-01-10 04:00:54.775806' as timestamp) FROM stdin"},
+      {"line":103,"stage":1,"input":0,"sql":"select try_cast('infinity' as timestamp) FROM stdin"},
+      {"line":108,"stage":1,"input":0,"sql":"select try_cast('-infinity' as timestamp) FROM stdin"}
     ]
   },
   {

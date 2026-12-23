@@ -47,8 +47,14 @@ var outcomes = []string{answered, refused, unsupported, differs, stopped, ranAny
 // difference in docs/duckdb-differences.md changes. A query that quern learns to
 // run can need an entry here.
 var listed = map[string]string{
-	"test/sql/parser/test_value_functions.test:15": "D-021",
-	"test/sql/parser/test_value_functions.test:40": "D-021",
+	"test/sql/parser/test_value_functions.test:15":         "D-021",
+	"test/sql/parser/test_value_functions.test:20":         "D-021",
+	"test/sql/parser/test_value_functions.test:40":         "D-021",
+	"test/sql/pg_catalog/system_functions.test:7":          "D-021",
+	"test/sql/pg_catalog/system_functions.test:12":         "D-021",
+	"test/sql/pg_catalog/system_functions.test:27":         "D-021",
+	"test/sql/pg_catalog/system_functions.test:32":         "D-021",
+	"test/sql/storage/test_show_tables_persistent.test:13": "D-021",
 }
 
 // The queries are counted and not judged: package parity has the comparison of

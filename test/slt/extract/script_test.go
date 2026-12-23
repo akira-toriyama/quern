@@ -43,8 +43,8 @@ func TestParseScript(t *testing.T) {
 		},
 		{
 			name: "a comment ends the SQL",
-			text: "statement ok\nSELECT 1\n# not SQL\n\nstatement ok\nSELECT 2\n",
-			want: []string{"2 SELECT 1", "6 SELECT 2"},
+			text: "statement ok\nSELECT 1\n# not SQL\n\nstatement ok\nSELECT 2\n# not SQL\nstatement ok\nSELECT 3\n",
+			want: []string{"2 SELECT 1", "6 SELECT 2", "9 SELECT 3"},
 		},
 		{
 			name: "loops in loops",

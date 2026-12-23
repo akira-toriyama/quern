@@ -51,6 +51,7 @@
       {"line":11,"stage":1,"input":0,"sql":"SELECT 1 A1 FROM stdin"},
       {"line":16,"stage":1,"input":0,"sql":"SELECT 1 _abc FROM stdin"},
       {"line":21,"stage":1,"input":0,"sql":"SELECT 1 _ FROM stdin"},
+      {"line":26,"stage":1,"input":0,"sql":"SELECT 1 a1 FROM stdin"},
       {"line":31,"stage":1,"input":0,"sql":"SELECT 1 a_1 FROM stdin"},
       {"line":36,"stage":1,"input":0,"sql":"SELECT 1 a_b FROM stdin"},
       {"line":41,"stage":1,"input":0,"sql":"SELECT 1 abc123 FROM stdin"},

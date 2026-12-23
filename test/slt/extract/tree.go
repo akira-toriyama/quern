@@ -320,7 +320,8 @@ func (w *walker) modifier(m object, withs []string) {
 			order := o.(object)
 			w.only(order, "null_order expression")
 			if e, _ := order["expression"].(object); text(e, "class") == "STAR" {
-				w.needs(2) // ORDER BY ALL
+				w.only(e, "columns") // ORDER BY ALL, and not ORDER BY COLUMNS('a')
+				w.needs(2)
 				continue
 			}
 			w.expr(order["expression"], withs)
@@ -475,6 +476,12 @@ func (w *walker) expr(v any, withs []string) {
 		}
 	case "CONSTANT":
 		w.only(n, "literal")
+		literal, _ := n["literal"].(object)
+		switch kind := text(literal, "kind"); kind {
+		case "NULL_LITERAL", "BOOLEAN", "INTEGER", "NUMERIC", "STRING":
+		default:
+			w.out("a literal of the kind %s", strings.ToLower(kind))
+		}
 	case "STAR":
 		w.only(n, "relation_name exclude_list qualified_exclude_list")
 		w.qualifiers[strings.ToLower(text(n, "relation_name"))] = true
@@ -609,6 +616,9 @@ func (w *walker) subquery(n object, withs []string) {
 	from, _ := node["from_table"].(object)
 	switch kind := text(n, "subquery_type"); kind {
 	case "ANY":
+		if text(n, "comparison_type") != "COMPARE_EQUAL" {
+			w.out("any (…) with another operator than =")
+		}
 		var f object
 		if items := list(node, "select_list"); len(items) == 1 {
 			f, _ = items[0].(object)
@@ -619,9 +629,6 @@ func (w *walker) subquery(n object, withs []string) {
 				w.expr(a.(object)["expression"], withs)
 			}
 			return
-		}
-		if text(n, "comparison_type") != "COMPARE_EQUAL" {
-			w.out("any (select …) with another operator than =")
 		}
 		w.needs(5)
 	case "EXISTS", "NOT_EXISTS", "SCALAR":

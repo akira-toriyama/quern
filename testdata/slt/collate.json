@@ -135,6 +135,7 @@
     ],
     "cases": [
       {"line":35,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_contains(['hello', 'world'], 'HELLO') FROM stdin"},
+      {"line":40,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_contains(['hello', 'world'], 'hello') FROM stdin"},
       {"line":106,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_contains([1, 2, 3], 2) FROM stdin"}
     ]
   },
@@ -159,6 +160,7 @@
       [{"s":"Mühleisen"},{"s":"Hëllö"}]
     ],
     "cases": [
+      {"line":17,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE s='muhleisen'"},
       {"line":22,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE s='hEllô'"}
     ]
   },
@@ -202,6 +204,7 @@
     ],
     "cases": [
       {"line":122,"stage":4,"input":0,"sql":"SELECT strpos('HELLO', 'el') FROM stdin"},
+      {"line":127,"stage":4,"input":0,"sql":"SELECT strpos('HELLO', 'EL') FROM stdin"},
       {"line":160,"stage":4,"input":0,"sql":"SELECT strpos('HELLO', 'HELLO') FROM stdin"},
       {"line":165,"stage":4,"input":0,"sql":"SELECT strpos('HELLO', '') FROM stdin"},
       {"line":170,"stage":4,"input":0,"sql":"SELECT strpos('HELLO', 'xyz') FROM stdin"}

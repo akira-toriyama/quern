@@ -236,6 +236,7 @@
     ],
     "cases": [
       {"line":29,"stage":4,"input":0,"sql":"SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'America/Denver' FROM stdin"},
+      {"line":35,"stage":4,"input":0,"sql":"SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'america/denver' FROM stdin"},
       {"line":41,"stage":4,"input":0,"fails":true,"sql":"SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'America/Donver' FROM stdin"},
       {"line":46,"stage":4,"input":0,"sql":"SELECT '2001-02-16 20:38:40-05'::TIMESTAMPTZ AT TIME ZONE 'America/Denver' FROM stdin"},
       {"line":52,"stage":4,"input":0,"fails":true,"sql":"SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'Europe/Duck' FROM stdin"},
@@ -311,7 +312,8 @@
       {"line":1166,"stage":1,"input":0,"sql":"select \n\t'2022-03-27 02:00:00+02'::timestamptz,\n\t'2022-03-27 03:00:00+02'::timestamptz,\n\t'2022-10-30 03:00:00+03'::timestamptz,\n\t'2022-10-30 04:00:00+03'::timestamptz, FROM stdin"},
       {"line":1180,"stage":1,"input":0,"sql":"select '2026-11-10'::timestamptz FROM stdin"},
       {"line":1190,"stage":1,"input":0,"sql":"select '2026-12-01'::TIMESTAMPTZ FROM stdin"},
-      {"line":1200,"stage":1,"input":0,"sql":"select '2026-11-02'::TIMESTAMPTZ FROM stdin"}
+      {"line":1200,"stage":1,"input":0,"sql":"select '2026-11-02'::TIMESTAMPTZ FROM stdin"},
+      {"line":1211,"stage":1,"input":0,"sql":"select '2026-11-02'::timestamptz FROM stdin"}
     ]
   },
   {

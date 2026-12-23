@@ -224,9 +224,15 @@
     ],
     "cases": [
       {"line":15,"stage":1,"input":0,"sql":"SELECT HeLlO FROM stdin"},
+      {"line":18,"stage":1,"input":0,"sql":"SELECT hello FROM stdin"},
       {"line":21,"stage":1,"input":0,"sql":"SELECT \"HeLlO\" FROM stdin"},
+      {"line":24,"stage":1,"input":0,"sql":"SELECT \"HELLO\" FROM stdin"},
+      {"line":27,"stage":1,"input":0,"sql":"SELECT \"HELLo\" FROM stdin"},
       {"line":48,"stage":1,"input":0,"sql":"SELECT test.HeLlO FROM stdin AS test"},
-      {"line":54,"stage":1,"input":0,"sql":"SELECT test.\"HeLlO\" FROM stdin AS test"}
+      {"line":51,"stage":1,"input":0,"sql":"SELECT test.hello FROM stdin AS test"},
+      {"line":54,"stage":1,"input":0,"sql":"SELECT test.\"HeLlO\" FROM stdin AS test"},
+      {"line":57,"stage":1,"input":0,"sql":"SELECT test.\"HELLO\" FROM stdin AS test"},
+      {"line":60,"stage":1,"input":0,"sql":"SELECT test.\"HELLo\" FROM stdin AS test"}
     ]
   },
   {

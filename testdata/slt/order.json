@@ -143,6 +143,21 @@
     ]
   },
   {
+    "source": "test/sql/order/test_order_range_mapping.test",
+    "inputs": [
+      [{"i":100},{"i":25},{"i":75},{"i":50}],
+      [{"i":10000},{"i":2500},{"i":7500},{"i":5000}],
+      [{"i":1000000},{"i":250000},{"i":750000},{"i":500000}],
+      [{"i":1000000000},{"i":250000000},{"i":750000000},{"i":500000000}]
+    ],
+    "cases": [
+      {"line":15,"stage":1,"input":0,"ordered":true,"sql":"select * from stdin order by i"},
+      {"line":37,"stage":1,"input":1,"ordered":true,"sql":"select * from stdin order by i"},
+      {"line":59,"stage":1,"input":2,"ordered":true,"sql":"select * from stdin order by i"},
+      {"line":81,"stage":1,"input":3,"ordered":true,"sql":"select * from stdin order by i"}
+    ]
+  },
+  {
     "source": "test/sql/order/test_order_unnest.test",
     "inputs": [
       [{"s1":{"a":2.0,"b":"hello","c":[1,2]},"i":1,"s2":{"k":1,"j":false}},{"s1":{"a":1.0,"b":"yay","c":[10,20]},"i":42,"s2":{"k":2,"j":true}}]

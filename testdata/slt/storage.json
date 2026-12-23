@@ -229,6 +229,15 @@
     ]
   },
   {
+    "source": "test/sql/storage/metadata/unchanged_table_statistics.test",
+    "inputs": [
+      [{"i":42}]
+    ],
+    "cases": [
+      {"line":124,"stage":1,"input":0,"sql":"SELECT i FROM stdin"}
+    ]
+  },
+  {
     "source": "test/sql/storage/mix/test_update_delete_string.test",
     "inputs": [
       [{"a":null,"b":"hello"},{"a":13,"b":"abcdefgh"},{"a":12,"b":null}],
@@ -449,6 +458,15 @@
     ]
   },
   {
+    "source": "test/sql/storage/test_show_tables_persistent.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":13,"stage":1,"input":0,"sql":"select current_user FROM stdin"}
+    ]
+  },
+  {
     "source": "test/sql/storage/types/list/list_index_compression.test",
     "inputs": [
       [{"id":1,"c":[1,2,3]}],
@@ -526,6 +544,7 @@
     ],
     "cases": [
       {"line":30,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE u = 'A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11'"},
+      {"line":36,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE u = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'"},
       {"line":41,"stage":1,"input":0,"ordered":true,"sql":"SELECT u FROM stdin WHERE u > '10203040-5060-7080-0102-030405060708' ORDER BY 1"}
     ]
   },
@@ -538,6 +557,17 @@
       {"line":30,"stage":1,"input":0,"sql":"SELECT i, j FROM stdin WHERE i = 1"},
       {"line":99,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i, j FROM stdin WHERE i + j = 2"},
       {"line":155,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i, j FROM stdin WHERE j + i = 2"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/wal/wal_create_insert_drop.test",
+    "inputs": [
+      [{"84":84}],
+      [{"42":42}]
+    ],
+    "cases": [
+      {"line":86,"stage":1,"input":0,"sql":"from stdin"},
+      {"line":105,"stage":1,"input":1,"sql":"from stdin"}
     ]
   },
   {
@@ -592,6 +622,15 @@
       {"line":56,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE b='two'"},
       {"line":61,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE a=1"},
       {"line":66,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE a=2"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/wal/wal_replay_with_function.test",
+    "inputs": [
+      [{"id":1,"r":3.141592653589793,"data":4}]
+    ],
+    "cases": [
+      {"line":31,"stage":1,"input":0,"sql":"from stdin"}
     ]
   },
   {

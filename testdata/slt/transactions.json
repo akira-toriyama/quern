@@ -57,6 +57,15 @@
     ]
   },
   {
+    "source": "test/sql/transactions/statement-preprocessor/multistatement_is_transactional.test",
+    "inputs": [
+      [{"id":0},{"id":1},{"id":2},{"id":3},{"id":4},{"id":5},{"id":6},{"id":7},{"id":8},{"id":9}]
+    ],
+    "cases": [
+      {"line":25,"stage":1,"input":0,"sql":"from stdin"}
+    ]
+  },
+  {
     "source": "test/sql/transactions/test_commit_cleanup_oom_index_retry.test",
     "inputs": [
       [{"id":0},{"id":1},{"id":2},{"id":3},{"id":4},{"id":5},{"id":6},{"id":7},{"id":8},{"id":9},{"id":100}]
@@ -164,13 +173,15 @@
       [{"i":1},{"i":2},{"i":3}],
       [{"i":5},{"i":2},{"i":3}],
       [{"i":10},{"i":2},{"i":3}],
-      [{"i":2},{"i":3}]
+      [{"i":2},{"i":3}],
+      [{"i":2},{"i":3},{"i":1},{"i":2}]
     ],
     "cases": [
       {"line":14,"stage":2,"input":0,"sql":"SELECT SUM(i) FROM stdin"},
       {"line":31,"stage":2,"input":1,"sql":"SELECT SUM(i) FROM stdin"},
       {"line":46,"stage":2,"input":2,"sql":"SELECT SUM(i) FROM stdin"},
-      {"line":61,"stage":2,"input":3,"sql":"SELECT SUM(i) FROM stdin"}
+      {"line":61,"stage":2,"input":3,"sql":"SELECT SUM(i) FROM stdin"},
+      {"line":76,"stage":2,"input":4,"sql":"SELECT SUM(i) FROM stdin"}
     ]
   },
   {
@@ -180,6 +191,15 @@
     ],
     "cases": [
       {"line":29,"stage":2,"input":0,"sql":"SELECT COUNT(*) FROM stdin WHERE i=1"}
+    ]
+  },
+  {
+    "source": "test/sql/transactions/test_parser_error_transaction_invalidation.test",
+    "inputs": [
+      [{"i":22}]
+    ],
+    "cases": [
+      {"line":40,"stage":2,"input":0,"sql":"select count(*) from stdin"}
     ]
   },
   {

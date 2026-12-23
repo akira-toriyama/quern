@@ -69,6 +69,17 @@
     ]
   },
   {
+    "source": "test/sql/catalog/dependencies/add_column_to_table_referenced_by_fk.test",
+    "inputs": [
+      [{"a":"abc","b":5}],
+      [{"a":"abc"}]
+    ],
+    "cases": [
+      {"line":23,"stage":1,"input":0,"sql":"select * from stdin"},
+      {"line":28,"stage":1,"input":1,"sql":"select * from stdin"}
+    ]
+  },
+  {
     "source": "test/sql/catalog/dependencies/drop_recreate_schema_dependency.test",
     "inputs": [
       [{"term":"hello"},{"term":"world"}]
@@ -102,6 +113,17 @@
     ],
     "cases": [
       {"line":19,"stage":2,"input":0,"sql":"SELECT SUM(i) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/dependencies/test_write_after_rename.test",
+    "inputs": [
+      [{"i":5}],
+      [{"b":"test"}]
+    ],
+    "cases": [
+      {"line":36,"stage":1,"input":0,"sql":"select * from stdin"},
+      {"line":41,"stage":1,"input":1,"sql":"select * from stdin"}
     ]
   },
   {
@@ -266,10 +288,12 @@
   {
     "source": "test/sql/catalog/test_temporary.test",
     "inputs": [
-      [{"i":42}]
+      [{"i":42}],
+      [{"42":42}]
     ],
     "cases": [
-      {"line":85,"stage":1,"input":0,"sql":"SELECT i from stdin"}
+      {"line":85,"stage":1,"input":0,"sql":"SELECT i from stdin"},
+      {"line":116,"stage":1,"input":1,"sql":"SELECT * from stdin"}
     ]
   },
   {

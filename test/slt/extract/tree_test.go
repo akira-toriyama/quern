@@ -60,6 +60,12 @@ func TestReadTree(t *testing.T) {
 		{"with q as materialized (select a from t) select * from q", "a materialized with"},
 		{"from 'a.csv'", "a file in from"},
 		{"select list_transform(l, x -> x) from t", "a lambda with ->"},
+		{"select a from t order by columns('a')", "star that has expr"},
+		{"select 3 > any(l) from t", "any (…) with another operator than ="},
+		{"select 3 = all(l) from t", "any (…) with another operator than ="},
+		{"select a > any (select a from u) from t", "any (…) with another operator than ="},
+		{"select x'41' from t", "a literal of the kind hex"},
+		{"select null, true, 1, 1.5, 'x', $$x$$ from t", "1"},
 	}
 	db, err := slt.Find(t.Context(), "../../..")
 	if err != nil {

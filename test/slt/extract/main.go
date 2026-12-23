@@ -263,15 +263,15 @@ const (
 	maxPerSQL  = 10
 )
 
-// dropRepeats leaves out a query that earlier ones ask in the same way.
+// dropRepeats leaves out a query that earlier ones ask in the same way. Only the
+// same text is the same query: `upper('a')` and `upper('A')` are two.
 func dropRepeats(sources []*source, t *tally) {
 	seen := map[string]bool{}
 	perSQL := map[string]int{}
 	for _, s := range sources {
 		perLine := map[int]int{}
 		s.picks = slices.DeleteFunc(s.picks, func(p pick) bool {
-			sql := strings.ToLower(strings.Join(strings.Fields(p.SQL), " "))
-			key := string(p.input) + "\n" + sql
+			key := string(p.input) + "\n" + p.SQL
 			switch {
 			case seen[key]:
 				t.leave("another query asks the same of the same input", "")
@@ -279,13 +279,13 @@ func dropRepeats(sources []*source, t *tally) {
 			case perLine[p.Line] == maxPerLine:
 				t.leave(fmt.Sprintf("a loop runs its line more than %d times", maxPerLine), "")
 				return true
-			case perSQL[sql] == maxPerSQL:
+			case perSQL[p.SQL] == maxPerSQL:
 				t.leave(fmt.Sprintf("more than %d inputs have the same query", maxPerSQL), "")
 				return true
 			}
 			seen[key] = true
 			perLine[p.Line]++
-			perSQL[sql]++
+			perSQL[p.SQL]++
 			return false
 		})
 	}

@@ -321,35 +321,47 @@
     ],
     "cases": [
       {"line":14,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%a') FROM stdin ORDER BY d"},
+      {"line":24,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%A') FROM stdin ORDER BY d"},
       {"line":34,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%w') FROM stdin ORDER BY d"},
       {"line":44,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%u') FROM stdin ORDER BY d"},
       {"line":54,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%d') FROM stdin ORDER BY d"},
       {"line":64,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%-d') FROM stdin ORDER BY d"},
       {"line":74,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%b') FROM stdin ORDER BY d"},
       {"line":84,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%h') FROM stdin ORDER BY d"},
+      {"line":94,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%B') FROM stdin ORDER BY d"},
       {"line":104,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%m') FROM stdin ORDER BY d"},
       {"line":114,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%-m') FROM stdin ORDER BY d"},
       {"line":124,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%y') FROM stdin ORDER BY d"},
       {"line":134,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%-y') FROM stdin ORDER BY d"},
       {"line":143,"stage":4,"gaps":["a type in front of a string"],"input":1,"sql":"SELECT strftime(DATE '2001-01-01', '%-y') FROM stdin"},
+      {"line":149,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%Y') FROM stdin ORDER BY d"},
       {"line":159,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%G') FROM stdin ORDER BY d"},
+      {"line":169,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%H') FROM stdin ORDER BY d"},
       {"line":179,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%-H') FROM stdin ORDER BY d"},
       {"line":189,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%I') FROM stdin ORDER BY d"},
       {"line":199,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%-I') FROM stdin ORDER BY d"},
       {"line":209,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%p') FROM stdin ORDER BY d"},
+      {"line":219,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%M') FROM stdin ORDER BY d"},
+      {"line":229,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%-M') FROM stdin ORDER BY d"},
       {"line":239,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%S') FROM stdin ORDER BY d"},
       {"line":249,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%-S') FROM stdin ORDER BY d"},
       {"line":259,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%f') FROM stdin ORDER BY d"},
       {"line":269,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%z') FROM stdin ORDER BY d"},
+      {"line":279,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%Z') FROM stdin ORDER BY d"},
       {"line":289,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%j') FROM stdin ORDER BY d"},
       {"line":299,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%-j') FROM stdin ORDER BY d"},
+      {"line":309,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%U') FROM stdin ORDER BY d"},
+      {"line":319,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%W') FROM stdin ORDER BY d"},
       {"line":329,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%V') FROM stdin ORDER BY d"},
       {"line":339,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%c') FROM stdin ORDER BY d"},
       {"line":348,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, 'XX%cXX') FROM stdin ORDER BY d"},
       {"line":358,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%x') FROM stdin ORDER BY d"},
+      {"line":368,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, '%X') FROM stdin ORDER BY d"},
       {"line":377,"stage":4,"input":0,"ordered":true,"sql":"SELECT strftime(d, 'XX%cXX%xXX%XXX') FROM stdin ORDER BY d"},
       {"line":387,"stage":4,"gaps":["a type in front of a string"],"input":1,"sql":"SELECT strftime(date '-99999-01-01', '%Y') FROM stdin"},
       {"line":392,"stage":4,"gaps":["a type in front of a string"],"input":1,"sql":"SELECT strftime(date '99999-01-01', '%Y') FROM stdin"},
+      {"line":397,"stage":4,"gaps":["a type in front of a string"],"input":1,"sql":"SELECT strftime(date '99999-01-01', '%y') FROM stdin"},
+      {"line":402,"stage":4,"gaps":["a type in front of a string"],"input":1,"sql":"SELECT strftime(date '-99999-01-01', '%y') FROM stdin"},
       {"line":407,"stage":4,"gaps":["a type in front of a string"],"input":1,"sql":"SELECT strftime(DATE '-4869706-10-11','%-yi') FROM stdin"}
     ]
   },
@@ -1006,13 +1018,15 @@
   {
     "source": "test/sql/function/list/lambdas/list_comprehension.test",
     "inputs": [
-      [{"one":1}]
+      [{"one":1}],
+      [{"words":["goodbye","cruel","world"]}]
     ],
     "cases": [
       {"line":9,"stage":4,"gaps":["arithmetic","list literal"],"input":0,"sql":"SELECT list_transform(list_filter([0, 1, 2, 3, 4, 5], lambda x: x % 2 = 0), lambda y: y * y) FROM stdin"},
       {"line":19,"stage":4,"gaps":["arithmetic","list literal"],"input":0,"sql":"SELECT list_filter(list_filter([2, 4, 3, 1, 20, 10, 3, 30], lambda x: x % 2 == 0), lambda y: y % 5 == 0) FROM stdin"},
       {"line":29,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_filter(['apple', 'banana', 'cherry', 'kiwi', 'mango'], lambda fruit: contains(fruit, 'a')) FROM stdin"},
       {"line":47,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_transform([[1, NULL, 2], [3, NULL]], lambda a: list_filter(a, lambda x: x IS NOT NULL)) FROM stdin"},
+      {"line":60,"stage":3,"input":1,"sql":"SELECT [len(x) for x in words] FROM stdin"},
       {"line":97,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT [x FOR x IN [4, 5, 6] IF x > 5] FROM stdin"}
     ]
   },
@@ -1637,6 +1651,7 @@
       {"line":98,"stage":4,"gaps":["list literal"],"input":0,"fails":true,"sql":"SELECT regexp_extract(filename, 'rundate_(\\d+-\\d+-\\d+)_pass_(\\d+)', []) AS groups\nFROM stdin"},
       {"line":113,"stage":4,"gaps":["list literal"],"input":0,"fails":true,"sql":"SELECT regexp_extract(filename, 'rundate_(\\d+-\\d+-\\d+)_pass_(\\d+)', ['rundate', NULL]) AS groups\nFROM stdin"},
       {"line":119,"stage":4,"gaps":["list literal"],"input":0,"fails":true,"sql":"SELECT regexp_extract(filename, 'rundate_(\\d+-\\d+-\\d+)_pass_(\\d+)', ['rundate', 'rundate']) AS groups\nFROM stdin"},
+      {"line":125,"stage":4,"gaps":["list literal"],"input":0,"fails":true,"sql":"SELECT regexp_extract(filename, 'rundate_(\\d+-\\d+-\\d+)_pass_(\\d+)', ['rundate', 'RUNDATE']) AS groups\nFROM stdin"},
       {"line":131,"stage":4,"gaps":["list literal"],"input":0,"fails":true,"sql":"SELECT regexp_extract(filename, 'rundate_(\\d+-\\d+-\\d+)_pass_(\\d+)', ['rundate', 'pass', 'overflow']) AS groups\nFROM stdin"},
       {"line":137,"stage":4,"gaps":["list literal"],"input":0,"fails":true,"sql":"SELECT regexp_extract(filename, NULL, ['rundate', 'pass']) AS groups\nFROM stdin"},
       {"line":143,"stage":4,"gaps":["list literal"],"input":1,"sql":"SELECT regexp_extract(NULL, '(a)', ['letter']) FROM stdin"}
@@ -1668,6 +1683,7 @@
     ],
     "cases": [
       {"line":6,"stage":4,"input":0,"sql":"SELECT regexp_extract('foobarbaz', 'b..') FROM stdin"},
+      {"line":11,"stage":4,"input":0,"sql":"SELECT regexp_extract('foobarbaz', 'B..') FROM stdin"},
       {"line":17,"stage":4,"input":0,"sql":"SELECT regexp_extract('foobarbaz', 'B..', 0, 'i') FROM stdin"},
       {"line":22,"stage":4,"input":0,"sql":"SELECT regexp_extract('foobarbaz', 'b..', 1) FROM stdin"},
       {"line":27,"stage":4,"input":0,"sql":"SELECT regexp_extract('foobarbaz', '(b..)(b..)') FROM stdin"},
@@ -2486,6 +2502,7 @@
     ],
     "cases": [
       {"line":7,"stage":1,"input":0,"sql":"select 'a%c' ilike 'a$%C' escape '$' FROM stdin"},
+      {"line":12,"stage":1,"input":0,"sql":"select 'A%C' ilike 'a$%c' escape '$' FROM stdin"},
       {"line":17,"stage":1,"input":0,"sql":"select 'a%c' ilike 'a$%C' escape '/' FROM stdin"},
       {"line":23,"stage":1,"input":0,"sql":"select NULL ilike 'a$%C' escape '/' FROM stdin"},
       {"line":28,"stage":1,"input":0,"sql":"select 'a%c' ilike NULL escape '$' FROM stdin"},
@@ -4114,6 +4131,7 @@
       {"line":48,"stage":4,"input":0,"sql":"SELECT ts, strftime(ts, '%Y-%m-%d %H:%M:%S.%f %Z') FROM stdin"},
       {"line":65,"stage":4,"input":0,"sql":"SELECT ts, strftime(ts, '%Z %Y-%m-%d %H:%M:%S.%f') FROM stdin"},
       {"line":145,"stage":4,"input":1,"sql":"SELECT strftime('2022-04-07 18:12:15.123456+00'::TIMESTAMPTZ, f)\nFROM stdin"},
+      {"line":227,"stage":4,"input":0,"sql":"SELECT ts, strftime(ts, '%Y-%m-%d %H:%M:%S.%f %z') FROM stdin"},
       {"line":281,"stage":4,"input":0,"fails":true,"sql":"SELECT ts, strftime(ts, '%C') FROM stdin"},
       {"line":300,"stage":4,"gaps":["a type in front of a string"],"input":2,"sql":"SELECT strftime(TIMESTAMPTZ '-204873-8-9 6:35:55 America/North_Dakota/Beulah','x%Z') FROM stdin"},
       {"line":303,"stage":4,"gaps":["a type in front of a string"],"input":2,"sql":"SELECT strftime(TIMESTAMPTZ '292555-4-29 18:38:18 Asia/Damascus','e%Z') FROM stdin"}
