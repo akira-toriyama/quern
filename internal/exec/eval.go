@@ -2,6 +2,7 @@ package exec
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -528,6 +529,8 @@ func (c compiler) call(e *plan.Call) (evaluator, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Without a column among the arguments, no row is to blame for an error.
+	ofQuery := !slices.ContainsFunc(e.Args, func(arg plan.Expr) bool { return !constant(arg) })
 	// One list for all rows: a call is not inside itself.
 	list := &arguments{evals: args}
 	return func(row []value.Value) (value.Value, error) {
@@ -537,6 +540,9 @@ func (c compiler) call(e *plan.Call) (evaluator, error) {
 			de := located(err, e.Span)
 			if e.Func.Name == "strptime" && de.Kind == diag.Conversion && de.Hint == "" && *de.Span == e.Span {
 				de.Hint = c.instead(e.Span, func(call string) string { return "try_" + call })
+			}
+			if ofQuery {
+				c.run.ofQuery = append(c.run.ofQuery, de)
 			}
 			return value.Null, de
 		}

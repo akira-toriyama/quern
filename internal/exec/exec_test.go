@@ -265,6 +265,8 @@ func TestRun_Errors(t *testing.T) {
 			}},
 			wantKind: diag.Internal, wantMsg: `column "lane" is bound to position 2 of a row with 2 values`,
 		},
+		{name: "a call that fails without a column", root: &plan.Project{Input: scan(), Items: []plan.Item{{Name: "t", Expr: call("strptime", lit("zz"), lit("%H"))}}},
+			wantKind: diag.Conversion, wantMsg: "the string 'zz' does not fit the format '%H': at 'zz', there is no number for %H", wantSpan: &diag.Span{}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
