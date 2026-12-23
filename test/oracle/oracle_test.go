@@ -3,7 +3,6 @@
 package oracle
 
 import (
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -84,7 +83,7 @@ func TestRun_ReadsObjectsAsQuernDoes(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			t.Cleanup(func() { _ = os.Remove(c.q.savedPath()) })
+			t.Setenv("TMPDIR", t.TempDir()) // the input is removed after the test, so no other run may share it
 			if res := run(t, db, c.q); res.Err != "" || show(res) != c.want {
 				t.Errorf("result = %s%s\nwant     %s", show(res), res.Err, c.want)
 			}
