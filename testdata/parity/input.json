@@ -261,6 +261,18 @@
     "expect": "same"
   },
   {
+    "name": "dates-and-times",
+    "input": [{"d": "2026-1-6", "t": "7:10", "ts": "2026-1-6T9:05:00", "tz": "2026-1-6T09:05:00Z"}],
+    "sql": "select d, t, ts, tz from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "times-with-two-offsets",
+    "input": [{"updated": "2026-12-16T17:10:00+09:00"}, {"updated": "2026-12-16T09:00:00Z"}],
+    "sql": "select updated from stdin",
+    "expect": "same"
+  },
+  {
     "name": "mixed-types",
     "input": [
       {"v": 1},

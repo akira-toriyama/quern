@@ -3,8 +3,8 @@
 What DuckDB 2.0.1 returns for the queries and inputs that the design of quern depends on.
 [design.md](design.md) and [duckdb-differences.md](duckdb-differences.md) say what quern does.
 
-Measured on 2026-12-22 on macOS (arm64) with the binary that [`scripts/duckdb.sh`](../scripts/duckdb.sh) provides.
-The inputs are made up. Rules that come from the source of DuckDB link to the tag `v2.0.1`.
+Measured on 2026-12-22 and 2026-12-23 on macOS (arm64) with the binary that [`scripts/duckdb.sh`](../scripts/duckdb.sh)
+provides. The inputs are made up. Rules that come from the source of DuckDB link to the tag `v2.0.1`.
 
 ## Run it again
 
@@ -483,8 +483,6 @@ first type that reads every value of the column wins, and a NULL counts for ever
 - `DATE` and `TIMESTAMP` are read with a fixed list of formats
   ([source](https://github.com/duckdb/duckdb/blob/v2.0.1/extension/json/json_scan.cpp#L38-L43)), and one format has to
   read every value. The list has no format for `T` with a fraction and no offset, and none without seconds.
-- The formats are tried from the last to the first, so `01-02-2026` is the first of February and `12-16-2026` is in
-  December.
 - `TIMESTAMP WITH TIME ZONE` needs an offset or a `Z` in every value. It has no list of formats, so one column can mix
   spellings.
 - `DATE`, `TIMESTAMP` and `TIMESTAMP WITH TIME ZONE` ignore spaces around a value. They also read the words `epoch`,
@@ -534,6 +532,8 @@ $ t '"2026-12-16T17:10:00Z","infinity"'
 | `"2026-12-16T17:10:00Z"` | `TIMESTAMP WITH TIME ZONE` | `"2026-12-16 17:10:00+00"` |
 | `"2026-12-16T17:10Z"` | `TIMESTAMP WITH TIME ZONE` | `"2026-12-16 17:10:00+00"` |
 | `"2026-12-16 17:10:00+09"` | `TIMESTAMP WITH TIME ZONE` | `"2026-12-16 08:10:00+00"` |
+| `"2026-1-6T09:05:00Z"` | `TIMESTAMP WITH TIME ZONE` | `"2026-01-06 09:05:00+00"` |
+| `"26-12-16T10:00:00Z"` | `TIMESTAMP WITH TIME ZONE` | `"0026-12-16 10:00:00+00"` |
 | `"2026-12-16T17:10:00.123456+0900"` | `TIMESTAMP WITH TIME ZONE` | `"2026-12-16 08:10:00.123456+00"` |
 | `"2026-12-16T17:10:00Z"`, `"2026-12-16 17:10:00+09"` | `TIMESTAMP WITH TIME ZONE` | `"2026-12-16 17:10:00+00"`, `"2026-12-16 08:10:00+00"` |
 | `"2026-12-16T17:10:00+9"` | `VARCHAR` | `"2026-12-16T17:10:00+9"` |
@@ -543,6 +543,7 @@ $ t '"2026-12-16T17:10:00Z","infinity"'
 | `"2026-12-16T17:10:00Z"`, `"2026-12-16"` | `VARCHAR` | `"2026-12-16T17:10:00Z"`, `"2026-12-16"` |
 | `"2026-12-16T17:10:00"` | `TIMESTAMP` | `"2026-12-16 17:10:00"` |
 | `"2026-12-16 17:10:00"` | `TIMESTAMP` | `"2026-12-16 17:10:00"` |
+| `"2026-1-6T9:05:00"` | `TIMESTAMP` | `"2026-01-06 09:05:00"` |
 | `"2026-12-16 17:10:00.123"` | `TIMESTAMP` | `"2026-12-16 17:10:00.123"` |
 | `"2026-12-16T17:10:00.123"` | `VARCHAR` | `"2026-12-16T17:10:00.123"` |
 | `"2026-12-16T17:10"` | `VARCHAR` | `"2026-12-16T17:10"` |
@@ -557,6 +558,37 @@ $ t '"2026-12-16T17:10:00Z","infinity"'
 | `"1.5"` | `VARCHAR` | `"1.5"` |
 | `"true"` | `VARCHAR` | `"true"` |
 | `""` | `VARCHAR` | `""` |
+
+### The format of each value
+
+One format has to read all values before the column is a `DATE` or a `TIMESTAMP`. To read the values, DuckDB then picks
+a format for each of them again, and tries the list from the last format to the first
+([source](https://github.com/duckdb/duckdb/blob/v2.0.1/extension/json/json_functions/json_transform.cpp#L470-L497)). The
+first value starts at the end of the list, and every other value at the format of the first. So one column can mix
+formats, and the order of the rows changes a date:
+
+```console
+$ t '"01-02-2026","12-16-2026"'
+[{"t":"DATE","v":"2026-02-01"},
+{"t":"DATE","v":"2026-12-16"}]
+$ t '"12-16-2026","01-02-2026"'
+[{"t":"DATE","v":"2026-12-16"},
+{"t":"DATE","v":"2026-01-02"}]
+$ t '"2026-12-16","26-12-16"'
+[{"t":"DATE","v":"2026-12-16"},
+{"t":"DATE","v":"0026-12-16"}]
+$ t '"26-12-16","2026-12-16"'
+[{"t":"DATE","v":"2026-12-16"},
+{"t":"DATE","v":"2026-12-16"}]
+```
+
+A text in the query is not read with these formats. A cast takes the first number as the year, so the same text can be
+another date than in the input:
+
+```console
+$ q '[{"v":"26-12-16"}]' "select v, '26-12-16'::date as w from stdin"
+[{"v":"2026-12-16","w":"0026-12-16"}]
+```
 
 ### Input of more than 2,048 rows
 

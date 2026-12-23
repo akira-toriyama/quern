@@ -26,7 +26,7 @@ A different result is a **change**. Look at those first.
 | [D-011](#d-011-whole-numbers-keep-every-digit-below-2127) | Whole numbers keep every digit below 2^127 | change | an id is 2^64 or more |
 | [D-012](#d-012-an-object-always-has-fields) | An object always has fields, and never becomes a map | change | keys are rare, or there are 200 or more |
 | [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side) | A column that mixes types compares by the type of the other side | change, add, stop | one column holds `"10"` and `9` |
-| [D-014](#d-014-only-iso-dates-are-read-as-dates) | Only ISO dates are read as dates | change | a date is written `22-12-2026` or `26-12-16` |
+| [D-014](#d-014-only-iso-dates-are-read-as-dates) | Only ISO dates are read as dates | change | a date does not begin with a year of four digits: `22-12-2026`, `26-12-16` |
 | [D-015](#d-015-a-key-with-the-same-spelling-is-found-first) | A key with the same spelling is found first | change, add, stop | two names differ only in case |
 | [D-016](#d-016-arrays-of-objects-one-after-another-give-all-their-elements) | Arrays of objects one after another give all their elements | change | you concatenate the output of several commands |
 | [D-017](#d-017-an-array-that-is-cut-off-is-an-error) | An array that is cut off after a comma is an error | stop | the producer was cut off |
@@ -40,7 +40,7 @@ A different result is a **change**. Look at those first.
 | [D-025](#d-025---json-is-always-standard-json) | `--json` is always standard JSON | change | a sum, a negative number, NaN or an infinity is printed |
 | [D-026](#d-026---json-stops-at-two-columns-of-one-name) | `--json` stops at two columns of one name | stop | you select `before.value, after.value` |
 | [D-027](#d-027-null-is-n-in-tsv) | NULL is `\N` in TSV | change | a result has a NULL |
-| [D-028](#d-028-one-object-may-be-larger-than-16-mib) | One object may be larger than 16 MiB, and 1 GB of used values is the most | add, stop | the input is large |
+| [D-028](#d-028-one-object-may-be-larger-than-16-mib) | One object may be larger than 16 MiB, and the used values may take 1.5 GB of memory | add, stop | the input is large |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -67,6 +67,9 @@ so they cannot show a form of the output or an input of 16 MiB. For each of the 
 [`cases_test.go`](../test/parity/cases_test.go) names the package that has to test it instead. The tests give DuckDB
 [settings](design.md#duckdb-in-the-tests) with which it reads objects as quern does. Only the cases of D-012 leave them
 out.
+
+The type of a column is compared as well, for the inputs in `testdata/infer/`. A type that differs names its entry on
+this page.
 
 The DuckDB lines are the output of DuckDB 2.0.1, measured on 2026-12-23 in the time zone `Asia/Tokyo`, without its line
 breaks. Both sides are shown as JSON. An `input` that starts with `$` is a command that prints the input. With the input
@@ -178,8 +181,8 @@ quern   error zero-index
   values is printed in the spelling that comes first.
 - A nested object keeps its own keys. A column at the top level is NULL in a row without the key, because every row of a
   table has every column.
-- One thing is rewritten: an escape in a string of a nested value becomes the character, so `\u65e5` is printed as `日`
-  and `\/` as `/`.
+- Two things are rewritten in a nested value. White space between its parts is left out. An escape in a string becomes
+  the character, so `\u65e5` is printed as `日` and `\/` as `/`.
 
 ```text
 input   [{"id":"a","updated":"2026-12-16T17:10:00Z"}]
@@ -243,6 +246,7 @@ quern   [{"id":"a","updated":"2026-12-16T17:10:00+09:00"},{"id":"b","updated":"2
   unknown. DuckDB reads them as JSON, and stops because the text in the query is not JSON. quern gives them the type
   `"NULL"`, which can be compared with anything. It is the type that DuckDB gives the elements of an empty list written
   in SQL.
+- The value itself is not NULL. An empty object is printed as `{}`, and `meta is null` is false, as in DuckDB.
 
 ```text
 input   [{"id":1,"tags":[]},{"id":2,"tags":[]}]
@@ -279,8 +283,8 @@ quern   []
 
 - Kind: change
 - Date: 2026-12-22
-- Reason: large whole numbers in JSON are ids. DuckDB rounds the whole column when one value is 2^64 or more, and
-  different ids become equal.
+- Reason: large whole numbers in JSON are ids. DuckDB rounds the whole column when one value is 2^64 or more, or below
+  -2^63, and different ids become equal.
 - A column of whole numbers is a `BIGINT` in the same cases as in DuckDB, and otherwise a `HUGEINT`. A column with a
   number outside the range of `HUGEINT`, or with a decimal number, is a `DOUBLE`, as in DuckDB. When a query then uses a
   rounded number, quern [says so](limits.md#numbers).
@@ -299,10 +303,10 @@ quern   [{"n":3}]
 
 - Kind: change
 - Date: 2026-12-22
-- Reason: DuckDB reads an object as a `MAP` when its keys are rare (on average in less than a tenth of the objects), or
-  when there are 200 or more of a similar type. The result for one row then depends on the other rows. A `MAP`
-  finds a key only in the same case, and gives NULL for a misspelled one. When the rows themselves become a `MAP`, all
-  columns are gone.
+- Reason: DuckDB reads an object as a `MAP` when its keys are rare (on average in less than a tenth of the objects),
+  when there are 200 or more of a similar type, or when one of them is the empty key `""`. The result for one row then
+  depends on the other rows. A `MAP` finds a key only in the same case, and gives NULL for a misspelled one. When the
+  rows themselves become a `MAP`, all columns are gone.
 - In quern each key of a row is a column and each key of an object is a field, also the empty key `""`. A key that no
   object has is an error with candidates. An object that is empty in every row is
   [the exception](#d-009-an-array-or-object-that-is-empty-in-every-row-matches-any-type), because it has no key to offer.
@@ -323,6 +327,15 @@ input   $ jq -cn '[range(30) | {type: "t\(. % 3)", ts: ., "a\(.)": 1, "b\(.)": 2
 query   select type, count(*) as n from stdin group by type order by type
 DuckDB  Binder Error: Referenced column "type" not found in FROM clause!
 quern   [{"type":"t0","n":10},{"type":"t1","n":10},{"type":"t2","n":10}]
+```
+
+One key that is empty:
+
+```text
+input   [{"":1,"a":"x"}]
+query   select a from stdin
+DuckDB  Binder Error: Referenced column "a" not found in FROM clause!
+quern   [{"a":"x"}]
 ```
 
 ## D-013 A column that mixes types compares by the other side
@@ -388,13 +401,17 @@ quern   error type-mismatch
 ## D-014 Only ISO dates are read as dates
 
 - Kind: change
-- Date: 2026-12-22
-- Reason: JSON has no type for dates, and a date such as `01-02-2026` does not say which part is the month. DuckDB tries
-  several formats for each value, so the rows before it decide whether it is in January or in February. quern does not
-  guess: the query names the format with `strptime`.
-- A column is a `DATE` if every value is written `YYYY-MM-DD`, with a year of four digits. It is a `TIMESTAMP` if every
-  value has the same one of three forms: `YYYY-MM-DD HH:MM:SS`, that form with a fraction, or `YYYY-MM-DDTHH:MM:SS`. Any
-  other date is a string. Times with an offset, times without a date, and UUIDs are read as in DuckDB.
+- Date: 2026-12-22, and 2026-12-23 for the year of a time with an offset
+- Reason: JSON has no type for dates, and a date such as `01-02-2026` does not say which part is the month. DuckDB
+  [picks a format for each value](duckdb-2.0.1.md#the-format-of-each-value), so the rows before it decide whether it is
+  in January or in February, and whether `26-12-16` is in the year 2026 or 26. quern does not guess: the query names the
+  format with `strptime`.
+- **The year comes first and has four digits.** A column is a `DATE` if every value is written `YYYY-MM-DD`. It is a
+  `TIMESTAMP` if every value has the same one of three forms: `YYYY-MM-DD HH:MM:SS`, that form with a fraction, or
+  `YYYY-MM-DDTHH:MM:SS`. As in DuckDB, the other numbers can have one digit: `2026-1-6` is a date. Any other date is a
+  string.
+- A time with an offset is read as in DuckDB if its year has four digits, and is a string if not. Times without a date,
+  and UUIDs, are read as in DuckDB.
 - quern decides the type and the format from all rows at once, and DuckDB from
   [2,048 rows at a time](duckdb-2.0.1.md#input-of-more-than-2048-rows).
 - When dates are compared as text and the result differs from that of the dates, quern prints the query with
@@ -423,6 +440,11 @@ input   [{"id":"a","v":"26-12-16"},{"id":"b","v":"26-12-17"}]
 query   select id from stdin where v = '26-12-16'
 DuckDB  []
 quern   [{"id":"a"}]
+
+input   [{"id":"a","updated":"26-12-16T10:00:00Z"}]
+query   select id from stdin where updated >= '2026-01-01'
+DuckDB  []
+quern   [{"id":"a"}]
 ```
 
 ## D-015 A key with the same spelling is found first
@@ -436,7 +458,9 @@ quern   [{"id":"a"}]
   several are left, the query stops and the candidates name them all. As in DuckDB, only the case of ASCII letters is
   ignored, and the column keeps the spelling of the key.
 - The same order applies to fields, to the objects in a column that mixes types, and to the output names that `order by`
-  looks at. The last one changes a result even when no keys collide, as the third example shows.
+  looks at. The last one changes a result even when no keys collide, as the last example shows.
+- `* exclude (id, ID)` leaves out both keys if the input has both (add). If it has only one of them, the second name is
+  a duplicate, which is an error as in DuckDB.
 - If rows spell a key differently, `id` is NULL in the rows that have `ID`. quern then
   [says so](limits.md#missing-values-and-types).
 
@@ -451,6 +475,11 @@ quern   error column-not-found, candidates id, ID
 query   select * from stdin
 DuckDB  [{"id":1,"ID_1":2}]
 quern   [{"id":1,"ID":2}]
+
+input   [{"id":1,"ID":2,"x":3}]
+query   select * exclude (id, ID) from stdin
+DuckDB  Parser Error: Duplicate entry "ID" in EXCLUDE list
+quern   [{"x":3}]
 
 input   [{"id":1,"o":{"http_proxy":"a","HTTP_PROXY":"b"}}]
 query   select id from stdin
@@ -697,7 +726,7 @@ quern   error duplicate-column, hint select before.value as before_value, after.
 - Reason: an outer object around the rows is one object, so DuckDB refuses an input that is only long. DuckDB stops
   above 16,777,216 bytes, or above about 33.5 million if a line break follows the object.
 - quern reads an object of any size. It stops with `input-too-large` when the values of the columns that the query uses
-  are more than 1 GB in total, before the system runs out of memory. The 1 GB is not measured yet and may change.
+  take more than [1.5 GB of memory](limits.md#input), before the system runs out of it.
 
 ```text
 input   $ jq -cjn '{total: 1, tasks: [range(200000) | {id: ., title: ("x" * 80)}]}'

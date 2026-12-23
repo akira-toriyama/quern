@@ -201,6 +201,13 @@
     "returns": {"columns": ["type", "n"], "rows": [["t0", 10], ["t1", 10], ["t2", 10]]}
   },
   {
+    "name": "empty-key",
+    "input": [{"": 1, "a": "x"}],
+    "sql": "select * from stdin",
+    "expect": "differs: D-012",
+    "returns": {"columns": ["", "a"], "rows": [[1, "x"]]}
+  },
+  {
     "name": "mixed-types-equal-to-a-text",
     "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
     "sql": "select id from stdin where port = '10'",
@@ -303,6 +310,21 @@
     "expect": "unsupported",
     "then": "differs: D-014",
     "returns": {"columns": ["id"], "rows": [["a"]]}
+  },
+  {
+    "name": "two-digit-years-with-an-offset-are-text",
+    "input": [{"id": "a", "updated": "26-12-16T10:00:00Z"}, {"id": "b", "updated": "26-12-17T10:00:00Z"}],
+    "sql": "select id from stdin where updated >= '2026-01-01'",
+    "expect": "unsupported",
+    "then": "differs: D-014",
+    "returns": {"columns": ["id"], "rows": [["a"], ["b"]]}
+  },
+  {
+    "name": "month-first-dates-after-a-day-first-one",
+    "input": [{"d": "01-02-2026"}, {"d": "12-16-2026"}],
+    "sql": "select d from stdin",
+    "expect": "differs: D-014",
+    "returns": {"columns": ["d"], "rows": [["01-02-2026"], ["12-16-2026"]]}
   },
   {
     "name": "keys-that-differ-in-case",
