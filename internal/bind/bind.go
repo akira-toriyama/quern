@@ -19,11 +19,32 @@
 //     (output). Inside a larger expression they mean what they mean in the select
 //     list.
 //
+// # Types
+//
+// Every expression of the plan has its type, and every conversion that the
+// query did not write is a Cast in it. The rules are those of DuckDB 2.0.1
+// (value.CompareType, value.MixType, and fn.Func.Bind for a call). A quoted
+// string has a type of its own until it meets what decides it (operand), and no
+// plan keeps that type.
+//
+// Where a conversion can fail, the question is when. DuckDB fails when a row
+// needs the value, and so does the plan, with two exceptions for the sides of a
+// comparison, which stop here (D-020 in docs/duckdb-differences.md): two types
+// that have no conversion, and a quoted string that is no value of the type of
+// the other side.
+//
+// # The order of the operators
+//
+// From the input: Scan, Filter (WHERE), Sort (ORDER BY), Limit, Project. With an
+// ORDER BY the Project is below the Limit, because DuckDB then computes the
+// select list for every row before it cuts: a conversion error in a row that
+// LIMIT leaves out stops the query too.
+//
 // # What it does not bind
 //
 // A part of the syntax tree it cannot bind yet is refused with
-// unsupported-syntax. This build binds a select list of columns, of places in
-// them (`facet.tags[1]`) and of `*`, with ORDER BY, LIMIT and OFFSET.
+// unsupported-syntax: a function of DuckDB that the table does not have, an
+// aggregate, arithmetic, and a conversion that package value lacks.
 package bind
 
 import (
@@ -57,13 +78,12 @@ type Source struct {
 }
 
 // Bind returns the plan for q over src. Function calls are resolved against
-// the table in the third argument; this build binds no call, so it is unused.
-// The error is a *diag.Error.
-func Bind(q *ast.Query, src Source, _ *fn.Table) (*plan.Query, []diag.Warning, error) {
+// funcs. The error is a *diag.Error.
+func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warning, error) {
 	if err := checkShape(q, src); err != nil {
 		return nil, nil, err
 	}
-	b := &binder{sql: q.Text, src: src, table: src.Name, from: src.Name, scan: &plan.Scan{Table: src.Name, Cols: src.Columns}}
+	b := &binder{sql: q.Text, src: src, funcs: funcs, table: src.Name, from: src.Name, scan: &plan.Scan{Table: src.Name, Cols: src.Columns}}
 	if alias := q.From.Alias; alias != nil {
 		b.table, b.from = alias.Name, textOf(q.Text, alias.Span)
 	} else if place := q.From.Place; len(place) > 0 {
@@ -82,12 +102,28 @@ func Bind(q *ast.Query, src Source, _ *fn.Table) (*plan.Query, []diag.Warning, e
 	if len(items) == 0 && !src.Open {
 		return nil, nil, diag.Errorf(diag.SQLSyntax, "the result has no columns: EXCLUDE leaves out every one").At(q.Select[0].Span)
 	}
-	rows, err := b.sorted(q, items)
+	var rows plan.Node = b.scan
+	if q.Where != nil {
+		// Every alias of the select list is known here, and a column goes before
+		// one of them.
+		cond, err := b.condition(q.Where)
+		if err != nil {
+			return nil, nil, err
+		}
+		rows = &plan.Filter{Input: rows, Cond: cond}
+	}
+	rows, err := b.sorted(q, rows, items)
 	if err != nil {
 		return nil, nil, err
 	}
+	if len(q.OrderBy) > 0 {
+		rows = &plan.Project{Input: rows, Items: items}
+	}
 	if rows, err = b.limited(q, rows); err != nil {
 		return nil, nil, err
+	}
+	if len(q.OrderBy) == 0 {
+		rows = &plan.Project{Input: rows, Items: items}
 	}
 	var warnings []diag.Warning
 	if src.Open {
@@ -96,11 +132,10 @@ func Bind(q *ast.Query, src Source, _ *fn.Table) (*plan.Query, []diag.Warning, e
 			Message: "the input has no rows, so its columns are unknown and the column names in the query were not checked",
 		})
 	}
-	return &plan.Query{SQL: q.Text, Root: &plan.Project{Input: rows, Items: items}}, warnings, nil
+	return &plan.Query{SQL: q.Text, Root: rows}, warnings, nil
 }
 
-// checkShape refuses a table that is not the input, and the clauses this build
-// does not bind.
+// checkShape refuses a query without the input as its table.
 func checkShape(q *ast.Query, src Source) error {
 	if q.From == nil {
 		// FROM goes after the select list, not at the end: the query may go on
@@ -119,9 +154,6 @@ func checkShape(q *ast.Query, src Source) error {
 			At(table.Span).
 			WithCandidates(src.Name).
 			WithHint(rewrite(q.Text, table.Span, src.Name))
-	}
-	if q.Where != nil {
-		return diag.Unsupported(q.Where.Pos(), "WHERE")
 	}
 	return nil
 }
@@ -155,8 +187,9 @@ func PlaceNotFound(q *ast.Query, depth int, keys []string) error {
 }
 
 type binder struct {
-	sql string
-	src Source
+	sql   string
+	src   Source
+	funcs *fn.Table
 	// table is what the query calls the table. Its own name no longer counts if
 	// it has an alias, as in DuckDB.
 	table string
@@ -201,27 +234,6 @@ func (b *binder) selectItem(item ast.SelectItem) ([]plan.Item, error) {
 		name = col.Name
 	}
 	return []plan.Item{{Span: item.Span, Name: name, Expr: x}}, nil
-}
-
-// expr binds an expression over the columns of the input.
-func (b *binder) expr(e ast.Expr) (plan.Expr, error) {
-	switch e := e.(type) {
-	case *ast.ColumnRef:
-		return b.ref(e)
-	case *ast.Field:
-		x, err := b.expr(e.X)
-		if err != nil {
-			return nil, err
-		}
-		return b.field(x, e.Name, e.Span)
-	case *ast.Index:
-		x, err := b.expr(e.X)
-		if err != nil {
-			return nil, err
-		}
-		return b.element(x, e)
-	}
-	return nil, diag.Unsupported(e.Pos(), "an expression other than a column or a place in one")
 }
 
 // textOf is the part of the query at span.

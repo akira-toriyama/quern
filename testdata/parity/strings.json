@@ -3,25 +3,25 @@
     "name": "upper-and-lower",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, upper(lane) as u, lower(title) as l from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "length",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, length(title) as n from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "left-and-right",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, left(title, 3) as l, right(title, 3) as r from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "substring",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, substring(title, 2, 3) as a, substr(title, 3) as b from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "slice",
@@ -33,13 +33,13 @@
     "name": "replace",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, replace(title, ' ', '_') as t from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "trim",
     "input": "parity/inputs/tasks.json",
     "sql": "select trim('  a ') as a, ltrim('  a ') as b, rtrim('  a ') as c, trim('xax', 'x') as d from stdin limit 1",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "concatenate",
@@ -57,13 +57,13 @@
     "name": "contains",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where contains(title, 'tab')",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "starts-and-ends-with",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, starts_with(title, 'Paint') as s, ends_with(title, 'title') as e from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "position",
@@ -75,7 +75,7 @@
     "name": "split",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, string_split(title, ' ') as words, split_part(title, ' ', 2) as second from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "string-agg",
@@ -93,19 +93,19 @@
     "name": "ilike",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where title ilike 'paint%'",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "cast-to-a-string",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, priority::varchar as p, cast(done as varchar) as d from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "cast-a-time-to-a-string",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, updated::varchar as u from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "cast-to-a-number",
@@ -117,194 +117,194 @@
     "name": "function-of-a-time",
     "input": "parity/inputs/tasks.json",
     "sql": "select left(updated, 10) as d from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "type-mismatch"
   },
   {
     "name": "null-arguments",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, lower(lane) as a, left(title, null) as b, substring(title, value) as c, replace(title, 'a', lane) as d, split_part(title, null, 1) as e, starts_with(lane, 'r') as f, contains(title, lane) as g from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "null-in-every-row",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, upper(closed) as a, length(closed) as b, left(closed, 2) as c, contains(closed, 'a') as d, regexp_matches(closed, 'a') as e from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "concatenate-nulls",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, concat(lane, closed, '!') as a, concat(closed) as b, concat_ws('-', lane, value, id) as c, concat_ws(lane, id, id) as d from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "concatenate-types",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, concat(id, priority, done) as a, concat_ws(' ', id, priority, done) as b from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "concatenate-lists",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, concat_ws(',', labels) as a, concat_ws(',', labels, id) as b, concat(labels, labels) as c from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "empty-strings",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, length('') as a, replace(title, '', 'x') as b, contains(title, '') as c, starts_with('', title) as d, split_part(title, '', 1) as e, string_split('', ',') as f, string_split('', '') as g, trim(title, '') as h from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "split-without-a-separator",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, string_split(id, null) as a, string_split(lane, '') as b, string_split(lane, ',') as c from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "places-outside-the-text",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, left(lane, 99) as a, left(lane, -99) as b, right(lane, 99) as c, right(lane, -99) as d, substring(lane, 99) as e, substring(lane, 0) as f, substring(lane, 0, 2) as g, substring(lane, -99, 3) as h, split_part(lane, 'a', 9) as i, split_part(lane, 'a', 0) as j from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "places-from-the-end",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, left(title, -2) as a, right(title, -2) as b, substring(title, -3) as c, substring(title, -3, 2) as d, substring(title, 4, -2) as e, split_part(title, ' ', -1) as f from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "characters-of-several-bytes",
     "input": "parity/inputs/tasks.json",
     "sql": "select length('🤦🏼‍♂️é') as a, left('日本語', 2) as b, right('日本語', 1) as c, substring('日本語', 2, 1) as d, string_split('日本', '') as e, upper('straße') as f, lower('ÀÉ') as g from stdin limit 1",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "trim-only-spaces",
     "input": "parity/inputs/tasks.json",
     "sql": "select trim(' \t a\n ') as a, trim('　a ') as b, trim('日a日', '日') as c from stdin limit 1",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "function-of-a-number",
     "input": "parity/inputs/tasks.json",
     "sql": "select upper(priority) as p from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "type-mismatch"
   },
   {
     "name": "replace-with-a-number",
     "input": "parity/inputs/tasks.json",
     "sql": "select replace(title, 'a', 1) as t from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "type-mismatch"
   },
   {
     "name": "fraction-of-a-place",
     "input": "parity/inputs/tasks.json",
     "sql": "select left(title, 1.5) as t from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "type-mismatch"
   },
   {
     "name": "too-few-arguments",
     "input": "parity/inputs/tasks.json",
     "sql": "select split_part(title, ' ') as t from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "type-mismatch"
   },
   {
     "name": "list-and-a-string",
     "input": "parity/inputs/tasks.json",
     "sql": "select concat(labels, id) as t from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "type-mismatch"
   },
   {
     "name": "place-out-of-range",
     "input": "parity/inputs/tasks.json",
     "sql": "select substring(title, 5000000000) as t from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "conversion"
   },
   {
     "name": "place-is-no-number",
     "input": "parity/inputs/tasks.json",
     "sql": "select left(title, 'x') as t from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "conversion"
   },
   {
     "name": "regexp-groups",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, regexp_extract(title, '([a-z]+)( [a-z]+)?$') as a, regexp_extract(title, '([a-z]+)( [a-z]+)?$', 2) as b, regexp_extract(title, 'none') as c, regexp_extract(title, 'a', 5) as d, regexp_extract(title, 'none', 'k') as e from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "regexp-options",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, regexp_matches(title, 'PAINT', 'i') as a, regexp_matches(title, 'PAINT', 'ic') as b, regexp_matches(title, '.', 'l') as c, regexp_matches('a\nb', 'a.b') as d, regexp_matches('a\nb', 'a.b', 's') as e, regexp_matches('a\nb', '^b', 'm') as f from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "regexp-replace-groups",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, regexp_replace(title, '([a-z]+) ([a-z]+)', '\\2 \\1') as a, regexp_replace(title, '[a-z]+', '<\\0>', 'g') as b, regexp_replace(lane, 'e', '$1\\\\') as c from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "regexp-replace-nothing",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, regexp_replace(lane, '', '-') as a, regexp_replace(lane, '', '-', 'g') as b, regexp_replace(lane, 'o*', '-', 'g') as c from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "regexp-pattern-of-a-column",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, regexp_matches(title, id) as a, regexp_extract(title, lane) as b, regexp_replace(title, id, '-') as c from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "regexp-not-valid",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where regexp_matches(title, '(')",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "sql-syntax"
   },
   {
     "name": "regexp-look-ahead",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where regexp_matches(title, '(?=a)')",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "sql-syntax"
   },
   {
     "name": "regexp-group-name-of-another-dialect",
     "input": "parity/inputs/tasks.json",
     "sql": "select regexp_extract(title, '(?<x>a)', 1) as t from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "sql-syntax"
   },
   {
     "name": "regexp-unknown-option",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where regexp_matches(title, 'a', 'x')",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "sql-syntax"
   },
   {
     "name": "regexp-new-text-without-its-group",
     "input": "parity/inputs/tasks.json",
     "sql": "select regexp_replace(title, 'a', '\\1') as t from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "sql-syntax"
   },
   {
     "name": "regexp-options-of-a-column",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where regexp_matches(title, 'a', id)",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "type-mismatch"
   }
 ]

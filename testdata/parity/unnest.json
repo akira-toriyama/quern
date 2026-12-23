@@ -64,37 +64,37 @@
     "name": "len",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, len(labels) as n from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "len-in-where",
     "input": "jq/furrow/inputs/ls.json",
     "sql": "select id from stdin where len(deps) > 0",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "list-contains",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where list_contains(labels, 'web')",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "not-list-contains",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where not list_contains(labels, 'cli')",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "list-contains-in-a-struct",
     "input": "jq/facet/inputs/windows.json",
     "sql": "select id, title from stdin where list_contains(facet.tags, 'web')",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "list-contains-in-lists-that-are-all-empty",
     "input": "jq/facet/inputs/windows-untagged.json",
     "sql": "select id from stdin where list_contains(facet.tags, 'web')",
-    "expect": "unsupported",
-    "error": "conversion"
+    "expect": "differs: D-009",
+    "returns": {"columns": ["id"], "rows": []}
   }
 ]

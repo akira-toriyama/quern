@@ -1,0 +1,459 @@
+package bind
+
+import (
+	"strings"
+
+	"github.com/akira-toriyama/quern/internal/ast"
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/plan"
+	"github.com/akira-toriyama/quern/internal/value"
+)
+
+// This file binds what compares two values: the comparison operators, IN,
+// = ANY, LIKE and `x in 'text'`. The types follow DuckDB 2.0.1
+// (value.CompareType), with two differences that docs/duckdb-differences.md
+// lists:
+//
+//   - D-020: two sides that cannot be brought to one type stop here, and so does
+//     a quoted string that is no value of the type of the other side. DuckDB
+//     stops only when a row reaches the comparison.
+//   - D-013: a value of a column that mixes types (the type JSON) compares by the
+//     other side. Beside a text it gets a Cast to VARCHAR. Beside a number or a
+//     BOOLEAN the type depends on the row, so the comparison is marked Mixed and
+//     keeps both sides as they are.
+
+// side is one operand of a comparison: what it was bound to, and where the
+// query wrote it. The two differ for an alias, which is bound to the expression
+// of the select list.
+type side struct {
+	x  plan.Expr
+	at ast.Expr
+}
+
+// comparison is two operands that are compared, with what an error about them
+// needs.
+type comparison struct {
+	// span is the whole comparison.
+	span diag.Span
+	// op is the operator as the query wrote it, and "" for IN and = ANY, which a
+	// hint cannot write another way.
+	op          string
+	left, right side
+	// ordering is set for <, <=, > and >=.
+	ordering bool
+}
+
+var compareOps = map[ast.BinaryOp]plan.CompareOp{
+	ast.OpEq: plan.Eq, ast.OpNe: plan.Ne, ast.OpLt: plan.Lt, ast.OpLe: plan.Le, ast.OpGt: plan.Gt, ast.OpGe: plan.Ge,
+	ast.OpDistinct: plan.Distinct, ast.OpNotDistinct: plan.NotDistinct,
+}
+
+func (b *binder) compare(e *ast.Binary) (plan.Expr, error) {
+	op, ok := compareOps[e.Op]
+	if !ok {
+		return nil, diag.Errorf(diag.Internal, "the parser passed an operator that is no comparison").At(e.OpSpan)
+	}
+	left, err := b.operand(e.Left)
+	if err != nil {
+		return nil, err
+	}
+	right, err := b.operand(e.Right)
+	if err != nil {
+		return nil, err
+	}
+	out := &plan.Compare{Span: e.Span, OpSpan: e.OpSpan, Op: op}
+	out.Left, out.Right, out.Mixed, err = b.agree(comparison{
+		span: e.Span, op: textOf(b.sql, e.OpSpan),
+		left: side{left, e.Left}, right: side{right, e.Right},
+		ordering: op == plan.Lt || op == plan.Le || op == plan.Gt || op == plan.Ge,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// agree returns the two sides of c as values of the type in which they compare.
+// mixed says that there is no such type before a row is read, and that the
+// sides are as they were (plan.Compare).
+func (b *binder) agree(c comparison) (left, right plan.Expr, mixed bool, err error) {
+	lt, rt := c.left.x.Type(), c.right.x.Type()
+	common, ok := value.CompareType(lt, rt, c.ordering)
+	if !ok {
+		// DuckDB refuses the pair too, whatever the rows hold.
+		return nil, nil, false, diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is %s: %s does not order two values of these types",
+			b.text(c.left), a(lt), b.text(c.right), a(rt), c.op).At(c.span)
+	}
+	if lt.Kind == value.KindJSON || rt.Kind == value.KindJSON {
+		switch {
+		case common.Kind == value.KindNumber:
+			return c.left.x, c.right.x, true, nil
+		case c.ordering && (lt.Kind == value.KindUUID || rt.Kind == value.KindUUID):
+			// DuckDB orders the JSON text of the value, with its quotes, against
+			// the UUID. No rule of D-013 says how the two compare.
+			return nil, nil, false, diag.Unsupported(c.span, "the order of a UUID and a value of a column that mixes types")
+		}
+	}
+	if left, err = b.bring(c, c.left, c.right, common); err != nil {
+		return nil, nil, false, err
+	}
+	if right, err = b.bring(c, c.right, c.left, common); err != nil {
+		return nil, nil, false, err
+	}
+	return left, right, false, nil
+}
+
+// bring converts s, a side of the comparison c, to the type common, in which
+// the comparison is made because of the side by.
+func (b *binder) bring(c comparison, s, by side, common value.Type) (plan.Expr, error) {
+	refuse := func() error { return b.incomparable(c, by, s, common) }
+	if lit, ok := s.x.(*plan.Const); ok && isLiteral(s.x) && !shaped(lit.Value.Str(), common) {
+		return nil, refuse()
+	}
+	return b.convert(s.x, common, refuse)
+}
+
+// shaped reports whether a quoted string can be a value of the type t, as far as
+// that shows without the conversion: DuckDB reads a list from a text in
+// brackets and an object from one in braces, and quern reads neither yet. Any
+// other text is no such value, which is a clearer answer than "not supported".
+func shaped(text string, t value.Type) bool {
+	text = strings.TrimSpace(text)
+	switch t.Kind {
+	case value.KindList:
+		return strings.HasPrefix(text, "[")
+	case value.KindStruct, value.KindMap:
+		return strings.HasPrefix(text, "{")
+	}
+	return true
+}
+
+// incomparable is the error of D-020 for bad, a side of the comparison c that
+// cannot become a value of the type common. by is the side that has that type.
+func (b *binder) incomparable(c comparison, by, bad side, common value.Type) error {
+	byText, badText := b.text(by), b.text(bad)
+	var e *diag.Error
+	switch byType := by.x.Type(); {
+	case byType.Kind == value.KindList:
+		e = diag.Errorf(diag.TypeMismatch, "%s is a list, and %s is not: list_contains(%s, value) looks for a value in the list, and len(%s) counts its elements",
+			byText, badText, byText, byText).WithHint(b.listHint(c, by, bad))
+	case byType.Kind == value.KindStruct:
+		e = diag.Errorf(diag.TypeMismatch, "%s is an object, and %s is not: compare a field of the object", byText, badText)
+		if len(byType.Fields) > 0 {
+			e.Message += ", such as " + byText + "." + byType.Fields[0].Name
+		}
+	case isLiteral(bad.x):
+		because := ""
+		if inferred(by.x) && fromText(byType) {
+			// The values are strings in the JSON.
+			because = " because every value of it looks like one"
+		}
+		e = diag.Errorf(diag.TypeMismatch, "%s is %s%s, and %s is not %s", byText, a(byType), because, badText, valueOf(common))
+		if _, constant := by.x.(*plan.Const); !constant {
+			e.Hint = b.asVarchar(by)
+		}
+	default:
+		// In the order of the query.
+		first, second := by, bad
+		if bad.at.Pos().Offset < by.at.Pos().Offset {
+			first, second = bad, by
+		}
+		e = diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is %s: the two cannot be compared",
+			b.text(first), a(first.x.Type()), b.text(second), a(second.x.Type()))
+	}
+	return e.At(c.span)
+}
+
+// fromText reports whether a value of the type t is a string in JSON, which the
+// input wrote in a form that quern reads as t.
+func fromText(t value.Type) bool {
+	switch t.Kind {
+	case value.KindDate, value.KindTime, value.KindTimestamp, value.KindTimestampTZ, value.KindUUID:
+		return true
+	}
+	return false
+}
+
+// text is the side as the query wrote it.
+func (b *binder) text(s side) string { return textOf(b.sql, s.at.Pos()) }
+
+// a is the type t in a message, with its article: "a BIGINT", "an INTEGER", "a
+// list".
+func a(t value.Type) string {
+	switch t.Kind {
+	case value.KindList:
+		return "a list"
+	case value.KindStruct:
+		return "an object"
+	case value.KindMap:
+		return "a map"
+	case value.KindJSON:
+		return "a value of a column that mixes types"
+	case value.KindNull:
+		return "a NULL"
+	case value.KindStringLiteral, value.KindVarchar:
+		return "a text"
+	}
+	name := t.String()
+	if name == "" {
+		return "a value"
+	}
+	if strings.ContainsRune("AEIO", rune(name[0])) {
+		return "an " + name
+	}
+	return "a " + name
+}
+
+// valueOf is what a value of the type t is called: "a number", "a date".
+func valueOf(t value.Type) string {
+	switch t.Kind {
+	case value.KindBoolean:
+		return "true or false"
+	case value.KindInteger, value.KindBigInt, value.KindHugeInt, value.KindUHugeInt, value.KindDouble, value.KindDecimal, value.KindBigNum:
+		return "a number"
+	case value.KindDate:
+		return "a date"
+	case value.KindTime:
+		return "a time of day"
+	case value.KindTimestamp, value.KindTimestampTZ:
+		return "a date with a time"
+	}
+	return a(t)
+}
+
+// asVarchar is the query with ::varchar after the side s, which makes the
+// comparison one of texts. It is "" if s has no text.
+func (b *binder) asVarchar(s side) string {
+	if value.CheckCast(s.x.Type(), value.VarcharType) != nil {
+		return ""
+	}
+	text := b.text(s)
+	switch s.at.(type) {
+	case *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Call, *ast.Cast:
+	default:
+		text = "(" + text + ")"
+	}
+	return rewrite(b.sql, s.at.Pos(), text+"::varchar")
+}
+
+// listHint is the query with what the comparison of a list and one value was
+// probably meant to be: list_contains for a value that the list can hold, and
+// len for a number beside a list of something else. It is "" if neither fits.
+func (b *binder) listHint(c comparison, list, v side) string {
+	elem, vt := *list.x.Type().Elem, v.x.Type()
+	equality := c.op == "=" || c.op == "!=" || c.op == "<>"
+	switch {
+	case c.op == "":
+	case equality && b.holds(elem, v.x):
+		call := "list_contains(" + b.text(list) + ", " + b.text(v) + ")"
+		if c.op != "=" {
+			call = "not " + call
+		}
+		return rewrite(b.sql, c.span, call)
+	case vt.Kind == value.KindInteger || vt.Kind == value.KindBigInt:
+		return rewrite(b.sql, list.at.Pos(), "len("+b.text(list)+")")
+	}
+	return ""
+}
+
+// holds reports whether a list of the type elem can hold the value v, as
+// list_contains asks.
+func (b *binder) holds(elem value.Type, v plan.Expr) bool {
+	if elem.Kind == value.KindNull {
+		return true
+	}
+	if _, ok := value.MixType(elem, v.Type()); !ok {
+		return false
+	}
+	_, err := b.convert(v, elem, func() error { return errNoValue })
+	return err == nil
+}
+
+// errNoValue only says that a conversion was refused.
+var errNoValue = diag.Errorf(diag.TypeMismatch, "no value of that type")
+
+func (b *binder) in(e *ast.In) (plan.Expr, error) {
+	x, err := b.operand(e.X)
+	if err != nil {
+		return nil, err
+	}
+	sides := []side{{x, e.X}}
+	mixed := x.Type().Kind == value.KindJSON
+	for _, entry := range e.List {
+		bound, err := b.operand(entry)
+		if err != nil {
+			return nil, err
+		}
+		sides = append(sides, side{bound, entry})
+		mixed = mixed || bound.Type().Kind == value.KindJSON
+	}
+	out := &plan.In{Span: e.Span, Negated: e.Not, Mixed: mixed}
+	if mixed {
+		// Each entry compares with X by the types of the two, as in a comparison
+		// of its own (D-013). The executor converts X for each entry, so only a
+		// quoted string is converted here.
+		out.X = settled(x)
+		for _, entry := range sides[1:] {
+			_, right, _, err := b.agree(comparison{span: e.Span, left: sides[0], right: entry})
+			if err != nil {
+				return nil, err
+			}
+			if !isLiteral(entry.x) {
+				right = entry.x
+			}
+			out.List = append(out.List, right)
+		}
+		return out, nil
+	}
+	// DuckDB joins the types from the left, each with the next.
+	common := x.Type()
+	for _, entry := range sides[1:] {
+		common, _ = value.CompareType(common, entry.x.Type(), false)
+	}
+	c := comparison{span: e.Span, left: sides[0], right: sides[1]}
+	for i, s := range sides {
+		bound, err := b.bring(c, s, decides(sides, i, common), common)
+		if err != nil {
+			return nil, err
+		}
+		if i == 0 {
+			out.X = bound
+		} else {
+			out.List = append(out.List, bound)
+		}
+	}
+	return out, nil
+}
+
+// decides returns the side that gives the comparison its type common: the first
+// one of that kind, apart from the side at not, which is the one that does not
+// fit.
+func decides(sides []side, not int, common value.Type) side {
+	for i, s := range sides {
+		if i != not && s.x.Type().Kind == common.Kind {
+			return s
+		}
+	}
+	if not == 0 {
+		return sides[1]
+	}
+	return sides[0]
+}
+
+// equalsAny binds `x = any(list)`. DuckDB brings x and the elements to one type
+// as it does for <, and not as for =: a text and a number do not compare.
+func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
+	x, err := b.operand(e.X)
+	if err != nil {
+		return nil, err
+	}
+	list, err := b.expr(e.List)
+	if err != nil {
+		return nil, err
+	}
+	out := &plan.EqualsAny{Span: e.Span, X: settled(x), List: list}
+	lt, listText := list.Type(), textOf(b.sql, e.List.Pos())
+	switch lt.Kind {
+	case value.KindList:
+	case value.KindNull:
+		// No row has a list here, and = ANY of no list is false.
+		return out, nil
+	case value.KindStruct:
+		return nil, diag.Unsupported(e.List.Pos(), "= ANY of an object")
+	case value.KindVarchar:
+		return nil, diag.Errorf(diag.TypeMismatch, "= ANY looks for a value in a list, and %s is a text: x in 'text' looks for a part of a text", listText).At(e.List.Pos())
+	default:
+		return nil, diag.Errorf(diag.TypeMismatch, "= ANY looks for a value in a list, and %s is %s", listText, a(lt)).At(e.List.Pos())
+	}
+	elem, xt := *lt.Elem, x.Type()
+	common, ok := value.CompareType(xt, elem, true)
+	if !ok {
+		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list of %s: = ANY does not compare values of these types",
+			textOf(b.sql, e.X.Pos()), a(xt), listText, elem).At(e.Span)
+	}
+	if common.Kind == value.KindNumber {
+		out.Mixed = true
+		return out, nil
+	}
+	refuse := func() error {
+		xText := textOf(b.sql, e.X.Pos())
+		if isLiteral(x) {
+			return diag.Errorf(diag.TypeMismatch, "%s is a list of %s, and %s is not %s", listText, elem, xText, valueOf(common)).At(e.Span)
+		}
+		return diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list of %s: the two cannot be compared", xText, a(xt), listText, elem).At(e.Span)
+	}
+	if out.X, err = b.convert(x, common, refuse); err != nil {
+		return nil, err
+	}
+	if out.List, err = b.convert(list, value.ListOf(common), refuse); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// inText binds `x in 'text'`, which DuckDB reads as contains('text', x).
+func (b *binder) inText(e *ast.InText) (plan.Expr, error) {
+	x, err := b.operand(e.X)
+	if err != nil {
+		return nil, err
+	}
+	if !textual(x.Type()) {
+		// The parentheses of a list are missing more often than a search in a
+		// text is meant.
+		at := e.Text.Span
+		return nil, diag.Errorf(diag.TypeMismatch, "%s in %s looks for a text inside the text %s, and %s is %s: a list of values is in parentheses",
+			textOf(b.sql, e.X.Pos()), textOf(b.sql, at), textOf(b.sql, at), textOf(b.sql, e.X.Pos()), a(x.Type())).
+			At(e.Span).
+			WithHint(rewrite(b.sql, at, "("+textOf(b.sql, at)+")"))
+	}
+	if x, err = b.convert(x, value.VarcharType, nil); err != nil {
+		return nil, err
+	}
+	text := &plan.Const{Span: e.Text.Span, Value: value.Varchar(e.Text.Text), Typ: value.VarcharType}
+	return &plan.InText{Span: e.Span, X: x, Text: text, Negated: e.Not}, nil
+}
+
+// textual reports whether DuckDB passes a value of the type t where a function
+// or an operator takes a text. A NULL fits everywhere (D-010 in
+// docs/duckdb-differences.md), and a value of a column that mixes types is read
+// as its text (D-013).
+func textual(t value.Type) bool {
+	switch t.Kind {
+	case value.KindVarchar, value.KindStringLiteral, value.KindNull, value.KindJSON:
+		return true
+	}
+	return false
+}
+
+func (b *binder) like(e *ast.Like) (plan.Expr, error) {
+	word := "LIKE"
+	if e.IgnoreCase {
+		word = "ILIKE"
+	}
+	out := &plan.Like{Span: e.Span, Negated: e.Not, IgnoreCase: e.IgnoreCase}
+	for _, part := range [...]struct {
+		at  ast.Expr
+		to  *plan.Expr
+		is  string
+		fix bool
+	}{{e.X, &out.X, "", true}, {e.Pattern, &out.Pattern, "the pattern ", false}, {e.Escape, &out.Escape, "the escape character ", false}} {
+		if part.at == nil {
+			continue
+		}
+		x, err := b.operand(part.at)
+		if err != nil {
+			return nil, err
+		}
+		if !textual(x.Type()) {
+			err := diag.Errorf(diag.TypeMismatch, "%s compares texts, and %s%s is %s", word, part.is, textOf(b.sql, part.at.Pos()), a(x.Type())).At(part.at.Pos())
+			if part.fix {
+				err = err.WithHint(b.asVarchar(side{x, part.at}))
+			}
+			return nil, err
+		}
+		if *part.to, err = b.convert(x, value.VarcharType, nil); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}

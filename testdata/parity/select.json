@@ -123,44 +123,44 @@
     "name": "date-with-its-type",
     "input": "parity/inputs/tasks.json",
     "sql": "select date '2026-1-6', id from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "literals",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, 'x' as s, 1 as n, 1.50 as d, true as b, null as z from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "coalesce",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, coalesce(lane, '-') as lane, coalesce(value, 0) as value from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "coalesce-of-columns",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, coalesce(value, priority) as n from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "coalesce-of-a-null-column",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, coalesce(closed, '-') as closed from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "coalesce-of-another-type",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, coalesce(value, 'none') as value from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "conversion"
   },
   {
     "name": "a-comparison-as-a-value",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, value > 3 as large, lane is null as unset from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "null-beside-the-string-null",

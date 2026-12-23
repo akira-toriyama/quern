@@ -3,7 +3,7 @@
     "name": "matches",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where regexp_matches(title, '^[A-Z]')",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "operator",
@@ -21,24 +21,24 @@
     "name": "extract",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, regexp_extract(title, '([a-z]+): (.*)', 1) as kind from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "replace-first",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, regexp_replace(title, '[aeiou]', '-') as t from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "replace-all",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, regexp_replace(title, '[aeiou]', '-', 'g') as t from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "ignore-case",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where regexp_matches(title, 'paint', 'i')",
-    "expect": "unsupported"
+    "expect": "same"
   }
 ]
