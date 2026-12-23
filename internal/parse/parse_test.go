@@ -207,6 +207,9 @@ func TestParse_Trees(t *testing.T) {
 		{"the names of the types", `select a::varchar, a::Text, a::string, a::date, a::"date", a::timestamp, a::timestamp without time zone, a::timestamptz, a::timestamp with time zone from stdin`, "select (cast varchar a), (cast varchar a), (cast varchar a), (cast date a), (cast date a), (cast timestamp a), (cast timestamp a), (cast timestamptz a), (cast timestamptz a) | from stdin"},
 		{":: binds tighter than a sign", "select -a::text, a.b[1]::date::text, (a)::date, 'x'::date from stdin", "select (neg (cast varchar a)), (cast varchar (cast date (index a.b 1))), (cast date a), (cast date 'x') | from stdin"},
 		{":: after an operator", "from stdin where a = b::date and c like d::text", "select * | from stdin | where (and (= a (cast date b)) (like c (cast varchar d)))"},
+		{"a string with a type in front of it", `select date '2026-1-6', TIMESTAMP 'a', timestamp without time zone 'b', timestamptz 'c', timestamp with time zone 'd', "date" 'e' from stdin`, "select (cast date '2026-1-6'), (cast timestamp 'a'), (cast timestamp 'b'), (cast timestamptz 'c'), (cast timestamptz 'd'), (cast date 'e') | from stdin"},
+		{"a typed string in an expression", "from stdin where a >= date '2026-12-16' and date 'x'::text = b and date is null", "select * | from stdin | where (and (and (>= a (cast date '2026-12-16')) (= (cast varchar (cast date 'x')) b)) (null? date))"},
+		{"an alias after a typed string", "select date 'x' y, date date from stdin", "select (cast date 'x') as y, date as date | from stdin"},
 		{"an alias after a type", "select a::date date, a::text as text from stdin", "select (cast date a) as date, (cast varchar a) as text | from stdin"},
 		{"a column called try_cast", "select try_cast from stdin", "select try_cast | from stdin"},
 		{"functions of the first stage", "select list_contains(tags, 'web') is not true, len(tags), strptime(a, '%d'), try_strptime(a, '%d') from stdin", "select (not-true? (call list_contains tags 'web')), (call len tags), (call strptime a '%d'), (call try_strptime a '%d') | from stdin"},
@@ -284,7 +287,18 @@ func TestParse_Spans(t *testing.T) {
 			"query: select a not in (1, 2), b like 'x' escape 'y' limit 1 offset (2)",
 			"item: a not in (1, 2)", "In: a not in (1, 2)", "ColumnRef: a", "a", "Literal: 1", "Literal: 2",
 			"item: b like 'x' escape 'y'", "Like: b like 'x' escape 'y'", "ColumnRef: b", "b", "Literal: 'x'", "Literal: 'y'",
-			"Literal: 1", "Literal: 2",
+			"Literal: 1", "Literal: 2", "paging: limit 1 offset (2)",
+		}},
+		{"from stdin offset 2 rows limit all", []string{
+			"query: from stdin offset 2 rows limit all",
+			"item: from stdin", "Star: from stdin", "table: stdin",
+			"Literal: 2", "paging: offset 2 rows limit all",
+		}},
+		{"select timestamp  with time zone  '2026-12-16' limit (a)", []string{
+			"query: select timestamp  with time zone  '2026-12-16' limit (a)",
+			"item: timestamp  with time zone  '2026-12-16'", "Cast: timestamp  with time zone  '2026-12-16'", "timestamp  with time zone",
+			"Literal: '2026-12-16'",
+			"ColumnRef: a", "a", "paging: limit (a)",
 		}},
 		{"select t.* exclude (a.b, 'c' ,), * except d from stdin . x.y as t", []string{
 			"query: select t.* exclude (a.b, 'c' ,), * except d from stdin . x.y as t",
@@ -361,6 +375,9 @@ func spanTexts(q *ast.Query) []string {
 		if x != nil {
 			walk(x)
 		}
+	}
+	if q.Paging.Length > 0 {
+		out = append(out, "paging: "+text(q.Paging))
 	}
 	return out
 }
@@ -590,9 +607,13 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		{"select updated «+» interval '1 day' from stdin", "arithmetic (+)", ""},
 		{"select «interval» '1 day' from stdin", "INTERVAL", ""},
 		{"select «extract»(year from updated) from stdin", "EXTRACT", ""},
-		{"select «date '2026-12-16'» from stdin", "a string with a type in front of it", ""},
-		{"select id from stdin where updated >= «timestamp with time zone '2026-12-16'»", "a string with a type in front of it is not supported yet; without the type, the string gets the type of what it is compared with", "select id from stdin where updated >= '2026-12-16'"},
-		{"select id from stdin where due < «timestamp '2026-12-16 10:00:00'»", "a string with a type in front of it is not supported yet; without the type, the string gets the type of what it is compared with", ""},
+		{"select «time '10:00:00'» from stdin", "a string with a type in front of it", ""},
+		{"select id from stdin where updated >= «timestamp_s '2026-12-16'»", "a string with a type in front of it is not supported yet; without the type, the string gets the type of what it is compared with", "select id from stdin where updated >= '2026-12-16'"},
+		{"select id from stdin where due < «timestamp(3) '2026-12-16 10:00:00'»", "a string with a type in front of it is not supported yet; without the type, the string gets the type of what it is compared with", ""},
+		{"select «varchar 'a'» from stdin", "a string with a type in front of it", ""},
+		{"select «main.date '2026-12-16'» from stdin", "a string with a type in front of it", ""},
+		{`select «"timestamp" with time zone '2026-12-16'» from stdin`, "a string with a type in front of it", ""},
+		{`select date «e'2026-12-16'» from stdin`, "a string with escapes (e'…')", ""},
 		{"select «decimal(3, 1) '2.5'» from stdin", "a string with a type in front of it", ""},
 		{"select updated «at» time zone 'UTC' from stdin", "AT TIME ZONE", ""},
 		{"select n «+» 1 from stdin", "arithmetic (+)", ""},

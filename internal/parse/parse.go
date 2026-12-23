@@ -492,6 +492,14 @@ func (p *parser) clause(q *ast.Query, word string) (err error) {
 		return p.from(q)
 	}
 	start := p.next().span.Offset
+	if word == "limit" || word == "offset" {
+		defer func() {
+			if q.Paging.Length == 0 {
+				q.Paging = p.since(start)
+			}
+			q.Paging = q.Paging.Cover(p.since(start))
+		}()
+	}
 	switch word {
 	case "where":
 		q.Where, err = p.expr()
