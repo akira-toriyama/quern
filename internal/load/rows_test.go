@@ -361,6 +361,9 @@ func TestRead_Limit(t *testing.T) {
 		{"an object, then a row that is none", `[{"a":1},"123456"]`, Options{}, 8,
 			"quern cannot keep more than 8 bytes of values, and the columns that the query uses hold more: it stopped at row 2, and 100% of that is json",
 			"leave out json, filter the input before the pipe, or use DuckDB"},
+		{"a row that is no object and is not used", `["x",{"a":"123456789"}]`, Options{Columns: []string{"a"}}, 8,
+			"quern cannot keep more than 8 bytes of values, and the columns that the query uses hold more: it stopped at row 2, and 100% of that is a",
+			"leave out a, filter the input before the pipe, or use DuckDB"},
 		{"rows that are no objects and are not used", `["1234","5678"]`, Options{Columns: []string{"a"}}, 0, "", ""},
 	}
 	for _, c := range cases {
