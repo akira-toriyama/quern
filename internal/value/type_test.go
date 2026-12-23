@@ -121,6 +121,12 @@ func TestType_Equal(t *testing.T) {
 			b:    StructOf(Field{Name: "a", Type: BigIntType}, Field{Name: "b", Type: BigIntType}),
 			want: false,
 		},
+		{
+			name: "JSON, whatever its objects and arrays hold",
+			a:    Type{Kind: KindJSON, Fields: []Field{{Name: "a", Type: JSONType}}, Elem: &VarcharType},
+			b:    JSONType,
+			want: true,
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -143,5 +149,12 @@ func TestEqualName(t *testing.T) {
 		if got := EqualName(c.a, c.b); got != c.want {
 			t.Errorf("EqualName(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
 		}
+	}
+}
+
+func TestString_JSONHidesItsFields(t *testing.T) {
+	typ := ListOf(Type{Kind: KindJSON, Fields: []Field{{Name: "a", Type: JSONType}}, Elem: &JSONType})
+	if got := typ.String(); got != "JSON[]" {
+		t.Errorf("String() = %s, want JSON[]", got)
 	}
 }

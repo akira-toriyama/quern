@@ -105,7 +105,8 @@ type kind byte
 type store struct {
 	chunk *strings.Builder
 	// start is where the value that is being written begins in chunk.
-	start       int
+	start int
+	// size is how much memory the values take, as size.go counts it.
 	size, limit int64
 }
 
@@ -310,6 +311,9 @@ func (s *scanner) emitByte(c byte) {
 func (s *scanner) value(level int) error {
 	if level-s.origin > maxLevels {
 		return s.tooDeep()
+	}
+	if s.to == toKept {
+		s.kept.size += valueSize
 	}
 	switch c := s.peek(); {
 	case c == '{':

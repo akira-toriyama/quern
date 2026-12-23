@@ -28,25 +28,30 @@
 //
 // # Types
 //
-// This build infers four types: VARCHAR for a column of strings, BIGINT for
-// integers that fit in 64 bits, BOOLEAN for true and false, and DuckDB's
-// "NULL" type for a key that is null in every row. Any other column (nested,
-// fractional or mixed) is JSON.
+// The types are those that DuckDB 2.0.1 gives to the whole input, except for the
+// differences that docs/duckdb-differences.md lists: D-009 for empty arrays and
+// objects, D-011 for large whole numbers, D-012 for objects, D-014 for dates and
+// D-015 for keys that differ only in case. A nested value is a LIST or a STRUCT,
+// and a place where the values are of different kinds is a JSON.
+//
+// Each value keeps the text that the input has for it, because a query prints a
+// value that it does not change as it was written.
 package load
 
 import (
-	"encoding/json/jsontext"
 	"io"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
-// maxKept is how many bytes the text of the kept values can have in total:
-// 1 GB, until it is set from a measurement of the memory that a query takes.
-const maxKept = 1_000_000_000
+// maxKept is how many bytes of memory the values of a query can take, as size.go
+// counts them. quern stays below 4 GB with it. Measured near the limit on
+// 2026-12-23, with everything printed: 3.1 GB for one array of 22 million
+// numbers and for 5 million texts of 100 bytes, 2.9 GB for 1,425 texts of 1 MB
+// and 2.4 GB for 10.8 million rows of one number.
+const maxKept = 1_500_000_000
 
 // Options say which part of the input a query uses. The zero value is all of
 // it.
@@ -61,15 +66,25 @@ type Options struct {
 	// of them. The table has the columns whose name is one of these in any case,
 	// so that the caller can choose between two that differ only in case.
 	Columns []string
+	// Exclude are the names of columns that the query leaves out of all the
+	// others, as in `select * exclude (body)`. Their values are not kept, and the
+	// table does not have them. A name stands only for the key with the same
+	// spelling, because one in another case is another column. If the rows are
+	// not objects, none of them has the key: the table then has no column.
+	Exclude []string
 }
 
+// uses reports whether the values of the column with that name are kept.
 func (o Options) uses(name string) bool {
-	return slices.ContainsFunc(o.Columns, func(used string) bool { return equalFold(used, name) })
+	if slices.Contains(o.Exclude, name) {
+		return false
+	}
+	return o.Columns == nil || slices.ContainsFunc(o.Columns, func(used string) bool { return equalFold(used, name) })
 }
 
 // Input is what was read.
 type Input struct {
-	// Table has the columns that Options.Columns asks for. A row is there even if
+	// Table has the columns that Options asks for. A row is there even if
 	// it has none of them.
 	Table value.Table
 	// Names are the names of all columns, in the order in which their keys first
@@ -118,11 +133,12 @@ type NoPlace struct {
 // not JSON, input-too-large when the values that Options asks for or their
 // nesting pass a limit, and internal when r itself fails.
 func Read(r io.Reader, opts Options) (*Input, error) {
-	return read(r, opts, maxKept)
+	return newReader(r, opts, maxKept).input()
 }
 
-func read(r io.Reader, opts Options, limit int64) (*Input, error) {
-	rd := newReader(r, opts, limit)
+// input reads all of the input.
+func (rd *reader) input() (*Input, error) {
+	opts := rd.opts
 	if err := rd.readAll(); err != nil {
 		return nil, err
 	}
@@ -148,22 +164,30 @@ func read(r io.Reader, opts Options, limit int64) (*Input, error) {
 		}
 		return &Input{Open: true, Empty: empty}, nil
 	}
+	used := opts.uses
 	if sheet.others > 0 || len(sheet.names) == 0 {
 		sheet = sheet.oneColumn(rd.all)
+		used = func(string) bool { return rd.all }
 	}
 	in := &Input{Names: sheet.names}
-	in.Table = sheet.table(func(name string) bool { return opts.Columns == nil || opts.uses(name) })
+	var err error
+	in.Table, err = rd.table(sheet, used)
+	if err != nil {
+		return nil, err
+	}
 	return in, nil
 }
 
 // arraysAsRows returns the sheet in which each of the arrays is one row. The
 // rows of sh that are in none of them stay rows. Without all, the text of the
-// new rows is empty, because the query does not use it.
+// new rows is empty, because the query does not use it. Like oneColumn and
+// table, it takes the rows out of sh, so that their memory is free again.
 func (sh *sheet) arraysAsRows(arrays []span, all bool) *sheet {
 	joined := &sheet{others: len(sh.rows)}
 	add := func(rows [][]cell) {
-		for _, row := range rows {
+		for i, row := range rows {
 			joined.add([]cell{{col: whole, text: sh.text(row, all)}})
+			rows[i] = nil
 		}
 	}
 	at := 0
@@ -176,6 +200,7 @@ func (sh *sheet) arraysAsRows(arrays []span, all bool) *sheet {
 				b.WriteByte(',')
 			}
 			b.WriteString(sh.text(row, all))
+			sh.rows[array.from+i] = nil
 		}
 		b.WriteByte(']')
 		joined.add([]cell{{col: whole, text: b.String()}})
@@ -188,8 +213,9 @@ func (sh *sheet) arraysAsRows(arrays []span, all bool) *sheet {
 // oneColumn returns the sheet with the rows of sh in the column json.
 func (sh *sheet) oneColumn(all bool) *sheet {
 	one := &sheet{names: []string{valuesColumn}}
-	for _, row := range sh.rows {
+	for i, row := range sh.rows {
 		one.add([]cell{{text: sh.text(row, all)}})
+		sh.rows[i] = nil
 	}
 	return one
 }
@@ -217,90 +243,53 @@ func (sh *sheet) text(row []cell, all bool) string {
 }
 
 // table returns the columns of sh that used accepts, with their types.
-func (sh *sheet) table(used func(name string) bool) value.Table {
+func (rd *reader) table(sh *sheet, used func(name string) bool) (value.Table, error) {
 	var t value.Table
+	var places []*place
 	const unused = -1
 	slots := make([]int, len(sh.names))
 	for col, name := range sh.names {
 		slots[col] = unused
 		if used(name) {
-			slots[col] = len(t.Columns)
+			slots[col] = len(places)
+			places = append(places, &place{kept: &rd.kept})
 			t.Columns = append(t.Columns, value.Field{Name: name})
 		}
 	}
-	tallies := make([]tally, len(t.Columns))
-	for _, row := range sh.rows {
+	slot := func(c cell) int {
+		if c.col == whole {
+			return unused // null, in a table of objects
+		}
+		return slots[c.col]
+	}
+	for i, row := range sh.rows {
 		for _, c := range row {
-			if c.col != whole && slots[c.col] != unused {
-				tallies[slots[c.col]].add(c.text)
+			if to := slot(c); to != unused {
+				if _, err := places[to].add(c.text, 0, i); err != nil {
+					return t, rd.tooManyKeys(t.Columns[to].Name)
+				}
 			}
 		}
 	}
-	converts := make([]func(string) value.Value, len(t.Columns))
-	for i, n := range tallies {
-		t.Columns[i].Type, converts[i] = n.infer()
+	for i, p := range places {
+		t.Columns[i].Type = p.decide()
+	}
+	if err := rd.checkTable(places, t.Columns, len(sh.rows)); err != nil {
+		return t, err
 	}
 	t.Rows = make([][]value.Value, len(sh.rows))
+	var b builder
 	for i, row := range sh.rows {
-		t.Rows[i] = make([]value.Value, len(t.Columns))
+		t.Rows[i] = make([]value.Value, len(places))
 		for _, c := range row {
-			if c.col != whole && slots[c.col] != unused && c.text != "null" {
-				t.Rows[i][slots[c.col]] = converts[slots[c.col]](c.text)
+			if to := slot(c); to != unused {
+				t.Rows[i][to], _ = b.build(places[to], c.text, 0, i)
 			}
 		}
+		sh.rows[i] = nil
 	}
-	return t
-}
-
-// tally counts the values of a column by what they are.
-type tally struct{ strs, ints, bools, others int }
-
-func (n *tally) add(text string) {
-	switch text[0] {
-	case 'n':
-	case '"':
-		n.strs++
-	case 't', 'f':
-		n.bools++
-	default:
-		if _, ok := bigInt(text); ok {
-			n.ints++
-		} else {
-			n.others++
-		}
+	for _, p := range places {
+		t.Seen = append(t.Seen, p.evidence())
 	}
-}
-
-// infer decides the type of the column, and returns how to convert the text of
-// one of its values that is not null.
-func (n tally) infer() (value.Type, func(string) value.Value) {
-	switch total := n.strs + n.ints + n.bools + n.others; total {
-	case 0:
-		return value.NullType, nil
-	case n.strs:
-		return value.VarcharType, func(text string) value.Value {
-			if !strings.Contains(text, `\`) {
-				return value.Varchar(text[1 : len(text)-1])
-			}
-			// The scanner wrote text, so unquoting cannot fail.
-			s, _ := jsontext.AppendUnquote(nil, text)
-			return value.Varchar(string(s))
-		}
-	case n.ints:
-		return value.BigIntType, func(text string) value.Value {
-			i, _ := bigInt(text)
-			return value.BigInt(i)
-		}
-	case n.bools:
-		return value.BooleanType, func(text string) value.Value { return value.Boolean(text == "true") }
-	default:
-		return value.JSONType, value.JSON
-	}
-}
-
-// bigInt reads a JSON number that is written as an integer and fits in 64
-// bits. It reads the digits, never a float64, so no digit is lost.
-func bigInt(text string) (int64, bool) {
-	n, err := strconv.ParseInt(text, 10, 64)
-	return n, err == nil
+	return t, nil
 }

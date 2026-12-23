@@ -9,7 +9,7 @@ import (
 
 // This file reads and prints dates and times as DuckDB 2.0.1's casts do. The
 // readers follow Date::TryConvertDate, Time::TryConvertInternal and
-// Timestamp::TryConvertTimestampTZ; they are looser than the formats the JSON
+// Timestamp::TryConvertTimestampTZ; they are looser than the forms the JSON
 // reader infers a column from (docs/duckdb-2.0.1.md), which belong to the
 // loader.
 
@@ -26,10 +26,9 @@ const (
 )
 
 // Zone is the time zone of one query, for the conversions that read or print a
-// time without an offset. Loc is value.Table.Zone: nil means the data named no
-// single offset and UTC is used. A conversion that depended on the zone sets
-// Used, so the caller can warn when Loc is nil. A nil *Zone is UTC, and records
-// nothing.
+// time without an offset. Loc is Table.Zone, and nil is UTC. A conversion that
+// depended on the zone sets Used, so that the caller can say which zone it was.
+// A nil *Zone is UTC, and records nothing.
 type Zone struct {
 	Loc  *time.Location
 	Used bool
@@ -365,6 +364,8 @@ type stamp struct {
 	// Z, epoch and the infinities are their own instant: offset 0.
 	offset    int64
 	hasOffset bool
+	// written is the offset as the text has it: Z or +09:00.
+	written string
 	// zone is a time zone name after the time: `UTC`, `Asia/Tokyo`.
 	zone string
 }
@@ -393,6 +394,14 @@ func parseStamp(s string) (st stamp, ok bool) {
 	return st, ok
 }
 
+// TimestampOffset returns the offset that is written at the end of a timestamp,
+// such as Z or +09:00, or "" if there is none. ok reports whether s is a
+// timestamp that a cast reads.
+func TimestampOffset(s string) (offset string, ok bool) {
+	st, ok := parseStamp(s)
+	return st.written, ok
+}
+
 // parseAfterDate reads what follows the date of a timestamp, from pos to the
 // end of s: a time after a space or a T, then optionally Z, an offset, or a
 // space and a zone name. It returns the time of day, and a stamp that lacks
@@ -414,9 +423,9 @@ func parseAfterDate(s string, pos int) (clock int64, st stamp, ok bool) {
 		return clock, st, true
 	}
 	if s[pos] == 'Z' {
-		st.hasOffset, pos = true, pos+1
+		st.hasOffset, st.written, pos = true, "Z", pos+1
 	} else if offset, next, ok := parseOffset(s, pos); ok {
-		st.offset, st.hasOffset, pos = offset, true, next
+		st.offset, st.hasOffset, st.written, pos = offset, true, s[pos:next], next
 	} else {
 		if s[pos] != ' ' {
 			return 0, st, false

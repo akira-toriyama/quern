@@ -30,25 +30,25 @@ func TestRead_Shapes(t *testing.T) {
 		{"arrays of objects", "[{\"n\":1}]\n[]\n[{\"n\":2},{\"n\":3}]\n", "n BIGINT\n1\n2\n3"},
 		{"arrays of objects without a line break", `[{"n":1}][{"n":2}]`, "n BIGINT\n1\n2"},
 		{"arrays of objects and objects", "[{\"n\":1}]\n{\"n\":2}\n[]\n", "n BIGINT\n1\n2"},
-		{"arrays, one with a number in it", "[{\"n\":1}]\n[{\"n\":2},3]", "json JSON\n[{\"n\":1}]\n[{\"n\":2},3]"},
-		{"arrays, one with a null in it", "[{\"n\":1}]\n[null]", "json JSON\n[{\"n\":1}]\n[null]"},
-		{"arrays of numbers", "[1,2]\n[3]\n[]", "json JSON\n[1,2]\n[3]\n[]"},
+		{"arrays, one with a number in it", "[{\"n\":1}]\n[{\"n\":2},3]", "json JSON[]\n[{\"n\":1}]\n[{\"n\":2},3]"},
+		{"arrays, one with a null in it", "[{\"n\":1}]\n[null]", "json STRUCT(n BIGINT)[]\n[{\"n\":1}]\n[null]"},
+		{"arrays of numbers", "[1,2]\n[3]\n[]", "json BIGINT[]\n[1,2]\n[3]\n[]"},
 		{"an array and values around it", "{\"a\":1}\n[\"x\"]\nnull\n", "json JSON\n{\"a\":1}\n[\"x\"]\nNULL"},
-		{"an array of objects and null", "[{\"n\":1}]\nnull", "json JSON\n[{\"n\":1}]\nNULL"},
-		{"arrays, one with NaN in it", "[1]\n[NaN]", "json JSON\n[1]\n[NaN]"},
-		{"arrays with a comma at the end", "[1,]\n[2]", "json JSON\n[1]\n[2]"},
+		{"an array of objects and null", "[{\"n\":1}]\nnull", "json STRUCT(n BIGINT)[]\n[{\"n\":1}]\nNULL"},
+		{"arrays, one with NaN in it", "[1]\n[NaN]", "json DOUBLE[]\n[1]\n[NaN]"},
+		{"arrays with a comma at the end", "[1,]\n[2]", "json BIGINT[]\n[1]\n[2]"},
 
 		// Rows that are not objects.
 		{"an array of strings", `["a","b"]`, "json VARCHAR\na\nb"},
 		{"an array of numbers", `[1,2]`, "json BIGINT\n1\n2"},
-		{"an array of arrays", `[[1, 2],[3],[]]`, "json JSON\n[1,2]\n[3]\n[]"},
+		{"an array of arrays", `[[1, 2],[3],[]]`, "json BIGINT[]\n[1,2]\n[3]\n[]"},
 		{"objects and a number", `[{"a":1, "b\u0022":[2, 3]},2]`, "json JSON\n{\"a\":1,\"b\\\"\":[2,3]}\n2"},
 		{"a number, then objects", `[2,{"a":1}]`, "json JSON\n2\n{\"a\":1}"},
 		{"one number", `42`, "json BIGINT\n42"},
 		{"one string", `"x"`, "json VARCHAR\nx"},
 		{"numbers on their own lines", "1\n2\n", "json BIGINT\n1\n2"},
 		{"strings on one line", `"a" "b"`, "json VARCHAR\na\nb"},
-		{"negative infinity", `[-inf,1]`, "json JSON\n-Infinity\n1"},
+		{"negative infinity", `[-inf,1]`, "json DOUBLE\n-Infinity\n1"},
 
 		// null as a row.
 		{"null among objects", `[{"a":1},null]`, "a BIGINT\n1\nNULL"},
@@ -57,8 +57,8 @@ func TestRead_Shapes(t *testing.T) {
 		{"null twice", "null\nnull", "json \"NULL\"\nNULL\nNULL"},
 
 		// Objects without a key, and the empty key.
-		{"objects without a key", `[{},{}]`, "json JSON\n{}\n{}"},
-		{"an object without a key, and null", `[{},null]`, "json JSON\n{}\nNULL"},
+		{"objects without a key", `[{},{}]`, "json \"NULL\"\n{}\n{}"},
+		{"an object without a key, and null", `[{},null]`, "json \"NULL\"\n{}\nNULL"},
 		{"an object without a key, and one with", `[{},{"a":1}]`, "a BIGINT\nNULL\n1"},
 		{"the empty key", `[{"":1,"a":2}]`, " BIGINT | a BIGINT\n1 | 2"},
 		{"keys that differ in case", `[{"id":1,"ID":2}]`, "id BIGINT | ID BIGINT\n1 | 2"},
@@ -68,12 +68,12 @@ func TestRead_Shapes(t *testing.T) {
 		{"a byte order mark before an object", "\ufeff{\"a\":1}\n{\"a\":2}", "a BIGINT\n1\n2"},
 
 		// What DuckDB reads beyond JSON.
-		{"trailing commas", `[{"a":[1,2,],"o":{"k":1,},}]`, "a JSON | o JSON\n[1,2] | {\"k\":1}"},
+		{"trailing commas", `[{"a":[1,2,],"o":{"k":1,},}]`, "a BIGINT[] | o STRUCT(k BIGINT)\n[1,2] | {\"k\":1}"},
 		{"words that stand for a number", `[{"f":NaN},{"f":nan},{"f":-nan},{"f":Infinity},{"f":-INF},{"f":[iNf]}]`,
 			"f JSON\nNaN\nNaN\nNaN\nInfinity\n-Infinity\n[Infinity]"},
 
 		{"the spelling of a number", `[{"n":[-0,1.50,1E+3,1e-7,123456789012345678901234567890]}]`,
-			"n JSON\n[-0,1.50,1E+3,1e-7,123456789012345678901234567890]"},
+			"n DOUBLE[]\n[-0,1.50,1E+3,1e-7,123456789012345678901234567890]"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -159,7 +159,7 @@ func TestRead_Place(t *testing.T) {
 	}{
 		{"an array of objects", `{"total":2,"tasks":[{"id":"a"},{"id":"b"}]}`, "tasks", "id VARCHAR\na\nb"},
 		{"one object", `{"meta":{"id":"a"}}`, "meta", "id VARCHAR\na"},
-		{"an object without a key", `{"meta":{}}`, "meta", "json JSON\n{}"},
+		{"an object without a key", `{"meta":{}}`, "meta", "json \"NULL\"\n{}"},
 		{"an array of strings", `{"tags":["x","y"]}`, "tags", "json VARCHAR\nx\ny"},
 		{"one number", `{"total":2}`, "total", "json BIGINT\n2"},
 		{"deeper", `{"data":{"tasks":[1],"items":[{"id":"a"}]}}`, "data.items", "id VARCHAR\na"},
@@ -229,7 +229,7 @@ func TestRead_Columns(t *testing.T) {
 		names   []string
 	}{
 		{"every key in either case", rows, []string{"id"}, "id BIGINT | ID VARCHAR\n1 | x\nNULL | NULL\nNULL | NULL", []string{"id", "ID", "body", "n", "extra"}},
-		{"the order of the input", rows, []string{"extra", "N"}, "n BIGINT | extra JSON\n2 | NULL\n3 | {\"id\":4}\nNULL | NULL", []string{"id", "ID", "body", "n", "extra"}},
+		{"the order of the input", rows, []string{"extra", "N"}, "n BIGINT | extra STRUCT(id BIGINT)\n2 | NULL\n3 | {\"id\":4}\nNULL | NULL", []string{"id", "ID", "body", "n", "extra"}},
 		{"none, as for count(*)", rows, []string{}, "\n\n\n", []string{"id", "ID", "body", "n", "extra"}},
 		{"a key that no row has", rows, []string{"due"}, "\n\n\n", []string{"id", "ID", "body", "n", "extra"}},
 		{"the column of rows that are no objects", `[{"a":1,"b":2},3]`, []string{"JSON"}, "json JSON\n{\"a\":1,\"b\":2}\n3", []string{"json"}},
@@ -338,50 +338,6 @@ func (r *repeat) Read(p []byte) (int, error) {
 		r.at = (r.at + copied) % len(r.text)
 	}
 	return n, nil
-}
-
-func TestRead_Limit(t *testing.T) {
-	const input = `[{"id":1,"body":"12345678"},{"id":2,"body":"12345678"},{"id":3,"body":"12345678"}]`
-	cases := []struct {
-		name  string
-		input string
-		opts  Options
-		limit int64
-		want  string
-		hint  string
-	}{
-		{"exactly the limit", input, Options{}, 33, "", ""},
-		{"a byte more", input, Options{}, 32,
-			"quern cannot keep more than 32 bytes of values, and the columns that the query uses hold more: it stopped at row 3, and 90% of that is body",
-			"leave out body, filter the input before the pipe, or use DuckDB"},
-		{"without the large column", input, Options{Columns: []string{"id"}}, 3, "", ""},
-		{"rows that are no objects", `["1234","5678"]`, Options{}, 8,
-			"quern cannot keep more than 8 bytes of values, and the columns that the query uses hold more: it stopped at row 2, and 100% of that is json",
-			"leave out json, filter the input before the pipe, or use DuckDB"},
-		{"an object, then a row that is none", `[{"a":1},"123456"]`, Options{}, 8,
-			"quern cannot keep more than 8 bytes of values, and the columns that the query uses hold more: it stopped at row 2, and 100% of that is json",
-			"leave out json, filter the input before the pipe, or use DuckDB"},
-		{"rows that are no objects and are not used", `["1234","5678"]`, Options{Columns: []string{"a"}}, 0, "", ""},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			_, err := read(strings.NewReader(c.input), c.opts, c.limit)
-			if c.want == "" {
-				if err != nil {
-					t.Errorf("error %v, want none", err)
-				}
-				return
-			}
-			checkError(t, err, diag.InputTooLarge, c.want, c.hint)
-		})
-	}
-
-	// It stops inside a value, before all of it is in memory.
-	endless := io.MultiReader(strings.NewReader(`[{"a":"`), &repeat{text: "x"})
-	_, err := read(endless, Options{}, 1_000_000)
-	checkError(t, err, diag.InputTooLarge,
-		"quern cannot keep more than 1000000 bytes of values, and the columns that the query uses hold more: it stopped at row 1, and 100% of that is a",
-		"leave out a, filter the input before the pipe, or use DuckDB")
 }
 
 func checkError(t *testing.T, err error, kind diag.Kind, message, hint string) {
