@@ -68,6 +68,17 @@ type Operand struct {
 	Inferred bool
 }
 
+// byType is a Bind that needs nothing but the types of the arguments.
+func byType(bind func(args []value.Type) (*Impl, error)) func([]Operand) (*Impl, error) {
+	return func(args []Operand) (*Impl, error) {
+		types := make([]value.Type, len(args))
+		for i, a := range args {
+			types[i] = a.Type
+		}
+		return bind(types)
+	}
+}
+
 // Impl is a function bound to the arguments of one call. Exactly one of
 // Scalar and Aggregate is set.
 type Impl struct {
