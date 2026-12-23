@@ -313,14 +313,24 @@ func TestBind_Spans(t *testing.T) {
 	}
 	var got []string
 	at := func(s diag.Span) { got = append(got, textOf(sql, s)) }
-	limit := q.Root.(*plan.Limit)
-	project := limit.Input.(*plan.Project)
+	limit, isLimit := q.Root.(*plan.Limit)
+	if !isLimit {
+		t.Fatalf("the root is a %T, want the Limit", q.Root)
+	}
+	project, isProject := limit.Input.(*plan.Project)
+	if !isProject {
+		t.Fatalf("below the Limit is a %T, want the Project", limit.Input)
+	}
+	sort, isSort := project.Input.(*plan.Sort)
+	if !isSort {
+		t.Fatalf("below the Project is a %T, want the Sort", project.Input)
+	}
 	for _, it := range project.Items {
 		at(it.Span)
 		at(it.Expr.Pos())
 	}
 	at(limit.Span)
-	at(project.Input.(*plan.Sort).Keys[0].Expr.Pos())
+	at(sort.Keys[0].Expr.Pos())
 	want := []string{
 		"(id)", "id",
 		"facet.* exclude tags", "facet.* exclude tags", "facet.* exclude tags", "facet.* exclude tags",
