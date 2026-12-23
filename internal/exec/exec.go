@@ -54,21 +54,29 @@ func Run(q *plan.Query, in value.Table) (value.Table, []diag.Warning, error) {
 // in the message, counted from 1 in the input, and the span of the expression
 // that failed.
 func Execute(q *plan.Query, in value.Table, zone *time.Location) (*Result, error) {
+	res, r, err := execute(q, in, zone)
+	if err != nil {
+		return nil, err
+	}
+	res.Warnings = notices(r.facts(len(res.Table.Rows)))
+	return res, nil
+}
+
+// execute is Execute without the notices.
+func execute(q *plan.Query, in value.Table, zone *time.Location) (*Result, *run, error) {
 	r := &run{query: q, in: in, zone: &value.Zone{Loc: zone}, matched: -1}
 	out, err := r.node(q.Root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if r.matched < 0 {
 		r.matched = len(out.vals)
 	}
-	res := &Result{
+	return &Result{
 		Table:    value.Table{Columns: q.Root.Columns(), Rows: out.vals, Zone: zone},
 		Matched:  r.matched,
 		ZoneUsed: r.zone.Used,
-	}
-	res.Warnings = r.notices(len(out.vals))
-	return res, nil
+	}, r, nil
 }
 
 // rows are the rows between two operators. from[i] is the row of the input that

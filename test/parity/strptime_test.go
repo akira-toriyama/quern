@@ -4,6 +4,7 @@ package parity
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -108,6 +109,43 @@ func TestStrptime(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestStrptimeZones reads a time in winter and one in summer in every time zone
+// that DuckDB has a name for. They are in 2020, so that the time zone databases
+// of DuckDB and of the machine agree on them.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestStrptimeZones(t *testing.T) {
+	const format = "%Y-%m-%d %H:%M %Z"
+	f, err := fn.ParseFormat(format)
+	if err != nil {
+		t.Fatalf("ParseFormat: %v", err)
+	}
+	// Go has none of the names of SystemV/ (internal/fn/zones.go).
+	sql := "select d || name as text, epoch_us(strptime(d || name, " + quoted(format) + ")) as us " +
+		"from (select distinct name from pg_timezone_names() where not starts_with(name, 'SystemV/')), " +
+		"unnest(['2020-01-15 12:00 ', '2020-07-15 12:00 ']) as u(d)"
+	res, err := oracle.Open(t).Run(t.Context(), oracle.Query{JSON: `[{"a":1}]`, SQL: sql})
+	if err != nil || res.Err != "" {
+		t.Fatalf("DuckDB: %v %s", err, res.Err)
+	}
+	if len(res.Rows) < 1000 {
+		t.Fatalf("DuckDB read %d times, want two for each of about 600 zones", len(res.Rows))
+	}
+	for _, row := range res.Rows {
+		var text string
+		var want int64
+		if err := errors.Join(json.Unmarshal(row[0], &text), json.Unmarshal(row[1], &want)); err != nil {
+			t.Fatalf("%s: %v", row, err)
+		}
+		v, err := f.Parse(text)
+		if err != nil {
+			t.Errorf("%s: %v", text, err)
+		} else if v.Int64() != want {
+			t.Errorf("%s: quern %d, DuckDB %d", text, v.Int64(), want)
+		}
 	}
 }
 

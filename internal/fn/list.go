@@ -75,7 +75,7 @@ func bindListContains(args []Operand) (*Impl, error) {
 	}
 	common, ok := value.MixType(*list.Elem, elem)
 	if !ok {
-		return nil, diag.Errorf(diag.TypeMismatch, "list_contains cannot look for a %s in a list of %s", describe(elem), list.Elem)
+		return nil, diag.Errorf(diag.TypeMismatch, "list_contains cannot look for the type %s in a list of %s", describe(elem), list.Elem)
 	}
 	if list.Elem.Kind == value.KindJSON || elem.Kind == value.KindJSON {
 		if common, ok = value.CompareType(*list.Elem, elem, false); !ok {

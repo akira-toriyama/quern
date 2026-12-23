@@ -215,9 +215,10 @@ func character(s string, n int64) string {
 	if n < 0 {
 		n += int64(utf8.RuneCountInString(s)) + 1
 	}
-	for at, r := range s {
+	for at := range s {
 		if n--; n == 0 {
-			return s[at : at+utf8.RuneLen(r)]
+			_, size := utf8.DecodeRuneInString(s[at:])
+			return s[at : at+size]
 		}
 	}
 	return ""
@@ -234,7 +235,8 @@ func (c compiler) cast(e *plan.Cast) (evaluator, error) {
 		if err != nil {
 			return value.Null, err
 		}
-		if e.AsWritten {
+		// A null of the input has a source too.
+		if e.AsWritten && !v.IsNull() {
 			if text, ok := v.Source(); ok {
 				return value.Varchar(text), nil
 			}

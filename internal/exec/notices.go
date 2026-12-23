@@ -28,15 +28,19 @@ type facts struct {
 	run *run
 }
 
-// notices runs once, when the rows of the result are known. rows is how many there
-// are.
-func (r *run) notices(rows int) []diag.Warning {
-	f := &facts{
+// facts returns them once the query has run. rows is the number of rows of the
+// result.
+func (r *run) facts(rows int) *facts {
+	return &facts{
 		query: r.query, in: r.in,
 		where: r.where, kept: r.kept, null: r.null, order: r.order,
 		matched: r.matched, rows: rows,
 		run: r,
 	}
+}
+
+// notices runs once, when the rows of the result are known.
+func notices(f *facts) []diag.Warning {
 	var out []diag.Warning
 	for _, notice := range [...]func(*facts) []diag.Warning{dropped, compared, empty} {
 		out = append(out, notice(f)...)

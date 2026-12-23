@@ -1,0 +1,224 @@
+package fn
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/value"
+)
+
+// The operands of the tests: a column of the input, a literal, and a value that
+// the query computed or a schema declares.
+func column(t value.Type) Operand   { return Operand{Type: t, Inferred: true} }
+func computed(t value.Type) Operand { return Operand{Type: t} }
+
+func text(s string) Operand {
+	v := value.Varchar(s)
+	return Operand{Type: value.StringLiteralType, Const: &v}
+}
+
+func null() Operand {
+	v := value.Null
+	return Operand{Type: value.NullType, Const: &v}
+}
+
+func whole(n int64) Operand {
+	v := value.BigInt(n)
+	return Operand{Type: value.IntegerType, Const: &v}
+}
+
+func bind(t *testing.T, name string, args []Operand) (*Impl, error) {
+	t.Helper()
+	f, ok := Builtins().Lookup(name)
+	if !ok {
+		t.Fatalf("there is no function %s", name)
+	}
+	return f.Bind(args)
+}
+
+// The types are those that typeof gives in DuckDB 2.0.1, but for the ones that
+// name a difference. What the calls compute is in TestEval of internal/exec.
+func TestBind(t *testing.T) {
+	texts, mixedList := value.ListOf(value.VarcharType), value.ListOf(value.JSONType)
+	one := value.StructOf(value.Field{Name: "k", Type: value.BigIntType})
+	cases := []struct {
+		name string
+		fn   string
+		args []Operand
+		// want is the types of the parameters and the result, or the message of
+		// the error.
+		want string
+	}{
+		{"a number and a whole number", "coalesce", []Operand{column(value.BigIntType), whole(5)}, "BIGINT, BIGINT -> BIGINT"},
+		{"a number and a boolean", "coalesce", []Operand{column(value.BigIntType), column(value.BooleanType)}, "BIGINT, BIGINT -> BIGINT"},
+		{"only NULL", "coalesce", []Operand{null()}, `"NULL" -> "NULL"`},
+		{"a quoted string alone", "coalesce", []Operand{null(), text("x")}, "VARCHAR, VARCHAR -> VARCHAR"},
+		{"a text and a number", "coalesce", []Operand{column(value.VarcharType), whole(5)}, "coalesce cannot mix VARCHAR and INTEGER: convert one of them, for example with ::varchar"},
+		{"no argument", "coalesce", nil, "coalesce needs an argument: write coalesce(value, default)"},
+
+		// D-022: a date of the input beside a text that is no date.
+		{"a date and a date in quotes", "coalesce", []Operand{column(value.DateType), text("2026-12-16")}, "DATE, DATE -> DATE"},
+		{"a date and a text", "coalesce", []Operand{column(value.DateType), text("-")}, "VARCHAR, VARCHAR -> VARCHAR, as written"},
+		{"a time and a date in quotes", "coalesce", []Operand{column(value.TimestampTZType), text("2026-12-16")}, "TIMESTAMP WITH TIME ZONE, TIMESTAMP WITH TIME ZONE -> TIMESTAMP WITH TIME ZONE"},
+		{"a UUID, NULL and a text column", "coalesce", []Operand{column(value.UUIDType), null(), column(value.VarcharType)}, "VARCHAR, VARCHAR, VARCHAR -> VARCHAR, as written"},
+		{"a computed date and a text", "coalesce", []Operand{computed(value.DateType), text("-")}, "DATE, DATE -> DATE"},
+		{"a date, a text and a number", "coalesce", []Operand{column(value.DateType), text("-"), whole(1)}, "coalesce cannot mix DATE and INTEGER: convert one of them, for example with ::varchar"},
+
+		{"a list", "len", []Operand{column(texts)}, "VARCHAR[] -> BIGINT"},
+		{"a quoted string", "len", []Operand{text("abc")}, "VARCHAR -> BIGINT"},
+		{"NULL", "len", []Operand{null()}, `"NULL" -> BIGINT`},
+		{"a date", "len", []Operand{column(value.DateType)}, "len does not take (DATE): it counts the elements of one list or the characters of one text"},
+		{"an object", "len", []Operand{column(one)}, "len does not take (STRUCT(k BIGINT)): it counts the elements of one list or the characters of one text"},
+		{"a column that mixes types", "len", []Operand{column(value.JSONType)}, "len does not take a column that mixes types: it counts the elements of one list or the characters of one text"},
+		{"two arguments", "len", []Operand{column(texts), whole(1)}, "len does not take (VARCHAR[], INTEGER): it counts the elements of one list or the characters of one text"},
+
+		{"a list and a quoted string", "list_contains", []Operand{column(texts), text("a")}, "VARCHAR[], VARCHAR -> BOOLEAN"},
+		{"numbers and a wider number", "list_contains", []Operand{column(value.ListOf(value.BigIntType)), computed(value.DecimalOf(2, 1))}, "DECIMAL(20,1)[], DECIMAL(20,1) -> BOOLEAN"},
+		// D-009: no row has an element.
+		{"a list without elements", "list_contains", []Operand{column(value.ListOf(value.NullType)), text("a")}, "VARCHAR[], VARCHAR -> BOOLEAN"},
+		// D-013: the elements compare by the type of the value.
+		{"elements that mix types and a text", "list_contains", []Operand{column(mixedList), text("a")}, "VARCHAR[], VARCHAR -> BOOLEAN"},
+		{"elements that mix types and a number", "list_contains", []Operand{column(mixedList), whole(1)}, "JSON[], INTEGER -> BOOLEAN"},
+		{"texts and a number", "list_contains", []Operand{column(texts), whole(5)}, "list_contains cannot look for the type INTEGER in a list of VARCHAR"},
+		{"a text and not a list", "list_contains", []Operand{column(value.VarcharType), text("a")}, "list_contains looks in a list, and this is a text: write text like '%part%'"},
+		{"a number and not a list", "list_contains", []Operand{column(value.BigIntType), text("a")}, "list_contains does not take (BIGINT, VARCHAR): write list_contains(list, value)"},
+
+		{"a format of a day", "strptime", []Operand{column(value.VarcharType), text("%d/%m/%Y")}, "VARCHAR, VARCHAR -> TIMESTAMP"},
+		{"a format with an offset", "strptime", []Operand{column(value.VarcharType), text("%Y-%m-%d %z")}, "VARCHAR, VARCHAR -> TIMESTAMP WITH TIME ZONE"},
+		{"a format with a zone", "try_strptime", []Operand{column(value.VarcharType), text("%Y-%m-%d %Z")}, "VARCHAR, VARCHAR -> TIMESTAMP WITH TIME ZONE"},
+		// D-010 and D-013.
+		{"a column of nulls", "strptime", []Operand{column(value.NullType), text("%Y")}, "VARCHAR, VARCHAR -> TIMESTAMP"},
+		{"a text of a column that mixes types", "strptime", []Operand{column(value.JSONType), text("%Y")}, "VARCHAR, VARCHAR -> TIMESTAMP"},
+		{"a format that is a column", "strptime", []Operand{column(value.VarcharType), column(value.VarcharType)}, "the format of strptime has to be a string in the query, because it decides the type of the result: strptime(text, '%Y-%m-%d')"},
+		{"a date that is one already", "try_strptime", []Operand{column(value.DateType), text("%Y")}, "try_strptime does not take (DATE, VARCHAR): write try_strptime(text, '%Y-%m-%d')"},
+	}
+	for _, c := range cases {
+		t.Run(c.fn+" of "+c.name, func(t *testing.T) {
+			impl, err := bind(t, c.fn, c.args)
+			var got string
+			if err != nil {
+				if de, ok := errors.AsType[*diag.Error](err); !ok || de.Kind != diag.TypeMismatch || de.Span != nil {
+					t.Errorf("error %v, want a type-mismatch without a span", err)
+				}
+				got = err.Error()
+			} else {
+				var params []string
+				for _, p := range impl.Params {
+					params = append(params, p.String())
+				}
+				got = strings.Join(params, ", ") + " -> " + impl.Result.String()
+				if impl.AsWritten {
+					got += ", as written"
+				}
+			}
+			if got != c.want {
+				t.Errorf("got  %s\nwant %s", got, c.want)
+			}
+		})
+	}
+}
+
+func TestCoalesce_StopsAtTheFirstValue(t *testing.T) {
+	impl, err := bind(t, "coalesce", []Operand{whole(0), whole(1), whole(2)})
+	if err != nil {
+		t.Fatalf("Bind: %v", err)
+	}
+	args := &lazyArgs{n: 3, failAt: 1}
+	got, err := impl.Scalar(args)
+	if err != nil || got.Int64() != 0 || len(args.asked) != 1 {
+		t.Errorf("coalesce = %v, %v after asking for %v, want 0 after the first argument", got, err, args.asked)
+	}
+	if _, err := impl.Scalar(&lazyArgs{n: 1, failAt: 0}); err == nil {
+		t.Errorf("an argument that is needed fails, and coalesce does not")
+	}
+}
+
+func TestParseFormat_Errors(t *testing.T) {
+	cases := []struct {
+		format string
+		kind   diag.Kind
+		msg    string
+	}{
+		{"", diag.SQLSyntax, "the format is empty: strptime needs one such as '%Y-%m-%d'"},
+		{"%Y-%", diag.SQLSyntax, "the format '%Y-%' ends with a %: write %% for the character itself"},
+		{"%Q", diag.SQLSyntax, "strptime does not know %Q in the format '%Q'"},
+		{"%-Y", diag.SQLSyntax, "strptime does not know %-Y in the format '%-Y'"},
+		{"%F", diag.SQLSyntax, "strptime does not know %F in the format '%F': write %Y-%m-%d"},
+		{"%H:%M:%S.%n", diag.UnsupportedSyntax, "nanoseconds, the %n in the format '%H:%M:%S.%n', are not supported yet: quern keeps a time to the microsecond, which is %f"},
+	}
+	for _, c := range cases {
+		t.Run(c.format, func(t *testing.T) {
+			_, err := ParseFormat(c.format)
+			de, ok := errors.AsType[*diag.Error](err)
+			if !ok {
+				t.Fatalf("ParseFormat error = %v, want a *diag.Error", err)
+			}
+			if de.Kind != c.kind || de.Message != c.msg {
+				t.Errorf("got  %s %q\nwant %s %q", de.Kind, de.Message, c.kind, c.msg)
+			}
+		})
+	}
+}
+
+// The tests that compare every directive with DuckDB are in test/parity. These
+// are the values once more, and why a text does not fit.
+func TestFormat_Parse(t *testing.T) {
+	cases := []struct {
+		format, text string
+		// want is the value in UTC, or the end of the message.
+		want string
+	}{
+		{"%d/%m/%Y", "16/12/2026", "2026-12-16 00:00:00"},
+		{"%d/%m/%y %I:%M %p", " 6/1/69 12:05 am ", "1969-01-06 00:05:00"},
+		{"%a, %d %b %Y %H:%M:%S %Z", "Wed, 16 Dec 2026 17:10:00 JST", "2026-12-16 08:10:00+00"},
+		{"%Y-%m-%dT%H:%M:%S.%f%z", "2026-12-16T17:10:00.25-0330", "2026-12-16 20:40:00.25+00"},
+		{"%Y-%m-%d %H:%M %Z", "2026-07-01 00:00 gmt+0930", "2026-06-30 14:30:00+00"},
+		{"%Y-%m-%d %H:%M %Z", "2026-07-01 00:00 UTC-3", "2026-07-01 03:00:00+00"},
+		{"%G-%V-%u", "2026-01-1", "2025-12-29 00:00:00"},
+		{"%Y-%j", "2026-60", "2026-03-01 00:00:00"},
+
+		{"%d/%m/%Y", "12/16/2026", "at '16/2026', a month is from 1 to 12"},
+		{"%d/%m/%Y", "16-12-2026", "at '-12-2026', the format has '/'"},
+		{"%d/%m/%Y", "16/12/", "at its end, there is no number for %Y"},
+		{"%d/%m/%Y", "16/12/2026 17:10", "at '17:10', the format has already ended"},
+		{"%d %b %Y", "16 Foo 2026", "at 'Foo 2026', %b is the short name of a month, such as Jan"},
+		{"%Y-%m-%d", "2026-02-30", "that month has no day 30"},
+		{"%H:%M %p", "13:00 PM", "an hour with AM or PM is at most 12"},
+		{"%H %Z", "7 Nowhere", "there is no time zone Nowhere"},
+		{"%Y", "epoch now", "at 'now', epoch stands alone"},
+	}
+	for _, c := range cases {
+		t.Run(c.format+" "+c.text, func(t *testing.T) {
+			f, err := ParseFormat(c.format)
+			if err != nil {
+				t.Fatalf("ParseFormat: %v", err)
+			}
+			v, err := f.Parse(c.text)
+			tried, ok := f.TryParse(c.text)
+			if ok != (err == nil) || value.Compare(v, tried) != 0 {
+				t.Errorf("Parse = %v, %v, and TryParse = %v, %v", v, err, tried, ok)
+			}
+			got, want := v.Text(), c.want
+			if err != nil {
+				got, want = err.Error(), "the string '"+c.text+"' does not fit the format '"+c.format+"': "+c.want
+			}
+			if got != want {
+				t.Errorf("got  %s\nwant %s", got, want)
+			}
+		})
+	}
+}
+
+// Every name in zones.txt has a zone in Go.
+func TestZones(t *testing.T) {
+	for name := range knownZones() {
+		if _, ok := zoneNamed(name); !ok {
+			t.Errorf("there is no zone for %s", name)
+		}
+	}
+	if len(knownZones()) != 625 {
+		t.Errorf("%d zones, want 625", len(knownZones()))
+	}
+}

@@ -123,6 +123,103 @@ func TestExecute_FilterSortLimit(t *testing.T) {
 	}
 }
 
+// The keys of a sort count from the first to the last, NULL has its place in
+// each, and rows that are equal keep the order of the input.
+func TestExecute_Sort(t *testing.T) {
+	key := func(e plan.Expr, desc, nullsFirst bool) plan.SortKey {
+		return plan.SortKey{Expr: e, Desc: desc, NullsFirst: nullsFirst}
+	}
+	cases := []struct {
+		name string
+		keys []plan.SortKey
+		want string
+	}{
+		{"n", []plan.SortKey{key(col("n"), false, false)}, "r4 r1 r2 r3"},
+		{"n desc", []plan.SortKey{key(col("n"), true, false)}, "r2 r1 r4 r3"},
+		{"n nulls first", []plan.SortKey{key(col("n"), false, true)}, "r3 r4 r1 r2"},
+		{"n desc nulls first", []plan.SortKey{key(col("n"), true, true)}, "r3 r2 r1 r4"},
+		{"b, n", []plan.SortKey{key(col("b"), false, false), key(col("n"), false, false)}, "r2 r4 r1 r3"},
+		{"b desc", []plan.SortKey{key(col("b"), true, false)}, "r1 r4 r2 r3"},
+		{"an expression", []plan.SortKey{key(cmp(col("n"), plan.Eq, lit(1)), true, false)}, "r1 r2 r4 r3"},
+		// By type first: numbers, then texts (D-013).
+		{"a column that mixes types", []plan.SortKey{key(col("m"), false, false)}, "r4 r1 r2 r3"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := &plan.Project{Input: &plan.Sort{Input: cellsScan(), Keys: c.keys}, Items: []plan.Item{{Name: "id", Expr: col("id")}}}
+			res, err := Execute(&plan.Query{Root: root}, cells, nil)
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			var ids []string
+			for _, row := range res.Table.Rows {
+				ids = append(ids, row[0].Str())
+			}
+			if got := strings.Join(ids, " "); got != c.want {
+				t.Errorf("order = %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+// An error names the row of the input, also after other operators have moved
+// the rows.
+func TestExecute_NamesTheRowOfTheInput(t *testing.T) {
+	bad := []plan.Item{{Name: "v", Expr: cast(col("p"), value.DateType)}}
+	sorted := &plan.Sort{Input: cellsScan(), Keys: []plan.SortKey{{Expr: col("n"), Desc: true}}}
+	filtered := &plan.Filter{Input: cellsScan(), Cond: cmp(col("id"), plan.Eq, lit("r4"))}
+	cases := []struct {
+		name  string
+		input plan.Node
+		want  string
+	}{
+		{"filter", filtered, "row 4 of the input: "},
+		{"sort", sorted, "row 2 of the input: "},
+		{"offset", &plan.Limit{Input: cellsScan(), Offset: 3}, "row 4 of the input: "},
+		{"filter, sort and offset", &plan.Limit{Input: &plan.Sort{Input: filtered, Keys: sorted.Keys}}, "row 4 of the input: "},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := Execute(&plan.Query{Root: &plan.Project{Input: c.input, Items: bad}}, cells, nil)
+			if err == nil || !strings.HasPrefix(err.Error(), c.want) {
+				t.Errorf("error = %v, want it to start with %q", err, c.want)
+			}
+		})
+	}
+}
+
+// The query depends on the zone if a time was read or converted in it, and not
+// because the input has times.
+func TestExecute_ZoneUsed(t *testing.T) {
+	cases := []struct {
+		name string
+		e    plan.Expr
+		want bool
+	}{
+		{"a time of the input", col("u"), false},
+		{"two times of the input", cmp(col("u"), plan.Gt, col("u")), false},
+		{"a date read as a midnight", cast(col("d"), value.TimestampTZType), true},
+		{"a time as a text", cast(col("u"), value.VarcharType), true},
+		{"a time as its own text", call("coalesce", col("u"), lit("-")), false},
+		{"a date as a text", cast(col("d"), value.VarcharType), false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := &plan.Project{Input: cellsScan(), Items: []plan.Item{{Name: "v", Expr: c.e}}}
+			res, err := Execute(&plan.Query{Root: root}, cells, tokyo)
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			if res.ZoneUsed != c.want {
+				t.Errorf("ZoneUsed = %v, want %v", res.ZoneUsed, c.want)
+			}
+			if res.Table.Zone != tokyo {
+				t.Errorf("Zone = %v, want that of the query", res.Table.Zone)
+			}
+		})
+	}
+}
+
 // The renderer prints a computed TIMESTAMPTZ in the zone of the input.
 func TestRun_KeepsTheZoneOfTheInput(t *testing.T) {
 	in := board
