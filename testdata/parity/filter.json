@@ -369,5 +369,17 @@
     "sql": "select id from stdin where d in ('2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04', cast('zz' as date))",
     "expect": "same",
     "error": "conversion"
+  },
+  {
+    "name": "whole-number-past-64-bits-in-a-list-with-a-decimal",
+    "input": [{"id": "a", "n": 10000000000000000000000000000000000000}, {"id": "b", "n": 1}, {"id": "c", "n": 0}],
+    "sql": "select id from stdin where n in (0.5, 1)",
+    "expect": "same"
+  },
+  {
+    "name": "whole-number-past-64-bits-not-in-a-list-with-a-decimal",
+    "input": [{"id": "a", "n": 10000000000000000000000000000000000000}, {"id": "b", "n": 1}, {"id": "c", "n": 0}],
+    "sql": "select id from stdin where n not in (0.5, 5)",
+    "expect": "same"
   }
 ]
