@@ -228,8 +228,7 @@
     "name": "mixed-types-in-order",
     "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
     "sql": "select port from stdin order by port",
-    "expect": "unsupported",
-    "then": "differs: D-013",
+    "expect": "differs: D-013",
     "returns": {"columns": ["port"], "rows": [[2.5], [9], [10], [100], ["\"10\""], ["\"http\""]]}
   },
   {
@@ -268,8 +267,7 @@
     "name": "mixed-types-first-element",
     "input": [{"id": 1, "needs": ["x", "y"]}, {"id": 2, "needs": "z"}],
     "sql": "select id, needs[1] as n from stdin",
-    "expect": "unsupported",
-    "then": "differs: D-013",
+    "expect": "differs: D-013",
     "returns": {"columns": ["id", "n"], "rows": [[1, "\"x\""], [2, null]]}
   },
   {
@@ -365,8 +363,7 @@
     "name": "order-by-the-same-spelling",
     "input": [{"n": 2, "id": 1}, {"n": 1, "id": 2}],
     "sql": "select n as ID, id from stdin order by id",
-    "expect": "unsupported",
-    "then": "differs: D-015",
+    "expect": "differs: D-015",
     "returns": {"columns": ["ID", "id"], "rows": [[2, 1], [1, 2]]}
   },
   {

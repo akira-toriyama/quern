@@ -3,13 +3,13 @@
     "name": "field",
     "input": "jq/facet/inputs/windows.json",
     "sql": "select id, facet.workspace from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "field-with-the-table",
     "input": "jq/facet/inputs/windows.json",
     "sql": "select stdin.facet.workspace as ws from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "struct",
@@ -27,7 +27,7 @@
     "name": "list-in-a-struct",
     "input": "jq/facet/inputs/windows.json",
     "sql": "select id, facet.tags as tags from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "boolean-field",
@@ -63,13 +63,13 @@
     "name": "order-by-a-field",
     "input": "jq/facet/inputs/windows.json",
     "sql": "select id from stdin order by frame.w desc, frame.x, id",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "field-that-does-not-exist",
     "input": "jq/facet/inputs/windows.json",
     "sql": "select facet.nope from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "column-not-found"
   },
   {
@@ -79,25 +79,25 @@
       {"id": 2, "facet": null}
     ],
     "sql": "select id, facet.tags as tags from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "first-element",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, labels[1] as label from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "last-element",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, labels[-1] as label from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "element-past-the-end",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, labels[9] as label from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "slice",
@@ -109,12 +109,12 @@
     "name": "field-of-an-element",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, steps[1].text as step from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "element-of-a-field",
     "input": "jq/facet/inputs/windows.json",
     "sql": "select id, facet.tags[1] as tag from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   }
 ]
