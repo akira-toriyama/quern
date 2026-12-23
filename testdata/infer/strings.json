@@ -1,0 +1,181 @@
+[
+  {
+    "name": "times",
+    "input": [{"a": "17:10", "b": "7:10", "c": "24:00", "d": "17:10:00", "e": "17:10:00.123"}],
+    "types": ["a TIME", "b TIME", "c TIME", "d TIME", "e TIME"]
+  },
+  {
+    "name": "not-quite-times",
+    "input": [{"a": "07:1", "b": "25:00", "c": "17:10:00+09:00", "d": "5:10 PM"}],
+    "types": ["a VARCHAR", "b VARCHAR", "c VARCHAR", "d VARCHAR"]
+  },
+  {
+    "name": "dates",
+    "input": [{"a": "2026-12-16", "b": "2026-9-1", "c": "2026-1-6", "d": " 2026-12-16 "}],
+    "types": ["a DATE", "b DATE", "c DATE", "d DATE"]
+  },
+  {
+    "name": "not-quite-dates",
+    "input": [{"a": "2026/12/16", "b": "20261216", "c": "2026-12", "d": "2026-02-30", "e": "2026-13-01"}],
+    "types": ["a VARCHAR", "b VARCHAR", "c VARCHAR", "d VARCHAR", "e VARCHAR"]
+  },
+  {
+    "name": "dates-in-several-rows",
+    "input": [{"d": "2026-1-6"}, {"d": "2026-12-16"}, {"d": null}],
+    "types": ["d DATE"]
+  },
+  {
+    "name": "a-date-and-the-empty-string",
+    "input": [{"d": "2026-12-16"}, {"d": ""}],
+    "types": ["d VARCHAR"]
+  },
+  {
+    "name": "a-date-and-a-word",
+    "input": [{"d": "2026-12-16"}, {"d": "unknown"}],
+    "types": ["d VARCHAR"]
+  },
+  {
+    "name": "a-date-and-a-number",
+    "input": [{"d": "2026-12-16"}, {"d": 3}],
+    "types": ["d JSON"]
+  },
+  {
+    "name": "times-with-an-offset",
+    "input": [{"a": "2026-12-16T17:10:00+09:00", "b": "2026-12-16T17:10:00Z", "c": "2026-12-16T17:10Z", "d": "2026-12-16 17:10:00+09", "e": "2026-12-16T17:10:00.123456789+0900", "f": "2026-1-6T09:05:00Z", "g": "2026-12-16T17:10:00-03:30"}],
+    "types": ["a TIMESTAMP WITH TIME ZONE", "b TIMESTAMP WITH TIME ZONE", "c TIMESTAMP WITH TIME ZONE", "d TIMESTAMP WITH TIME ZONE", "e TIMESTAMP WITH TIME ZONE", "f TIMESTAMP WITH TIME ZONE", "g TIMESTAMP WITH TIME ZONE"]
+  },
+  {
+    "name": "not-quite-times-with-an-offset",
+    "input": [{"a": "2026-12-16T17:10:00+9", "b": "2026-12-16T17:10:00 +09:00", "c": "2026-12-16T17:10:00z"}],
+    "types": ["a VARCHAR", "b VARCHAR", "c VARCHAR"]
+  },
+  {
+    "name": "two-offsets",
+    "input": [{"t": "2026-12-16T17:10:00+09:00"}, {"t": "2026-12-16T09:00:00Z"}],
+    "types": ["t TIMESTAMP WITH TIME ZONE"]
+  },
+  {
+    "name": "two-spellings-of-times-with-an-offset",
+    "input": [{"t": "2026-12-16T17:10:00Z"}, {"t": "2026-12-16 17:10:00.5+09"}],
+    "types": ["t TIMESTAMP WITH TIME ZONE"]
+  },
+  {
+    "name": "times-with-and-without-an-offset",
+    "input": [{"t": "2026-12-16T17:10:00Z"}, {"t": "2026-12-16T17:10:00"}],
+    "types": ["t VARCHAR"]
+  },
+  {
+    "name": "a-time-with-an-offset-and-a-date",
+    "input": [{"t": "2026-12-16T17:10:00Z"}, {"t": "2026-12-16"}],
+    "types": ["t VARCHAR"]
+  },
+  {
+    "name": "times-without-an-offset",
+    "input": [{"a": "2026-12-16T17:10:00", "b": "2026-12-16 17:10:00", "c": "2026-12-16 17:10:00.123", "d": "2026-1-6T9:05:00", "e": " 2026-12-16 17:10:00 "}],
+    "types": ["a TIMESTAMP", "b TIMESTAMP", "c TIMESTAMP", "d TIMESTAMP", "e TIMESTAMP"]
+  },
+  {
+    "name": "not-quite-times-without-an-offset",
+    "input": [{"a": "2026-12-16T17:10:00.123", "b": "2026-12-16T17:10", "c": "2026-12-16 17:10", "d": "2026-12-16T24:00:00"}],
+    "types": ["a VARCHAR", "b VARCHAR", "c VARCHAR", "d VARCHAR"]
+  },
+  {
+    "name": "two-spellings-of-times-without-an-offset",
+    "input": [{"t": "2026-12-16T17:10:00"}, {"t": "2026-12-16 17:10:00"}],
+    "types": ["t VARCHAR"]
+  },
+  {
+    "name": "times-with-and-without-a-fraction",
+    "input": [{"t": "2026-12-16 17:10:00"}, {"t": "2026-12-16 17:10:00.5"}],
+    "types": ["t VARCHAR"]
+  },
+  {
+    "name": "a-time-without-an-offset-and-a-date",
+    "input": [{"t": "2026-12-16T17:10:00"}, {"t": "2026-12-16"}],
+    "types": ["t VARCHAR"]
+  },
+  {
+    "name": "words-that-are-dates",
+    "input": [{"a": "epoch", "b": "Infinity", "c": "-infinity"}],
+    "types": ["a DATE", "b DATE", "c DATE"]
+  },
+  {
+    "name": "words-that-are-not-dates",
+    "input": [{"a": "now", "b": "today", "c": "inf", "d": "+infinity", "e": "yesterday"}],
+    "types": ["a VARCHAR", "b VARCHAR", "c VARCHAR", "d VARCHAR", "e VARCHAR"]
+  },
+  {
+    "name": "a-word-beside-a-time",
+    "input": [{"a": "2026-12-16T17:10:00Z", "b": "2026-12-16T17:10:00Z", "c": "2026-12-16 17:10:00"}, {"a": "infinity", "b": "inf", "c": "epoch"}],
+    "types": ["a TIMESTAMP WITH TIME ZONE", "b TIMESTAMP WITH TIME ZONE", "c TIMESTAMP"]
+  },
+  {
+    "name": "uuids",
+    "input": [{"a": "550e8400-e29b-41d4-a716-446655440000", "b": "550E8400-E29B-41D4-A716-446655440000"}],
+    "types": ["a UUID", "b UUID"]
+  },
+  {
+    "name": "not-quite-uuids",
+    "input": [{"a": "550e8400e29b41d4a716446655440000", "b": "{550e8400-e29b-41d4-a716-446655440000}", "c": " 550e8400-e29b-41d4-a716-446655440000", "d": "550e8400-e29b-41d4-a716-44665544000g"}],
+    "types": ["a VARCHAR", "b VARCHAR", "c VARCHAR", "d VARCHAR"]
+  },
+  {
+    "name": "a-uuid-and-32-digits",
+    "input": [{"id": "550e8400-e29b-41d4-a716-446655440000"}, {"id": "550e8400e29b41d4a716446655440000"}],
+    "types": ["id VARCHAR"]
+  },
+  {
+    "name": "spaces-around-a-time",
+    "input": [{"a": " 17:10", "b": "17:10 ", "c": "17:10:00 ", "d": " "}],
+    "types": ["a TIME", "b VARCHAR", "c TIME", "d VARCHAR"]
+  },
+  {
+    "name": "dates-with-the-day-first",
+    "input": [{"d": "22-12-2026"}, {"d": "05-01-2027"}],
+    "types": ["d VARCHAR"],
+    "differs": "D-014",
+    "duckdb": ["d DATE"]
+  },
+  {
+    "name": "dates-with-the-month-first",
+    "input": [{"a": "12-16-2026", "b": "01-02-2026", "c": "12-16-2026 05:10:00 PM"}],
+    "types": ["a VARCHAR", "b VARCHAR", "c VARCHAR"],
+    "differs": "D-014",
+    "duckdb": ["a DATE", "b DATE", "c TIMESTAMP"]
+  },
+  {
+    "name": "dates-with-a-year-of-two-digits",
+    "input": [{"a": "26-12-16", "b": "1-2-3"}],
+    "types": ["a VARCHAR", "b VARCHAR"],
+    "differs": "D-014",
+    "duckdb": ["a DATE", "b DATE"]
+  },
+  {
+    "name": "a-date-with-a-year-of-two-digits-and-one-of-four",
+    "input": [{"d": "2026-12-16"}, {"d": "26-12-16"}],
+    "types": ["d VARCHAR"],
+    "differs": "D-014",
+    "duckdb": ["d DATE"]
+  },
+  {
+    "name": "times-with-a-year-of-two-digits",
+    "input": [{"a": "26-12-16T10:00:00Z", "b": "26-12-16 10:00:00+09"}],
+    "types": ["a VARCHAR", "b VARCHAR"],
+    "differs": "D-014",
+    "duckdb": ["a TIMESTAMP WITH TIME ZONE", "b TIMESTAMP WITH TIME ZONE"]
+  },
+  {
+    "name": "a-year-of-three-or-five-digits",
+    "input": [{"a": "926-12-16T10:00:00Z", "b": "12026-12-16T10:00:00Z"}],
+    "types": ["a VARCHAR", "b VARCHAR"],
+    "differs": "D-014",
+    "duckdb": ["a TIMESTAMP WITH TIME ZONE", "b TIMESTAMP WITH TIME ZONE"]
+  },
+  {
+    "name": "one-row-has-a-year-of-two-digits",
+    "input": [{"t": "2026-12-16T10:00:00Z"}, {"t": "26-12-16T10:00:00Z"}],
+    "types": ["t VARCHAR"],
+    "differs": "D-014",
+    "duckdb": ["t TIMESTAMP WITH TIME ZONE"]
+  }
+]

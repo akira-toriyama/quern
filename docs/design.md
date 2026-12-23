@@ -93,9 +93,10 @@ Decided on 2026-12-18.
 - `from stdin.tasks` reads [one place in the input](duckdb-differences.md#d-023-from-stdintasks-reads-one-place-in-the-input)
   as the table (2026-12-23). quern never opens an outer object without being asked.
 - An input of any size is read, also as one object. The query stops with `input-too-large` when the values of the
-  columns that it uses are more than 1 GB in total, or when a row holds arrays and objects nested more than 126 levels
-  deep, which is the limit of DuckDB (2026-12-23). The 1 GB is to be set again from a measurement, so that quern stays
-  within 4 GB of memory.
+  columns that it uses take more than 1.5 GB of memory, or when a row holds arrays and objects nested more than 126
+  levels deep, which is the limit of DuckDB (2026-12-23). With 1.5 GB, quern as a whole stays below 4 GB. The comments
+  on `maxKept` in [`load.go`](../internal/load/load.go) and in [`size.go`](../internal/load/size.go) say what was
+  measured and what is counted.
 - Reading a file (`from 'a.json'`) waits until someone asks for it. The error shows `quern "select …" < a.json`
   (2026-12-22).
 
@@ -112,7 +113,8 @@ Decided on 2026-12-18.
   [to every function](duckdb-differences.md#d-010-a-column-that-is-null-in-every-row-fits-every-function).
 - Types are inferred as in DuckDB, except for these (2026-12-22):
   - [whole numbers](duckdb-differences.md#d-011-whole-numbers-keep-every-digit-below-2127) of 2^64 or more, or below -2^63
-  - [objects with rare or many keys](duckdb-differences.md#d-012-an-object-always-has-fields)
+  - [objects with rare or many keys, or the empty key](duckdb-differences.md#d-012-an-object-always-has-fields)
+  - [keys that differ only in case](duckdb-differences.md#d-015-a-key-with-the-same-spelling-is-found-first)
   - [columns that mix types](duckdb-differences.md#d-013-a-column-that-mixes-types-compares-by-the-other-side)
   - [dates that are not in an ISO form](duckdb-differences.md#d-014-only-iso-dates-are-read-as-dates)
   - [arrays and objects that are empty in every row](duckdb-differences.md#d-009-an-array-or-object-that-is-empty-in-every-row-matches-any-type)
@@ -362,6 +364,8 @@ Decided on 2026-12-18, except where a date is given.
   - `maximum_object_size` in `read_json` is 1 GiB, so that DuckDB reads large objects.
 - A case of a listed difference can give other SQL for DuckDB, which has the result of quern: `v->>'$' = '10'` for
   `v = '10'` (2026-12-23). The package comment of [`parity_test.go`](../test/parity/parity_test.go) describes the cases.
+- The types of the columns are compared for the inputs in `testdata/infer/`, without a query (2026-12-23). The package
+  comment of [`infer_test.go`](../test/infer/infer_test.go) describes those cases.
 - A comparison test fails when DuckDB is missing. It does not skip.
 - Tests taken from the DuckDB repository (tag `v2.0.1`, MIT) keep their license notice, and only those in use are
   copied (2026-12-22).

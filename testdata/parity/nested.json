@@ -24,6 +24,36 @@
     "expect": "same"
   },
   {
+    "name": "objects-with-other-keys",
+    "input": [{"o": {"a": 1}}, {"o": {"b": 2}}],
+    "sql": "select o from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "an-object-without-a-key",
+    "input": [{"o": {}}, {"o": {"b": 2}}],
+    "sql": "select o from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "objects-with-the-keys-in-another-order",
+    "input": [{"o": {"a": 1, "b": 2}}, {"o": {"b": 2, "a": 1}}],
+    "sql": "select o from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "empty-in-every-row",
+    "input": [{"id": 1, "meta": {}, "tags": []}, {"id": 2, "meta": {}, "tags": []}],
+    "sql": "select id, meta, tags from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "an-empty-object-is-not-null",
+    "input": [{"id": 1, "meta": {}}, {"id": 2, "meta": null}],
+    "sql": "select id from stdin where meta is null",
+    "expect": "unsupported"
+  },
+  {
     "name": "list-in-a-struct",
     "input": "jq/facet/inputs/windows.json",
     "sql": "select id, facet.tags as tags from stdin",

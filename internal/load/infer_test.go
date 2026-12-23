@@ -157,3 +157,20 @@ func TestHugeInt(t *testing.T) {
 		}
 	}
 }
+
+// A value in the last row counts as much as one in the first. DuckDB decides
+// from 2,048 rows at a time (D-014).
+func TestRead_LastRowDecides(t *testing.T) {
+	for _, c := range []struct{ first, last, want string }{
+		{`1`, `0.5`, "DOUBLE"},
+		{`1`, `"x"`, "JSON"},
+		{`"2026-12-16 17:10:00"`, `"2026-12-16T17:10:00"`, "VARCHAR"},
+		{`"17:10"`, `"2026-12-16"`, "VARCHAR"},
+		{`{"a":1}`, `{"b":"x"}`, "STRUCT(a BIGINT, b VARCHAR)"},
+	} {
+		in := load(t, "["+strings.Repeat(`{"v":`+c.first+"},", 2048)+`{"v":`+c.last+"}]", Options{})
+		if got := in.Table.Columns[0].Type.String(); got != c.want {
+			t.Errorf("2048 rows of %s and then %s are a %s, want %s", c.first, c.last, got, c.want)
+		}
+	}
+}
