@@ -1,0 +1,176 @@
+[
+  {
+    "source": "test/sql/merge/merge_into.test",
+    "inputs": [
+      [{"item_id":10,"balance":1000},{"item_id":30,"balance":300}],
+      [{"tableticker":"tablepermaticker","figi":"new_figi","cik":"new_cik","lastupdated":"2026-05-01"}]
+    ],
+    "cases": [
+      {"line":49,"stage":1,"input":0,"ordered":true,"sql":"FROM stdin ORDER BY item_id"},
+      {"line":75,"stage":1,"input":1,"ordered":true,"sql":"FROM stdin ORDER BY tableticker"}
+    ]
+  },
+  {
+    "source": "test/sql/merge/merge_into_bind_matching_columns.test",
+    "inputs": [
+      [{"id":1,"val":100},{"id":2,"val":200}],
+      [{"id":1,"val":100},{"id":2,"val":21}]
+    ],
+    "cases": [
+      {"line":31,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin order by all"},
+      {"line":60,"stage":2,"input":1,"ordered":true,"sql":"SELECT * FROM stdin order by all"}
+    ]
+  },
+  {
+    "source": "test/sql/merge/merge_into_by_source.test",
+    "inputs": [
+      [{"item_id":5,"balance":20},{"item_id":10,"balance":30}],
+      [{"item_id":10,"balance":30}]
+    ],
+    "cases": [
+      {"line":24,"stage":2,"input":0,"ordered":true,"sql":"FROM stdin ORDER BY ALL"},
+      {"line":37,"stage":2,"input":1,"ordered":true,"sql":"FROM stdin ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/merge/merge_into_default.test",
+    "inputs": [
+      [{"item_id":10,"balance":0},{"item_id":20,"balance":0},{"item_id":null,"balance":0}],
+      [{"item_id":10,"balance":0},{"item_id":20,"balance":100},{"item_id":null,"balance":100}]
+    ],
+    "cases": [
+      {"line":30,"stage":2,"input":0,"ordered":true,"sql":"FROM stdin order by all"},
+      {"line":48,"stage":2,"input":1,"ordered":true,"sql":"FROM stdin order by all"}
+    ]
+  },
+  {
+    "source": "test/sql/merge/merge_into_error.test",
+    "inputs": [
+      [{"item_id":42,"balance":100}]
+    ],
+    "cases": [
+      {"line":28,"stage":2,"input":0,"sql":"SELECT COUNT(*) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/merge/merge_into_index.test",
+    "inputs": [
+      [{"id":1,"username":"user2","favorite_numbers":[1,2,3]}]
+    ],
+    "cases": [
+      {"line":21,"stage":1,"input":0,"sql":"FROM stdin WHERE username='user2'"}
+    ]
+  },
+  {
+    "source": "test/sql/merge/merge_into_insert_star.test",
+    "inputs": [
+      [{"item_id":5,"balance":10},{"item_id":6,"balance":12},{"item_id":7,"balance":0},{"item_id":12,"balance":0}]
+    ],
+    "cases": [
+      {"line":41,"stage":2,"input":0,"ordered":true,"sql":"FROM stdin order by all"}
+    ]
+  },
+  {
+    "source": "test/sql/merge/merge_into_invalid_column_reference.test",
+    "inputs": [
+      [{"id":1,"val":10},{"id":2,"val":21}]
+    ],
+    "cases": [
+      {"line":109,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY id"}
+    ]
+  },
+  {
+    "source": "test/sql/merge/merge_into_multiple_updates.test",
+    "inputs": [
+      [{"type":"number","number":100,"text":null,"country":null,"date":null},{"type":"text","number":null,"text":"World","country":null,"date":null},{"type":"country","number":null,"text":null,"country":"Germany","date":null},{"type":"date","number":null,"text":null,"country":null,"date":"2010-01-01"}]
+    ],
+    "cases": [
+      {"line":38,"stage":1,"input":0,"ordered":true,"sql":"FROM stdin ORDER BY type"}
+    ]
+  },
+  {
+    "source": "test/sql/merge/merge_into_subquery.test",
+    "inputs": [
+      [{"item_id":10,"balance":1000},{"item_id":30,"balance":300}],
+      [{"item_id":10,"balance":3000},{"item_id":30,"balance":300},{"item_id":20,"balance":2000}]
+    ],
+    "cases": [
+      {"line":22,"stage":2,"input":0,"ordered":true,"sql":"FROM stdin ORDER BY ALL"},
+      {"line":38,"stage":2,"input":1,"ordered":true,"sql":"FROM stdin ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/merge/merge_into_subquery_action.test",
+    "inputs": [
+      [{"item_id":20,"balance":2000,"biggest_item":true},{"item_id":10,"balance":1000,"biggest_item":false},{"item_id":30,"balance":300,"biggest_item":false}]
+    ],
+    "cases": [
+      {"line":22,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY item_id"}
+    ]
+  },
+  {
+    "source": "test/sql/merge/merge_into_subquery_condition.test",
+    "inputs": [
+      [{"id":1,"val":99},{"id":2,"val":20}]
+    ],
+    "cases": [
+      {"line":20,"stage":1,"input":0,"ordered":true,"sql":"FROM stdin ORDER BY id"}
+    ]
+  },
+  {
+    "source": "test/sql/merge/merge_into_subquery_condition_delete.test",
+    "inputs": [
+      [{"k":6,"w":8,"v":"b"}],
+      [{"k":2,"w":6},{"k":1,"w":9}]
+    ],
+    "cases": [
+      {"line":42,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY ALL"},
+      {"line":72,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY k"}
+    ]
+  },
+  {
+    "source": "test/sql/merge/merge_into_update_star.test",
+    "inputs": [
+      [{"item_id":5,"balance":10},{"item_id":10,"balance":30},{"item_id":20,"balance":100}]
+    ],
+    "cases": [
+      {"line":31,"stage":2,"input":0,"ordered":true,"sql":"FROM stdin ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/merge/merge_not_matched_by_source_join_order.test",
+    "inputs": [
+      [{"item_id":5,"balance":10},{"item_id":10,"balance":20},{"item_id":15,"balance":0}],
+      [{"item_id":5,"balance":11},{"item_id":15,"balance":0}],
+      [{"item_id":5,"balance":11},{"item_id":15,"balance":100}],
+      [{"item_id":5,"balance":11}]
+    ],
+    "cases": [
+      {"line":24,"stage":2,"input":0,"ordered":true,"sql":"FROM stdin ORDER BY ALL"},
+      {"line":40,"stage":2,"input":1,"ordered":true,"sql":"FROM stdin ORDER BY ALL"},
+      {"line":52,"stage":2,"input":2,"ordered":true,"sql":"FROM stdin ORDER BY ALL"},
+      {"line":64,"stage":2,"input":3,"ordered":true,"sql":"FROM stdin ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/merge/trigger_merge_into.test",
+    "inputs": [
+      [{"id":2,"balance":200,"last_change":200},{"id":1,"balance":100,"last_change":100}],
+      [{"id":2,"balance":200,"last_change":200},{"id":1,"balance":150,"last_change":150},{"id":3,"balance":300,"last_change":300}],
+      [{"id":1},{"id":3}],
+      [{"id":1,"qty":40}],
+      [{"id":1,"qty":40},{"id":2,"qty":130}],
+      [{"id":2,"amount":20}],
+      [{"id":1,"amount":10},{"id":3,"amount":30}]
+    ],
+    "cases": [
+      {"line":66,"stage":1,"input":0,"sql":"SELECT id, balance, last_change FROM stdin"},
+      {"line":76,"stage":1,"input":1,"sql":"SELECT id, balance, last_change FROM stdin"},
+      {"line":104,"stage":1,"input":2,"sql":"SELECT id FROM stdin"},
+      {"line":132,"stage":1,"input":3,"sql":"SELECT id, qty FROM stdin"},
+      {"line":140,"stage":1,"input":4,"sql":"SELECT id, qty FROM stdin"},
+      {"line":167,"stage":1,"input":5,"sql":"SELECT id, amount FROM stdin"},
+      {"line":172,"stage":2,"input":6,"sql":"SELECT COUNT(*) FROM stdin"}
+    ]
+  }
+]

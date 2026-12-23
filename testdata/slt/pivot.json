@@ -1,0 +1,11 @@
+[
+  {
+    "source": "test/sql/pivot/test_pivot.test",
+    "inputs": [
+      [{"DaysToManufacture":0,"StandardCost":5},{"DaysToManufacture":1,"StandardCost":224},{"DaysToManufacture":2,"StandardCost":359},{"DaysToManufacture":4,"StandardCost":949}]
+    ],
+    "cases": [
+      {"line":15,"stage":2,"input":0,"sql":"SELECT DaysToManufacture, AVG(StandardCost) AS AverageCost\nFROM stdin\nGROUP BY DaysToManufacture"}
+    ]
+  }
+]

@@ -1,0 +1,368 @@
+[
+  {
+    "source": "test/sql/timezone/disable_timestamptz_casts.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":10,"stage":1,"input":0,"sql":"select cast('2020-01-01T00:00:00'::timestamp as timestamptz) FROM stdin"},
+      {"line":15,"stage":1,"input":0,"sql":"select cast('2020-01-01T15:00:00+0000'::timestamptz as timestamp) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/timezone/test_icu_calendar.test",
+    "inputs": [
+      [{"ts":"0645-06-30 09:18:59+09:18:59","era":"Taika"},{"ts":"1867-01-01 09:18:59+09:18:59","era":"Keiou"},{"ts":"1868-09-07 09:18:59+09:18:59","era":"Keiou"},{"ts":"1868-09-08 09:18:59+09:18:59","era":"Meiji"},{"ts":"1912-07-29 09:00:00+09","era":"Meiji"},{"ts":"1912-07-30 09:00:00+09","era":"Taisho"},{"ts":"1926-12-24 09:00:00+09","era":"Taisho"},{"ts":"1926-12-25 09:00:00+09","era":"Showa"},{"ts":"1989-01-06 09:00:00+09","era":"Showa"},{"ts":"1989-01-08 09:00:00+09","era":"Heisei"},{"ts":"2019-05-01 09:00:00+09","era":"Reiwa"},{"ts":"2022-01-01 09:00:00+09","era":"Reiwa"}],
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":82,"stage":4,"gaps":["list literal"],"input":0,"ordered":true,"sql":"SELECT era, ts, DATE_PART(['era', 'year', 'month', 'day'], ts)\nFROM stdin\nORDER BY 2"},
+      {"line":104,"stage":4,"gaps":["a type in front of a string"],"input":1,"sql":"SELECT strftime(TIMESTAMPTZ '-260722-3-4 0:3:52',TIMESTAMP '-285441-5-3 8:3:4'::VARCHAR) FROM stdin"},
+      {"line":111,"stage":1,"gaps":["a type in front of a string"],"input":1,"sql":"SELECT TIMESTAMPTZ '-276069-9-30 0:0:00 America/Whitehorse' FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/timezone/test_icu_calendar_chinese.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":39,"stage":4,"input":0,"sql":"SELECT make_timestamptz(78, 41, 5, 12, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":44,"stage":4,"input":0,"sql":"SELECT make_timestamptz(78, 1, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":49,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1, 1, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":54,"stage":4,"input":0,"sql":"SELECT date_trunc('year', '2024-06-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":59,"stage":4,"input":0,"sql":"SELECT date_trunc('month', '2024-06-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":64,"stage":4,"input":0,"sql":"SELECT date_trunc('day', '2024-06-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":69,"stage":4,"input":0,"sql":"SELECT date_trunc('week', '2024-06-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":74,"stage":4,"input":0,"sql":"SELECT last_day('2024-06-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":79,"stage":4,"input":0,"sql":"SELECT last_day('2024-02-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":84,"stage":4,"input":0,"sql":"SELECT date_diff('year', '1900-06-15 12:00:00+00'::TIMESTAMPTZ, '2024-06-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":89,"stage":4,"input":0,"sql":"SELECT date_diff('month', '2023-06-15 12:00:00+00'::TIMESTAMPTZ, '2024-06-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":94,"stage":4,"input":0,"sql":"SELECT date_diff('day', '2023-06-15 12:00:00+00'::TIMESTAMPTZ, '2024-06-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":99,"stage":4,"input":0,"sql":"SELECT age('2024-06-15 12:00:00+00'::TIMESTAMPTZ, '1900-06-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":104,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT date_part(['year','month','day','era','dayofyear','week','isoyear'], '2024-06-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/timezone/test_icu_calendar_coptic.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":31,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1740, 13, 5, 12, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":36,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1739, 13, 6, 12, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":41,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1740, 13, 6, 12, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":46,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1740, 1, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":81,"stage":4,"input":0,"sql":"SELECT date_trunc('quarter', '2024-06-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":86,"stage":4,"input":0,"sql":"SELECT date_trunc('decade', '2024-06-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":96,"stage":4,"input":0,"sql":"SELECT last_day('2024-09-05 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":150,"stage":4,"input":0,"sql":"SELECT make_timestamptz(2016, 13, 5, 12, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":155,"stage":4,"input":0,"sql":"SELECT make_timestamptz(2016, 1, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":201,"stage":4,"input":0,"sql":"SELECT make_timestamptz(7516, 13, 5, 12, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":206,"stage":4,"input":0,"sql":"SELECT make_timestamptz(7516, 1, 1, 0, 0, 0.0, 'UTC') FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/timezone/test_icu_calendar_hebrew.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":87,"stage":4,"input":0,"sql":"SELECT make_timestamptz(5784, 1, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":92,"stage":4,"input":0,"sql":"SELECT make_timestamptz(5784, 6, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":97,"stage":4,"input":0,"sql":"SELECT make_timestamptz(5784, 7, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":102,"stage":4,"input":0,"sql":"SELECT make_timestamptz(5784, 13, 29, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":107,"stage":4,"input":0,"sql":"SELECT make_timestamptz(5783, 6, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":112,"stage":4,"input":0,"sql":"SELECT make_timestamptz(5783, 13, 29, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":148,"stage":4,"input":0,"sql":"SELECT last_day('2023-11-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":169,"stage":4,"input":0,"sql":"SELECT date_diff('month', '2022-06-15 12:00:00+00'::TIMESTAMPTZ, '2024-06-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/timezone/test_icu_calendar_islamic.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":31,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1445, 1, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":36,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1445, 12, 29, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":41,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1445, 12, 30, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":46,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1444, 12, 30, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":71,"stage":4,"input":0,"sql":"SELECT last_day('2024-07-20 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":174,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1300, 1, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":179,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1600, 12, 29, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":184,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1601, 1, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":189,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1299, 1, 1, 0, 0, 0.0, 'UTC') FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/timezone/test_icu_calendar_islamic_observed.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":40,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1445, 9, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":70,"stage":4,"input":0,"sql":"SELECT last_day('2024-03-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/timezone/test_icu_calendar_japanese.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":42,"stage":4,"input":0,"sql":"SELECT make_timestamptz(6, 6, 15, 12, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":52,"stage":4,"input":0,"sql":"SELECT make_timestamptz(31, 4, 30, 12, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":57,"stage":4,"input":0,"sql":"SELECT make_timestamptz(64, 1, 7, 12, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":68,"stage":4,"input":0,"sql":"SELECT date_trunc('year', '2019-06-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":83,"stage":4,"input":0,"sql":"SELECT date_trunc('era', '2024-06-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":99,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT '2024-06-15 12:00:00+00'::TIMESTAMPTZ + INTERVAL 1 YEAR FROM stdin"},
+      {"line":104,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT '2019-04-30 12:00:00+00'::TIMESTAMPTZ + INTERVAL 1 YEAR FROM stdin"},
+      {"line":109,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT '2019-04-30 12:00:00+00'::TIMESTAMPTZ + INTERVAL 1 MONTH FROM stdin"},
+      {"line":114,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT '2019-04-30 12:00:00+00'::TIMESTAMPTZ + INTERVAL 1 DAY FROM stdin"},
+      {"line":124,"stage":4,"input":0,"sql":"SELECT date_diff('year', '2019-01-01 12:00:00+00'::TIMESTAMPTZ, '2024-06-15 12:00:00+00'::TIMESTAMPTZ) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/timezone/test_icu_calendar_persian.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":35,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1403, 1, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":40,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1403, 12, 29, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":45,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1403, 12, 30, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":50,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1402, 12, 30, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":60,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT '2024-06-15 12:00:00+00'::TIMESTAMPTZ + INTERVAL 1 MONTH FROM stdin"},
+      {"line":70,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT '2024-03-20 12:00:00+00'::TIMESTAMPTZ - INTERVAL 1 DAY FROM stdin"},
+      {"line":95,"stage":4,"input":0,"sql":"SELECT last_day('2025-03-01 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":153,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1946, 1, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":158,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1946, 1, 31, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":163,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1945, 1, 31, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":168,"stage":4,"input":0,"sql":"SELECT make_timestamptz(1946, 12, 30, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":203,"stage":4,"input":0,"sql":"SELECT last_day('2024-04-01 12:00:00+00'::TIMESTAMPTZ) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/timezone/test_icu_calendar_range_error.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":142,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT year(TIMESTAMPTZ '2024-01-10 04:00:00+00') > 0 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/timezone/test_icu_calendar_systems.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":30,"stage":4,"input":0,"sql":"SELECT make_timestamptz(2567, 1, 15, 12, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":40,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT '2024-01-15 12:00:00-05'::TIMESTAMPTZ + INTERVAL 1 YEAR FROM stdin"},
+      {"line":45,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT '2024-01-15 12:00:00-05'::TIMESTAMPTZ + INTERVAL 13 MONTH FROM stdin"},
+      {"line":50,"stage":4,"input":0,"sql":"SELECT date_trunc('year', '2024-06-15 12:00:00-04'::TIMESTAMPTZ) FROM stdin"},
+      {"line":55,"stage":4,"input":0,"sql":"SELECT date_trunc('decade', '2024-06-15 12:00:00-04'::TIMESTAMPTZ) FROM stdin"},
+      {"line":60,"stage":4,"input":0,"sql":"SELECT date_trunc('century', '2024-06-15 12:00:00-04'::TIMESTAMPTZ) FROM stdin"},
+      {"line":65,"stage":4,"input":0,"sql":"SELECT date_diff('year', '0001-01-01 12:00:00-04:56'::TIMESTAMPTZ, '2024-01-01 12:00:00-05'::TIMESTAMPTZ) FROM stdin"},
+      {"line":70,"stage":4,"input":0,"sql":"SELECT last_day('2024-02-15 12:00:00-05'::TIMESTAMPTZ) FROM stdin"},
+      {"line":75,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT date_part(['year','month','day','era','dayofyear','week','isoyear'], '2024-06-15 12:00:00-04'::TIMESTAMPTZ) FROM stdin"},
+      {"line":99,"stage":4,"input":0,"sql":"SELECT make_timestamptz(113, 1, 15, 12, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":109,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT '1912-01-01 12:00:00-05'::TIMESTAMPTZ - INTERVAL 1 YEAR FROM stdin"},
+      {"line":124,"stage":4,"input":0,"sql":"SELECT date_diff('year', '1900-01-01 12:00:00-04:56'::TIMESTAMPTZ, '2024-01-01 12:00:00-05'::TIMESTAMPTZ) FROM stdin"},
+      {"line":153,"stage":4,"input":0,"sql":"SELECT date_trunc('week', '2024-06-15 12:00:00-04'::TIMESTAMPTZ) FROM stdin"},
+      {"line":158,"stage":4,"input":0,"sql":"SELECT date_trunc('isoyear', '2024-01-01 12:00:00-05'::TIMESTAMPTZ) FROM stdin"},
+      {"line":168,"stage":4,"input":0,"sql":"SELECT date_diff('week', '2024-01-01 12:00:00-05'::TIMESTAMPTZ, '2024-12-31 12:00:00-05'::TIMESTAMPTZ) FROM stdin"},
+      {"line":173,"stage":4,"input":0,"sql":"SELECT make_timestamptz(2024, 6, 15, 12, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":178,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT date_part(['year','month','day','era','dayofyear','week','isoyear','yearweek'], '2024-06-15 12:00:00-04'::TIMESTAMPTZ) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/timezone/test_icu_casts.test",
+    "inputs": [
+      [{"t":"2026-04-10 03:48:07.123456+09"}],
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":38,"stage":1,"input":0,"sql":"select t::TIMESTAMP from stdin"},
+      {"line":53,"stage":1,"input":0,"sql":"select t::DATE from stdin"},
+      {"line":96,"stage":1,"gaps":["a type in front of a string"],"input":1,"sql":"SELECT TRY_CAST(DATE '5877642-06-25' AS TIMESTAMPTZ) FROM stdin"},
+      {"line":101,"stage":1,"gaps":["a type in front of a string"],"input":1,"fails":true,"sql":"SELECT CAST(DATE '5877642-06-25' AS TIMESTAMPTZ) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/timezone/test_icu_datetime_overflow.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":15,"stage":4,"gaps":["arithmetic"],"input":0,"fails":true,"sql":"SELECT '2000-01-01 00:00:00+00'::TIMESTAMPTZ - INTERVAL 2147483647 MONTH FROM stdin"},
+      {"line":20,"stage":4,"input":0,"fails":true,"sql":"SELECT date_add('2000-01-01 00:00:00+00'::TIMESTAMPTZ, INTERVAL 2147483647 MONTH) FROM stdin"},
+      {"line":25,"stage":4,"input":0,"fails":true,"sql":"SELECT date_add('2000-01-01 00:00:00+00'::TIMESTAMPTZ, INTERVAL (-2147483648) MONTH) FROM stdin"},
+      {"line":37,"stage":4,"input":0,"fails":true,"sql":"SELECT date_add('1900-01-01 00:00:00+00'::TIMESTAMPTZ, INTERVAL 2147483647 MONTH) FROM stdin"},
+      {"line":42,"stage":4,"input":0,"fails":true,"sql":"SELECT date_add('1900-01-01 00:00:00+00'::TIMESTAMPTZ, INTERVAL (-2147483648) MONTH) FROM stdin"},
+      {"line":71,"stage":4,"input":0,"sql":"SELECT date_add('2000-01-01 00:00:00+00'::TIMESTAMPTZ, INTERVAL 3 MONTH) FROM stdin"},
+      {"line":76,"stage":4,"input":0,"sql":"SELECT date_add('2000-01-31 00:00:00+00'::TIMESTAMPTZ, INTERVAL 1 MONTH) FROM stdin"},
+      {"line":81,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT '2000-01-01 00:00:00+00'::TIMESTAMPTZ - INTERVAL 1 MONTH FROM stdin"},
+      {"line":89,"stage":4,"input":0,"fails":true,"sql":"SELECT date_add('1900-01-01 00:00:00+00'::TIMESTAMPTZ, INTERVAL '2147483647 months 5 days 3 hours') FROM stdin"},
+      {"line":94,"stage":4,"input":0,"fails":true,"sql":"SELECT date_add('1900-01-01 00:00:00+00'::TIMESTAMPTZ, INTERVAL '-2147483648 months -5 days -3 hours') FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/timezone/test_icu_offset_seconds_roundtrip.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":11,"stage":1,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT (TIMESTAMPTZ '1900-01-01 00:00:00+00')::VARCHAR FROM stdin"},
+      {"line":16,"stage":1,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT (TIMESTAMPTZ '1900-01-01 00:00:00+00')::VARCHAR::TIMESTAMPTZ = TIMESTAMPTZ '1900-01-01 00:00:00+00' FROM stdin"},
+      {"line":25,"stage":1,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT (TIMESTAMPTZ '2020-06-01 00:00:00+00')::VARCHAR FROM stdin"},
+      {"line":33,"stage":1,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT (TIMESTAMPTZ '2020-01-01 00:00:00+00')::VARCHAR FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/timezone/test_icu_parse_time_zone_per_row.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":57,"stage":1,"input":0,"fails":true,"sql":"SELECT '2024-01-01 00:00:00 Not/AZone'::TIMESTAMPTZ FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/timezone/test_icu_timezone.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":29,"stage":4,"input":0,"sql":"SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'America/Denver' FROM stdin"},
+      {"line":35,"stage":4,"input":0,"sql":"SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'america/denver' FROM stdin"},
+      {"line":41,"stage":4,"input":0,"fails":true,"sql":"SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'America/Donver' FROM stdin"},
+      {"line":46,"stage":4,"input":0,"sql":"SELECT '2001-02-16 20:38:40-05'::TIMESTAMPTZ AT TIME ZONE 'America/Denver' FROM stdin"},
+      {"line":52,"stage":4,"input":0,"fails":true,"sql":"SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'Europe/Duck' FROM stdin"},
+      {"line":57,"stage":4,"input":0,"fails":true,"sql":"SELECT '2001-02-16 20:38:40-05'::TIMESTAMPTZ AT TIME ZONE 'Europe/Duck' FROM stdin"},
+      {"line":65,"stage":4,"input":0,"sql":"SELECT 'infinity'::TIMESTAMP AT TIME ZONE 'America/Denver' FROM stdin"},
+      {"line":70,"stage":4,"input":0,"sql":"SELECT '-infinity'::TIMESTAMP AT TIME ZONE 'America/Denver' FROM stdin"},
+      {"line":75,"stage":4,"input":0,"fails":true,"sql":"SELECT 'infinity'::TIMESTAMP AT TIME ZONE 'Europe/Duck' FROM stdin"},
+      {"line":80,"stage":4,"input":0,"fails":true,"sql":"SELECT '-infinity'::TIMESTAMP AT TIME ZONE 'Europe/Duck' FROM stdin"},
+      {"line":65,"stage":4,"input":0,"sql":"SELECT 'infinity'::TIMESTAMPTZ AT TIME ZONE 'America/Denver' FROM stdin"},
+      {"line":70,"stage":4,"input":0,"sql":"SELECT '-infinity'::TIMESTAMPTZ AT TIME ZONE 'America/Denver' FROM stdin"},
+      {"line":75,"stage":4,"input":0,"fails":true,"sql":"SELECT 'infinity'::TIMESTAMPTZ AT TIME ZONE 'Europe/Duck' FROM stdin"},
+      {"line":80,"stage":4,"input":0,"fails":true,"sql":"SELECT '-infinity'::TIMESTAMPTZ AT TIME ZONE 'Europe/Duck' FROM stdin"},
+      {"line":88,"stage":4,"input":0,"sql":"SELECT  NULL::TIMESTAMP AT TIME ZONE 'America/Denver' FROM stdin"},
+      {"line":93,"stage":4,"input":0,"sql":"SELECT NULL::TIMESTAMPTZ AT TIME ZONE 'America/Denver' FROM stdin"},
+      {"line":98,"stage":4,"input":0,"sql":"SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE NULL FROM stdin"},
+      {"line":103,"stage":4,"input":0,"sql":"SELECT '2001-02-16 20:38:40-05'::TIMESTAMPTZ AT TIME ZONE NULL FROM stdin"},
+      {"line":120,"stage":1,"input":0,"sql":"SELECT '2020-01-01'::DATE::TIMESTAMPTZ AS dttz FROM stdin"},
+      {"line":125,"stage":1,"input":0,"sql":"SELECT 'infinity'::DATE::TIMESTAMPTZ AS dttz FROM stdin"},
+      {"line":130,"stage":1,"input":0,"sql":"SELECT '-infinity'::DATE::TIMESTAMPTZ AS dttz FROM stdin"},
+      {"line":135,"stage":1,"input":0,"fails":true,"sql":"select '5877642-06-25 (BC)'::DATE::TIMESTAMPTZ AS dttz FROM stdin"},
+      {"line":140,"stage":1,"input":0,"fails":true,"sql":"select '5881580-07-10'::DATE::TIMESTAMPTZ AS dttz FROM stdin"},
+      {"line":203,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT DATE '2026-11-01' AT TIME ZONE 'Asia/Shanghai' FROM stdin"},
+      {"line":243,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC-0800'::TIMESTAMPTZ FROM stdin"},
+      {"line":248,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC-0800' FROM stdin"},
+      {"line":243,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC-08'::TIMESTAMPTZ FROM stdin"},
+      {"line":248,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC-08' FROM stdin"},
+      {"line":243,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC-8'::TIMESTAMPTZ FROM stdin"},
+      {"line":248,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC-8' FROM stdin"},
+      {"line":243,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC-08:00'::TIMESTAMPTZ FROM stdin"},
+      {"line":248,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC-08:00' FROM stdin"},
+      {"line":265,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC+0500'::TIMESTAMPTZ FROM stdin"},
+      {"line":270,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC+0500' FROM stdin"},
+      {"line":265,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC+05'::TIMESTAMPTZ FROM stdin"},
+      {"line":270,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC+05' FROM stdin"},
+      {"line":265,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC+5'::TIMESTAMPTZ FROM stdin"},
+      {"line":270,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC+5' FROM stdin"},
+      {"line":265,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC+05:00'::TIMESTAMPTZ FROM stdin"},
+      {"line":270,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC+05:00' FROM stdin"},
+      {"line":287,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC+1400'::TIMESTAMPTZ FROM stdin"},
+      {"line":292,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC+1400' FROM stdin"},
+      {"line":287,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC+14'::TIMESTAMPTZ FROM stdin"},
+      {"line":292,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC+14' FROM stdin"},
+      {"line":287,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC+14:00'::TIMESTAMPTZ FROM stdin"},
+      {"line":292,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC+14:00' FROM stdin"},
+      {"line":309,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC+1000'::TIMESTAMPTZ FROM stdin"},
+      {"line":314,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC+1000' FROM stdin"},
+      {"line":309,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC+10'::TIMESTAMPTZ FROM stdin"},
+      {"line":314,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC+10' FROM stdin"},
+      {"line":309,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC+10:00'::TIMESTAMPTZ FROM stdin"},
+      {"line":314,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC+10:00' FROM stdin"},
+      {"line":331,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC-0'::TIMESTAMPTZ FROM stdin"},
+      {"line":336,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC-0' FROM stdin"},
+      {"line":331,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC-00'::TIMESTAMPTZ FROM stdin"},
+      {"line":336,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC-00' FROM stdin"},
+      {"line":331,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC-000'::TIMESTAMPTZ FROM stdin"},
+      {"line":336,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC-000' FROM stdin"},
+      {"line":331,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC-0000'::TIMESTAMPTZ FROM stdin"},
+      {"line":336,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC-0000' FROM stdin"},
+      {"line":331,"stage":1,"input":0,"sql":"SELECT '2026-04-23 19:26:40 UTC+0'::TIMESTAMPTZ FROM stdin"},
+      {"line":336,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT TIMESTAMP '2026-04-23 19:26:40' AT TIME ZONE 'UTC+0' FROM stdin"},
+      {"line":1016,"stage":1,"input":0,"sql":"SELECT '2022-10-29 00:00:00+00'::TIMESTAMPTZ FROM stdin"},
+      {"line":1026,"stage":1,"input":0,"sql":"SELECT '2022-11-01 00:00:00+00'::TIMESTAMPTZ FROM stdin"},
+      {"line":1036,"stage":1,"input":0,"sql":"SELECT '2023-05-01 12:00:00+00'::TIMESTAMPTZ FROM stdin"},
+      {"line":1046,"stage":1,"input":0,"sql":"SELECT '2023-05-15 12:00:00+00'::TIMESTAMPTZ FROM stdin"},
+      {"line":1062,"stage":1,"input":0,"sql":"SELECT '2023-03-26 12:00:00+00'::TIMESTAMPTZ, '2023-04-21 12:00:00+00'::TIMESTAMPTZ FROM stdin"},
+      {"line":1072,"stage":1,"input":0,"sql":"SELECT '2022-10-30 03:00:00-07'::TIMESTAMPTZ, '2023-10-30 02:00:00-07'::TIMESTAMPTZ FROM stdin"},
+      {"line":1083,"stage":1,"input":0,"sql":"SELECT '2024-03-31 00:59:00-01'::TIMESTAMPTZ, '2024-03-31 01:00:00-01'::TIMESTAMPTZ FROM stdin"},
+      {"line":1094,"stage":1,"input":0,"sql":"select '2024-02-29 00:00:00+06'::TIMESTAMPTZ, '2024-03-01 01:00:00+06'::TIMESTAMPTZ FROM stdin"},
+      {"line":1105,"stage":1,"input":0,"sql":"select '1981-09-27 01:00:00+00'::TIMESTAMPTZ FROM stdin"},
+      {"line":1116,"stage":1,"input":0,"sql":"select '2025-03-23'::timestamptz FROM stdin"},
+      {"line":1136,"stage":1,"input":0,"sql":"select '2025-04-05'::timestamptz FROM stdin"},
+      {"line":1154,"stage":1,"input":0,"sql":"select '1962-07-31'::timestamptz FROM stdin"},
+      {"line":1166,"stage":1,"input":0,"sql":"select \n\t'2022-03-27 02:00:00+02'::timestamptz,\n\t'2022-03-27 03:00:00+02'::timestamptz,\n\t'2022-10-30 03:00:00+03'::timestamptz,\n\t'2022-10-30 04:00:00+03'::timestamptz, FROM stdin"},
+      {"line":1180,"stage":1,"input":0,"sql":"select '2026-11-10'::timestamptz FROM stdin"},
+      {"line":1190,"stage":1,"input":0,"sql":"select '2026-12-01'::TIMESTAMPTZ FROM stdin"},
+      {"line":1200,"stage":1,"input":0,"sql":"select '2026-11-02'::TIMESTAMPTZ FROM stdin"},
+      {"line":1211,"stage":1,"input":0,"sql":"select '2026-11-02'::timestamptz FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/timezone/test_icu_timezone_edge_cases.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":64,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT '2011-12-29 23:59:59+13'::TIMESTAMPTZ + INTERVAL 1 DAY FROM stdin"},
+      {"line":69,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT '2011-12-29 23:59:59+13'::TIMESTAMPTZ + INTERVAL 1 MONTH FROM stdin"},
+      {"line":192,"stage":4,"input":0,"sql":"SELECT date_part('epoch', '2024-03-10 03:30:00-04'::TIMESTAMPTZ) FROM stdin"},
+      {"line":232,"stage":4,"input":0,"sql":"SELECT age('2024-03-11 12:00:00-04'::TIMESTAMPTZ, '2024-03-09 12:00:00-05'::TIMESTAMPTZ) FROM stdin"},
+      {"line":237,"stage":4,"input":0,"sql":"SELECT age('2025-03-09 12:00:00-05'::TIMESTAMPTZ, '2024-03-09 12:00:00-05'::TIMESTAMPTZ) FROM stdin"},
+      {"line":242,"stage":4,"input":0,"sql":"SELECT age('2024-02-29 12:00:00-05'::TIMESTAMPTZ, '2020-02-29 12:00:00-05'::TIMESTAMPTZ) FROM stdin"},
+      {"line":260,"stage":4,"input":0,"sql":"SELECT make_timestamptz(2024, 3, 10, 2, 30, 0.0, 'America/New_York') FROM stdin"},
+      {"line":265,"stage":4,"input":0,"sql":"SELECT make_timestamptz(2024, 13, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":270,"stage":4,"input":0,"sql":"SELECT make_timestamptz(2024, 0, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":275,"stage":4,"input":0,"sql":"SELECT make_timestamptz(2024, 2, 30, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":280,"stage":4,"input":0,"sql":"SELECT make_timestamptz(2024, 1, 1, 25, 70, 90.5, 'UTC') FROM stdin"},
+      {"line":285,"stage":4,"input":0,"sql":"SELECT make_timestamptz(0, 1, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":290,"stage":4,"input":0,"sql":"SELECT make_timestamptz(-1, 1, 1, 0, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":295,"stage":4,"input":0,"sql":"SELECT make_timestamptz(-4713, 11, 24, 12, 0, 0.0, 'UTC') FROM stdin"},
+      {"line":331,"stage":1,"input":0,"sql":"SELECT strptime('2024-03-10 02:30:00', '%Y-%m-%d %H:%M:%S')::TIMESTAMPTZ FROM stdin"},
+      {"line":336,"stage":1,"input":0,"sql":"SELECT strptime('2024-03-10 02:30:00 +0530', '%Y-%m-%d %H:%M:%S %z') FROM stdin"},
+      {"line":341,"stage":1,"input":0,"sql":"SELECT strptime('2024-11-03 01:30:00', '%Y-%m-%d %H:%M:%S')::TIMESTAMPTZ FROM stdin"},
+      {"line":346,"stage":4,"input":0,"sql":"SELECT strftime('2024-03-10 03:30:00-04'::TIMESTAMPTZ, '%Y-%m-%d %H:%M:%S %Z') FROM stdin"},
+      {"line":352,"stage":4,"input":0,"sql":"SELECT timezone('America/New_York', '2024-03-10 02:30:00'::TIMESTAMP) FROM stdin"},
+      {"line":357,"stage":4,"input":0,"sql":"SELECT timezone('America/New_York', '2024-11-03 01:30:00'::TIMESTAMP) FROM stdin"},
+      {"line":362,"stage":4,"input":0,"sql":"SELECT timezone('America/New_York', '2024-03-10 07:30:00+00'::TIMESTAMPTZ) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/timezone/test_icu_timezone_far_future.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":18,"stage":1,"input":0,"sql":"SELECT '2038-01-19 03:14:07+00'::TIMESTAMPTZ FROM stdin"},
+      {"line":23,"stage":1,"input":0,"sql":"SELECT '2038-01-19 03:14:08+00'::TIMESTAMPTZ FROM stdin"},
+      {"line":30,"stage":1,"input":0,"sql":"SELECT '2038-01-15 12:00:00+00'::TIMESTAMPTZ, '2038-07-15 12:00:00+00'::TIMESTAMPTZ FROM stdin"},
+      {"line":37,"stage":1,"input":0,"sql":"SELECT '2099-01-15 12:00:00+00'::TIMESTAMPTZ, '2099-07-15 12:00:00+00'::TIMESTAMPTZ FROM stdin"},
+      {"line":42,"stage":1,"input":0,"sql":"SELECT '2500-07-15 12:00:00+00'::TIMESTAMPTZ FROM stdin"},
+      {"line":51,"stage":1,"input":0,"sql":"SELECT '2045-03-12 06:59:59+00'::TIMESTAMPTZ, '2045-03-12 07:00:00+00'::TIMESTAMPTZ FROM stdin"},
+      {"line":56,"stage":1,"input":0,"sql":"SELECT '2045-11-05 05:59:59+00'::TIMESTAMPTZ, '2045-11-05 06:00:00+00'::TIMESTAMPTZ FROM stdin"},
+      {"line":125,"stage":4,"input":0,"sql":"SELECT year('2044-02-29 12:00:00+00'::TIMESTAMPTZ), dayofyear('2044-12-31 12:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":130,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT '2038-01-19 03:14:07+00'::TIMESTAMPTZ + INTERVAL 10 YEAR FROM stdin"},
+      {"line":135,"stage":4,"input":0,"sql":"SELECT date_diff('day', '2037-01-01 00:00:00+00'::TIMESTAMPTZ, '2045-01-01 00:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":140,"stage":4,"input":0,"sql":"SELECT date_diff('year', '2000-01-01 00:00:00+00'::TIMESTAMPTZ, '2100-01-01 00:00:00+00'::TIMESTAMPTZ) FROM stdin"},
+      {"line":145,"stage":4,"input":0,"sql":"SELECT date_trunc('year', '2045-07-04 12:00:00+00'::TIMESTAMPTZ) FROM stdin"}
+    ]
+  }
+]

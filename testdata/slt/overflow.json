@@ -1,0 +1,88 @@
+[
+  {
+    "source": "test/sql/overflow/bigint_overflow.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT 251658240::BIGINT * 251658240::BIGINT FROM stdin"},
+      {"line":11,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT 251658240::BIGINT * 1080863910568919040::BIGINT FROM stdin"},
+      {"line":16,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT 1080863910568919040::BIGINT * 251658240::BIGINT FROM stdin"},
+      {"line":21,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT 1080863910568919040::BIGINT * 1080863910568919040::BIGINT FROM stdin"},
+      {"line":26,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT -1::BIGINT * 9223372036854775807::BIGINT FROM stdin"},
+      {"line":31,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT -2::BIGINT * 4611686018427387905::BIGINT FROM stdin"},
+      {"line":36,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT 8589934592::BIGINT * 1073741823::BIGINT FROM stdin"},
+      {"line":41,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT 10737418240::BIGINT * 1073741823::BIGINT FROM stdin"},
+      {"line":46,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT 1073741823::BIGINT * 8589934592::BIGINT FROM stdin"},
+      {"line":51,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT 1073741823::BIGINT * 10737418240::BIGINT FROM stdin"},
+      {"line":62,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT (-9223372036854775808)::BIGINT * 2::BIGINT FROM stdin"},
+      {"line":67,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT (-9223372036854775808)::BIGINT * -1::BIGINT FROM stdin"},
+      {"line":72,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT -1::BIGINT * (-9223372036854775808)::BIGINT FROM stdin"},
+      {"line":77,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT -2::BIGINT * (-9223372036854775808)::BIGINT FROM stdin"},
+      {"line":82,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT (-9223372036854775808)::BIGINT * 0::BIGINT FROM stdin"},
+      {"line":87,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT (-9223372036854775808)::BIGINT * 1::BIGINT FROM stdin"},
+      {"line":92,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT 0::BIGINT * (-9223372036854775808)::BIGINT FROM stdin"},
+      {"line":97,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT 1::BIGINT * (-9223372036854775808)::BIGINT FROM stdin"},
+      {"line":103,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT (-9223372036854775807)::BIGINT * 2::BIGINT FROM stdin"},
+      {"line":108,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT (-9223372036854775807)::BIGINT * -1::BIGINT FROM stdin"},
+      {"line":113,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT -1::BIGINT * (-9223372036854775807)::BIGINT FROM stdin"},
+      {"line":118,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT -2::BIGINT * (-9223372036854775807)::BIGINT FROM stdin"},
+      {"line":123,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT (-9223372036854775807)::BIGINT * 0::BIGINT FROM stdin"},
+      {"line":128,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT (-9223372036854775807)::BIGINT * 1::BIGINT FROM stdin"},
+      {"line":133,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT 0::BIGINT * (-9223372036854775807)::BIGINT FROM stdin"},
+      {"line":138,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT 1::BIGINT * (-9223372036854775807)::BIGINT FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/overflow/integer_overflow.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":42,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT 2147483640::INTEGER + 1::INTEGER FROM stdin"},
+      {"line":45,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT 2147483640::INTEGER + 5000::INTEGER FROM stdin"},
+      {"line":50,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT 0::INTEGER + -2147483647::INTEGER FROM stdin"},
+      {"line":53,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT -2::INTEGER + -2147483647::INTEGER FROM stdin"},
+      {"line":59,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT 9223372036854775800::BIGINT + 1::BIGINT FROM stdin"},
+      {"line":62,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT 9223372036854775800::BIGINT + 5000::BIGINT FROM stdin"},
+      {"line":67,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT 0::BIGINT + -9223372036854775807::BIGINT FROM stdin"},
+      {"line":70,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT -2::BIGINT + -9223372036854775808::BIGINT FROM stdin"},
+      {"line":111,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT -2147483640::INTEGER - 1::INTEGER FROM stdin"},
+      {"line":114,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT -2147483640::INTEGER - 5000::INTEGER FROM stdin"},
+      {"line":119,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT 0::INTEGER - 2147483647::INTEGER FROM stdin"},
+      {"line":122,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT -2::INTEGER - 2147483647::INTEGER FROM stdin"},
+      {"line":128,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT -9223372036854775800::BIGINT - 1::BIGINT FROM stdin"},
+      {"line":131,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT -9223372036854775800::BIGINT - 5000::BIGINT FROM stdin"},
+      {"line":136,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT 0::BIGINT - 9223372036854775807::BIGINT FROM stdin"},
+      {"line":139,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT -2::BIGINT - 9223372036854775807::BIGINT FROM stdin"},
+      {"line":186,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT 1073741820::INTEGER * 2::INTEGER FROM stdin"},
+      {"line":189,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT 1073741820::INTEGER * 3::INTEGER FROM stdin"},
+      {"line":194,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT -1::INTEGER * 2147483647::INTEGER FROM stdin"},
+      {"line":197,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT -2::INTEGER * 1073741824::INTEGER FROM stdin"},
+      {"line":200,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT -2::INTEGER * 1073741825::INTEGER FROM stdin"},
+      {"line":206,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT 4611686018427387900::BIGINT * 2::BIGINT FROM stdin"},
+      {"line":209,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"SELECT 4611686018427387900::BIGINT * 3::BIGINT FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/overflow/table_overflow.test",
+    "inputs": [
+      {"smallints":[{"i":1},{"i":10},{"i":1000},{"i":30000}],"smallints2":[{"j":1},{"j":10}]}
+    ],
+    "cases": [
+      {"line":185,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"SELECT i + j from stdin.smallints si_left LEFT JOIN stdin.smallints2 si_right ON (i = j)"}
+    ]
+  },
+  {
+    "source": "test/sql/overflow/test_overflow.test",
+    "inputs": [
+      [{"a":11,"b":22},{"a":12,"b":21},{"a":14,"b":22}],
+      [{"a":200,"b":60},{"a":12,"b":60},{"a":14,"b":60}]
+    ],
+    "cases": [
+      {"line":19,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT ALL CAST ( - SUM ( DISTINCT - CAST ( NULL AS INTEGER ) ) AS INTEGER ) FROM stdin"},
+      {"line":25,"stage":2,"input":0,"ordered":true,"sql":"SELECT b, AVG(a) FROM stdin GROUP BY b ORDER BY b"},
+      {"line":60,"stage":2,"input":1,"sql":"SELECT SUM(b) FROM stdin"}
+    ]
+  }
+]

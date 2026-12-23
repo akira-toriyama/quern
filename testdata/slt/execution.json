@@ -1,0 +1,15 @@
+[
+  {
+    "source": "test/sql/execution/column_binding_resolver.test",
+    "inputs": [
+      {"binding_left":[{"i":1,"s":"alpha"},{"i":2,"s":"beta"},{"i":3,"s":"gamma"}],"binding_right":[{"i":1,"s":"a"},{"i":2,"s":"z"},{"i":4,"s":"gamma"}]},
+      {"binding_right":[{"i":1,"s":"a"},{"i":2,"s":"z"},{"i":4,"s":"gamma"}],"binding_left":[{"i":1,"s":"alpha"},{"i":2,"s":"beta"},{"i":3,"s":"gamma"}]},
+      [{"i":1,"s":"alpha"},{"i":2,"s":"beta"},{"i":3,"s":"gamma"}]
+    ],
+    "cases": [
+      {"line":19,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.i, r.i, l.s\nFROM stdin.binding_left l\nJOIN stdin.binding_right r ON l.i = r.i AND starts_with(l.s, r.s)\nORDER BY ALL"},
+      {"line":38,"stage":4,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT l.i, (SELECT count(*)\n             FROM stdin.binding_right r\n             WHERE r.i <= l.i AND starts_with(l.s, r.s))\nFROM stdin.binding_left l\nORDER BY ALL"},
+      {"line":53,"stage":4,"gaps":["arithmetic"],"input":2,"sql":"SELECT i FROM stdin WHERE i + length(s) = 6"}
+    ]
+  }
+]

@@ -1,0 +1,194 @@
+[
+  {
+    "source": "test/sql/projection/coalesce_error.test",
+    "inputs": [
+      [{"one":1}],
+      [{"a":1,"b":"hello"},{"a":null,"b":"2"},{"a":3,"b":null}]
+    ],
+    "cases": [
+      {"line":7,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT COALESCE(1, 'hello'::INT) FROM stdin"},
+      {"line":12,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT COALESCE(NULL, 'hello'::INT) FROM stdin"},
+      {"line":23,"stage":1,"gaps":["cast to another type"],"input":1,"sql":"SELECT COALESCE(a, b::INT) FROM stdin"},
+      {"line":30,"stage":1,"gaps":["cast to another type"],"input":1,"fails":true,"sql":"SELECT COALESCE(NULL, b::INT) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/projection/select_star_exclude.test",
+    "inputs": [
+      [{"i":1,"j":2,"k":3}]
+    ],
+    "cases": [
+      {"line":12,"stage":1,"input":0,"sql":"SELECT * EXCLUDE i FROM stdin"},
+      {"line":17,"stage":1,"input":0,"sql":"SELECT * EXCLUDE (i, j) FROM stdin"},
+      {"line":22,"stage":1,"input":0,"sql":"SELECT * EXCLUDE (j) FROM stdin"},
+      {"line":33,"stage":1,"input":0,"sql":"SELECT * EXCLUDE (\"J\") FROM stdin"},
+      {"line":39,"stage":1,"input":0,"fails":true,"sql":"SELECT * EXCLUDE (i, j, k) FROM stdin"},
+      {"line":44,"stage":1,"input":0,"sql":"SELECT integers.* EXCLUDE (i) FROM stdin AS integers"},
+      {"line":49,"stage":1,"input":0,"sql":"SELECT integers.* EXCLUDE ('i') FROM stdin AS integers"},
+      {"line":54,"stage":1,"input":0,"sql":"SELECT integers.* EXCLUDE (i, j) FROM stdin AS integers"},
+      {"line":59,"stage":1,"input":0,"sql":"SELECT integers.* EXCLUDE (j) FROM stdin AS integers"},
+      {"line":64,"stage":1,"input":0,"sql":"SELECT integers.* EXCLUDE (i, j), * EXCLUDE (i, j), * EXCLUDE (i, k) FROM stdin AS integers"},
+      {"line":69,"stage":1,"input":0,"fails":true,"sql":"SELECT integers.* EXCLUDE (i, j, k) FROM stdin AS integers"},
+      {"line":74,"stage":5,"input":0,"sql":"SELECT * EXCLUDE (i, j) FROM stdin i1, stdin i2"},
+      {"line":79,"stage":5,"input":0,"sql":"SELECT i1.* EXCLUDE (i, j), i2.* EXCLUDE (i, j, k) FROM stdin i1, stdin i2"},
+      {"line":84,"stage":5,"input":0,"sql":"SELECT i1.* EXCLUDE (i, j), i2.* EXCLUDE (k) FROM stdin i1, stdin i2"},
+      {"line":89,"stage":5,"input":0,"sql":"SELECT * EXCLUDE (i) FROM stdin i1 JOIN stdin i2 USING (i)"},
+      {"line":105,"stage":1,"input":0,"sql":"SELECT integers.* EXCLUDE (integers.i, integers.j) FROM stdin AS integers"},
+      {"line":131,"stage":1,"input":0,"fails":true,"sql":"SELECT * EXCLUDE (integers.i, integers.j, integers2.i) FROM stdin"},
+      {"line":136,"stage":1,"input":0,"fails":true,"sql":"SELECT * EXCLUDE (integers2.i) FROM stdin"},
+      {"line":141,"stage":5,"input":0,"sql":"SELECT * EXCLUDE (i1.i, i2.i) FROM stdin i1 JOIN stdin i2 USING (i)"},
+      {"line":158,"stage":1,"input":0,"fails":true,"sql":"SELECT * EXCLUDE (blabla) FROM stdin"},
+      {"line":167,"stage":1,"input":0,"fails":true,"sql":"SELECT * EXCLUDE (ii) FROM stdin"},
+      {"line":172,"stage":1,"input":0,"fails":true,"sql":"SELECT integers.* EXCLUDE (blabla) FROM stdin AS integers"},
+      {"line":176,"stage":1,"input":0,"fails":true,"sql":"SELECT integers.* EXCLUDE (ii) FROM stdin AS integers"},
+      {"line":182,"stage":1,"input":0,"sql":"SELECT * EXCEPT i FROM stdin"},
+      {"line":187,"stage":1,"input":0,"sql":"SELECT * EXCEPT (i, j) FROM stdin"},
+      {"line":192,"stage":1,"input":0,"sql":"SELECT * EXCEPT (j) FROM stdin"},
+      {"line":198,"stage":1,"input":0,"sql":"SELECT * EXCEPT (\"J\") FROM stdin"},
+      {"line":204,"stage":1,"input":0,"fails":true,"sql":"SELECT * EXCEPT (i, j, k) FROM stdin"},
+      {"line":209,"stage":1,"input":0,"sql":"SELECT integers.* EXCEPT (i) FROM stdin AS integers"},
+      {"line":214,"stage":1,"input":0,"sql":"SELECT integers.* EXCEPT ('i') FROM stdin AS integers"},
+      {"line":219,"stage":1,"input":0,"sql":"SELECT integers.* EXCEPT (i, j) FROM stdin AS integers"},
+      {"line":224,"stage":1,"input":0,"sql":"SELECT integers.* EXCEPT (j) FROM stdin AS integers"},
+      {"line":229,"stage":1,"input":0,"sql":"SELECT integers.* EXCEPT (i, j), * EXCEPT (i, j), * EXCEPT (i, k) FROM stdin AS integers"},
+      {"line":234,"stage":1,"input":0,"fails":true,"sql":"SELECT integers.* EXCEPT (i, j, k) FROM stdin AS integers"},
+      {"line":239,"stage":5,"input":0,"sql":"SELECT * EXCEPT (i, j) FROM stdin i1, stdin i2"},
+      {"line":244,"stage":5,"input":0,"sql":"SELECT i1.* EXCEPT (i, j), i2.* EXCEPT (i, j, k) FROM stdin i1, stdin i2"},
+      {"line":249,"stage":5,"input":0,"sql":"SELECT i1.* EXCEPT (i, j), i2.* EXCEPT (k) FROM stdin i1, stdin i2"},
+      {"line":254,"stage":5,"input":0,"sql":"SELECT * EXCEPT (i) FROM stdin i1 JOIN stdin i2 USING (i)"},
+      {"line":270,"stage":1,"input":0,"sql":"SELECT integers.* EXCEPT (integers.i, integers.j) FROM stdin AS integers"},
+      {"line":280,"stage":1,"input":0,"fails":true,"sql":"SELECT * EXCEPT (integers.i, integers.j, integers2.i) FROM stdin"},
+      {"line":285,"stage":1,"input":0,"fails":true,"sql":"SELECT * EXCEPT (integers2.i) FROM stdin"},
+      {"line":290,"stage":5,"input":0,"sql":"SELECT * EXCEPT (i1.i, i2.i) FROM stdin i1 JOIN stdin i2 USING (i)"},
+      {"line":307,"stage":1,"input":0,"fails":true,"sql":"SELECT * EXCEPT (blabla) FROM stdin"},
+      {"line":311,"stage":1,"input":0,"fails":true,"sql":"SELECT integers.* EXCEPT (blabla) FROM stdin AS integers"},
+      {"line":316,"stage":1,"input":0,"sql":"SELECT integers.* EXCLUDE (i, j), * EXCEPT (i, j), * EXCLUDE (i, k) FROM stdin AS integers"}
+    ]
+  },
+  {
+    "source": "test/sql/projection/select_star_like.test",
+    "inputs": [
+      [{"col1":1,"col2":2,"k":3}],
+      {"t1":[{"id":1,"col1":10,"col2":20}],"t2":[{"name":"foo","category":"bar","col2":30}]}
+    ],
+    "cases": [
+      {"line":23,"stage":1,"input":0,"sql":"SELECT * NOT LIKE 'col%' FROM stdin"},
+      {"line":29,"stage":1,"input":0,"sql":"SELECT * ILIKE 'COL%' FROM stdin"},
+      {"line":35,"stage":4,"input":0,"sql":"SELECT * SIMILAR TO '.*col.*' FROM stdin"},
+      {"line":41,"stage":4,"input":0,"sql":"SELECT * EXCLUDE (col1) SIMILAR TO '.*col.*' FROM stdin"},
+      {"line":84,"stage":5,"input":0,"fails":true,"sql":"SELECT * SIMILAR TO pattern FROM stdin, (SELECT '.*col.*') t(pattern)"},
+      {"line":90,"stage":4,"gaps":["arithmetic"],"input":0,"fails":true,"sql":"SELECT * + 42 FROM stdin"},
+      {"line":121,"stage":5,"input":1,"sql":"SELECT t1.* LIKE 'col%' FROM stdin.t1, stdin.t2"},
+      {"line":127,"stage":5,"input":1,"sql":"SELECT t2.* LIKE 'col%' FROM stdin.t1, stdin.t2"},
+      {"line":133,"stage":5,"input":1,"sql":"SELECT t1.* LIKE 'col%', t2.* LIKE 'col%' FROM stdin.t1, stdin.t2"}
+    ]
+  },
+  {
+    "source": "test/sql/projection/select_struct_star.test",
+    "inputs": [
+      [{"a":{"i":1,"j":2}}]
+    ],
+    "cases": [
+      {"line":16,"stage":1,"input":0,"sql":"SELECT a.* FROM stdin"},
+      {"line":21,"stage":1,"input":0,"sql":"SELECT a.* EXCLUDE(j) FROM stdin"},
+      {"line":26,"stage":1,"input":0,"sql":"SELECT a.* EXCLUDE(i) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/projection/test_complex_expressions.test",
+    "inputs": [
+      [{"a":42,"b":10},{"a":43,"b":100},{"a":null,"b":1},{"a":45,"b":-1}],
+      [{"one":1}],
+      [{"a":42,"b":42,"c":42},{"a":43,"b":42,"c":42},{"a":44,"b":41,"c":44}],
+      [{"a":1,"b":"a"},{"a":2,"b":"h"},{"a":3,"b":"d"},{"a":4,"b":null}]
+    ],
+    "cases": [
+      {"line":26,"stage":1,"gaps":["between"],"input":0,"sql":"SELECT a FROM stdin WHERE a NOT BETWEEN 43 AND 44"},
+      {"line":32,"stage":1,"gaps":["between"],"input":0,"sql":"SELECT a FROM stdin WHERE a BETWEEN b AND 44"},
+      {"line":46,"stage":4,"input":0,"sql":"SELECT CASE WHEN a = 42 THEN 100 WHEN a = 43 THEN 200 ELSE 300 END FROM stdin"},
+      {"line":54,"stage":4,"input":0,"sql":"SELECT CASE WHEN a = 42 THEN 100 WHEN a = 43 THEN 200 END FROM stdin"},
+      {"line":63,"stage":4,"gaps":["number function"],"input":1,"sql":"SELECT ABS(1), ABS(-1), ABS(NULL) FROM stdin"},
+      {"line":68,"stage":4,"gaps":["number function"],"input":0,"sql":"SELECT ABS(b) FROM stdin"},
+      {"line":83,"stage":1,"input":2,"sql":"SELECT * FROM stdin WHERE a IN (42, 43)"},
+      {"line":89,"stage":1,"input":2,"sql":"SELECT a IN (42, 43) FROM stdin"},
+      {"line":96,"stage":1,"input":2,"sql":"SELECT * FROM stdin WHERE a IN (86, 103, 162)"},
+      {"line":100,"stage":1,"input":2,"sql":"SELECT * FROM stdin WHERE a IN (NULL, NULL, NULL, NULL)"},
+      {"line":104,"stage":1,"input":2,"sql":"SELECT * FROM stdin WHERE a IN (b)"},
+      {"line":109,"stage":1,"input":2,"sql":"SELECT * FROM stdin WHERE a IN (b, c)"},
+      {"line":115,"stage":1,"input":2,"ordered":true,"sql":"SELECT * FROM stdin WHERE a IN (43, b) ORDER BY 1"},
+      {"line":121,"stage":1,"input":2,"sql":"SELECT * FROM stdin WHERE a NOT IN (42, 43)"},
+      {"line":126,"stage":1,"input":2,"ordered":true,"sql":"SELECT * FROM stdin WHERE a NOT IN (86, 103, 162) ORDER BY 1"},
+      {"line":133,"stage":1,"input":2,"sql":"SELECT * FROM stdin WHERE a NOT IN (NULL, NULL)"},
+      {"line":137,"stage":1,"input":2,"ordered":true,"sql":"SELECT * FROM stdin WHERE a NOT IN (b) ORDER BY 1"},
+      {"line":143,"stage":1,"input":2,"sql":"SELECT * FROM stdin WHERE a NOT IN (b, c)"},
+      {"line":148,"stage":1,"input":2,"sql":"SELECT * FROM stdin WHERE a NOT IN (43, b)"},
+      {"line":153,"stage":1,"input":2,"sql":"SELECT * FROM stdin WHERE NULL IN ('a', 'b')"},
+      {"line":157,"stage":1,"input":2,"sql":"SELECT * FROM stdin WHERE NULL NOT IN ('a', 'b')"},
+      {"line":170,"stage":1,"input":3,"sql":"SELECT a FROM stdin WHERE b = 'a'"},
+      {"line":175,"stage":1,"input":3,"sql":"SELECT a FROM stdin WHERE b <> 'a'"},
+      {"line":181,"stage":1,"input":3,"sql":"SELECT a FROM stdin WHERE b < 'h'"},
+      {"line":187,"stage":1,"input":3,"sql":"SELECT a FROM stdin WHERE b <= 'h'"},
+      {"line":194,"stage":1,"input":3,"sql":"SELECT a FROM stdin WHERE b > 'h'"},
+      {"line":198,"stage":1,"input":3,"sql":"SELECT a FROM stdin WHERE b >= 'h'"}
+    ]
+  },
+  {
+    "source": "test/sql/projection/test_row_id.test",
+    "inputs": [
+      [{"rowid":42},{"rowid":22}]
+    ],
+    "cases": [
+      {"line":57,"stage":1,"input":0,"ordered":true,"sql":"SELECT rowid FROM stdin ORDER BY 1"}
+    ]
+  },
+  {
+    "source": "test/sql/projection/test_scalar_projection.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":11,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 42 + 1 FROM stdin"},
+      {"line":16,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 2 * (42 + 1), 35 - 2 FROM stdin"},
+      {"line":21,"stage":1,"input":0,"sql":"SELECT 'hello' FROM stdin"},
+      {"line":26,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT cast('3' AS INTEGER) FROM stdin"},
+      {"line":31,"stage":1,"input":0,"sql":"SELECT cast(3 AS VARCHAR) FROM stdin"},
+      {"line":36,"stage":4,"input":0,"sql":"SELECT CASE WHEN 43 > 33 THEN 43 ELSE 33 END FROM stdin"},
+      {"line":41,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 1 AS a, a * 2 FROM stdin"},
+      {"line":58,"stage":4,"gaps":["arithmetic","between","cast to another type"],"input":0,"sql":"SELECT + CASE WHEN NOT + 84 NOT BETWEEN - 78 + 98 * 51 AND - ( ( - 28 ) ) * COUNT ( * ) + + - 65 THEN NULL ELSE 16 // + 34 + + - 98 END // + 70 - ( - - CASE - COALESCE ( + 73, + - 66 * - 89 * - 72 ) WHEN COUNT ( * ) // + 4 * CAST ( - - 18 AS INTEGER ) + + + COUNT ( * ) - - 88 THEN NULL WHEN 92 THEN NULL ELSE COUNT ( * ) END ) AS col0 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/projection/test_simple_projection.test",
+    "inputs": [
+      [{"i":42,"j":84}],
+      [{"a":11,"b":22},{"a":12,"b":21},{"a":13,"b":22}]
+    ],
+    "cases": [
+      {"line":31,"stage":1,"gaps":["column names after a table alias"],"input":0,"sql":"SELECT x, y FROM stdin i1(x, y)"},
+      {"line":44,"stage":1,"input":1,"sql":"SELECT a, b FROM stdin"},
+      {"line":52,"stage":4,"gaps":["arithmetic"],"input":1,"sql":"SELECT a + 2, b FROM stdin WHERE a = 11"},
+      {"line":57,"stage":4,"gaps":["arithmetic"],"input":1,"sql":"SELECT a + 2, b FROM stdin WHERE a = 12"},
+      {"line":63,"stage":1,"input":1,"sql":"SELECT cast(a AS VARCHAR) FROM stdin"},
+      {"line":70,"stage":1,"gaps":["cast to another type"],"input":1,"sql":"SELECT cast(cast(a AS VARCHAR) as INTEGER) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/projection/test_table_star.test",
+    "inputs": [
+      [{"a":11,"b":22},{"a":12,"b":21},{"a":13,"b":22}],
+      [{"one":1}],
+      [{"i":1,"j":1},{"i":1,"j":2},{"i":1,"j":3},{"i":1,"j":4},{"i":1,"j":5}]
+    ],
+    "cases": [
+      {"line":19,"stage":1,"input":0,"sql":"SELECT test.* FROM stdin AS test"},
+      {"line":26,"stage":1,"input":0,"sql":"SELECT t.* FROM stdin t"},
+      {"line":33,"stage":1,"input":0,"fails":true,"sql":"SELECT test.* FROM stdin t"},
+      {"line":37,"stage":1,"input":0,"fails":true,"sql":"SELECT xyz.* FROM stdin"},
+      {"line":41,"stage":1,"input":1,"fails":true,"sql":"SELECT xyz.* FROM stdin"},
+      {"line":52,"stage":5,"input":2,"ordered":true,"sql":"select t1.i, t1.j as a, t2.j as b from stdin t1 inner join stdin t2 using(i,j) ORDER BY a"},
+      {"line":61,"stage":5,"input":2,"ordered":true,"sql":"select t1.i, t1.j as a, t2.j as b from stdin t1 inner join stdin t2 on t1.i=t2.i and t1.j=t2.j ORDER BY a"},
+      {"line":70,"stage":5,"input":2,"ordered":true,"sql":"select t1.*, t2.j b from stdin t1 inner join stdin t2 using(i,j) ORDER BY t1.j"},
+      {"line":79,"stage":5,"input":2,"ordered":true,"sql":"select t1.*, t2.j b from stdin t1 inner join stdin t2 on t1.i=t2.i and t1.j=t2.j ORDER BY t1.j"}
+    ]
+  }
+]

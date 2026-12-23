@@ -1,0 +1,11 @@
+[
+  {
+    "source": "test/sql/ordinality/ordinality_constant.test",
+    "inputs": [
+      [{"range":4,"my_ordinality":5},{"range":5,"my_ordinality":6},{"range":6,"my_ordinality":7},{"range":7,"my_ordinality":8},{"range":8,"my_ordinality":9},{"range":9,"my_ordinality":10}]
+    ],
+    "cases": [
+      {"line":69,"stage":1,"input":0,"ordered":true,"sql":"SELECT range, my_ordinality FROM stdin ORDER BY range, my_ordinality"}
+    ]
+  }
+]
