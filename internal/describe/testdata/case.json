@@ -1,0 +1,1 @@
+[{"id":1,"ID":"x","env":{"http_proxy":"a","HTTP_PROXY":"b"}},{"Id":true,"env":{"HTTP_PROXY":""}},{"id":2,"É":1,"é":2}]

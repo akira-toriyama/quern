@@ -1,0 +1,18 @@
+name	type	count	missing	nulls	empty	values	note
+"select"	BIGINT	1	0	0	0	1 (1)	
+value	BIGINT	1	0	0	0	2 (1)	
+"left"	BIGINT	1	0	0	0	3 (1)	
+"first name"	BIGINT	1	0	0	0	4 (1)	
+"1st"	BIGINT	1	0	0	0	5 (1)	
+"a""b"	BIGINT	1	0	0	0	6 (1)	
+"日付"	BIGINT	1	0	0	0	7 (1)	
+""	BIGINT	1	0	0	0	8 (1)	
+o	STRUCT	1	0	0	0		
+o.select	BIGINT	1	0	0	0	1 (1)	
+o.value	BIGINT	1	0	0	0	2 (1)	
+o.left	BIGINT	1	0	0	0	3 (1)	
+o."first-name"	BIGINT	1	0	0	0	4 (1)	
+o.""	BIGINT	1	0	0	0	5 (1)	
+l	STRUCT[]	1	0	0	0		
+l[]	STRUCT	1	0	0	0		
+l[].order	BIGINT	1	0	0	0	1 (1)	
