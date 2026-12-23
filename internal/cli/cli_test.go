@@ -122,8 +122,9 @@ func TestExecute_Errors(t *testing.T) {
 			name: "a column the input does not have", args: []string{"select id, priorty from stdin"}, stdin: board, wantCode: codeRejected,
 			want: errorBody{
 				Kind: diag.ColumnNotFound, Exit: codeRejected,
-				Message:  `column "priorty" not found in stdin`,
-				Position: &diag.Span{Offset: 11, Length: 7},
+				Message:    `column "priorty" not found in stdin`,
+				Position:   &diag.Span{Offset: 11, Length: 7},
+				Candidates: []string{"priority", "id"},
 			},
 		},
 		{
