@@ -401,6 +401,10 @@ func TestCondition(t *testing.T) {
 			}
 		})
 	}
+	dropped := &plan.Filter{Input: cellsScan(), Cond: and(&plan.IsNull{X: call("strptime", lit("zz"), lit("%H"))}, lit(false))}
+	if _, r, err := execute(&plan.Query{Root: dropped}, cells, nil); err != nil || len(r.ofQuery) != 1 {
+		t.Errorf("err = %v, want none, and one error kept for all the rows that fail and do not pass", err)
+	}
 }
 
 // DuckDB cannot show this: it takes no text that is not UTF-8.

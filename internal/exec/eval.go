@@ -530,7 +530,8 @@ func (c compiler) call(e *plan.Call) (evaluator, error) {
 		return nil, err
 	}
 	// Without a column among the arguments, no row is to blame for an error.
-	ofQuery := !slices.ContainsFunc(e.Args, func(arg plan.Expr) bool { return !constant(arg) })
+	ofQuery, slot := !slices.ContainsFunc(e.Args, func(arg plan.Expr) bool { return !constant(arg) }), len(c.run.ofQuery)
+	c.run.ofQuery = append(c.run.ofQuery, nil) // one for all rows: an AND can drop a million rows that fail here
 	// One list for all rows: a call is not inside itself.
 	list := &arguments{evals: args}
 	return func(row []value.Value) (value.Value, error) {
@@ -542,7 +543,7 @@ func (c compiler) call(e *plan.Call) (evaluator, error) {
 				de.Hint = c.instead(e.Span, func(call string) string { return "try_" + call })
 			}
 			if ofQuery {
-				c.run.ofQuery = append(c.run.ofQuery, de)
+				c.run.ofQuery[slot] = de
 			}
 			return value.Null, de
 		}
