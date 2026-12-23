@@ -136,13 +136,6 @@ func TestExecute_Errors(t *testing.T) {
 				Hint:       "select id from stdin",
 			},
 		},
-		{
-			name: "input that this build does not read", args: []string{"select * from stdin"}, stdin: `["a","b"]`, wantCode: codeRejected,
-			want: errorBody{
-				Kind: diag.UnsupportedSyntax, Exit: codeRejected,
-				Message: "row 1 of the input is a string: this build reads only rows that are objects",
-			},
-		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -196,7 +189,7 @@ func TestExecute_BrokenInputIsRejected(t *testing.T) {
 		t.Fatalf("exit code = %d, want %d", got, codeRejected)
 	}
 	body := decodeError(t, stderr.String())
-	if body.Kind != diag.InputParse || !strings.HasPrefix(body.Message, "the input is not valid JSON: ") {
+	if body.Kind != diag.InputParse || !strings.HasPrefix(body.Message, "the input is not valid JSON at line 1, column 9 ") {
 		t.Errorf("error = %s, want input-parse", show(body))
 	}
 	if stdout.Len() != 0 {

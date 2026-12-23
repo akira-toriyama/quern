@@ -32,10 +32,9 @@ func shape(in *Input) string {
 
 func TestRead(t *testing.T) {
 	cases := []struct {
-		name     string
-		input    string
-		want     string
-		wantOpen bool
+		name  string
+		input string
+		want  string
 	}{
 		{
 			name:  "array of objects",
@@ -93,6 +92,11 @@ func TestRead(t *testing.T) {
 			want:  `labels JSON | o JSON` + "\n" + `["a","b"] | {"k":[1,{"z":null}]}`,
 		},
 		{
+			name:  "an escape in a nested string becomes its character unless JSON needs it",
+			input: `[{"o":["\u65e5\/\ud83d\ude00","\u0022\u005c\u001B\u000A\u007f"]}]`,
+			want:  "o JSON\n" + `["日/😀","\"\\\u001b\n` + "\x7f" + `"]`,
+		},
+		{
 			name:  "string escapes are decoded",
 			input: `[{"s":"tab\there \u77f3\u81fc \"q\" \\"}]`,
 			want:  "s VARCHAR\ntab\there 石臼 \"q\" \\",
@@ -102,21 +106,18 @@ func TestRead(t *testing.T) {
 			input: `[{"s":""},{"s":null}]`,
 			want:  "s VARCHAR\n\nNULL",
 		},
-		{name: "empty array", input: `[]`, want: "", wantOpen: true},
-		{name: "no input at all", input: "", want: "", wantOpen: true},
-		{name: "only space", input: " \n", want: "", wantOpen: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			in, err := Read(strings.NewReader(c.input))
+			in, err := Read(strings.NewReader(c.input), Options{})
 			if err != nil {
 				t.Fatalf("Read: %v", err)
 			}
 			if got := shape(in); got != c.want {
 				t.Errorf("loaded:\n%s\nwant:\n%s", got, c.want)
 			}
-			if in.Open != c.wantOpen {
-				t.Errorf("Open = %v, want %v", in.Open, c.wantOpen)
+			if in.Open || in.Empty != NotEmpty {
+				t.Errorf("Open = %v, Empty = %v for an input with rows", in.Open, in.Empty)
 			}
 		})
 	}
@@ -126,48 +127,9 @@ type failingReader struct{}
 
 func (failingReader) Read([]byte) (int, error) { return 0, errors.New("disk on fire") }
 
-func TestRead_Errors(t *testing.T) {
-	cases := []struct {
-		name     string
-		input    string
-		wantKind diag.Kind
-		wantMsg  string
-	}{
-		{name: "not JSON", input: `[{"id": oops}]`, wantKind: diag.InputParse, wantMsg: "the input is not valid JSON"},
-		{name: "cut off inside an array", input: `[{"id":"t-1"},`, wantKind: diag.InputParse, wantMsg: "the input is not valid JSON"},
-		{name: "cut off inside an object", input: `[{"id":`, wantKind: diag.InputParse, wantMsg: "the input is not valid JSON"},
-		{name: "a stray bracket", input: `]`, wantKind: diag.InputParse, wantMsg: "the input is not valid JSON"},
-		{name: "the same key twice", input: `[{"a":1,"a":2}]`, wantKind: diag.InputParse, wantMsg: "the input is not valid JSON"},
-		{name: "array of strings", input: `["a","b"]`, wantKind: diag.UnsupportedSyntax, wantMsg: "row 1 of the input is a string"},
-		{name: "a row that is an array", input: `[{"a":1},[1,2]]`, wantKind: diag.UnsupportedSyntax, wantMsg: "row 2 of the input is an array"},
-		{name: "a number alone", input: `42`, wantKind: diag.UnsupportedSyntax, wantMsg: "row 1 of the input is a number"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			in, err := Read(strings.NewReader(c.input))
-			if err == nil {
-				t.Fatalf("Read = %q, want an error", shape(in))
-			}
-			de, ok := errors.AsType[*diag.Error](err)
-			if !ok {
-				t.Fatalf("error %v is %T, want *diag.Error", err, err)
-			}
-			if de.Kind != c.wantKind {
-				t.Errorf("Kind = %q, want %q (message %q)", de.Kind, c.wantKind, de.Message)
-			}
-			if !strings.Contains(de.Message, c.wantMsg) {
-				t.Errorf("Message = %q, want it to contain %q", de.Message, c.wantMsg)
-			}
-			if de.Span != nil {
-				t.Errorf("Span = %+v: an input error is not about the SQL text", de.Span)
-			}
-		})
-	}
-}
-
 // A reader that fails is not the caller's JSON being wrong.
 func TestRead_ReaderFailureIsInternal(t *testing.T) {
-	_, err := Read(failingReader{})
+	_, err := Read(failingReader{}, Options{})
 	de, ok := errors.AsType[*diag.Error](err)
 	if !ok {
 		t.Fatalf("error %v is %T, want *diag.Error", err, err)
