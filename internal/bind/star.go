@@ -47,7 +47,7 @@ func (b *binder) starColumn(name ast.Ident) (*plan.Column, error) {
 	case err != nil:
 		return nil, err
 	case col == nil:
-		return nil, b.unknownPath([]ast.Ident{name})
+		return nil, b.unknownParent(name)
 	case col.Typ.Kind == value.KindJSON:
 		return nil, diag.Unsupported(name.Span, ".* after "+col.Name+", which is not an object in every row,")
 	case col.Typ.Kind != value.KindStruct && !b.src.Open:

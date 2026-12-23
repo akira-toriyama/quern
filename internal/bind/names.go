@@ -70,7 +70,10 @@ func (b *binder) ref(ref *ast.ColumnRef) (plan.Expr, error) {
 	if b.src.Open {
 		return b.fields(b.trust(path[0], path[0].Span), nil, path, 1)
 	}
-	return nil, b.unknownPath(path)
+	if b.isTable(path[0]) {
+		return nil, b.unknownColumn(path[1])
+	}
+	return nil, b.unknownParent(path[0])
 }
 
 // fields binds the names of path from the one at next on, as fields of the
@@ -324,20 +327,16 @@ func (b *binder) unknownColumn(name ast.Ident) error {
 		WithCandidates(similar(b.names(), name.Name)...)
 }
 
-// unknownPath is the error for a dotted run of names whose first one means
-// nothing.
-func (b *binder) unknownPath(path []ast.Ident) error {
-	first := path[0]
-	switch {
-	case b.isTable(first):
-		return b.unknownColumn(path[1])
-	case value.EqualName(first.Name, b.src.Name):
-		return diag.Errorf(diag.TableNotFound, "table %q not found: this query calls it %s", first.Name, b.from).
-			At(first.Span).
+// unknownParent is the error for a name in front of a dot that is neither a
+// column nor the table.
+func (b *binder) unknownParent(name ast.Ident) error {
+	if value.EqualName(name.Name, b.src.Name) {
+		return diag.Errorf(diag.TableNotFound, "table %q not found: this query calls it %s", name.Name, b.from).
+			At(name.Span).
 			WithCandidates(b.table).
-			WithHint(rewrite(b.sql, first.Span, b.from))
+			WithHint(rewrite(b.sql, name.Span, b.from))
 	}
-	return diag.Errorf(diag.ColumnNotFound, "%q is neither a column nor the table %s", first.Name, b.table).
-		At(first.Span).
-		WithCandidates(similar(append(slices.Clone(b.names()), b.table), first.Name)...)
+	return diag.Errorf(diag.ColumnNotFound, "%q is neither a column nor the table %s", name.Name, b.table).
+		At(name.Span).
+		WithCandidates(similar(append(slices.Clone(b.names()), b.table), name.Name)...)
 }
