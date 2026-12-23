@@ -20,6 +20,7 @@ var candidateCases = []struct {
 	want []string
 }{
 	{similarKeys, "select priorty from stdin", []string{"priority", "prio", "pri", "repository", "id"}},
+	// DuckDB lists none if the table is in front, and quern the same as without.
 	{similarKeys, "select stdin.priorty from stdin", []string{"priority", "prio", "pri", "repository", "id"}},
 	{similarKeys, "select id from stdin order by priorty", []string{"priority", "prio", "pri", "repository", "id"}},
 	{similarKeys, "select ttile from stdin", []string{"title", "pri"}},
