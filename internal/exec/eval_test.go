@@ -1,0 +1,417 @@
+package exec
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/plan"
+	"github.com/akira-toriyama/quern/internal/value"
+)
+
+// notInDuckDB stands in the field duckdb of a case that no SQL of DuckDB can show.
+const notInDuckDB = "-"
+
+func TestEval(t *testing.T) {
+	two, half := lit(2), lit(value.Decimal(0, 95, 1), value.DecimalOf(2, 1))
+	letters := lit(value.Map([]value.Value{value.Varchar("a"), value.BigInt(1), value.Varchar("b"), value.BigInt(2)}), value.MapOf(value.VarcharType, value.BigIntType))
+	mixedList := lit(value.List([]value.Value{value.JSON("10"), value.JSON(`"9.5"`)}), value.ListOf(value.JSONType))
+	numbers := lit(value.List([]value.Value{value.Decimal(0, 10, 1), value.Decimal(0, 25, 1), value.Null}), value.ListOf(value.DecimalOf(2, 1)))
+	in := func(x plan.Expr, negated bool, list ...plan.Expr) plan.Expr {
+		return &plan.In{X: x, List: list, Negated: negated}
+	}
+	cases := []struct {
+		sql string
+		e   plan.Expr
+		// want is the value for each row of cells.
+		want string
+		// duckdb is the SQL that has the result in DuckDB, if it is not sql.
+		duckdb string
+	}{
+		// Comparisons.
+		{sql: "n = 1", e: cmp(col("n"), plan.Eq, lit(1)), want: "true; false; NULL; false"},
+		{sql: "n <> 1", e: cmp(col("n"), plan.Ne, lit(1)), want: "false; true; NULL; true"},
+		{sql: "n < 1", e: cmp(col("n"), plan.Lt, lit(1)), want: "false; false; NULL; true"},
+		{sql: "n <= 1", e: cmp(col("n"), plan.Le, lit(1)), want: "true; false; NULL; true"},
+		{sql: "n > 1", e: cmp(col("n"), plan.Gt, lit(1)), want: "false; true; NULL; false"},
+		{sql: "n >= 1", e: cmp(col("n"), plan.Ge, lit(1)), want: "true; true; NULL; false"},
+		{sql: "n is distinct from 1", e: cmp(col("n"), plan.Distinct, lit(1)), want: "false; true; true; true"},
+		{sql: "n is not distinct from null", e: cmp(col("n"), plan.NotDistinct, lit(nil)), want: "false; false; true; false"},
+		{sql: "o = o", e: cmp(col("o"), plan.Eq, col("o")), want: "true; true; NULL; true"},
+
+		// Three-valued logic.
+		{sql: "b and null", e: and(col("b"), lit(nil)), want: "NULL; false; NULL; NULL"},
+		{sql: "null and b", e: and(lit(nil), col("b")), want: "NULL; false; NULL; NULL"},
+		{sql: "b and n > 0", e: and(col("b"), cmp(col("n"), plan.Gt, lit(0))), want: "true; false; NULL; false"},
+		{sql: "b or null", e: or(col("b"), lit(nil)), want: "true; NULL; NULL; true"},
+		{sql: "null or b", e: or(lit(nil), col("b")), want: "true; NULL; NULL; true"},
+		{sql: "b or n > 1", e: or(col("b"), cmp(col("n"), plan.Gt, lit(1))), want: "true; true; NULL; true"},
+		{sql: "not b", e: &plan.Not{X: col("b")}, want: "false; true; NULL; false"},
+		{sql: "n is null", e: &plan.IsNull{X: col("n")}, want: "false; false; true; false"},
+		{sql: "n is not null", e: &plan.IsNull{X: col("n"), Negated: true}, want: "true; true; false; true"},
+		{sql: "b is true", e: &plan.IsBool{X: col("b"), Value: true}, want: "true; false; false; true"},
+		{sql: "b is not true", e: &plan.IsBool{X: col("b"), Value: true, Negated: true}, want: "false; true; true; false"},
+		{sql: "b is false", e: &plan.IsBool{X: col("b")}, want: "false; true; false; false"},
+		{sql: "b is not false", e: &plan.IsBool{X: col("b"), Negated: true}, want: "true; false; true; true"},
+
+		// IN and = ANY.
+		{sql: "n in (1, 2)", e: in(col("n"), false, lit(1), two), want: "true; true; NULL; false"},
+		{sql: "n not in (1, 2)", e: in(col("n"), true, lit(1), two), want: "false; false; NULL; true"},
+		{sql: "n in (1, null)", e: in(col("n"), false, lit(1), lit(nil)), want: "true; NULL; NULL; NULL"},
+		{sql: "n not in (1, null)", e: in(col("n"), true, lit(1), lit(nil)), want: "false; NULL; NULL; NULL"},
+		{sql: "s in 'xabcx'", e: &plan.InText{X: col("s"), Text: lit("xabcx")}, want: "true; false; NULL; true"},
+		{sql: "s not in 'xabcx'", e: &plan.InText{X: col("s"), Text: lit("xabcx"), Negated: true}, want: "false; true; NULL; false"},
+		{sql: "'B' in s", e: &plan.InText{X: lit("B"), Text: col("s")}, want: "false; false; NULL; false"},
+		{sql: "'a' = any(l)", e: &plan.EqualsAny{X: lit("a"), List: col("l")}, want: "true; false; false; true"},
+		{sql: "'z' = any(l)", e: &plan.EqualsAny{X: lit("z"), List: col("l")}, want: "false; false; false; NULL"},
+		{sql: "null = any(l)", e: &plan.EqualsAny{X: lit(nil), List: col("l")}, want: "NULL; false; false; NULL"},
+
+		// LIKE. The escape character is itself when it stands twice.
+		{sql: "s like 'a%'", e: &plan.Like{X: col("s"), Pattern: lit("a%")}, want: "true; false; NULL; false"},
+		{sql: "s not like 'a%'", e: &plan.Like{X: col("s"), Pattern: lit("a%"), Negated: true}, want: "false; true; NULL; true"},
+		{sql: "s like '%'", e: &plan.Like{X: col("s"), Pattern: lit("%")}, want: "true; true; NULL; true"},
+		{sql: "s like '___'", e: &plan.Like{X: col("s"), Pattern: lit("___")}, want: "true; true; NULL; false"},
+		{sql: "s like '%b%_'", e: &plan.Like{X: col("s"), Pattern: lit("%b%_")}, want: "true; false; NULL; false"},
+		{sql: "s like '%b'", e: &plan.Like{X: col("s"), Pattern: lit("%b")}, want: "false; false; NULL; false"},
+		{sql: "s like '%$_$%' escape '$'", e: &plan.Like{X: col("s"), Pattern: lit("%$_$%"), Escape: lit("$")}, want: "false; true; NULL; false"},
+		{sql: `s like '%\_\%'`, e: &plan.Like{X: col("s"), Pattern: lit(`%\_\%`)}, want: "false; false; NULL; false"},
+		{sql: "'a$b' like 'a$$b' escape '$'", e: &plan.Like{X: lit("a$b"), Pattern: lit("a$$b"), Escape: lit("$")}, want: "true; true; true; true"},
+		{sql: "s like 'z$' escape '$'", e: &plan.Like{X: col("s"), Pattern: lit("z$"), Escape: lit("$")}, want: "false; false; NULL; false"},
+		{sql: "s like 'a%' escape ''", e: &plan.Like{X: col("s"), Pattern: lit("a%"), Escape: lit("")}, want: "true; false; NULL; false"},
+		{sql: "s like 'a%' escape null", e: &plan.Like{X: col("s"), Pattern: lit("a%"), Escape: lit(nil)}, want: "NULL; NULL; NULL; NULL"},
+		{sql: "s like null", e: &plan.Like{X: col("s"), Pattern: lit(nil)}, want: "NULL; NULL; NULL; NULL"},
+		{sql: "s like 'ABC'", e: &plan.Like{X: col("s"), Pattern: lit("ABC")}, want: "false; false; NULL; false"},
+		{sql: "s ilike 'AB_'", e: &plan.Like{X: col("s"), Pattern: lit("AB_"), IgnoreCase: true}, want: "true; false; NULL; false"},
+		{sql: "s ilike 'é%'", e: &plan.Like{X: col("s"), Pattern: lit("é%"), IgnoreCase: true}, want: "false; true; NULL; false"},
+		{sql: "s ilike '%X_X%' escape 'X'", e: &plan.Like{X: col("s"), Pattern: lit("%X_X%"), Escape: lit("X"), IgnoreCase: true}, want: "false; true; NULL; false"},
+		{sql: "s ilike s", e: &plan.Like{X: col("s"), Pattern: col("s"), IgnoreCase: true}, want: "true; true; NULL; true"},
+		// One character is lowered to one, so the two forms of a sigma differ.
+		{sql: "'Σ' ilike 'ς'", e: &plan.Like{X: lit("Σ"), Pattern: lit("ς"), IgnoreCase: true}, want: "false; false; false; false"},
+
+		// Fields and elements.
+		{sql: "o.k", e: &plan.Field{X: col("o"), Name: "k", Typ: value.BigIntType}, want: "5; NULL; NULL; 7"},
+		{sql: "l[1]", e: element(col("l"), lit(1)), want: "a; NULL; NULL; a"},
+		{sql: "l[2]", e: element(col("l"), two), want: "b; NULL; NULL; NULL"},
+		{sql: "l[3]", e: element(col("l"), lit(3)), want: "NULL; NULL; NULL; NULL"},
+		{sql: "l[-2]", e: element(col("l"), lit(-2)), want: "a; NULL; NULL; a"},
+		{sql: "l[-3]", e: element(col("l"), lit(-3)), want: "NULL; NULL; NULL; NULL"},
+		{sql: "l[(0-0)::bigint]", e: element(col("l"), lit(0)), want: "NULL; NULL; NULL; NULL"},
+		{sql: "l[n]", e: element(col("l"), col("n")), want: "a; NULL; NULL; NULL"},
+		{sql: "l[null]", e: element(col("l"), lit(nil)), want: "NULL; NULL; NULL; NULL"},
+		{sql: "s[1]", e: element(col("s"), lit(1)), want: "a; É; NULL; ''"},
+		{sql: "s[-3]", e: element(col("s"), lit(-3)), want: "a; É; NULL; ''"},
+		{sql: "s[n]", e: element(col("s"), col("n")), want: "a; _; NULL; ''"},
+		{sql: "map {'a': 1::bigint, 'b': 2}['b']", e: element(letters, lit("b")), want: "2; 2; 2; 2"},
+		{sql: "map {'a': 1::bigint, 'b': 2}['B']", e: element(letters, lit("B")), want: "NULL; NULL; NULL; NULL"},
+		{sql: "null[1]", e: element(lit(nil), lit(1)), want: "NULL; NULL; NULL; NULL", duckdb: "null"},
+		// In a column that mixes types. An element is counted from 1 (D-013), and a
+		// null inside the value is not NULL.
+		{sql: "j.k", e: &plan.Field{X: col("j"), Name: "k", Index: -1, Typ: value.JSONType}, want: "1; NULL; NULL; NULL"},
+		{sql: "j.K", e: &plan.Field{X: col("j"), Name: "K", Index: -1, Typ: value.JSONType}, want: "2; NULL; NULL; NULL"},
+		{sql: "j.z", e: &plan.Field{X: col("j"), Name: "z", Index: -1, Typ: value.JSONType}, want: "null; NULL; NULL; NULL"},
+		{sql: "j.z is null", e: &plan.IsNull{X: &plan.Field{X: col("j"), Name: "z", Index: -1, Typ: value.JSONType}}, want: "false; true; true; true"},
+		{sql: "j['k']", e: element(col("j"), lit("k")), want: "1; NULL; NULL; NULL"},
+		{sql: "j[2]", e: element(col("j"), two), want: `NULL; "x"; NULL; NULL`, duckdb: "j[1]"},
+		{sql: "j[-1]", e: element(col("j"), lit(-1)), want: "NULL; null; NULL; NULL"},
+		{sql: "j[9]", e: element(col("j"), lit(9)), want: "NULL; NULL; NULL; NULL"},
+
+		// Casts.
+		{sql: "try_cast(x as bigint)", e: tryCast(col("x"), value.BigIntType), want: "7; NULL; NULL; 3"},
+		{sql: "n::varchar", e: cast(col("n"), value.VarcharType), want: "1; 2; NULL; 0"},
+		{sql: "u::varchar", e: cast(col("u"), value.VarcharType), want: "2026-12-17 02:10:00+09; 2026-12-17 00:00:00+09; NULL; 2027-01-01 09:00:00+09"},
+		{sql: "d::timestamptz", e: cast(col("d"), value.TimestampTZType), want: "2026-12-16 00:00:00+09; 2026-12-17 00:00:00+09; NULL; 2027-01-01 00:00:00+09"},
+		// DuckDB has no conversion from a boolean to a date.
+		{sql: "try_cast(b as date)", e: tryCast(col("b"), value.DateType), want: "NULL; NULL; NULL; NULL"},
+
+		// A column that mixes types beside a number: the values compare as numbers
+		// (D-013).
+		{sql: "m = 10", e: mixed(col("m"), plan.Eq, lit(10)), want: "true; true; NULL; false", duckdb: "(m->>'$')::double = 10"},
+		{sql: "10 > m", e: mixed(lit(10), plan.Gt, col("m")), want: "false; false; NULL; true", duckdb: "10 > (m->>'$')::double"},
+		{sql: "m is distinct from 10", e: mixed(col("m"), plan.Distinct, lit(10)), want: "false; false; true; true", duckdb: "(m->>'$')::double is distinct from 10"},
+		{sql: "m in (9.5, 2)", e: &plan.In{X: col("m"), List: []plan.Expr{half, two}, Mixed: true}, want: "false; false; NULL; true", duckdb: "(m->>'$')::double in (9.5, 2)"},
+		{sql: "m not in (10, null)", e: &plan.In{X: col("m"), List: []plan.Expr{lit(10), lit(nil)}, Mixed: true, Negated: true}, want: "false; false; NULL; NULL", duckdb: "(m->>'$')::double not in (10, null)"},
+		{sql: "9.5 = any([10, '9.5'])", e: &plan.EqualsAny{X: half, List: mixedList, Mixed: true}, want: "true; true; true; true", duckdb: notInDuckDB},
+
+		// Functions.
+		{sql: "coalesce(n, 9)", e: call("coalesce", col("n"), lit(9)), want: "1; 2; 9; 0"},
+		{sql: "coalesce(n, 1.5)", e: call("coalesce", col("n"), lit(value.Decimal(0, 15, 1), value.DecimalOf(2, 1))), want: "1.0; 2.0; 1.5; 0.0"},
+		{sql: "coalesce(null, s, 'none')", e: call("coalesce", lit(nil), col("s"), lit("none")), want: "abc; É_%; none; ''"},
+		{sql: "coalesce(null, null)", e: call("coalesce", lit(nil), lit(nil)), want: "NULL; NULL; NULL; NULL"},
+		{sql: "coalesce(d, '2000-01-01')", e: call("coalesce", col("d"), lit("2000-01-01")), want: "2026-12-16; 2026-12-17; 2000-01-01; 2027-01-01"},
+		// zz does not convert, but the row has an n.
+		{sql: "coalesce(n, x::bigint)", e: call("coalesce", col("n"), cast(col("x"), value.BigIntType)), want: "1; 2; NULL; 0"},
+		// A date beside a text is the string of the input (D-022).
+		{sql: "coalesce(d, '-')", e: call("coalesce", col("d"), lit("-")), want: "2026-12-16; 2026-12-17; -; 2027-01-01", duckdb: "coalesce(d::varchar, '-')"},
+		{sql: "coalesce(u, '-')", e: call("coalesce", col("u"), lit("-")), want: "2026-12-16T17:10:00Z; 2026-12-17T00:00:00+09:00; -; 2027-01-01T00:00:00Z", duckdb: notInDuckDB},
+		{sql: "coalesce(u, s)", e: call("coalesce", col("u"), col("s")), want: "2026-12-16T17:10:00Z; 2026-12-17T00:00:00+09:00; NULL; 2027-01-01T00:00:00Z", duckdb: notInDuckDB},
+		{sql: "len(s)", e: call("len", col("s")), want: "3; 3; NULL; 0"},
+		{sql: "len(l)", e: call("len", col("l")), want: "2; 0; NULL; 2"},
+		{sql: "len(null)", e: call("len", lit(nil)), want: "NULL; NULL; NULL; NULL"},
+		{sql: "list_contains(l, 'a')", e: call("list_contains", col("l"), lit("a")), want: "true; false; NULL; true"},
+		{sql: "list_contains(l, 'z')", e: call("list_contains", col("l"), lit("z")), want: "false; false; NULL; false"},
+		{sql: "list_contains(l, null)", e: call("list_contains", col("l"), lit(nil)), want: "NULL; false; NULL; NULL"},
+		{sql: "list_contains([1, 2.5, null], n)", e: call("list_contains", numbers, col("n")), want: "true; false; NULL; false"},
+		{sql: "list_contains([10, '9.5'], 10)", e: call("list_contains", mixedList, lit(10)), want: "true; true; true; true", duckdb: notInDuckDB},
+		{sql: "list_contains(null, n)", e: call("list_contains", lit(nil), col("n")), want: "NULL; NULL; NULL; NULL"},
+		{sql: "strptime('22-12-2026', '%d-%m-%Y')", e: call("strptime", lit("22-12-2026"), lit("%d-%m-%Y")), want: "2026-12-22 00:00:00; 2026-12-22 00:00:00; 2026-12-22 00:00:00; 2026-12-22 00:00:00"},
+		{sql: "strptime('2026-07-01 +01', '%Y-%m-%d %z')", e: call("strptime", lit("2026-07-01 +01"), lit("%Y-%m-%d %z")), want: "2026-07-01 08:00:00+09; 2026-07-01 08:00:00+09; 2026-07-01 08:00:00+09; 2026-07-01 08:00:00+09"},
+		{sql: "try_strptime(x, '%H')", e: call("try_strptime", col("x"), lit("%H")), want: "1900-01-01 07:00:00; NULL; NULL; NULL"},
+		{sql: "strptime(s, null)", e: call("strptime", col("s"), lit(nil)), want: "NULL; NULL; NULL; NULL"},
+	}
+
+	var asked []string
+	for _, c := range cases {
+		t.Run(c.sql, func(t *testing.T) {
+			q := &plan.Query{Root: &plan.Project{Input: cellsScan(), Items: []plan.Item{{Name: "v", Expr: c.e}}}}
+			res, err := Execute(q, cells, tokyo)
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			var got []string
+			for _, row := range res.Table.Rows {
+				got = append(got, show(t, row[0], c.e.Type()))
+			}
+			if got := strings.Join(got, "; "); got != c.want {
+				t.Errorf("got  %s\nwant %s", got, c.want)
+			}
+		})
+		if c.duckdb == "" {
+			c.duckdb = c.sql
+		}
+		if c.duckdb != notInDuckDB {
+			asked = append(asked, c.duckdb)
+		}
+	}
+	if !withDuckDB {
+		return
+	}
+	for i, c := range runDuckDB(t, "select * from stdin").Columns {
+		if col := cells.Columns[i]; c.Name != col.Name || c.Type != col.Type.String() {
+			t.Fatalf("DuckDB reads column %s %s, and cells has %s %s", c.Name, c.Type, col.Name, col.Type)
+		}
+	}
+	types, vals := askDuckDB(t, asked)
+	i := 0
+	for _, c := range cases {
+		if c.duckdb == notInDuckDB {
+			continue
+		}
+		if vals[i] != c.want {
+			t.Errorf("%s: DuckDB no longer agrees with this row\n got %s\nwant %s", asked[i], vals[i], c.want)
+		}
+		if typ := c.e.Type().String(); c.duckdb == "" && types[i] != typ {
+			t.Errorf("%s: DuckDB gives a %s, and the plan has a %s", asked[i], types[i], typ)
+		}
+		i++
+	}
+}
+
+// An error names the row that the value is in, and the part of the query that
+// failed. DuckDB stops at each of these too.
+func TestEval_Errors(t *testing.T) {
+	cases := []struct {
+		// sql is the expression. The query is select, sql, from stdin.
+		sql  string
+		e    func(sql spans) plan.Expr
+		kind diag.Kind
+		msg  string
+		// at is the part of the query that the error points at.
+		at   string
+		hint string
+		// duckdb is how the error of DuckDB starts.
+		duckdb string
+	}{
+		{
+			sql: "x::bigint",
+			e: func(sql spans) plan.Expr {
+				return &plan.Cast{Span: sql.at("x::bigint"), X: &plan.Column{Span: sql.at("x"), Index: 8, Name: "x", Typ: value.VarcharType}, To: value.BigIntType}
+			},
+			kind: diag.Conversion, msg: "row 2 of the input: the string 'zz' cannot be converted to BIGINT",
+			at: "x::bigint", hint: "select try_cast(x as bigint) from stdin", duckdb: "Conversion Error",
+		},
+		{
+			// A constant is converted once, when row 3 needs it. The error is not
+			// about that row.
+			sql: "coalesce(n, 'q'::bigint)",
+			e: func(sql spans) plan.Expr {
+				return call("coalesce", col("n"), &plan.Cast{Span: sql.at("'q'::bigint"), X: lit("q"), To: value.BigIntType, Implicit: true})
+			},
+			kind: diag.Conversion, msg: "the string 'q' cannot be converted to BIGINT",
+			at: "'q'::bigint", duckdb: "Conversion Error",
+		},
+		{
+			sql: "b::date",
+			e: func(sql spans) plan.Expr {
+				return &plan.Cast{Span: sql.at("b::date"), X: col("b"), To: value.DateType}
+			},
+			kind: diag.TypeMismatch, msg: "row 1 of the input: a BOOLEAN cannot be converted to DATE",
+			at: "b::date", duckdb: "Conversion Error",
+		},
+		{
+			// Every entry is computed, although the first one equals n.
+			sql: "n in (2, x::bigint)",
+			e: func(sql spans) plan.Expr {
+				return &plan.In{X: col("n"), List: []plan.Expr{lit(2), &plan.Cast{Span: sql.at("x::bigint"), X: col("x"), To: value.BigIntType, Implicit: true}}}
+			},
+			kind: diag.Conversion, msg: "row 2 of the input: the string 'zz' cannot be converted to BIGINT",
+			at: "x::bigint", duckdb: "Conversion Error",
+		},
+		{
+			// Outside of a condition, both sides of an OR are computed.
+			sql: "n = 2 or x::bigint = 7",
+			e: func(sql spans) plan.Expr {
+				return or(cmp(col("n"), plan.Eq, lit(2)), cmp(&plan.Cast{Span: sql.at("x::bigint"), X: col("x"), To: value.BigIntType, Implicit: true}, plan.Eq, lit(7)))
+			},
+			kind: diag.Conversion, msg: "row 2 of the input: the string 'zz' cannot be converted to BIGINT",
+			at: "x::bigint", duckdb: "Conversion Error",
+		},
+		{
+			sql: "p > 1",
+			e: func(sql spans) plan.Expr {
+				return mixed(&plan.Column{Span: sql.at("p"), Index: 10, Name: "p", Typ: value.JSONType}, plan.Gt, lit(1))
+			},
+			kind: diag.Conversion, msg: "row 2 of the input: the string 'http' cannot be converted to a number",
+			at: "p", duckdb: "Conversion Error",
+		},
+		{
+			sql: "s like 'abc$' escape '$'",
+			e: func(sql spans) plan.Expr {
+				return &plan.Like{X: col("s"), Pattern: &plan.Const{Span: sql.at("'abc$'"), Value: value.Varchar("abc$"), Typ: value.VarcharType}, Escape: lit("$")}
+			},
+			kind: diag.SQLSyntax, msg: "the pattern ends with its escape character $, which needs a character after it",
+			at: "'abc$'", duckdb: "Syntax Error",
+		},
+		{
+			sql: "s like 'a' escape 'xy'",
+			e: func(sql spans) plan.Expr {
+				return &plan.Like{X: col("s"), Pattern: lit("a"), Escape: &plan.Const{Span: sql.at("'xy'"), Value: value.Varchar("xy"), Typ: value.VarcharType}}
+			},
+			kind: diag.SQLSyntax, msg: "the text after ESCAPE is one ASCII character, or empty: 'xy' is not",
+			at: "'xy'", duckdb: "Syntax Error",
+		},
+		{
+			sql: "strptime(x, '%H')",
+			e: func(sql spans) plan.Expr {
+				c := call("strptime", col("x"), lit("%H"))
+				c.Span = sql.at("strptime(x, '%H')")
+				return c
+			},
+			kind: diag.Conversion, msg: "row 2 of the input: the string 'zz' does not fit the format '%H': at 'zz', there is no number for %H",
+			at: "strptime(x, '%H')", hint: "select try_strptime(x, '%H') from stdin", duckdb: "Invalid Input Error",
+		},
+		{
+			// The error of an argument keeps its own place and hint.
+			sql: "strptime(x::bigint::varchar, '%H')",
+			e: func(sql spans) plan.Expr {
+				c := call("strptime", cast(&plan.Cast{Span: sql.at("x::bigint"), X: &plan.Column{Span: sql.at("x"), Index: 8, Name: "x", Typ: value.VarcharType}, To: value.BigIntType}, value.VarcharType), lit("%H"))
+				c.Span = sql.at("strptime(x::bigint::varchar, '%H')")
+				return c
+			},
+			kind: diag.Conversion, msg: "row 2 of the input: the string 'zz' cannot be converted to BIGINT",
+			at: "x::bigint", hint: "select strptime(try_cast(x as bigint)::varchar, '%H') from stdin", duckdb: "Conversion Error",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.sql, func(t *testing.T) {
+			sql := spans("select " + c.sql + " from stdin")
+			q := &plan.Query{SQL: string(sql), Root: &plan.Project{Input: cellsScan(), Items: []plan.Item{{Name: "v", Expr: c.e(sql)}}}}
+			res, err := Execute(q, cells, tokyo)
+			if err == nil {
+				t.Fatalf("Execute = %v, want an error", res.Table.Rows)
+			}
+			de, ok := errors.AsType[*diag.Error](err)
+			if !ok {
+				t.Fatalf("error %v is %T, want *diag.Error", err, err)
+			}
+			if de.Kind != c.kind || de.Message != c.msg || de.Hint != c.hint {
+				t.Errorf("got  %s %q, hint %q\nwant %s %q, hint %q", de.Kind, de.Message, de.Hint, c.kind, c.msg, c.hint)
+			}
+			if de.Span == nil || *de.Span != sql.at(c.at) {
+				t.Errorf("Span = %+v, want that of %s", de.Span, c.at)
+			}
+			if !withDuckDB {
+				return
+			}
+			if res := runDuckDB(t, string(sql)); !strings.HasPrefix(res.Err, c.duckdb) {
+				t.Errorf("DuckDB answers %q, want a %s", res.Err, c.duckdb)
+			}
+		})
+	}
+}
+
+// A row passes a condition if it is true, so an error counts only where it can
+// decide that.
+func TestCondition(t *testing.T) {
+	bigX := func(op plan.CompareOp, n int) plan.Expr { return cmp(cast(col("x"), value.BigIntType), op, lit(n)) }
+	is := func(id string) plan.Expr { return cmp(col("id"), plan.Eq, lit(id)) }
+	const fails = "Conversion Error"
+	cases := []struct {
+		sql  string
+		cond plan.Expr
+		// want are the ids of the rows that pass, or fails.
+		want string
+	}{
+		{"b", col("b"), "r1 r4"},
+		{"not b", &plan.Not{X: col("b")}, "r2"},
+		{"null", lit(nil), ""},
+		{"n not in (7, null)", &plan.In{X: col("n"), List: []plan.Expr{lit(7), lit(nil)}, Negated: true}, ""},
+		{"b and n > 0", and(col("b"), cmp(col("n"), plan.Gt, lit(0))), "r1"},
+		{"b or n > 1", or(col("b"), cmp(col("n"), plan.Gt, lit(1))), "r1 r2 r4"},
+
+		// The x of row 2 does not convert.
+		{"x::bigint > 1", bigX(plan.Gt, 1), fails},
+		{"id = 'r1' and x::bigint > 1", and(is("r1"), bigX(plan.Gt, 1)), "r1"},
+		{"x::bigint > 1 and id = 'r1'", and(bigX(plan.Gt, 1), is("r1")), "r1"},
+		{"x::bigint > 1 and id = 'r2'", and(bigX(plan.Gt, 1), is("r2")), fails},
+		{"x::bigint > 1 and id = 'r1' and b", and(and(bigX(plan.Gt, 1), is("r1")), col("b")), "r1"},
+		{"id = 'r2' or x::bigint = 7", or(is("r2"), bigX(plan.Eq, 7)), "r1 r2"},
+		{"x::bigint = 7 or id = 'r2'", or(bigX(plan.Eq, 7), is("r2")), fails},
+		{"not (id = 'r1' and x::bigint > 1)", &plan.Not{X: and(is("r1"), bigX(plan.Gt, 1))}, fails},
+	}
+	for _, c := range cases {
+		t.Run(c.sql, func(t *testing.T) {
+			q := &plan.Query{Root: &plan.Project{Input: &plan.Filter{Input: cellsScan(), Cond: c.cond}, Items: []plan.Item{{Name: "id", Expr: col("id")}}}}
+			res, err := Execute(q, cells, nil)
+			got := fails
+			if err == nil {
+				var ids []string
+				for _, row := range res.Table.Rows {
+					ids = append(ids, row[0].Str())
+				}
+				got = strings.Join(ids, " ")
+			} else if de, ok := errors.AsType[*diag.Error](err); !ok || de.Kind != diag.Conversion {
+				t.Fatalf("Execute: %v, want a conversion", err)
+			}
+			if got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+			if !withDuckDB {
+				return
+			}
+			answer := runDuckDB(t, "select coalesce(string_agg(id, ' ' order by id), '') from stdin where "+c.sql)
+			duck := fails
+			if answer.Err == "" {
+				duck = strings.Trim(string(answer.Rows[0][0]), `"`)
+			} else if !strings.HasPrefix(answer.Err, fails) {
+				t.Fatalf("DuckDB: %s", answer.Err)
+			}
+			if duck != c.want {
+				t.Errorf("DuckDB answers %q, want %q", duck, c.want)
+			}
+		})
+	}
+	dropped := &plan.Filter{Input: cellsScan(), Cond: and(&plan.IsNull{X: call("strptime", lit("zz"), lit("%H"))}, lit(false))}
+	if _, r, err := execute(&plan.Query{Root: dropped}, cells, nil); err != nil || len(r.ofQuery) != 1 {
+		t.Errorf("err = %v, want none, and one error kept for all the rows that fail and do not pass", err)
+	}
+}
+
+// DuckDB cannot show this: it takes no text that is not UTF-8.
+func TestCharacter_NotUTF8(t *testing.T) {
+	for n, want := range map[int64]string{1: "a", 2: "\xff", 3: "b", -2: "\xff", 4: ""} {
+		if got := character("a\xffb", n); got != want {
+			t.Errorf("character %d = %q, want %q", n, got, want)
+		}
+	}
+}

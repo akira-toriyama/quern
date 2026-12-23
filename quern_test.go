@@ -55,7 +55,7 @@ func TestRun_ErrorsAreTyped(t *testing.T) {
 		sql      string
 		wantKind string
 	}{
-		{name: "syntax this build does not run", input: board, sql: "select id from stdin order by n", wantKind: "unsupported-syntax"},
+		{name: "syntax this build does not run", input: board, sql: "select distinct id from stdin", wantKind: "unsupported-syntax"},
 		{name: "unknown column", input: board, sql: "select title from stdin", wantKind: "column-not-found"},
 		{name: "unknown place", input: `{"tasks":[]}`, sql: "select id from stdin.taks", wantKind: "column-not-found"},
 		{name: "unknown table", input: board, sql: "select id from board", wantKind: "table-not-found"},

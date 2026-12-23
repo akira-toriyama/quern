@@ -23,6 +23,8 @@ import (
 //   - with a string as text: Cast to VARCHAR gives the text inside the JSON.
 //   - with a number or a BOOLEAN as numbers: Cast to the type of KindNumber.
 //   - with each other by kind first: Compare, Order and AppendKey.
+//
+// JSONField and JSONElement look inside one.
 
 // JSONText returns JSON as a nested value keeps it (Value.WithSource) and as
 // JSON takes it: on one line without the spaces between its parts, and with
@@ -191,29 +193,79 @@ type jsonEntry struct{ key, text string }
 // of an object come in the order of their keys, because the order in which an
 // object is written means nothing.
 func jsonEntries(text string) []jsonEntry {
-	var entries []jsonEntry
-	object := text[0] == '{'
-	for pos := 1; ; {
-		for pos < len(text) && (jsonSpace(text[pos]) || text[pos] == ',') {
-			pos++
-		}
-		if pos >= len(text) || text[pos] == ']' || text[pos] == '}' {
-			break
-		}
-		var e jsonEntry
-		if object {
-			end := skipJSON(text, pos)
-			e.key = jsonString(text[pos:end])
-			pos = skipJSONSpace(text, skipJSONSpace(text, end)+1) // past the colon
-		}
-		end := skipJSON(text, pos)
-		e.text, pos = text[pos:end], end
-		entries = append(entries, e)
-	}
-	if object {
+	entries := slices.Collect(walkJSON(text))
+	if text[0] == '{' {
 		slices.SortStableFunc(entries, func(a, b jsonEntry) int { return strings.Compare(a.key, b.key) })
 	}
 	return entries
+}
+
+// walkJSON returns the entries of an array or an object as they are written.
+func walkJSON(text string) iter.Seq[jsonEntry] {
+	return func(yield func(jsonEntry) bool) {
+		object := text[0] == '{'
+		for pos := 1; ; {
+			for pos < len(text) && (jsonSpace(text[pos]) || text[pos] == ',') {
+				pos++
+			}
+			if pos >= len(text) || text[pos] == ']' || text[pos] == '}' {
+				return
+			}
+			var e jsonEntry
+			if object {
+				end := skipJSON(text, pos)
+				e.key = jsonString(text[pos:end])
+				pos = skipJSONSpace(text, skipJSONSpace(text, end)+1) // past the colon
+			}
+			end := skipJSON(text, pos)
+			e.text, pos = text[pos:end], end
+			if !yield(e) {
+				return
+			}
+		}
+	}
+}
+
+// JSONField returns what an object of a column that mixes types has under name,
+// as a JSON. The name has to match in upper and lower case. It returns NULL when
+// the object does not have the key and when text is no object. A null in the
+// object is not NULL, as in DuckDB: it is a JSON, which only a cast makes NULL.
+func JSONField(text, name string) Value {
+	text = strings.TrimFunc(text, isJSONSpace)
+	if rankJSON(text) != jsonObject {
+		return Null
+	}
+	for e := range walkJSON(text) {
+		if e.key == name {
+			return JSON(e.text)
+		}
+	}
+	return Null
+}
+
+// JSONElement returns element n of an array of a column that mixes types, as a
+// JSON. It counts from 1, and from the end when n is negative, as in a LIST
+// (D-013 in docs/duckdb-differences.md); DuckDB counts from 0 here. It returns
+// NULL when there is no such element and when text is no array.
+func JSONElement(text string, n int64) Value {
+	text = strings.TrimFunc(text, isJSONSpace)
+	if rankJSON(text) != jsonArray || n == 0 {
+		return Null
+	}
+	if n < 0 {
+		for range walkJSON(text) {
+			n++
+		}
+		if n++; n <= 0 {
+			return Null
+		}
+	}
+	for e := range walkJSON(text) {
+		if n--; n == 0 {
+			return JSON(e.text)
+		}
+	}
+	return Null
 }
 
 // readJSONNumber returns a number of JSON as a value of KindNumber. A whole

@@ -94,6 +94,132 @@ func TestRun_Project(t *testing.T) {
 	}
 }
 
+// Execute counts the rows before the LIMIT, and a LIMIT never stops the filter.
+func TestExecute_FilterSortLimit(t *testing.T) {
+	notNull := &plan.Filter{Input: scan(), Cond: &plan.IsNull{X: column(1), Negated: true}}
+	byPriority := &plan.Sort{Input: notNull, Keys: []plan.SortKey{{Expr: column(1)}}}
+	cases := []struct {
+		name        string
+		root        plan.Node
+		want        string
+		wantMatched int
+	}{
+		{"filter keeps the order of the input", project(notNull, 0), "id VARCHAR\nt-2\nt-3", 2},
+		{"sort by a column that is not selected", project(byPriority, 0), "id VARCHAR\nt-3\nt-2", 2},
+		{"limit", project(&plan.Limit{Input: byPriority, Count: 1, HasCount: true}, 0), "id VARCHAR\nt-3", 2},
+		{"limit and offset", project(&plan.Limit{Input: scan(), Count: 1, HasCount: true, Offset: 1}, 0), "id VARCHAR\nt-1", 3},
+		{"offset past the end", project(&plan.Limit{Input: scan(), Offset: 9}, 0), "id VARCHAR", 3},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := Execute(&plan.Query{Root: c.root}, board, nil)
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			if text(got.Table) != c.want || got.Matched != c.wantMatched {
+				t.Errorf("result:\n%s\nmatched %d, want:\n%s\nmatched %d", text(got.Table), got.Matched, c.want, c.wantMatched)
+			}
+		})
+	}
+}
+
+// The keys of a sort count from the first to the last, NULL has its place in
+// each, and rows that are equal keep the order of the input.
+func TestExecute_Sort(t *testing.T) {
+	key := func(e plan.Expr, desc, nullsFirst bool) plan.SortKey {
+		return plan.SortKey{Expr: e, Desc: desc, NullsFirst: nullsFirst}
+	}
+	cases := []struct {
+		name string
+		keys []plan.SortKey
+		want string
+	}{
+		{"n", []plan.SortKey{key(col("n"), false, false)}, "r4 r1 r2 r3"},
+		{"n desc", []plan.SortKey{key(col("n"), true, false)}, "r2 r1 r4 r3"},
+		{"n nulls first", []plan.SortKey{key(col("n"), false, true)}, "r3 r4 r1 r2"},
+		{"n desc nulls first", []plan.SortKey{key(col("n"), true, true)}, "r3 r2 r1 r4"},
+		{"b, n", []plan.SortKey{key(col("b"), false, false), key(col("n"), false, false)}, "r2 r4 r1 r3"},
+		{"b desc", []plan.SortKey{key(col("b"), true, false)}, "r1 r4 r2 r3"},
+		{"an expression", []plan.SortKey{key(cmp(col("n"), plan.Eq, lit(1)), true, false)}, "r1 r2 r4 r3"},
+		// By type first: numbers, then texts (D-013).
+		{"a column that mixes types", []plan.SortKey{key(col("m"), false, false)}, "r4 r1 r2 r3"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := &plan.Project{Input: &plan.Sort{Input: cellsScan(), Keys: c.keys}, Items: []plan.Item{{Name: "id", Expr: col("id")}}}
+			res, err := Execute(&plan.Query{Root: root}, cells, nil)
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			var ids []string
+			for _, row := range res.Table.Rows {
+				ids = append(ids, row[0].Str())
+			}
+			if got := strings.Join(ids, " "); got != c.want {
+				t.Errorf("order = %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+// An error names the row of the input, also after other operators have moved
+// the rows.
+func TestExecute_NamesTheRowOfTheInput(t *testing.T) {
+	bad := []plan.Item{{Name: "v", Expr: cast(col("p"), value.DateType)}}
+	sorted := &plan.Sort{Input: cellsScan(), Keys: []plan.SortKey{{Expr: col("n"), Desc: true}}}
+	filtered := &plan.Filter{Input: cellsScan(), Cond: cmp(col("id"), plan.Eq, lit("r4"))}
+	cases := []struct {
+		name  string
+		input plan.Node
+		want  string
+	}{
+		{"filter", filtered, "row 4 of the input: "},
+		{"sort", sorted, "row 2 of the input: "},
+		{"offset", &plan.Limit{Input: cellsScan(), Offset: 3}, "row 4 of the input: "},
+		{"filter, sort and offset", &plan.Limit{Input: &plan.Sort{Input: filtered, Keys: sorted.Keys}}, "row 4 of the input: "},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := Execute(&plan.Query{Root: &plan.Project{Input: c.input, Items: bad}}, cells, nil)
+			if err == nil || !strings.HasPrefix(err.Error(), c.want) {
+				t.Errorf("error = %v, want it to start with %q", err, c.want)
+			}
+		})
+	}
+}
+
+// The query depends on the zone if a time was read or converted in it, and not
+// because the input has times.
+func TestExecute_ZoneUsed(t *testing.T) {
+	cases := []struct {
+		name string
+		e    plan.Expr
+		want bool
+	}{
+		{"a time of the input", col("u"), false},
+		{"two times of the input", cmp(col("u"), plan.Gt, col("u")), false},
+		{"a date read as a midnight", cast(col("d"), value.TimestampTZType), true},
+		{"a time as a text", cast(col("u"), value.VarcharType), true},
+		{"a time as its own text", call("coalesce", col("u"), lit("-")), false},
+		{"a date as a text", cast(col("d"), value.VarcharType), false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := &plan.Project{Input: cellsScan(), Items: []plan.Item{{Name: "v", Expr: c.e}}}
+			res, err := Execute(&plan.Query{Root: root}, cells, tokyo)
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			if res.ZoneUsed != c.want {
+				t.Errorf("ZoneUsed = %v, want %v", res.ZoneUsed, c.want)
+			}
+			if res.Table.Zone != tokyo {
+				t.Errorf("Zone = %v, want that of the query", res.Table.Zone)
+			}
+		})
+	}
+}
+
 // The renderer prints a computed TIMESTAMPTZ in the zone of the input.
 func TestRun_KeepsTheZoneOfTheInput(t *testing.T) {
 	in := board
@@ -118,7 +244,6 @@ func TestRun_LeavesTheInputRowsAlone(t *testing.T) {
 
 func TestRun_Errors(t *testing.T) {
 	at := diag.Span{Offset: 21, Length: 9}
-	isNull := &plan.IsNull{Span: at, X: column(1)}
 	cases := []struct {
 		name     string
 		root     plan.Node
@@ -127,24 +252,11 @@ func TestRun_Errors(t *testing.T) {
 		wantSpan *diag.Span
 	}{
 		{
-			name:     "filter",
-			root:     project(&plan.Filter{Input: scan(), Cond: isNull}, 0),
-			wantKind: diag.UnsupportedSyntax, wantMsg: "WHERE is not supported yet", wantSpan: &at,
-		},
-		{
-			name:     "sort",
-			root:     project(&plan.Sort{Input: scan(), Keys: []plan.SortKey{{Expr: isNull}}}, 0),
-			wantKind: diag.UnsupportedSyntax, wantMsg: "ORDER BY is not supported yet", wantSpan: &at,
-		},
-		{
-			name:     "limit",
-			root:     project(&plan.Limit{Span: at, Input: scan(), Count: 1, HasCount: true}, 0),
-			wantKind: diag.UnsupportedSyntax, wantMsg: "LIMIT is not supported yet", wantSpan: &at,
-		},
-		{
-			name:     "an expression that is not a column",
-			root:     &plan.Project{Input: scan(), Items: []plan.Item{{Name: "x", Expr: isNull}}},
-			wantKind: diag.UnsupportedSyntax, wantMsg: "an expression other than a column is not supported yet", wantSpan: &at,
+			name: "a value that does not convert, with the number of its row",
+			root: &plan.Project{Input: scan(), Items: []plan.Item{
+				{Name: "d", Expr: &plan.Cast{Span: at, X: column(0), To: value.DateType}},
+			}},
+			wantKind: diag.Conversion, wantMsg: "row 1 of the input: the string 't-2' cannot be converted to DATE", wantSpan: &at,
 		},
 		{
 			name: "a column the rows do not have",
@@ -153,6 +265,8 @@ func TestRun_Errors(t *testing.T) {
 			}},
 			wantKind: diag.Internal, wantMsg: `column "lane" is bound to position 2 of a row with 2 values`,
 		},
+		{name: "a call that fails without a column", root: &plan.Project{Input: scan(), Items: []plan.Item{{Name: "t", Expr: call("strptime", lit("zz"), lit("%H"))}}},
+			wantKind: diag.Conversion, wantMsg: "the string 'zz' does not fit the format '%H': at 'zz', there is no number for %H", wantSpan: &diag.Span{}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
