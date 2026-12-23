@@ -196,8 +196,9 @@ func (b *binder) selectItem(item ast.SelectItem) ([]plan.Item, error) {
 	} else if col, ok := x.(*plan.Column); ok && col.Span == item.Expr.Pos() {
 		// Behind an alias, the column has the span of the place where the alias
 		// was given, and the name is the alias as written.
+		// As in DuckDB, a column written in another case has its own name as an alias.
+		b.outputs = append(b.outputs, output{name: col.Name, isAlias: name != col.Name, expr: x})
 		name = col.Name
-		b.outputs = append(b.outputs, output{name: name, expr: x})
 	}
 	return []plan.Item{{Span: item.Span, Name: name, Expr: x}}, nil
 }

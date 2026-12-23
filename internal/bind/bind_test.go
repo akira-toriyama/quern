@@ -187,6 +187,7 @@ func TestBind(t *testing.T) {
 		{"order by a column of the result after the word alias", board, "select id from stdin order by alias.ID", "id=id#0:VARCHAR | sort id#0"},
 		{"order by the column of the table and not its alias", board, "select n as id from stdin order by stdin.id", "id=n#2:BIGINT | sort id#0"},
 		{"order by the last alias of a name", board, "select n as a, lane as a from stdin order by a", "a=n#2:BIGINT, a=lane#1:VARCHAR | sort lane#1"},
+		{"order by a column in another case and not the alias before it", board, "select n as id, ID, alias.id as x from stdin order by id", "id=n#2:BIGINT, id=id#0:VARCHAR, x=id#0:VARCHAR | sort id#0"},
 		{"order by an alias and not the column beside it", board, "select id, n as id from stdin order by id", "id=id#0:VARCHAR, id=n#2:BIGINT | sort n#2"},
 		{"inside an expression a column goes first", board, "select steps as tags, facet as f from stdin order by tags[1], (f).workspace",
 			"tags=steps#5:STRUCT(\"text\" VARCHAR, done BOOLEAN)[], f=facet#4:STRUCT(workspace VARCHAR, tags VARCHAR[], frame STRUCT(w DOUBLE)) | sort tags#3[1], facet#4.workspace#0"},
