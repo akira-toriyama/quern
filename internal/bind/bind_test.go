@@ -171,10 +171,12 @@ func TestBind(t *testing.T) {
 		{"an alias", board, `select id as key, facet.workspace "Work Space", tags[1] t from stdin`, "key=id#0:VARCHAR, Work Space=facet#4.workspace#0:VARCHAR, t=tags#3[1]:VARCHAR"},
 		{"an alias of an earlier item", board, "select id as a, A, a as c, alias.a as d, tags as e, e[1] from stdin",
 			"a=id#0:VARCHAR, A=id#0:VARCHAR, c=id#0:VARCHAR, d=id#0:VARCHAR, e=tags#3:VARCHAR[], e[1]=tags#3[1]:VARCHAR"},
-		{"the last alias of a name", board, "select id as a, n as a, a as b, lane as A, a as c from stdin", "a=id#0:VARCHAR, a=n#2:BIGINT, b=n#2:BIGINT, A=lane#1:VARCHAR, c=lane#1:VARCHAR"},
+		{"the last alias of a name", board, "select id as a, lane as A, a as c from stdin", "a=id#0:VARCHAR, A=lane#1:VARCHAR, c=lane#1:VARCHAR"},
 		{"a column goes before an alias", board, "select id as n, N as x from stdin", "n=id#0:VARCHAR, x=n#2:BIGINT"},
 		{"a column called alias goes before the word", stdin(field("alias", value.StructOf(field("a", value.DateType))), field("n", value.BigIntType)),
-			"select n as a, alias.a as b from stdin", "a=n#1:BIGINT, b=alias#0.a#0:DATE"},
+			"select n as a, alias.a as b from stdin order by alias.a, (alias).a", "a=n#1:BIGINT, b=alias#0.a#0:DATE | sort n#1, alias#0.a#0"},
+		{"a column called main", stdin(field("main", value.StructOf(field("stdin", value.StructOf(field("k", value.DateType))))), field("id", value.BigIntType)),
+			"select main.stdin.k, main.stdin from stdin", "k=main#0.stdin#0.k#0:DATE, stdin=main#0.stdin#0:STRUCT(k DATE)"},
 
 		{"order by columns", board, "select id from stdin order by n desc, stdin.lane, facet.frame.w nulls first, tags[1] desc nulls last",
 			"id=id#0:VARCHAR | sort n#2 desc, lane#1, facet#4.frame#2.w#0 nulls first, tags#3[1] desc"},
@@ -182,6 +184,7 @@ func TestBind(t *testing.T) {
 		{"order by a position after a star", board, "select facet.*, n from stdin order by 3, 4 desc",
 			"workspace=facet#4.workspace#0:VARCHAR, tags=facet#4.tags#1:VARCHAR[], frame=facet#4.frame#2:STRUCT(w DOUBLE), n=n#2:BIGINT | sort facet#4.frame#2, n#2 desc"},
 		{"order by an alias", board, "select n as id, lane as p from stdin order by id, P, alias.p", "id=n#2:BIGINT, p=lane#1:VARCHAR | sort n#2, lane#1, lane#1"},
+		{"order by a column of the result after the word alias", board, "select id from stdin order by alias.ID", "id=id#0:VARCHAR | sort id#0"},
 		{"order by the column of the table and not its alias", board, "select n as id from stdin order by stdin.id", "id=n#2:BIGINT | sort id#0"},
 		{"order by the last alias of a name", board, "select n as a, lane as a from stdin order by a", "a=n#2:BIGINT, a=lane#1:VARCHAR | sort lane#1"},
 		{"order by an alias and not the column beside it", board, "select id, n as id from stdin order by id", "id=id#0:VARCHAR, id=n#2:BIGINT | sort n#2"},
@@ -254,7 +257,7 @@ func TestBind_OpenSourceTakesNamesOnTrust(t *testing.T) {
 	cases := []struct {
 		name, sql, want string
 	}{
-		{"columns", "select id, stdin.lane, ID, id from stdin", `id=id#0:"NULL", lane=lane#1:"NULL", ID=ID#2:"NULL", id=id#0:"NULL"`},
+		{"columns", "select id, stdin.lane, ID, id, stdin.Id from stdin", `id=id#0:"NULL", lane=lane#1:"NULL", ID=ID#2:"NULL", id=id#0:"NULL", Id=Id#3:"NULL"`},
 		{"star", "select * exclude (nope) from stdin", ""},
 		{"places in a column", "select facet.workspace, tags[1], nope.*, a.b.c from stdin", `workspace=null:"NULL", tags[1]=null:"NULL", c=null:"NULL"`},
 		{"aliases", "select b as a, a as b, alias.a from stdin order by a, n, 1", `a=b#0:"NULL", b=b#0:"NULL", a=b#0:"NULL" | sort b#0, n#1, b#0`},
@@ -334,6 +337,8 @@ func TestBind_Errors(t *testing.T) {
 		{board, "select lane as t, «T» from stdin as t", diag.UnsupportedSyntax, "a whole row as a value (T) is not supported yet", "", nil},
 		{board, "select «Current_Date» from stdin", diag.UnsupportedSyntax, "current_date is not supported yet", "", nil},
 		{board, "select «main.stdin».id from stdin", diag.UnsupportedSyntax, "a schema in front of the table is not supported yet", "select stdin.id from stdin", nil},
+		{Source{Name: "stdin", Columns: []value.Field{field("main", value.StructOf(field("stdin", value.StructOf(field("id", value.DateType)))))}, Names: []string{"id", "main"}},
+			"select «main.stdin».id from stdin", diag.UnsupportedSyntax, "a schema in front of the table is not supported yet", "select stdin.id from stdin", nil},
 		{board, "select id, «memory.main.stdin».facet.workspace from stdin", diag.UnsupportedSyntax, "a schema in front of the table is not supported yet", "select id, stdin.facet.workspace from stdin", nil},
 
 		{board, "select id, «lnae» from stdin", diag.ColumnNotFound, `column "lnae" not found in stdin`, "", names("lane", "n", "facet", "closed", "meta")},
@@ -347,17 +352,19 @@ func TestBind_Errors(t *testing.T) {
 		{board, "select «main».t.id from stdin as t", diag.ColumnNotFound, `"main" is neither a column nor the table t`, "", names("lane", "meta", "tags")},
 		{board, "select facet.«wrkspace» from stdin", diag.ColumnNotFound, `facet has no field "wrkspace"`, "", names("workspace", "frame")},
 		{board, "select steps[1].«txet» from stdin", diag.ColumnNotFound, `steps[1] has no field "txet"`, "", names("text", "done")},
-		{board, "select «y» as x, id as y from stdin", diag.ColumnNotFound, `"y" is an alias that only the items after it can use, and there is no column of that name`, "", names("closed")},
-		{board, "select «y» as y from stdin", diag.ColumnNotFound, `"y" is an alias that only the items after it can use, and there is no column of that name`, "", names("closed")},
-		{board, "select alias.«y», id as y from stdin", diag.ColumnNotFound, `"y" is an alias that only the items after it can use, and there is no column of that name`, "", names("closed")},
+		{board, "select «y» as x, id as y from stdin", diag.ColumnNotFound, `"y" means the last alias of that name, which only the items after it can use, and there is no column of that name`, "", names("closed")},
+		{board, "select «y» as y from stdin", diag.ColumnNotFound, `"y" means the last alias of that name, which only the items after it can use, and there is no column of that name`, "", names("closed")},
+		{board, "select id as y, «y» as z, n as Y from stdin", diag.ColumnNotFound, `"y" means the last alias of that name, which only the items after it can use, and there is no column of that name`, "", names("closed")},
+		{board, "select id as y, «y» as y from stdin", diag.ColumnNotFound, `"y" means the last alias of that name, which only the items after it can use, and there is no column of that name`, "", names("closed")},
+		{board, "select alias.«y», id as y from stdin", diag.ColumnNotFound, `"y" means the last alias of that name, which only the items after it can use, and there is no column of that name`, "", names("closed")},
 		{board, "select facet.workspace from stdin order by «workspace»", diag.ColumnNotFound, `column "workspace" not found in stdin`, "", names("closed")},
 
-		{both, "select «Id» from stdin", diag.ColumnNotFound, `"Id" could be any of ` + allColumns + ` ("id", "ID"): write it as the input spells it`, "", names("id", "ID")},
-		{both, "select stdin.«Id» from stdin", diag.ColumnNotFound, `"Id" could be any of ` + allColumns + ` ("id", "ID"): write it as the input spells it`, "", names("id", "ID")},
-		{both, "select * exclude («Id») from stdin", diag.ColumnNotFound, `"Id" could be any of ` + allColumns + ` ("id", "ID"): write it as the input spells it`, "", names("id", "ID")},
-		{stdin(field("o", value.StructOf(field("ab", value.DateType), field("AB", value.DateType)))), "select o.«Ab» from stdin", diag.ColumnNotFound, `"Ab" could be any of the keys of o that differ from it only in case ("ab", "AB"): write it as the input spells it`, "", names("ab", "AB")},
-		{stdin(field("o", mixed(field("ab", value.JSONType), field("AB", value.JSONType)))), "select o.«Ab» from stdin", diag.ColumnNotFound, `"Ab" could be any of the keys of o that differ from it only in case ("ab", "AB"): write it as the input spells it`, "", names("ab", "AB")},
-		{board, "select n as Key, id as KEY from stdin order by «key»", diag.ColumnNotFound, `"key" could be any of the columns of the result that differ from it only in case ("Key", "KEY"): write it as the input spells it`, "", names("Key", "KEY")},
+		{both, "select «Id» from stdin", diag.ColumnNotFound, `"Id" could be any of ` + allColumns + ` ("id", "ID"): use the spelling of one of them`, "", names("id", "ID")},
+		{both, "select stdin.«Id» from stdin", diag.ColumnNotFound, `"Id" could be any of ` + allColumns + ` ("id", "ID"): use the spelling of one of them`, "", names("id", "ID")},
+		{both, "select * exclude («Id») from stdin", diag.ColumnNotFound, `"Id" could be any of ` + allColumns + ` ("id", "ID"): use the spelling of one of them`, "", names("id", "ID")},
+		{stdin(field("o", value.StructOf(field("ab", value.DateType), field("AB", value.DateType)))), "select o.«Ab» from stdin", diag.ColumnNotFound, `"Ab" could be any of the keys of o that differ from it only in case ("ab", "AB"): use the spelling of one of them`, "", names("ab", "AB")},
+		{stdin(field("o", mixed(field("ab", value.JSONType), field("AB", value.JSONType)))), "select o.«Ab» from stdin", diag.ColumnNotFound, `"Ab" could be any of the keys of o that differ from it only in case ("ab", "AB"): use the spelling of one of them`, "", names("ab", "AB")},
+		{board, "select n as Key, id as KEY from stdin order by «key»", diag.ColumnNotFound, `"key" could be any of the columns of the result that differ from it only in case ("Key", "KEY"): use the spelling of one of them`, "", names("Key", "KEY")},
 		{board, "select * exclude («ID_1») from stdin", diag.ColumnNotFound, "EXCLUDE names ID_1, which is not in the *", "", names("id")},
 		{board, "select * exclude («nope.id») from stdin", diag.ColumnNotFound, "EXCLUDE names nope.id, which is not in the *", "", names("id")},
 		{board, "select * exclude («stdin.id») from stdin as t", diag.ColumnNotFound, "EXCLUDE names stdin.id, which is not in the *", "", names("id")},
@@ -433,7 +440,7 @@ func TestPlaceNotFound(t *testing.T) {
 		{"select id from stdin.«TAKS»", 0, []string{"total", "tasks"}, `stdin has no key "TAKS"`, []string{"tasks"}},
 		{"select id from Stdin.data.«itms».x", 1, []string{"items"}, `Stdin.data has no key "itms"`, []string{"items"}},
 		{"select id from stdin.a.«b»", 1, nil, `stdin.a is no object in any row, so it has no key "b"`, nil},
-		{"select id from stdin.«Tasks»", 0, []string{"tasks", "TASKS", "x"}, `"Tasks" could be any of the keys of stdin that differ from it only in case ("tasks", "TASKS"): write it as the input spells it`, []string{"tasks", "TASKS"}},
+		{"select id from stdin.«Tasks»", 0, []string{"tasks", "TASKS", "x"}, `"Tasks" could be any of the keys of stdin that differ from it only in case ("tasks", "TASKS"): use the spelling of one of them`, []string{"tasks", "TASKS"}},
 	}
 	for _, c := range cases {
 		t.Run(c.sql, func(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 )
 
 // candidateCases are misspelled names and what DuckDB 2.0.1 lists as its
-// "Candidate bindings" or "Candidate Entries". measured on 2026-12-23.
+// "Candidate bindings" or "Candidate Entries". Measured on 2026-12-23.
 //
 // The keys of an input are those of both a row and the object m in it, so that
 // one list serves the columns and the fields.
@@ -20,7 +20,7 @@ var candidateCases = []struct {
 	want []string
 }{
 	{similarKeys, "select priorty from stdin", []string{"priority", "prio", "pri", "repository", "id"}},
-	// DuckDB lists none if the table is in front, and quern the same as without.
+	// Here DuckDB lists priority, prio and pri: see similar.
 	{similarKeys, "select stdin.priorty from stdin", []string{"priority", "prio", "pri", "repository", "id"}},
 	{similarKeys, "select id from stdin order by priorty", []string{"priority", "prio", "pri", "repository", "id"}},
 	{similarKeys, "select ttile from stdin", []string{"title", "pri"}},

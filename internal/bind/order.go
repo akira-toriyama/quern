@@ -30,8 +30,11 @@ func (b *binder) sorted(q *ast.Query, items []plan.Item) (plan.Node, error) {
 // sortKey binds an entry of ORDER BY: the number of a column of the result, a
 // name, or an expression.
 func (b *binder) sortKey(e ast.Expr, items []plan.Item) (plan.Expr, error) {
-	if ref, ok := e.(*ast.ColumnRef); ok && len(ref.Path) == 1 {
-		return b.output(ref.Path[0])
+	if ref, ok := e.(*ast.ColumnRef); ok {
+		if x, err := b.output(ref.Path); x != nil || err != nil {
+			return x, err
+		}
+		return b.ref(ref)
 	}
 	c, ok := constant(e)
 	if !ok {

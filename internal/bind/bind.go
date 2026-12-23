@@ -15,8 +15,8 @@
 //
 //   - `a.b` is the column b of the table a, or else the field b of the column a.
 //   - In the select list, a column goes before the alias of an earlier item.
-//   - In ORDER BY, a name alone goes to the columns of the result first
-//     (output). Inside a larger expression it means what it means in the select
+//   - In ORDER BY, `x` and `alias.x` go to the columns of the result first
+//     (output). Inside a larger expression they mean what they mean in the select
 //     list.
 //
 // # What it does not bind

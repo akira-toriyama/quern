@@ -17,7 +17,9 @@ const (
 // as DuckDB 2.0.1 chooses and orders them. There is always one if names has any.
 //
 // DuckDB compares the name of a column as it is written, and that of a field or
-// of a column after EXCLUDE in lower case. The caller does the same.
+// of a column after EXCLUDE in lower case. The caller does the same. For a column
+// with its table in front, DuckDB counts edits instead. quern does not, so that
+// the table in front changes no suggestion.
 func similar(names []string, name string) []string {
 	type scored struct {
 		name  string

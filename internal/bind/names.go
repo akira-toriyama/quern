@@ -34,7 +34,7 @@ func find(names []string, name string) (at int, several []string) {
 // ambiguous is the error for a name that find has several names for. what says
 // what those are.
 func ambiguous(name ast.Ident, what string, several []string) error {
-	return diag.Errorf(diag.ColumnNotFound, "%q could be any of the %s that differ from it only in case (%s): write it as the input spells it",
+	return diag.Errorf(diag.ColumnNotFound, "%q could be any of the %s that differ from it only in case (%s): use the spelling of one of them",
 		name.Name, what, quoted(several)).
 		At(name.Span).
 		WithCandidates(several...)
@@ -45,6 +45,15 @@ func (b *binder) ref(ref *ast.ColumnRef) (plan.Expr, error) {
 	path := ref.Path
 	if len(path) == 1 {
 		return b.single(path[0])
+	}
+	schema := b.schema(path)
+	if schema > 0 && schema+1 < len(path) {
+		// DuckDB looks for the table furthest to the right first, so this goes
+		// before a column called main. The column after the table may not be loaded,
+		// because Reads does not know a schema.
+		if at, several := find(b.names(), path[schema+1].Name); at >= 0 || len(several) > 0 {
+			return nil, schemaInFront(b.sql, path[0].Span, path[schema])
+		}
 	}
 	if b.isTable(path[0]) {
 		if col, err := b.column(path[1], ref.Path[0].Span); col != nil || err != nil {
@@ -58,14 +67,13 @@ func (b *binder) ref(ref *ast.ColumnRef) (plan.Expr, error) {
 			return b.fields(col, err, path, 1)
 		}
 	}
-	if len(path) == 2 && value.EqualName(path[0].Name, "alias") {
-		// DuckDB 2.0 reads `alias.x` as the alias x.
-		if x, err := b.alias(path[1]); x != nil || err != nil {
+	if name, ok := aliasName(path); ok {
+		if x, err := b.alias(name); x != nil || err != nil {
 			return x, err
 		}
 	}
-	if n := b.schema(path); n > 0 {
-		return nil, schemaInFront(b.sql, path[0].Span, path[n])
+	if schema > 0 {
+		return nil, schemaInFront(b.sql, path[0].Span, path[schema])
 	}
 	if b.src.Open {
 		return b.fields(b.trust(path[0], path[0].Span), nil, path, 1)
@@ -74,6 +82,18 @@ func (b *binder) ref(ref *ast.ColumnRef) (plan.Expr, error) {
 		return nil, b.unknownColumn(path[1])
 	}
 	return nil, b.unknownParent(path[0])
+}
+
+// aliasName returns the part of path that can be an alias: x of `x`, and also of
+// `alias.x`, which DuckDB 2.0 has for an alias. ok is false for any other path.
+func aliasName(path []ast.Ident) (name ast.Ident, ok bool) {
+	switch {
+	case len(path) == 1:
+		return path[0], true
+	case len(path) == 2 && value.EqualName(path[0].Name, "alias"):
+		return path[1], true
+	}
+	return ast.Ident{}, false
 }
 
 // fields binds the names of path from the one at next on, as fields of the
@@ -143,14 +163,15 @@ func (b *binder) schema(path []ast.Ident) int {
 // column finds the column called name, whose table is at table or which starts
 // there itself. Without one, it is nil, or over an open source a new column.
 func (b *binder) column(name ast.Ident, start diag.Span) (*plan.Column, error) {
+	if b.src.Open {
+		return b.trust(name, start), nil
+	}
 	at, several := find(fieldNames(b.scan.Cols), name.Name)
 	switch {
 	case len(several) > 0:
 		return nil, ambiguous(name, "columns", several)
 	case at >= 0:
 		return b.columnAt(at, start.Cover(name.Span)), nil
-	case b.src.Open:
-		return b.trust(name, start), nil
 	}
 	return nil, nil
 }
@@ -173,32 +194,36 @@ func (b *binder) trust(name ast.Ident, start diag.Span) *plan.Column {
 }
 
 // alias returns the expression that an earlier item of the select list, or in
-// another clause any item, gives the alias name to. The last one counts, and
-// case does not, as in DuckDB. Without one it is nil. If only this item or a
-// later one has the alias, that is an error, unless nothing is known about the
-// columns.
+// another clause any item, gives the alias name to. Without one it is nil. As in
+// DuckDB, case does not count, and only the last item with the alias does: if
+// that is this one or a later one, it is an error, even if an earlier one has the
+// alias too. Over an open source it is none, because a column can have the name.
 //
 // A column of the same name goes first, so the caller asks for that before.
 func (b *binder) alias(name ast.Ident) (plan.Expr, error) {
+	for _, item := range b.later {
+		if !b.src.Open && item.Alias != nil && value.EqualName(item.Alias.Name, name.Name) {
+			return nil, diag.Errorf(diag.ColumnNotFound, "%q means the last alias of that name, which only the items after it can use, and there is no column of that name", name.Name).
+				At(name.Span).
+				WithCandidates(similar(b.names(), name.Name)...)
+		}
+	}
 	for _, o := range slices.Backward(b.outputs) {
 		if o.isAlias && value.EqualName(o.name, name.Name) {
 			return o.expr, nil
 		}
 	}
-	for _, item := range b.later {
-		if !b.src.Open && item.Alias != nil && value.EqualName(item.Alias.Name, name.Name) {
-			return nil, diag.Errorf(diag.ColumnNotFound, "%q is an alias that only the items after it can use, and there is no column of that name", name.Name).
-				At(name.Span).
-				WithCandidates(similar(b.names(), name.Name)...)
-		}
-	}
 	return nil, nil
 }
 
-// output binds a name alone in ORDER BY. The columns of the result go first,
-// and among them one with the same spelling. An alias goes before the column of
-// the input whose name it has.
-func (b *binder) output(name ast.Ident) (plan.Expr, error) {
+// output returns the column of the result that `x` or `alias.x` in ORDER BY
+// means, or nil if there is none. One with the same spelling goes first, and an
+// alias goes before the column of the input whose name it has.
+func (b *binder) output(path []ast.Ident) (plan.Expr, error) {
+	name, ok := aliasName(path)
+	if !ok {
+		return nil, nil
+	}
 	for _, isAlias := range [...]bool{true, false} {
 		for _, o := range slices.Backward(b.outputs) {
 			if o.isAlias == isAlias && o.name == name.Name {
@@ -224,10 +249,12 @@ func (b *binder) output(name ast.Ident) (plan.Expr, error) {
 		return nil, ambiguous(name, "columns of the result", several)
 	case alias != nil:
 		return alias, nil
+	case len(several) == 1:
+		// It is a column of the input, and that may have one with this very
+		// spelling that is not in the result.
+		return b.single(name)
 	}
-	// It is a column of the input, and that may have one with this very spelling
-	// that is not in the result.
-	return b.single(name)
+	return nil, nil
 }
 
 // field binds `x.name`, which is at span.
