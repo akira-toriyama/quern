@@ -121,7 +121,7 @@ func TestRegexpFunctions_messages(t *testing.T) {
 
 // A pattern of the input that is not valid is no mistake in the SQL.
 func TestRegexpFunctions_patternOfTheInput(t *testing.T) {
-	impl, err := regexpFuncs.Funcs[0].Bind(argTypes(t, "regexp_matches(s, s)"))
+	impl, err := regexpFuncs.Funcs[0].Bind(operands(argTypes(t, "regexp_matches(s, s)")...))
 	if err != nil {
 		t.Fatal(err)
 	}

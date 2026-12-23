@@ -309,10 +309,10 @@ func parseClock(s string) (micros int64, pos int, ok bool) {
 	return hour*microsPerHour + minute*microsPerMinute + second*microsPerSecond + fraction, pos, true
 }
 
-// parseOffset reads a UTC offset at pos: a sign, two digits of hours, and
+// ParseOffset reads a UTC offset at pos: a sign, two digits of hours, and
 // optionally two of minutes and two of seconds, with or without colons. It
-// returns the offset in microseconds.
-func parseOffset(s string, pos int) (offset int64, end int, ok bool) {
+// returns the offset in microseconds. strptime reads its %z with it.
+func ParseOffset(s string, pos int) (offset int64, end int, ok bool) {
 	if pos+3 > len(s) || s[pos] != '+' && s[pos] != '-' {
 		return 0, pos, false
 	}
@@ -340,8 +340,9 @@ func parseOffset(s string, pos int) (offset int64, end int, ok bool) {
 	}
 	mm, ok := pair(pos)
 	if !ok {
-		// A colon promises minutes; without one the offset ends here.
-		return sign * offset, pos, !colons
+		// A colon promises minutes, and so does a digit that is not the last
+		// character. Without them the offset ends here.
+		return sign * offset, pos, !colons && (pos+2 > len(s) || !isDigit(s[pos]))
 	}
 	offset, pos = offset+mm*microsPerMinute, pos+2
 	if pos >= len(s) || !colons || s[pos] != ':' {
@@ -424,7 +425,7 @@ func parseAfterDate(s string, pos int) (clock int64, st stamp, ok bool) {
 	}
 	if s[pos] == 'Z' {
 		st.hasOffset, st.written, pos = true, "Z", pos+1
-	} else if offset, next, ok := parseOffset(s, pos); ok {
+	} else if offset, next, ok := ParseOffset(s, pos); ok {
 		st.offset, st.hasOffset, st.written, pos = offset, true, s[pos:next], next
 	} else {
 		if s[pos] != ' ' {

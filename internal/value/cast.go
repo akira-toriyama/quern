@@ -527,7 +527,7 @@ func castClock(s string) (Value, outcome) {
 	}
 	if pos = skipSpaces(s, pos); pos < len(s) && s[pos] == 'Z' {
 		pos++
-	} else if offset, end, ok := parseOffset(s, pos); ok {
+	} else if offset, end, ok := ParseOffset(s, pos); ok {
 		if offset <= -16*microsPerHour || offset >= 16*microsPerHour {
 			return Null, malformed
 		}

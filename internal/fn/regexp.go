@@ -23,23 +23,23 @@ var regexpFuncs = Group{Family: FamilyRegexp, Funcs: []*Func{
 		Name:    "regexp_matches",
 		Usage:   "regexp_matches(text, pattern [, options])",
 		Summary: "whether a part of the text matches; the option 'i' ignores case",
-		Bind: func(args []value.Type) (*Impl, error) {
+		Bind: byType(func(args []value.Type) (*Impl, error) {
 			return bindRegexp(regexpMatches, "regexp_matches(text, pattern [, 'options'])", args)
-		},
+		}),
 	},
 	{
 		Name:    "regexp_extract",
 		Usage:   "regexp_extract(text, pattern [, group] [, options])",
 		Summary: "the part of the text that matches, or a group of it from 1 to 9; empty without a match",
-		Bind:    bindRegexpExtract,
+		Bind:    byType(bindRegexpExtract),
 	},
 	{
 		Name:    "regexp_replace",
 		Usage:   "regexp_replace(text, pattern, new [, options])",
 		Summary: "the text with the first match replaced, or with the option 'g' every match; \\1 in new is group 1",
-		Bind: func(args []value.Type) (*Impl, error) {
+		Bind: byType(func(args []value.Type) (*Impl, error) {
 			return bindRegexp(regexpReplace, "regexp_replace(text, pattern, new [, 'options'])", args)
-		},
+		}),
 	},
 }}
 

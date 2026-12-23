@@ -159,10 +159,14 @@ type Field struct {
 	Typ   value.Type
 }
 
-// Element is `X[Index]`. What it reads depends on the type of X, as in DuckDB:
-// an element of a LIST counting from 1 (a negative index counts from the end),
-// the value under a key of a MAP, a character of a VARCHAR counting from 1, or
-// an element of a JSON array counting from 0. Out of range is NULL.
+// Element is `X[Index]`. What it reads depends on the type of X: an element of
+// a LIST or of an array in a JSON, the value under a key of a MAP, or a
+// character of a VARCHAR. Index is a whole number that counts from 1, or from
+// the end when it is negative; for a MAP it has the type of the keys, and for a
+// JSON it may be a VARCHAR, the key of an object. What is not there is NULL, but
+// the empty string for a character. All of it is as in DuckDB, except that
+// DuckDB counts the elements of a JSON from 0 (D-013 in
+// docs/duckdb-differences.md).
 type Element struct {
 	Span  diag.Span
 	X     Expr
@@ -173,12 +177,17 @@ type Element struct {
 // Cast converts X to the type To. Implicit marks a conversion the binder added
 // to make two types agree, which the query did not write. Try marks TRY_CAST: a
 // value that cannot be converted is NULL, where a Cast stops the query.
+//
+// AsWritten is only for a cast to VARCHAR that a function asked for
+// (fn.Impl.AsWritten). A date, a time or a UUID of the input then becomes the
+// string that the input has, and not DuckDB's form of the value.
 type Cast struct {
-	Span     diag.Span
-	X        Expr
-	To       value.Type
-	Implicit bool
-	Try      bool
+	Span      diag.Span
+	X         Expr
+	To        value.Type
+	Implicit  bool
+	Try       bool
+	AsWritten bool
 }
 
 // CompareOp is a comparison operator.

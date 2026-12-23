@@ -30,7 +30,7 @@ var stringFuncs = Group{Family: FamilyString, Funcs: []*Func{
 		Name:    "length",
 		Usage:   "length(text or list)",
 		Summary: "the number of characters of a text, or of elements of a list",
-		Bind:    bindLength,
+		Bind:    byType(bindLength),
 	},
 	textFunc(substringUsage, substringSummary, value.VarcharType, params(textParam, countParam).or(countParam), substringOf),
 	textFunc("substr"+strings.TrimPrefix(substringUsage, "substring"), "another name of substring", value.VarcharType, params(textParam, countParam).or(countParam), substringOf),
@@ -42,7 +42,7 @@ var stringFuncs = Group{Family: FamilyString, Funcs: []*Func{
 		Name:    "string_split",
 		Usage:   "string_split(text, separator)",
 		Summary: "the parts of the text between the separators, as a list",
-		Bind:    bindStringSplit,
+		Bind:    byType(bindStringSplit),
 	},
 	textFunc("starts_with(text, prefix)", "whether the text starts with another", value.BooleanType, params(textParam, textParam), textTest(strings.HasPrefix)),
 	textFunc("ends_with(text, suffix)", "whether the text ends with another", value.BooleanType, params(textParam, textParam), textTest(strings.HasSuffix)),
@@ -50,19 +50,19 @@ var stringFuncs = Group{Family: FamilyString, Funcs: []*Func{
 		Name:    "contains",
 		Usage:   "contains(text, part)",
 		Summary: "whether the text has another in it",
-		Bind:    bindContains,
+		Bind:    byType(bindContains),
 	},
 	{
 		Name:    "concat",
 		Usage:   "concat(value, ...)",
 		Summary: "the values as one text, without the NULLs; or the lists as one list",
-		Bind:    bindConcat,
+		Bind:    byType(bindConcat),
 	},
 	{
 		Name:    "concat_ws",
 		Usage:   "concat_ws(separator, value or list, ...)",
 		Summary: "the values and the elements of the lists as one text with a separator, without the NULLs",
-		Bind:    bindConcatWS,
+		Bind:    byType(bindConcatWS),
 	},
 }}
 
@@ -153,13 +153,13 @@ func (s signature) at(i int) param {
 // NULL. Its name is the one in usage.
 func textFunc(usage, summary string, result value.Type, sig signature, f func(args []value.Value) (value.Value, error)) *Func {
 	name, _, _ := strings.Cut(usage, "(")
-	return &Func{Name: name, Usage: usage, Summary: summary, Bind: func(args []value.Type) (*Impl, error) {
+	return &Func{Name: name, Usage: usage, Summary: summary, Bind: byType(func(args []value.Type) (*Impl, error) {
 		types, ok := sig.types(args)
 		if !ok {
 			return nil, sig.mismatch(usage, args)
 		}
 		return &Impl{Params: types, Result: result, Scalar: skipNulls(f)}, nil
-	}}
+	})}
 }
 
 func skipNulls(f func(args []value.Value) (value.Value, error)) func(Args) (value.Value, error) {

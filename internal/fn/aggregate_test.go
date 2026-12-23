@@ -154,7 +154,7 @@ func aggRun(t *testing.T, c aggCall, col aggColumn) (value.Type, value.Value, er
 	if c.separator != nil {
 		types = append(types, c.separator.typ)
 	}
-	impl, err := f.Bind(types)
+	impl, err := f.Bind(operands(types...))
 	if err != nil {
 		return value.Type{}, value.Null, err
 	}
@@ -443,7 +443,7 @@ func TestAggregates_SumOfBothInfinitiesIsNaN(t *testing.T) {
 // Every group has a state of its own.
 func TestAggregates_GroupsShareNothing(t *testing.T) {
 	for _, f := range aggregates {
-		impl, err := f.Bind([]value.Type{value.BigIntType})
+		impl, err := f.Bind(operands(value.BigIntType))
 		if err != nil {
 			t.Fatalf("%s: %v", f.Name, err)
 		}

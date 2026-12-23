@@ -8,7 +8,7 @@ import (
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
-func bindNothing([]value.Type) (*Impl, error) { return &Impl{Result: value.NullType}, nil }
+func bindNothing([]Operand) (*Impl, error) { return &Impl{Result: value.NullType}, nil }
 
 func TestNewTable_LookupIgnoresCase(t *testing.T) {
 	lower := &Func{Name: "lower", Bind: bindNothing}

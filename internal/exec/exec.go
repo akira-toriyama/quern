@@ -1,69 +1,267 @@
 // Package exec runs a plan over the rows of the input and returns the rows of
-// the result. It also counts what a query drops without saying so (a row lost
-// to a comparison with NULL) and reports the count as a warning.
+// the result. It also says what a query did without saying so, such as dropping
+// a row whose condition was NULL (dropped.go, compared.go, empty.go).
 //
 // It trusts the plan: names and types were settled by the binder, so nothing
 // here looks a name up or converts a type the plan did not ask for. It returns
-// values, never text: how a result is printed is not its concern.
+// values, never text: how a result is printed is not its concern. The time zone
+// is an argument, because only the command line knows the environment.
 //
-// An operator or an expression it cannot run yet is refused with
-// unsupported-syntax. This build runs a projection of columns over the scan.
+// An operator is run over all its rows before the next one starts. An
+// expression is first compiled to a function (eval.go), which then runs on each
+// row. One that it cannot run yet is refused with unsupported-syntax.
 package exec
 
 import (
+	"errors"
+	"slices"
+	"time"
+
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/plan"
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
-// Run executes q over the rows of in, whose columns are the ones q's Scan was
-// bound to. Without an ORDER BY the result keeps the order of the input. The
-// input rows are not changed. The error is a *diag.Error.
+// Result is what a query gave.
+type Result struct {
+	// Table has the rows of the result. Its Zone is the zone the query ran in.
+	Table value.Table
+	// Matched is the number of rows before LIMIT and OFFSET cut the result, and
+	// so the number of rows of Table when the query has neither.
+	Matched int
+	// ZoneUsed says that a time was read or converted in the time zone, so the
+	// result can be another one in another zone. It does not cover how a
+	// TIMESTAMPTZ of the result is printed.
+	ZoneUsed bool
+	Warnings []diag.Warning
+}
+
+// Run is Execute in the zone of the input.
 func Run(q *plan.Query, in value.Table) (value.Table, []diag.Warning, error) {
-	rows, err := run(q.Root, in)
+	res, err := Execute(q, in, in.Zone)
 	if err != nil {
 		return value.Table{}, nil, err
 	}
-	return value.Table{Columns: q.Root.Columns(), Rows: rows, Zone: in.Zone}, nil, nil
+	return res.Table, res.Warnings, nil
 }
 
-func run(n plan.Node, in value.Table) ([][]value.Value, error) {
+// Execute runs q over the rows of in, whose columns are the ones q's Scan was
+// bound to. zone is the time zone of the query, and nil is UTC. Without an ORDER
+// BY the result keeps the order of the input, and so do the rows that an ORDER
+// BY finds equal. The input rows are not changed.
+//
+// The error is a *diag.Error with the span of the expression that failed. One
+// that a value of the input caused has the number of its row in the message,
+// counted from 1 in the input.
+func Execute(q *plan.Query, in value.Table, zone *time.Location) (*Result, error) {
+	res, r, err := execute(q, in, zone)
+	if err != nil {
+		return nil, err
+	}
+	res.Warnings = notices(r.facts(len(res.Table.Rows)))
+	return res, nil
+}
+
+// execute is Execute without the notices.
+func execute(q *plan.Query, in value.Table, zone *time.Location) (*Result, *run, error) {
+	r := &run{query: q, in: in, zone: &value.Zone{Loc: zone}, matched: -1}
+	out, err := r.node(q.Root)
+	if err != nil {
+		return nil, nil, err
+	}
+	if r.matched < 0 {
+		r.matched = len(out.vals)
+	}
+	return &Result{
+		Table:    value.Table{Columns: q.Root.Columns(), Rows: out.vals, Zone: zone},
+		Matched:  r.matched,
+		ZoneUsed: r.zone.Used,
+	}, r, nil
+}
+
+// rows are the rows between two operators. from[i] is the row of the input that
+// vals[i] was made from, and a nil from means that row i was made from row i.
+type rows struct {
+	vals [][]value.Value
+	from []int
+}
+
+func (r rows) input(i int) int {
+	if r.from == nil {
+		return i
+	}
+	return r.from[i]
+}
+
+// pick returns the rows with the given positions, in their order.
+func (r rows) pick(positions []int) rows {
+	out := rows{vals: make([][]value.Value, len(positions)), from: make([]int, len(positions))}
+	for i, at := range positions {
+		out.vals[i], out.from[i] = r.vals[at], r.input(at)
+	}
+	return out
+}
+
+// run is one execution of a query. What it keeps besides the zone is for the
+// notices; see facts.
+type run struct {
+	query *plan.Query
+	in    value.Table
+	zone  *value.Zone
+	// matched is the number of rows before the outermost LIMIT, or -1.
+	matched int
+	where   *plan.Filter
+	kept    []int
+	null    []int
+	order   *plan.Sort
+	// ofQuery are the errors of constants, which are not about a row.
+	ofQuery []error
+}
+
+func (r *run) node(n plan.Node) (rows, error) {
 	switch n := n.(type) {
 	case *plan.Scan:
-		return in.Rows, nil
-	case *plan.Project:
-		rows, err := run(n.Input, in)
-		if err != nil {
-			return nil, err
-		}
-		out := make([][]value.Value, len(rows))
-		for i, row := range rows {
-			out[i] = make([]value.Value, len(n.Items))
-			for j, item := range n.Items {
-				if out[i][j], err = eval(item.Expr, row); err != nil {
-					return nil, err
-				}
-			}
-		}
-		return out, nil
+		return rows{vals: r.in.Rows}, nil
 	case *plan.Filter:
-		return nil, diag.Unsupported(n.Cond.Pos(), "WHERE")
+		return r.filter(n)
+	case *plan.Project:
+		return r.project(n)
 	case *plan.Sort:
-		return nil, diag.Unsupported(n.Keys[0].Expr.Pos(), "ORDER BY")
+		return r.sort(n)
 	case *plan.Limit:
-		return nil, diag.Unsupported(n.Span, "LIMIT")
+		return r.limit(n)
 	default:
-		return nil, diag.Errorf(diag.Internal, "the plan holds an operator this build does not know: %T", n)
+		return rows{}, diag.Errorf(diag.Internal, "the plan holds an operator this build does not know: %T", n)
 	}
 }
 
-func eval(e plan.Expr, row []value.Value) (value.Value, error) {
-	col, ok := e.(*plan.Column)
+// filter keeps the rows for which the condition is true. It never stops early:
+// the number of rows before a LIMIT is part of the result.
+func (r *run) filter(n *plan.Filter) (rows, error) {
+	in, err := r.node(n.Input)
+	if err != nil {
+		return rows{}, err
+	}
+	cond, err := r.compiler(n.Input).condition(n.Cond)
+	if err != nil {
+		return rows{}, err
+	}
+	var kept, null []int
+	for i, row := range in.vals {
+		v, err := cond(row)
+		switch {
+		case err != nil:
+			return rows{}, r.inRow(err, in.input(i))
+		case v.IsNull():
+			null = append(null, i)
+		case v.Bool():
+			kept = append(kept, i)
+		}
+	}
+	out := in.pick(kept)
+	if _, ok := n.Input.(*plan.Scan); ok {
+		r.where, r.kept, r.null = n, out.from, null
+	}
+	return out, nil
+}
+
+func (r *run) project(n *plan.Project) (rows, error) {
+	in, err := r.node(n.Input)
+	if err != nil {
+		return rows{}, err
+	}
+	c := r.compiler(n.Input)
+	items := make([]evaluator, len(n.Items))
+	for i, item := range n.Items {
+		if items[i], err = c.compile(item.Expr); err != nil {
+			return rows{}, err
+		}
+	}
+	out := rows{vals: make([][]value.Value, len(in.vals)), from: in.from}
+	cells := make([]value.Value, len(in.vals)*len(items))
+	for i, row := range in.vals {
+		out.vals[i], cells = cells[:len(items):len(items)], cells[len(items):]
+		for j, item := range items {
+			if out.vals[i][j], err = item(row); err != nil {
+				return rows{}, r.inRow(err, in.input(i))
+			}
+		}
+	}
+	return out, nil
+}
+
+func (r *run) sort(n *plan.Sort) (rows, error) {
+	in, err := r.node(n.Input)
+	if err != nil {
+		return rows{}, err
+	}
+	c := r.compiler(n.Input)
+	keys := make([]evaluator, len(n.Keys))
+	for i, key := range n.Keys {
+		if keys[i], err = c.compile(key.Expr); err != nil {
+			return rows{}, err
+		}
+	}
+	// Each key is computed once per row, and not once per comparison.
+	cells := make([]value.Value, len(in.vals)*len(keys))
+	for i, row := range in.vals {
+		for j, key := range keys {
+			if cells[i*len(keys)+j], err = key(row); err != nil {
+				return rows{}, r.inRow(err, in.input(i))
+			}
+		}
+	}
+	order := make([]int, len(in.vals))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		for j, key := range n.Keys {
+			if c := value.Order(cells[a*len(keys)+j], cells[b*len(keys)+j], key.Desc, key.NullsFirst); c != 0 {
+				return c
+			}
+		}
+		return 0
+	})
+	r.order = n
+	return in.pick(order), nil
+}
+
+func (r *run) limit(n *plan.Limit) (rows, error) {
+	in, err := r.node(n.Input)
+	if err != nil {
+		return rows{}, err
+	}
+	r.matched = len(in.vals)
+	start := int(min(n.Offset, int64(len(in.vals))))
+	end := len(in.vals)
+	if n.HasCount {
+		end = start + int(min(n.Count, int64(end-start)))
+	}
+	out := rows{vals: in.vals[start:end:end]}
+	if in.from != nil {
+		out.from = in.from[start:end:end]
+	} else {
+		for i := start; i < end; i++ {
+			out.from = append(out.from, i)
+		}
+	}
+	return out, nil
+}
+
+// inRow adds the number of the row that a value failed in to an error of
+// evaluating an expression. at counts from 0, and the message from 1.
+func (r *run) inRow(err error, at int) error {
+	de, ok := errors.AsType[*diag.Error](err)
 	if !ok {
-		return value.Null, diag.Unsupported(e.Pos(), "an expression other than a column")
+		return diag.Errorf(diag.Internal, "row %d of the input: %v", at+1, err)
 	}
-	if col.Index < 0 || col.Index >= len(row) {
-		return value.Null, diag.Errorf(diag.Internal, "column %q is bound to position %d of a row with %d values", col.Name, col.Index, len(row))
+	if de.Kind == diag.SQLSyntax || slices.Contains(r.ofQuery, err) {
+		// The query is wrong, and not the row: a pattern of LIKE, or a constant
+		// that does not convert.
+		return de
 	}
-	return row[col.Index], nil
+	located := *de
+	located.Message = "row " + itoa(at+1) + " of the input: " + de.Message
+	return &located
 }
