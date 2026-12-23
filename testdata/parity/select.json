@@ -87,12 +87,42 @@
     "name": "alias",
     "input": "parity/inputs/tasks.json",
     "sql": "select id as task, priority p from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "table-in-front-of-a-column",
     "input": "parity/inputs/tasks.json",
     "sql": "select stdin.id from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "alias-of-the-table",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select t.id, T.LANE, title from stdin as t",
+    "expect": "same"
+  },
+  {
+    "name": "alias-of-an-earlier-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id as a, a as b, alias.a as c, A from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "column-before-an-alias-of-its-name",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id as lane, lane as x from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "star-without-some-columns",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * exclude (labels, Steps, stdin.due), stdin.* exclude id from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "date-with-its-type",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select date '2026-1-6', id from stdin",
     "expect": "unsupported"
   },
   {

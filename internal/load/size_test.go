@@ -12,6 +12,7 @@ import (
 
 func TestRead_Limit(t *testing.T) {
 	const input = `[{"id":1,"body":"12345678"},{"id":2,"body":"12345678"},{"id":3,"body":"12345678"}]`
+	const at = `{"large":"1234567890","t":` + input + `}`
 	// A row, and a value of the column json or of a column that is there already.
 	const row, value = rowSize, cellSize + valueSize
 	const begin = "quern cannot keep values that take more than "
@@ -31,9 +32,14 @@ func TestRead_Limit(t *testing.T) {
 		{"a byte more", input, Options{}, all - 1, "it stopped at row 3, and 10% of that is body", "leave out body"},
 		{"without the large column", input, Options{Columns: []string{"id"}}, 3*(row+value) + placeSize + 3, "", ""},
 		{"with the large column excluded", input, Options{Exclude: []string{"body"}}, 3*(row+value) + placeSize + 3, "", ""},
+		{"at a place", at, Options{Place: []string{"t"}}, all, "", ""},
+		{"at a place, a byte more", at, Options{Place: []string{"t"}}, all - 1, "it stopped at row 3, and 10% of that is body", "leave out body"},
+		{"at a place, without the large column", at, Options{Place: []string{"t"}, Columns: []string{"id"}}, 3*(row+value) + placeSize + 3, "", ""},
 		{"rows that are no objects", `["1234","5678"]`, Options{}, strs, "", ""},
 		{"rows that are no objects, a byte more", `["1234","5678"]`, Options{}, strs - 1, "it stopped at row 2, and 100% of that is json", "leave out json"},
 		{"an object, then a row that is none", `[{"a":1},"123456"]`, Options{}, 1200, "it stopped at row 2, and 100% of that is json", "leave out json"},
+		{"a row that is no object and is not used", `["x",{"a":"123456789"}]`, Options{Columns: []string{"a"}}, 2*row + cellSize + value + placeSize + 10,
+			"it stopped at row 2, and 8% of that is a", "leave out a"},
 		{"rows that are no objects and are not used", `["1234","5678"]`, Options{Columns: []string{"a"}}, 2 * (row + value), "", ""},
 		{"a row that is null", `[{"a":"1234"},null,{"a":"1"}]`, Options{}, row + value + placeSize + 6, "it stopped at row 3, and 13% of that is a", "leave out a"},
 		{"a column that few rows have", `[{"a":1},{"b":1},{"c":1}]`, Options{}, 3*(row+value) + 3*placeSize + 3,

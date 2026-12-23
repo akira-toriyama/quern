@@ -151,3 +151,23 @@ unencrypted unknown unlisten unlogged until update use user vacuum valid validat
 value variable varying version view views virtual volatile week weeks whitespace within without
 work wrapper write xml year years yes zone
 `
+
+// Quote returns name as an identifier the way DuckDB prints one: in quotes if it
+// is a keyword of any class, reserved or not ("type", "value"), or if it has
+// anything but ASCII letters, digits after the first character and underscores.
+func Quote(name string) string {
+	if plain(name) && Lookup(name) == 0 {
+		return name
+	}
+	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+}
+
+func plain(name string) bool {
+	for i, c := range []byte(name) {
+		letter := c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		if !letter && (i == 0 || c < '0' || c > '9') {
+			return false
+		}
+	}
+	return name != ""
+}

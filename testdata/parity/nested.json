@@ -99,7 +99,7 @@
     "name": "field-that-does-not-exist",
     "input": "jq/facet/inputs/windows.json",
     "sql": "select facet.nope from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "column-not-found"
   },
   {
