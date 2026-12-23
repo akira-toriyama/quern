@@ -1,0 +1,5 @@
+{
+  "2026-12-14":{"open":4,"closed":1,"by":{"ann":3,"bob":1}},
+  "2026-12-15":{"open":2,"closed":0,"by":{"ann":2}},
+  "2026-12-16":{"open":7,"note":"first day of the sale"}
+}
