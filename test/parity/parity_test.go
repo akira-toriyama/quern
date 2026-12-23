@@ -54,13 +54,9 @@
 //
 // # How values are compared
 //
-// quern prints a value that the query did not change as the input wrote it, and
-// DuckDB prints it in the form of its type. So in a "same" case the type that
-// DuckDB gives the column decides: numbers are compared as numbers, dates and
-// times as points in time, lists and structs member by member, and everything
-// else as text. A key that DuckDB adds to a struct as null may be missing, and
-// the keys may be in another order. A string in quern's output that looks like a
-// time does not pass for one where DuckDB has a VARCHAR.
+// As package compare says: a "same" case goes by the type that DuckDB gives the
+// column, because quern prints a value that the query did not change as the input
+// wrote it.
 //
 // DuckDB reads objects with the settings of the oracle, as quern does. Only the
 // cases of D-012, which is that difference, run with those of DuckDB itself.
@@ -76,6 +72,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/akira-toriyama/quern/test/compare"
 	"github.com/akira-toriyama/quern/test/oracle"
 )
 
@@ -182,40 +179,40 @@ func (h *harness) check(ctx context.Context, c *parityCase) (string, error) {
 
 // judge returns what is wrong with the results of c, or "". right is what DuckDB
 // gives for the SQL in "duckdb", or nil.
-func judge(c *parityCase, duck, right *oracle.Result, got *output) string {
+func judge(c *parityCase, duck, right *oracle.Result, got *compare.Output) string {
 	if problem := judgeDuckDB(c, duck, right); problem != "" {
 		return problem
 	}
-	if got.broken != "" {
-		return "quern broke the contract of its output: " + got.broken
+	if got.Broken != "" {
+		return "quern broke the contract of its output: " + got.Broken
 	}
 	if c.Expect == unsupported {
-		if got.kind == "unsupported-syntax" || c.Schema != nil && got.kind == "usage" {
+		if got.Kind == "unsupported-syntax" || c.Schema != nil && got.Kind == "usage" {
 			return ""
 		}
 		next := c.Then
 		if next == "" {
 			next = same
 		}
-		return "quern " + got.did() + ", and the case expects unsupported-syntax: if quern supports this now, set expect to " + next
+		return "quern " + got.Did() + ", and the case expects unsupported-syntax: if quern supports this now, set expect to " + next
 	}
 	switch {
 	case c.Error != "":
-		if got.kind != c.Error {
-			return "quern " + got.did() + ", and the case expects the error " + c.Error
+		if got.Kind != c.Error {
+			return "quern " + got.Did() + ", and the case expects the error " + c.Error
 		}
 		return ""
-	case got.kind != "":
-		return "quern " + got.did() + ", and DuckDB runs the query"
+	case got.Kind != "":
+		return "quern " + got.Did() + ", and DuckDB runs the query"
 	case right != nil:
-		return compare(right, got, endsInOrderBy(c.SQL))
+		return compare.Results(right, got, compare.EndsInOrderBy(c.SQL))
 	case c.Returns != nil:
-		if want := c.Returns.text(); got.text() != want {
+		if want := c.Returns.text(); got.Text() != want {
 			return "quern does not return what the case says it returns:\n" + indent(want)
 		}
 		return ""
 	default:
-		return compare(duck, got, endsInOrderBy(c.SQL))
+		return compare.Results(duck, got, compare.EndsInOrderBy(c.SQL))
 	}
 }
 
@@ -233,7 +230,7 @@ func judgeDuckDB(c *parityCase, duck, right *oracle.Result) string {
 		switch {
 		case right.Err != "":
 			return `DuckDB refuses the SQL in "duckdb": ` + right.Err
-		case !refused && sameResult(duck, right, endsInOrderBy(c.SQL)):
+		case !refused && sameResult(duck, right, compare.EndsInOrderBy(c.SQL)):
 			return `DuckDB gives the same result for "sql" and "duckdb", so this case does not show ` + c.difference()
 		}
 		return ""
@@ -248,12 +245,12 @@ func judgeDuckDB(c *parityCase, duck, right *oracle.Result) string {
 		}
 		return ""
 	case fixedOrder:
-		if refused || c.Returns == nil || !slices.Equal(sortedLines(resultText(duck)), sortedLines(c.Returns.text())) {
+		if refused || c.Returns == nil || !slices.Equal(sortedLines(compare.ResultText(duck)), sortedLines(c.Returns.text())) {
 			return "DuckDB does not return these rows in any order, so this case shows more than " + fixedOrder
 		}
 		return ""
 	}
-	if refused && c.Error != "" || !refused && c.Returns != nil && resultText(duck) == c.Returns.text() {
+	if refused && c.Error != "" || !refused && c.Returns != nil && compare.ResultText(duck) == c.Returns.text() {
 		return "DuckDB does the same as quern here, so this case does not show " + c.difference()
 	}
 	return ""
@@ -262,13 +259,13 @@ func judgeDuckDB(c *parityCase, duck, right *oracle.Result) string {
 // sameResult reports whether two results of DuckDB have the same text. The order
 // of the rows counts only if ordered is set.
 func sameResult(a, b *oracle.Result, ordered bool) bool {
-	x, y := resultText(a), resultText(b)
+	x, y := compare.ResultText(a), compare.ResultText(b)
 	return x == y || !ordered && slices.Equal(sortedLines(x), sortedLines(y))
 }
 
 func sortedLines(text string) []string { return slices.Sorted(strings.Lines(text)) }
 
-func (h *harness) report(c *parityCase, duck, right *oracle.Result, got *output, problem string) string {
+func (h *harness) report(c *parityCase, duck, right *oracle.Result, got *compare.Output, problem string) string {
 	query := c.query()
 	// check has already found the file.
 	file, _ := query.File()
@@ -276,11 +273,11 @@ func (h *harness) report(c *parityCase, duck, right *oracle.Result, got *output,
 	b.WriteString(problem + "\n")
 	b.WriteString("sql:\n" + indent(c.SQL))
 	b.WriteString("input: " + file + "\n")
-	b.WriteString("DuckDB:\n" + indent(typedText(duck)))
+	b.WriteString("DuckDB:\n" + indent(compare.TypedText(duck)))
 	if right != nil {
-		b.WriteString("DuckDB for " + strings.TrimSpace(c.DuckDB) + ":\n" + indent(typedText(right)))
+		b.WriteString("DuckDB for " + strings.TrimSpace(c.DuckDB) + ":\n" + indent(compare.TypedText(right)))
 	}
-	b.WriteString("quern:\n" + indent(got.stdout+got.stderr))
+	b.WriteString("quern:\n" + indent(got.Stdout+got.Stderr))
 	b.WriteString("DuckDB alone, from the root of the repository:\n" + indent(h.db.Command(query)))
 	return strings.TrimRight(b.String(), "\n")
 }

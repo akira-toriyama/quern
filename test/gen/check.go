@@ -1,0 +1,216 @@
+package gen
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/akira-toriyama/quern"
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/test/compare"
+	"github.com/akira-toriyama/quern/test/oracle"
+)
+
+// Engine runs a query as quern does. It is compare.QuernWarnings, or something
+// else in a test of this package.
+type Engine func(input io.Reader, sql string) (*compare.Output, []quern.Warning)
+
+// Class is what became of a case.
+type Class int
+
+// The classes. Every case is in one of them.
+const (
+	// Same: quern gave the result of DuckDB, or both refused the query and quern
+	// gave the right kind of error.
+	Same Class = iota
+	// Listed: quern did what docs/duckdb-differences.md says, where DuckDB does
+	// something else with the same SQL.
+	Listed
+	// Unsupported: quern stopped with unsupported-syntax.
+	Unsupported
+	// ToFix: quern did anything else.
+	ToFix
+	// Mistake: this package made SQL that DuckDB refuses, or expected an error
+	// that DuckDB does not give. It says nothing about quern.
+	Mistake
+	classes
+)
+
+func (c Class) String() string {
+	return [...]string{"same", "listed difference", "unsupported-syntax", "to fix", "mistake of the generator"}[c]
+}
+
+// Verdict is the class of a case. Problem says what is wrong in a case that is
+// ToFix or a Mistake.
+type Verdict struct {
+	Class   Class
+	Problem string
+	// Kind is the kind of quern's error, or "".
+	Kind string
+	// Empty says that the right result has no row.
+	Empty bool
+}
+
+var names = regexp.MustCompile(`"[^"]*"|'[^']*'|\d+`)
+
+// summary is the first line of the problem without names and values, which is the
+// same for two cases with the same cause more often than not.
+func (v Verdict) summary() string {
+	first, _, _ := strings.Cut(v.Problem, "\n")
+	return names.ReplaceAllString(first, "…")
+}
+
+// Check runs the cases on DuckDB and on quern.
+func Check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case) ([]Verdict, error) {
+	queries := make([]oracle.Query, len(cases))
+	for i, c := range cases {
+		queries[i] = oracle.Query{JSON: c.Input(), SQL: c.DuckDB()}
+	}
+	right, err := db.RunAll(ctx, queries)
+	if err != nil {
+		return nil, err
+	}
+	verdicts := make([]Verdict, len(cases))
+	for i, c := range cases {
+		got, _ := engine(strings.NewReader(queries[i].JSON), c.SQL())
+		verdicts[i] = judge(c, right[i], got)
+	}
+	return verdicts, nil
+}
+
+// judge compares what quern did with right, the result of DuckDB for c.DuckDB().
+func judge(c *Case, right *oracle.Result, got *compare.Output) Verdict {
+	v := Verdict{Class: ToFix, Kind: got.Kind, Empty: right.Err == "" && len(right.Rows) == 0}
+	switch {
+	case right.Err != "" && c.Error == "":
+		v.Class, v.Problem = Mistake, "DuckDB refuses the query: "+right.Err
+	case right.Err == "" && c.Error != "" && c.stops == "":
+		v.Class, v.Problem = Mistake, "DuckDB runs the query, and the generator expected "+c.Error
+	case got.Broken != "":
+		v.Problem = "quern broke the contract of its output\n" + got.Broken
+	case got.Kind == string(diag.UnsupportedSyntax):
+		v.Class = Unsupported
+	case c.Error != "" && got.Kind != c.Error:
+		v.Problem = "quern " + got.Did() + ", and the right answer is the error " + c.Error
+	case c.Error != "":
+		v.Class = Same
+		if right.Err == "" {
+			v.Class = Listed
+		}
+	case got.Kind != "":
+		v.Problem = "quern " + got.Did() + ", and DuckDB runs the query\n" + got.Stderr
+	default:
+		problem := compare.Results(right, got, c.Ordered())
+		switch {
+		case problem != "":
+			summary, _, _ := strings.Cut(problem, ":")
+			v.Problem = summary + "\n" + problem
+		case len(c.Differences()) > 0:
+			v.Class = Listed
+		default:
+			v.Class = Same
+		}
+	}
+	return v
+}
+
+// Partition checks a WHERE with quern alone: the rows for which the condition is
+// true, those for which it is false and those for which it is NULL are together
+// the rows of the query without WHERE. It returns what is wrong, or "". ran is
+// false if the case has no WHERE or if quern does not run one of the queries.
+func Partition(engine Engine, c *Case) (problem string, ran bool) {
+	sqls := c.partition()
+	if sqls == nil {
+		return "", false
+	}
+	var all, parts []string
+	for i, sql := range sqls {
+		got, _ := engine(strings.NewReader(c.Input()), sql)
+		if got.Kind != "" || got.Broken != "" {
+			return "", false
+		}
+		for _, row := range got.Rows {
+			line := strings.Join(row, "\t")
+			if i == 0 {
+				all = append(all, line)
+			} else {
+				parts = append(parts, line)
+			}
+		}
+	}
+	slices.Sort(all)
+	slices.Sort(parts)
+	if slices.Equal(all, parts) {
+		return "", true
+	}
+	return fmt.Sprintf("the three parts of WHERE are not the whole\n    %s\n    whole: %q\n    parts: %q", strings.Join(sqls, "\n    "), all, parts), true
+}
+
+// partition returns the query without its WHERE, and that query for the rows of
+// each of the three parts. It is nil if the case has no WHERE to test.
+func (c *Case) partition() []string {
+	where := c.query.where
+	if where == nil || c.Error != "" {
+		return nil
+	}
+	truth := scalar(kBool)
+	var sqls []string
+	for _, condition := range []*node{
+		nil,
+		where,
+		op(notLevel, truth, "not {0}", []int{notLevel}, where),
+		op(testLevel, truth, "{0} is null", []int{testLevel}, where),
+	} {
+		sqls = append(sqls, c.with(func(q *query) {
+			q.where, q.order, q.limit, q.offset = condition, nil, "", ""
+		}).SQL())
+	}
+	return sqls
+}
+
+// Dropped checks each warning about rows that a NULL dropped: the query with the
+// condition that the warning suggests has that many more rows. It looks at one
+// warning at a time and leaves LIMIT and OFFSET out. warnings is how many it
+// checked, and 0 if quern does not run the query.
+func Dropped(engine Engine, c *Case) (problem string, warnings int) {
+	if c.query.where == nil || c.Error != "" {
+		return "", 0
+	}
+	sql := c.with(func(q *query) { q.limit, q.offset = "", "" }).SQL()
+	run := func(sql string) (*compare.Output, []quern.Warning) {
+		return engine(strings.NewReader(c.Input()), sql)
+	}
+	before, given := run(sql)
+	if before.Kind != "" || before.Broken != "" {
+		return "", 0
+	}
+	for _, w := range given {
+		if w.Kind != diag.RowsDroppedByNull {
+			continue
+		}
+		warnings++
+		if w.Span == nil || w.Span.Offset < 0 || w.Span.Length < 0 || w.Span.End() > len(sql) || w.Hint == "" {
+			return fmt.Sprintf("a warning does not say what to change\n    %s\n    %+v", sql, w), warnings
+		}
+		fixed := sql[:w.Span.Offset] + w.Hint + sql[w.Span.End():]
+		after, _ := run(fixed)
+		if after.Kind != "" || after.Broken != "" {
+			return fmt.Sprintf("the query that a warning suggests does not run\n    %s\n    %s\n    %s%s", sql, fixed, after.Stderr, after.Broken), warnings
+		}
+		if more := len(after.Rows) - len(before.Rows); more != w.Rows {
+			return fmt.Sprintf("a warning counts %d rows, and its query has %d more\n    %s\n    %s", w.Rows, more, sql, fixed), warnings
+		}
+	}
+	return "", warnings
+}
+
+// with returns a copy of c with another query.
+func (c *Case) with(change func(*query)) *Case {
+	other, q := *c, *c.query
+	change(&q)
+	other.query = &q
+	return &other
+}

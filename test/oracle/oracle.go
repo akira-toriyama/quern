@@ -11,7 +11,8 @@
 // The result has the type of each column and the values as DuckDB prints them
 // in JSON. A query that DuckDB refuses is a Result with Err set; the error of
 // Run means that there is no answer to compare with. Print Command beside a
-// failure: it repeats the query on DuckDB alone.
+// failure: it repeats the query on DuckDB alone. RunAll runs many queries in one
+// process of DuckDB.
 //
 // Every test that calls Open carries the build tag parity, because the plain
 // `go test ./...` runs where there is no DuckDB:
@@ -71,12 +72,22 @@ type DuckDB struct {
 // a comparison that did not run must not look like one that passed.
 func Open(t testing.TB) *DuckDB {
 	t.Helper()
+	db, err := Find(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+// Find is Open for a program that is not a test. The error says why there is no
+// DuckDB.
+func Find(ctx context.Context) (*DuckDB, error) {
 	root, err := findRoot()
 	if err != nil {
-		t.Fatalf("oracle: %v", err)
+		return nil, fmt.Errorf("oracle: %w", err)
 	}
 	// The script gives curl 300 seconds for each of its attempts.
-	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", "scripts/duckdb.sh")
 	cmd.Dir = root
@@ -84,9 +95,9 @@ func Open(t testing.TB) *DuckDB {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("oracle: scripts/duckdb.sh gave no DuckDB: %v\n%s", err, stderr.String())
+		return nil, fmt.Errorf("oracle: scripts/duckdb.sh gave no DuckDB: %w\n%s", err, stderr.String())
 	}
-	return &DuckDB{Root: root, bin: strings.TrimSpace(string(out))}
+	return &DuckDB{Root: root, bin: strings.TrimSpace(string(out))}, nil
 }
 
 func findRoot() (string, error) {
@@ -194,9 +205,9 @@ func (d *DuckDB) Run(ctx context.Context, q Query) (*Result, error) {
 		}
 		return &Result{Err: strings.TrimSpace(stderr.String())}, nil
 	}
-	res, err := decode(&stdout)
+	res, err := decode(stdout.Bytes())
 	if err != nil {
-		return nil, fmt.Errorf("oracle: read the output of DuckDB (NaN and Infinity are not JSON): %w", err)
+		return nil, fmt.Errorf("oracle: read the output of DuckDB (NaN and Infinity are not JSON): %w\n%s", err, q.SQL)
 	}
 	return res, nil
 }
@@ -211,17 +222,25 @@ func (d *DuckDB) abs(path string) string {
 // arguments are the ones that the header of scripts/duckdb.sh asks for, and the
 // view that gives the input its name.
 func (q Query) arguments(path string) []string {
-	reader := quernReader
-	if q.DefaultReader {
-		reader = defaultReader
-	}
+	return append(session(), "-cmd", "create view stdin as "+q.read(path), "-c", q.SQL)
+}
+
+// session are the arguments that do not depend on the query.
+func session() []string {
 	return []string{
 		"-no-init", "-json",
 		"-cmd", "set autoinstall_known_extensions=false",
 		"-cmd", "set TimeZone='" + Zone + "'",
-		"-cmd", "create view stdin as select * from read_json('" + strings.ReplaceAll(path, "'", "''") + "', " + reader + ")",
-		"-c", q.SQL,
 	}
+}
+
+// read is the SQL that reads the input at path.
+func (q Query) read(path string) string {
+	reader := quernReader
+	if q.DefaultReader {
+		reader = defaultReader
+	}
+	return "select * from read_json('" + strings.ReplaceAll(path, "'", "''") + "', " + reader + ")"
 }
 
 // Command returns the shell command that runs q on DuckDB alone. It is run at
@@ -250,9 +269,9 @@ func quote(s string) string {
 }
 
 // decode reads the rows of the query and then those of its DESCRIBE.
-func decode(r io.Reader) (*Result, error) {
+func decode(output []byte) (*Result, error) {
 	// A result can have two columns of the same name.
-	dec := jsontext.NewDecoder(r, jsontext.AllowDuplicateNames(true))
+	dec := jsontext.NewDecoder(bytes.NewReader(lowerNull(output)), jsontext.AllowDuplicateNames(true))
 	var rows []jsontext.Value
 	if err := json.UnmarshalDecode(dec, &rows); err != nil {
 		return nil, err
@@ -295,4 +314,25 @@ func members(object jsontext.Value) ([]jsontext.Value, error) {
 		values = append(values, v.Clone())
 	}
 	return values, nil
+}
+
+// lowerNull writes each NULL outside a string as null. DuckDB prints a list whose
+// elements have the type JSON as `["x", 1, NULL]`.
+func lowerNull(output []byte) []byte {
+	if !bytes.Contains(output, []byte("NULL")) {
+		return output
+	}
+	out := bytes.Clone(output)
+	quoted := false
+	for i := 0; i < len(out); i++ {
+		switch {
+		case quoted && out[i] == '\\':
+			i++
+		case out[i] == '"':
+			quoted = !quoted
+		case !quoted && bytes.HasPrefix(out[i:], []byte("NULL")):
+			copy(out[i:], "null")
+		}
+	}
+	return out
 }
