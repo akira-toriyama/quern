@@ -1,6 +1,22 @@
-//go:build parity
-
-package parity
+// Package compare says whether quern gave the result of DuckDB for one query. It
+// holds what the tests on DuckDB share, whatever their queries come from: the
+// cases of test/parity, the SQL that test/gen makes, and the tests of DuckDB.
+//
+//	duck, err := db.Run(ctx, query) // test/oracle
+//	got := compare.Quern(input, sql)
+//	problem := compare.Results(duck, got, compare.EndsInOrderBy(sql))
+//
+// quern prints a value that the query did not change as the input wrote it, and
+// DuckDB prints it in the form of its type. So the type that DuckDB gives the
+// column decides how a value is compared: numbers as numbers, dates and times as
+// points in time, lists and structs member by member, and everything else as
+// text. A key that DuckDB adds to a struct as null may be missing, and the keys
+// may be in another order. A string in quern's output that looks like a time does
+// not pass for one where DuckDB has a VARCHAR.
+//
+// It decides nothing about listed differences and about SQL that quern does not
+// run yet. The caller knows which result it expects.
+package compare
 
 import (
 	"encoding/json/jsontext"
@@ -15,9 +31,9 @@ import (
 	"github.com/akira-toriyama/quern/test/oracle"
 )
 
-// compare returns how quern's result differs from DuckDB's, or "". The order of
+// Results returns how quern's result differs from DuckDB's, or "". The order of
 // the rows counts only if ordered is set.
-func compare(duck *oracle.Result, got *output, ordered bool) string {
+func Results(duck *oracle.Result, got *Output, ordered bool) string {
 	names := make([]string, len(duck.Columns))
 	types := make([]*sqlType, len(duck.Columns))
 	for i, col := range duck.Columns {
@@ -28,8 +44,8 @@ func compare(duck *oracle.Result, got *output, ordered bool) string {
 		}
 		types[i] = typ
 	}
-	if !slices.Equal(names, got.columns) {
-		return fmt.Sprintf("the columns differ: DuckDB has %q, quern has %q", names, got.columns)
+	if !slices.Equal(names, got.Columns) {
+		return fmt.Sprintf("the columns differ: DuckDB has %q, quern has %q", names, got.Columns)
 	}
 	equal := func(want []jsontext.Value, cells []string) bool {
 		for i, v := range want {
@@ -39,12 +55,12 @@ func compare(duck *oracle.Result, got *output, ordered bool) string {
 		}
 		return true
 	}
-	missing, extra := unmatched(duck.Rows, got.rows, equal)
+	missing, extra := unmatched(duck.Rows, got.Rows, equal)
 	if len(missing)+len(extra) > 0 {
 		var b strings.Builder
 		b.WriteString("the rows differ:")
 		for _, row := range missing {
-			fmt.Fprintf(&b, "\n    only DuckDB: %q", cells(row, duck.Columns))
+			fmt.Fprintf(&b, "\n    only DuckDB: %q", Cells(row, duck.Columns))
 		}
 		for _, row := range extra {
 			fmt.Fprintf(&b, "\n    only quern:  %q", row)
@@ -53,7 +69,7 @@ func compare(duck *oracle.Result, got *output, ordered bool) string {
 	}
 	if ordered {
 		for i, row := range duck.Rows {
-			if !equal(row, got.rows[i]) {
+			if !equal(row, got.Rows[i]) {
 				return fmt.Sprintf("the order of the rows differs, from row %d on", i+1)
 			}
 		}
@@ -374,9 +390,9 @@ func (p *typeParser) name() {
 	}
 }
 
-// endsInOrderBy reports whether the query itself has an ORDER BY. One inside
+// EndsInOrderBy reports whether the query itself has an ORDER BY. One inside
 // parentheses orders a subquery or the input of a function.
-func endsInOrderBy(sql string) bool {
+func EndsInOrderBy(sql string) bool {
 	var outer strings.Builder
 	depth := 0
 	quote := rune(0)
@@ -407,22 +423,22 @@ func endsInOrderBy(sql string) bool {
 	return false
 }
 
-// resultText is a result of DuckDB in the form of tableText.
-func resultText(res *oracle.Result) string {
+// ResultText is a result of DuckDB in the form of TableText.
+func ResultText(res *oracle.Result) string {
 	columns := make([]string, len(res.Columns))
 	for i, col := range res.Columns {
 		columns[i] = col.Name
 	}
 	rows := make([][]string, len(res.Rows))
 	for i, row := range res.Rows {
-		rows[i] = cells(row, res.Columns)
+		rows[i] = Cells(row, res.Columns)
 	}
-	return tableText(columns, rows)
+	return TableText(columns, rows)
 }
 
-// typedText is a result of DuckDB for a report: the message of an error, or the
+// TypedText is a result of DuckDB for a report: the message of an error, or the
 // columns with their types and then the rows as JSON.
-func typedText(res *oracle.Result) string {
+func TypedText(res *oracle.Result) string {
 	if res.Err != "" {
 		return res.Err
 	}
