@@ -1,6 +1,7 @@
 package bind
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/quern/internal/ast"
@@ -288,12 +289,27 @@ func (b *binder) in(e *ast.In) (plan.Expr, error) {
 		sides = append(sides, side{bound, entry})
 	}
 	common, ok := oneType(sides)
+	c := comparison{span: e.Span, left: sides[0], right: sides[1]}
 	out := &plan.In{Span: e.Span, Negated: e.Not, Mixed: !ok}
 	if out.Mixed {
+		if common.Kind == value.KindDecimal {
+			// A text is still read as the type of all sides: beside the HUGEINT
+			// alone, '1.6' would be 2.
+			read := slices.Clone(sides)
+			for i, s := range sides {
+				if k := s.x.Type().Kind; k != value.KindVarchar && k != value.KindStringLiteral {
+					continue
+				}
+				if read[i].x, err = b.bring(c, s, decides(sides, i, common), common); err != nil {
+					return nil, err
+				}
+			}
+			sides = read
+		}
 		// Each entry compares with X by the types of the two, as in a comparison
 		// of its own. The executor converts X for each entry, so only a quoted
 		// string is converted here.
-		out.X = settled(x)
+		out.X = settled(sides[0].x)
 		for _, entry := range sides[1:] {
 			_, right, _, err := b.agree(comparison{span: e.Span, left: sides[0], right: entry})
 			if err != nil {
@@ -306,7 +322,6 @@ func (b *binder) in(e *ast.In) (plan.Expr, error) {
 		}
 		return out, nil
 	}
-	c := comparison{span: e.Span, left: sides[0], right: sides[1]}
 	for i, s := range sides {
 		bound, err := b.bring(c, s, decides(sides, i, common), common)
 		if err != nil {
@@ -330,22 +345,24 @@ func (b *binder) in(e *ast.In) (plan.Expr, error) {
 //     string among them is not read as a number. DuckDB answers NULL for
 //     `closed in (1, 'a')` over a column that is null in every row, and does
 //     not convert 'a' (D-020 does not cover such a column).
-//   - The join is no type of a plan (value.KindNumber).
+//   - The type is a DECIMAL, and a side is a HUGEINT, which it may not hold.
 func oneType(sides []side) (common value.Type, ok bool) {
 	common = sides[0].x.Type()
 	if common.Kind == value.KindNull {
 		return common, false
 	}
+	huge := false
 	for _, s := range sides[1:] {
 		t := s.x.Type()
 		if common.Kind == value.KindJSON || t.Kind == value.KindJSON {
-			return common, false
+			return value.JSONType, false
 		}
+		scale := max(common.Scale, t.Scale)
 		if common, _ = value.CompareType(common, t, false); common.Kind == value.KindNumber {
-			return common, false
+			common, huge = value.DecimalOf(38, scale), true
 		}
 	}
-	return common, true
+	return common, !huge || common.Kind != value.KindDecimal
 }
 
 // decides returns the side that gives the comparison its type common: the first

@@ -119,6 +119,9 @@ func TestBind_Expressions(t *testing.T) {
 			"id=id#0:VARCHAR | where ((((((big#15 > 0.5:DECIMAL(2,1) mixed) and (1.0:DECIMAL(2,1) = big#15 mixed)) and (big#15 is distinct from 2.5:DECIMAL(2,1) mixed)) and (big#15 = 1:HUGEINT)) and (big#15~>DOUBLE > f#3)) and (big#15 = 3:HUGEINT))"},
 		{"select id from stdin where big in (1, 0.5) and 2.5 in (n, big) and big in (1, '2') and 0.5 = any(bigs) and big = any(ns)",
 			"id=id#0:VARCHAR | where (((((big#15 in (1:INTEGER, 0.5:DECIMAL(2,1)) mixed) and (2.5:DECIMAL(2,1) in (n#2, big#15) mixed)) and (big#15 in (1:HUGEINT, 2:HUGEINT))) and (0.5:DECIMAL(2,1) = any(bigs#16) mixed)) and (big#15 = any(ns#9~>HUGEINT[])))"},
+		// A text in the list is read as the DECIMAL of the list, not as a HUGEINT.
+		{"select id from stdin where big in (0.5, '1.6', 0.125) and lane not in (big, 0.5) and big in (0.5, f, '2')",
+			"id=id#0:VARCHAR | where (((big#15 in (0.5:DECIMAL(2,1), 1.600:DECIMAL(38,3), 0.125:DECIMAL(4,3)) mixed) and (lane#1~>DECIMAL(38,1) not in (big#15, 0.5:DECIMAL(2,1)) mixed)) and (big#15~>DOUBLE in (0.5:DOUBLE, f#3, 2.0:DOUBLE)))"},
 		// A quoted string behind an alias takes its type where the alias is used.
 		{"select '1' as a, a as b from stdin where b < n and a = lane order by a",
 			"a='1', b='1' | sort '1' | where ((1:BIGINT < n#2) and ('1' = lane#1))"},

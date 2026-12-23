@@ -260,6 +260,12 @@
     "expect": "same"
   },
   {
+    "name": "large-whole-number-in-decimals-and-texts",
+    "input": [{"n": 1, "v": "1.4"}, {"n": 9223372036854775808, "v": "0.5"}, {"n": 2, "v": "2"}],
+    "sql": "select n, n in (0.5, '1.6') as a, n in (0.5, v) as b, v in (n, 0.5) as c from stdin where n not in ('0.5', 0.5)",
+    "expect": "same"
+  },
+  {
     "name": "alias-of-a-text-beside-a-number",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, '7' as least from stdin where priority > least",
