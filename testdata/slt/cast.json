@@ -1,0 +1,586 @@
+[
+  {
+    "source": "test/sql/cast/boolean_autocast.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":7,"stage":1,"input":0,"sql":"SELECT true=1 FROM stdin"},
+      {"line":12,"stage":1,"input":0,"sql":"SELECT true=0 FROM stdin"},
+      {"line":17,"stage":1,"input":0,"sql":"SELECT false=0 FROM stdin"},
+      {"line":22,"stage":1,"input":0,"sql":"SELECT false=1 FROM stdin"},
+      {"line":27,"stage":1,"input":0,"sql":"SELECT 1=true FROM stdin"},
+      {"line":32,"stage":1,"input":0,"sql":"SELECT 0=true FROM stdin"},
+      {"line":37,"stage":1,"input":0,"sql":"SELECT 0=false FROM stdin"},
+      {"line":42,"stage":1,"input":0,"sql":"SELECT 1=false FROM stdin"},
+      {"line":48,"stage":1,"input":0,"sql":"SELECT true='1' FROM stdin"},
+      {"line":53,"stage":1,"input":0,"sql":"SELECT true='1'::VARCHAR FROM stdin"},
+      {"line":58,"stage":1,"input":0,"sql":"SELECT true='0' FROM stdin"},
+      {"line":63,"stage":1,"input":0,"sql":"SELECT false='0' FROM stdin"},
+      {"line":68,"stage":1,"input":0,"sql":"SELECT false='1' FROM stdin"},
+      {"line":73,"stage":1,"input":0,"sql":"SELECT true='true' FROM stdin"},
+      {"line":78,"stage":1,"input":0,"sql":"SELECT true='false' FROM stdin"},
+      {"line":83,"stage":1,"input":0,"sql":"SELECT false='false' FROM stdin"},
+      {"line":88,"stage":1,"input":0,"sql":"SELECT false='true' FROM stdin"},
+      {"line":93,"stage":1,"input":0,"sql":"SELECT '1'=true FROM stdin"},
+      {"line":98,"stage":1,"input":0,"sql":"SELECT '0'=true FROM stdin"},
+      {"line":103,"stage":1,"input":0,"sql":"SELECT '0'=false FROM stdin"},
+      {"line":108,"stage":1,"input":0,"sql":"SELECT '1'=false FROM stdin"},
+      {"line":134,"stage":1,"input":0,"fails":true,"sql":"SELECT false='unknownbool' FROM stdin"},
+      {"line":138,"stage":1,"input":0,"fails":true,"sql":"SELECT 'unknownbool'=false FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/boolean_to_decimal_cast.test",
+    "inputs": [
+      [{"one":1}],
+      [{"x":0.0},{"x":null}]
+    ],
+    "cases": [
+      {"line":9,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT true::DECIMAL(1, 1) FROM stdin"},
+      {"line":14,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT TRY_CAST(true AS DECIMAL(1, 1)) IS NULL, false::DECIMAL(1, 1) = 0 FROM stdin"},
+      {"line":9,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT true::DECIMAL(4, 4) FROM stdin"},
+      {"line":14,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT TRY_CAST(true AS DECIMAL(4, 4)) IS NULL, false::DECIMAL(4, 4) = 0 FROM stdin"},
+      {"line":9,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT true::DECIMAL(5, 5) FROM stdin"},
+      {"line":14,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT TRY_CAST(true AS DECIMAL(5, 5)) IS NULL, false::DECIMAL(5, 5) = 0 FROM stdin"},
+      {"line":9,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT true::DECIMAL(9, 9) FROM stdin"},
+      {"line":14,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT TRY_CAST(true AS DECIMAL(9, 9)) IS NULL, false::DECIMAL(9, 9) = 0 FROM stdin"},
+      {"line":9,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT true::DECIMAL(10, 10) FROM stdin"},
+      {"line":14,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT TRY_CAST(true AS DECIMAL(10, 10)) IS NULL, false::DECIMAL(10, 10) = 0 FROM stdin"},
+      {"line":22,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT true::DECIMAL(2,1), true::DECIMAL(5,4), true::DECIMAL(10,9), true::DECIMAL(19,18), true::DECIMAL(38,37) FROM stdin"},
+      {"line":70,"stage":1,"input":1,"ordered":true,"sql":"SELECT x = 0 FROM stdin ORDER BY x NULLS LAST"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/cast_error_location.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":19,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT 'hello'::int FROM stdin"},
+      {"line":25,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT 1000::decimal(2,1) FROM stdin"},
+      {"line":31,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT 1000.0::decimal(5,1)::decimal(2,1) FROM stdin"},
+      {"line":55,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select 1e308::hugeint FROM stdin"},
+      {"line":61,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select 1000000000000000000000000000000::hugeint::int FROM stdin"},
+      {"line":73,"stage":1,"input":0,"fails":true,"sql":"select '1900'::date FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/cast_error_logical_types.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT 'x'::UUID FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/cast_sign_only_whitespace.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":11,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT TRY_CAST('- ' AS DECIMAL(10,2)), TRY_CAST('+ ' AS DECIMAL(18,3)) FROM stdin"},
+      {"line":23,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT TRY_CAST('1e ' AS INTEGER), TRY_CAST('1e+ ' AS BIGINT), TRY_CAST('1e-' || chr(9) AS HUGEINT) FROM stdin"},
+      {"line":28,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '- '::BIGINT FROM stdin"},
+      {"line":33,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '+ '::DECIMAL(10,2) FROM stdin"},
+      {"line":39,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '-1 '::BIGINT, '+2  '::INTEGER, '-3.50 '::DECIMAL(10,2) FROM stdin"},
+      {"line":45,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT ' -4'::INTEGER, TRY_CAST('-' AS INTEGER) FROM stdin"},
+      {"line":50,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '1e+1 '::INTEGER, '-1e2 '::BIGINT, '0 '::DECIMAL(4,2) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/decimal_cast.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '9.90'::DECIMAL(4,3)::DECIMAL(3,2) FROM stdin"},
+      {"line":11,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '1.10'::DECIMAL(4,3)::DECIMAL(3,2) FROM stdin"},
+      {"line":16,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '9.90000000'::DECIMAL(9,8)::DECIMAL(8,7) FROM stdin"},
+      {"line":21,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '9.90000000000000000'::DECIMAL(18,17)::DECIMAL(17,16) FROM stdin"},
+      {"line":26,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '9.9000000000000000000000000000000000000'::DECIMAL(38,37)::DECIMAL(37,36) FROM stdin"},
+      {"line":31,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '9.995'::DECIMAL(4,3)::DECIMAL(3,2) FROM stdin"},
+      {"line":36,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '9.99999995'::DECIMAL(9,8)::DECIMAL(8,7) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/decimal_constexpr_limits.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":10,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('+' || repeat('9', 18) AS DECIMAL(18,0))::VARCHAR =\n           CASE WHEN '+' = '-' THEN '-' ELSE '' END || repeat('9', 18),\n       TRY_CAST('+' || '1' || repeat('0', 18) AS DECIMAL(18,0)) IS NULL FROM stdin"},
+      {"line":18,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('+00012345.6789012345e1' AS DECIMAL(18,10)) =\n       CAST('+123456.7890123450' AS DECIMAL(18,10)) FROM stdin"},
+      {"line":25,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT TRY_CAST('+' || repeat('9', 18) || '.5' AS DECIMAL(18,0)) IS NULL,\n       CAST('+' || repeat('9', 18) || '.4' AS DECIMAL(18,0)) =\n           CAST('+' || repeat('9', 18) AS DECIMAL(18,0)) FROM stdin"},
+      {"line":10,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('-' || repeat('9', 18) AS DECIMAL(18,0))::VARCHAR =\n           CASE WHEN '-' = '-' THEN '-' ELSE '' END || repeat('9', 18),\n       TRY_CAST('-' || '1' || repeat('0', 18) AS DECIMAL(18,0)) IS NULL FROM stdin"},
+      {"line":18,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('-00012345.6789012345e1' AS DECIMAL(18,10)) =\n       CAST('-123456.7890123450' AS DECIMAL(18,10)) FROM stdin"},
+      {"line":25,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT TRY_CAST('-' || repeat('9', 18) || '.5' AS DECIMAL(18,0)) IS NULL,\n       CAST('-' || repeat('9', 18) || '.4' AS DECIMAL(18,0)) =\n           CAST('-' || repeat('9', 18) AS DECIMAL(18,0)) FROM stdin"},
+      {"line":10,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('+' || repeat('9', 19) AS DECIMAL(19,0))::VARCHAR =\n           CASE WHEN '+' = '-' THEN '-' ELSE '' END || repeat('9', 19),\n       TRY_CAST('+' || '1' || repeat('0', 19) AS DECIMAL(19,0)) IS NULL FROM stdin"},
+      {"line":18,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('+00012345.6789012345e1' AS DECIMAL(19,10)) =\n       CAST('+123456.7890123450' AS DECIMAL(19,10)) FROM stdin"},
+      {"line":25,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT TRY_CAST('+' || repeat('9', 19) || '.5' AS DECIMAL(19,0)) IS NULL,\n       CAST('+' || repeat('9', 19) || '.4' AS DECIMAL(19,0)) =\n           CAST('+' || repeat('9', 19) AS DECIMAL(19,0)) FROM stdin"},
+      {"line":10,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('-' || repeat('9', 19) AS DECIMAL(19,0))::VARCHAR =\n           CASE WHEN '-' = '-' THEN '-' ELSE '' END || repeat('9', 19),\n       TRY_CAST('-' || '1' || repeat('0', 19) AS DECIMAL(19,0)) IS NULL FROM stdin"},
+      {"line":18,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('-00012345.6789012345e1' AS DECIMAL(19,10)) =\n       CAST('-123456.7890123450' AS DECIMAL(19,10)) FROM stdin"},
+      {"line":25,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT TRY_CAST('-' || repeat('9', 19) || '.5' AS DECIMAL(19,0)) IS NULL,\n       CAST('-' || repeat('9', 19) || '.4' AS DECIMAL(19,0)) =\n           CAST('-' || repeat('9', 19) AS DECIMAL(19,0)) FROM stdin"},
+      {"line":10,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('+' || repeat('9', 28) AS DECIMAL(28,0))::VARCHAR =\n           CASE WHEN '+' = '-' THEN '-' ELSE '' END || repeat('9', 28),\n       TRY_CAST('+' || '1' || repeat('0', 28) AS DECIMAL(28,0)) IS NULL FROM stdin"},
+      {"line":18,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('+00012345.6789012345e1' AS DECIMAL(28,10)) =\n       CAST('+123456.7890123450' AS DECIMAL(28,10)) FROM stdin"},
+      {"line":25,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT TRY_CAST('+' || repeat('9', 28) || '.5' AS DECIMAL(28,0)) IS NULL,\n       CAST('+' || repeat('9', 28) || '.4' AS DECIMAL(28,0)) =\n           CAST('+' || repeat('9', 28) AS DECIMAL(28,0)) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/decimal_float_cast.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select cast(100000000000000000000 as double) < cast(99999999999999999999.99999 as double) FROM stdin"},
+      {"line":11,"stage":1,"input":0,"sql":"select 100000000000000000000 > 99999999999999999999.99999 FROM stdin"},
+      {"line":16,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select cast(999999999999999.9999 as double) <= cast(999999999999999.99999999 as double) FROM stdin"},
+      {"line":22,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT printf('%.17g', 0.41000000000000003), printf('%.17g', CAST('0.41000000000000003' AS DOUBLE)) FROM stdin"},
+      {"line":27,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT printf('%.17g', 0.9999999999999999), printf('%.17g', CAST('0.9999999999999999' AS DOUBLE)) FROM stdin"},
+      {"line":43,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT printf('%.17g', CAST(CAST('0.000000000000000000000001' AS DECIMAL(38,38)) AS DOUBLE)),\n       printf('%.17g', CAST('0.000000000000000000000001' AS DOUBLE)) FROM stdin"},
+      {"line":49,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT printf('%.17g', CAST(CAST('0.00000000000000000000000000001' AS DECIMAL(38,38)) AS DOUBLE)),\n       printf('%.17g', CAST('0.00000000000000000000000000001' AS DOUBLE)) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/decimal_hugeint_zero_to_double.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":17,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT 0::DECIMAL(38,34)::DOUBLE FROM stdin"},
+      {"line":22,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT 0::DECIMAL(38,0)::DOUBLE FROM stdin"},
+      {"line":28,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT (-1.5)::DECIMAL(38,2)::DOUBLE FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/decimal_integer_cast.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":8,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(0.55 AS INTEGER) as x FROM stdin"},
+      {"line":13,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(-0.55 AS INTEGER) as x FROM stdin"},
+      {"line":8,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(0.55 AS BIGINT) as x FROM stdin"},
+      {"line":13,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(-0.55 AS BIGINT) as x FROM stdin"},
+      {"line":8,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(0.55 AS HUGEINT) as x FROM stdin"},
+      {"line":13,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(-0.55 AS HUGEINT) as x FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/double_to_varchar_shortest.test",
+    "inputs": [
+      [{"id":1,"v":2.4178516392292583e24},{"id":2,"v":2.4758800785707605e27},{"id":3,"v":8.535058474086213e242},{"id":4,"v":null}]
+    ],
+    "cases": [
+      {"line":40,"stage":1,"input":0,"ordered":true,"sql":"SELECT id, v::VARCHAR FROM stdin ORDER BY id"},
+      {"line":48,"stage":4,"input":0,"ordered":true,"sql":"SELECT format('{}', v) FROM stdin WHERE v IS NOT NULL ORDER BY id"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/float_decimal_cast.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":10,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select 1.35::DOUBLE::decimal(3, 1), 1.45::DOUBLE::decimal(3, 1) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/float_integer_cast.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":12,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select cast(0.5::DOUBLE as INTEGER) as x FROM stdin"},
+      {"line":17,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select cast(0.55::DOUBLE as INTEGER) as x FROM stdin"},
+      {"line":22,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select cast(1.5::DOUBLE as INTEGER) as x FROM stdin"},
+      {"line":27,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"select cast(-0.5::DOUBLE as INTEGER) as x FROM stdin"},
+      {"line":32,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"select cast(-0.55::DOUBLE as INTEGER) as x FROM stdin"},
+      {"line":37,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"select cast(-1.5::DOUBLE as INTEGER) as x FROM stdin"},
+      {"line":12,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select cast(0.5::DOUBLE as BIGINT) as x FROM stdin"},
+      {"line":17,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select cast(0.55::DOUBLE as BIGINT) as x FROM stdin"},
+      {"line":22,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select cast(1.5::DOUBLE as BIGINT) as x FROM stdin"},
+      {"line":27,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"select cast(-0.5::DOUBLE as BIGINT) as x FROM stdin"},
+      {"line":32,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"select cast(-0.55::DOUBLE as BIGINT) as x FROM stdin"},
+      {"line":37,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"select cast(-1.5::DOUBLE as BIGINT) as x FROM stdin"},
+      {"line":12,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select cast(0.5::DOUBLE as HUGEINT) as x FROM stdin"},
+      {"line":17,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select cast(0.55::DOUBLE as HUGEINT) as x FROM stdin"},
+      {"line":22,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select cast(1.5::DOUBLE as HUGEINT) as x FROM stdin"},
+      {"line":27,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"select cast(-0.5::DOUBLE as HUGEINT) as x FROM stdin"},
+      {"line":32,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"select cast(-0.55::DOUBLE as HUGEINT) as x FROM stdin"},
+      {"line":37,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"select cast(-1.5::DOUBLE as HUGEINT) as x FROM stdin"},
+      {"line":120,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select cast(2147483647.5::DOUBLE as INTEGER) FROM stdin"},
+      {"line":125,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"fails":true,"sql":"select cast(-2147483648.6::DOUBLE as INTEGER) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/signed_cast_repro.test",
+    "inputs": [
+      [{"col0":64,"col1":77,"col2":40},{"col0":75,"col1":67,"col2":58},{"col0":46,"col1":51,"col2":23}]
+    ],
+    "cases": [
+      {"line":19,"stage":4,"gaps":["arithmetic","between","cast to another type"],"input":0,"sql":"SELECT 43 - MAX( ALL - 87 + col1 ) FROM stdin WHERE col1 * col1 * - CAST( - col2 AS SIGNED ) * + - col0 * + - 77 * - col0 IS NOT NULL AND NOT + col0 BETWEEN 35 * - col2 AND NULL"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/string_to_integer_decimal_cast.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":9,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '0.000005'::integer FROM stdin"},
+      {"line":14,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.100004'::integer FROM stdin"},
+      {"line":19,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '0.5'::integer FROM stdin"},
+      {"line":24,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.50004'::integer FROM stdin"},
+      {"line":9,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '0.000005'::bigint FROM stdin"},
+      {"line":14,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.100004'::bigint FROM stdin"},
+      {"line":19,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '0.5'::bigint FROM stdin"},
+      {"line":24,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.50004'::bigint FROM stdin"},
+      {"line":9,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '0.000005'::hugeint FROM stdin"},
+      {"line":14,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.100004'::hugeint FROM stdin"},
+      {"line":19,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '0.5'::hugeint FROM stdin"},
+      {"line":24,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.50004'::hugeint FROM stdin"},
+      {"line":35,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-0.000005'::integer FROM stdin"},
+      {"line":40,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1.100004'::integer FROM stdin"},
+      {"line":45,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-0.5'::integer FROM stdin"},
+      {"line":50,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1.50004'::integer FROM stdin"},
+      {"line":35,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-0.000005'::bigint FROM stdin"},
+      {"line":40,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1.100004'::bigint FROM stdin"},
+      {"line":45,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-0.5'::bigint FROM stdin"},
+      {"line":50,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1.50004'::bigint FROM stdin"},
+      {"line":35,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-0.000005'::hugeint FROM stdin"},
+      {"line":40,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1.100004'::hugeint FROM stdin"},
+      {"line":45,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-0.5'::hugeint FROM stdin"},
+      {"line":50,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1.50004'::hugeint FROM stdin"},
+      {"line":69,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '2147483647.1'::INTEGER, '-2147483648.1'::INTEGER FROM stdin"},
+      {"line":74,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '9223372036854775807.1'::BIGINT, '-9223372036854775808.1'::BIGINT FROM stdin"},
+      {"line":79,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '170141183460469231731687303715884105727.1'::HUGEINT, '-170141183460469231731687303715884105728.1'::HUGEINT FROM stdin"},
+      {"line":123,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '2147483647.5'::INTEGER FROM stdin"},
+      {"line":128,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '9223372036854775807.5'::BIGINT FROM stdin"},
+      {"line":133,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '170141183460469231731687303715884105727.5'::HUGEINT FROM stdin"},
+      {"line":148,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '-2147483648.5'::INTEGER FROM stdin"},
+      {"line":153,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '-9223372036854775808.5'::BIGINT FROM stdin"},
+      {"line":158,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '-170141183460469231731687303715884105728.5'::HUGEINT FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/string_to_integer_exponent_cast.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":10,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1e2'::integer FROM stdin"},
+      {"line":15,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.23e2'::integer FROM stdin"},
+      {"line":20,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.234e2'::integer FROM stdin"},
+      {"line":25,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.235e2'::integer FROM stdin"},
+      {"line":32,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1e-2'::integer FROM stdin"},
+      {"line":37,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '123.456e-2'::integer FROM stdin"},
+      {"line":42,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1584.92e-2'::integer FROM stdin"},
+      {"line":47,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1214.235e-2'::integer FROM stdin"},
+      {"line":54,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '10e40'::integer FROM stdin"},
+      {"line":10,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1e2'::bigint FROM stdin"},
+      {"line":15,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.23e2'::bigint FROM stdin"},
+      {"line":20,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.234e2'::bigint FROM stdin"},
+      {"line":25,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.235e2'::bigint FROM stdin"},
+      {"line":32,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1e-2'::bigint FROM stdin"},
+      {"line":37,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '123.456e-2'::bigint FROM stdin"},
+      {"line":42,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1584.92e-2'::bigint FROM stdin"},
+      {"line":47,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1214.235e-2'::bigint FROM stdin"},
+      {"line":54,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '10e40'::bigint FROM stdin"},
+      {"line":10,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1e2'::hugeint FROM stdin"},
+      {"line":15,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.23e2'::hugeint FROM stdin"},
+      {"line":20,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.234e2'::hugeint FROM stdin"},
+      {"line":25,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.235e2'::hugeint FROM stdin"},
+      {"line":32,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1e-2'::hugeint FROM stdin"},
+      {"line":37,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '123.456e-2'::hugeint FROM stdin"},
+      {"line":42,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1584.92e-2'::hugeint FROM stdin"},
+      {"line":47,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1214.235e-2'::hugeint FROM stdin"},
+      {"line":54,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '10e40'::hugeint FROM stdin"},
+      {"line":108,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '5.5e-1'::bigint FROM stdin"},
+      {"line":66,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1e2'::integer FROM stdin"},
+      {"line":71,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1.23456e2'::integer FROM stdin"},
+      {"line":76,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-0.158492e2'::integer FROM stdin"},
+      {"line":81,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1.235e2'::integer FROM stdin"},
+      {"line":88,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-100e-2'::integer FROM stdin"},
+      {"line":93,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-50.23456e-2'::integer FROM stdin"},
+      {"line":98,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1584.92e-2'::integer FROM stdin"},
+      {"line":103,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1.235e-2'::integer FROM stdin"},
+      {"line":113,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '9.5e-5'::integer FROM stdin"},
+      {"line":118,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '-10e40'::integer FROM stdin"},
+      {"line":66,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1e2'::bigint FROM stdin"},
+      {"line":71,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1.23456e2'::bigint FROM stdin"},
+      {"line":76,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-0.158492e2'::bigint FROM stdin"},
+      {"line":81,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1.235e2'::bigint FROM stdin"},
+      {"line":88,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-100e-2'::bigint FROM stdin"},
+      {"line":93,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-50.23456e-2'::bigint FROM stdin"},
+      {"line":98,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1584.92e-2'::bigint FROM stdin"},
+      {"line":103,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1.235e-2'::bigint FROM stdin"},
+      {"line":113,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '9.5e-5'::bigint FROM stdin"},
+      {"line":118,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '-10e40'::bigint FROM stdin"},
+      {"line":66,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1e2'::hugeint FROM stdin"},
+      {"line":71,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1.23456e2'::hugeint FROM stdin"},
+      {"line":76,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-0.158492e2'::hugeint FROM stdin"},
+      {"line":81,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1.235e2'::hugeint FROM stdin"},
+      {"line":88,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-100e-2'::hugeint FROM stdin"},
+      {"line":93,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-50.23456e-2'::hugeint FROM stdin"},
+      {"line":98,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1584.92e-2'::hugeint FROM stdin"},
+      {"line":103,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-1.235e-2'::hugeint FROM stdin"},
+      {"line":113,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '9.5e-5'::hugeint FROM stdin"},
+      {"line":118,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '-10e40'::hugeint FROM stdin"},
+      {"line":137,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '214748364.7e1'::INTEGER, '-214748364.8e1'::INTEGER FROM stdin"},
+      {"line":142,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '922337203685477580.7e1'::BIGINT, '-922337203685477580.8e1'::BIGINT FROM stdin"},
+      {"line":147,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '17014118346046923173168730371588410572.7e1'::HUGEINT, '-17014118346046923173168730371588410572.8e1'::HUGEINT FROM stdin"},
+      {"line":191,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '214748364.8e1'::INTEGER FROM stdin"},
+      {"line":196,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '922337203685477580.8e1'::BIGINT FROM stdin"},
+      {"line":201,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '17014118346046923173168730371588410572.8e1'::HUGEINT FROM stdin"},
+      {"line":216,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '-214748364.9e1'::INTEGER FROM stdin"},
+      {"line":221,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '-922337203685477580.9e1'::BIGINT FROM stdin"},
+      {"line":226,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '-17014118346046923173168730371588410572.9e1'::HUGEINT FROM stdin"},
+      {"line":255,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '1e100000'::int FROM stdin"},
+      {"line":260,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '1e-100000'::int FROM stdin"},
+      {"line":267,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '0.00000000000000000000000000000009223372036854775807e50'::BIGINT FROM stdin"},
+      {"line":272,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-0.00000000000000000000000000000009223372036854775807e50'::BIGINT FROM stdin"},
+      {"line":277,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '0.00000000000170141183460469231731687303715884105727e50'::HUGEINT FROM stdin"},
+      {"line":282,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '-0.00000000000170141183460469231731687303715884105727e50'::HUGEINT FROM stdin"},
+      {"line":287,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '15123456789e-32768'::int FROM stdin"},
+      {"line":292,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '0e32767'::int FROM stdin"},
+      {"line":300,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.1111111111111111111e0'::INTEGER FROM stdin"},
+      {"line":305,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.5000000000000000000e0'::INTEGER FROM stdin"},
+      {"line":310,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '0.50000000000000000000e0'::INTEGER FROM stdin"},
+      {"line":300,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.1111111111111111111e0'::BIGINT FROM stdin"},
+      {"line":305,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1.5000000000000000000e0'::BIGINT FROM stdin"},
+      {"line":310,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '0.50000000000000000000e0'::BIGINT FROM stdin"},
+      {"line":322,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '0.10000000000000000000e0'::BIGINT FROM stdin"},
+      {"line":335,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('0.' || repeat('0', 32768) || '5e0')::INTEGER FROM stdin"},
+      {"line":340,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('0.' || repeat('0', 65536) || '5')::INTEGER FROM stdin"},
+      {"line":345,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('0.' || repeat('0', 65536) || '5e0')::INTEGER FROM stdin"},
+      {"line":350,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('0.' || repeat('0', 32767) || '5e32767')::INTEGER FROM stdin"},
+      {"line":355,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('0.' || repeat('0', 32768) || '5e32767')::INTEGER FROM stdin"},
+      {"line":360,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('1.' || repeat('0', 40000) || '9e0')::INTEGER FROM stdin"},
+      {"line":335,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('0.' || repeat('0', 32768) || '5e0')::BIGINT FROM stdin"},
+      {"line":340,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('0.' || repeat('0', 65536) || '5')::BIGINT FROM stdin"},
+      {"line":345,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('0.' || repeat('0', 65536) || '5e0')::BIGINT FROM stdin"},
+      {"line":350,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('0.' || repeat('0', 32767) || '5e32767')::BIGINT FROM stdin"},
+      {"line":355,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('0.' || repeat('0', 32768) || '5e32767')::BIGINT FROM stdin"},
+      {"line":360,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('1.' || repeat('0', 40000) || '9e0')::BIGINT FROM stdin"},
+      {"line":335,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('0.' || repeat('0', 32768) || '5e0')::HUGEINT FROM stdin"},
+      {"line":340,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('0.' || repeat('0', 65536) || '5')::HUGEINT FROM stdin"},
+      {"line":345,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('0.' || repeat('0', 65536) || '5e0')::HUGEINT FROM stdin"},
+      {"line":350,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('0.' || repeat('0', 32767) || '5e32767')::HUGEINT FROM stdin"},
+      {"line":355,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('0.' || repeat('0', 32768) || '5e32767')::HUGEINT FROM stdin"},
+      {"line":360,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('1.' || repeat('0', 40000) || '9e0')::HUGEINT FROM stdin"},
+      {"line":367,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('-0.' || repeat('0', 32768) || '5e0')::INTEGER FROM stdin"},
+      {"line":372,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"select ('-0.' || repeat('0', 32767) || '5e32767')::INTEGER FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/string_to_integer_many_decimals.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('0.' || repeat('0', 65536) || '5' AS INT), CAST('0.' || repeat('0', 65536) || '5' AS HUGEINT), CAST('-0.' || repeat('0', 65536) || '5' AS BIGINT) FROM stdin"},
+      {"line":17,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('0.' || repeat('0', 70000) || '5e30000' AS INT), CAST('0.' || repeat('0', 100) || '5e101' AS INT) FROM stdin"},
+      {"line":22,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('0.5' || repeat('0', 70000) AS BIGINT) FROM stdin"},
+      {"line":27,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('0.5' AS INT), CAST('2.5e0' AS HUGEINT) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/test_boolean_cast.test",
+    "inputs": [
+      [{"one":1}],
+      [{"yes":0}]
+    ],
+    "cases": [
+      {"line":6,"stage":1,"input":0,"sql":"SELECT CAST(1=1 AS VARCHAR) FROM stdin"},
+      {"line":11,"stage":1,"input":0,"sql":"SELECT CAST(1=0 AS VARCHAR) FROM stdin"},
+      {"line":17,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(12345 AS BOOLEAN) FROM stdin"},
+      {"line":22,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('true' AS BOOLEAN) FROM stdin"},
+      {"line":27,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('t' AS BOOLEAN) FROM stdin"},
+      {"line":32,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('TRUE' AS BOOLEAN) FROM stdin"},
+      {"line":37,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('yes' AS BOOLEAN) FROM stdin"},
+      {"line":42,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('YeS' AS BOOLEAN) FROM stdin"},
+      {"line":47,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('y' AS BOOLEAN) FROM stdin"},
+      {"line":52,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('false' AS BOOLEAN) FROM stdin"},
+      {"line":57,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('f' AS BOOLEAN) FROM stdin"},
+      {"line":62,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('FALSE' AS BOOLEAN) FROM stdin"},
+      {"line":67,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('no' AS BOOLEAN) FROM stdin"},
+      {"line":72,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('nO' AS BOOLEAN) FROM stdin"},
+      {"line":77,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('n' AS BOOLEAN) FROM stdin"},
+      {"line":82,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT CAST('12345' AS BOOLEAN) FROM stdin"},
+      {"line":89,"stage":1,"gaps":["cast to another type"],"input":1,"sql":"SELECT CAST(yes AS BOOLEAN) FROM stdin"},
+      {"line":94,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT CAST(yes AS BOOLEAN) FROM stdin"},
+      {"line":99,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('12345' AS INTEGER) AS BOOLEAN) FROM stdin"},
+      {"line":104,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('0' AS INTEGER) AS BOOLEAN) FROM stdin"},
+      {"line":129,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('1' AS integer) AS BOOLEAN) FROM stdin"},
+      {"line":134,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('0' AS integer) AS BOOLEAN) FROM stdin"},
+      {"line":139,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('1' AS bigint) AS BOOLEAN) FROM stdin"},
+      {"line":144,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('0' AS bigint) AS BOOLEAN) FROM stdin"},
+      {"line":149,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('1' AS decimal) AS BOOLEAN) FROM stdin"},
+      {"line":154,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('0' AS decimal) AS BOOLEAN) FROM stdin"},
+      {"line":159,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('1' AS decimal(1,0)) AS BOOLEAN) FROM stdin"},
+      {"line":164,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('0' AS decimal(1,0)) AS BOOLEAN) FROM stdin"},
+      {"line":169,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('1' AS decimal(9,0)) AS BOOLEAN) FROM stdin"},
+      {"line":174,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('0' AS decimal(9,0)) AS BOOLEAN) FROM stdin"},
+      {"line":179,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('1' AS decimal(38,0)) AS BOOLEAN) FROM stdin"},
+      {"line":184,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('0' AS decimal(38,0)) AS BOOLEAN) FROM stdin"},
+      {"line":199,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('1' AS double) AS BOOLEAN) FROM stdin"},
+      {"line":204,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('0' AS double) AS BOOLEAN) FROM stdin"},
+      {"line":209,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('1' AS HUGEINT) AS BOOLEAN) FROM stdin"},
+      {"line":214,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST(CAST('0' AS HUGEINT) AS BOOLEAN) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/test_exponent_in_cast.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT CAST('e1' AS INTEGER) FROM stdin"},
+      {"line":10,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT CAST('  e1' AS INTEGER) FROM stdin"},
+      {"line":14,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT CAST('  E1' AS INTEGER) FROM stdin"},
+      {"line":18,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT CAST('e1' AS DOUBLE) FROM stdin"},
+      {"line":22,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT CAST('  e1' AS DOUBLE) FROM stdin"},
+      {"line":26,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT CAST('  E1' AS DOUBLE) FROM stdin"},
+      {"line":30,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('1e1' AS INTEGER) FROM stdin"},
+      {"line":35,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('  1e1' AS INTEGER) FROM stdin"},
+      {"line":40,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('1e1' AS DOUBLE) FROM stdin"},
+      {"line":45,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('   1e1' AS DOUBLE) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/test_string_binary_cast.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":8,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0b'::INT FROM stdin"},
+      {"line":13,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0b2'::INT FROM stdin"},
+      {"line":17,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0b10105'::INT FROM stdin"},
+      {"line":22,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0b-1'::INT FROM stdin"},
+      {"line":26,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '-0b1'::INT FROM stdin"},
+      {"line":31,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0b1'::INT FROM stdin"},
+      {"line":36,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0b10'::INT FROM stdin"},
+      {"line":41,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0b11'::INT FROM stdin"},
+      {"line":46,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0b0000000'::INT FROM stdin"},
+      {"line":52,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0b1_0'::INT FROM stdin"},
+      {"line":57,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0b1_0_0'::INT FROM stdin"},
+      {"line":62,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0b11110000_11110000'::INT FROM stdin"},
+      {"line":68,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0b_1'::INT FROM stdin"},
+      {"line":72,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0b1_'::INT FROM stdin"},
+      {"line":76,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0b1_0_'::INT FROM stdin"},
+      {"line":80,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0b_1_0'::INT FROM stdin"},
+      {"line":116,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0b1111111111111111111111111111111'::INT FROM stdin"},
+      {"line":121,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0b11111111111111111111111111111111'::INT FROM stdin"},
+      {"line":135,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0b11111111111111111111111111111111'::BIGINT FROM stdin"},
+      {"line":140,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0b111111111111111111111111111111111111111111111111111111111111111'::BIGINT FROM stdin"},
+      {"line":145,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0b1111111111111111111111111111111111111111111111111111111111111111'::BIGINT FROM stdin"},
+      {"line":8,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0B'::INT FROM stdin"},
+      {"line":13,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0B2'::INT FROM stdin"},
+      {"line":17,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0B10105'::INT FROM stdin"},
+      {"line":22,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0B-1'::INT FROM stdin"},
+      {"line":26,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '-0B1'::INT FROM stdin"},
+      {"line":31,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0B1'::INT FROM stdin"},
+      {"line":36,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0B10'::INT FROM stdin"},
+      {"line":41,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0B11'::INT FROM stdin"},
+      {"line":46,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0B0000000'::INT FROM stdin"},
+      {"line":52,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0B1_0'::INT FROM stdin"},
+      {"line":57,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0B1_0_0'::INT FROM stdin"},
+      {"line":62,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0B11110000_11110000'::INT FROM stdin"},
+      {"line":68,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0B_1'::INT FROM stdin"},
+      {"line":72,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0B1_'::INT FROM stdin"},
+      {"line":76,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0B1_0_'::INT FROM stdin"},
+      {"line":80,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0B_1_0'::INT FROM stdin"},
+      {"line":116,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0B1111111111111111111111111111111'::INT FROM stdin"},
+      {"line":121,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0B11111111111111111111111111111111'::INT FROM stdin"},
+      {"line":135,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0B11111111111111111111111111111111'::BIGINT FROM stdin"},
+      {"line":140,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0B111111111111111111111111111111111111111111111111111111111111111'::BIGINT FROM stdin"},
+      {"line":145,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0B1111111111111111111111111111111111111111111111111111111111111111'::BIGINT FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/test_string_cast.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT (1=1)::VARCHAR, (1=0)::VARCHAR, NULL::BOOLEAN::VARCHAR FROM stdin"},
+      {"line":27,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT 1::INTEGER::VARCHAR, 12442952::INTEGER::VARCHAR, (-2000000111)::INTEGER::VARCHAR FROM stdin"},
+      {"line":34,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT 1::BIGINT::VARCHAR, 1244295295289253::BIGINT::VARCHAR, (-2000000111551166)::BIGINT::VARCHAR FROM stdin"},
+      {"line":48,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT 2::DOUBLE::VARCHAR, 0.5::DOUBLE::VARCHAR, (-128.5)::DOUBLE::VARCHAR FROM stdin"},
+      {"line":55,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0xF'::INTEGER, '0x0'::INTEGER, '0xFEE'::INTEGER, '0xfee'::INTEGER, '0x00FEE'::INTEGER FROM stdin"},
+      {"line":66,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0x'::INT FROM stdin"},
+      {"line":70,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0X'::INT FROM stdin"},
+      {"line":76,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0xHELLO'::INT FROM stdin"},
+      {"line":82,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF'::INT FROM stdin"},
+      {"line":107,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0x000000000000000000000000000000000000000000000000000000000000000000'::INT FROM stdin"},
+      {"line":122,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0x80000000'::INT FROM stdin"},
+      {"line":126,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0x8000000000000000'::BIGINT FROM stdin"},
+      {"line":158,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT TRY_CAST('0x80000000' AS INT) FROM stdin"},
+      {"line":163,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT TRY_CAST('0x8000000000000000' AS BIGINT) FROM stdin"},
+      {"line":191,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0.5'::INTEGER FROM stdin"},
+      {"line":196,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '-0.5'::INTEGER FROM stdin"},
+      {"line":191,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0.5'::BIGINT FROM stdin"},
+      {"line":196,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '-0.5'::BIGINT FROM stdin"},
+      {"line":191,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0.5'::HUGEINT FROM stdin"},
+      {"line":196,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '-0.5'::HUGEINT FROM stdin"},
+      {"line":206,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0x1e'::INTEGER FROM stdin"},
+      {"line":206,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0x1e'::BIGINT FROM stdin"},
+      {"line":216,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0xfade'::INT FROM stdin"},
+      {"line":216,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0Xfade'::INT FROM stdin"},
+      {"line":216,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0xFADE'::INT FROM stdin"},
+      {"line":216,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0XFADE'::INT FROM stdin"},
+      {"line":216,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0xFaDe'::INT FROM stdin"},
+      {"line":226,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0'::INTEGER FROM stdin"},
+      {"line":226,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0'::BIGINT FROM stdin"},
+      {"line":226,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0'::HUGEINT FROM stdin"},
+      {"line":226,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0'::DECIMAL FROM stdin"},
+      {"line":237,"stage":1,"input":0,"sql":"SELECT ('infinity'::timestamp)::VARCHAR FROM stdin"},
+      {"line":242,"stage":1,"input":0,"sql":"SELECT ('-infinity'::timestamp)::VARCHAR FROM stdin"},
+      {"line":247,"stage":1,"input":0,"sql":"SELECT TRY_CAST('infinity' AS timestamp) FROM stdin"},
+      {"line":252,"stage":1,"input":0,"sql":"SELECT TRY_CAST('-infinity' AS timestamp) FROM stdin"},
+      {"line":237,"stage":1,"input":0,"sql":"SELECT ('infinity'::timestamptz)::VARCHAR FROM stdin"},
+      {"line":242,"stage":1,"input":0,"sql":"SELECT ('-infinity'::timestamptz)::VARCHAR FROM stdin"},
+      {"line":247,"stage":1,"input":0,"sql":"SELECT TRY_CAST('infinity' AS timestamptz) FROM stdin"},
+      {"line":252,"stage":1,"input":0,"sql":"SELECT TRY_CAST('-infinity' AS timestamptz) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/test_try_cast.test",
+    "inputs": [
+      [{"one":1}],
+      [{"try_cast":3}]
+    ],
+    "cases": [
+      {"line":7,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT TRY_CAST('hello' as INTEGER) FROM stdin"},
+      {"line":13,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT CAST('hello' as INTEGER) FROM stdin"},
+      {"line":17,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT TRY_CAST(3 as BIGINT), CAST(3 AS BIGINT), TRY_CAST(2 as BIGINT), CAST(3 AS INTEGER) FROM stdin"},
+      {"line":29,"stage":1,"input":1,"sql":"SELECT try_cast FROM stdin AS try_cast"},
+      {"line":34,"stage":1,"gaps":["cast to another type"],"input":1,"sql":"SELECT try_cast(try_cast as bigint) FROM stdin AS try_cast"},
+      {"line":39,"stage":1,"gaps":["cast to another type"],"input":1,"sql":"SELECT try_cast(try_cast(try_cast as integer) as integer) FROM stdin AS try_cast"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/timestamp_casts.test",
+    "inputs": [
+      [{"t":"2026-04-09 11:48:07.123456"}],
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":15,"stage":1,"input":0,"sql":"select t::TIMESTAMP from stdin"},
+      {"line":30,"stage":1,"input":0,"sql":"select t::DATE from stdin"},
+      {"line":80,"stage":1,"gaps":["a type in front of a string","cast to another type"],"input":1,"fails":true,"sql":"SELECT CAST(TIMESTAMP 'infinity' AS TIME) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cast/timestamp_date_cast.test",
+    "inputs": [
+      [{"t":"2021-02-04 19:30:00"}]
+    ],
+    "cases": [
+      {"line":10,"stage":1,"input":0,"sql":"select *\nfrom stdin\nwhere (t::date) = '2021-02-04'::date"},
+      {"line":17,"stage":1,"input":0,"sql":"select *\nfrom stdin\nwhere (t::date) = '2021-02-04'"}
+    ]
+  }
+]

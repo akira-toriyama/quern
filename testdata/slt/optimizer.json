@@ -1,0 +1,865 @@
+[
+  {
+    "source": "test/sql/optimizer/array_extract_row_group_pruning.test",
+    "inputs": [
+      [{"a":null},{"a":[1,null,3]},{"a":[4,5,6]}]
+    ],
+    "cases": [
+      {"line":49,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE a[1] IS NULL"},
+      {"line":54,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE a[2] IS NULL"},
+      {"line":59,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE a[4] IS NULL"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/boolean_wrapper_pushdown.test",
+    "inputs": [
+      [{"p":true},{"p":false},{"p":null}]
+    ],
+    "cases": [
+      {"line":53,"stage":1,"input":0,"ordered":true,"sql":"SELECT p, p = true, p IS TRUE FROM stdin ORDER BY p NULLS LAST"},
+      {"line":60,"stage":1,"input":0,"ordered":true,"sql":"SELECT FALSE = (p = true), (p = true) = FALSE, (p = true) IS FALSE FROM stdin ORDER BY p NULLS LAST"},
+      {"line":70,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE NOT ((p = true) IS TRUE)"},
+      {"line":70,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE NOT ((p = true) IS FALSE)"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/distinct_sibling_column_pruning.test",
+    "inputs": [
+      [{"id":1,"tag":"a"},{"id":1,"tag":"b"},{"id":1,"tag":"a"},{"id":2,"tag":null},{"id":2,"tag":null}],
+      {"keys":[{"id":1,"tag":"a"},{"id":1,"tag":"b"},{"id":1,"tag":"a"},{"id":2,"tag":null},{"id":2,"tag":null}],"person":[{"id":1,"name":"alice","age":10},{"id":2,"name":"bob","age":20},{"id":3,"name":"carol","age":30}]},
+      {"person":[{"id":1,"name":"alice","age":10},{"id":2,"name":"bob","age":20},{"id":3,"name":"carol","age":30}],"keys":[{"id":1,"tag":"a"},{"id":1,"tag":"b"},{"id":1,"tag":"a"},{"id":2,"tag":null},{"id":2,"tag":null}]}
+    ],
+    "cases": [
+      {"line":50,"stage":3,"input":0,"sql":"SELECT id FROM (SELECT DISTINCT id, tag FROM stdin)"},
+      {"line":58,"stage":3,"input":0,"sql":"SELECT id FROM (SELECT DISTINCT * FROM (SELECT DISTINCT id, tag FROM stdin))"},
+      {"line":65,"stage":5,"input":1,"sql":"SELECT s.id, p.name FROM (SELECT DISTINCT id, tag FROM stdin.keys) s\nJOIN stdin.person p ON s.id = p.id"},
+      {"line":73,"stage":5,"input":2,"sql":"SELECT s.id, p.name FROM stdin.person p\nJOIN (SELECT DISTINCT id, tag FROM stdin.keys) s ON s.id = p.id"},
+      {"line":82,"stage":5,"input":0,"ordered":true,"sql":"SELECT DISTINCT ON (id) id, tag FROM stdin ORDER BY id, tag DESC NULLS LAST"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/empty_string_concat_pruning.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":49,"stage":4,"input":0,"sql":"SELECT NULL::VARCHAR || '', '' || NULL::VARCHAR, 'duck' || '', '' || 'duck' FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/date_trunc_non_interval_parts.test",
+    "inputs": [
+      [{"d":"2020-06-14"},{"d":"2020-06-15"},{"d":"2020-06-16"},{"d":null}]
+    ],
+    "cases": [
+      {"line":12,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE date_trunc('dow', d) = DATE '2020-06-15'"},
+      {"line":17,"stage":4,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE date_trunc('dow', d) <= DATE '2020-06-15'"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/enum_full_domain_fold_guard.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3}]
+    ],
+    "cases": [
+      {"line":48,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE i IS NULL"},
+      {"line":90,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE i * 2 <> 5"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/list_comprehension_rewrite.test",
+    "inputs": [
+      [{"l":[10,9,8,7,6],"c":8}]
+    ],
+    "cases": [
+      {"line":117,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT [x + c FOR x IN l IF x > c] FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/test_between_tostring.test",
+    "inputs": [
+      [{"s":"0"},{"s":"1"},{"s":"2"},{"s":"3"},{"s":"4"},{"s":"5"},{"s":"6"},{"s":"7"},{"s":"8"},{"s":"9"}]
+    ],
+    "cases": [
+      {"line":186,"stage":4,"input":0,"ordered":true,"sql":"SELECT s FROM stdin WHERE lower(s) > '1' AND lower(s) < '8' ORDER BY s"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/test_casting_negative_integer_to_bit.test",
+    "inputs": [
+      [{"c1":-1}]
+    ],
+    "cases": [
+      {"line":9,"stage":1,"input":0,"sql":"SELECT t1.c1 FROM stdin AS t1"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/test_common_aggregate.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3}],
+      [{"i":1},{"i":2},{"i":3},{"i":null}],
+      [{"grp":1,"aggr1":1,"aggr2":2,"aggr3":3},{"grp":1,"aggr1":2,"aggr2":4,"aggr3":6},{"grp":2,"aggr1":1,"aggr2":2,"aggr3":3},{"grp":2,"aggr1":3,"aggr2":6,"aggr3":9}]
+    ],
+    "cases": [
+      {"line":24,"stage":2,"input":0,"sql":"SELECT COUNT(*), COUNT(), COUNT(i) FROM stdin"},
+      {"line":35,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT COUNT(*), COUNT(), SUM(i), COUNT(i), SUM(i) / COUNT(i) FROM stdin"},
+      {"line":50,"stage":4,"gaps":["arithmetic"],"input":1,"sql":"SELECT COUNT(*), COUNT(), SUM(i), COUNT(i), SUM(i) / COUNT(i) FROM stdin"},
+      {"line":61,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"ordered":true,"sql":"SELECT\n    sum(aggr1)::DOUBLE / count(aggr1)::DOUBLE AS avg_qty,\n    sum(aggr2)::DOUBLE / count(aggr2)::DOUBLE AS avg_price,\n    sum(aggr3)::DOUBLE / count(aggr3)::DOUBLE AS avg_disc\nFROM\n    stdin\nGROUP BY\n    grp\nORDER BY grp"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/test_comparison_simplification.test",
+    "inputs": [
+      [{"dt":"2016-02-14 18:00:05"},{"dt":"2016-02-15 10:04:25"},{"dt":"2016-02-16 10:04:25"},{"dt":"2016-02-16 23:59:55"}]
+    ],
+    "cases": [
+      {"line":29,"stage":1,"gaps":["cast to another type"],"input":0,"ordered":true,"sql":"SELECT dt\nFROM stdin\nWHERE CAST(dt as TIME) = CAST('10:04:25' as TIME)\nORDER BY 1"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/test_conjunction_optimization.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":16,"stage":1,"input":0,"ordered":true,"sql":"SELECT i FROM stdin WHERE (i=1 AND i>0) OR (i=1 AND i<3) ORDER BY i"},
+      {"line":21,"stage":1,"input":0,"ordered":true,"sql":"SELECT i FROM stdin WHERE (i=1) OR (i=1) ORDER BY i"},
+      {"line":26,"stage":1,"input":0,"ordered":true,"sql":"SELECT i FROM stdin WHERE (i=1) OR (i=1) OR (i=1) OR (i=1) OR (i=1) ORDER BY i"},
+      {"line":31,"stage":1,"input":0,"ordered":true,"sql":"SELECT i FROM stdin WHERE (i IS NULL AND i=1) OR (i IS NULL AND i<10) ORDER BY i"},
+      {"line":35,"stage":1,"input":0,"ordered":true,"sql":"SELECT i FROM stdin WHERE (i IS NOT NULL AND i>1) OR (i IS NOT NULL AND i<10) ORDER BY i"},
+      {"line":42,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT i FROM stdin WHERE (i IS NULL AND (i+1) IS NULL) OR (i IS NULL AND (i+2) IS NULL) ORDER BY i"},
+      {"line":47,"stage":1,"input":0,"ordered":true,"sql":"SELECT i FROM stdin WHERE i=1 OR 1=1 ORDER BY i"},
+      {"line":55,"stage":1,"input":0,"ordered":true,"sql":"SELECT i FROM stdin WHERE i=1 OR 1=0 OR 1=1 ORDER BY i"},
+      {"line":63,"stage":1,"input":0,"ordered":true,"sql":"SELECT i FROM stdin WHERE (i=1 OR 1=0 OR i=1) AND (0=1 OR 1=0 OR 1=1) ORDER BY i"},
+      {"line":69,"stage":1,"input":0,"ordered":true,"sql":"SELECT (i=1 AND i>0) OR (i=1 AND i<3) FROM stdin ORDER BY i"},
+      {"line":77,"stage":1,"input":0,"ordered":true,"sql":"SELECT (i=1) OR (i=1) FROM stdin ORDER BY i"},
+      {"line":85,"stage":1,"input":0,"ordered":true,"sql":"SELECT (i=1) OR (i=1) OR (i=1) OR (i=1) OR (i=1) FROM stdin ORDER BY i"},
+      {"line":93,"stage":1,"input":0,"ordered":true,"sql":"SELECT (i IS NULL AND i=1) OR (i IS NULL AND i<10) FROM stdin ORDER BY i"},
+      {"line":101,"stage":1,"input":0,"ordered":true,"sql":"SELECT (i IS NOT NULL AND i>1) OR (i IS NOT NULL AND i<10) FROM stdin ORDER BY i"},
+      {"line":109,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT (i IS NULL AND (i+1) IS NULL) OR (i IS NULL AND (i+2) IS NULL) FROM stdin ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/test_cse.test",
+    "inputs": [
+      [{"a":42}],
+      [{"a":"hello"},{"a":"world"},{"a":null}]
+    ],
+    "cases": [
+      {"line":16,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT (a*2)+(a*2) FROM stdin"},
+      {"line":22,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT (a*2)+(a*2)+(a*2)+(a*2)+(a*2) FROM stdin"},
+      {"line":28,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT (a*2)+(a*2)+(a*2)+(a*2)+(a*2), a FROM stdin"},
+      {"line":34,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT SUM((a*2)+(a*2)+(a*2)+(a*2)+(a*2)) FROM stdin"},
+      {"line":40,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT a, SUM((a*2)+(a*2)+(a*2)+(a*2)+(a*2)) FROM stdin GROUP BY a"},
+      {"line":47,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT * FROM stdin WHERE ((a*2)+(a*2))>100"},
+      {"line":53,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT * FROM stdin WHERE ((a*2)+(a*2)+(a*2)+(a*2)+(a*2))>400"},
+      {"line":66,"stage":4,"input":1,"ordered":true,"sql":"SELECT substring(a, 1, 3)=substring(a, 1, 3) FROM stdin ORDER BY 1"},
+      {"line":74,"stage":4,"input":1,"ordered":true,"sql":"SELECT substring(a, 1, 3)=substring(a, 1, 3) AS b FROM stdin GROUP BY b ORDER BY b"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/test_date_subtract_filter.test",
+    "inputs": [
+      [{"lo_commitdate":"1992-02-10"}]
+    ],
+    "cases": [
+      {"line":12,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT CAST('2020-02-20' AS date) - CAST(min(\"ta_1\".\"lo_commitdate\") AS date) AS \"ca_1\"\nFROM stdin AS \"ta_1\"\nHAVING CAST('2020-02-20' AS date) - CAST(min(\"ta_1\".\"lo_commitdate\") AS date) > 4\nORDER BY \"ca_1\" ASC"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/test_empty_needle_dead_branch.test",
+    "inputs": [
+      [{"one":1}],
+      [{"l":["a","b"]},{"l":["a",""]},{"l":[""]},{"l":[]},{"l":null}]
+    ],
+    "cases": [
+      {"line":9,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT CASE WHEN false THEN 'x' || ''::DOUBLE END FROM stdin"},
+      {"line":18,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT CASE WHEN false THEN contains('x', ''::DOUBLE::VARCHAR) END FROM stdin"},
+      {"line":23,"stage":4,"gaps":["cast to another type"],"input":0,"sql":"SELECT CASE WHEN false THEN prefix('x', ''::DOUBLE::VARCHAR) END FROM stdin"},
+      {"line":28,"stage":4,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT 'x' || ''::DOUBLE FROM stdin"},
+      {"line":34,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT contains(['a', 'b'], '') FROM stdin"},
+      {"line":39,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT contains(['a', '', 'b'], '') FROM stdin"},
+      {"line":50,"stage":4,"input":1,"sql":"SELECT contains(l, '') FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/test_equal_or_null_optimization.test",
+    "inputs": [
+      [{"i":1,"j":1,"k":3},{"i":2,"j":2,"k":4},{"i":null,"j":null,"k":null}]
+    ],
+    "cases": [
+      {"line":15,"stage":1,"input":0,"sql":"SELECT i FROM stdin WHERE (i=j) OR (i IS NULL AND j IS NULL)"},
+      {"line":27,"stage":1,"input":0,"sql":"SELECT i FROM stdin WHERE i IS NOT DISTINCT FROM j"},
+      {"line":39,"stage":1,"input":0,"sql":"SELECT i FROM stdin WHERE (i IS NULL AND j IS NULL) OR (i=j)"},
+      {"line":77,"stage":5,"input":0,"ordered":true,"sql":"SELECT test1.i FROM stdin AS test1, stdin AS test2 WHERE (test1.i=test2.j) OR (test1.i IS NULL AND test2.j IS NULL) ORDER BY 1"},
+      {"line":95,"stage":1,"input":0,"sql":"SELECT i FROM stdin WHERE (i=k) OR (i IS NULL AND j IS NULL)"},
+      {"line":106,"stage":1,"input":0,"sql":"SELECT i FROM stdin WHERE (i=j) OR (i IS NULL AND j = 1)"},
+      {"line":118,"stage":5,"input":0,"sql":"SELECT test1.i FROM stdin AS test1, stdin AS test2 WHERE (test1.i=test2.j) OR (test2.i IS NULL AND test1.j IS NULL)"},
+      {"line":131,"stage":5,"input":0,"sql":"SELECT test1.i FROM stdin AS test1, stdin AS test2 WHERE (test1.i=test2.k) OR (test2.i IS NULL AND test2.j IS NULL)"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/test_float_identity.test",
+    "inputs": [
+      [{"i":null},{"i":0},{"i":1},{"i":2}],
+      [{"i":9007199254740992},{"i":9007199254740993}],
+      [{"i":-128},{"i":127},{"i":null}],
+      [{"i":0},{"i":255},{"i":null}],
+      [{"i":-32768},{"i":32767},{"i":null}],
+      [{"i":0},{"i":65535},{"i":null}],
+      [{"i":-2147483648},{"i":2147483647},{"i":null}]
+    ],
+    "cases": [
+      {"line":73,"stage":1,"gaps":["cast to another type"],"input":0,"ordered":true,"sql":"SELECT i::DOUBLE = 1, i::DOUBLE < 1.5, i::DOUBLE IS DISTINCT FROM NULL, i::DOUBLE IS NOT DISTINCT FROM 1\nFROM stdin\nORDER BY i NULLS FIRST"},
+      {"line":84,"stage":2,"gaps":["cast to another type"],"input":0,"sql":"SELECT\n\tcount(*) FILTER (WHERE i::DOUBLE = 1.5),\n\tcount(*) FILTER (WHERE i::DOUBLE = 1e30),\n\tcount(*) FILTER (WHERE i::DOUBLE = 'NaN'::DOUBLE),\n\tcount(*) FILTER (WHERE i::DOUBLE = 'Infinity'::DOUBLE)\nFROM stdin"},
+      {"line":115,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE i / 1 = 9007199254740992::DOUBLE"},
+      {"line":141,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT\n\tcount(*) FILTER (WHERE i::DOUBLE = -128::DOUBLE),\n\tcount(*) FILTER (WHERE 127::DOUBLE = TRY_CAST(i AS DOUBLE)),\n\tcount(*) FILTER (WHERE i::DOUBLE IS NOT DISTINCT FROM NULL)\nFROM stdin"},
+      {"line":141,"stage":2,"gaps":["cast to another type"],"input":3,"sql":"SELECT\n\tcount(*) FILTER (WHERE i::DOUBLE = 0::DOUBLE),\n\tcount(*) FILTER (WHERE 255::DOUBLE = TRY_CAST(i AS DOUBLE)),\n\tcount(*) FILTER (WHERE i::DOUBLE IS NOT DISTINCT FROM NULL)\nFROM stdin"},
+      {"line":141,"stage":4,"gaps":["arithmetic","cast to another type"],"input":4,"sql":"SELECT\n\tcount(*) FILTER (WHERE i::DOUBLE = -32768::DOUBLE),\n\tcount(*) FILTER (WHERE 32767::DOUBLE = TRY_CAST(i AS DOUBLE)),\n\tcount(*) FILTER (WHERE i::DOUBLE IS NOT DISTINCT FROM NULL)\nFROM stdin"},
+      {"line":141,"stage":2,"gaps":["cast to another type"],"input":5,"sql":"SELECT\n\tcount(*) FILTER (WHERE i::DOUBLE = 0::DOUBLE),\n\tcount(*) FILTER (WHERE 65535::DOUBLE = TRY_CAST(i AS DOUBLE)),\n\tcount(*) FILTER (WHERE i::DOUBLE IS NOT DISTINCT FROM NULL)\nFROM stdin"},
+      {"line":141,"stage":4,"gaps":["arithmetic","cast to another type"],"input":6,"sql":"SELECT\n\tcount(*) FILTER (WHERE i::DOUBLE = -2147483648::DOUBLE),\n\tcount(*) FILTER (WHERE 2147483647::DOUBLE = TRY_CAST(i AS DOUBLE)),\n\tcount(*) FILTER (WHERE i::DOUBLE IS NOT DISTINCT FROM NULL)\nFROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/test_in_clause_simplification.test",
+    "inputs": [
+      [{"c0":"2024-08-09 14:48:00"}]
+    ],
+    "cases": [
+      {"line":14,"stage":1,"input":0,"sql":"SELECT c0::DATE IN ('2024-08-09') d FROM stdin"},
+      {"line":19,"stage":1,"input":0,"sql":"SELECT NOT (c0::DATE IN ('2024-08-09')) FROM stdin"},
+      {"line":24,"stage":1,"input":0,"sql":"SELECT c0::DATE NOT IN ('2024-08-09') FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/test_move_constants.test",
+    "inputs": [
+      [{"v":2},{"v":null}]
+    ],
+    "cases": [
+      {"line":18,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v+(2147483647-10)::integer=-100::integer"},
+      {"line":22,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT v+(2147483647-10)::integer=-100::integer FROM stdin"},
+      {"line":29,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v-2147483647::integer=2147483647::integer"},
+      {"line":33,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE (-2147483648+100)::integer-v=2147483647::integer"},
+      {"line":39,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v*0::integer=1::integer"},
+      {"line":43,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v*0::integer=0::integer"},
+      {"line":48,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT v*0::integer=0::integer FROM stdin"},
+      {"line":54,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT v*0::integer=1::integer FROM stdin"},
+      {"line":61,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v*(-1)::integer=(-2147483648)::integer"},
+      {"line":65,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v*(-2)::integer=(-2147483648)::integer"},
+      {"line":18,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v+(9223372036854775807-10)::bigint=-100::bigint"},
+      {"line":22,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT v+(9223372036854775807-10)::bigint=-100::bigint FROM stdin"},
+      {"line":29,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v-9223372036854775807::bigint=9223372036854775807::bigint"},
+      {"line":33,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE (-9223372036854775808+100)::bigint-v=9223372036854775807::bigint"},
+      {"line":39,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v*0::bigint=1::bigint"},
+      {"line":43,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v*0::bigint=0::bigint"},
+      {"line":48,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT v*0::bigint=0::bigint FROM stdin"},
+      {"line":54,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT v*0::bigint=1::bigint FROM stdin"},
+      {"line":61,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v*(-1)::bigint=(-9223372036854775808)::bigint"},
+      {"line":65,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v*(-2)::bigint=(-9223372036854775808)::bigint"},
+      {"line":18,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v+(170141183460469231731687303715884105727-10)::hugeint=-100::hugeint"},
+      {"line":22,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT v+(170141183460469231731687303715884105727-10)::hugeint=-100::hugeint FROM stdin"},
+      {"line":29,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v-170141183460469231731687303715884105727::hugeint=170141183460469231731687303715884105727::hugeint"},
+      {"line":33,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE (-170141183460469231731687303715884105728+100)::hugeint-v=170141183460469231731687303715884105727::hugeint"},
+      {"line":39,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v*0::hugeint=1::hugeint"},
+      {"line":43,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v*0::hugeint=0::hugeint"},
+      {"line":48,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT v*0::hugeint=0::hugeint FROM stdin"},
+      {"line":54,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT v*0::hugeint=1::hugeint FROM stdin"},
+      {"line":61,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v*(-1)::hugeint=(-170141183460469231731687303715884105728)::hugeint"},
+      {"line":65,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE v*(-2)::hugeint=(-170141183460469231731687303715884105728)::hugeint"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/test_move_constants_overflow.test",
+    "inputs": [
+      [{"v":0},{"v":2},{"v":-2},{"v":2147483647},{"v":-2147483647},{"v":null}],
+      [{"v":0},{"v":2},{"v":-2},{"v":null}],
+      [{"v":0},{"v":2},{"v":-2},{"v":9223372036854775807},{"v":-9223372036854775807},{"v":null}]
+    ],
+    "cases": [
+      {"line":24,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::integer = (-2147483648)::integer"},
+      {"line":29,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::integer <> (-2147483648)::integer"},
+      {"line":34,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::integer < (-2147483648)::integer"},
+      {"line":39,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::integer <= (-2147483648)::integer"},
+      {"line":44,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::integer > (-2147483648)::integer"},
+      {"line":49,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::integer >= (-2147483648)::integer"},
+      {"line":54,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::integer IS DISTINCT FROM (-2147483648)::integer"},
+      {"line":59,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::integer IS NOT DISTINCT FROM (-2147483648)::integer"},
+      {"line":65,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE (-2147483648)::integer = v * (-1)::integer"},
+      {"line":70,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE (-2147483648)::integer <> v * (-1)::integer"},
+      {"line":75,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE (-2147483648)::integer < v * (-1)::integer"},
+      {"line":80,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE (-2147483648)::integer > v * (-1)::integer"},
+      {"line":85,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE (-2147483648)::integer IS DISTINCT FROM v * (-1)::integer"},
+      {"line":91,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE (-1)::integer * v <> (-2147483648)::integer"},
+      {"line":97,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT v * (-1)::integer <> (-2147483648)::integer FROM stdin WHERE v IS NULL"},
+      {"line":102,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT v * (-1)::integer IS DISTINCT FROM (-2147483648)::integer FROM stdin WHERE v IS NULL"},
+      {"line":108,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE -v = (-2147483648)::integer"},
+      {"line":113,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE -v <> (-2147483648)::integer"},
+      {"line":118,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE -v < (-2147483648)::integer"},
+      {"line":123,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE -v >= (-2147483648)::integer"},
+      {"line":128,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE -v IS DISTINCT FROM (-2147483648)::integer"},
+      {"line":133,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE -v IS NOT DISTINCT FROM (-2147483648)::integer"},
+      {"line":139,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::integer = (2147483647)::integer"},
+      {"line":144,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::integer = (-2147483648+1)::integer"},
+      {"line":149,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE -v = (2147483647)::integer"},
+      {"line":161,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v + 1::integer = (-2147483648)::integer"},
+      {"line":166,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v + 1::integer <> (-2147483648)::integer"},
+      {"line":171,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v + 1::integer > (-2147483648)::integer"},
+      {"line":176,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE 1::integer + v <> (-2147483648)::integer"},
+      {"line":181,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v + 1::integer IS DISTINCT FROM (-2147483648)::integer"},
+      {"line":186,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v - 1::integer = (2147483647)::integer"},
+      {"line":191,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v - 1::integer <> (2147483647)::integer"},
+      {"line":196,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v - 1::integer < (2147483647)::integer"},
+      {"line":201,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE 1::integer - v = (-2147483648)::integer"},
+      {"line":206,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE 1::integer - v <> (-2147483648)::integer"},
+      {"line":212,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v + 1::integer = 3::integer"},
+      {"line":217,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v - 1::integer = 1::integer"},
+      {"line":24,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::bigint = (-9223372036854775808)::bigint"},
+      {"line":29,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::bigint <> (-9223372036854775808)::bigint"},
+      {"line":34,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::bigint < (-9223372036854775808)::bigint"},
+      {"line":39,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::bigint <= (-9223372036854775808)::bigint"},
+      {"line":44,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::bigint > (-9223372036854775808)::bigint"},
+      {"line":49,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::bigint >= (-9223372036854775808)::bigint"},
+      {"line":54,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::bigint IS DISTINCT FROM (-9223372036854775808)::bigint"},
+      {"line":59,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::bigint IS NOT DISTINCT FROM (-9223372036854775808)::bigint"},
+      {"line":65,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE (-9223372036854775808)::bigint = v * (-1)::bigint"},
+      {"line":70,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE (-9223372036854775808)::bigint <> v * (-1)::bigint"},
+      {"line":75,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE (-9223372036854775808)::bigint < v * (-1)::bigint"},
+      {"line":80,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE (-9223372036854775808)::bigint > v * (-1)::bigint"},
+      {"line":85,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE (-9223372036854775808)::bigint IS DISTINCT FROM v * (-1)::bigint"},
+      {"line":91,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE (-1)::bigint * v <> (-9223372036854775808)::bigint"},
+      {"line":97,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT v * (-1)::bigint <> (-9223372036854775808)::bigint FROM stdin WHERE v IS NULL"},
+      {"line":102,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT v * (-1)::bigint IS DISTINCT FROM (-9223372036854775808)::bigint FROM stdin WHERE v IS NULL"},
+      {"line":108,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE -v = (-9223372036854775808)::bigint"},
+      {"line":113,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE -v <> (-9223372036854775808)::bigint"},
+      {"line":118,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE -v < (-9223372036854775808)::bigint"},
+      {"line":123,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE -v >= (-9223372036854775808)::bigint"},
+      {"line":128,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE -v IS DISTINCT FROM (-9223372036854775808)::bigint"},
+      {"line":133,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE -v IS NOT DISTINCT FROM (-9223372036854775808)::bigint"},
+      {"line":139,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::bigint = (9223372036854775807)::bigint"},
+      {"line":144,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE v * (-1)::bigint = (-9223372036854775808+1)::bigint"},
+      {"line":149,"stage":4,"gaps":["arithmetic","cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE -v = (9223372036854775807)::bigint"},
+      {"line":161,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v + 1::bigint = (-9223372036854775808)::bigint"},
+      {"line":166,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v + 1::bigint <> (-9223372036854775808)::bigint"},
+      {"line":171,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v + 1::bigint > (-9223372036854775808)::bigint"},
+      {"line":176,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE 1::bigint + v <> (-9223372036854775808)::bigint"},
+      {"line":181,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v + 1::bigint IS DISTINCT FROM (-9223372036854775808)::bigint"},
+      {"line":186,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v - 1::bigint = (9223372036854775807)::bigint"},
+      {"line":191,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v - 1::bigint <> (9223372036854775807)::bigint"},
+      {"line":196,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v - 1::bigint < (9223372036854775807)::bigint"},
+      {"line":201,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE 1::bigint - v = (-9223372036854775808)::bigint"},
+      {"line":206,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE 1::bigint - v <> (-9223372036854775808)::bigint"},
+      {"line":212,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v + 1::bigint = 3::bigint"},
+      {"line":217,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v - 1::bigint = 1::bigint"},
+      {"line":161,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v + 1::hugeint = (-170141183460469231731687303715884105728)::hugeint"},
+      {"line":166,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v + 1::hugeint <> (-170141183460469231731687303715884105728)::hugeint"},
+      {"line":171,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v + 1::hugeint > (-170141183460469231731687303715884105728)::hugeint"},
+      {"line":176,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE 1::hugeint + v <> (-170141183460469231731687303715884105728)::hugeint"},
+      {"line":181,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v + 1::hugeint IS DISTINCT FROM (-170141183460469231731687303715884105728)::hugeint"},
+      {"line":186,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v - 1::hugeint = (170141183460469231731687303715884105727)::hugeint"},
+      {"line":191,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v - 1::hugeint <> (170141183460469231731687303715884105727)::hugeint"},
+      {"line":196,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v - 1::hugeint < (170141183460469231731687303715884105727)::hugeint"},
+      {"line":201,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE 1::hugeint - v = (-170141183460469231731687303715884105728)::hugeint"},
+      {"line":206,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE 1::hugeint - v <> (-170141183460469231731687303715884105728)::hugeint"},
+      {"line":212,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v + 1::hugeint = 3::hugeint"},
+      {"line":217,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin WHERE v - 1::hugeint = 1::hugeint"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/test_negation_limits.test",
+    "inputs": [
+      [{"id":0,"v":-128},{"id":1,"v":127},{"id":2,"v":0},{"id":3,"v":-2},{"id":4,"v":2}],
+      [{"id":0,"v":-32768},{"id":1,"v":32767},{"id":2,"v":0},{"id":3,"v":-2},{"id":4,"v":2}],
+      [{"id":0,"v":-2147483648},{"id":1,"v":2147483647},{"id":2,"v":0},{"id":3,"v":-2},{"id":4,"v":2}],
+      [{"id":0,"v":-9223372036854775808},{"id":1,"v":9223372036854775807},{"id":2,"v":0},{"id":3,"v":-2},{"id":4,"v":2}],
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":21,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT -v FROM stdin WHERE id>0"},
+      {"line":24,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT -v FROM stdin WHERE id>1 ORDER BY id"},
+      {"line":21,"stage":4,"gaps":["arithmetic"],"input":1,"sql":"SELECT -v FROM stdin WHERE id>0"},
+      {"line":24,"stage":4,"gaps":["arithmetic"],"input":1,"ordered":true,"sql":"SELECT -v FROM stdin WHERE id>1 ORDER BY id"},
+      {"line":21,"stage":4,"gaps":["arithmetic"],"input":2,"sql":"SELECT -v FROM stdin WHERE id>0"},
+      {"line":24,"stage":4,"gaps":["arithmetic"],"input":2,"ordered":true,"sql":"SELECT -v FROM stdin WHERE id>1 ORDER BY id"},
+      {"line":21,"stage":4,"gaps":["arithmetic"],"input":3,"sql":"SELECT -v FROM stdin WHERE id>0"},
+      {"line":24,"stage":4,"gaps":["arithmetic"],"input":3,"ordered":true,"sql":"SELECT -v FROM stdin WHERE id>1 ORDER BY id"},
+      {"line":74,"stage":4,"gaps":["arithmetic","cast to another type"],"input":4,"fails":true,"sql":"SELECT -(CAST(-170141183460469231731687303715884105728 AS HUGEINT)) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/test_nop_arithmetic.test",
+    "inputs": [
+      [{"a":42,"b":10},{"a":43,"b":100}]
+    ],
+    "cases": [
+      {"line":13,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT a + 0 FROM stdin"},
+      {"line":20,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 0 + a FROM stdin"},
+      {"line":27,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT a - 0 FROM stdin"},
+      {"line":34,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 0 - a FROM stdin"},
+      {"line":41,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT a * 1 FROM stdin"},
+      {"line":48,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 1 * a FROM stdin"},
+      {"line":55,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT a * 0 FROM stdin"},
+      {"line":61,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 0 * a FROM stdin"},
+      {"line":68,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT a / 1 FROM stdin"},
+      {"line":75,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 1 // a FROM stdin"},
+      {"line":82,"stage":4,"gaps":["arithmetic"],"input":0,"fails":true,"sql":"SELECT a // 0 FROM stdin"},
+      {"line":101,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 0 // a FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/expression/uncommitted_appends_fold_guard.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":19,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE i * 2 <> 5"},
+      {"line":25,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE i IS NULL"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/in_list_row_group_pruning.test",
+    "inputs": [
+      [{"i":1.0},{"i":1.5},{"i":3.0}]
+    ],
+    "cases": [
+      {"line":60,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE i NOT IN (1, 2, 3)"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/join_condition_verification_stats.test",
+    "inputs": [
+      [{"n":1.5},{"n":null},{"n":0.0},{"n":-7.5}],
+      [{"n":1},{"n":null},{"n":0},{"n":-7}],
+      {"dec_small":[{"n":1.5},{"n":null},{"n":0.0},{"n":-7.5}],"no_nulls":[{"n":1.5},{"n":0.0},{"n":-7.5}]},
+      {"no_nulls":[{"n":1.5},{"n":0.0},{"n":-7.5}],"dec_small":[{"n":1.5},{"n":null},{"n":0.0},{"n":-7.5}]},
+      {"mid_a":[{"n":null},{"n":1.0},{"n":2.0},{"n":3.0},{"n":4.0},{"n":5.0},{"n":6.0},{"n":null},{"n":8.0},{"n":9.0},{"n":10.0},{"n":11.0},{"n":12.0},{"n":13.0},{"n":null},{"n":15.0},{"n":16.0},{"n":17.0},{"n":18.0},{"n":19.0},{"n":20.0},{"n":null},{"n":22.0},{"n":23.0},{"n":24.0},{"n":25.0},{"n":26.0},{"n":27.0},{"n":null},{"n":29.0},{"n":30.0},{"n":31.0},{"n":32.0},{"n":33.0},{"n":34.0},{"n":null},{"n":36.0},{"n":37.0},{"n":38.0},{"n":39.0},{"n":40.0},{"n":41.0},{"n":null},{"n":43.0},{"n":44.0},{"n":45.0},{"n":46.0},{"n":47.0},{"n":48.0},{"n":null},{"n":50.0},{"n":51.0},{"n":52.0},{"n":53.0},{"n":54.0},{"n":55.0},{"n":null},{"n":57.0},{"n":58.0},{"n":59.0},{"n":60.0},{"n":61.0},{"n":62.0},{"n":null},{"n":64.0},{"n":65.0},{"n":66.0},{"n":67.0},{"n":68.0},{"n":69.0},{"n":null},{"n":71.0},{"n":72.0},{"n":73.0},{"n":74.0},{"n":75.0},{"n":76.0},{"n":null},{"n":78.0},{"n":79.0},{"n":80.0},{"n":81.0},{"n":82.0},{"n":83.0},{"n":null},{"n":85.0},{"n":86.0},{"n":87.0},{"n":88.0},{"n":89.0},{"n":90.0},{"n":null},{"n":92.0},{"n":93.0},{"n":94.0},{"n":95.0},{"n":96.0},{"n":97.0},{"n":null},{"n":99.0},{"n":100.0},{"n":101.0},{"n":102.0},{"n":103.0},{"n":104.0},{"n":null},{"n":106.0},{"n":107.0},{"n":108.0},{"n":109.0},{"n":110.0},{"n":111.0},{"n":null},{"n":113.0},{"n":114.0},{"n":115.0},{"n":116.0},{"n":117.0},{"n":118.0},{"n":null},{"n":120.0},{"n":121.0},{"n":122.0},{"n":123.0},{"n":124.0},{"n":125.0},{"n":null},{"n":127.0},{"n":128.0},{"n":129.0},{"n":130.0},{"n":131.0},{"n":132.0},{"n":null},{"n":134.0},{"n":135.0},{"n":136.0},{"n":137.0},{"n":138.0},{"n":139.0},{"n":null},{"n":141.0},{"n":142.0},{"n":143.0},{"n":144.0},{"n":145.0},{"n":146.0},{"n":null},{"n":148.0},{"n":149.0},{"n":150.0},{"n":151.0},{"n":152.0},{"n":153.0},{"n":null},{"n":155.0},{"n":156.0},{"n":157.0},{"n":158.0},{"n":159.0},{"n":160.0},{"n":null},{"n":162.0},{"n":163.0},{"n":164.0},{"n":165.0},{"n":166.0},{"n":167.0},{"n":null},{"n":169.0},{"n":170.0},{"n":171.0},{"n":172.0},{"n":173.0},{"n":174.0},{"n":null},{"n":176.0},{"n":177.0},{"n":178.0},{"n":179.0},{"n":180.0},{"n":181.0},{"n":null},{"n":183.0},{"n":184.0},{"n":185.0},{"n":186.0},{"n":187.0},{"n":188.0},{"n":null},{"n":190.0},{"n":191.0},{"n":192.0},{"n":193.0},{"n":194.0},{"n":195.0},{"n":null},{"n":197.0},{"n":198.0},{"n":199.0}],"mid_b":[{"n":null},{"n":1.0},{"n":2.0},{"n":3.0},{"n":4.0},{"n":null},{"n":6.0},{"n":7.0},{"n":8.0},{"n":9.0},{"n":null},{"n":11.0},{"n":12.0},{"n":13.0},{"n":14.0},{"n":null},{"n":16.0},{"n":17.0},{"n":18.0},{"n":19.0},{"n":null},{"n":21.0},{"n":22.0},{"n":23.0},{"n":24.0},{"n":null},{"n":26.0},{"n":27.0},{"n":28.0},{"n":29.0},{"n":null},{"n":31.0},{"n":32.0},{"n":33.0},{"n":34.0},{"n":null},{"n":36.0},{"n":37.0},{"n":38.0},{"n":39.0},{"n":null},{"n":41.0},{"n":42.0},{"n":43.0},{"n":44.0},{"n":null},{"n":46.0},{"n":47.0},{"n":48.0},{"n":49.0},{"n":null},{"n":51.0},{"n":52.0},{"n":53.0},{"n":54.0},{"n":null},{"n":56.0},{"n":57.0},{"n":58.0},{"n":59.0},{"n":null},{"n":61.0},{"n":62.0},{"n":63.0},{"n":64.0},{"n":null},{"n":66.0},{"n":67.0},{"n":68.0},{"n":69.0},{"n":null},{"n":71.0},{"n":72.0},{"n":73.0},{"n":74.0},{"n":null},{"n":76.0},{"n":77.0},{"n":78.0},{"n":79.0},{"n":null},{"n":81.0},{"n":82.0},{"n":83.0},{"n":84.0},{"n":null},{"n":86.0},{"n":87.0},{"n":88.0},{"n":89.0},{"n":null},{"n":91.0},{"n":92.0},{"n":93.0},{"n":94.0},{"n":null},{"n":96.0},{"n":97.0},{"n":98.0},{"n":99.0},{"n":null},{"n":101.0},{"n":102.0},{"n":103.0},{"n":104.0},{"n":null},{"n":106.0},{"n":107.0},{"n":108.0},{"n":109.0},{"n":null},{"n":111.0},{"n":112.0},{"n":113.0},{"n":114.0},{"n":null},{"n":116.0},{"n":117.0},{"n":118.0},{"n":119.0},{"n":null},{"n":121.0},{"n":122.0},{"n":123.0},{"n":124.0},{"n":null},{"n":126.0},{"n":127.0},{"n":128.0},{"n":129.0},{"n":null},{"n":131.0},{"n":132.0},{"n":133.0},{"n":134.0},{"n":null},{"n":136.0},{"n":137.0},{"n":138.0},{"n":139.0},{"n":null},{"n":141.0},{"n":142.0},{"n":143.0},{"n":144.0},{"n":null},{"n":146.0},{"n":147.0},{"n":148.0},{"n":149.0},{"n":null},{"n":151.0},{"n":152.0},{"n":153.0},{"n":154.0},{"n":null},{"n":156.0},{"n":157.0},{"n":158.0},{"n":159.0},{"n":null},{"n":161.0},{"n":162.0},{"n":163.0},{"n":164.0},{"n":null},{"n":166.0},{"n":167.0},{"n":168.0},{"n":169.0},{"n":null},{"n":171.0},{"n":172.0},{"n":173.0},{"n":174.0},{"n":null},{"n":176.0},{"n":177.0},{"n":178.0},{"n":179.0},{"n":null},{"n":181.0},{"n":182.0},{"n":183.0},{"n":184.0},{"n":null},{"n":186.0},{"n":187.0},{"n":188.0},{"n":189.0},{"n":null},{"n":191.0},{"n":192.0},{"n":193.0},{"n":194.0},{"n":null},{"n":196.0},{"n":197.0},{"n":198.0},{"n":199.0}]},
+      {"lhs":[{"n":-7.5},{"n":0.0},{"n":1.5},{"n":null}],"rhs":[{"n":0.0},{"n":1.5},{"n":null}]}
+    ],
+    "cases": [
+      {"line":24,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"SELECT count(*) FROM stdin t1 JOIN stdin t2 ON t1.n >= t2.n AND t1.n + 1 >= t2.n"},
+      {"line":29,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT t1.n, t2.n FROM stdin t1 JOIN stdin t2 ON t1.n >= t2.n AND t1.n + 1 >= t2.n ORDER BY ALL"},
+      {"line":40,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"SELECT count(*) FROM stdin t1 JOIN stdin t2 ON t1.n >= t2.n AND t1.n + 1 >= t2.n AND t1.n * 2 >= t2.n"},
+      {"line":46,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"SELECT count(*) FROM stdin t1, stdin t2 WHERE t1.n >= t2.n AND t1.n + 1 >= t2.n"},
+      {"line":52,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"SELECT count(*) FROM stdin t1 JOIN stdin t2 ON t1.n >= t2.n AND t1.n >= t2.n - 1"},
+      {"line":64,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"SELECT count(*) FROM stdin t1 LEFT JOIN stdin t2 ON t1.n >= t2.n AND (t1.n + 1 >= t2.n OR t2.n < -100)"},
+      {"line":75,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"SELECT count(*) FROM stdin t1 JOIN stdin t2 ON (t1.n >= t2.n AND t1.n + 1 >= t2.n) IS TRUE"},
+      {"line":85,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"SELECT count(*) FROM stdin t1 LEFT JOIN stdin t2 ON t1.n + 1 >= t2.n OR t2.n IS NULL"},
+      {"line":95,"stage":5,"input":0,"sql":"SELECT count(*) FROM stdin t1 JOIN stdin t2 ON t1.n >= t2.n OR t1.n IS NULL"},
+      {"line":124,"stage":5,"gaps":["cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin t1 JOIN stdin t2 ON t1.n >= t2.n AND t1.n::BIGINT >= t2.n"},
+      {"line":129,"stage":5,"gaps":["cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin t1 JOIN stdin t2 ON t1.n >= t2.n AND t1.n::BIGINT >= t2.n::BIGINT"},
+      {"line":134,"stage":5,"gaps":["arithmetic"],"input":1,"sql":"SELECT count(*) FROM stdin t1 JOIN stdin t2 ON t1.n >= t2.n AND t1.n + 1 >= t2.n"},
+      {"line":139,"stage":5,"gaps":["cast to another type"],"input":1,"sql":"SELECT count(*) FROM stdin t1 LEFT JOIN stdin t2 ON t1.n >= t2.n AND (t1.n::BIGINT >= t2.n OR t2.n < -100)"},
+      {"line":151,"stage":5,"gaps":["arithmetic"],"input":2,"sql":"SELECT count(*) FROM stdin.dec_small t1 JOIN stdin.no_nulls t2 ON t1.n >= t2.n AND t1.n + 1 >= t2.n"},
+      {"line":156,"stage":5,"gaps":["arithmetic"],"input":3,"sql":"SELECT count(*) FROM stdin.no_nulls t1 JOIN stdin.dec_small t2 ON t1.n >= t2.n AND t1.n >= t2.n - 1"},
+      {"line":242,"stage":5,"gaps":["arithmetic"],"input":4,"sql":"SELECT count(*) FROM stdin.mid_a t1 JOIN stdin.mid_b t2 ON t1.n >= t2.n AND t1.n + 1 >= t2.n"},
+      {"line":247,"stage":5,"gaps":["arithmetic"],"input":4,"sql":"SELECT count(*) FROM stdin.mid_a t1 LEFT JOIN stdin.mid_b t2 ON t1.n >= t2.n AND t1.n + 1 >= t2.n"},
+      {"line":266,"stage":5,"gaps":["arithmetic"],"input":5,"sql":"SELECT count(*) FROM stdin.lhs JOIN stdin.rhs ON lhs.n >= rhs.n AND lhs.n + 1 >= rhs.n"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/late_materialization_pushdown_extract.test",
+    "inputs": [
+      [{"id":1,"s":{"a":1,"b":null},"x":10},{"id":2,"s":{"a":2,"b":"y"},"x":20}],
+      [{"s":{"a":1,"b":11},"x":10},{"s":{"a":2,"b":22},"x":20}]
+    ],
+    "cases": [
+      {"line":22,"stage":1,"input":0,"ordered":true,"sql":"SELECT s, x FROM stdin WHERE s.a = 1 ORDER BY id LIMIT 1"},
+      {"line":63,"stage":4,"gaps":["arithmetic"],"input":1,"sql":"SELECT x FROM stdin WHERE s.a + s.b = 12"},
+      {"line":69,"stage":4,"gaps":["arithmetic"],"input":1,"sql":"SELECT x FROM stdin WHERE s.a + s.b = 12 AND s.a = 1"},
+      {"line":75,"stage":4,"gaps":["arithmetic"],"input":1,"sql":"SELECT x FROM stdin WHERE s.a + x = 11"},
+      {"line":81,"stage":4,"gaps":["arithmetic"],"input":1,"ordered":true,"sql":"SELECT x FROM stdin WHERE s.a + s.b = 12 ORDER BY x LIMIT 1"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/modulo_zonemap_pruning.test",
+    "inputs": [
+      [{"i":1,"j":3},{"i":10,"j":7}],
+      [{"i":1,"j":3},{"i":10,"j":7},{"i":-5,"j":3}],
+      [{"i":1,"j":3},{"i":10,"j":7},{"i":-5,"j":3},{"i":4,"j":0}],
+      [{"b":-9223372036854775808,"t":-128,"bd":-9223372036854775808,"td":-128},{"b":9223372036854775807,"t":127,"bd":-1,"td":-1}],
+      [{"d":1.5},{"d":9.75}]
+    ],
+    "cases": [
+      {"line":81,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE i % 3 > 5"},
+      {"line":95,"stage":4,"gaps":["arithmetic"],"input":1,"ordered":true,"sql":"SELECT i % 3 FROM stdin ORDER BY i"},
+      {"line":111,"stage":4,"gaps":["arithmetic"],"input":2,"fails":true,"sql":"SELECT i % j FROM stdin"},
+      {"line":164,"stage":4,"gaps":["arithmetic"],"input":3,"ordered":true,"sql":"SELECT b % bd, t % td FROM stdin ORDER BY b"},
+      {"line":175,"stage":4,"gaps":["arithmetic"],"input":3,"ordered":true,"sql":"SELECT t % -1 FROM stdin ORDER BY t"},
+      {"line":187,"stage":4,"gaps":["arithmetic"],"input":3,"ordered":true,"sql":"SELECT t % 127 FROM stdin ORDER BY t"},
+      {"line":249,"stage":4,"gaps":["arithmetic"],"input":4,"ordered":true,"sql":"SELECT d % 2.00 FROM stdin ORDER BY d"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/monotone_preimage.test",
+    "inputs": [
+      [{"dt":"2020-06-15"},{"dt":"2019-01-01"},{"dt":"2021-12-31"},{"dt":"infinity"},{"dt":"-infinity"},{"dt":null}]
+    ],
+    "cases": [
+      {"line":57,"stage":4,"input":0,"sql":"SELECT count(*) FROM stdin WHERE year(dt) = 2020"},
+      {"line":63,"stage":4,"input":0,"sql":"SELECT count(*) FROM stdin WHERE year(dt) > 2020"},
+      {"line":68,"stage":4,"input":0,"sql":"SELECT count(*) FROM stdin WHERE year(dt) < 2020"},
+      {"line":73,"stage":4,"input":0,"sql":"SELECT count(*) FROM stdin WHERE year(dt) >= 2020"},
+      {"line":78,"stage":4,"input":0,"sql":"SELECT count(*) FROM stdin WHERE year(dt) <= 2020"},
+      {"line":85,"stage":4,"input":0,"ordered":true,"sql":"SELECT year(dt) = 2020 FROM stdin ORDER BY dt NULLS LAST"},
+      {"line":95,"stage":4,"input":0,"sql":"SELECT count(*) FROM stdin WHERE (year(dt) = 2020) IS FALSE"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/narrowing_cast_not_invertible.test",
+    "inputs": [
+      [{"a":51},{"a":127},{"a":128},{"a":200},{"a":300},{"a":-200}]
+    ],
+    "cases": [
+      {"line":47,"stage":2,"gaps":["cast to another type"],"input":0,"sql":"SELECT list(a ORDER BY a) FROM stdin WHERE CAST(a AS BIGINT) > 50"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/or_null_simplification.test",
+    "inputs": [
+      [{"x":0},{"x":1},{"x":2},{"x":3},{"x":4},{"x":5},{"x":6},{"x":7},{"x":8},{"x":9},{"x":10},{"x":11},{"x":12},{"x":13},{"x":14},{"x":15},{"x":16},{"x":17},{"x":18},{"x":19},{"x":20},{"x":21},{"x":22},{"x":23},{"x":24},{"x":25},{"x":26},{"x":27},{"x":28},{"x":29},{"x":30},{"x":31},{"x":32},{"x":33},{"x":34},{"x":35},{"x":36},{"x":37},{"x":38},{"x":39},{"x":40},{"x":41},{"x":42},{"x":43},{"x":44},{"x":45},{"x":46},{"x":47},{"x":48},{"x":49},{"x":50},{"x":51},{"x":52},{"x":53},{"x":54},{"x":55},{"x":56},{"x":57},{"x":58},{"x":59},{"x":60},{"x":61},{"x":62},{"x":63},{"x":64},{"x":65},{"x":66},{"x":67},{"x":68},{"x":69},{"x":70},{"x":71},{"x":72},{"x":73},{"x":74},{"x":75},{"x":76},{"x":77},{"x":78},{"x":79},{"x":80},{"x":81},{"x":82},{"x":83},{"x":84},{"x":85},{"x":86},{"x":87},{"x":88},{"x":89},{"x":90},{"x":91},{"x":92},{"x":93},{"x":94},{"x":95},{"x":96},{"x":97},{"x":98},{"x":99}]
+    ],
+    "cases": [
+      {"line":18,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE x = 5 OR NULL"},
+      {"line":29,"stage":2,"gaps":["cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE x = 5 OR NULL::BOOLEAN"},
+      {"line":40,"stage":2,"gaps":["cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE x = 5 OR NULL OR NULL::BOOLEAN"},
+      {"line":51,"stage":2,"gaps":["cast to another type"],"input":0,"sql":"SELECT count(*) FROM stdin WHERE NULL OR NULL::BOOLEAN"},
+      {"line":62,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE x = 5 AND NULL"},
+      {"line":68,"stage":1,"input":0,"ordered":true,"sql":"SELECT x, x = 5 OR NULL FROM stdin WHERE x IN (4, 5) ORDER BY x"},
+      {"line":74,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE NOT (x = 5 OR NULL)"},
+      {"line":79,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE (x = 5 OR NULL) IS FALSE"},
+      {"line":84,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE COALESCE(x = 5 OR NULL, true)"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/plan/dense_or_filter_pushdown.test",
+    "inputs": [
+      [{"x":-4},{"x":-3},{"x":-2},{"x":-1},{"x":0},{"x":1},{"x":2},{"x":3},{"x":4},{"x":5},{"x":6},{"x":7},{"x":8},{"x":null}],
+      [{"d":1.0,"n":1.0,"s":"a"},{"d":1.5,"n":1.5,"s":"ab"},{"d":2.0,"n":2.0,"s":"b"},{"d":null,"n":null,"s":null}]
+    ],
+    "cases": [
+      {"line":12,"stage":1,"input":0,"ordered":true,"sql":"SELECT x FROM stdin WHERE x = 2 OR -1 = x OR x = 1 OR x = 0 ORDER BY x"},
+      {"line":32,"stage":1,"input":0,"ordered":true,"sql":"SELECT x FROM stdin WHERE x = 1 OR x = 3 ORDER BY x"},
+      {"line":43,"stage":1,"input":0,"ordered":true,"sql":"SELECT x FROM stdin WHERE x = 1 OR x = 1 OR x = 2 ORDER BY x"},
+      {"line":49,"stage":1,"input":0,"ordered":true,"sql":"SELECT x FROM stdin WHERE x = 1 OR x = NULL OR x = 2 ORDER BY x"},
+      {"line":55,"stage":1,"input":0,"ordered":true,"sql":"SELECT x FROM stdin WHERE x = 1 OR x = NULL ORDER BY x"},
+      {"line":60,"stage":1,"input":0,"ordered":true,"sql":"SELECT x FROM stdin WHERE x IS NOT DISTINCT FROM NULL OR x = 1 OR x = 2 ORDER BY x NULLS FIRST"},
+      {"line":74,"stage":2,"input":1,"sql":"SELECT count(*) FROM stdin WHERE d = 1 OR d = 2"},
+      {"line":79,"stage":2,"input":1,"sql":"SELECT count(*) FROM stdin WHERE n = 1 OR n = 2"},
+      {"line":84,"stage":2,"input":1,"sql":"SELECT count(*) FROM stdin WHERE s = 'a' OR s = 'b'"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/plan/test_filter_pushdown.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}],
+      {"cohort":[{"person_id":1,"cohort_start_date":"2021-01-01","cohort_end_date":"2021-02-15"},{"person_id":1,"cohort_start_date":"2021-01-01","cohort_end_date":null}],"obs":[{"person_id":1,"observation_period_start_date":"2010-01-01"},{"person_id":2,"observation_period_start_date":"2010-01-01"}]}
+    ],
+    "cases": [
+      {"line":17,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin i1, stdin i2 WHERE i1.i=i2.i ORDER BY 1"},
+      {"line":25,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin i1, stdin i2 WHERE i1.i=i2.i AND i1.i>1 ORDER BY 1"},
+      {"line":32,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin i1, stdin i2, stdin i3 WHERE i1.i=i2.i AND i1.i=i3.i AND i1.i>1 ORDER BY 1"},
+      {"line":39,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin i1 JOIN stdin i2 ON i1.i=i2.i WHERE i1.i>1 ORDER BY 1"},
+      {"line":47,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin i1 LEFT OUTER JOIN stdin i2 ON 1=1 WHERE i1.i>2 ORDER BY 2"},
+      {"line":56,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin i1 LEFT OUTER JOIN stdin i2 ON 1=0 WHERE i2.i IS NOT NULL ORDER BY 2"},
+      {"line":61,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin i1 LEFT OUTER JOIN stdin i2 ON 1=0 WHERE i2.i>1 ORDER BY 2"},
+      {"line":65,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin i1 LEFT OUTER JOIN stdin i2 ON 1=0 WHERE CASE WHEN i2.i IS NULL THEN False ELSE True END ORDER BY 2"},
+      {"line":70,"stage":5,"input":0,"ordered":true,"sql":"SELECT DISTINCT * FROM stdin i1 LEFT OUTER JOIN stdin i2 ON 1=0 WHERE i2.i IS NULL ORDER BY 1"},
+      {"line":79,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin i1 LEFT OUTER JOIN stdin i2 ON 1=1 WHERE i1.i=i2.i ORDER BY 1"},
+      {"line":88,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE i IN ((SELECT * FROM stdin)) ORDER BY i"},
+      {"line":96,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE i NOT IN ((SELECT * FROM stdin WHERE i=1)) ORDER BY i"},
+      {"line":103,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE i IN ((SELECT * FROM stdin)) AND i<3 ORDER BY i"},
+      {"line":109,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin i1, stdin i2 WHERE i1.i IN ((SELECT * FROM stdin)) AND i1.i=i2.i ORDER BY 1"},
+      {"line":118,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin i1 WHERE EXISTS(SELECT i FROM stdin WHERE i=i1.i) ORDER BY i1.i"},
+      {"line":126,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin i1 WHERE NOT EXISTS(SELECT i FROM stdin WHERE i=i1.i) ORDER BY i1.i"},
+      {"line":132,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin i1, stdin i2 WHERE i1.i=(SELECT i FROM stdin WHERE i1.i=i) AND i1.i=i2.i ORDER BY i1.i"},
+      {"line":140,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM (SELECT i1.i AS a, i2.i AS b FROM stdin i1, stdin i2) a1 WHERE a=b ORDER BY 1"},
+      {"line":148,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM (SELECT i1.i=i2.i AS cond FROM stdin i1, stdin i2) a1 WHERE cond ORDER BY 1"},
+      {"line":156,"stage":5,"input":0,"sql":"SELECT * FROM (SELECT DISTINCT i1.i AS a, i2.i AS b FROM stdin i1, stdin i2) res WHERE a=1 AND b=3"},
+      {"line":168,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM (SELECT i1.i AS a, i2.i AS b, row_number() OVER (ORDER BY i1.i, i2.i) FROM stdin i1, stdin i2 WHERE i1.i IS NOT NULL AND i2.i IS NOT NULL) a1 WHERE a=b ORDER BY 1"},
+      {"line":176,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM (SELECT 0=1 AS cond FROM stdin i1, stdin i2) a1 WHERE cond ORDER BY 1"},
+      {"line":181,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM (SELECT 0=1 AS cond FROM stdin i1, stdin i2 GROUP BY 1) a1 WHERE cond ORDER BY 1"},
+      {"line":209,"stage":5,"input":1,"ordered":true,"sql":"SELECT q01.*\nFROM (\n  SELECT LHS.*, observation_period_start_date\n  FROM (\n    SELECT q01.*\n    FROM (\n      SELECT\n        person_id,\n        cohort_start_date,\n        COALESCE(cohort_end_date, cohort_start_date) AS cohort_end_date\n      FROM stdin.cohort\n    ) q01\n    WHERE (cohort_start_date <= cohort_end_date)\n  ) LHS\n  INNER JOIN stdin.obs\n    ON (LHS.person_id = obs.person_id)\n) q01\nWHERE (cohort_end_date >= observation_period_start_date)\nORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/plan/test_table_filter_pushdown.test",
+    "inputs": [
+      [{"i":0,"j":0},{"i":1,"j":1},{"i":2,"j":2},{"i":3,"j":3},{"i":4,"j":4},{"i":5,"j":5},{"i":6,"j":6},{"i":7,"j":7},{"i":8,"j":8},{"i":9,"j":9},{"i":10,"j":10},{"i":11,"j":11},{"i":12,"j":12},{"i":13,"j":13},{"i":14,"j":14},{"i":15,"j":15},{"i":16,"j":16},{"i":17,"j":17},{"i":18,"j":18},{"i":19,"j":19},{"i":20,"j":20},{"i":21,"j":21},{"i":22,"j":22},{"i":23,"j":23},{"i":24,"j":24},{"i":25,"j":25},{"i":26,"j":26},{"i":27,"j":27},{"i":28,"j":28},{"i":29,"j":29},{"i":30,"j":30},{"i":31,"j":31},{"i":32,"j":32},{"i":33,"j":33},{"i":34,"j":34},{"i":35,"j":35},{"i":36,"j":36},{"i":37,"j":37},{"i":38,"j":38},{"i":39,"j":39},{"i":40,"j":40},{"i":41,"j":41},{"i":42,"j":42},{"i":43,"j":43},{"i":44,"j":44},{"i":45,"j":45},{"i":46,"j":46},{"i":47,"j":47},{"i":48,"j":48},{"i":49,"j":49},{"i":50,"j":50},{"i":51,"j":51},{"i":52,"j":52},{"i":53,"j":53},{"i":54,"j":54},{"i":55,"j":55},{"i":56,"j":56},{"i":57,"j":57},{"i":58,"j":58},{"i":59,"j":59},{"i":60,"j":60},{"i":61,"j":61},{"i":62,"j":62},{"i":63,"j":63},{"i":64,"j":64},{"i":65,"j":65},{"i":66,"j":66},{"i":67,"j":67},{"i":68,"j":68},{"i":69,"j":69},{"i":70,"j":70},{"i":71,"j":71},{"i":72,"j":72},{"i":73,"j":73},{"i":74,"j":74},{"i":75,"j":75},{"i":76,"j":76},{"i":77,"j":77},{"i":78,"j":78},{"i":79,"j":79},{"i":80,"j":80},{"i":81,"j":81},{"i":82,"j":82},{"i":83,"j":83},{"i":84,"j":84},{"i":85,"j":85},{"i":86,"j":86},{"i":87,"j":87},{"i":88,"j":88},{"i":89,"j":89},{"i":90,"j":90},{"i":91,"j":91},{"i":92,"j":92},{"i":93,"j":93},{"i":94,"j":94},{"i":95,"j":95},{"i":96,"j":96},{"i":97,"j":97},{"i":98,"j":98},{"i":99,"j":99}]
+    ],
+    "cases": [
+      {"line":9,"stage":1,"input":0,"sql":"SELECT j FROM stdin where j = 99"},
+      {"line":14,"stage":1,"input":0,"sql":"SELECT j FROM stdin where j = 99 AND i=99"},
+      {"line":19,"stage":1,"input":0,"sql":"SELECT j FROM stdin where j = 99 AND i=90"},
+      {"line":23,"stage":2,"input":0,"sql":"SELECT count(i) FROM stdin where j > 90 and i < 95"},
+      {"line":28,"stage":2,"input":0,"sql":"SELECT count(i) FROM stdin where j > 90 and j < 95"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/plan/test_unused_column_after_join.test",
+    "inputs": [
+      {"test":[{"a":11,"b":1},{"a":12,"b":2},{"a":13,"b":3}],"test2":[{"b":1,"c":10},{"b":1,"c":20},{"b":2,"c":30}]},
+      [{"a":11,"b":1},{"a":12,"b":2},{"a":13,"b":3}]
+    ],
+    "cases": [
+      {"line":21,"stage":5,"input":0,"sql":"SELECT COUNT(*) FROM stdin.test, stdin.test2 WHERE test.b = test2.b"},
+      {"line":27,"stage":5,"input":0,"sql":"SELECT SUM(test.a), MIN(test.a), MAX(test.a) FROM stdin.test, stdin.test2 WHERE test.b = test2.b"},
+      {"line":33,"stage":5,"input":1,"sql":"SELECT COUNT(*) FROM stdin a1, stdin a2, stdin a3 WHERE a1.b=a2.b AND a2.b=a3.b"},
+      {"line":39,"stage":5,"input":1,"sql":"SELECT SUM(a1.a) FROM stdin a1, stdin a2, stdin a3 WHERE a1.b=a2.b AND a2.b=a3.b"},
+      {"line":45,"stage":5,"input":1,"sql":"SELECT COUNT(*) FROM stdin a1, stdin a2, stdin a3 WHERE a1.b=a2.b AND a2.b=a3.b AND a1.a=11 AND a2.a=11 AND a3.a=11"},
+      {"line":51,"stage":5,"input":1,"sql":"SELECT (TRUE OR a1.a=a2.b) FROM stdin a1, stdin a2 WHERE a1.a=11 AND a2.a>=10"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/predicate_factoring.test",
+    "inputs": [
+      [{"a":1,"b":5,"c":3},{"a":1,"b":2,"c":3},{"a":1,"b":5,"c":11},{"a":2,"b":5,"c":3},{"a":null,"b":5,"c":3}],
+      {"t":[{"a":1,"b":5,"c":3},{"a":1,"b":2,"c":3},{"a":1,"b":5,"c":11},{"a":2,"b":5,"c":3},{"a":null,"b":5,"c":3}],"s":[{"x":1,"y":10},{"x":2,"y":20},{"x":1,"y":30}]}
+    ],
+    "cases": [
+      {"line":16,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE (a=1 AND b>3) OR (a=1 AND c<5)"},
+      {"line":30,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE (a=1 AND (b>3 AND TRUE)) OR (a=1 AND (TRUE AND c<5))"},
+      {"line":43,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE (a=1 AND b=5) OR (a=2 AND b=5)"},
+      {"line":56,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE (a=1 AND b=5 AND c>2) OR (a=1 AND b=5 AND c<6)"},
+      {"line":68,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE (a=1 AND b=5) OR (a=1 AND c>2) OR (a=1 AND b=2)"},
+      {"line":81,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE (a=1 AND b>3) OR (a=2 AND c<5)"},
+      {"line":89,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a=1 OR a=2"},
+      {"line":98,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE (a=1 AND b=5) OR (a=1 AND c=3)"},
+      {"line":106,"stage":1,"input":0,"sql":"SELECT (a=1 AND b>3) OR (a=1 AND c<5) FROM stdin"},
+      {"line":122,"stage":5,"input":1,"sql":"SELECT t.a, t.b, t.c, s.x, s.y FROM stdin.t, stdin.s WHERE (t.a=1 AND s.x=1 AND t.b>3) OR (t.a=1 AND s.x=1 AND s.y<20)"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/projection_placement/lift_through_nested_joins.test",
+    "inputs": [
+      {"store_sales":[{"ss_item_sk":1,"ss_customer_sk":1,"ss_quantity":2,"ss_sales_price":25.0,"ss_net_profit":1.0,"ss_sold_date_sk":1,"ss_coupon_amt":0.0,"ss_ticket_number":1},{"ss_item_sk":2,"ss_customer_sk":2,"ss_quantity":1,"ss_sales_price":5.0,"ss_net_profit":-1.0,"ss_sold_date_sk":2,"ss_coupon_amt":1.0,"ss_ticket_number":2},{"ss_item_sk":1,"ss_customer_sk":2,"ss_quantity":2,"ss_sales_price":30.0,"ss_net_profit":2.0,"ss_sold_date_sk":2,"ss_coupon_amt":0.0,"ss_ticket_number":3}],"item":[{"i_item_sk":1,"i_item_id":"a"},{"i_item_sk":2,"i_item_id":"b"}],"date_dim":[{"d_date_sk":1,"d_date":"2000-01-01"},{"d_date_sk":2,"d_date":"2000-01-02"}]}
+    ],
+    "cases": [
+      {"line":29,"stage":5,"input":0,"ordered":true,"sql":"SELECT i.i_item_id,\n       ss.resource_id,\n       MAX(CAST(d.d_date AS TIMESTAMP WITH TIME ZONE)) AS last_seen,\n       MIN(CAST(d.d_date AS TIMESTAMP WITH TIME ZONE)) AS first_seen,\n       CAST(SUM(ss.ss_quantity) AS VARCHAR) || '/' || CAST(AVG(ss.ss_sales_price) AS VARCHAR) || '/' || CAST(SUM(ss.ss_net_profit) AS VARCHAR) || '/' || COALESCE(ss.resource_id, '-') AS summary\nFROM (\n    SELECT ss_item_sk, ss_customer_sk, ss_quantity, ss_sales_price, ss_net_profit, ss_sold_date_sk,\n           CASE WHEN ss_quantity = 2 THEN 'r' END AS resource_id,\n           CASE WHEN ss_net_profit > 0 THEN 'active' END AS status,\n           CASE WHEN ss_coupon_amt > 0 THEN 'discounted' END AS pricing_type,\n           CASE WHEN regexp_matches(CAST(ss_ticket_number AS VARCHAR), '[0-9]+') THEN 'numeric' END AS ticket_type\n    FROM stdin.store_sales\n) ss\nJOIN stdin.item i ON ss.ss_item_sk = i.i_item_sk\nJOIN stdin.date_dim d ON ss.ss_sold_date_sk = d.d_date_sk\nGROUP BY i.i_item_id, ss.resource_id\nORDER BY i.i_item_id, ss.resource_id"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/pushdown_extract_multiple_filters.test",
+    "inputs": [
+      [{"s":{"a":2,"b":3},"i":1,"j":7},{"s":{"a":0,"b":4},"i":2,"j":8}],
+      [{"s":{"a":2,"b":{"c":5,"d":6}},"i":1,"j":7},{"s":{"a":0,"b":{"c":0,"d":10}},"i":2,"j":8}],
+      [{"c0":"*","c1":-1537721958,"c2":{"k0":false,"k1":"O","k2":"w","k3":-1093516081,"k4":false}}]
+    ],
+    "cases": [
+      {"line":13,"stage":1,"input":0,"ordered":true,"sql":"SELECT i, s.b FROM stdin WHERE s.a AND i > 0 ORDER BY i"},
+      {"line":18,"stage":1,"input":0,"ordered":true,"sql":"SELECT i, j, s.b FROM stdin WHERE s.a AND i > 0 AND j > 0 ORDER BY i"},
+      {"line":24,"stage":1,"gaps":["cast to another type"],"input":0,"ordered":true,"sql":"SELECT i FROM stdin WHERE s.a::BOOLEAN AND i > 0 AND j > 0 ORDER BY i"},
+      {"line":35,"stage":1,"input":1,"ordered":true,"sql":"SELECT i, s.b.d FROM stdin WHERE s.b.c AND i > 0 AND j > 0 ORDER BY i"},
+      {"line":47,"stage":5,"input":2,"sql":"SELECT t1.c1 FROM stdin AS t1 INNER JOIN (SELECT (t1.c0 || t1.c0) AS col0 FROM stdin AS t1 WHERE t1.c2['k3']) AS sub0 ON t1.c2['k3'] WHERE (t1.c1 > t1.c1)"},
+      {"line":51,"stage":5,"input":2,"sql":"SELECT t1.c1, sub0.col0 FROM stdin AS t1 INNER JOIN (SELECT (t1.c0 || t1.c0) AS col0 FROM stdin AS t1 WHERE t1.c2['k3']) AS sub0 ON t1.c2['k3']"},
+      {"line":57,"stage":1,"input":0,"ordered":true,"sql":"SELECT i, s.b FROM stdin WHERE s.a AND i < j ORDER BY i"},
+      {"line":62,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT i, j, s.b FROM stdin WHERE s.a AND i < j AND i + j > 2 ORDER BY i"},
+      {"line":67,"stage":1,"input":1,"ordered":true,"sql":"SELECT i, s.b.d FROM stdin WHERE s.b.c AND i < j ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/regex_range_filter.test",
+    "inputs": [
+      [{"s":"foo"},{"s":"food"},{"s":"bar"},{"s":null}]
+    ],
+    "cases": [
+      {"line":30,"stage":4,"input":0,"sql":"SELECT s FROM stdin WHERE regexp_full_match(s, 'foo')"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/remove_unused_columns_nested_struct_cast.test",
+    "inputs": [
+      [{"s":{"payload":{"x":1}}}],
+      [{"s":{"payload":{"x":{"deep":1}}}}]
+    ],
+    "cases": [
+      {"line":11,"stage":1,"input":0,"sql":"SELECT s.payload.x AS a, s.payload::VARCHAR AS b FROM stdin"},
+      {"line":16,"stage":1,"input":0,"sql":"SELECT s.payload::VARCHAR AS b, s.payload.x AS a FROM stdin"},
+      {"line":29,"stage":1,"input":1,"sql":"SELECT s.payload.x.deep AS a, s.payload::VARCHAR AS b FROM stdin"},
+      {"line":34,"stage":4,"gaps":["arithmetic"],"input":1,"sql":"SELECT s.payload.x.deep AS a, s.payload::VARCHAR AS b, s.payload.x.deep + 1 AS c FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/rewrite_nan_null.test",
+    "inputs": [
+      [{"id":0,"d":null},{"id":1,"d":"2020-06-15"},{"id":2,"d":"2020-06-01"},{"id":3,"d":"2019-01-01"}],
+      [{"id":0,"t":null},{"id":1,"t":"2020-06-15 12:34:56"},{"id":2,"t":"2020-06-15 00:00:00"}]
+    ],
+    "cases": [
+      {"line":98,"stage":4,"gaps":["a type in front of a string"],"input":0,"ordered":true,"sql":"SELECT id,\n       coalesce((date_trunc('month', d) =  DATE '2020-06-15')::VARCHAR, 'NIL'),\n       coalesce((date_trunc('month', d) <> DATE '2020-06-15')::VARCHAR, 'NIL'),\n       coalesce((date_trunc('month', d) IS NOT DISTINCT FROM DATE '2020-06-15')::VARCHAR, 'NIL'),\n       coalesce((date_trunc('month', d) IS DISTINCT FROM DATE '2020-06-15')::VARCHAR, 'NIL')\nFROM stdin ORDER BY id"},
+      {"line":112,"stage":4,"gaps":["a type in front of a string"],"input":0,"ordered":true,"sql":"SELECT id,\n       coalesce((date_trunc('month', d) =  DATE '2020-06-01')::VARCHAR, 'NIL'),\n       coalesce((date_trunc('month', d) <> DATE '2020-06-01')::VARCHAR, 'NIL')\nFROM stdin ORDER BY id"},
+      {"line":133,"stage":4,"gaps":["a type in front of a string"],"input":1,"ordered":true,"sql":"SELECT id,\n       coalesce((date_trunc('day', t) =  TIMESTAMP '2020-06-15 12:00:00')::VARCHAR, 'NIL'),\n       coalesce((date_trunc('day', t) <> TIMESTAMP '2020-06-15 12:00:00')::VARCHAR, 'NIL')\nFROM stdin ORDER BY id"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/secure_view_explain.test",
+    "inputs": [
+      [{"j":0,"c":50,"mk":980},{"j":1,"c":50,"mk":982},{"j":2,"c":50,"mk":984},{"j":3,"c":50,"mk":986},{"j":4,"c":50,"mk":988},{"j":5,"c":50,"mk":990},{"j":6,"c":50,"mk":992},{"j":8,"c":50,"mk":996},{"j":9,"c":50,"mk":998}]
+    ],
+    "cases": [
+      {"line":127,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE j = 1 ORDER BY j"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/secure_view_join_filter_pushdown.test",
+    "inputs": [
+      {"narrow_secure":[{"id":0},{"id":1},{"id":2},{"id":3},{"id":4},{"id":5},{"id":6},{"id":7},{"id":8},{"id":9},{"id":10},{"id":11},{"id":12},{"id":13},{"id":14},{"id":15},{"id":16},{"id":17},{"id":18},{"id":19},{"id":20},{"id":21},{"id":22},{"id":23},{"id":24},{"id":25},{"id":26},{"id":27},{"id":28},{"id":29},{"id":30},{"id":31},{"id":32},{"id":33},{"id":34},{"id":35},{"id":36},{"id":37},{"id":38},{"id":39},{"id":40},{"id":41},{"id":42},{"id":43},{"id":44},{"id":45},{"id":46},{"id":47},{"id":48},{"id":49},{"id":50},{"id":51},{"id":52},{"id":53},{"id":54},{"id":55},{"id":56},{"id":57},{"id":58},{"id":59},{"id":60},{"id":61},{"id":62},{"id":63},{"id":64},{"id":65},{"id":66},{"id":67},{"id":68},{"id":69},{"id":70},{"id":71},{"id":72},{"id":73},{"id":74},{"id":75},{"id":76},{"id":77},{"id":78},{"id":79},{"id":80},{"id":81},{"id":82},{"id":83},{"id":84},{"id":85},{"id":86},{"id":87},{"id":88},{"id":89},{"id":90},{"id":91},{"id":92},{"id":93},{"id":94},{"id":95},{"id":96},{"id":97},{"id":98},{"id":99}],"probe":[{"id":40},{"id":41},{"id":42},{"id":43},{"id":44},{"id":45},{"id":46},{"id":47},{"id":48},{"id":49},{"id":50},{"id":51},{"id":52},{"id":53},{"id":54},{"id":55},{"id":56},{"id":57},{"id":58},{"id":59}]},
+      {"probe":[{"id":40},{"id":41},{"id":42},{"id":43},{"id":44},{"id":45},{"id":46},{"id":47},{"id":48},{"id":49},{"id":50},{"id":51},{"id":52},{"id":53},{"id":54},{"id":55},{"id":56},{"id":57},{"id":58},{"id":59}],"narrow_secure":[{"id":0},{"id":1},{"id":2},{"id":3},{"id":4},{"id":5},{"id":6},{"id":7},{"id":8},{"id":9},{"id":10},{"id":11},{"id":12},{"id":13},{"id":14},{"id":15},{"id":16},{"id":17},{"id":18},{"id":19},{"id":20},{"id":21},{"id":22},{"id":23},{"id":24},{"id":25},{"id":26},{"id":27},{"id":28},{"id":29},{"id":30},{"id":31},{"id":32},{"id":33},{"id":34},{"id":35},{"id":36},{"id":37},{"id":38},{"id":39},{"id":40},{"id":41},{"id":42},{"id":43},{"id":44},{"id":45},{"id":46},{"id":47},{"id":48},{"id":49},{"id":50},{"id":51},{"id":52},{"id":53},{"id":54},{"id":55},{"id":56},{"id":57},{"id":58},{"id":59},{"id":60},{"id":61},{"id":62},{"id":63},{"id":64},{"id":65},{"id":66},{"id":67},{"id":68},{"id":69},{"id":70},{"id":71},{"id":72},{"id":73},{"id":74},{"id":75},{"id":76},{"id":77},{"id":78},{"id":79},{"id":80},{"id":81},{"id":82},{"id":83},{"id":84},{"id":85},{"id":86},{"id":87},{"id":88},{"id":89},{"id":90},{"id":91},{"id":92},{"id":93},{"id":94},{"id":95},{"id":96},{"id":97},{"id":98},{"id":99}]},
+      {"narrow_secure":[{"id":0},{"id":1},{"id":2},{"id":3},{"id":4},{"id":5},{"id":6},{"id":7},{"id":8},{"id":9},{"id":10},{"id":11},{"id":12},{"id":13},{"id":14},{"id":15},{"id":16},{"id":17},{"id":18},{"id":19},{"id":20},{"id":21},{"id":22},{"id":23},{"id":24},{"id":25},{"id":26},{"id":27},{"id":28},{"id":29},{"id":30},{"id":31},{"id":32},{"id":33},{"id":34},{"id":35},{"id":36},{"id":37},{"id":38},{"id":39},{"id":40},{"id":41},{"id":42},{"id":43},{"id":44},{"id":45},{"id":46},{"id":47},{"id":48},{"id":49},{"id":50},{"id":51},{"id":52},{"id":53},{"id":54},{"id":55},{"id":56},{"id":57},{"id":58},{"id":59},{"id":60},{"id":61},{"id":62},{"id":63},{"id":64},{"id":65},{"id":66},{"id":67},{"id":68},{"id":69},{"id":70},{"id":71},{"id":72},{"id":73},{"id":74},{"id":75},{"id":76},{"id":77},{"id":78},{"id":79},{"id":80},{"id":81},{"id":82},{"id":83},{"id":84},{"id":85},{"id":86},{"id":87},{"id":88},{"id":89},{"id":90},{"id":91},{"id":92},{"id":93},{"id":94},{"id":95},{"id":96},{"id":97},{"id":98},{"id":99}],"probe_in":[{"id":41},{"id":42},{"id":43}]},
+      {"wide_try_secure":[{"id":0},{"id":1},{"id":2},{"id":3},{"id":4},{"id":5},{"id":6},{"id":7},{"id":8},{"id":9},{"id":10},{"id":11},{"id":12},{"id":13},{"id":14},{"id":15},{"id":16},{"id":17},{"id":18},{"id":19},{"id":20},{"id":21},{"id":22},{"id":23},{"id":24},{"id":25},{"id":26},{"id":27},{"id":28},{"id":29},{"id":30},{"id":31},{"id":32},{"id":33},{"id":34},{"id":35},{"id":36},{"id":37},{"id":38},{"id":39},{"id":40},{"id":41},{"id":42},{"id":43},{"id":44},{"id":45},{"id":46},{"id":47},{"id":48},{"id":49},{"id":50},{"id":51},{"id":52},{"id":53},{"id":54},{"id":55},{"id":56},{"id":57},{"id":58},{"id":59},{"id":60},{"id":61},{"id":62},{"id":63},{"id":64},{"id":65},{"id":66},{"id":67},{"id":68},{"id":69},{"id":70},{"id":71},{"id":72},{"id":73},{"id":74},{"id":75},{"id":76},{"id":77},{"id":78},{"id":79},{"id":80},{"id":81},{"id":82},{"id":83},{"id":84},{"id":85},{"id":86},{"id":87},{"id":88},{"id":89},{"id":90},{"id":91},{"id":92},{"id":93},{"id":94},{"id":95},{"id":96},{"id":97},{"id":98},{"id":99}],"probe":[{"id":40},{"id":41},{"id":42},{"id":43},{"id":44},{"id":45},{"id":46},{"id":47},{"id":48},{"id":49},{"id":50},{"id":51},{"id":52},{"id":53},{"id":54},{"id":55},{"id":56},{"id":57},{"id":58},{"id":59}]},
+      {"variant_cast_secure":[{"vi":0},{"vi":1},{"vi":2},{"vi":3},{"vi":4},{"vi":5},{"vi":6},{"vi":7},{"vi":8},{"vi":9},{"vi":10},{"vi":11},{"vi":12},{"vi":13},{"vi":14},{"vi":15},{"vi":16},{"vi":17},{"vi":18},{"vi":19},{"vi":20},{"vi":21},{"vi":22},{"vi":23},{"vi":24},{"vi":25},{"vi":26},{"vi":27},{"vi":28},{"vi":29},{"vi":30},{"vi":31},{"vi":32},{"vi":33},{"vi":34},{"vi":35},{"vi":36},{"vi":37},{"vi":38},{"vi":39},{"vi":40},{"vi":41},{"vi":42},{"vi":43},{"vi":44},{"vi":45},{"vi":46},{"vi":47},{"vi":48},{"vi":49},{"vi":50},{"vi":51},{"vi":52},{"vi":53},{"vi":54},{"vi":55},{"vi":56},{"vi":57},{"vi":58},{"vi":59},{"vi":60},{"vi":61},{"vi":62},{"vi":63},{"vi":64},{"vi":65},{"vi":66},{"vi":67},{"vi":68},{"vi":69},{"vi":70},{"vi":71},{"vi":72},{"vi":73},{"vi":74},{"vi":75},{"vi":76},{"vi":77},{"vi":78},{"vi":79},{"vi":80},{"vi":81},{"vi":82},{"vi":83},{"vi":84},{"vi":85},{"vi":86},{"vi":87},{"vi":88},{"vi":89},{"vi":90},{"vi":91},{"vi":92},{"vi":93},{"vi":94},{"vi":95},{"vi":96},{"vi":97},{"vi":98},{"vi":99}],"ik":[{"k":40},{"k":41},{"k":42},{"k":43},{"k":44},{"k":45},{"k":46},{"k":47},{"k":48},{"k":49},{"k":50},{"k":51},{"k":52},{"k":53},{"k":54},{"k":55},{"k":56},{"k":57},{"k":58},{"k":59}]},
+      {"wide_visible_secure":[{"id":0},{"id":1},{"id":2},{"id":3},{"id":4},{"id":5},{"id":6},{"id":7},{"id":8},{"id":9},{"id":10},{"id":11},{"id":12},{"id":13},{"id":14},{"id":15},{"id":16},{"id":17},{"id":18},{"id":19},{"id":20},{"id":21},{"id":22},{"id":23},{"id":24},{"id":25},{"id":26},{"id":27},{"id":28},{"id":29},{"id":30},{"id":31},{"id":32},{"id":33},{"id":34},{"id":35},{"id":36},{"id":37},{"id":38},{"id":39},{"id":40},{"id":41},{"id":42},{"id":43},{"id":44},{"id":45},{"id":46},{"id":47},{"id":48},{"id":49},{"id":50},{"id":51},{"id":52},{"id":53},{"id":54},{"id":55},{"id":56},{"id":57},{"id":58},{"id":59},{"id":60},{"id":61},{"id":62},{"id":63},{"id":64},{"id":65},{"id":66},{"id":67},{"id":68},{"id":69},{"id":70},{"id":71},{"id":72},{"id":73},{"id":74},{"id":75},{"id":76},{"id":77},{"id":78},{"id":79},{"id":80},{"id":81},{"id":82},{"id":83},{"id":84},{"id":85},{"id":86},{"id":87},{"id":88},{"id":89},{"id":90},{"id":91},{"id":92},{"id":93},{"id":94},{"id":95},{"id":96},{"id":97},{"id":98},{"id":99},{"id":9999999999}],"ik":[{"k":40},{"k":41},{"k":42},{"k":43},{"k":44},{"k":45},{"k":46},{"k":47},{"k":48},{"k":49},{"k":50},{"k":51},{"k":52},{"k":53},{"k":54},{"k":55},{"k":56},{"k":57},{"k":58},{"k":59}]},
+      {"wide_hidden_secure":[{"id":0},{"id":1},{"id":2},{"id":3},{"id":4},{"id":5},{"id":6},{"id":7},{"id":8},{"id":9},{"id":10},{"id":11},{"id":12},{"id":13},{"id":14},{"id":15},{"id":16},{"id":17},{"id":18},{"id":19},{"id":20},{"id":21},{"id":22},{"id":23},{"id":24},{"id":25},{"id":26},{"id":27},{"id":28},{"id":29},{"id":30},{"id":31},{"id":32},{"id":33},{"id":34},{"id":35},{"id":36},{"id":37},{"id":38},{"id":39},{"id":40},{"id":41},{"id":42},{"id":43},{"id":44},{"id":45},{"id":46},{"id":47},{"id":48},{"id":49},{"id":50},{"id":51},{"id":52},{"id":53},{"id":54},{"id":55},{"id":56},{"id":57},{"id":58},{"id":59},{"id":60},{"id":61},{"id":62},{"id":63},{"id":64},{"id":65},{"id":66},{"id":67},{"id":68},{"id":69},{"id":70},{"id":71},{"id":72},{"id":73},{"id":74},{"id":75},{"id":76},{"id":77},{"id":78},{"id":79},{"id":80},{"id":81},{"id":82},{"id":83},{"id":84},{"id":85},{"id":86},{"id":87},{"id":88},{"id":89},{"id":90},{"id":91},{"id":92},{"id":93},{"id":94},{"id":95},{"id":96},{"id":97},{"id":98},{"id":99}],"ik":[{"k":40},{"k":41},{"k":42},{"k":43},{"k":44},{"k":45},{"k":46},{"k":47},{"k":48},{"k":49},{"k":50},{"k":51},{"k":52},{"k":53},{"k":54},{"k":55},{"k":56},{"k":57},{"k":58},{"k":59}]},
+      {"wide_joined_secure":[{"id":0},{"id":2},{"id":4},{"id":6},{"id":8},{"id":10},{"id":12},{"id":14},{"id":16},{"id":18},{"id":20},{"id":22},{"id":24},{"id":26},{"id":28},{"id":30},{"id":32},{"id":34},{"id":36},{"id":38},{"id":40},{"id":42},{"id":44},{"id":46},{"id":48},{"id":50},{"id":52},{"id":54},{"id":56},{"id":58},{"id":60},{"id":62},{"id":64},{"id":66},{"id":68},{"id":70},{"id":72},{"id":74},{"id":76},{"id":78},{"id":80},{"id":82},{"id":84},{"id":86},{"id":88},{"id":90},{"id":92},{"id":94},{"id":96},{"id":98}],"ik":[{"k":40},{"k":41},{"k":42},{"k":43},{"k":44},{"k":45},{"k":46},{"k":47},{"k":48},{"k":49},{"k":50},{"k":51},{"k":52},{"k":53},{"k":54},{"k":55},{"k":56},{"k":57},{"k":58},{"k":59}]},
+      {"wide_any_joined_secure":[{"id":0},{"id":2},{"id":4},{"id":6},{"id":8},{"id":10},{"id":12},{"id":14},{"id":16},{"id":18},{"id":20},{"id":22},{"id":24},{"id":26},{"id":28},{"id":30},{"id":32},{"id":34},{"id":36},{"id":38},{"id":40},{"id":42},{"id":44},{"id":46},{"id":48},{"id":50},{"id":52},{"id":54},{"id":56},{"id":58},{"id":60},{"id":62},{"id":64},{"id":66},{"id":68},{"id":70},{"id":72},{"id":74},{"id":76},{"id":78},{"id":80},{"id":82},{"id":84},{"id":86},{"id":88},{"id":90},{"id":92},{"id":94},{"id":96},{"id":98}],"ik":[{"k":40},{"k":41},{"k":42},{"k":43},{"k":44},{"k":45},{"k":46},{"k":47},{"k":48},{"k":49},{"k":50},{"k":51},{"k":52},{"k":53},{"k":54},{"k":55},{"k":56},{"k":57},{"k":58},{"k":59}]},
+      {"unnest_secure":[{"id":0,"u":0},{"id":1,"u":1},{"id":2,"u":2},{"id":3,"u":3},{"id":4,"u":4},{"id":5,"u":5},{"id":6,"u":6},{"id":7,"u":7},{"id":8,"u":8},{"id":9,"u":9},{"id":10,"u":10},{"id":11,"u":11},{"id":12,"u":12},{"id":13,"u":13},{"id":14,"u":14},{"id":15,"u":15},{"id":16,"u":16},{"id":17,"u":17},{"id":18,"u":18},{"id":19,"u":19},{"id":20,"u":20},{"id":21,"u":21},{"id":22,"u":22},{"id":23,"u":23},{"id":24,"u":24},{"id":25,"u":25},{"id":26,"u":26},{"id":27,"u":27},{"id":28,"u":28},{"id":29,"u":29},{"id":30,"u":30},{"id":31,"u":31},{"id":32,"u":32},{"id":33,"u":33},{"id":34,"u":34},{"id":35,"u":35},{"id":36,"u":36},{"id":37,"u":37},{"id":38,"u":38},{"id":39,"u":39},{"id":40,"u":40},{"id":41,"u":41},{"id":42,"u":42},{"id":43,"u":43},{"id":44,"u":44},{"id":45,"u":45},{"id":46,"u":46},{"id":47,"u":47},{"id":48,"u":48},{"id":49,"u":49},{"id":50,"u":50},{"id":51,"u":51},{"id":52,"u":52},{"id":53,"u":53},{"id":54,"u":54},{"id":55,"u":55},{"id":56,"u":56},{"id":57,"u":57},{"id":58,"u":58},{"id":59,"u":59},{"id":60,"u":60},{"id":61,"u":61},{"id":62,"u":62},{"id":63,"u":63},{"id":64,"u":64},{"id":65,"u":65},{"id":66,"u":66},{"id":67,"u":67},{"id":68,"u":68},{"id":69,"u":69},{"id":70,"u":70},{"id":71,"u":71},{"id":72,"u":72},{"id":73,"u":73},{"id":74,"u":74},{"id":75,"u":75},{"id":76,"u":76},{"id":77,"u":77},{"id":78,"u":78},{"id":79,"u":79},{"id":80,"u":80},{"id":81,"u":81},{"id":82,"u":82},{"id":83,"u":83},{"id":84,"u":84},{"id":85,"u":85},{"id":86,"u":86},{"id":87,"u":87},{"id":88,"u":88},{"id":89,"u":89},{"id":90,"u":90},{"id":91,"u":91},{"id":92,"u":92},{"id":93,"u":93},{"id":94,"u":94},{"id":95,"u":95},{"id":96,"u":96},{"id":97,"u":97},{"id":98,"u":98},{"id":99,"u":99}],"ik":[{"k":40},{"k":41},{"k":42},{"k":43},{"k":44},{"k":45},{"k":46},{"k":47},{"k":48},{"k":49},{"k":50},{"k":51},{"k":52},{"k":53},{"k":54},{"k":55},{"k":56},{"k":57},{"k":58},{"k":59}]}
+    ],
+    "cases": [
+      {"line":105,"stage":5,"input":0,"sql":"SELECT count(*) FROM stdin.narrow_secure n JOIN stdin.probe p ON n.id = p.id"},
+      {"line":110,"stage":5,"input":1,"sql":"SELECT count(*) FROM stdin.probe p JOIN stdin.narrow_secure n ON n.id = p.id"},
+      {"line":119,"stage":5,"input":2,"sql":"SELECT count(*) FROM stdin.narrow_secure n JOIN stdin.probe_in p ON n.id = p.id"},
+      {"line":147,"stage":5,"input":3,"sql":"SELECT count(*) FROM stdin.wide_try_secure n JOIN stdin.probe p ON n.id = p.id"},
+      {"line":224,"stage":5,"input":4,"sql":"SELECT count(*) FROM stdin.variant_cast_secure sv JOIN stdin.ik ON sv.vi = ik.k"},
+      {"line":236,"stage":5,"gaps":["cast to another type"],"input":5,"fails":true,"sql":"SELECT count(*) FROM stdin.wide_visible_secure w JOIN stdin.ik ON w.id::INTEGER = ik.k"},
+      {"line":248,"stage":5,"gaps":["cast to another type"],"input":6,"sql":"SELECT count(*) FROM stdin.wide_hidden_secure w JOIN stdin.ik ON w.id::INTEGER = ik.k"},
+      {"line":259,"stage":5,"gaps":["cast to another type"],"input":7,"sql":"SELECT count(*) FROM stdin.wide_joined_secure w JOIN stdin.ik ON w.id::INTEGER = ik.k"},
+      {"line":269,"stage":5,"gaps":["cast to another type"],"input":8,"sql":"SELECT count(*) FROM stdin.wide_any_joined_secure w JOIN stdin.ik ON w.id::INTEGER = ik.k"},
+      {"line":286,"stage":5,"gaps":["cast to another type"],"input":9,"sql":"SELECT count(*) FROM stdin.unnest_secure w JOIN stdin.ik ON w.id::INTEGER = ik.k"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/secure_view_pushdown.test",
+    "inputs": [
+      [{"id":2,"s":"42"}],
+      [{"i":0,"j":0,"s":"0"},{"i":1,"j":1,"s":"1"},{"i":2,"j":2,"s":"2"}],
+      [{"i":50,"s":"50"},{"i":51,"s":"51"},{"i":52,"s":"52"},{"i":53,"s":"53"},{"i":54,"s":"54"},{"i":55,"s":"55"},{"i":56,"s":"56"},{"i":57,"s":"57"},{"i":58,"s":"58"},{"i":59,"s":"59"},{"i":60,"s":"60"},{"i":61,"s":"61"},{"i":62,"s":"62"},{"i":63,"s":"63"},{"i":64,"s":"64"},{"i":65,"s":"65"},{"i":66,"s":"66"},{"i":67,"s":"67"},{"i":68,"s":"68"},{"i":69,"s":"69"},{"i":70,"s":"70"},{"i":71,"s":"71"},{"i":72,"s":"72"},{"i":73,"s":"73"},{"i":74,"s":"74"},{"i":75,"s":"75"},{"i":76,"s":"76"},{"i":77,"s":"77"},{"i":78,"s":"78"},{"i":79,"s":"79"},{"i":80,"s":"80"},{"i":81,"s":"81"},{"i":82,"s":"82"},{"i":83,"s":"83"},{"i":84,"s":"84"},{"i":85,"s":"85"},{"i":86,"s":"86"},{"i":87,"s":"87"},{"i":88,"s":"88"},{"i":89,"s":"89"},{"i":90,"s":"90"},{"i":91,"s":"91"},{"i":92,"s":"92"},{"i":93,"s":"93"},{"i":94,"s":"94"},{"i":95,"s":"95"},{"i":96,"s":"96"},{"i":97,"s":"97"},{"i":98,"s":"98"},{"i":99,"s":"99"}],
+      [{"i":50,"s":"50"},{"i":51,"s":"51"},{"i":52,"s":"52"},{"i":53,"s":"53"},{"i":54,"s":"54"},{"i":55,"s":"55"},{"i":56,"s":"56"},{"i":57,"s":"57"},{"i":58,"s":"58"},{"i":59,"s":"59"}],
+      {"visible":[{"i":50,"s":"50"},{"i":51,"s":"51"},{"i":52,"s":"52"},{"i":53,"s":"53"},{"i":54,"s":"54"},{"i":55,"s":"55"},{"i":56,"s":"56"},{"i":57,"s":"57"},{"i":58,"s":"58"},{"i":59,"s":"59"},{"i":60,"s":"60"},{"i":61,"s":"61"},{"i":62,"s":"62"},{"i":63,"s":"63"},{"i":64,"s":"64"},{"i":65,"s":"65"},{"i":66,"s":"66"},{"i":67,"s":"67"},{"i":68,"s":"68"},{"i":69,"s":"69"},{"i":70,"s":"70"},{"i":71,"s":"71"},{"i":72,"s":"72"},{"i":73,"s":"73"},{"i":74,"s":"74"},{"i":75,"s":"75"},{"i":76,"s":"76"},{"i":77,"s":"77"},{"i":78,"s":"78"},{"i":79,"s":"79"},{"i":80,"s":"80"},{"i":81,"s":"81"},{"i":82,"s":"82"},{"i":83,"s":"83"},{"i":84,"s":"84"},{"i":85,"s":"85"},{"i":86,"s":"86"},{"i":87,"s":"87"},{"i":88,"s":"88"},{"i":89,"s":"89"},{"i":90,"s":"90"},{"i":91,"s":"91"},{"i":92,"s":"92"},{"i":93,"s":"93"},{"i":94,"s":"94"},{"i":95,"s":"95"},{"i":96,"s":"96"},{"i":97,"s":"97"},{"i":98,"s":"98"},{"i":99,"s":"99"}],"mixed":[{"i":0,"s":"hidden_0"},{"i":1,"s":"hidden_1"},{"i":2,"s":"hidden_2"},{"i":3,"s":"hidden_3"},{"i":4,"s":"hidden_4"},{"i":5,"s":"hidden_5"},{"i":6,"s":"hidden_6"},{"i":7,"s":"hidden_7"},{"i":8,"s":"hidden_8"},{"i":9,"s":"hidden_9"},{"i":10,"s":"hidden_10"},{"i":11,"s":"hidden_11"},{"i":12,"s":"hidden_12"},{"i":13,"s":"hidden_13"},{"i":14,"s":"hidden_14"},{"i":15,"s":"hidden_15"},{"i":16,"s":"hidden_16"},{"i":17,"s":"hidden_17"},{"i":18,"s":"hidden_18"},{"i":19,"s":"hidden_19"},{"i":20,"s":"hidden_20"},{"i":21,"s":"hidden_21"},{"i":22,"s":"hidden_22"},{"i":23,"s":"hidden_23"},{"i":24,"s":"hidden_24"},{"i":25,"s":"hidden_25"},{"i":26,"s":"hidden_26"},{"i":27,"s":"hidden_27"},{"i":28,"s":"hidden_28"},{"i":29,"s":"hidden_29"},{"i":30,"s":"hidden_30"},{"i":31,"s":"hidden_31"},{"i":32,"s":"hidden_32"},{"i":33,"s":"hidden_33"},{"i":34,"s":"hidden_34"},{"i":35,"s":"hidden_35"},{"i":36,"s":"hidden_36"},{"i":37,"s":"hidden_37"},{"i":38,"s":"hidden_38"},{"i":39,"s":"hidden_39"},{"i":40,"s":"hidden_40"},{"i":41,"s":"hidden_41"},{"i":42,"s":"hidden_42"},{"i":43,"s":"hidden_43"},{"i":44,"s":"hidden_44"},{"i":45,"s":"hidden_45"},{"i":46,"s":"hidden_46"},{"i":47,"s":"hidden_47"},{"i":48,"s":"hidden_48"},{"i":49,"s":"hidden_49"},{"i":50,"s":"50"},{"i":51,"s":"51"},{"i":52,"s":"52"},{"i":53,"s":"53"},{"i":54,"s":"54"},{"i":55,"s":"55"},{"i":56,"s":"56"},{"i":57,"s":"57"},{"i":58,"s":"58"},{"i":59,"s":"59"},{"i":60,"s":"60"},{"i":61,"s":"61"},{"i":62,"s":"62"},{"i":63,"s":"63"},{"i":64,"s":"64"},{"i":65,"s":"65"},{"i":66,"s":"66"},{"i":67,"s":"67"},{"i":68,"s":"68"},{"i":69,"s":"69"},{"i":70,"s":"70"},{"i":71,"s":"71"},{"i":72,"s":"72"},{"i":73,"s":"73"},{"i":74,"s":"74"},{"i":75,"s":"75"},{"i":76,"s":"76"},{"i":77,"s":"77"},{"i":78,"s":"78"},{"i":79,"s":"79"},{"i":80,"s":"80"},{"i":81,"s":"81"},{"i":82,"s":"82"},{"i":83,"s":"83"},{"i":84,"s":"84"},{"i":85,"s":"85"},{"i":86,"s":"86"},{"i":87,"s":"87"},{"i":88,"s":"88"},{"i":89,"s":"89"},{"i":90,"s":"90"},{"i":91,"s":"91"},{"i":92,"s":"92"},{"i":93,"s":"93"},{"i":94,"s":"94"},{"i":95,"s":"95"},{"i":96,"s":"96"},{"i":97,"s":"97"},{"i":98,"s":"98"},{"i":99,"s":"99"}]}
+    ],
+    "cases": [
+      {"line":167,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT * FROM stdin WHERE s::INT = 42"},
+      {"line":196,"stage":2,"input":1,"sql":"SELECT count(*) FROM stdin WHERE i = 5"},
+      {"line":215,"stage":2,"gaps":["cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE s::INT = 55"},
+      {"line":220,"stage":2,"gaps":["cast to another type"],"input":3,"sql":"SELECT count(*) FROM stdin WHERE s::INT = 55"},
+      {"line":225,"stage":2,"gaps":["cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin GROUP BY s::INT HAVING s::INT = 55"},
+      {"line":230,"stage":5,"gaps":["cast to another type"],"input":4,"sql":"SELECT count(*) FROM stdin.visible v JOIN stdin.mixed m ON (v.i = m.i) WHERE v.s::INT = 55"},
+      {"line":235,"stage":3,"gaps":["cast to another type"],"input":2,"sql":"SELECT count(*) FROM (SELECT * FROM stdin ORDER BY i) WHERE s::INT = 55"},
+      {"line":284,"stage":2,"gaps":["cast to another type"],"input":2,"sql":"SELECT count(*) FROM stdin WHERE s::INT > 0"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/secure_view_statistics.test",
+    "inputs": [
+      [{"i":0,"s":"v0"},{"i":1,"s":"v1"},{"i":2,"s":"v2"},{"i":3,"s":"v3"},{"i":4,"s":"v4"},{"i":5,"s":"v5"},{"i":6,"s":"v6"},{"i":7,"s":"v7"},{"i":8,"s":"v8"},{"i":9,"s":"v9"}]
+    ],
+    "cases": [
+      {"line":167,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE i > 100000"},
+      {"line":221,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i = 5"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/self_join_aggregate.test",
+    "inputs": [
+      [{"k":1,"x":10},{"k":1,"x":null},{"k":1,"x":10},{"k":2,"x":20},{"k":2,"x":21},{"k":2,"x":null},{"k":3,"x":null},{"k":3,"x":null},{"k":null,"x":30},{"k":null,"x":31},{"k":4,"x":40}],
+      [{"k":1,"x":10},{"k":1,"x":20}]
+    ],
+    "cases": [
+      {"line":296,"stage":5,"input":0,"ordered":true,"sql":"SELECT DISTINCT a.k FROM stdin a, stdin b WHERE a.k = b.k AND a.x <> b.x ORDER BY 1"},
+      {"line":342,"stage":5,"input":1,"ordered":true,"sql":"SELECT DISTINCT ON (a.k) a.k, b.k, a.x IS NULL FROM stdin a, stdin b WHERE a.k = b.k AND a.x <> b.x ORDER BY a.k"},
+      {"line":348,"stage":5,"input":1,"ordered":true,"sql":"SELECT DISTINCT ON (a.k) a.k, b.k FROM stdin a, stdin b WHERE a.k = b.k AND a.x <> b.x ORDER BY a.k"},
+      {"line":353,"stage":5,"input":0,"ordered":true,"sql":"SELECT DISTINCT ON (a.k) a.k, b.k FROM stdin a, stdin b WHERE a.k = b.k AND a.x <> b.x ORDER BY a.k"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/string_stats_merge_truncated_prefix.test",
+    "inputs": [
+      [{"s":"abcdefghijklzzzz","c":true}]
+    ],
+    "cases": [
+      {"line":9,"stage":4,"input":0,"sql":"SELECT (CASE WHEN c THEN s ELSE 'abcdefghijklA' END) > 'abcdefghijklB' FROM stdin"},
+      {"line":14,"stage":4,"input":0,"sql":"SELECT count(*) FROM stdin WHERE (CASE WHEN c THEN s ELSE 'abcdefghijklA' END) > 'abcdefghijklB'"},
+      {"line":19,"stage":4,"input":0,"sql":"SELECT (CASE WHEN NOT c THEN 'abcdefghijklA' ELSE s END) > 'abcdefghijklB' FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/struct_extract_cast_filter.test",
+    "inputs": [
+      [{"g":{"d":"2023-01-01"}},{"g":{"d":""}}],
+      [{"g":{"i":0}},{"g":{"i":1}},{"g":{"i":2}}]
+    ],
+    "cases": [
+      {"line":28,"stage":4,"input":0,"sql":"SELECT g.d::DATE FROM stdin WHERE length(g.d) > 0"},
+      {"line":33,"stage":4,"gaps":["subquery over a table"],"input":0,"sql":"SELECT g.d::DATE FROM stdin WHERE length(g.d) > (SELECT 0)"},
+      {"line":38,"stage":5,"input":0,"sql":"SELECT g.d::DATE FROM stdin WHERE g.d IN (SELECT '2023-01-01')"},
+      {"line":43,"stage":3,"input":0,"sql":"SELECT g.d::DATE FROM (FROM stdin ORDER BY g.d DESC LIMIT 1)"},
+      {"line":48,"stage":1,"input":0,"fails":true,"sql":"SELECT g.d::DATE FROM stdin"},
+      {"line":62,"stage":1,"gaps":["cast to another type"],"input":1,"ordered":true,"sql":"SELECT g.i::BIGINT FROM stdin WHERE g.i > 0 ORDER BY 1"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/test_common_subplan_cte_binding_order.test",
+    "inputs": [
+      [{"amount":50,"order_type":"widget_order","is_net_order":true},{"amount":75,"order_type":"other","is_net_order":true},{"amount":30,"order_type":"widget_order","is_net_order":false}]
+    ],
+    "cases": [
+      {"line":50,"stage":5,"input":0,"ordered":true,"sql":"WITH survey_daily AS (\n\tSELECT order_type, count(*) AS responses, sum(amount) AS revenue\n\tFROM (SELECT amount, order_type FROM stdin) survey_results\n\tGROUP BY order_type\n),\ndaily_totals AS (\n\tSELECT count(*) AS total_orders\n\tFROM stdin\n\tWHERE is_net_order\n)\nSELECT order_type, responses::VARCHAR, revenue::VARCHAR, total_orders::VARCHAR\nFROM (\n\tSELECT s.order_type, s.responses, s.revenue, dt.total_orders\n\tFROM survey_daily s, daily_totals dt\n) result\nORDER BY order_type"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/test_fd_derived_groups.test",
+    "inputs": [
+      [{"x":0},{"x":1},{"x":2},{"x":3},{"x":4},{"x":5},{"x":6},{"x":7},{"x":8},{"x":9},{"x":10},{"x":11},{"x":12},{"x":13},{"x":14},{"x":15},{"x":16},{"x":17},{"x":18},{"x":19},{"x":20},{"x":21},{"x":22},{"x":23},{"x":24},{"x":25},{"x":26},{"x":27},{"x":28},{"x":29},{"x":30},{"x":31},{"x":32},{"x":33},{"x":34},{"x":35},{"x":36},{"x":37},{"x":38},{"x":39},{"x":40},{"x":41},{"x":42},{"x":43},{"x":44},{"x":45},{"x":46},{"x":47},{"x":48},{"x":49},{"x":50},{"x":51},{"x":52},{"x":53},{"x":54},{"x":55},{"x":56},{"x":57},{"x":58},{"x":59},{"x":60},{"x":61},{"x":62},{"x":63},{"x":64},{"x":65},{"x":66},{"x":67},{"x":68},{"x":69},{"x":70},{"x":71},{"x":72},{"x":73},{"x":74},{"x":75},{"x":76},{"x":77},{"x":78},{"x":79},{"x":80},{"x":81},{"x":82},{"x":83},{"x":84},{"x":85},{"x":86},{"x":87},{"x":88},{"x":89},{"x":90},{"x":91},{"x":92},{"x":93},{"x":94},{"x":95},{"x":96},{"x":97},{"x":98},{"x":99}],
+      [{"x":1.5},{"x":1.7},{"x":2.3}]
+    ],
+    "cases": [
+      {"line":18,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT x, (x-1)*2, count(*) FROM stdin WHERE x < 4 GROUP BY x, (x-1)*2 ORDER BY x"},
+      {"line":28,"stage":4,"gaps":["arithmetic","number function"],"input":1,"ordered":true,"sql":"SELECT floor(x), floor(x)+1, count(*) FROM stdin GROUP BY floor(x), floor(x)+1 ORDER BY floor(x)"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/test_in_rewrite_rule.test",
+    "inputs": [
+      [{"i":1},{"i":2}]
+    ],
+    "cases": [
+      {"line":16,"stage":1,"input":0,"sql":"select * from stdin where i in ('1','2','y')"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/test_not_comparison_simplification.test",
+    "inputs": [
+      [{"a":1},{"a":2},{"a":3},{"a":null}]
+    ],
+    "cases": [
+      {"line":52,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE NOT (a > 2)"},
+      {"line":58,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE NOT (a = 1) ORDER BY a"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/topn_window_elimination_late_materialization.test",
+    "inputs": [
+      [{"id":1,"val":42,"p2":10,"ord":1}]
+    ],
+    "cases": [
+      {"line":261,"stage":5,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT id, val_norm, p2\nFROM (\n    SELECT id, val_norm, p2,\n           ROW_NUMBER() OVER (PARTITION BY id ORDER BY ord ASC) AS rn\n    FROM (\n        SELECT id, CAST(val_b AS INT) AS val_norm, p2, ord\n        FROM (\n            SELECT id, CAST(val AS BOOLEAN) AS val_b, p2, ord\n            FROM stdin\n        ) s1\n        WHERE p2 > 0\n    ) s2\n    WHERE val_norm + p2 > 0\n) s3\nWHERE rn <= 1"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/topn_window_elimination_multiplicity.test",
+    "inputs": [
+      {"l_topn_dup":[{"id":1,"k":1,"p":"x"}],"r_topn_dup":[{"k":1,"s":30},{"k":1,"s":20},{"k":1,"s":10}]}
+    ],
+    "cases": [
+      {"line":52,"stage":5,"input":0,"ordered":true,"sql":"SELECT id, p, row_num\nFROM (\n\tSELECT l_topn_dup.id, l_topn_dup.p,\n\t       ROW_NUMBER() OVER (ORDER BY r_topn_dup.s DESC NULLS LAST) AS row_num\n\tFROM stdin.l_topn_dup\n\tJOIN stdin.r_topn_dup ON l_topn_dup.k = r_topn_dup.k\n) AS src\nWHERE row_num <= 2\nORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/optimizer/try_struct_extract_cast.test",
+    "inputs": [
+      [{"t":"x","t2":{"bar":"x"}}]
+    ],
+    "cases": [
+      {"line":33,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT TRY_CAST(t2.bar AS INTEGER) FROM stdin"},
+      {"line":39,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT t2.bar::INTEGER FROM stdin"}
+    ]
+  }
+]

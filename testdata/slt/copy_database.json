@@ -1,0 +1,11 @@
+[
+  {
+    "source": "test/sql/copy_database/copy_database_gen_col.test",
+    "inputs": [
+      [{"x":42,"y":142}]
+    ],
+    "cases": [
+      {"line":13,"stage":1,"input":0,"sql":"FROM stdin"}
+    ]
+  }
+]

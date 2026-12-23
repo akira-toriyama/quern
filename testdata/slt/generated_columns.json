@@ -1,0 +1,121 @@
+[
+  {
+    "source": "test/sql/generated_columns/virtual/ambiguity.test",
+    "inputs": [
+      {"unit":[{"price":5,"amount_sold":4,"total_profit":20}],"unit2":[{"price":100,"amount_sold":4,"total_profit":25.0,"profit_total":400}]},
+      [{"price":100,"amount_sold":4,"total_profit":25.0,"profit_total":400}]
+    ],
+    "cases": [
+      {"line":43,"stage":5,"input":0,"sql":"SELECT unit.total_profit FROM stdin.unit, stdin.unit2"},
+      {"line":47,"stage":5,"input":0,"sql":"SELECT unit.total_profit FROM stdin.unit AS unit2, stdin.unit2 AS unit"},
+      {"line":53,"stage":1,"input":1,"sql":"SELECT profit_total FROM stdin"},
+      {"line":57,"stage":1,"input":1,"sql":"SELECT profit_total FROM stdin as unit"}
+    ]
+  },
+  {
+    "source": "test/sql/generated_columns/virtual/create_table.test",
+    "inputs": [
+      [{"price":5,"amount_sold":4}]
+    ],
+    "cases": [
+      {"line":106,"stage":1,"input":0,"fails":true,"sql":"SELECT total_profit FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/generated_columns/virtual/default.test",
+    "inputs": [
+      [{"price":5,"amount_sold":4},{"price":4,"amount_sold":5}]
+    ],
+    "cases": [
+      {"line":23,"stage":1,"input":0,"fails":true,"sql":"SELECT total_profit FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/generated_columns/virtual/from_generated_column.test",
+    "inputs": [
+      [{"price":5,"amount_sold":4}]
+    ],
+    "cases": [
+      {"line":25,"stage":1,"input":0,"fails":true,"sql":"SELECT also_total_profit FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/generated_columns/virtual/group_by.test",
+    "inputs": [
+      [{"type":"table","name":"non_generated","tbl_name":"non_generated","rootpage":0,"sql":"CREATE TABLE non_generated(foo INTEGER, bar INTEGER, foobar INTEGER);"},{"type":"table","name":"tbl","tbl_name":"tbl","rootpage":0,"sql":"CREATE TABLE tbl(foo INTEGER, bar INTEGER GENERATED ALWAYS AS((foo + 1)), foobar INTEGER);"}]
+    ],
+    "cases": [
+      {"line":30,"stage":4,"input":0,"sql":"SELECT sql FROM stdin WHERE name = 'tbl' and contains(sql, 'GENERATED')"},
+      {"line":35,"stage":4,"input":0,"sql":"SELECT sql FROM stdin WHERE name = 'non_generated' and contains(sql, 'GENERATED')"}
+    ]
+  },
+  {
+    "source": "test/sql/generated_columns/virtual/implicit_type.test",
+    "inputs": [
+      [{"foo":1,"bar":2,"foobar":5}],
+      [{"foo":5,"bar":6}]
+    ],
+    "cases": [
+      {"line":31,"stage":1,"input":0,"sql":"SELECT bar FROM stdin"},
+      {"line":39,"stage":1,"input":1,"sql":"SELECT bar FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/generated_columns/virtual/partition.test",
+    "inputs": [
+      [{"price":5,"amount_sold":4,"name":"Soda can","total_profit":20},{"price":5,"amount_sold":8,"name":"Mars bar","total_profit":40},{"price":4,"amount_sold":5,"name":"Chewing gum","total_profit":20}]
+    ],
+    "cases": [
+      {"line":23,"stage":2,"input":0,"ordered":true,"sql":"SELECT total_profit, COUNT(total_profit), SUM(amount_sold), SUM(price) FROM stdin GROUP BY total_profit ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/generated_columns/virtual/rename.test",
+    "inputs": [
+      [{"price":5,"amount_sold":4,"total_profit":20}],
+      [{"price":5,"amount_sold":4,"profit_total":20}]
+    ],
+    "cases": [
+      {"line":16,"stage":1,"input":0,"sql":"SELECT total_profit FROM stdin"},
+      {"line":24,"stage":1,"input":1,"sql":"SELECT profit_total FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/generated_columns/virtual/rename_dependency.test",
+    "inputs": [
+      [{"price":5,"amount_sold":4,"total_profit":20,"profit_total":20,"sold_amount":8}]
+    ],
+    "cases": [
+      {"line":18,"stage":1,"input":0,"sql":"SELECT total_profit FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/generated_columns/virtual/rowid.test",
+    "inputs": [
+      [{"rowid":5,"index":5}]
+    ],
+    "cases": [
+      {"line":41,"stage":1,"input":0,"sql":"SELECT index FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/generated_columns/virtual/select.test",
+    "inputs": [
+      [{"price":5,"amount_sold":4,"total_profit":20}]
+    ],
+    "cases": [
+      {"line":41,"stage":1,"input":0,"sql":"SELECT tbl.* FROM stdin AS tbl"}
+    ]
+  },
+  {
+    "source": "test/sql/generated_columns/virtual/update_index.test",
+    "inputs": [
+      [{"a":1,"gen":2,"b":1,"c":"world"}],
+      [{"gen":21,"y":20},{"gen":31,"y":30},{"gen":11,"y":10}]
+    ],
+    "cases": [
+      {"line":20,"stage":1,"input":0,"sql":"FROM stdin"},
+      {"line":46,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY y"}
+    ]
+  }
+]

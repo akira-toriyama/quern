@@ -1,0 +1,40 @@
+[
+  {
+    "source": "test/sql/attach/attach_index.test",
+    "inputs": [
+      [{"a_id":1,"value":"x"},{"a_id":2,"value":"y"}]
+    ],
+    "cases": [
+      {"line":27,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a_id = 2"}
+    ]
+  },
+  {
+    "source": "test/sql/attach/attach_issue_7660.test",
+    "inputs": [
+      [{"a":1}]
+    ],
+    "cases": [
+      {"line":32,"stage":1,"input":0,"sql":"FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/attach/attach_mmap_reserve_size_range.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":16,"stage":1,"input":0,"sql":"SELECT 42 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/attach/attach_view_search_path.test",
+    "inputs": [
+      [{"i":42}],
+      [{"i":84}]
+    ],
+    "cases": [
+      {"line":21,"stage":1,"input":0,"sql":"FROM stdin"},
+      {"line":41,"stage":1,"input":1,"sql":"FROM stdin"}
+    ]
+  }
+]

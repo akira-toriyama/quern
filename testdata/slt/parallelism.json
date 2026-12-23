@@ -1,0 +1,11 @@
+[
+  {
+    "source": "test/sql/parallelism/intraquery/test_simple_parallelism.test",
+    "inputs": [
+      [{"i":6.0},{"i":2.0},{"i":1.0},{"i":3.0}]
+    ],
+    "cases": [
+      {"line":47,"stage":5,"input":0,"sql":"SELECT * FROM stdin t1 JOIN stdin t2 USING (i)"}
+    ]
+  }
+]
