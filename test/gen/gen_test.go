@@ -4,6 +4,8 @@ import (
 	"encoding/json/jsontext"
 	"fmt"
 	"io"
+	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -112,6 +114,31 @@ func TestInfer(t *testing.T) {
 		if got := infer(c.values); !got.equal(c.want) {
 			t.Errorf("%s: infer gives %+v, want %+v", c.name, got, c.want)
 		}
+	}
+}
+
+// In a mix, quern keeps the spelling of a number and DuckDB does not, so a text
+// test of 2.50 would look like a bug of quern.
+func TestNew_AMixHasNoNumberThatDuckDBSpellsAnew(t *testing.T) {
+	anew := regexp.MustCompile(`(^|[:,\[])(2\.50|1e3)($|[,}\]])`)
+	mixes := 0
+	for i := range 6000 {
+		in := New(1, i*perInput).input
+		g := &maker{r: rand.New(rand.NewPCG(1, 1)), in: in, cols: in.columns(), table: "stdin"}
+		for _, o := range g.places() {
+			if o.kind() != kMixed {
+				continue
+			}
+			mixes++
+			for _, v := range o.values {
+				if anew.MatchString(v.json()) {
+					t.Fatalf("%s is %s in\n%s", o.node.sql(anyLevel, false), v.json(), in.json())
+				}
+			}
+		}
+	}
+	if mixes == 0 {
+		t.Error("no input has a mix")
 	}
 }
 
@@ -297,6 +324,23 @@ func TestShrink_KeepsTheMistake(t *testing.T) {
 		}
 		if !small.query.has(c.bad) {
 			t.Fatalf("case %d lost its mistake: %s", i, small.SQL())
+		}
+	}
+}
+
+// A smaller case whose rows DuckDB may cut anywhere would fail without a bug.
+func TestSmaller_LimitCutsTheSameRows(t *testing.T) {
+	seen := 0
+	for i := 0; seen < 20; i++ {
+		c := New(1, i)
+		if !c.with(func(q *query) { q.order = nil }).query.unsettled() {
+			continue
+		}
+		seen++
+		for _, d := range smaller(c) {
+			if d.query.unsettled() {
+				t.Fatalf("case %d: %s\nbecame %s", i, c.SQL(), d.SQL())
+			}
 		}
 	}
 }

@@ -7,9 +7,9 @@
 //	go run ./test/gen/run -seed 7 -from 4711 -n 1 -print   # its input and SQL
 //
 // The seed and the number of a case make it, as long as this package does not
-// change. The exit code is 1 if a case failed, and 2 if there was no answer. The
-// tests of this package check the generator and not quern. Those with the build tag
-// parity need DuckDB.
+// change. The exit code is 1 if a case failed, and 2 if there was no answer. go run
+// makes 1 of both; the program of go build does not. The tests of this package check
+// the generator and not quern. Those with the build tag parity need DuckDB.
 //
 // # What it counts
 //

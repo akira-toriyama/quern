@@ -112,18 +112,19 @@ func (g *maker) query() *query {
 	if chance(g.r, 0.08) {
 		q.offset = oneOf(g.r, []string{"0", "1", "1", "1", "2", "2", "20"})
 	}
-	if len(q.order) == 0 && q.limit+q.offset != "" && q.joins() {
+	if q.unsettled() {
 		id := operandNamed(g.scope, uniqueKey)
 		q.order = []order{{expr: id, value: id}}
 	}
 	return q
 }
 
-// joins reports that DuckDB plans a part of the query as a join, which `= any(…)`
-// is. The rows keep the order of the input without one, and with one DuckDB warns
-// that LIMIT and OFFSET cut the rows anywhere.
-func (q *query) joins() bool {
-	return q.where.asks() || slices.ContainsFunc(q.items, func(it item) bool { return it.expr.asks() })
+// unsettled reports that LIMIT or OFFSET may cut the rows anywhere. DuckDB warns of
+// it if there is no ORDER BY and it plans a part of the query as a join, which
+// `= any(…)` is. Without a join the rows keep the order of the input.
+func (q *query) unsettled() bool {
+	return len(q.order) == 0 && q.limit+q.offset != "" &&
+		(q.where.asks() || slices.ContainsFunc(q.items, func(it item) bool { return it.expr.asks() }))
 }
 
 // aliases are names that no key has.

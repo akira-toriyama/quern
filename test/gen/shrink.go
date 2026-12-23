@@ -60,7 +60,9 @@ func sameProblem(a, b Verdict) bool {
 // smaller returns the cases that are one step smaller than c, those with the
 // largest step first. Each is a case that New could have made.
 func smaller(c *Case) []*Case {
-	return slices.DeleteFunc(candidates(c), func(d *Case) bool { return c.bad != nil && !d.query.has(c.bad) })
+	return slices.DeleteFunc(candidates(c), func(d *Case) bool {
+		return c.bad != nil && !d.query.has(c.bad) || d.query.unsettled()
+	})
 }
 
 func (q *query) has(part *node) bool {

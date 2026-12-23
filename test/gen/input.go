@@ -209,15 +209,18 @@ var (
 	flags           = from(truth, "true", "false")
 )
 
-// scalars are the recipes of a column, a field or an element with one type.
-var scalars = []recipe{
-	{8, words}, {6, wholeNumbers}, {3, negativeNumbers}, {1, belowZero}, {1, largeNumbers}, {4, decimals}, {4, flags},
+// steady are the recipes of one type whose numbers DuckDB prints inside a JSON as
+// the input spells them. A mix has no others, because quern keeps the spelling.
+var steady = []recipe{
+	{8, words}, {6, wholeNumbers}, {3, negativeNumbers}, {1, belowZero}, {1, largeNumbers}, {4, flags},
 	{2, numerals}, {2, somedays}, {1, slashDays}, {1, anySlashDays},
 	{3, dates}, {1, clocks}, {2, stamps}, {1, stampsWithT}, {3, instants}, {1, uuids},
 }
 
-// simpleMixes are the recipes of values that mix types. The numbers in them are
-// spelled as DuckDB prints them inside a JSON, because quern keeps the spelling.
+// scalars are the recipes of a column, a field or an element with one type.
+var scalars = append(slices.Clone(steady), recipe{4, decimals})
+
+// simpleMixes are the recipes of values that mix types.
 var simpleMixes = []recipe{
 	{3, mixOf(from(number, "10", "9", "100", "2.5"), numerals)},
 	{3, mixOf(from(number, "10", "9", "2.5", "-1"), words)},
@@ -227,17 +230,17 @@ var simpleMixes = []recipe{
 }
 
 var mixes = append(slices.Clone(simpleMixes),
-	recipe{2, mixOf(words, objectOf)},
-	recipe{1, mixOf(wholeNumbers, listOf(wholeNumbers), objectOf)},
+	recipe{2, mixOf(words, objectOf(steady))},
+	recipe{1, mixOf(wholeNumbers, listOf(wholeNumbers), objectOf(steady))},
 )
 
 // recipes are those of a column.
 var recipes = append(slices.Clone(scalars),
 	recipe{9, func(r *rand.Rand) func() value { return listOf(pick(r, scalars).make)(r) }},
-	recipe{3, listOf(objectOf)},
+	recipe{3, listOf(objectOf(scalars))},
 	recipe{1, listOf(listOf(wholeNumbers))},
 	recipe{1, listOf(pickOf(mixes))},
-	recipe{7, objectOf},
+	recipe{7, objectOf(scalars)},
 	recipe{7, pickOf(mixes)},
 	recipe{2, func(*rand.Rand) func() value { return func() value { return list() } }},
 	recipe{2, func(*rand.Rand) func() value { return func() value { return object() } }},
@@ -279,35 +282,37 @@ func listOf(element func(*rand.Rand) func() value) func(*rand.Rand) func() value
 }
 
 // objectOf is a recipe for an object with one to three fields, some of them null
-// or missing.
-func objectOf(r *rand.Rand) func() value {
-	names := []string{"text", "owner", "count", "done", "tags", "due"}
-	type part struct {
-		name string
-		next func() value
-	}
-	var parts []part
-	for _, i := range r.Perm(len(names))[:1+r.IntN(3)] {
-		next := pick(r, scalars).make(r)
-		switch r.IntN(8) {
-		case 0:
-			next = listOf(words)(r)
-		case 1:
-			next = pick(r, simpleMixes).make(r)
+// or missing. scalars are the recipes for a field with one type.
+func objectOf(scalars []recipe) func(*rand.Rand) func() value {
+	return func(r *rand.Rand) func() value {
+		names := []string{"text", "owner", "count", "done", "tags", "due"}
+		type part struct {
+			name string
+			next func() value
 		}
-		parts = append(parts, part{names[i], next})
-	}
-	return func() value {
-		o := object()
-		for _, p := range parts {
-			switch v := p.next(); r.IntN(8) {
+		var parts []part
+		for _, i := range r.Perm(len(names))[:1+r.IntN(3)] {
+			next := pick(r, scalars).make(r)
+			switch r.IntN(8) {
 			case 0:
+				next = listOf(words)(r)
 			case 1:
-				o.members = append(o.members, member{p.name, null})
-			default:
-				o.members = append(o.members, member{p.name, v})
+				next = pick(r, simpleMixes).make(r)
 			}
+			parts = append(parts, part{names[i], next})
 		}
-		return o
+		return func() value {
+			o := object()
+			for _, p := range parts {
+				switch v := p.next(); r.IntN(8) {
+				case 0:
+				case 1:
+					o.members = append(o.members, member{p.name, null})
+				default:
+					o.members = append(o.members, member{p.name, v})
+				}
+			}
+			return o
+		}
 	}
 }
