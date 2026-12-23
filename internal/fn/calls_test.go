@@ -82,10 +82,27 @@ func asDiag(t *testing.T, err error) *diag.Error {
 	return de
 }
 
-// runCall runs a call as the binder and the executor do: it types the
-// arguments, binds the function, casts the arguments to its Params and computes
-// it. The result is JSON, with its type.
+// runCall computes a call on callRow. The result is JSON, with its type.
 func runCall(t *testing.T, sql string) (string, value.Type, error) {
+	t.Helper()
+	v, typ, err := evalCall(t, sql, callColumns)
+	if err != nil {
+		return "", value.Type{}, err
+	}
+	out, err := json.Marshal(callResult(t, v))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out), typ, nil
+}
+
+// callZone is the time zone of the calls, the one of oracle.Zone.
+var callZone = &value.Zone{Loc: time.FixedZone("Asia/Tokyo", 9*60*60)}
+
+// evalCall runs a call as the binder and the executor do: it types the
+// arguments, binds the function, casts the arguments to its Params and computes
+// it.
+func evalCall(t *testing.T, sql string, columns map[string]callColumn) (value.Value, value.Type, error) {
 	t.Helper()
 	q, err := parse.Parse("select " + sql + " from stdin")
 	if err != nil {
@@ -99,52 +116,50 @@ func runCall(t *testing.T, sql string) (string, value.Type, error) {
 	if !ok {
 		t.Fatalf("no function %s", call.Name.Name)
 	}
-	types, vals := make([]value.Type, len(call.Args)), make([]value.Value, len(call.Args))
+	args, vals := make([]Operand, len(call.Args)), make([]value.Value, len(call.Args))
 	for i, arg := range call.Args {
-		types[i], vals[i] = callArgument(t, arg)
+		args[i].Type, vals[i] = callArgument(t, arg, columns)
+		if _, ok := arg.(*ast.ColumnRef); ok {
+			args[i].Inferred = true
+		} else {
+			args[i].Const = &vals[i]
+		}
 	}
-	impl, err := f.Bind(operands(types...))
+	impl, err := f.Bind(args)
 	if err != nil {
-		return "", value.Type{}, err
+		return value.Null, value.Type{}, err
 	}
-	if len(impl.Params) != len(types) {
-		t.Fatalf("%d Params for %d arguments", len(impl.Params), len(types))
+	if len(impl.Params) != len(args) {
+		t.Fatalf("%d Params for %d arguments", len(impl.Params), len(args))
 	}
-	zone := &value.Zone{Loc: time.UTC}
-	for i := range vals {
-		from := types[i]
+	cast := make(Values, len(vals))
+	for i, a := range args {
+		from := a.Type
 		if from.Kind == value.KindStringLiteral {
 			from = value.VarcharType
 		}
 		if err := value.CheckCast(from, impl.Params[i]); err != nil && asDiag(t, err).Kind == diag.UnsupportedSyntax {
-			return "", value.Type{}, err
+			return value.Null, value.Type{}, err
 		}
-		if vals[i], err = value.Cast(vals[i], from, impl.Params[i], zone); err != nil {
-			return "", value.Type{}, err
+		if cast[i], err = value.Cast(vals[i], from, impl.Params[i], callZone); err != nil {
+			return value.Null, value.Type{}, err
 		}
 	}
-	v, err := impl.Scalar(Values(vals))
-	if err != nil {
-		return "", value.Type{}, err
-	}
-	out, err := json.Marshal(callResult(t, v))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(out), impl.Result, nil
+	v, err := impl.Scalar(cast)
+	return v, impl.Result, err
 }
 
-func callArgument(t *testing.T, e ast.Expr) (value.Type, value.Value) {
+func callArgument(t *testing.T, e ast.Expr, columns map[string]callColumn) (value.Type, value.Value) {
 	t.Helper()
 	switch e := e.(type) {
 	case *ast.ColumnRef:
-		col, ok := callColumns[e.Path[0].Name]
+		col, ok := columns[e.Path[0].Name]
 		if !ok {
 			t.Fatalf("no column %s", e.Path[0].Name)
 		}
 		return col.typ, col.val
 	case *ast.Unary:
-		typ, v := callArgument(t, e.X)
+		typ, v := callArgument(t, e.X, columns)
 		v, typ = value.NegateLiteral(v, typ)
 		return typ, v
 	case *ast.Literal:
@@ -199,7 +214,7 @@ func argTypes(t *testing.T, sql string) []value.Type {
 	}
 	var types []value.Type
 	for _, arg := range q.Select[0].Expr.(*ast.Call).Args {
-		typ, _ := callArgument(t, arg)
+		typ, _ := callArgument(t, arg, callColumns)
 		types = append(types, typ)
 	}
 	return types

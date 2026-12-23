@@ -1,0 +1,100 @@
+[
+  {
+    "name": "list-sum",
+    "input": [
+      {"id": "a", "sizes": [1, null, 2], "ratios": [0.1, 0.2, 0.3]},
+      {"id": "b", "sizes": [], "ratios": [null]},
+      {"id": "c"}
+    ],
+    "sql": "select id, list_sum(sizes) as total, list_sum(ratios) as r from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-sum-of-texts",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_sum(labels) as n from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "list-sum-of-a-number",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_sum(value) as n from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "list-min-and-max",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_min(labels) as first, list_max(labels) as last from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-min-of-objects",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_min(steps) as s from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-functions-of-a-null-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_sum(closed) as s, list_min(closed) as m, list_sort(closed) as o from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-sort",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_sort(labels) as a, list_sort(labels, 'desc') as d from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-sort-with-nulls",
+    "input": [{"id": 1, "n": [2, null, 1]}, {"id": 2, "n": []}, {"id": 3, "n": null}],
+    "sql": "select id, list_sort(n) as a, list_sort(n, 'desc') as d, list_sort(n, 'asc', 'nulls first') as f from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-sort-with-another-order",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_sort(labels, 'up') as a from stdin",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "list-min-of-a-list-that-mixes-types",
+    "input": [{"id": 1, "v": ["10", 9]}],
+    "sql": "select id, list_min(v) as m from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-013",
+    "returns": {"columns": ["id", "m"], "rows": [["1", "9"]]}
+  },
+  {
+    "name": "array-to-string",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, array_to_string(labels, ', ') as l from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "array-to-string-of-numbers",
+    "input": [
+      {"id": 1, "n": [1.5, null, 2], "d": ["2026-01-02", null]},
+      {"id": 2, "n": [], "d": [null]},
+      {"id": 3, "n": null}
+    ],
+    "sql": "select id, array_to_string(n, '-') as l, array_to_string(d, ' ') as m from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "array-to-string-without-a-separator",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, array_to_string(labels, null) as l from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "array-to-string-with-a-column-as-the-separator",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, array_to_string(labels, id) as l from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  }
+]
