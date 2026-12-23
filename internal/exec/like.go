@@ -23,7 +23,7 @@ func (c compiler) like(e *plan.Like) (evaluator, error) {
 		for i, eval := range args {
 			args[i] = lowered(eval)
 			if constant(exprs[i]) {
-				args[i] = once(args[i])
+				args[i] = c.once(args[i])
 			}
 		}
 	}

@@ -80,4 +80,12 @@ func TestFacts_Eval(t *testing.T) {
 	if v, err := number(f.in.Rows[1]); err == nil {
 		t.Errorf("value = %v, want an error for a row that does not convert", v)
 	}
+	// The same x beside a side that is false.
+	cond, err := f.eval(and(cmp(cast(col("x"), value.BigIntType), plan.Gt, lit(1)), col("b")))
+	if err != nil {
+		t.Fatalf("eval: %v", err)
+	}
+	if v, err := cond(f.in.Rows[1]); err != nil || v.IsNull() || v.Bool() {
+		t.Errorf("condition = %v, %v, want false", v, err)
+	}
 }

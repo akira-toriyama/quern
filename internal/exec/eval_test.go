@@ -231,12 +231,13 @@ func TestEval_Errors(t *testing.T) {
 			at: "x::bigint", hint: "select try_cast(x as bigint) from stdin", duckdb: "Conversion Error",
 		},
 		{
-			// A constant is converted once, and fails in the first row that needs it.
+			// A constant is converted once, when row 3 needs it. The error is not
+			// about that row.
 			sql: "coalesce(n, 'q'::bigint)",
 			e: func(sql spans) plan.Expr {
 				return call("coalesce", col("n"), &plan.Cast{Span: sql.at("'q'::bigint"), X: lit("q"), To: value.BigIntType, Implicit: true})
 			},
-			kind: diag.Conversion, msg: "row 3 of the input: the string 'q' cannot be converted to BIGINT",
+			kind: diag.Conversion, msg: "the string 'q' cannot be converted to BIGINT",
 			at: "'q'::bigint", duckdb: "Conversion Error",
 		},
 		{

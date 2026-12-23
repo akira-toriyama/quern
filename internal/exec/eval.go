@@ -130,7 +130,7 @@ func constant(e plan.Expr) bool {
 }
 
 // once keeps what a constant expression gives the first time, an error included.
-func once(eval evaluator) evaluator {
+func (c compiler) once(eval evaluator) evaluator {
 	var done bool
 	var v value.Value
 	var err error
@@ -138,6 +138,9 @@ func once(eval evaluator) evaluator {
 		if !done {
 			v, err = eval(row)
 			done = true
+			if err != nil {
+				c.run.ofQuery = append(c.run.ofQuery, err)
+			}
 		}
 		return v, err
 	}
@@ -254,7 +257,7 @@ func (c compiler) cast(e *plan.Cast) (evaluator, error) {
 		return value.Null, de
 	}
 	if constant(e.X) {
-		eval = once(eval)
+		eval = c.once(eval)
 	}
 	return eval, nil
 }
@@ -363,7 +366,7 @@ func (c compiler) converted(e plan.Expr, eval evaluator, to value.Type) evaluato
 		return v, nil
 	}
 	if constant(e) {
-		return once(out)
+		return c.once(out)
 	}
 	return out
 }
@@ -388,8 +391,9 @@ func (c compiler) logic(e *plan.Logic) (evaluator, error) {
 //   - A row for which one side of an AND is false or NULL does not pass, and an
 //     error in the other side says nothing about it. `where kind = 'port' and v >
 //     1` runs although another kind holds texts, whichever side is written first.
-//     DuckDB does the same for most queries, but not for all: it sorts the sides
-//     by an estimate of their cost and by the time that they took.
+//     DuckDB does the same for most queries, but not for all: it gives the simple
+//     sides, such as kind = 'port', to the scan, and sorts the others by an
+//     estimate of their cost and by the time that they took.
 //   - An OR stops at the first side that is true, as in DuckDB, which keeps the
 //     order of the sides here.
 func (c compiler) condition(e plan.Expr) (evaluator, error) {

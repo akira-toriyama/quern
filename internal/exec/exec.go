@@ -50,9 +50,9 @@ func Run(q *plan.Query, in value.Table) (value.Table, []diag.Warning, error) {
 // BY the result keeps the order of the input, and so do the rows that an ORDER
 // BY finds equal. The input rows are not changed.
 //
-// The error is a *diag.Error. One that a value caused has the number of its row
-// in the message, counted from 1 in the input, and the span of the expression
-// that failed.
+// The error is a *diag.Error with the span of the expression that failed. One
+// that a value of the input caused has the number of its row in the message,
+// counted from 1 in the input.
 func Execute(q *plan.Query, in value.Table, zone *time.Location) (*Result, error) {
 	res, r, err := execute(q, in, zone)
 	if err != nil {
@@ -114,6 +114,8 @@ type run struct {
 	kept    []int
 	null    []int
 	order   *plan.Sort
+	// ofQuery are the errors of constants, which are not about a row.
+	ofQuery []error
 }
 
 func (r *run) node(n plan.Node) (rows, error) {
@@ -149,7 +151,7 @@ func (r *run) filter(n *plan.Filter) (rows, error) {
 		v, err := cond(row)
 		switch {
 		case err != nil:
-			return rows{}, inRow(err, in.input(i))
+			return rows{}, r.inRow(err, in.input(i))
 		case v.IsNull():
 			null = append(null, i)
 		case v.Bool():
@@ -181,7 +183,7 @@ func (r *run) project(n *plan.Project) (rows, error) {
 		out.vals[i], cells = cells[:len(items):len(items)], cells[len(items):]
 		for j, item := range items {
 			if out.vals[i][j], err = item(row); err != nil {
-				return rows{}, inRow(err, in.input(i))
+				return rows{}, r.inRow(err, in.input(i))
 			}
 		}
 	}
@@ -205,7 +207,7 @@ func (r *run) sort(n *plan.Sort) (rows, error) {
 	for i, row := range in.vals {
 		for j, key := range keys {
 			if cells[i*len(keys)+j], err = key(row); err != nil {
-				return rows{}, inRow(err, in.input(i))
+				return rows{}, r.inRow(err, in.input(i))
 			}
 		}
 	}
@@ -249,16 +251,16 @@ func (r *run) limit(n *plan.Limit) (rows, error) {
 
 // inRow adds the number of the row that a value failed in to an error of
 // evaluating an expression. at counts from 0, and the message from 1.
-func inRow(err error, at int) error {
+func (r *run) inRow(err error, at int) error {
 	de, ok := errors.AsType[*diag.Error](err)
 	if !ok {
 		return diag.Errorf(diag.Internal, "row %d of the input: %v", at+1, err)
 	}
-	if de.Kind == diag.SQLSyntax {
-		// A pattern of LIKE that is wrong for every row.
+	if de.Kind == diag.SQLSyntax || slices.Contains(r.ofQuery, err) {
+		// The query is wrong, and not the row: a pattern of LIKE, or a constant
+		// that does not convert.
 		return de
 	}
-	// A constant that does not convert gives one error for all rows.
 	located := *de
 	located.Message = "row " + itoa(at+1) + " of the input: " + de.Message
 	return &located

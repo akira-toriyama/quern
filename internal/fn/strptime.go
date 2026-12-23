@@ -3,6 +3,7 @@ package fn
 import (
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/value"
@@ -93,7 +94,8 @@ func (f *Format) read(text string, literal *string) error {
 		}
 		switch sub := shorthands[letter]; {
 		case !known:
-			err := diag.Errorf(diag.SQLSyntax, "strptime does not know %s in the format '%s'", name, f.text)
+			_, size := utf8.DecodeRuneInString(text[i:])
+			err := diag.Errorf(diag.SQLSyntax, "strptime does not know %s in the format '%s'", name[:len(name)-1]+text[i:i+size], f.text)
 			if instead, ok := foreign[name]; ok {
 				err.Message += ": write " + instead
 			}
@@ -273,6 +275,10 @@ func matchLiteral(text string, pos int, literal string) (int, misfit) {
 			continue
 		}
 		if pos >= len(text) || text[pos] != literal[l] {
+			// Back to the start of the character: 月 and 時 share their first byte.
+			for l > 0 && !utf8.RuneStart(literal[l]) {
+				pos, l = pos-1, l-1
+			}
 			return pos, noFit(pos, "the format has '"+literal[l:]+"'")
 		}
 		pos, l = pos+1, l+1

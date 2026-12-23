@@ -64,6 +64,8 @@ func TestBind(t *testing.T) {
 		{"a time and a date in quotes", "coalesce", []Operand{column(value.TimestampTZType), text("2026-12-16")}, "TIMESTAMP WITH TIME ZONE, TIMESTAMP WITH TIME ZONE -> TIMESTAMP WITH TIME ZONE"},
 		{"a UUID, NULL and a text column", "coalesce", []Operand{column(value.UUIDType), null(), column(value.VarcharType)}, "VARCHAR, VARCHAR, VARCHAR -> VARCHAR, as written"},
 		{"a computed date and a text", "coalesce", []Operand{computed(value.DateType), text("-")}, "DATE, DATE -> DATE"},
+		{"a date, a UUID and a text", "coalesce", []Operand{column(value.DateType), column(value.UUIDType), text("-")}, "VARCHAR, VARCHAR, VARCHAR -> VARCHAR, as written"},
+		{"a date and a UUID without a text", "coalesce", []Operand{column(value.DateType), column(value.UUIDType)}, "coalesce cannot mix DATE and UUID: convert one of them, for example with ::varchar"},
 		{"a date, a text and a number", "coalesce", []Operand{column(value.DateType), text("-"), whole(1)}, "coalesce cannot mix DATE and INTEGER: convert one of them, for example with ::varchar"},
 
 		{"a list", "len", []Operand{column(texts)}, "VARCHAR[] -> BIGINT"},
@@ -144,6 +146,8 @@ func TestParseFormat_Errors(t *testing.T) {
 		{"", diag.SQLSyntax, "the format is empty: strptime needs one such as '%Y-%m-%d'"},
 		{"%Y-%", diag.SQLSyntax, "the format '%Y-%' ends with a %: write %% for the character itself"},
 		{"%Q", diag.SQLSyntax, "strptime does not know %Q in the format '%Q'"},
+		{"%Y%年", diag.SQLSyntax, "strptime does not know %年 in the format '%Y%年'"},
+		{"%-年", diag.SQLSyntax, "strptime does not know %-年 in the format '%-年'"},
 		{"%-Y", diag.SQLSyntax, "strptime does not know %-Y in the format '%-Y'"},
 		{"%F", diag.SQLSyntax, "strptime does not know %F in the format '%F': write %Y-%m-%d"},
 		{"%H:%M:%S.%n", diag.UnsupportedSyntax, "nanoseconds, the %n in the format '%H:%M:%S.%n', are not supported yet: quern keeps a time to the microsecond, which is %f"},
@@ -181,6 +185,8 @@ func TestFormat_Parse(t *testing.T) {
 
 		{"%d/%m/%Y", "12/16/2026", "at '16/2026', a month is from 1 to 12"},
 		{"%d/%m/%Y", "16-12-2026", "at '-12-2026', the format has '/'"},
+		{"%Y年%m月", "2026年12時", "at '時', the format has '月'"},
+		{"%z%-d", "+095 ", "at '+095 ', %z is an offset such as +09:00"},
 		{"%d/%m/%Y", "16/12/", "at its end, there is no number for %Y"},
 		{"%d/%m/%Y", "16/12/2026 17:10", "at '17:10', the format has already ended"},
 		{"%d %b %Y", "16 Foo 2026", "at 'Foo 2026', %b is the short name of a month, such as Jan"},

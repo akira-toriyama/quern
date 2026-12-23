@@ -78,6 +78,8 @@ func datesAsText(args []Operand, common value.Type, mixErr error) bool {
 		case value.KindVarchar:
 			texts = true
 		case value.KindStringLiteral:
+			// Beside a date and a UUID, no text is both.
+			texts = texts || mixErr != nil
 			if mixErr == nil && a.Const != nil {
 				_, err := value.Cast(*a.Const, value.VarcharType, common, nil)
 				texts = texts || err != nil
@@ -87,5 +89,5 @@ func datesAsText(args []Operand, common value.Type, mixErr error) bool {
 			return false
 		}
 	}
-	return dated && (texts || mixErr != nil)
+	return dated && texts
 }

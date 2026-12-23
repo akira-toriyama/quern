@@ -51,11 +51,12 @@ func notices(f *facts) []diag.Warning {
 // eval compiles an expression over the columns of the input, one of the query or
 // one that a notice built out of its parts: the condition with a default in the
 // place of a column, or a date in the place of a text. The function takes a row
-// of in. A notice drops a row for which it fails: the query itself has run.
+// of in, and an error in one side of an AND or OR counts as in the WHERE
+// (condition). A notice drops a row for which it fails: the query itself has run.
 //
 // Such a calculation does not count for Result.ZoneUsed.
 func (f *facts) eval(e plan.Expr) (func(row []value.Value) (value.Value, error), error) {
 	quiet := *f.run
 	quiet.zone = &value.Zone{Loc: f.run.zone.Loc}
-	return compiler{run: &quiet, width: len(f.in.Columns)}.compile(e)
+	return compiler{run: &quiet, width: len(f.in.Columns)}.condition(e)
 }

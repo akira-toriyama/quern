@@ -341,8 +341,9 @@ func ParseOffset(s string, pos int) (offset int64, end int, ok bool) {
 	}
 	mm, ok := pair(pos)
 	if !ok {
-		// A colon promises minutes; without one the offset ends here.
-		return sign * offset, pos, !colons
+		// A colon promises minutes, and so does a digit that is not the last
+		// character. Without them the offset ends here.
+		return sign * offset, pos, !colons && (pos+2 > len(s) || !isDigit(s[pos]))
 	}
 	offset, pos = offset+mm*microsPerMinute, pos+2
 	if pos >= len(s) || !colons || s[pos] != ':' {
