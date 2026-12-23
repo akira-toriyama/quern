@@ -60,7 +60,7 @@ func (c compiler) compile(e plan.Expr) (evaluator, error) {
 			return value.Boolean((!v.IsNull() && v.Bool() == e.Value) != e.Negated)
 		})
 	case *plan.In:
-		return c.in(e)
+		return c.in(e, false)
 	case *plan.InText:
 		return c.inText(e)
 	case *plan.EqualsAny:
@@ -386,27 +386,84 @@ func (c compiler) logic(e *plan.Logic) (evaluator, error) {
 }
 
 // condition compiles the condition of a filter. It differs from compile in the
-// AND and OR that decide whether a row passes: there an error counts only if it
-// can decide that.
+// AND, OR and IN that decide whether a row passes: there an error counts only if
+// it can decide that.
 //
 //   - A row for which one side of an AND is false or NULL does not pass, and an
 //     error in the other side says nothing about it. `where kind = 'port' and v >
 //     1` runs although another kind holds texts, whichever side is written first.
-//     DuckDB does the same for most queries, but not for all: it gives the simple
-//     sides, such as kind = 'port', to the scan, and sorts the others by an
-//     estimate of their cost and by the time that they took.
+//     DuckDB does the same for most queries, but not for all (D-029 in
+//     docs/duckdb-differences.md): it gives the simple sides, such as kind =
+//     'port', to the scan, and sorts the others by an estimate of their cost and
+//     by the time that they took.
 //   - An OR stops at the first side that is true, as in DuckDB, which keeps the
 //     order of the sides here.
-func (c compiler) condition(e plan.Expr) (evaluator, error) {
-	logic, ok := e.(*plan.Logic)
-	if !ok {
+//   - An IN without NOT stops at the first entry that equals X, where DuckDB
+//     does (lazyIn).
+func (c compiler) condition(e plan.Expr) (evaluator, error) { return c.part(e, split) }
+
+// place is where a part of a condition stands. It decides whether an IN stops at
+// the first entry that equals X (lazyIn).
+type place uint8
+
+const (
+	// split is the condition itself, or a side of an AND at its top. DuckDB
+	// filters by each of those sides on its own.
+	split place = iota
+	// first is the first side of an AND or OR below that, however deep.
+	first
+	// later is any other side.
+	later
+)
+
+// lazyIn reports whether an IN at a place in a condition stops at the first entry
+// that equals X, so that an entry after it cannot fail for the row.
+//
+// DuckDB 2.0.1 writes `x in (a, b)` as `x = a or x = b` before it runs the query
+// (InClauseRewriter in src/optimizer/in_clause_rewriter.cpp), and an OR that a
+// filter selects rows by stops at the first side that is true. Three kinds of IN
+// compute every entry all the same:
+//
+//   - A later side of an AND or OR. The rewrite looks at the first side alone.
+//     The sides of an AND at the top are not later sides: each of them is a
+//     filter of its own.
+//   - NOT IN, which DuckDB reads as NOT (x IN …), and an IN below NOT, IS TRUE or
+//     any other expression. The OR is then computed as a value, with every side.
+//   - Five entries or more that are all constants. DuckDB looks X up in a table
+//     of them, and keeps the IN if a constant fails. A call is a constant for
+//     DuckDB and not here (constant). That shows only if such a list has an
+//     entry that fails and every row equals an earlier one.
+func lazyIn(e *plan.In, at place) bool {
+	const lookup = 5
+	if e.Negated || at == later {
+		return false
+	}
+	return len(e.List) < lookup || slices.ContainsFunc(e.List, func(entry plan.Expr) bool { return !constant(entry) })
+}
+
+// part compiles a part of a condition that stands at a place in it.
+func (c compiler) part(e plan.Expr, at place) (evaluator, error) {
+	var logic *plan.Logic
+	switch e := e.(type) {
+	case *plan.In:
+		return c.in(e, lazyIn(e, at))
+	case *plan.Logic:
+		logic = e
+	default:
 		return c.compile(e)
 	}
-	left, err := c.condition(logic.Left)
+	leftAt, rightAt := first, later
+	switch {
+	case at == later:
+		leftAt = later
+	case at == split && logic.Op == plan.And:
+		leftAt, rightAt = split, split
+	}
+	left, err := c.part(logic.Left, leftAt)
 	if err != nil {
 		return nil, err
 	}
-	right, err := c.condition(logic.Right)
+	right, err := c.part(logic.Right, rightAt)
 	if err != nil {
 		return nil, err
 	}
@@ -443,9 +500,10 @@ func (c compiler) condition(e plan.Expr) (evaluator, error) {
 	}, nil
 }
 
-// in computes every entry, as DuckDB does, so an entry that fails is an error
-// even if an earlier one equals X.
-func (c compiler) in(e *plan.In) (evaluator, error) {
+// in compiles IN. Where its value is wanted, it computes every entry, as DuckDB
+// does: an entry that fails is an error even if an earlier one equals X. lazy is
+// for a condition, and says that it stops at the first entry that equals X.
+func (c compiler) in(e *plan.In, lazy bool) (evaluator, error) {
 	x, err := c.compile(e.X)
 	if err != nil {
 		return nil, err
@@ -477,6 +535,9 @@ func (c compiler) in(e *plan.In) (evaluator, error) {
 				return value.Null, err
 			}
 			found = value.Or(found, value.Eq(v, entry))
+			if lazy && !found.IsNull() && found.Bool() {
+				break
+			}
 		}
 		if e.Negated {
 			return value.Not(found), nil

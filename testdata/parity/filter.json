@@ -296,5 +296,78 @@
     "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": null}, {"id": 4}],
     "sql": "select id, coalesce(port, 0) as p from stdin",
     "expect": "same"
+  },
+  {
+    "name": "in-stops-at-the-entry-that-matches",
+    "input": [{"id": "r1", "d": "2026-01-02", "b": "no"}, {"id": "r2", "d": "2026-01-01", "b": "2026-01-08"}, {"id": "r3", "d": "2026-01-03", "b": "2026-01-03"}],
+    "sql": "select id from stdin where d in ('2026-01-02', b::date)",
+    "expect": "same"
+  },
+  {
+    "name": "in-computes-the-entries-before-the-match",
+    "input": [{"id": "r1", "d": "2026-01-02", "b": "no"}, {"id": "r2", "d": "2026-01-01", "b": "2026-01-08"}, {"id": "r3", "d": "2026-01-03", "b": "2026-01-03"}],
+    "sql": "select id from stdin where d in (b::date, '2026-01-02')",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "in-stops-in-a-side-of-and",
+    "input": [{"id": "r1", "d": "2026-01-02", "b": "no"}, {"id": "r2", "d": "2026-01-01", "b": "2026-01-08"}, {"id": "r3", "d": "2026-01-03", "b": "2026-01-03"}],
+    "sql": "select id from stdin where id <> 'zz' and d in ('2026-01-02', b::date)",
+    "expect": "same"
+  },
+  {
+    "name": "in-stops-in-the-first-side-of-or",
+    "input": [{"id": "r1", "d": "2026-01-02", "b": "no"}, {"id": "r2", "d": "2026-01-01", "b": "2026-01-08"}, {"id": "r3", "d": "2026-01-03", "b": "2026-01-03"}],
+    "sql": "select id from stdin where d in ('2026-01-02', b::date) or id = 'zz'",
+    "expect": "same"
+  },
+  {
+    "name": "in-computes-every-entry-in-a-later-side-of-or",
+    "input": [{"id": "r1", "d": "2026-01-02", "b": "no"}, {"id": "r2", "d": "2026-01-01", "b": "2026-01-08"}, {"id": "r3", "d": "2026-01-03", "b": "2026-01-03"}],
+    "sql": "select id from stdin where id = 'zz' or d in ('2026-01-02', b::date)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "in-computes-every-entry-in-a-later-side-of-and-below-or",
+    "input": [{"id": "r1", "d": "2026-01-02", "b": "no"}, {"id": "r2", "d": "2026-01-01", "b": "2026-01-08"}, {"id": "r3", "d": "2026-01-03", "b": "2026-01-03"}],
+    "sql": "select id from stdin where (id = 'r1' and d in ('2026-01-02', b::date)) or id = 'zz'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "not-in-computes-every-entry",
+    "input": [{"id": "r1", "d": "2026-01-02", "b": "no"}, {"id": "r2", "d": "2026-01-01", "b": "2026-01-08"}, {"id": "r3", "d": "2026-01-03", "b": "2026-01-03"}],
+    "sql": "select id from stdin where d not in ('2026-01-02', b::date)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "in-computes-every-entry-below-not",
+    "input": [{"id": "r1", "d": "2026-01-02", "b": "no"}, {"id": "r2", "d": "2026-01-01", "b": "2026-01-08"}, {"id": "r3", "d": "2026-01-03", "b": "2026-01-03"}],
+    "sql": "select id from stdin where not (d in ('2026-01-02', b::date))",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "in-computes-every-entry-in-the-select-list",
+    "input": [{"id": "r1", "d": "2026-01-02", "b": "no"}, {"id": "r2", "d": "2026-01-01", "b": "2026-01-08"}, {"id": "r3", "d": "2026-01-03", "b": "2026-01-03"}],
+    "sql": "select id, d in ('2026-01-02', b::date) as c from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "in-stops-before-a-constant-that-fails",
+    "input": [{"id": "r1", "d": "2026-01-02", "b": "no"}, {"id": "r2", "d": "2026-01-01", "b": "2026-01-08"}, {"id": "r3", "d": "2026-01-03", "b": "2026-01-03"}],
+    "sql": "select id from stdin where d in ('2026-01-01', '2026-01-02', '2026-01-03', cast('zz' as date))",
+    "expect": "same"
+  },
+  {
+    "name": "in-computes-five-constants",
+    "input": [{"id": "r1", "d": "2026-01-02", "b": "no"}, {"id": "r2", "d": "2026-01-01", "b": "2026-01-08"}, {"id": "r3", "d": "2026-01-03", "b": "2026-01-03"}],
+    "sql": "select id from stdin where d in ('2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04', cast('zz' as date))",
+    "expect": "same",
+    "error": "conversion"
   }
 ]

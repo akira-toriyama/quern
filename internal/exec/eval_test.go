@@ -346,6 +346,8 @@ func TestEval_Errors(t *testing.T) {
 func TestCondition(t *testing.T) {
 	bigX := func(op plan.CompareOp, n int) plan.Expr { return cmp(cast(col("x"), value.BigIntType), op, lit(n)) }
 	is := func(id string) plan.Expr { return cmp(col("id"), plan.Eq, lit(id)) }
+	in := func(x plan.Expr, list ...plan.Expr) plan.Expr { return &plan.In{X: x, List: list} }
+	xBig, noNumber := cast(col("x"), value.BigIntType), cast(cast(lit("no"), value.BigIntType), value.VarcharType)
 	const fails = "Conversion Error"
 	cases := []struct {
 		sql  string
@@ -369,6 +371,25 @@ func TestCondition(t *testing.T) {
 		{"id = 'r2' or x::bigint = 7", or(is("r2"), bigX(plan.Eq, 7)), "r1 r2"},
 		{"x::bigint = 7 or id = 'r2'", or(bigX(plan.Eq, 7), is("r2")), fails},
 		{"not (id = 'r1' and x::bigint > 1)", &plan.Not{X: and(is("r1"), bigX(plan.Gt, 1))}, fails},
+
+		// An IN stops at the entry that equals X, if it is the condition, a side of
+		// an AND at its top, or the first side of an AND or OR below that.
+		{"n in (2, x::bigint)", in(col("n"), lit(2), xBig), "r2"},
+		{"n in (x::bigint, 2)", in(col("n"), xBig, lit(2)), fails},
+		{"id <> 'r9' and n in (2, x::bigint)", and(cmp(col("id"), plan.Ne, lit("r9")), in(col("n"), lit(2), xBig)), "r2"},
+		{"n in (2, x::bigint) or id = 'r9'", or(in(col("n"), lit(2), xBig), is("r9")), "r2"},
+		{"id = 'r9' or n in (2, x::bigint)", or(is("r9"), in(col("n"), lit(2), xBig)), fails},
+		{"(n in (2, x::bigint) and id = 'r2') or b", or(and(in(col("n"), lit(2), xBig), is("r2")), col("b")), "r1 r2 r4"},
+		{"(id = 'r2' and n in (2, x::bigint)) or b", or(and(is("r2"), in(col("n"), lit(2), xBig)), col("b")), fails},
+		{"id <> 'r9' and (id = 'r9' or n in (2, x::bigint))", and(cmp(col("id"), plan.Ne, lit("r9")), or(is("r9"), in(col("n"), lit(2), xBig))), fails},
+		{"id <> 'r9' and (n in (2, x::bigint) or id = 'r9')", and(cmp(col("id"), plan.Ne, lit("r9")), or(in(col("n"), lit(2), xBig), is("r9"))), "r2"},
+		{"n not in (2, x::bigint)", &plan.In{X: col("n"), List: []plan.Expr{lit(2), xBig}, Negated: true}, fails},
+		{"not (n in (2, x::bigint))", &plan.Not{X: in(col("n"), lit(2), xBig)}, fails},
+		{"(n in (2, x::bigint)) is true", &plan.IsBool{X: in(col("n"), lit(2), xBig), Value: true}, fails},
+		// Five entries that are all constants are looked up, and all computed.
+		{"id <> 'r3' and x in ('7', 'zz', '2.5', 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), noNumber)), "r1 r2 r4"},
+		{"id <> 'r3' and x in ('7', 'zz', '2.5', '9', 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), lit("9"), noNumber)), fails},
+		{"id <> 'r3' and x in ('7', 'zz', '2.5', id, 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), col("id"), noNumber)), "r1 r2 r4"},
 	}
 	for _, c := range cases {
 		t.Run(c.sql, func(t *testing.T) {
