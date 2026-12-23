@@ -50,7 +50,8 @@ const (
 // written is what one string is, if it is a date, a time or a UUID.
 type written struct {
 	forms formSet
-	// offset is the offset as it is written, Z or +09:00, or "".
+	// offset is the offset as it is written, Z or +09:00, or "" if DuckDB sees
+	// none.
 	offset string
 	// fraction is the number of digits after the point of a second.
 	fraction int
@@ -79,8 +80,11 @@ func readForms(s string) written {
 		case "epoch", "infinity", "-infinity":
 			return written{forms: anyInstant}
 		case "inf", "-inf":
-			// No format of a DATE or a TIMESTAMP reads the short word.
-			return written{forms: 1 << formZoned}
+			// No format of a DATE or a TIMESTAMP reads the short word, and no cast
+			// reads it with a space behind it.
+			if word == t {
+				return written{forms: 1 << formZoned}
+			}
 		}
 	}
 	if isClock(t) && casts(s, value.TimeType) {
@@ -93,12 +97,19 @@ func readForms(s string) written {
 		if known.format == "" || !fits(t, known.format) {
 			continue
 		}
-		if !casts(s, known.typ) {
+		if !casts(trim(s), known.typ) {
 			break // no such day
 		}
 		return written{forms: 1 << f, fraction: fraction(t)}
 	}
 	if offset, ok := value.TimestampOffset(s); ok && offset != "" {
+		if !strings.ContainsAny(strings.TrimRight(s, spaces), "T ") {
+			// The cast also reads a time after a tab or right after the date, but
+			// DuckDB looks for the offset behind a T or a space. Like the word
+			// infinity, such a value needs another one to show that the column has
+			// offsets.
+			offset = ""
+		}
 		return written{forms: 1 << formZoned, offset: offset, fraction: fraction(t)}
 	}
 	return written{}
@@ -106,6 +117,10 @@ func readForms(s string) written {
 
 // spaces are the characters that DuckDB skips around a value.
 const spaces = " \t\n\v\f\r"
+
+// trim returns s without the spaces around it. A format reads any of them after
+// a time, and the cast to TIMESTAMP only " ".
+func trim(s string) string { return strings.Trim(s, spaces) }
 
 func casts(s string, typ value.Type) bool {
 	_, err := value.Cast(value.Varchar(s), value.VarcharType, typ, nil)

@@ -56,6 +56,8 @@ type scanner struct {
 	// to is where the text of what is read goes.
 	to   sink
 	kept store
+	// escaped says that the kept text of the last string has an escape.
+	escaped bool
 	// key is the last key that was read, without its escapes.
 	key []byte
 	// last is the kind of the last value that was read.
@@ -331,11 +333,18 @@ func (s *scanner) value(level int) error {
 	case c == '"':
 		s.last = '"'
 		s.pos++
+		before := s.kept.size
+		s.escaped = false
 		s.emitByte('"')
 		if err := s.chars(); err != nil {
 			return err
 		}
 		s.emitByte('"')
+		if s.escaped {
+			// Its characters are another text than the kept one, which stays in
+			// memory with the values around it.
+			s.kept.size += s.kept.size - before
+		}
 		return nil
 	case c == '-' || isDigit(c):
 		return s.number()
@@ -614,6 +623,7 @@ func (s *scanner) emitRune(r rune) {
 	switch {
 	case s.to == nowhere:
 	case s.to == toKept && (r < ' ' || r == '"' || r == '\\'):
+		s.escaped = true
 		quoted := quote([]byte{byte(r)}) // #nosec G115 -- r is ASCII here
 		s.kept.write(quoted[1 : len(quoted)-1])
 	default:

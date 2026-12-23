@@ -130,6 +130,21 @@
     "types": ["a TIME", "b VARCHAR", "c TIME", "d VARCHAR"]
   },
   {
+    "name": "a-line-break-after-a-time",
+    "input": [{"a": "2026-12-16\n", "b": "2026-12-16 17:10:00\n", "c": "2026-12-16 17:10:00.5\t", "d": "2026-12-16T17:10:00\n", "e": "2026-12-16T17:10:00Z\n"}],
+    "types": ["a DATE", "b TIMESTAMP", "c TIMESTAMP", "d TIMESTAMP", "e TIMESTAMP WITH TIME ZONE"]
+  },
+  {
+    "name": "a-space-after-inf",
+    "input": [{"a": "2026-12-16T17:10:00Z", "b": "2026-12-16T17:10:00Z"}, {"a": " inf", "b": "inf "}],
+    "types": ["a TIMESTAMP WITH TIME ZONE", "b VARCHAR"]
+  },
+  {
+    "name": "a-tab-between-a-date-and-a-time-with-an-offset",
+    "input": [{"a": "2026-12-16\t17:10:00Z", "b": "2026-12-16\t17:10:00Z"}, {"a": "2026-12-16\t17:10:00Z", "b": "2026-12-16T17:10:00Z"}],
+    "types": ["a VARCHAR", "b TIMESTAMP WITH TIME ZONE"]
+  },
+  {
     "name": "dates-with-the-day-first",
     "input": [{"d": "22-12-2026"}, {"d": "05-01-2027"}],
     "types": ["d VARCHAR"],

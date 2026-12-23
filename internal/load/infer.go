@@ -36,6 +36,9 @@ type place struct {
 	fields []*place
 	// elem is there if there is an array.
 	elem *place
+	// made has the values of a place that is the elem of another, for all arrays
+	// there one after another. Each LIST is a part of it.
+	made []value.Value
 
 	typ value.Type
 }
@@ -91,6 +94,9 @@ func (p *place) add(text string, at, row int) (end int, err error) {
 func (p *place) addArray(text string, at, row int) (end int, err error) {
 	if p.elem == nil {
 		p.elem = &place{kept: p.kept}
+		if err = p.kept.addPlace(); err != nil {
+			return 0, err
+		}
 	}
 	for at++; text[at] != ']'; {
 		if text[at] == ',' {
@@ -114,9 +120,8 @@ func (p *place) addObject(text string, at, row int) (end int, err error) {
 		field := p.field(text[at:end], next)
 		next = field + 1
 		if len(p.fields) > known {
-			p.kept.size += placeSize
-			if p.kept.full() {
-				return 0, errTooLarge
+			if err = p.kept.addPlace(); err != nil {
+				return 0, err
 			}
 		}
 		if at, err = p.fields[field].add(text, end+1, row); err != nil {
@@ -323,34 +328,30 @@ func (p *place) evidence() value.Seen {
 	return seen
 }
 
-// builder makes values from their text, at places that have their types.
-type builder struct {
-	// stack has the elements of the arrays that are being read.
-	stack []value.Value
-}
-
-// build returns the value at p that begins at text[at], in the row with that
-// index, and where it ends.
-func (b *builder) build(p *place, text string, at, row int) (value.Value, int) {
+// build returns the value that begins at text[at], in the row with that index,
+// and where it ends. The place has its type.
+func (p *place) build(text string, at, row int) (value.Value, int) {
 	start := at
 	if text[at] == 'n' {
 		return value.JSONNull, at + len("null")
 	}
 	switch p.typ.Kind {
 	case value.KindList:
-		from := len(b.stack)
+		// A long list that grew as it was read would take several times its memory.
+		elem := p.elem
+		if elem.made == nil {
+			elem.made = make([]value.Value, 0, elem.count())
+		}
+		from := len(elem.made)
 		for at++; text[at] != ']'; {
 			if text[at] == ',' {
 				at++
 			}
-			var elem value.Value
-			elem, at = b.build(p.elem, text, at, row)
-			b.stack = append(b.stack, elem)
+			var v value.Value
+			v, at = elem.build(text, at, row)
+			elem.made = append(elem.made, v)
 		}
-		elems := make([]value.Value, len(b.stack)-from)
-		copy(elems, b.stack[from:])
-		b.stack = b.stack[:from]
-		return value.List(elems).WithSource(text[start : at+1]), at + 1
+		return value.List(slices.Clip(elem.made[from:])).WithSource(text[start : at+1]), at + 1
 	case value.KindStruct:
 		fields := make([]value.Value, len(p.fields))
 		next := 0
@@ -361,7 +362,7 @@ func (b *builder) build(p *place, text string, at, row int) (value.Value, int) {
 			end := scalarEnd(text, at)
 			field := p.field(text[at:end], next)
 			next = field + 1
-			fields[field], at = b.build(p.fields[field], text, end+1, row)
+			fields[field], at = p.fields[field].build(text, end+1, row)
 		}
 		return value.Struct(fields).WithSource(text[start : at+1]), at + 1
 	case value.KindNull:
@@ -427,8 +428,8 @@ func (p *place) scalar(text string, row int) value.Value {
 	if p.typ.Kind == value.KindVarchar {
 		return value.Varchar(s)
 	}
-	// readForms has seen that the cast reads s.
-	v, _ := value.Cast(value.Varchar(s), value.VarcharType, p.typ, nil)
+	// readForms has seen that the cast reads it.
+	v, _ := value.Cast(value.Varchar(trim(s)), value.VarcharType, p.typ, nil)
 	return v.WithSource(s)
 }
 

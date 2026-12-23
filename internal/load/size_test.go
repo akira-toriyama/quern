@@ -61,21 +61,25 @@ func TestRead_Limit(t *testing.T) {
 }
 
 // What the limit counts is the memory that the loaded table takes, and never
-// less. It counts the cells of the rows too, which are free again by then.
+// less. It counts the cells of the rows and the places too, which are free again
+// by then.
 func TestSize_IsTheMemory(t *testing.T) {
 	several := func(n int, row string) string { return "[" + strings.Repeat(row+",", n-1) + row + "]" }
-	var keys strings.Builder
+	var keys, listKeys strings.Builder
 	for i := range 20_000 {
 		fmt.Fprintf(&keys, `"k%d":"v",`, i)
+		fmt.Fprintf(&listKeys, `"k%d":[[[[["v"]]]]],`, i)
 	}
 	cases := []struct{ name, input string }{
 		{"numbers", several(100_000, `{"n":1}`)},
 		{"texts", several(30_000, `{"s":"`+strings.Repeat("x", 200)+`"}`)},
+		{"texts with line breaks", several(30_000, `{"id":1,"s":"`+strings.Repeat(`a line\n`, 100)+`"}`)},
 		{"ten columns", several(20_000, `{"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8,"i":9,"j":0}`)},
 		{"one long list", `[{"n":[` + strings.Repeat("1,", 200_000) + `1]}]`},
 		{"objects", several(30_000, `{"o":{"a":1,"b":{"c":"x"}}}`)},
 		{"objects with few keys of many", `[{"o":{"a":1,"b":1,"c":1,"d":1,"e":1,"f":1,"g":1,"h":1}},` + several(30_000, `{"o":{}}`)[1:]},
 		{"many keys", `[{"o":{` + keys.String() + `"k":1}}]`},
+		{"many keys with lists in lists", `[{"o":{` + listKeys.String() + `"k":1}}]`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -89,7 +93,7 @@ func TestSize_IsTheMemory(t *testing.T) {
 			rd = nil
 			used := heap() - before
 			runtime.KeepAlive(in)
-			if share := float64(used) / float64(counted); share < 0.5 || share > 1.1 {
+			if share := float64(used) / float64(counted); share < 0.3 || share > 1.1 {
 				t.Errorf("counted %d bytes, and the table takes %d: %.2f of it", counted, used, share)
 			}
 		})

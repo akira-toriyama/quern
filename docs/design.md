@@ -94,9 +94,10 @@ Decided on 2026-12-18.
   as the table (2026-12-23). quern never opens an outer object without being asked.
 - An input of any size is read, also as one object. The query stops with `input-too-large` when the values of the
   columns that it uses take more than 1.5 GB of memory, or when a row holds arrays and objects nested more than 126
-  levels deep, which is the limit of DuckDB (2026-12-23). With 1.5 GB, quern as a whole stays below 4 GB. The comments
-  on `maxKept` in [`load.go`](../internal/load/load.go) and in [`size.go`](../internal/load/size.go) say what was
-  measured and what is counted.
+  levels deep, which is the limit of DuckDB (2026-12-23). With 1.5 GB, reading the input takes 2 GB at most. Printing a
+  large result takes more, because quern puts the whole output together before it writes. The comments on `maxKept` in
+  [`load.go`](../internal/load/load.go) and in [`size.go`](../internal/load/size.go) say what was measured and what is
+  counted.
 - Reading a file (`from 'a.json'`) waits until someone asks for it. The error shows `quern "select …" < a.json`
   (2026-12-22).
 

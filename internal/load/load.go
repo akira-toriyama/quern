@@ -47,10 +47,11 @@ import (
 )
 
 // maxKept is how many bytes of memory the values of a query can take, as size.go
-// counts them. quern stays below 4 GB with it. Measured near the limit on
-// 2026-12-23, with everything printed: 3.1 GB for one array of 22 million
-// numbers and for 5 million texts of 100 bytes, 2.9 GB for 1,425 texts of 1 MB
-// and 2.4 GB for 10.8 million rows of one number.
+// counts them. Measured just below the limit on 2026-12-23, as the peak memory
+// footprint that macOS reports: reading takes 1.4 to 2.0 GB, whether the input
+// is one array of 22.5 million numbers, 10.9 million rows of one number or 1,480
+// texts of 1 MB. Printing everything then takes up to 7.1 GB, for the texts of
+// 1 MB, because the output is put together in memory.
 const maxKept = 1_500_000_000
 
 // Options say which part of the input a query uses. The zero value is all of
@@ -278,12 +279,11 @@ func (rd *reader) table(sh *sheet, used func(name string) bool) (value.Table, er
 		return t, err
 	}
 	t.Rows = make([][]value.Value, len(sh.rows))
-	var b builder
 	for i, row := range sh.rows {
 		t.Rows[i] = make([]value.Value, len(places))
 		for _, c := range row {
 			if to := slot(c); to != unused {
-				t.Rows[i][to], _ = b.build(places[to], c.text, 0, i)
+				t.Rows[i][to], _ = places[to].build(c.text, 0, i)
 			}
 		}
 		sh.rows[i] = nil

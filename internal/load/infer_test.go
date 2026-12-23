@@ -84,6 +84,24 @@ func TestRead_Sources(t *testing.T) {
 	}
 }
 
+// A cast reads fewer spaces around a time than the inference does, and a value
+// that it does not read would become NULL.
+func TestRead_SpacesAroundATime(t *testing.T) {
+	for _, c := range []struct{ input, typ, last string }{
+		{`["2026-12-16 17:10:00\n"]`, "TIMESTAMP", "2026-12-16 17:10:00"},
+		{`["2026-12-16T17:10:00Z","2026-12-16T17:10:00Z\n"]`, "TIMESTAMP WITH TIME ZONE", "2026-12-16 17:10:00+00"},
+		{`["2026-12-16T17:10:00Z"," inf"]`, "TIMESTAMP WITH TIME ZONE", "infinity"},
+		{`["2026-12-16T17:10:00Z","inf "]`, "VARCHAR", "inf "},
+	} {
+		table := load(t, c.input, Options{}).Table
+		typ := table.Columns[0].Type
+		last, err := value.Cast(table.Rows[len(table.Rows)-1][0], typ, value.VarcharType, nil)
+		if err != nil || typ.String() != c.typ || last.Str() != c.last {
+			t.Errorf("%s: the last value of the %s is %q, %v, want %q of a %s", c.input, typ, last.Str(), err, c.last, c.typ)
+		}
+	}
+}
+
 func TestRead_Exclude(t *testing.T) {
 	const rows = `[{"id":1,"body":"long","Body":"x"},{"id":2}]`
 	cases := []struct {

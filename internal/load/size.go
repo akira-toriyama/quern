@@ -18,10 +18,19 @@ const (
 	cellSize = 24
 	// rowSize is a row in the sheet and in the table.
 	rowSize = 48
-	// placeSize is a place, which each different key makes, with what is seen
-	// there.
+	// placeSize is a place, which each different key and the elements of each
+	// array of a place make, with what is seen there.
 	placeSize = 1000
 )
+
+// addPlace counts a place, and returns errTooLarge if that is one too many.
+func (t *store) addPlace() error {
+	t.size += placeSize
+	if t.full() {
+		return errTooLarge
+	}
+	return nil
+}
 
 func (rd *reader) checkSize() error {
 	if rd.kept.full() {
