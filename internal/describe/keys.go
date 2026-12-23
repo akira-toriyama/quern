@@ -58,9 +58,10 @@ func keysAreData(keys []key, objects int) bool {
 }
 
 // likeName reports whether a key looks like the name of a field. It may have a
-// space, a hyphen or a dot, as the headers of a spreadsheet and http.method do.
+// space, a hyphen or a dot, as the headers of a spreadsheet and http.method do,
+// and begin with @ or +@, as the attributes of XML do in JSON.
 func likeName(key string) bool {
-	return key != "" && (key[0] < '0' || key[0] > '9') && !strings.ContainsAny(key, "/:@")
+	return key != "" && (key[0] < '0' || key[0] > '9') && !strings.ContainsAny(strings.TrimLeft(key, "+@"), "/:@")
 }
 
 // shape is the types of JSON that a place has, one bit for each.

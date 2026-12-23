@@ -52,7 +52,7 @@ func (p *place) mixes() string {
 // reading says in which format dates are read, or why a place where most of the
 // texts are dates, times or UUIDs is text all the same.
 func (p *place) reading() string {
-	strs := 0
+	strs, text := 0, false
 	var readings []value.Reading
 	var offsets []string
 	for _, s := range p.sources {
@@ -60,6 +60,7 @@ func (p *place) reading() string {
 			continue // a column that mixes types has no dates
 		}
 		strs += s.seen.Strings
+		text = text || s.typ.Kind == value.KindVarchar
 		if readings == nil {
 			readings = make([]value.Reading, len(s.seen.Readings))
 		}
@@ -82,6 +83,8 @@ func (p *place) reading() string {
 		}
 	}
 	switch {
+	case best.Count < strs && !text:
+		// Under the mark {}, the keys have types of their own: DATE or TIMESTAMP.
 	case best.Count == 0 || best.Count*2 < strs-p.blank:
 		if p.values.likeDates() {
 			return "these look like dates, but quern compares them as text: only YYYY-MM-DD is read as a date"

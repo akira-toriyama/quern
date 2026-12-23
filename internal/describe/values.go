@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/akira-toriyama/quern/internal/value"
 )
@@ -174,12 +175,15 @@ func (t *tally) String() string {
 // that no part is left out, and otherwise the text ends with "…".
 func fit(parts []string) (text string, all bool) {
 	var b strings.Builder
+	length := 0
 	for i, part := range parts {
+		length += utf8.RuneCountInString(part)
 		if i > 0 {
-			if b.Len()+len(part) > maxCell {
+			if length > maxCell {
 				return b.String() + ", …", false
 			}
 			b.WriteString(", ")
+			length += len(", ")
 		}
 		b.WriteString(part)
 	}

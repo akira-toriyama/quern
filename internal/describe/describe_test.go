@@ -143,6 +143,8 @@ func TestTable_Values(t *testing.T) {
 		{"equal numbers", `[{"v":1.0},{"v":1},{"v":1.50}]`, `1.0 (2), 1.50 (1)`},
 		{"40 characters", `[{"v":"` + long[3:] + `"}]`, `'` + long[3:] + `' (1)`},
 		{"41 characters", `[{"v":"` + long + `"}]`, `'` + long[3:] + `…' (1)`},
+		{"five long texts of 3 bytes a character", rows(5, func(i int) string { return fmt.Sprintf(`"v":"%d%s"`, i, long[6:]) }),
+			fmt.Sprintf("'0%[1]s' (1), '1%[1]s' (1), '2%[1]s' (1), '3%[1]s' (1), '4%[1]s' (1)", long[6:])},
 		{"a quote", `[{"v":"it's"}]`, `'it''s' (1)`},
 		{"no value", `[{"v":null}]`, ``},
 		{"up to the limit", rows(maxDifferent, func(i int) string { return fmt.Sprintf(`"v":"%d"`, i) }), `10000 different: '0', '1', '2', …`},
@@ -166,10 +168,15 @@ func TestTable_Values(t *testing.T) {
 // Texts and objects of different keys share a row under {}. The same number is
 // one value there, whatever type its key has.
 func TestTable_TypesOfSeveralKeys(t *testing.T) {
-	list := cells(t, `{"1":{"n":1,"d":"2026-12-16"},"2":{"n":1.0,"d":"soon"},"3":{"n":2.5,"d":"2026-12-16"}}`)
+	list := cells(t, `{"1":{"n":1,"d":"2026-12-16","at":"2026-12-16","t":"2026-12-16"},
+		"2":{"n":1.0,"d":"soon","at":"2026-12-16","t":"2026-12-16 08:00:00"},
+		"3":{"n":2.5,"d":"2026-12-16","at":"2026-12-16T08:00:00","t":"2026-12-16T08:00:00"}}`)
 	for name, want := range map[string][3]string{
 		"{}.n": {"BIGINT or DOUBLE", "1 (2), 2.5 (1)", ""},
 		"{}.d": {"DATE or VARCHAR", "'2026-12-16' (2), 'soon' (1)", "text because of 'soon' in row 1: 2 of 3 fit %Y-%m-%d"},
+		// No key is a VARCHAR here, so no note says why a place is text.
+		"{}.at": {"DATE or TIMESTAMP", "'2026-12-16' (2), '2026-12-16T08:00:00' (1)", ""},
+		"{}.t":  {"DATE or TIMESTAMP", "'2026-12-16' (1), '2026-12-16 08:00:00' (1), '2026-12-16T08:00:00' (1)", ""},
 	} {
 		if got := [3]string{list[name]["type"], list[name]["values"], list[name]["note"]}; got != want {
 			t.Errorf("%s = %q, want %q", name, got, want)
@@ -208,6 +215,8 @@ func TestKeysAreData(t *testing.T) {
 		{"one day", object(1, `'2026-12-%d'`, `{"open":1}`), false},
 		{"paths and numbers", object(3, `'src/%d'`, `#`), true},
 		{"paths and values of two types", `{"a/1":1,"a/2":"x"}`, false},
+		{"packages", `{"@mill/stone":"1.4.0","husk@5":"5.0.0"}`, true},
+		{"attributes of XML", `{"@id":"1","+@class":"x"}`, false},
 		{"half of them days", `{"2026-12-16":1,"total":1}`, false},
 		{"names of different objects", `{"1":{"id":1,"login":"a"},"2":{"sha":"b","ref":"c"},"3":{"url":"d","size":2}}`, false},
 		{"a few objects of one shape", object(fewKeys, `'k%d'`, `{"by":"ann","at":1}`), false},
