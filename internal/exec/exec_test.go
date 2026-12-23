@@ -94,6 +94,35 @@ func TestRun_Project(t *testing.T) {
 	}
 }
 
+// Execute counts the rows before the LIMIT, and a LIMIT never stops the filter.
+func TestExecute_FilterSortLimit(t *testing.T) {
+	notNull := &plan.Filter{Input: scan(), Cond: &plan.IsNull{X: column(1), Negated: true}}
+	byPriority := &plan.Sort{Input: notNull, Keys: []plan.SortKey{{Expr: column(1)}}}
+	cases := []struct {
+		name        string
+		root        plan.Node
+		want        string
+		wantMatched int
+	}{
+		{"filter keeps the order of the input", project(notNull, 0), "id VARCHAR\nt-2\nt-3", 2},
+		{"sort by a column that is not selected", project(byPriority, 0), "id VARCHAR\nt-3\nt-2", 2},
+		{"limit", project(&plan.Limit{Input: byPriority, Count: 1, HasCount: true}, 0), "id VARCHAR\nt-3", 2},
+		{"limit and offset", project(&plan.Limit{Input: scan(), Count: 1, HasCount: true, Offset: 1}, 0), "id VARCHAR\nt-1", 3},
+		{"offset past the end", project(&plan.Limit{Input: scan(), Offset: 9}, 0), "id VARCHAR", 3},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := Execute(&plan.Query{Root: c.root}, board, nil)
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			if text(got.Table) != c.want || got.Matched != c.wantMatched {
+				t.Errorf("result:\n%s\nmatched %d, want:\n%s\nmatched %d", text(got.Table), got.Matched, c.want, c.wantMatched)
+			}
+		})
+	}
+}
+
 // The renderer prints a computed TIMESTAMPTZ in the zone of the input.
 func TestRun_KeepsTheZoneOfTheInput(t *testing.T) {
 	in := board
@@ -118,7 +147,6 @@ func TestRun_LeavesTheInputRowsAlone(t *testing.T) {
 
 func TestRun_Errors(t *testing.T) {
 	at := diag.Span{Offset: 21, Length: 9}
-	isNull := &plan.IsNull{Span: at, X: column(1)}
 	cases := []struct {
 		name     string
 		root     plan.Node
@@ -127,24 +155,11 @@ func TestRun_Errors(t *testing.T) {
 		wantSpan *diag.Span
 	}{
 		{
-			name:     "filter",
-			root:     project(&plan.Filter{Input: scan(), Cond: isNull}, 0),
-			wantKind: diag.UnsupportedSyntax, wantMsg: "WHERE is not supported yet", wantSpan: &at,
-		},
-		{
-			name:     "sort",
-			root:     project(&plan.Sort{Input: scan(), Keys: []plan.SortKey{{Expr: isNull}}}, 0),
-			wantKind: diag.UnsupportedSyntax, wantMsg: "ORDER BY is not supported yet", wantSpan: &at,
-		},
-		{
-			name:     "limit",
-			root:     project(&plan.Limit{Span: at, Input: scan(), Count: 1, HasCount: true}, 0),
-			wantKind: diag.UnsupportedSyntax, wantMsg: "LIMIT is not supported yet", wantSpan: &at,
-		},
-		{
-			name:     "an expression that is not a column",
-			root:     &plan.Project{Input: scan(), Items: []plan.Item{{Name: "x", Expr: isNull}}},
-			wantKind: diag.UnsupportedSyntax, wantMsg: "an expression other than a column is not supported yet", wantSpan: &at,
+			name: "a value that does not convert, with the number of its row",
+			root: &plan.Project{Input: scan(), Items: []plan.Item{
+				{Name: "d", Expr: &plan.Cast{Span: at, X: column(0), To: value.DateType}},
+			}},
+			wantKind: diag.Conversion, wantMsg: "row 1 of the input: the string 't-2' cannot be converted to DATE", wantSpan: &at,
 		},
 		{
 			name: "a column the rows do not have",

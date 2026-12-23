@@ -1,4 +1,91 @@
 package fn
 
+import (
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/value"
+)
+
 // utilityFuncs is the utility family: functions that work on a value of any type, such as coalesce.
-var utilityFuncs = Group{Family: FamilyUtility}
+var utilityFuncs = Group{Family: FamilyUtility, Funcs: []*Func{
+	{
+		Name:    "coalesce",
+		Usage:   "coalesce(value, ...)",
+		Summary: "the first value that is not NULL",
+		Bind:    bindCoalesce,
+	},
+}}
+
+func bindCoalesce(args []Operand) (*Impl, error) {
+	if len(args) == 0 {
+		return nil, refuse("coalesce", "write coalesce(value, default)", args)
+	}
+	impl := &Impl{Scalar: coalesce}
+	common, err := mixArgs(args)
+	switch {
+	case datesAsText(args, common, err):
+		common, impl.AsWritten = value.VarcharType, true
+	case err != nil:
+		return nil, err
+	}
+	impl.Result = common
+	for range args {
+		impl.Params = append(impl.Params, common)
+	}
+	return impl, nil
+}
+
+// coalesce asks for one argument after the other, so the ones after the first
+// value are not computed, and cannot fail.
+func coalesce(args Args) (value.Value, error) {
+	for i := range args.Len() {
+		v, err := args.Arg(i)
+		if err != nil || !v.IsNull() {
+			return v, err
+		}
+	}
+	return value.Null, nil
+}
+
+// mixArgs returns the type that all of args have together, from the first to
+// the last, as DuckDB does.
+func mixArgs(args []Operand) (value.Type, error) {
+	common := args[0].Type
+	for _, a := range args[1:] {
+		mixed, ok := value.MixType(common, a.Type)
+		if !ok {
+			return value.Type{}, diag.Errorf(diag.TypeMismatch, "coalesce cannot mix %s and %s: convert one of them, for example with ::varchar", describe(common), describe(a.Type))
+		}
+		common = mixed
+	}
+	if common.Kind == value.KindStringLiteral {
+		common = value.VarcharType
+	}
+	return common, nil
+}
+
+// datesAsText reports whether the values are texts because a date, a time or a
+// UUID of the input stands beside a text that is not one (D-022 in
+// docs/duckdb-differences.md). common and mixErr are what mixArgs returned.
+func datesAsText(args []Operand, common value.Type, mixErr error) bool {
+	dated, texts := false, false
+	for _, a := range args {
+		switch a.Type.Kind {
+		case value.KindDate, value.KindTime, value.KindTimestamp, value.KindTimestampTZ, value.KindUUID:
+			if !a.Inferred {
+				return false
+			}
+			dated = true
+		case value.KindVarchar:
+			texts = true
+		case value.KindStringLiteral:
+			if mixErr == nil && a.Const != nil {
+				_, err := value.Cast(*a.Const, value.VarcharType, common, nil)
+				texts = texts || err != nil
+			}
+		case value.KindNull:
+		default:
+			return false
+		}
+	}
+	return dated && (texts || mixErr != nil)
+}

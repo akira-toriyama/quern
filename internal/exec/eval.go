@@ -1,0 +1,551 @@
+package exec
+
+import (
+	"errors"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/plan"
+	"github.com/akira-toriyama/quern/internal/value"
+)
+
+// evaluator computes an expression for one row. Its error is a *diag.Error with
+// the span of the expression that failed. A run has one goroutine, and an
+// evaluator may keep state between rows.
+type evaluator func(row []value.Value) (value.Value, error)
+
+// compiler turns the expressions over one operator's input into evaluators.
+type compiler struct {
+	run *run
+	// width is the number of columns of a row.
+	width int
+}
+
+func (r *run) compiler(input plan.Node) compiler {
+	return compiler{run: r, width: len(input.Columns())}
+}
+
+// compile returns the evaluator of e. What depends on no row is computed once,
+// when the first row needs it: a constant that does not convert is an error only
+// then.
+func (c compiler) compile(e plan.Expr) (evaluator, error) {
+	switch e := e.(type) {
+	case *plan.Column:
+		if e.Index < 0 || e.Index >= c.width {
+			return nil, diag.Errorf(diag.Internal, "column %q is bound to position %d of a row with %d values", e.Name, e.Index, c.width)
+		}
+		at := e.Index
+		return func(row []value.Value) (value.Value, error) { return row[at], nil }, nil
+	case *plan.Const:
+		return func([]value.Value) (value.Value, error) { return e.Value, nil }, nil
+	case *plan.Field:
+		return c.field(e)
+	case *plan.Element:
+		return c.element(e)
+	case *plan.Cast:
+		return c.cast(e)
+	case *plan.Compare:
+		return c.compare(e)
+	case *plan.Logic:
+		return c.logic(e)
+	case *plan.Not:
+		return c.map1(e.X, value.Not)
+	case *plan.IsNull:
+		return c.map1(e.X, func(v value.Value) value.Value { return value.Boolean(v.IsNull() != e.Negated) })
+	case *plan.IsBool:
+		return c.map1(e.X, func(v value.Value) value.Value {
+			return value.Boolean((!v.IsNull() && v.Bool() == e.Value) != e.Negated)
+		})
+	case *plan.In:
+		return c.in(e)
+	case *plan.InText:
+		return c.inText(e)
+	case *plan.EqualsAny:
+		return c.equalsAny(e)
+	case *plan.Like:
+		return c.like(e)
+	case *plan.Call:
+		return c.call(e)
+	default:
+		return nil, diag.Errorf(diag.Internal, "the plan holds an expression this build does not know: %T", e)
+	}
+}
+
+// compileAll compiles each of es.
+func (c compiler) compileAll(es ...plan.Expr) ([]evaluator, error) {
+	out := make([]evaluator, len(es))
+	for i, e := range es {
+		var err error
+		if out[i], err = c.compile(e); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// map1 is an expression over one value that cannot fail.
+func (c compiler) map1(x plan.Expr, f func(value.Value) value.Value) (evaluator, error) {
+	arg, err := c.compile(x)
+	if err != nil {
+		return nil, err
+	}
+	return func(row []value.Value) (value.Value, error) {
+		v, err := arg(row)
+		if err != nil {
+			return value.Null, err
+		}
+		return f(v), nil
+	}, nil
+}
+
+// map2 is an expression over two values that cannot fail. Both are computed,
+// also when the first decides the result: so does DuckDB, and an error in the
+// second is then the same in both.
+func map2(x, y evaluator, f func(x, y value.Value) value.Value) evaluator {
+	return func(row []value.Value) (value.Value, error) {
+		a, err := x(row)
+		if err != nil {
+			return value.Null, err
+		}
+		b, err := y(row)
+		if err != nil {
+			return value.Null, err
+		}
+		return f(a, b), nil
+	}
+}
+
+// constant reports whether e has the same value for every row. A Call does not
+// count: the table of functions does not say whether two calls agree.
+func constant(e plan.Expr) bool {
+	switch e := e.(type) {
+	case *plan.Const:
+		return true
+	case *plan.Cast:
+		return constant(e.X)
+	}
+	return false
+}
+
+// once keeps what a constant expression gives the first time, an error included.
+func once(eval evaluator) evaluator {
+	var done bool
+	var v value.Value
+	var err error
+	return func(row []value.Value) (value.Value, error) {
+		if !done {
+			v, err = eval(row)
+			done = true
+		}
+		return v, err
+	}
+}
+
+func (c compiler) field(e *plan.Field) (evaluator, error) {
+	if e.X.Type().Kind == value.KindJSON {
+		return c.map1(e.X, func(v value.Value) value.Value {
+			if v.IsNull() {
+				return value.Null
+			}
+			return value.JSONField(v.Str(), e.Name)
+		})
+	}
+	return c.map1(e.X, func(v value.Value) value.Value {
+		if v.IsNull() {
+			return value.Null
+		}
+		return v.Elems()[e.Index]
+	})
+}
+
+func (c compiler) element(e *plan.Element) (evaluator, error) {
+	args, err := c.compileAll(e.X, e.Index)
+	if err != nil {
+		return nil, err
+	}
+	var pick func(x, at value.Value) value.Value
+	switch kind := e.X.Type().Kind; kind {
+	case value.KindList:
+		pick = func(x, at value.Value) value.Value {
+			elems, n := x.Elems(), at.Int64()
+			if n < 0 {
+				n += int64(len(elems)) + 1
+			}
+			if n < 1 || n > int64(len(elems)) {
+				return value.Null
+			}
+			return elems[n-1]
+		}
+	case value.KindMap:
+		pick = func(x, at value.Value) value.Value {
+			for entries := x.Elems(); len(entries) > 1; entries = entries[2:] {
+				if value.Compare(entries[0], at) == 0 {
+					return entries[1]
+				}
+			}
+			return value.Null
+		}
+	case value.KindVarchar:
+		pick = func(x, at value.Value) value.Value { return value.Varchar(character(x.Str(), at.Int64())) }
+	case value.KindJSON:
+		pick = func(x, at value.Value) value.Value {
+			if at.Kind() == value.KindVarchar {
+				return value.JSONField(x.Str(), at.Str())
+			}
+			return value.JSONElement(x.Str(), at.Int64())
+		}
+	case value.KindNull:
+		pick = func(value.Value, value.Value) value.Value { return value.Null }
+	default:
+		return nil, diag.Errorf(diag.Internal, "the plan takes an element of a %s", e.X.Type())
+	}
+	return map2(args[0], args[1], func(x, at value.Value) value.Value {
+		if x.IsNull() || at.IsNull() {
+			return value.Null
+		}
+		return pick(x, at)
+	}), nil
+}
+
+// character returns character n of s, counting from 1, or from the end when n is
+// negative, and "" when there is none.
+func character(s string, n int64) string {
+	if n < 0 {
+		n += int64(utf8.RuneCountInString(s)) + 1
+	}
+	for at, r := range s {
+		if n--; n == 0 {
+			return s[at : at+utf8.RuneLen(r)]
+		}
+	}
+	return ""
+}
+
+func (c compiler) cast(e *plan.Cast) (evaluator, error) {
+	arg, err := c.compile(e.X)
+	if err != nil {
+		return nil, err
+	}
+	from, zone := e.X.Type(), c.run.zone
+	eval := func(row []value.Value) (value.Value, error) {
+		v, err := arg(row)
+		if err != nil {
+			return value.Null, err
+		}
+		if e.AsWritten {
+			if text, ok := v.Source(); ok {
+				return value.Varchar(text), nil
+			}
+		}
+		out, err := value.Cast(v, from, e.To, zone)
+		if err == nil || e.Try && failsForTheValue(err, from, e.To) {
+			return out, nil
+		}
+		de := located(err, e.Span)
+		if de.Kind == diag.Conversion && !e.Implicit {
+			de.Hint = c.instead(e.Span, func(string) string {
+				return "try_cast(" + c.text(e.X.Pos()) + " as " + strings.ToLower(e.To.String()) + ")"
+			})
+		}
+		return value.Null, de
+	}
+	if constant(e.X) {
+		eval = once(eval)
+	}
+	return eval, nil
+}
+
+// failsForTheValue reports whether a cast failed because of the value, which
+// TRY_CAST turns into NULL. DuckDB has no conversion from some types to others,
+// but for a value of most of them says so only when it meets one.
+func failsForTheValue(err error, from, to value.Type) bool {
+	de, ok := errors.AsType[*diag.Error](err)
+	if !ok {
+		return false
+	}
+	if de.Kind == diag.TypeMismatch {
+		_, refused := value.Cast(value.Null, from, to, nil)
+		return refused == nil
+	}
+	return de.Kind == diag.Conversion
+}
+
+// located returns err with the span at, unless it has one already.
+func located(err error, at diag.Span) *diag.Error {
+	de, ok := errors.AsType[*diag.Error](err)
+	if !ok {
+		return diag.Errorf(diag.Internal, "%v", err).At(at)
+	}
+	if de.Span != nil {
+		return de
+	}
+	out := *de
+	return out.At(at)
+}
+
+// text returns the part of the query at a span, and "" when it has no such part.
+func (c compiler) text(at diag.Span) string {
+	sql := c.run.query.SQL
+	if at.Offset < 0 || at.Length <= 0 || at.End() > len(sql) {
+		return ""
+	}
+	return sql[at.Offset:at.End()]
+}
+
+// instead returns the query with another text at a span, for a hint, or "" when
+// the query has no such span.
+func (c compiler) instead(at diag.Span, change func(string) string) string {
+	old := c.text(at)
+	if old == "" {
+		return ""
+	}
+	sql := c.run.query.SQL
+	return sql[:at.Offset] + change(old) + sql[at.End():]
+}
+
+var comparisons = map[plan.CompareOp]func(a, b value.Value) value.Value{
+	plan.Eq: value.Eq, plan.Ne: value.Ne, plan.Lt: value.Lt, plan.Le: value.Le, plan.Gt: value.Gt, plan.Ge: value.Ge,
+	plan.Distinct: value.Distinct, plan.NotDistinct: value.NotDistinct,
+}
+
+func (c compiler) compare(e *plan.Compare) (evaluator, error) {
+	op, ok := comparisons[e.Op]
+	if !ok {
+		return nil, diag.Errorf(diag.Internal, "the plan holds a comparison this build does not know: %d", e.Op)
+	}
+	sides, err := c.compileAll(e.Left, e.Right)
+	if err != nil {
+		return nil, err
+	}
+	if e.Mixed {
+		ordering := e.Op == plan.Lt || e.Op == plan.Le || e.Op == plan.Gt || e.Op == plan.Ge
+		if sides[0], sides[1], err = c.mixed(e.Left, sides[0], e.Right, sides[1], ordering); err != nil {
+			return nil, err
+		}
+	}
+	return map2(sides[0], sides[1], op), nil
+}
+
+// mixed brings the two sides of a comparison that is marked Mixed to the type in
+// which they compare, as D-013 in docs/duckdb-differences.md says.
+func (c compiler) mixed(left plan.Expr, l evaluator, right plan.Expr, r evaluator, ordering bool) (evaluator, evaluator, error) {
+	common, err := mixedType(left.Type(), right.Type(), ordering, left.Pos().Cover(right.Pos()))
+	if err != nil {
+		return nil, nil, err
+	}
+	return c.converted(left, l, common), c.converted(right, r, common), nil
+}
+
+func mixedType(a, b value.Type, ordering bool, at diag.Span) (value.Type, error) {
+	common, ok := value.CompareType(a, b, ordering)
+	if !ok {
+		return common, diag.Errorf(diag.TypeMismatch, "a %s cannot be compared with a %s", a, b).At(at)
+	}
+	return common, nil
+}
+
+// converted returns eval, the evaluator of e, with a conversion to the type to
+// after it. An error has the span of e.
+func (c compiler) converted(e plan.Expr, eval evaluator, to value.Type) evaluator {
+	from, zone := e.Type(), c.run.zone
+	out := func(row []value.Value) (value.Value, error) {
+		v, err := eval(row)
+		if err != nil {
+			return value.Null, err
+		}
+		if v, err = value.Cast(v, from, to, zone); err != nil {
+			return value.Null, located(err, e.Pos())
+		}
+		return v, nil
+	}
+	if constant(e) {
+		return once(out)
+	}
+	return out
+}
+
+// logic is AND and OR where their value is wanted. condition has the other way
+// to compute them.
+func (c compiler) logic(e *plan.Logic) (evaluator, error) {
+	sides, err := c.compileAll(e.Left, e.Right)
+	if err != nil {
+		return nil, err
+	}
+	if e.Op == plan.Or {
+		return map2(sides[0], sides[1], value.Or), nil
+	}
+	return map2(sides[0], sides[1], value.And), nil
+}
+
+// condition compiles the condition of a filter. It differs from compile in the
+// AND and OR that decide whether a row passes: there an error counts only if it
+// can decide that.
+//
+//   - A row for which one side of an AND is false or NULL does not pass, and an
+//     error in the other side says nothing about it. `where kind = 'port' and v >
+//     1` runs although another kind holds texts, whichever side is written first.
+//     DuckDB does the same for most queries, but not for all: it sorts the sides
+//     by an estimate of their cost and by the time that they took.
+//   - An OR stops at the first side that is true, as in DuckDB, which keeps the
+//     order of the sides here.
+func (c compiler) condition(e plan.Expr) (evaluator, error) {
+	logic, ok := e.(*plan.Logic)
+	if !ok {
+		return c.compile(e)
+	}
+	left, err := c.condition(logic.Left)
+	if err != nil {
+		return nil, err
+	}
+	right, err := c.condition(logic.Right)
+	if err != nil {
+		return nil, err
+	}
+	if logic.Op == plan.Or {
+		return func(row []value.Value) (value.Value, error) {
+			l, err := left(row)
+			if err != nil || !l.IsNull() && l.Bool() {
+				return l, err
+			}
+			r, err := right(row)
+			if err != nil {
+				return value.Null, err
+			}
+			return value.Or(l, r), nil
+		}, nil
+	}
+	return func(row []value.Value) (value.Value, error) {
+		l, lerr := left(row)
+		if lerr == nil && !l.IsNull() && !l.Bool() {
+			return l, nil
+		}
+		r, rerr := right(row)
+		switch {
+		case lerr == nil && rerr == nil:
+			return value.And(l, r), nil
+		case lerr == nil && l.IsNull():
+			return l, nil
+		case rerr == nil && (r.IsNull() || !r.Bool()):
+			return r, nil
+		case lerr != nil:
+			return value.Null, lerr
+		}
+		return value.Null, rerr
+	}, nil
+}
+
+// in computes every entry, as DuckDB does, so an entry that fails is an error
+// even if an earlier one equals X.
+func (c compiler) in(e *plan.In) (evaluator, error) {
+	x, err := c.compile(e.X)
+	if err != nil {
+		return nil, err
+	}
+	// Each entry with its own X, because the two can be converted for each other.
+	type pair struct{ x, entry evaluator }
+	pairs := make([]pair, len(e.List))
+	for i, item := range e.List {
+		entry, err := c.compile(item)
+		if err != nil {
+			return nil, err
+		}
+		pairs[i] = pair{x: x, entry: entry}
+		if e.Mixed {
+			if pairs[i].x, pairs[i].entry, err = c.mixed(e.X, x, item, entry, false); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return func(row []value.Value) (value.Value, error) {
+		found := value.Boolean(false)
+		for _, p := range pairs {
+			v, err := p.x(row)
+			if err != nil {
+				return value.Null, err
+			}
+			entry, err := p.entry(row)
+			if err != nil {
+				return value.Null, err
+			}
+			found = value.Or(found, value.Eq(v, entry))
+		}
+		if e.Negated {
+			return value.Not(found), nil
+		}
+		return found, nil
+	}, nil
+}
+
+func (c compiler) inText(e *plan.InText) (evaluator, error) {
+	args, err := c.compileAll(e.X, e.Text)
+	if err != nil {
+		return nil, err
+	}
+	return map2(args[0], args[1], func(x, text value.Value) value.Value {
+		if x.IsNull() || text.IsNull() {
+			return value.Null
+		}
+		return value.Boolean(strings.Contains(text.Str(), x.Str()) != e.Negated)
+	}), nil
+}
+
+func (c compiler) equalsAny(e *plan.EqualsAny) (evaluator, error) {
+	args, err := c.compileAll(e.X, e.List)
+	if err != nil {
+		return nil, err
+	}
+	if e.Mixed {
+		if list := e.List.Type(); list.Kind == value.KindList {
+			common, err := mixedType(e.X.Type(), *list.Elem, false, e.Span)
+			if err != nil {
+				return nil, err
+			}
+			args = []evaluator{c.converted(e.X, args[0], common), c.converted(e.List, args[1], value.ListOf(common))}
+		}
+	}
+	return map2(args[0], args[1], func(x, list value.Value) value.Value {
+		found := value.Boolean(false)
+		for _, elem := range list.Elems() {
+			found = value.Or(found, value.Eq(x, elem))
+		}
+		return found
+	}), nil
+}
+
+func (c compiler) call(e *plan.Call) (evaluator, error) {
+	if e.Impl.Scalar == nil {
+		return nil, diag.Unsupported(e.Span, "an aggregate such as "+e.Func.Name)
+	}
+	args, err := c.compileAll(e.Args...)
+	if err != nil {
+		return nil, err
+	}
+	// One list for all rows: a call is not inside itself.
+	list := &arguments{evals: args}
+	return func(row []value.Value) (value.Value, error) {
+		list.row = row
+		v, err := e.Impl.Scalar(list)
+		if err != nil {
+			de := located(err, e.Span)
+			if e.Func.Name == "strptime" && de.Kind == diag.Conversion && de.Hint == "" && *de.Span == e.Span {
+				de.Hint = c.instead(e.Span, func(call string) string { return "try_" + call })
+			}
+			return value.Null, de
+		}
+		return v, nil
+	}, nil
+}
+
+// arguments computes an argument of a call when the function asks for it.
+type arguments struct {
+	evals []evaluator
+	row   []value.Value
+}
+
+func (a *arguments) Len() int { return len(a.evals) }
+
+func (a *arguments) Arg(i int) (value.Value, error) { return a.evals[i](a.row) }
+
+func itoa(n int) string { return strconv.Itoa(n) }
