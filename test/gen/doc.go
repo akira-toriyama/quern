@@ -1,0 +1,78 @@
+// Package gen makes random inputs and SELECTs, runs them on quern and on DuckDB
+// 2.0.1, and counts what became of them:
+//
+//	go run ./test/gen/run                              # 5,000 cases
+//	go run ./test/gen/run -n 100000 -seed 7            # a long run: some minutes
+//	go run ./test/gen/run -seed 7 -from 4711 -n 1      # one case again
+//	go run ./test/gen/run -seed 7 -from 4711 -n 1 -print   # its input and SQL
+//
+// The seed and the number of a case make it, as long as this package does not
+// change. The exit code is 1 if a case failed, and 2 if there was no answer. go run
+// makes 1 of both; the program of go build does not. The tests of this package check
+// the generator and not quern. Those with the build tag parity need DuckDB.
+//
+// # What it counts
+//
+// Every case is in one of five classes, which the constants of Class describe.
+// "to fix" is what this package is for. A "mistake of the generator" is SQL that
+// DuckDB refuses, and has to stay at 0: such a case tests nothing.
+//
+// The program makes the first failures smaller and prints them in the form of
+// testdata/parity, so that one can be pasted there. Give it a name, and set expect
+// to "unsupported" if that is what quern should say for now.
+//
+// Two more checks need quern alone. Partition compares the three parts of a WHERE
+// with the whole, which is known as ternary logic partitioning. Dropped compares
+// the number in the warning rows-dropped-by-null with the query that the warning
+// suggests.
+//
+// # Listed differences
+//
+// Where docs/duckdb-differences.md lets quern leave DuckDB, a node of the
+// expression has a second form for DuckDB, which has the result of quern there.
+// The id of the difference stands beside it:
+//
+//   - D-005, D-020: quern has to stop, and DuckDB may run the query.
+//   - D-009, D-010: a value below an empty list or object, and `z in 'text'` of a
+//     column of nulls, are the word null.
+//   - D-013: a column that mixes types is read as text or as numbers with ->>, and
+//     ORDER BY gets three keys. A null inside such a value becomes NULL.
+//   - D-015: the second of two keys that differ only in case has the name of DuckDB.
+//   - D-021: `= any(user)` names the table of the column.
+//   - D-022: coalesce of a date and a text converts the date.
+//   - D-023: `from stdin.tasks` is a subquery with unnest.
+//
+// D-006, D-008 and D-027 are about how a value is printed, and package compare
+// knows them.
+//
+// # What it does not make
+//
+// A form is left out if DuckDB gives no answer to compare with:
+//
+//   - Input that DuckDB reads otherwise or not at all: only null or [] (D-001),
+//     several arrays (D-016), an array that is cut off (D-017), a byte order mark
+//     (D-018), a key twice (D-019), and two keys of a nested object that differ
+//     only in case (D-015).
+//   - Whole numbers of 2^64 or more (D-011).
+//   - Text that DuckDB takes for a date and quern does not (D-014), such as
+//     22-12-2026. Dates have the ISO form, or slashes, which are text for both.
+//   - More than 2,048 rows, because DuckDB infers the types from one part at a time.
+//   - An unquoted `user` without such a key (D-021).
+//   - A column that mixes types: beside true and false, dates and times, a UUID, and
+//     another such column; ordered by if it holds a list or an object; and numbers
+//     that DuckDB prints in another way than the input, such as 1.50. No other SQL
+//     has the result of quern there.
+//   - The order of rows that compare as equal. ORDER BY ends with the key id, which
+//     is different in every row. LIMIT without ORDER BY is there only if DuckDB
+//     keeps the order of the input.
+//   - An alias of `= any(…)` that another item uses. DuckDB does not support it.
+//   - What quern refuses on purpose although DuckDB runs it: `a = any(b) = any(c)`
+//     and `limit 50%`.
+//
+// # A new stage
+//
+// The SQL is that of stage 1 of docs/design.md. For the next one, add rules with
+// stage 2 to the lists operands, conditions, itemRules and the like, clauses to
+// query, and raise the constant stage. TestNew_MakesEveryForm lists the forms that
+// have to appear.
+package gen
