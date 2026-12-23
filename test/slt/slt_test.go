@@ -55,6 +55,9 @@ var listed = map[string]string{
 	"test/sql/pg_catalog/system_functions.test:27":         "D-021",
 	"test/sql/pg_catalog/system_functions.test:32":         "D-021",
 	"test/sql/storage/test_show_tables_persistent.test:13": "D-021",
+	"test/sql/types/list/nested_list_extract.test:35":      "D-005",
+	"test/sql/types/list/nested_list_extract.test:42":      "D-005",
+	"test/sql/types/list/nested_list_extract.test:49":      "D-005",
 }
 
 // The queries are counted and not judged: package parity has the comparison of
