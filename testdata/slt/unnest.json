@@ -1,0 +1,11 @@
+[
+  {
+    "source": "test/sql/unnest/list_constant_reference.test",
+    "inputs": [
+      [{"id":0,"k":null},{"id":1,"k":[1,2]},{"id":2,"k":[]},{"id":3,"k":null},{"id":4,"k":[1,null]},{"id":5,"k":[2,1]},{"id":6,"k":null},{"id":7,"k":[1,2]}]
+    ],
+    "cases": [
+      {"line":11,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list(k ORDER BY id, n)\nFROM (SELECT id, k, unnest([0,1]) AS n FROM stdin) p"}
+    ]
+  }
+]

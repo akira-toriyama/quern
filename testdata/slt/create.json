@@ -1,0 +1,29 @@
+[
+  {
+    "source": "test/sql/create/create_as.test",
+    "inputs": [
+      [{"42":42}]
+    ],
+    "cases": [
+      {"line":130,"stage":2,"input":0,"sql":"SELECT COUNT(*) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/create/create_table_as_no_data_limit.test",
+    "inputs": [
+      [{"a":0},{"a":1}]
+    ],
+    "cases": [
+      {"line":37,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/create/create_table_with_arraybounds.test",
+    "inputs": [
+      [{"vis":["foo","bar"]}]
+    ],
+    "cases": [
+      {"line":39,"stage":1,"input":0,"sql":"from stdin"}
+    ]
+  }
+]

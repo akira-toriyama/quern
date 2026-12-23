@@ -1,0 +1,52 @@
+[
+  {
+    "source": "test/sql/copy/csv/auto/test_header_detection.test",
+    "inputs": [
+      [{"a":"Hello","b":"Beautiful","c":"World"}]
+    ],
+    "cases": [
+      {"line":152,"stage":1,"input":0,"sql":"FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/copy/csv/leading_zeros_autodetect.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":37,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '09001'::int FROM stdin"},
+      {"line":42,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '00009001'::int FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/copy/csv/overwrite/test_copy_overwrite.test",
+    "inputs": [
+      [{"a":1,"b":"hello"},{"a":2,"b":"world "},{"a":3,"b":" xx"}]
+    ],
+    "cases": [
+      {"line":13,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY 1"}
+    ]
+  },
+  {
+    "source": "test/sql/copy/csv/parallel/csv_parallel_null_option.test",
+    "inputs": [
+      [{"i":3}],
+      [{"a":42,"b":10},{"a":43,"b":100},{"a":null,"b":1},{"a":45,"b":-1}]
+    ],
+    "cases": [
+      {"line":29,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT min (i + i) FROM stdin"},
+      {"line":38,"stage":4,"gaps":["arithmetic"],"input":1,"sql":"SELECT min (a + a ) FROM stdin"},
+      {"line":41,"stage":1,"gaps":["between"],"input":1,"sql":"SELECT a FROM stdin WHERE a BETWEEN 43 AND 44"},
+      {"line":44,"stage":4,"input":1,"sql":"SELECT CASE a WHEN 42 THEN 100 WHEN 43 THEN 200 ELSE 300 END FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/copy/csv/timestamp_with_tz.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":16,"stage":1,"input":0,"sql":"SELECT TRY_CAST('2022/01/27 11:04:57 PM' AS TIMESTAMPTZ) FROM stdin"}
+    ]
+  }
+]

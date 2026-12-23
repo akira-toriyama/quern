@@ -1,0 +1,894 @@
+[
+  {
+    "source": "test/sql/subquery/any_all/issue_2999.test",
+    "inputs": [
+      {"t1":[{"c0":1}],"t0":[{"c0":1}]}
+    ],
+    "cases": [
+      {"line":18,"stage":5,"input":0,"sql":"SELECT 1 = ANY(SELECT 1 FROM stdin.t1 JOIN (SELECT count(*) GROUP BY t0.c0) AS x(x) ON TRUE) FROM stdin.t0"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/any_all/test_any_array_subquery.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":68,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT 'b' = ANY(['a', 'b']) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/any_all/test_correlated_any_all.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":16,"stage":5,"input":0,"ordered":true,"sql":"SELECT i=ANY(SELECT i FROM stdin WHERE i=i1.i) FROM stdin i1 ORDER BY i"},
+      {"line":41,"stage":5,"input":0,"ordered":true,"sql":"SELECT i FROM stdin i1 WHERE i=ANY(SELECT i FROM stdin WHERE i=i1.i) ORDER BY i"},
+      {"line":52,"stage":5,"input":0,"ordered":true,"sql":"SELECT i FROM stdin i1 WHERE i=ANY(SELECT i FROM stdin WHERE i<>i1.i) ORDER BY i"},
+      {"line":85,"stage":5,"input":0,"ordered":true,"sql":"SELECT i<>ALL(SELECT i FROM stdin WHERE i=i1.i) FROM stdin i1 ORDER BY i"},
+      {"line":109,"stage":5,"input":0,"ordered":true,"sql":"SELECT i=ANY(SELECT i FROM stdin WHERE i<>i1.i) FROM stdin i1 ORDER BY i"},
+      {"line":141,"stage":5,"input":0,"ordered":true,"sql":"SELECT i=ANY(SELECT i FROM stdin WHERE i=i1.i OR i IS NULL) FROM stdin i1 ORDER BY i"},
+      {"line":175,"stage":5,"input":0,"ordered":true,"sql":"SELECT i=ANY(SELECT i FROM stdin WHERE i=i1.i AND i>10) FROM stdin i1 ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/any_all/test_correlated_in_left_join_mark.test",
+    "inputs": [
+      {"t":[{"i":1},{"i":2},{"i":null}],"s":[{"i":1},{"i":3}]},
+      {"s":[{"i":1},{"i":3}],"t":[{"i":1},{"i":2},{"i":null}]}
+    ],
+    "cases": [
+      {"line":43,"stage":5,"gaps":["column names after a table alias","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT x, (\n    SELECT COUNT(*)\n    FROM stdin.t a LEFT JOIN stdin.t b ON b.i IN (SELECT v.x FROM stdin.s)\n    WHERE b.i IN (SELECT i FROM stdin.s)\n) FROM stdin.t v(x) ORDER BY x NULLS LAST"},
+      {"line":55,"stage":5,"gaps":["arithmetic","cast to another type","column names after a table alias","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT x, (\n    SELECT SUM((b.i IN (SELECT v.x - 1 + i FROM stdin.s))::INTEGER)\n    FROM stdin.t a LEFT JOIN stdin.t b ON b.i IN (SELECT v.x FROM stdin.s)\n) FROM stdin.t v(x) ORDER BY x NULLS LAST"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/any_all/test_correlated_mark_row_identity.test",
+    "inputs": [
+      {"candidates":[{"g":1,"v":1},{"g":1,"v":1},{"g":1,"v":null},{"g":2,"v":2},{"g":2,"v":2},{"g":null,"v":1}],"lookup":[{"k":1}],"probes":[{"id":0,"g":0,"v":null},{"id":1,"g":1,"v":1},{"id":2,"g":1,"v":7},{"id":3,"g":1,"v":null},{"id":4,"g":2,"v":1},{"id":5,"g":2,"v":2},{"id":6,"g":2,"v":null},{"id":7,"g":3,"v":1},{"id":8,"g":3,"v":null},{"id":9,"g":null,"v":1},{"id":10,"g":2,"v":2}]}
+    ],
+    "cases": [
+      {"line":41,"stage":5,"gaps":["subquery over a table"],"input":0,"sql":"SELECT list(marker ORDER BY id) FROM (SELECT id,v IN(SELECT c.v FROM stdin.candidates c WHERE c.g=p.g AND (SELECT k FROM stdin.lookup)=1) marker FROM stdin.probes p)"},
+      {"line":46,"stage":5,"gaps":["subquery over a table"],"input":0,"sql":"SELECT list(marker ORDER BY id) FROM (SELECT id,v NOT IN(SELECT c.v FROM stdin.candidates c WHERE c.g=p.g AND (SELECT k FROM stdin.lookup)=1) marker FROM stdin.probes p)"},
+      {"line":52,"stage":5,"gaps":["subquery over a table"],"input":0,"sql":"SELECT list(marker ORDER BY id) FROM (SELECT id,v IN(SELECT c.v FROM stdin.candidates c WHERE c.g IS NOT DISTINCT FROM p.g AND (SELECT k FROM stdin.lookup)=1) marker FROM stdin.probes p)"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/any_all/test_scalar_any_all.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":12,"stage":5,"input":0,"sql":"SELECT 1 = ANY(SELECT NULL) FROM stdin"},
+      {"line":22,"stage":5,"input":0,"sql":"SELECT NULL = ANY(SELECT 2) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/any_all/test_scalar_in.test",
+    "inputs": [
+      [{"one":1}],
+      [{"i":1},{"i":2},{"i":3}],
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":9,"stage":5,"input":0,"sql":"SELECT 1 IN (SELECT 1) FROM stdin"},
+      {"line":14,"stage":5,"input":0,"sql":"SELECT NULL IN (SELECT 1) FROM stdin"},
+      {"line":19,"stage":5,"input":0,"sql":"SELECT 1 IN (SELECT NULL) FROM stdin"},
+      {"line":24,"stage":5,"input":0,"sql":"SELECT 1 IN (SELECT 2) FROM stdin"},
+      {"line":45,"stage":5,"input":1,"sql":"SELECT 1 IN (SELECT * FROM stdin) FROM stdin"},
+      {"line":65,"stage":5,"input":2,"ordered":true,"sql":"SELECT * FROM stdin WHERE (4 IN (SELECT * FROM stdin)) IS NULL ORDER BY 1"},
+      {"line":73,"stage":5,"input":2,"ordered":true,"sql":"SELECT * FROM stdin WHERE (i IN (SELECT * FROM stdin)) IS NULL ORDER BY 1"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/any_all/test_simple_not_in.test",
+    "inputs": [
+      [{"id":1,"b":22},{"id":2,"b":21},{"id":3,"b":23}]
+    ],
+    "cases": [
+      {"line":24,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE b IN (SELECT b FROM stdin WHERE b * id < 30) ORDER BY id, b"},
+      {"line":29,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE b NOT IN (SELECT b FROM stdin WHERE b * id < 30) ORDER BY id, b"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/any_all/test_some_subquery.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":5,"input":0,"sql":"SELECT 5 = SOME(SELECT 5) FROM stdin"},
+      {"line":46,"stage":5,"input":0,"sql":"SELECT 5 = SOME(SELECT 1 WHERE FALSE) FROM stdin"},
+      {"line":51,"stage":5,"gaps":["cast to another type"],"input":0,"sql":"SELECT 5 = SOME(SELECT NULL::INTEGER) FROM stdin"},
+      {"line":56,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT 2 = SOME([1, 2, 3]) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/any_all/test_uncorrelated_all_subquery.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}],
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":72,"stage":5,"input":0,"sql":"SELECT i FROM stdin WHERE i <> ALL(SELECT i FROM stdin WHERE i=1)"},
+      {"line":82,"stage":5,"input":0,"sql":"SELECT i FROM stdin WHERE i <> ALL(SELECT i FROM stdin WHERE i IS NOT NULL)"},
+      {"line":87,"stage":5,"input":0,"ordered":true,"sql":"SELECT i FROM stdin WHERE i <> ALL(SELECT i FROM stdin WHERE i>10) ORDER BY i"},
+      {"line":95,"stage":5,"input":0,"ordered":true,"sql":"SELECT i, i <> ALL(SELECT i FROM stdin WHERE i>10) FROM stdin ORDER BY i"},
+      {"line":112,"stage":5,"input":0,"ordered":true,"sql":"SELECT i, i = ANY(SELECT i FROM stdin WHERE i>10) FROM stdin ORDER BY i"},
+      {"line":153,"stage":3,"gaps":["subquery over a table"],"input":1,"sql":"SELECT (SELECT (SELECT (SELECT 42))) FROM stdin"},
+      {"line":158,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT (SELECT EXISTS(SELECT * FROM stdin WHERE i>2)) FROM stdin"},
+      {"line":166,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT (SELECT MAX(i) FROM stdin) AS k, SUM(i) FROM stdin GROUP BY k"},
+      {"line":202,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"sql":"SELECT i % 2 AS k, SUM(i) FROM stdin GROUP BY k HAVING SUM(i) > (SELECT MAX(i) FROM stdin)"},
+      {"line":207,"stage":5,"input":0,"sql":"SELECT i FROM stdin WHERE NOT(i IN (SELECT i FROM stdin WHERE i>1))"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/any_all/test_uncorrelated_any_subquery.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":61,"stage":5,"input":0,"ordered":true,"sql":"SELECT i FROM stdin WHERE i = ANY(SELECT i FROM stdin) order by i"},
+      {"line":68,"stage":5,"input":0,"ordered":true,"sql":"SELECT i, i = ANY(SELECT i FROM stdin WHERE i>2) FROM stdin ORDER BY i"},
+      {"line":76,"stage":5,"input":0,"ordered":true,"sql":"SELECT i, i = ANY(SELECT i FROM stdin WHERE i>2 OR i IS NULL) FROM stdin ORDER BY i"},
+      {"line":101,"stage":5,"input":0,"ordered":true,"sql":"SELECT i, i = ANY(SELECT i1.i FROM stdin i1, stdin i2, stdin i3, stdin i4, stdin i5, stdin i6 WHERE i1.i IS NOT NULL) FROM stdin ORDER BY i"},
+      {"line":109,"stage":5,"input":0,"ordered":true,"sql":"SELECT i, i = ANY(SELECT i1.i FROM stdin i1, stdin i2, stdin i3, stdin i4, stdin i5, stdin i6 WHERE i1.i IS NOT NULL AND i1.i <> 2) FROM stdin ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/complex/complex_correlated_subquery_issue.test",
+    "inputs": [
+      {"t2":[{"c0":2}],"t0":[{"c0":1}]},
+      {"t0":[{"c0":0}],"t2":[{"c2":7.5}],"t1":[{"c0":1}]}
+    ],
+    "cases": [
+      {"line":27,"stage":5,"input":0,"sql":"SELECT * FROM stdin.t2, stdin.t0 LEFT JOIN Lateral(SELECT t0.c0 AS col_0, t2.c0 AS col_1) as subQuery1 ON ((subQuery1.col_1)<(t0.c0))"},
+      {"line":76,"stage":5,"input":1,"sql":"SELECT * FROM stdin.t0, stdin.t2, stdin.t1, (SELECT DISTINCT t1.c0 AS col_0, t2.c2 AS col_1 FROM stdin.t1) as subQuery0 CROSS JOIN (SELECT t0.c0 AS col_0)"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/complex/nested_unnest_subquery.test",
+    "inputs": [
+      [{"l":[[0],[1]]},{"l":[[2],[null,3]]},{"l":[[4,5],[6,7],[],[8]]},{"l":null},{"l":[null]}]
+    ],
+    "cases": [
+      {"line":15,"stage":3,"input":0,"sql":"SELECT UNNEST(l) FROM stdin"},
+      {"line":28,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l, (SELECT SUM(a) FROM (SELECT UNNEST(b) AS a FROM (SELECT UNNEST(l) AS b))) FROM stdin ORDER BY l"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/exists/test_correlated_exists.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}],
+      {"x":[{"x1":2,"x2":1},{"x1":1,"x2":1},{"x1":3,"x2":4}],"y":[{"y1":0,"y2":2},{"y1":1,"y2":4},{"y1":4,"y2":11}],"z":[{"z1":4,"z2":2},{"z1":3,"z2":3},{"z1":8,"z2":1}]},
+      [{"o":1,"ship_date":1,"wh":null},{"o":1,"ship_date":0,"wh":1},{"o":1,"ship_date":0,"wh":2},{"o":2,"ship_date":1,"wh":2},{"o":2,"ship_date":0,"wh":2},{"o":3,"ship_date":1,"wh":3},{"o":3,"ship_date":0,"wh":4}]
+    ],
+    "cases": [
+      {"line":16,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, EXISTS(SELECT i FROM stdin WHERE i1.i>2) FROM stdin i1 ORDER BY i"},
+      {"line":24,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, EXISTS(SELECT i FROM stdin WHERE i=i1.i) FROM stdin i1 ORDER BY i"},
+      {"line":32,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, EXISTS(SELECT i FROM stdin WHERE i IS NULL OR i>i1.i*10) FROM stdin i1 ORDER BY i"},
+      {"line":40,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, EXISTS(SELECT i FROM stdin WHERE i1.i>i OR i1.i IS NULL) FROM stdin i1 ORDER BY i"},
+      {"line":48,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i FROM stdin i1 WHERE EXISTS(SELECT i FROM stdin WHERE i=i1.i) ORDER BY i"},
+      {"line":74,"stage":5,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT *\nFROM stdin.x\nLEFT JOIN stdin.y ON x1 = y1 AND EXISTS (SELECT * FROM stdin.z WHERE z2 = x2)\nORDER BY x1, x2, y1, y2"},
+      {"line":84,"stage":5,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT *\nFROM stdin.x\nLEFT JOIN stdin.y ON EXISTS (SELECT * FROM stdin.z WHERE z2 = x2)\nORDER BY x1, x2, y1, y2"},
+      {"line":98,"stage":5,"input":1,"ordered":true,"sql":"SELECT *\nFROM stdin.x\nLEFT JOIN stdin.y ON y1 IN (SELECT z1 FROM stdin.z)\nORDER BY x1, x2, y1, y2"},
+      {"line":108,"stage":5,"input":1,"ordered":true,"sql":"SELECT *\nFROM stdin.x\nLEFT JOIN stdin.y ON x1 IN (SELECT z1 FROM stdin.z)\nORDER BY x1, x2, y1, y2"},
+      {"line":121,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT EXISTS(SELECT i FROM stdin WHERE i>MIN(i1.i)) FROM stdin i1"},
+      {"line":126,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, SUM(i) FROM stdin i1 GROUP BY i HAVING EXISTS(SELECT i FROM stdin WHERE i>MIN(i1.i)) ORDER BY i"},
+      {"line":132,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"sql":"SELECT EXISTS(SELECT i+MIN(i1.i) FROM stdin WHERE i=3) FROM stdin i1"},
+      {"line":137,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"sql":"SELECT EXISTS(SELECT i+MIN(i1.i) FROM stdin WHERE i=5) FROM stdin i1"},
+      {"line":143,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT EXISTS(SELECT i FROM stdin WHERE i=i1.i) AS g, COUNT(*) FROM stdin i1 GROUP BY g ORDER BY g"},
+      {"line":150,"stage":4,"gaps":["subquery over a table"],"input":0,"sql":"SELECT SUM(CASE WHEN EXISTS(SELECT i FROM stdin WHERE i=i1.i) THEN 1 ELSE 0 END) FROM stdin i1"},
+      {"line":206,"stage":3,"gaps":["subquery over a table"],"input":2,"ordered":true,"sql":"SELECT o, wh, EXISTS(\n\tSELECT 1\n\tFROM stdin s2\n\tWHERE s1.o=s2.o\n\t\tAND s1.wh<>s2.wh\n) AS ex\nFROM stdin s1\nWHERE ship_date=1\nORDER BY o"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/exists/test_correlated_exists_with_derived_table.test",
+    "inputs": [
+      [{"c2":null},{"c2":1}]
+    ],
+    "cases": [
+      {"line":12,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT t0.c2 FROM stdin AS t0\nWHERE NOT EXISTS (\n  SELECT 1 FROM (\n    SELECT t0.c2 AS col0 FROM stdin AS t0\n  ) AS subQuery\n  WHERE ((t0.c2) IS DISTINCT FROM (subQuery.col0))\n)"},
+      {"line":23,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT t0.c2 FROM stdin AS t0\nWHERE NOT EXISTS (\n  SELECT 1 FROM (\n    SELECT t0.c2 AS col0 FROM stdin AS t0\n  ) AS subQuery\n  WHERE NOT ((t0.c2) IS DISTINCT FROM (subQuery.col0))\n)"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/exists/test_issue_22267.test",
+    "inputs": [
+      [{"id":1,"user_id":1,"title":"Hello World","content":"First post","views":100,"likes":10,"created_at":"2022-01-10 10:00:00","rating":4.5},{"id":2,"user_id":1,"title":"Another Post","content":null,"views":150,"likes":20,"created_at":"2022-01-11 11:00:00","rating":3.0},{"id":3,"user_id":2,"title":"Bob Post","content":"Content","views":null,"likes":5,"created_at":"2022-01-12 12:00:00","rating":null},{"id":4,"user_id":3,"title":null,"content":"Empty","views":50,"likes":2,"created_at":"2022-01-13 13:00:00","rating":5.0},{"id":5,"user_id":4,"title":"Last Post","content":"Last","views":300,"likes":30,"created_at":"2022-01-14 14:00:00","rating":4.9}]
+    ],
+    "cases": [
+      {"line":27,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT count(*)\nFROM stdin AS ref_0\nWHERE EXISTS (\n\tSELECT 1\n\tFROM (\n\t\tSELECT\n\t\t\tref_0.id AS c0,\n\t\t\tref_1.views AS c1,\n\t\t\tref_1.views AS c2\n\t\tFROM stdin AS ref_1\n\t\tWHERE ref_0.likes > ref_1.likes\n\t) AS subq_0\n\tWHERE subq_0.c1 != ref_0.likes\n)"},
+      {"line":71,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT count(*)\nFROM stdin AS ref_0\nWHERE EXISTS (\n\tSELECT 1\n\tFROM (\n\t\tSELECT\n\t\t\tref_0.id AS c0,\n\t\t\tref_1.views AS c1\n\t\tFROM stdin AS ref_1\n\t\tWHERE ref_0.likes > ref_1.likes\n\t) AS subq_0\n\tWHERE subq_0.c1 != ref_0.likes\n)"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/exists/test_issue_23979.test",
+    "inputs": [
+      {"issue23979_s2":[{"o":1,"wh":2},{"o":2,"wh":3}],"issue23979_l":[{"o":1},{"o":2}],"issue23979_r":[{"o":1,"wh":1}]}
+    ],
+    "cases": [
+      {"line":27,"stage":5,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.o,\n       r.wh,\n       r.wh <> s2.wh AS direct_comparison,\n       EXISTS (\n           SELECT 1\n           FROM stdin.issue23979_s2 x\n           WHERE x.o = l.o\n             AND r.wh <> x.wh\n       ) AS correlated_exists,\n       EXISTS (\n           SELECT 1\n           FROM stdin.issue23979_s2 x\n           WHERE x.o = l.o\n             AND (r.wh + 0) <> x.wh\n       ) AS equivalent_rewrite\nFROM stdin.issue23979_l l\nLEFT JOIN stdin.issue23979_r r USING (o)\nJOIN stdin.issue23979_s2 s2 USING (o)\nORDER BY l.o"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/exists/test_scalar_exists.test",
+    "inputs": [
+      [{"one":1}],
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":6,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT EXISTS(SELECT 1) FROM stdin"},
+      {"line":17,"stage":3,"gaps":["subquery over a table"],"input":1,"sql":"SELECT EXISTS(SELECT 1) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/exists/test_uncorrelated_exists_subquery.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":16,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE EXISTS(SELECT 1) ORDER BY i"},
+      {"line":24,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE EXISTS(SELECT * FROM stdin) ORDER BY i"},
+      {"line":32,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE NOT EXISTS(SELECT * FROM stdin) ORDER BY i"},
+      {"line":36,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE EXISTS(SELECT NULL) ORDER BY i"},
+      {"line":74,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE 1 IN (SELECT 1) ORDER BY i"},
+      {"line":82,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE 1 IN (SELECT * FROM stdin) ORDER BY i"},
+      {"line":90,"stage":5,"gaps":["cast to another type"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE 1 IN (SELECT NULL::INTEGER) ORDER BY i"},
+      {"line":95,"stage":5,"gaps":["cast to another type"],"input":0,"sql":"SELECT 1 IN (SELECT NULL::INTEGER) FROM stdin"},
+      {"line":103,"stage":5,"input":0,"sql":"SELECT NULL IN (SELECT * FROM stdin) FROM stdin"},
+      {"line":112,"stage":5,"input":0,"sql":"SELECT SUM(i) FROM stdin WHERE 1 IN (SELECT * FROM stdin)"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/lateral/lateral_arrays.test",
+    "inputs": [
+      [{"i":1,"arr":[1,3,7]},{"i":2,"arr":[8,null]},{"i":3,"arr":[3,null,4]},{"i":null,"arr":[]}]
+    ],
+    "cases": [
+      {"line":12,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin AS tbl JOIN LATERAL (SELECT UNNEST(tbl.arr)) t(b) ON (i=b) ORDER BY i"},
+      {"line":18,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin AS tbl JOIN LATERAL (SELECT UNNEST(tbl.arr)) t(b) ON (i<>b) ORDER BY i, b"},
+      {"line":26,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin AS tbl JOIN LATERAL (SELECT UNNEST(tbl.arr)) t(b) ON (i<b) ORDER BY i, b"},
+      {"line":34,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin AS tbl JOIN LATERAL (SELECT UNNEST(tbl.arr)) t(b) ON (i>=b) ORDER BY i, b"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/lateral/lateral_domain_filter.test",
+    "inputs": [
+      [{"person":1,"class":null,"depth":0},{"person":2,"class":10,"depth":0},{"person":3,"class":20,"depth":0},{"person":1,"class":10,"depth":0},{"person":1,"class":10,"depth":0},{"person":1,"class":null,"depth":1},{"person":2,"class":10,"depth":1},{"person":3,"class":20,"depth":1},{"person":1,"class":10,"depth":1},{"person":1,"class":10,"depth":1},{"person":1,"class":null,"depth":2},{"person":2,"class":10,"depth":2},{"person":3,"class":20,"depth":2},{"person":1,"class":10,"depth":2},{"person":1,"class":10,"depth":2}]
+    ],
+    "cases": [
+      {"line":72,"stage":2,"input":0,"sql":"SELECT count(*), sum(depth) FROM stdin WHERE person = 1"},
+      {"line":267,"stage":5,"input":0,"sql":"SELECT count(*) FROM stdin a JOIN stdin b ON a.person = b.person WHERE a.person = 1"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/lateral/lateral_join_aggregate.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":17,"stage":5,"input":0,"fails":true,"sql":"SELECT * FROM stdin, (SELECT SUM(i)) t(sum)"},
+      {"line":22,"stage":5,"input":0,"fails":true,"sql":"SELECT * FROM stdin, LATERAL (SELECT SUM(i)) t(sum)"},
+      {"line":28,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin i1, LATERAL (SELECT SUM(i + i1.i) FROM stdin) t(sum) ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/lateral/lateral_join_chain.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":16,"stage":5,"gaps":["arithmetic","list literal"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin, (SELECT [i + 1]) t(k), (SELECT UNNEST(k)) t2(l) ORDER BY i"},
+      {"line":25,"stage":5,"gaps":["arithmetic","list literal"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin, LATERAL (SELECT [i + 1]) t(k), LATERAL (SELECT UNNEST(k)) t2(l) ORDER BY i"},
+      {"line":34,"stage":5,"gaps":["arithmetic","list literal"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin CROSS JOIN LATERAL (SELECT [i + 1]) t(k) CROSS JOIN LATERAL (SELECT UNNEST(k)) t2(l) ORDER BY i"},
+      {"line":43,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin AS integers, (SELECT integers) ORDER BY i"},
+      {"line":52,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin AS integers, LATERAL (SELECT integers.*) t2(k) ORDER BY i"},
+      {"line":60,"stage":5,"input":0,"fails":true,"sql":"SELECT * FROM stdin, LATERAL (SELECT *) t2(k) ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/lateral/lateral_join_generated_columns.test",
+    "inputs": [
+      [{"x":1,"gen_x":6},{"x":2,"gen_x":7},{"x":3,"gen_x":8},{"x":null,"gen_x":null}]
+    ],
+    "cases": [
+      {"line":15,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin, (SELECT gen_x + 10) ORDER BY x NULLS LAST"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/lateral/lateral_left_join.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":15,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin AS integers LEFT JOIN LATERAL (SELECT integers.i + 1) t(b) ON (i=b) ORDER BY i"},
+      {"line":23,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin AS integers LEFT JOIN LATERAL (SELECT integers.i) t(b) ON (i=b) ORDER BY i"},
+      {"line":31,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin AS integers LEFT JOIN LATERAL (SELECT * FROM stdin AS integers WHERE i<>integers.i) t(b) ON (i=b) ORDER BY i"},
+      {"line":39,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin AS integers INNER JOIN LATERAL (SELECT integers.i WHERE integers.i IN (1, 3)) t(b) ON (i=b) ORDER BY i"},
+      {"line":45,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin AS integers LEFT JOIN LATERAL (SELECT integers.i WHERE integers.i IN (1, 3)) t(b) ON (i=b) ORDER BY i"},
+      {"line":54,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin AS integers LEFT JOIN LATERAL (SELECT integers.i WHERE integers.i IN (1, 3)) t(b) ON (i+b<b) ORDER BY i"},
+      {"line":103,"stage":5,"input":0,"fails":true,"sql":"SELECT * FROM (SELECT * FROM stdin WHERE i=2) t(i) FULL JOIN LATERAL (SELECT t.i WHERE t.i IN (1, 3)) t2(b) ON (i=b) ORDER BY i, b"},
+      {"line":109,"stage":5,"input":0,"fails":true,"sql":"SELECT * FROM (SELECT * FROM stdin WHERE i=2) t(i) RIGHT JOIN LATERAL (SELECT t.i WHERE t.i IN (1, 3)) t2(b) ON (i=b) ORDER BY i, b"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/lateral/pg_lateral.test",
+    "inputs": [
+      {"int4_tbl":[{"f1":0},{"f1":123456},{"f1":-123456},{"f1":2147483647},{"f1":-2147483647}],"int8_tbl":[{"q1":123,"q2":456},{"q1":123,"q2":4567890123456789},{"q1":4567890123456789,"q2":123},{"q1":4567890123456789,"q2":4567890123456789},{"q1":4567890123456789,"q2":-4567890123456789}]},
+      [{"f1":"doh!"},{"f1":"hi de ho neighbor"}],
+      {"int4_tbl":[{"f1":0},{"f1":123456},{"f1":-123456},{"f1":2147483647},{"f1":-2147483647}],"int8_tbl":[{"q1":123,"q2":456},{"q1":123,"q2":4567890123456789},{"q1":4567890123456789,"q2":123},{"q1":4567890123456789,"q2":4567890123456789},{"q1":4567890123456789,"q2":-4567890123456789}],"text_tbl":[{"f1":"doh!"},{"f1":"hi de ho neighbor"}]},
+      [{"q1":123,"q2":456},{"q1":123,"q2":4567890123456789},{"q1":4567890123456789,"q2":123},{"q1":4567890123456789,"q2":4567890123456789},{"q1":4567890123456789,"q2":-4567890123456789}],
+      [{"f1":0},{"f1":123456},{"f1":-123456},{"f1":2147483647},{"f1":-2147483647}]
+    ],
+    "cases": [
+      {"line":195,"stage":5,"input":0,"sql":"select * from\n  stdin.int4_tbl as i41,\n  lateral\n    (select 1 as x from\n      (select i41.f1 as lat,\n              i42.f1 as loc from\n         stdin.int8_tbl as i81, stdin.int4_tbl as i42) as ss1\n      right join stdin.int4_tbl as i43 on (i43.f1 > 1)\n      where ss1.loc = ss1.lat) as ss2\nwhere i41.f1 > 0"},
+      {"line":289,"stage":5,"input":1,"sql":"select 1 from\n  stdin as tt1\n  inner join stdin as tt2 on (tt1.f1 = 'foo')\n  left join stdin as tt3 on (tt3.f1 = 'foo')\n  left join stdin as tt4 on (tt3.f1 = tt4.f1),\n  lateral (select tt4.f1 as c0 from stdin as tt5 limit 1) as ss1\nwhere tt1.f1 = ss1.c0"},
+      {"line":299,"stage":5,"input":2,"sql":"select ss2.* from\n  stdin.int4_tbl i41\n  left join stdin.int8_tbl i8\n    join (select i42.f1 as c1, i43.f1 as c2, 42 as c3\n          from stdin.int4_tbl i42, stdin.int4_tbl i43) ss1\n    on i8.q1 = ss1.c2\n  on i41.f1 = ss1.c1,\n  lateral (select i41.*, i8.*, ss1.* from stdin.text_tbl limit 1) ss2\nwhere ss1.c2 = 0"},
+      {"line":346,"stage":5,"gaps":["subquery over a table"],"input":3,"sql":"select *, (select r from (select q1 as q2) x, (select q2 as r) y) from stdin"},
+      {"line":350,"stage":5,"gaps":["subquery over a table"],"input":3,"sql":"select *, (select r from (select q1 as q2) x, lateral (select q2 as r) y) from stdin"},
+      {"line":384,"stage":5,"gaps":["arithmetic"],"input":4,"sql":"select * from (select f1/2 as x from stdin) ss1 join stdin i4 on x = f1,\n  lateral (select x) ss2(y)"},
+      {"line":400,"stage":5,"gaps":["arithmetic"],"input":4,"sql":"select * from ((select f1/2 as x from stdin) ss1 join stdin i4 on x = f1) j,\n  lateral (select x) ss2(y)"},
+      {"line":465,"stage":5,"input":3,"ordered":true,"sql":"select x.* from\n  stdin x left join (select q1,coalesce(q2,0) q2 from stdin) y on x.q2 = y.q1,\n  lateral (select x.q1,y.q1,y.q2) v(xq1,yq1,yq2) order by 1, 2"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/lateral/qualified_star.test",
+    "inputs": [
+      [{"i":1,"j":"a"},{"i":2,"j":"b"},{"i":2,"j":"b"},{"i":null,"j":null}],
+      [{"i":1,"j":2},{"i":null,"j":null}]
+    ],
+    "cases": [
+      {"line":13,"stage":5,"input":0,"ordered":true,"sql":"SELECT o.i, x.* FROM stdin o, LATERAL (SELECT o.*) x ORDER BY ALL"},
+      {"line":21,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT (SELECT o.* EXCLUDE (j)) FROM stdin o ORDER BY 1"},
+      {"line":94,"stage":5,"input":0,"ordered":true,"sql":"SELECT x.* FROM stdin AS \"Outer Table\",\nLATERAL (SELECT \"Outer Table\".*) x ORDER BY ALL"},
+      {"line":146,"stage":5,"input":1,"ordered":true,"sql":"SELECT x.* FROM stdin o, LATERAL (SELECT o.*) x ORDER BY ALL"},
+      {"line":188,"stage":5,"input":0,"fails":true,"sql":"SELECT * FROM stdin o, LATERAL (SELECT *) x"},
+      {"line":204,"stage":5,"input":0,"fails":true,"sql":"WITH c AS (SELECT o.*) SELECT * FROM stdin o, c"},
+      {"line":215,"stage":5,"input":0,"fails":true,"sql":"SELECT * FROM stdin o, LATERAL (SELECT o.* EXCLUDE (missing)) x"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/lateral/test_lateral_join.test",
+    "inputs": [
+      {"students":[{"id":1,"name":"Mark","major":"CS","year":2017},{"id":2,"name":"Dirk","major":"CS","year":2017}],"exams":[{"sid":1,"course":"Database Systems","curriculum":"CS","grade":10,"year":2015},{"sid":1,"course":"Graphics","curriculum":"CS","grade":9,"year":2016},{"sid":2,"course":"Database Systems","curriculum":"CS","grade":7,"year":2015},{"sid":2,"course":"Graphics","curriculum":"CS","grade":7,"year":2016}]}
+    ],
+    "cases": [
+      {"line":197,"stage":5,"input":0,"ordered":true,"sql":"SELECT name, total FROM stdin.students JOIN LATERAL (SELECT SUM(grade) AS total FROM stdin.exams WHERE exams.sid=students.id) grades ON true ORDER BY total DESC"},
+      {"line":204,"stage":5,"input":0,"ordered":true,"sql":"SELECT name, total FROM stdin.students, (SELECT SUM(grade) AS total FROM stdin.exams WHERE exams.sid=students.id) grades ORDER BY total DESC"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/correlated_cte_definition_subquery.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":23,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (WITH c AS (SELECT (SELECT v) AS r FROM (SELECT 1 AS v) s) SELECT r + i1.i FROM c) FROM stdin i1 ORDER BY i NULLS FIRST"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/correlated_grouped_expression.test",
+    "inputs": [
+      {"stores":[{"day":"2024-01-01","is_open":1},{"day":"2024-01-01","is_open":1},{"day":"2024-01-02","is_open":0}],"orders":[{"order_id":1,"created_at":"2024-01-01 10:00:00"},{"order_id":2,"created_at":"2024-01-01 12:00:00"},{"order_id":3,"created_at":"2024-01-02 09:00:00"},{"order_id":4,"created_at":null}]},
+      [{"x":-1},{"x":1},{"x":1},{"x":2},{"x":null}],
+      {"u":[{"x":5}],"t":[{"x":-1},{"x":1},{"x":1},{"x":2},{"x":null}]},
+      {"targets":[{"day":"2024-01-01","region":"east","target":25},{"day":"2024-01-01","region":"west","target":35},{"day":"2024-01-02","region":"east","target":45},{"day":"2024-01-02","region":"west","target":100},{"day":"2024-01-03","region":"east","target":60},{"day":"2024-01-03","region":"west","target":10},{"day":null,"region":"east","target":1}],"sales":[{"id":1,"ts":"2024-01-01 08:00:00","region":"east","amount":10},{"id":2,"ts":"2024-01-01 17:00:00","region":"east","amount":20},{"id":3,"ts":"2024-01-01 12:00:00","region":"west","amount":30},{"id":4,"ts":"2024-01-02 09:00:00","region":"east","amount":40},{"id":5,"ts":"2024-01-02 20:00:00","region":"west","amount":50},{"id":6,"ts":"2024-01-02 21:00:00","region":"west","amount":60},{"id":7,"ts":"2024-01-03 10:00:00","region":"east","amount":70},{"id":8,"ts":null,"region":"east","amount":80},{"id":9,"ts":"2024-01-03 11:00:00","region":null,"amount":90}]},
+      {"sales":[{"id":1,"ts":"2024-01-01 08:00:00","region":"east","amount":10},{"id":2,"ts":"2024-01-01 17:00:00","region":"east","amount":20},{"id":3,"ts":"2024-01-01 12:00:00","region":"west","amount":30},{"id":4,"ts":"2024-01-02 09:00:00","region":"east","amount":40},{"id":5,"ts":"2024-01-02 20:00:00","region":"west","amount":50},{"id":6,"ts":"2024-01-02 21:00:00","region":"west","amount":60},{"id":7,"ts":"2024-01-03 10:00:00","region":"east","amount":70},{"id":8,"ts":null,"region":"east","amount":80},{"id":9,"ts":"2024-01-03 11:00:00","region":null,"amount":90}],"targets":[{"day":"2024-01-01","region":"east","target":25},{"day":"2024-01-01","region":"west","target":35},{"day":"2024-01-02","region":"east","target":45},{"day":"2024-01-02","region":"west","target":100},{"day":"2024-01-03","region":"east","target":60},{"day":"2024-01-03","region":"west","target":10},{"day":null,"region":"east","target":1}]},
+      [{"id":1,"ts":"2024-01-01 08:00:00","region":"east","amount":10},{"id":2,"ts":"2024-01-01 17:00:00","region":"east","amount":20},{"id":3,"ts":"2024-01-01 12:00:00","region":"west","amount":30},{"id":4,"ts":"2024-01-02 09:00:00","region":"east","amount":40},{"id":5,"ts":"2024-01-02 20:00:00","region":"west","amount":50},{"id":6,"ts":"2024-01-02 21:00:00","region":"west","amount":60},{"id":7,"ts":"2024-01-03 10:00:00","region":"east","amount":70},{"id":8,"ts":null,"region":"east","amount":80},{"id":9,"ts":"2024-01-03 11:00:00","region":null,"amount":90}]
+    ],
+    "cases": [
+      {"line":18,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT o.created_at::date AS day, count(*) AS orders,\n       (SELECT sum(s.is_open) FROM stdin.stores s WHERE s.day = o.created_at::date) AS open_stores\nFROM stdin.orders o\nGROUP BY 1\nORDER BY 1 NULLS LAST"},
+      {"line":35,"stage":3,"gaps":["cast to another type","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT x::BIGINT, (SELECT x::BIGINT) FROM stdin GROUP BY 1 ORDER BY 1 NULLS LAST"},
+      {"line":43,"stage":4,"gaps":["number function","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT abs(x), (SELECT abs(x)) FROM stdin GROUP BY 1 ORDER BY 1 NULLS LAST"},
+      {"line":50,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT x + 1, (SELECT x + 1) FROM stdin GROUP BY 1 ORDER BY 1 NULLS LAST"},
+      {"line":58,"stage":3,"gaps":["cast to another type","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT x::BIGINT, (SELECT 1 WHERE x::BIGINT > 0) FROM stdin GROUP BY 1 ORDER BY 1 NULLS LAST"},
+      {"line":67,"stage":4,"gaps":["arithmetic","cast to another type","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT x::BIGINT, (SELECT x::BIGINT * 10 + 1) FROM stdin GROUP BY 1 ORDER BY 1 NULLS LAST"},
+      {"line":75,"stage":3,"gaps":["cast to another type","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT x::BIGINT, (SELECT x::BIGINT) FROM stdin GROUP BY x::BIGINT ORDER BY 1 NULLS LAST"},
+      {"line":83,"stage":3,"gaps":["cast to another type","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT x::BIGINT AS g, (SELECT x::BIGINT) FROM stdin GROUP BY g ORDER BY 1 NULLS LAST"},
+      {"line":92,"stage":3,"gaps":["cast to another type","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT t.x::BIGINT, (SELECT t.x::BIGINT) FROM stdin AS t GROUP BY 1 ORDER BY 1 NULLS LAST"},
+      {"line":101,"stage":3,"gaps":["cast to another type","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT x::BIGINT, (SELECT (SELECT x::BIGINT)) FROM stdin GROUP BY 1 ORDER BY 1 NULLS LAST"},
+      {"line":110,"stage":3,"gaps":["cast to another type","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT x::BIGINT FROM stdin GROUP BY 1 HAVING (SELECT x::BIGINT > 0) ORDER BY 1"},
+      {"line":123,"stage":3,"gaps":["cast to another type","subquery over a table"],"input":2,"ordered":true,"sql":"SELECT x::BIGINT, (SELECT x::BIGINT FROM stdin.u) FROM stdin.t GROUP BY 1 ORDER BY 1 NULLS LAST"},
+      {"line":132,"stage":4,"gaps":["arithmetic","cast to another type","subquery over a table"],"input":2,"ordered":true,"sql":"SELECT x::BIGINT, (SELECT max(t.x::BIGINT + u.x) FROM stdin.u) FROM stdin.t GROUP BY 1 ORDER BY 1 NULLS LAST"},
+      {"line":141,"stage":3,"gaps":["cast to another type","subquery over a table"],"input":1,"fails":true,"sql":"SELECT x::BIGINT, (SELECT x::INTEGER) FROM stdin GROUP BY 1"},
+      {"line":146,"stage":4,"gaps":["cast to another type","number function","subquery over a table"],"input":1,"fails":true,"sql":"SELECT x::BIGINT, (SELECT abs(x)) FROM stdin GROUP BY 1"},
+      {"line":152,"stage":4,"gaps":["cast to another type","list literal","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT x::BIGINT, (SELECT list_transform([1, 2], lambda x: x::BIGINT)) FROM stdin GROUP BY 1 ORDER BY 1 NULLS LAST"},
+      {"line":217,"stage":4,"gaps":["subquery over a table"],"input":3,"ordered":true,"sql":"SELECT s.ts::DATE AS day, upper(s.region) AS r, sum(s.amount) AS total,\n       (SELECT t.target FROM stdin.targets t WHERE t.day = s.ts::DATE AND upper(t.region) = upper(s.region)) AS target\nFROM stdin.sales s GROUP BY 1, 2 ORDER BY 1 NULLS LAST, 2 NULLS LAST"},
+      {"line":231,"stage":3,"gaps":["subquery over a table"],"input":3,"ordered":true,"sql":"SELECT ts::DATE AS day, count(*) AS n,\n       (SELECT sum(t.target) FROM stdin.targets t WHERE t.day = ts::DATE) AS day_target,\n       (SELECT count(*) FROM stdin.targets t WHERE t.day < ts::DATE) AS earlier_days\nFROM stdin.sales GROUP BY 1 ORDER BY 1 NULLS LAST"},
+      {"line":243,"stage":3,"gaps":["subquery over a table"],"input":4,"ordered":true,"sql":"SELECT ts::DATE AS day, sum(amount) AS total\nFROM stdin.sales GROUP BY 1\nHAVING sum(amount) > (SELECT sum(t.target) FROM stdin.targets t WHERE t.day = ts::DATE)\nORDER BY 1"},
+      {"line":253,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":5,"ordered":true,"sql":"SELECT s.amount // 25 AS bucket, count(*) AS n, list(s.id ORDER BY s.id) AS ids,\n       (SELECT s.amount // 25 * 25) AS lower_bound,\n       (SELECT count(*) FROM stdin s2 WHERE s2.amount // 25 = s.amount // 25) AS same_bucket\nFROM stdin s GROUP BY 1 ORDER BY 1"},
+      {"line":278,"stage":5,"gaps":["subquery over a table"],"input":3,"ordered":true,"sql":"SELECT s.ts::DATE AS day, upper(s.region) AS r,\n       EXISTS (SELECT 1 FROM stdin.targets t WHERE t.day = s.ts::DATE AND t.target > 40) AS big_target,\n       s.ts::DATE IN (SELECT t.day FROM stdin.targets t WHERE upper(t.region) = upper(s.region)) AS has_target,\n       upper(s.region) = ANY (SELECT upper(t.region) FROM stdin.targets t WHERE t.day = s.ts::DATE) AS region_target\nFROM stdin.sales s GROUP BY 1, 2 ORDER BY 1 NULLS LAST, 2 NULLS LAST"},
+      {"line":294,"stage":5,"gaps":["subquery over a table"],"input":3,"ordered":true,"sql":"SELECT s.ts::DATE AS day, t.region, sum(s.amount) AS total, max(t.target) AS target,\n       (SELECT count(*) FROM stdin.targets t2 WHERE t2.day = s.ts::DATE) AS targets_that_day\nFROM stdin.sales s JOIN stdin.targets t ON t.day = s.ts::DATE AND t.region = s.region\nGROUP BY 1, 2 ORDER BY 1, 2"},
+      {"line":324,"stage":3,"gaps":["subquery over a table"],"input":3,"ordered":true,"sql":"SELECT ts::DATE AS day, (SELECT t.target FROM stdin.targets t WHERE t.day = ts::DATE AND t.region = 'east') AS east_target\nFROM stdin.sales GROUP BY day ORDER BY east_target NULLS LAST"},
+      {"line":334,"stage":3,"gaps":["subquery over a table"],"input":3,"ordered":true,"sql":"SELECT ts::DATE AS day,\n       (SELECT list(t.target ORDER BY t.target) FROM stdin.targets t WHERE t.day = ts::DATE GROUP BY t.day) AS targets\nFROM stdin.sales GROUP BY 1 ORDER BY 1 NULLS LAST"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/correlated_scope_resolution.test",
+    "inputs": [
+      [{"one":1}],
+      [{"i":1},{"i":2},{"i":3},{"i":null}],
+      [{"l":[1,2]},{"l":[3]}]
+    ],
+    "cases": [
+      {"line":26,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT (SELECT SUM(1)) FROM stdin"},
+      {"line":32,"stage":3,"gaps":["subquery over a table"],"input":1,"sql":"SELECT (SELECT SUM(i1.i)) FROM stdin i1"},
+      {"line":39,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT (SELECT SUM(i2.i + i1.i) FROM stdin i2) FROM stdin i1 ORDER BY 1"},
+      {"line":48,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT (SELECT i2.i + i1.i FROM stdin i2 WHERE i2.i = 1) FROM stdin i1 ORDER BY 1"},
+      {"line":58,"stage":3,"gaps":["subquery over a table"],"input":1,"fails":true,"sql":"SELECT i, (SELECT SUM(i1.i)) FROM stdin i1"},
+      {"line":64,"stage":3,"gaps":["subquery over a table"],"input":1,"sql":"SELECT MIN(i), (SELECT SUM(i1.i)) FROM stdin i1"},
+      {"line":70,"stage":3,"gaps":["subquery over a table"],"input":1,"fails":true,"sql":"SELECT SUM((SELECT SUM(i))) FROM stdin"},
+      {"line":76,"stage":3,"gaps":["subquery over a table"],"input":0,"fails":true,"sql":"SELECT (WITH t3 AS (SELECT 3 WHERE count(*)) SELECT 0 FROM t3) FROM stdin"},
+      {"line":83,"stage":3,"gaps":["subquery over a table"],"input":1,"fails":true,"sql":"SELECT * FROM stdin i1 WHERE (SELECT SUM(i1.i) > 0)"},
+      {"line":88,"stage":3,"gaps":["subquery over a table"],"input":1,"fails":true,"sql":"SELECT 1 FROM stdin i1 GROUP BY (SELECT SUM(i1.i))"},
+      {"line":93,"stage":5,"input":1,"fails":true,"sql":"SELECT * FROM stdin i1, (SELECT SUM(i1.i)) t(s)"},
+      {"line":110,"stage":3,"gaps":["subquery over a table"],"input":1,"fails":true,"sql":"SELECT * FROM stdin i1 WHERE (SELECT SUM(nonexistent_col) > 0)"},
+      {"line":147,"stage":3,"gaps":["subquery over a table"],"input":2,"ordered":true,"sql":"SELECT (SELECT SUM(u) FROM (SELECT UNNEST(l1.l) u)) FROM stdin l1 ORDER BY 1"},
+      {"line":181,"stage":4,"gaps":["arithmetic","list literal","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT (SELECT SUM(list_transform([1, 2], lambda i: i + 1)[1])) FROM stdin i1 ORDER BY 1"},
+      {"line":190,"stage":4,"gaps":["arithmetic","list literal","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT (SELECT SUM(list_transform([1, 2], lambda unshadowed: unshadowed + 1)[1])) FROM stdin i1 ORDER BY 1"},
+      {"line":200,"stage":4,"gaps":["arithmetic","list literal","subquery over a table"],"input":1,"sql":"SELECT (SELECT SUM(list_transform([1, 2], lambda i: i + i1.i)[1])) FROM stdin i1"},
+      {"line":205,"stage":4,"gaps":["arithmetic","list literal","subquery over a table"],"input":1,"sql":"SELECT (SELECT SUM(list_transform([1, 2], lambda unshadowed: unshadowed + i1.i)[1])) FROM stdin i1"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/order_by_correlated.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":16,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (\n\tSELECT * FROM stdin WHERE i>i1.i ORDER BY i ASC NULLS FIRST LIMIT 1\n) top\nFROM stdin i1\nORDER BY i"},
+      {"line":28,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (\n\tSELECT * FROM stdin WHERE i>i1.i ORDER BY i DESC NULLS FIRST LIMIT 1\n) top\nFROM stdin i1\nORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/pg_grouping_expression_references.test",
+    "inputs": [
+      [{"q1":123,"q2":456},{"q1":123,"q2":4567890123456789},{"q1":4567890123456789,"q2":123},{"q1":4567890123456789,"q2":4567890123456789},{"q1":4567890123456789,"q2":-4567890123456789}]
+    ],
+    "cases": [
+      {"line":42,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"select q1, (select q1) as ss\nfrom stdin i81 full outer join stdin i82 using (q1)\ngroup by q1 order by q1"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_complex_correlated_subquery.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":16,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT s1.i FROM (SELECT * FROM stdin WHERE i=i1.i) s1) AS j FROM stdin i1 ORDER BY i"},
+      {"line":25,"stage":5,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT s1.i FROM (SELECT i FROM stdin WHERE i=i1.i) s1 INNER JOIN (SELECT i FROM stdin WHERE i=4-i1.i) s2 ON s1.i>s2.i) AS j FROM stdin i1 ORDER BY i"},
+      {"line":34,"stage":5,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT s1.i FROM stdin s1, stdin s2 WHERE s1.i=s2.i AND s1.i=4-i1.i) AS j FROM stdin i1 ORDER BY i"},
+      {"line":43,"stage":5,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT s1.i FROM stdin s1 INNER JOIN stdin s2 ON s1.i=s2.i AND s1.i=4-i1.i) AS j FROM stdin i1 ORDER BY i"},
+      {"line":52,"stage":5,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin s1 INNER JOIN stdin s2 ON (SELECT 2*SUM(i)*s1.i FROM stdin)=(SELECT SUM(i)*s2.i FROM stdin) ORDER BY s1.i"},
+      {"line":58,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin s1 INNER JOIN stdin s2 ON (SELECT s1.i=s2.i) ORDER BY s1.i"},
+      {"line":65,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin s1 INNER JOIN stdin s2 ON (SELECT s1.i=i FROM stdin WHERE s2.i=i) ORDER BY s1.i"},
+      {"line":73,"stage":5,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin s1 LEFT OUTER JOIN stdin s2 ON (SELECT 2*SUM(i)*s1.i FROM stdin)=(SELECT SUM(i)*s2.i FROM stdin) ORDER BY s1.i"},
+      {"line":82,"stage":5,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin s1 LEFT OUTER JOIN stdin s2 ON (SELECT CASE WHEN s1.i+s2.i>10 THEN TRUE ELSE FALSE END) ORDER BY s1.i"},
+      {"line":91,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin s1 LEFT OUTER JOIN stdin s2 ON s1.i=s2.i AND (SELECT CASE WHEN s2.i>2 THEN TRUE ELSE FALSE END) ORDER BY s1.i"},
+      {"line":100,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT *\nFROM stdin s1\nLEFT OUTER JOIN stdin s2\n\tON s1.i=s2.i AND (SELECT CASE WHEN s1.i>2 THEN TRUE ELSE FALSE END)\nORDER BY s1.i"},
+      {"line":113,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i,\n\t(SELECT SUM(s2.i)\n\t FROM stdin s1\n\t LEFT OUTER JOIN stdin s2\n\t   ON s1.i=s2.i AND EXISTS(SELECT 1 WHERE i1.i > 1)) AS j\nFROM stdin i1\nORDER BY i"},
+      {"line":128,"stage":5,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT SUM(s1.i) FROM stdin s1 LEFT OUTER JOIN stdin s2 ON s1.i=s2.i OR s1.i=i1.i-1) AS j FROM stdin i1 ORDER BY i"},
+      {"line":139,"stage":5,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT SUM(s1.i) FROM stdin s1 FULL OUTER JOIN stdin s2 ON s1.i=s2.i OR s1.i=i1.i-1) AS j FROM stdin i1 ORDER BY i"},
+      {"line":149,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT row_number() OVER (ORDER BY i)) FROM stdin i1 ORDER BY i"},
+      {"line":158,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i1.i,\n\t(SELECT SUM(s1.i)\n\t FROM stdin s1\n\t WHERE s1.i = i1.i\n\t   AND s1.i = ANY (SELECT i2.i FROM stdin i2 WHERE i2.i = s1.i))\nFROM stdin i1\nORDER BY i1.i"},
+      {"line":173,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i1.i,\n\t(SELECT SUM(s1.i)\n\t FROM stdin s1\n\t WHERE s1.i = i1.i\n\t   AND EXISTS (SELECT 1 FROM stdin i2 WHERE i2.i = s1.i))\nFROM stdin i1\nORDER BY i1.i"},
+      {"line":223,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT (SELECT SUM(i) FROM stdin)+42+i1.i) AS j FROM stdin i1 ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_complex_nested_correlated_subquery.test",
+    "inputs": [
+      [{"a":1,"b":2,"c":3,"d":4,"e":"5","f":"1992-01-01","g":"1992-01-01 00:00:00"}]
+    ],
+    "cases": [
+      {"line":12,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"sql":"SELECT EXISTS(SELECT t1.b+t1.c) FROM stdin t1"},
+      {"line":17,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"sql":"SELECT t1.c+(SELECT t1.b FROM stdin t2 WHERE EXISTS(SELECT t1.b+t2.a)) FROM stdin t1"},
+      {"line":22,"stage":5,"gaps":["a type in front of a string","arithmetic","subquery over a table"],"input":0,"sql":"SELECT 1 FROM stdin t1 JOIN stdin t2 ON (t1.d=t2.d) WHERE EXISTS(SELECT t1.c FROM stdin t3 WHERE t1.d+t3.c<100 AND EXISTS(SELECT t2.f < DATE '2000-01-01'))"},
+      {"line":27,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT EXISTS(SELECT 1 WHERE (t1.c>100 OR 1) AND t1.d<100) FROM stdin t1"},
+      {"line":32,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT EXISTS(SELECT t1.c,t1.d WHERE t1.d<100) FROM stdin t1"},
+      {"line":37,"stage":5,"gaps":["subquery over a table"],"input":0,"sql":"SELECT * FROM stdin t1 LEFT JOIN stdin t2 ON (SELECT t2.a)<100"},
+      {"line":42,"stage":5,"gaps":["subquery over a table"],"input":0,"sql":"SELECT * FROM stdin t1 LEFT JOIN stdin t2 ON (SELECT t2.a)>100"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_correlated_aggregate_correlation_key.test",
+    "inputs": [
+      [{"v":1},{"v":2},{"v":null}],
+      {"s":[{"w":1}],"t":[{"v":1},{"v":2},{"v":null}]},
+      {"s2":[{"w":1},{"w":1}],"t2":[{"v":1},{"v":1},{"v":2},{"v":null}]}
+    ],
+    "cases": [
+      {"line":46,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT v, (SELECT (SELECT count(p)) FROM (SELECT t.v AS p) sc0) FROM stdin AS t ORDER BY v NULLS LAST"},
+      {"line":54,"stage":3,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT v, (SELECT (SELECT count(p)) FROM (SELECT s.w AS p FROM stdin.s WHERE s.w = t.v) sc0) FROM stdin.t ORDER BY v NULLS LAST"},
+      {"line":62,"stage":3,"gaps":["cast to another type","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT v, (\n  SELECT r.ret FROM (\n    SELECT CAST((SELECT count(p)) AS BIGINT) AS ret\n    FROM (SELECT s.w AS p FROM stdin.s WHERE s.w = t.v) AS sc0\n  ) AS r\n)\nFROM stdin.t ORDER BY v NULLS LAST"},
+      {"line":89,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT v, (SELECT (SELECT count(p) + count(p + 1)) FROM (SELECT s.w AS p FROM stdin.s WHERE s.w = t.v) sc0) FROM stdin.t ORDER BY v NULLS LAST"},
+      {"line":129,"stage":3,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT v, (SELECT (SELECT (SELECT count(p))) FROM (SELECT s.w AS p FROM stdin.s WHERE s.w = t.v) sc0) FROM stdin.t ORDER BY v NULLS LAST"},
+      {"line":137,"stage":5,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT v, (SELECT v IN (SELECT count(p)) FROM (SELECT s.w AS p FROM stdin.s WHERE s.w = t.v) sc0) FROM stdin.t ORDER BY v NULLS LAST"},
+      {"line":145,"stage":3,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT v, (SELECT EXISTS(SELECT 1 WHERE (SELECT count(p)) > 0) FROM (SELECT s.w AS p FROM stdin.s WHERE s.w = t.v) sc0) FROM stdin.t ORDER BY v NULLS LAST"},
+      {"line":153,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT v, (SELECT count(p) + (SELECT count(p)) FROM (SELECT s.w AS p FROM stdin.s WHERE s.w = t.v) sc0) FROM stdin.t ORDER BY v NULLS LAST"},
+      {"line":161,"stage":3,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT v, (SELECT (SELECT count(p)) = 0 FROM (SELECT s.w AS p FROM stdin.s WHERE s.w = t.v) sc0) FROM stdin.t ORDER BY v NULLS LAST"},
+      {"line":197,"stage":3,"gaps":["subquery over a table"],"input":2,"ordered":true,"sql":"SELECT v, (SELECT (SELECT count(p)) FROM (SELECT s2.w AS p FROM stdin.s2 WHERE s2.w = t2.v) sc0) FROM stdin.t2 ORDER BY v NULLS LAST"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_correlated_count_nested_subquery.test",
+    "inputs": [
+      {"a":[{"x":1},{"x":2}],"w":[{"x":1},{"x":5}]},
+      {"b":[{"x":1},{"x":2},{"x":3}],"a":[{"x":1},{"x":2}],"w":[{"x":1},{"x":5}]}
+    ],
+    "cases": [
+      {"line":24,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT (SELECT count(*) + (SELECT w.x) FROM stdin.a WHERE a.x = w.x) FROM stdin.w ORDER BY w.x"},
+      {"line":30,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT (SELECT count(*) + (SELECT count(*) FROM stdin.b WHERE b.x = w.x) FROM stdin.a WHERE a.x = w.x) FROM stdin.w ORDER BY w.x"},
+      {"line":36,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT (SELECT count(*) + (SELECT count(*) FROM stdin.b WHERE b.x >= w.x) FROM stdin.a WHERE a.x >= w.x) FROM stdin.w ORDER BY w.x"},
+      {"line":42,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT (SELECT count(*) + (SELECT w.x) FROM stdin.a HAVING count(*) > 0) FROM stdin.w ORDER BY w.x"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_correlated_grouping_set.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":16,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT COUNT(*) FROM (SELECT i1.i FROM stdin GROUP BY GROUPING SETS(i1.i)) tbl) AS j FROM stdin i1 ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_correlated_having.test",
+    "inputs": [
+      {"inner_values":[{"i":1}],"outer_values":[{"i":1},{"i":2}]}
+    ],
+    "cases": [
+      {"line":18,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT outer_values.i,\n       EXISTS (SELECT 1 FROM stdin.inner_values WHERE inner_values.i = outer_values.i HAVING true),\n       (SELECT 1 FROM stdin.inner_values WHERE inner_values.i = outer_values.i HAVING true),\n       EXISTS (SELECT 1 FROM stdin.inner_values WHERE inner_values.i = outer_values.i HAVING false),\n       (SELECT 1 FROM stdin.inner_values WHERE inner_values.i = outer_values.i HAVING false)\nFROM stdin.outer_values\nORDER BY outer_values.i"},
+      {"line":30,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT outer_values.i,\n       (SELECT 7 FROM stdin.inner_values WHERE inner_values.i = outer_values.i HAVING sum(inner_values.i) IS NULL),\n       (SELECT outer_values.i FROM stdin.inner_values WHERE inner_values.i = outer_values.i HAVING true),\n       (SELECT sum(inner_values.i) FROM stdin.inner_values WHERE inner_values.i = outer_values.i),\n       (SELECT coalesce(sum(inner_values.i), 42)\n        FROM stdin.inner_values WHERE inner_values.i = outer_values.i HAVING true),\n       (SELECT sum(inner_values.i) IS NULL\n        FROM stdin.inner_values WHERE inner_values.i = outer_values.i HAVING true)\nFROM stdin.outer_values\nORDER BY outer_values.i"},
+      {"line":45,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT outer_values.i,\n       EXISTS (SELECT sum(inner_values.i) FROM stdin.inner_values WHERE inner_values.i = outer_values.i HAVING true),\n       1 IN (SELECT sum(inner_values.i) FROM stdin.inner_values WHERE inner_values.i = outer_values.i HAVING true)\nFROM stdin.outer_values\nORDER BY outer_values.i"},
+      {"line":84,"stage":4,"gaps":["cast to another type","subquery over a table"],"input":0,"fails":true,"sql":"SELECT (SELECT CAST(CASE WHEN sum(inner_values.i) IS NULL THEN 'invalid' ELSE '1' END AS INTEGER)\n        FROM stdin.inner_values\n        WHERE inner_values.i = outer_values.i)\nFROM stdin.outer_values\nWHERE outer_values.i = 2"},
+      {"line":93,"stage":3,"gaps":["cast to another type","subquery over a table"],"input":0,"fails":true,"sql":"SELECT (SELECT sum(inner_values.i)\n        FROM stdin.inner_values\n        WHERE inner_values.i = outer_values.i\n        HAVING CAST('invalid' AS BOOLEAN))\nFROM stdin.outer_values\nWHERE outer_values.i = 2"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_correlated_subquery.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":16,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT 42+i1.i) AS j FROM stdin i1 ORDER BY i"},
+      {"line":25,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i FROM stdin i1 ORDER BY (SELECT 100-i1.i)"},
+      {"line":34,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"fails":true,"sql":"SELECT i, (SELECT 42+i1.i FROM stdin) AS j FROM stdin i1 ORDER BY i"},
+      {"line":54,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT 42+i1.i FROM stdin LIMIT 1) AS j FROM stdin i1 ORDER BY i"},
+      {"line":63,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT 42+i1.i FROM stdin LIMIT 0) AS j FROM stdin i1 ORDER BY i"},
+      {"line":72,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT i FROM stdin WHERE 1=0 AND i1.i=i) AS j FROM stdin i1 ORDER BY i"},
+      {"line":81,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, EXISTS(SELECT i FROM stdin WHERE 1=0 AND i1.i=i) AS j FROM stdin i1 ORDER BY i"},
+      {"line":90,"stage":5,"input":0,"ordered":true,"sql":"SELECT i, i=ANY(SELECT i FROM stdin WHERE 1=0 AND i1.i=i) AS j FROM stdin i1 ORDER BY i"},
+      {"line":99,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT i+i1.i FROM stdin ORDER BY ALL LIMIT 1 OFFSET 1) AS j FROM stdin i1 ORDER BY i"},
+      {"line":135,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT i+i1.i FROM stdin ORDER BY i NULLS LAST LIMIT 1) AS j FROM stdin i1 ORDER BY i"},
+      {"line":143,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT i+i1.i FROM stdin ORDER BY i NULLS LAST LIMIT 1 OFFSET 1) AS j FROM stdin i1 ORDER BY i"},
+      {"line":152,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT 42 WHERE i1.i>2) AS j FROM stdin i1 ORDER BY i"},
+      {"line":161,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT 42 WHERE i1.i IS NULL) AS j FROM stdin i1 ORDER BY i"},
+      {"line":170,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT i+i1.i FROM stdin WHERE i=1) AS j FROM stdin i1 ORDER BY i"},
+      {"line":179,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT i FROM stdin WHERE i=i1.i) AS j FROM stdin i1 ORDER BY i"},
+      {"line":188,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT i+1 FROM stdin WHERE i=i1.i) AS j FROM stdin i1 ORDER BY i"},
+      {"line":197,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT 42 FROM stdin WHERE i=i1.i) AS j FROM stdin i1 ORDER BY i"},
+      {"line":205,"stage":4,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT CASE WHEN sum(i) > 1 THEN 0 ELSE 1 END FROM stdin WHERE i=i1.i) FROM stdin i1 ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_correlated_subquery_cte.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":18,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (WITH i2 AS (SELECT 42+i1.i AS j) SELECT j FROM i2) AS j FROM stdin i1 ORDER BY i"},
+      {"line":107,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i FROM stdin i1 ORDER BY (WITH i2 AS (SELECT 100-i1.i as j) SELECT j FROM i2)"},
+      {"line":116,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"fails":true,"sql":"SELECT i, (WITH i2 AS (SELECT 42+i1.i AS j FROM stdin) SELECT j FROM i2) AS j FROM stdin i1 ORDER BY i"},
+      {"line":133,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (WITH i2 AS (SELECT 42+i1.i AS j FROM stdin) SELECT j FROM i2 LIMIT 1) AS j FROM stdin i1 ORDER BY i"},
+      {"line":142,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (WITH i2 AS (SELECT 42+i1.i AS j FROM stdin) SELECT j FROM i2 LIMIT 0) AS j FROM stdin i1 ORDER BY i"},
+      {"line":151,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (WITH i2 AS (SELECT i FROM stdin WHERE 1=0 AND i1.i=i) SELECT i FROM i2) AS j FROM stdin i1 ORDER BY i"},
+      {"line":160,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, EXISTS(WITH i2 AS (SELECT i FROM stdin WHERE 1=0 AND i1.i=i) SELECT i FROM i2) AS j FROM stdin i1 ORDER BY i"},
+      {"line":169,"stage":5,"input":0,"ordered":true,"sql":"SELECT i, i=ANY(WITH i2 AS (SELECT i FROM stdin WHERE 1=0 AND i1.i=i) SELECT i FROM i2) AS j FROM stdin i1 ORDER BY i"},
+      {"line":178,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (WITH i2 AS (SELECT i+i1.i FROM stdin ORDER BY ALL LIMIT 1 OFFSET 1) SELECT * FROM i2) AS j FROM stdin i1 ORDER BY i"},
+      {"line":187,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (WITH i2 AS (SELECT i+i1.i FROM stdin ORDER BY 1 NULLS LAST LIMIT 1 OFFSET 1) SELECT * FROM i2) AS j FROM stdin i1 ORDER BY i"},
+      {"line":196,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (WITH i2 AS (SELECT 42 WHERE i1.i>2) SELECT * FROM i2) AS j FROM stdin i1 ORDER BY i"},
+      {"line":205,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (WITH i2 AS (SELECT 42 WHERE i1.i IS NULL) SELECT * FROM i2) AS j FROM stdin i1 ORDER BY i"},
+      {"line":214,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (WITH i2 AS (SELECT i+i1.i FROM stdin WHERE i=1) SELECT * FROM i2) AS j FROM stdin i1 ORDER BY i"},
+      {"line":223,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (WITH i2 AS (SELECT i FROM stdin WHERE i=i1.i) SELECT * FROM i2) AS j FROM stdin i1 ORDER BY i"},
+      {"line":232,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (WITH i2 AS (SELECT i+1 FROM stdin WHERE i=i1.i) SELECT * FROM i2) AS j FROM stdin i1 ORDER BY i"},
+      {"line":241,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (WITH i2 AS (SELECT 42 FROM stdin WHERE i=i1.i) SELECT * FROM i2) AS j FROM stdin i1 ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_correlated_subquery_where.test",
+    "inputs": [
+      [{"id":1,"b":22},{"id":1,"b":21},{"id":2,"b":22}]
+    ],
+    "cases": [
+      {"line":10,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT * FROM stdin AS test WHERE b=(SELECT MIN(b) FROM stdin AS a WHERE a.id=test.id)"},
+      {"line":17,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT * FROM stdin AS test WHERE b=(SELECT MIN(b) FROM stdin AS a WHERE a.id=test.id AND a.id < test.b)"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_count_star_subquery.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":16,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT i FROM stdin i2 WHERE i=(SELECT SUM(i) FROM stdin i2 WHERE i2.i>i1.i)) FROM stdin i1 ORDER BY 1"},
+      {"line":24,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT SUM(i) IS NULL FROM stdin i2 WHERE i2.i>i1.i) FROM stdin i1 ORDER BY i"},
+      {"line":32,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT COUNT(*) FROM stdin i2 WHERE i2.i>i1.i) FROM stdin i1 ORDER BY i"},
+      {"line":40,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT COUNT(i) FROM stdin i2 WHERE i2.i>i1.i OR i2.i IS NULL) FROM stdin i1 ORDER BY i"},
+      {"line":48,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT COUNT(*) FROM stdin i2 WHERE i2.i>i1.i OR i2.i IS NULL) FROM stdin i1 ORDER BY i"},
+      {"line":56,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT COUNT(*) FROM stdin i2 WHERE i2.i>i1.i OR (i1.i IS NULL AND i2.i IS NULL)) FROM stdin i1 ORDER BY i"},
+      {"line":64,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i FROM stdin i1 WHERE (SELECT COUNT(*) FROM stdin i2 WHERE i2.i>i1.i)=0 ORDER BY i"},
+      {"line":70,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT i FROM stdin i2 WHERE i-2=(SELECT COUNT(*) FROM stdin i2 WHERE i2.i>i1.i)) FROM stdin i1 ORDER BY 1"},
+      {"line":78,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT COUNT(*) FROM stdin i2 WHERE i2.i>i1.i GROUP BY i1.i) FROM stdin i1 ORDER BY i"},
+      {"line":86,"stage":4,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT CASE WHEN (SELECT COUNT(*) FROM stdin i2 WHERE i2.i>i1.i)=0 THEN 1 ELSE 0 END) FROM stdin i1 ORDER BY i"},
+      {"line":104,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT COUNT(i2.*) FROM stdin i2 WHERE i2.i>i1.i) FROM stdin i1 ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_delete_subquery.test",
+    "inputs": [
+      [{"id":1,"i":1},{"id":2,"i":2},{"id":4,"i":null}],
+      [{"id":1,"i":1},{"id":4,"i":null}]
+    ],
+    "cases": [
+      {"line":16,"stage":1,"input":0,"ordered":true,"sql":"SELECT id, i FROM stdin ORDER BY id"},
+      {"line":27,"stage":1,"input":1,"ordered":true,"sql":"SELECT id, i FROM stdin ORDER BY id"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_grouped_correlated_subquery.test",
+    "inputs": [
+      {"tbl_ProductSales":[{"ColID":1,"Product_Category":"Game","Product_Name":"Mobo Game","TotalSales":200},{"ColID":2,"Product_Category":"Game","Product_Name":"PKO Game","TotalSales":400},{"ColID":3,"Product_Category":"Fashion","Product_Name":"Shirt","TotalSales":500},{"ColID":4,"Product_Category":"Fashion","Product_Name":"Shorts","TotalSales":100}],"another_T":[{"col1":1,"col2":2,"col3":3,"col4":4,"col5":5,"col6":6,"col7":7,"col8":8},{"col1":11,"col2":22,"col3":33,"col4":44,"col5":55,"col6":66,"col7":77,"col8":88},{"col1":111,"col2":222,"col3":333,"col4":444,"col5":555,"col6":666,"col7":777,"col8":888},{"col1":1111,"col2":2222,"col3":3333,"col4":4444,"col5":5555,"col6":6666,"col7":7777,"col8":8888}]},
+      [{"col1":1,"col2":2,"col3":3,"col4":4,"col5":5,"col6":6,"col7":7,"col8":8},{"col1":11,"col2":22,"col3":33,"col4":44,"col5":55,"col6":66,"col7":77,"col8":88},{"col1":111,"col2":222,"col3":333,"col4":444,"col5":555,"col6":666,"col7":777,"col8":888},{"col1":1111,"col2":2222,"col3":3333,"col4":4444,"col5":5555,"col6":6666,"col7":7777,"col8":8888}]
+    ],
+    "cases": [
+      {"line":18,"stage":5,"input":0,"sql":"SELECT col1 IN (SELECT ColID FROM stdin.tbl_ProductSales) FROM stdin.another_T"},
+      {"line":26,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"SELECT col1 IN (SELECT ColID + col1 FROM stdin.tbl_ProductSales) FROM stdin.another_T"},
+      {"line":34,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"SELECT col1 IN (SELECT ColID + col1 FROM stdin.tbl_ProductSales) FROM stdin.another_T GROUP BY col1"},
+      {"line":42,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"SELECT col1 IN (SELECT ColID + another_T.col1 FROM stdin.tbl_ProductSales) FROM stdin.another_T GROUP BY col1"},
+      {"line":50,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT (col1 + 1) AS k, k IN (SELECT ColID + k FROM stdin.tbl_ProductSales) FROM stdin.another_T GROUP BY k ORDER BY 1"},
+      {"line":60,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"SELECT (col1 + 1) IN (SELECT ColID + (col1 + 1) FROM stdin.tbl_ProductSales) FROM stdin.another_T GROUP BY (col1 + 1)"},
+      {"line":69,"stage":4,"gaps":["arithmetic"],"input":1,"fails":true,"sql":"SELECT col1+1, col1+42 FROM stdin GROUP BY col1+1"},
+      {"line":75,"stage":5,"gaps":["arithmetic"],"input":0,"fails":true,"sql":"SELECT (col1 + 1) IN (SELECT ColID + (col1 + 42) FROM stdin.tbl_ProductSales) FROM stdin.another_T GROUP BY (col1 + 1)"},
+      {"line":94,"stage":5,"gaps":["subquery over a table"],"input":1,"sql":"SELECT CASE WHEN 1 IN (SELECT (SELECT MAX(col7))) THEN 2 ELSE NULL END FROM stdin t1"},
+      {"line":111,"stage":5,"gaps":["arithmetic","subquery over a table"],"input":0,"sql":"SELECT (SELECT MIN(ColID) FROM stdin.tbl_ProductSales INNER JOIN stdin.another_T t2 ON t1.col7 <> (SELECT MAX(t1.col1 + t3.col4) FROM stdin.another_T t3)) FROM stdin.another_T t1"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_issue_4216.test",
+    "inputs": [
+      [{"x":1,"y":1},{"x":2,"y":2}]
+    ],
+    "cases": [
+      {"line":12,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT (SELECT y FROM stdin t2 WHERE t1.x = 5) FROM stdin t1"},
+      {"line":18,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT (SELECT y FROM stdin t2 WHERE t1.x = 5) IS NULL FROM stdin t1"},
+      {"line":25,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT (SELECT y FROM stdin t2 WHERE t1.x = 5) IS NOT NULL FROM stdin t1"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_issue_6184.test",
+    "inputs": [
+      {"t1":[{"fuel_type":"natural_gas","location_country":"US"}],"t2":[{"__input_row_id":1,"__input.fuel":"natural_gas"}]}
+    ],
+    "cases": [
+      {"line":18,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT (\nSELECT NULL\n\tFROM\n\t(\n\t\tSELECT  fuel_type, location_country\n\t\tFROM stdin.\"t1\"\n\t\tWHERE \"fuel_type\" IS NOT DISTINCT FROM \"__input.fuel\"\n\t\tLIMIT 1\n\t) t1)\nFROM stdin.t2 AS __p"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_join_in_subquery.test",
+    "inputs": [
+      {"test":[{"id":1,"test_value":22},{"id":1,"test_value":21},{"id":2,"test_value":22}],"test2":[{"id":1,"test2_value":44},{"id":2,"test2_value":42}]}
+    ],
+    "cases": [
+      {"line":12,"stage":5,"gaps":["arithmetic","subquery over a table"],"input":0,"sql":"SELECT * FROM stdin.test, stdin.test2 WHERE test.id=test2.id AND test_value*test2_value=(SELECT MIN(test_value*test2_value) FROM stdin.test AS a, stdin.test2 WHERE a.id=test.id AND a.id=test2.id)"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_many_correlated_columns.test",
+    "inputs": [
+      [{"a":11,"b":1,"str":"a"},{"a":12,"b":2,"str":"b"},{"a":13,"b":3,"str":"c"}],
+      {"test2":[{"a":11,"c":1,"str2":"a"},{"a":12,"c":1,"str2":"b"},{"a":13,"c":4,"str2":"b"}],"test":[{"a":11,"b":1,"str":"a"},{"a":12,"b":2,"str":"b"},{"a":13,"b":3,"str":"c"}]},
+      {"test":[{"a":11,"b":1,"str":"a"},{"a":12,"b":2,"str":"b"},{"a":13,"b":3,"str":"c"}],"test2":[{"a":11,"c":1,"str2":"a"},{"a":12,"c":1,"str2":"b"},{"a":13,"c":4,"str2":"b"}]}
+    ],
+    "cases": [
+      {"line":22,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT a, SUM(a), (SELECT SUM(a)+SUM(t1.b) FROM stdin) FROM stdin t1 GROUP BY a ORDER BY a"},
+      {"line":30,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT (SELECT test.a+test.b+SUM(test2.a) FROM stdin.test2 WHERE str=str2) FROM stdin.test ORDER BY 1"},
+      {"line":38,"stage":3,"gaps":["subquery over a table"],"input":2,"ordered":true,"sql":"SELECT * FROM stdin.test WHERE EXISTS(SELECT * FROM stdin.test2 WHERE test.a=test2.a AND test.b<>test2.c) order by b"},
+      {"line":53,"stage":5,"input":1,"ordered":true,"sql":"SELECT str, str=ANY(SELECT str2 FROM stdin.test2) FROM stdin.test ORDER BY ALL"},
+      {"line":60,"stage":5,"input":1,"ordered":true,"sql":"SELECT str, str=ANY(SELECT str2 FROM stdin.test2 WHERE test.a<>test2.a) FROM stdin.test ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_scalar_subquery.test",
+    "inputs": [
+      [{"one":1}],
+      [{"a":11,"b":22},{"a":12,"b":21},{"a":13,"b":22}],
+      [{"a":104,"b":100,"c":102,"d":101,"e":103},{"a":107,"b":105,"c":106,"d":108,"e":109}]
+    ],
+    "cases": [
+      {"line":9,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"sql":"SELECT 1+(SELECT 1) FROM stdin"},
+      {"line":14,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT 1=(SELECT 1) FROM stdin"},
+      {"line":19,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT 1<>(SELECT 1) FROM stdin"},
+      {"line":24,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT 1=(SELECT NULL) FROM stdin"},
+      {"line":29,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT NULL=(SELECT 1) FROM stdin"},
+      {"line":35,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT (SELECT 42) FROM stdin"},
+      {"line":58,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT (SELECT 42 WHERE false LIMIT 1) FROM stdin"},
+      {"line":69,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT (SELECT (SELECT 42)) FROM stdin"},
+      {"line":118,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":1,"sql":"SELECT a*(SELECT 42) FROM stdin"},
+      {"line":134,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":2,"sql":"SELECT c-(SELECT sum(c) FROM stdin) FROM stdin"},
+      {"line":140,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":2,"sql":"SELECT CASE WHEN c>(SELECT sum(c)/count(*) FROM stdin) THEN a*2 ELSE b*10 END FROM stdin"},
+      {"line":147,"stage":3,"gaps":["subquery over a table"],"input":1,"sql":"SELECT a, (SELECT SUM(b) FROM stdin tsub WHERE test.a=tsub.a) FROM stdin AS test"},
+      {"line":154,"stage":4,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT a, (SELECT CASE WHEN test.a=11 THEN 22 ELSE NULL END) FROM stdin AS test ORDER BY a"},
+      {"line":168,"stage":4,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT a, (SELECT CASE WHEN test.a=11 THEN b ELSE NULL END FROM stdin tsub LIMIT 1) FROM stdin AS test ORDER BY a"},
+      {"line":175,"stage":3,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT * from stdin AS test where a=(SELECT MIN(a) FROM stdin t WHERE t.b=test.b) ORDER BY a"},
+      {"line":182,"stage":3,"gaps":["subquery over a table"],"input":1,"sql":"SELECT * FROM stdin AS test WHERE EXISTS (SELECT a FROM stdin ts WHERE ts.a = test.a AND b>21)"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_scalar_subquery_cte.test",
+    "inputs": [
+      [{"one":1}],
+      [{"a":11,"b":22},{"a":12,"b":21},{"a":13,"b":22}],
+      [{"a":104,"b":100,"c":102,"d":101,"e":103},{"a":107,"b":105,"c":106,"d":108,"e":109}]
+    ],
+    "cases": [
+      {"line":6,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"sql":"SELECT 1+(WITH cte AS (SELECT 1) SELECT * FROM cte) FROM stdin"},
+      {"line":11,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT 1=(WITH cte AS (SELECT 1) SELECT * FROM cte) FROM stdin"},
+      {"line":16,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT 1<>(WITH cte AS (SELECT 1) SELECT * FROM cte) FROM stdin"},
+      {"line":21,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT 1=(WITH cte AS (SELECT NULL) SELECT * FROM cte) FROM stdin"},
+      {"line":32,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT (WITH cte AS (SELECT 42) SELECT * FROM cte) FROM stdin"},
+      {"line":38,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT (WITH cte1 AS (WITH cte2 AS (SELECT 42) SELECT * FROM cte2) SELECT * FROM cte1) FROM stdin"},
+      {"line":88,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":1,"sql":"SELECT a*(WITH cte AS (SELECT 42) SELECT * FROM cte) FROM stdin"},
+      {"line":104,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":2,"sql":"SELECT c-(WITH cte AS (SELECT sum(c) FROM stdin) SELECT * FROM cte) FROM stdin"},
+      {"line":110,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":2,"sql":"SELECT CASE WHEN c>(WITH cte AS (SELECT sum(c)/count(*) FROM stdin) SELECT * FROM cte) THEN a*2 ELSE b*10 END FROM stdin"},
+      {"line":120,"stage":3,"gaps":["subquery over a table"],"input":1,"sql":"SELECT a, (WITH cte AS (SELECT SUM(b) FROM stdin tsub WHERE test.a=tsub.a) SELECT * FROM cte) FROM stdin AS test"},
+      {"line":137,"stage":4,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT a, (WITH cte AS (SELECT CASE WHEN test.a=11 THEN 22 ELSE NULL END) SELECT * FROM cte) FROM stdin AS test ORDER BY a"},
+      {"line":153,"stage":4,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT a, (WITH cte AS (SELECT CASE WHEN test.a=11 THEN b ELSE NULL END FROM stdin tsub LIMIT 1) SELECT * FROM cte) FROM stdin AS test ORDER BY a"},
+      {"line":160,"stage":3,"gaps":["subquery over a table"],"input":1,"sql":"SELECT * from stdin AS test where a=(WITH cte AS (SELECT a FROM stdin t WHERE t.b=test.b) SELECT min(a) FROM cte)"},
+      {"line":167,"stage":3,"gaps":["subquery over a table"],"input":1,"sql":"SELECT * FROM stdin AS test WHERE EXISTS (WITH cte AS (SELECT * FROM stdin ts WHERE ts.a = test.a AND b>21) SELECT a FROM cte)"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_uncorrelated_scalar_subquery.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":16,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT * FROM stdin WHERE i=(SELECT 1)"},
+      {"line":21,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT * FROM stdin WHERE i=(SELECT SUM(1))"},
+      {"line":26,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT * FROM stdin WHERE i=(SELECT MIN(i) FROM stdin)"},
+      {"line":31,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT * FROM stdin WHERE i=(SELECT MAX(i) FROM stdin)"},
+      {"line":36,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT *, (SELECT MAX(i) FROM stdin) FROM stdin ORDER BY i"},
+      {"line":45,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT (SELECT 42) AS k, MAX(i) FROM stdin GROUP BY k"},
+      {"line":51,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, MAX((SELECT 42)) FROM stdin GROUP BY i ORDER BY i"},
+      {"line":60,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT (SELECT * FROM stdin WHERE i>10) FROM stdin"},
+      {"line":72,"stage":3,"gaps":["subquery over a table"],"input":0,"fails":true,"sql":"SELECT * FROM stdin WHERE i=(SELECT i FROM stdin WHERE i IS NOT NULL ORDER BY i)"},
+      {"line":86,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT * FROM stdin WHERE i=(SELECT i FROM stdin WHERE i IS NOT NULL ORDER BY i LIMIT 1)"},
+      {"line":92,"stage":3,"gaps":["subquery over a table"],"input":0,"fails":true,"sql":"SELECT * FROM stdin WHERE i=(SELECT 1, 2)"},
+      {"line":96,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"fails":true,"sql":"SELECT * FROM stdin WHERE i=(SELECT i, i + 2 FROM stdin)"},
+      {"line":101,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT * FROM stdin WHERE EXISTS (SELECT 1, 2)"},
+      {"line":109,"stage":4,"gaps":["arithmetic","subquery over a table"],"input":0,"sql":"SELECT * FROM stdin WHERE EXISTS (SELECT i, i + 2 FROM stdin)"},
+      {"line":134,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE i > (SELECT i FROM stdin WHERE i=1) ORDER BY 1"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_uncorrelated_varchar_subquery.test",
+    "inputs": [
+      [{"v":"hello"},{"v":"world"},{"v":null}]
+    ],
+    "cases": [
+      {"line":41,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT * FROM stdin WHERE EXISTS(SELECT NULL)"},
+      {"line":48,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT * FROM stdin WHERE EXISTS(SELECT v FROM stdin WHERE v='bla')"},
+      {"line":53,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT (SELECT v FROM stdin WHERE v='hello') FROM stdin"},
+      {"line":60,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT (SELECT v FROM stdin WHERE v='bla') FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_unnest_subquery.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":7,"stage":4,"gaps":["list literal","subquery over a table"],"input":0,"sql":"SELECT (SELECT UNNEST([1])) FROM stdin"},
+      {"line":12,"stage":4,"gaps":["list literal","subquery over a table"],"input":0,"sql":"SELECT (SELECT UNNEST([NULL])) FROM stdin"},
+      {"line":17,"stage":4,"gaps":["list literal","subquery over a table"],"input":0,"sql":"SELECT (SELECT UNNEST([])) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_update_subquery.test",
+    "inputs": [
+      [{"id":1,"i":3},{"id":2,"i":3},{"id":3,"i":2},{"id":4,"i":null}],
+      [{"id":1,"i":3},{"id":2,"i":3},{"id":3,"i":3},{"id":4,"i":null}],
+      [{"id":1,"i":null},{"id":2,"i":1},{"id":3,"i":2},{"id":4,"i":3}],
+      [{"id":1,"i":null},{"id":2,"i":2},{"id":3,"i":2},{"id":4,"i":3}],
+      [{"id":1,"i":null},{"id":2,"i":null},{"id":3,"i":2},{"id":4,"i":3}]
+    ],
+    "cases": [
+      {"line":16,"stage":1,"input":0,"ordered":true,"sql":"SELECT id, i FROM stdin ORDER BY id"},
+      {"line":28,"stage":1,"input":1,"ordered":true,"sql":"SELECT id, i FROM stdin ORDER BY id"},
+      {"line":40,"stage":1,"input":2,"ordered":true,"sql":"SELECT id, i FROM stdin ORDER BY id"},
+      {"line":52,"stage":1,"input":3,"ordered":true,"sql":"SELECT id, i FROM stdin ORDER BY id"},
+      {"line":64,"stage":1,"input":4,"ordered":true,"sql":"SELECT id, i FROM stdin ORDER BY id"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_varchar_correlated_subquery.test",
+    "inputs": [
+      [{"v":"hello"},{"v":"world"},{"v":null}]
+    ],
+    "cases": [
+      {"line":17,"stage":5,"input":0,"ordered":true,"sql":"SELECT NULL IN (SELECT * FROM stdin WHERE v=s1.v) FROM stdin s1 ORDER BY v"},
+      {"line":24,"stage":5,"input":0,"fails":true,"sql":"SELECT 3 IN (SELECT * FROM stdin WHERE v=s1.v) FROM stdin s1 ORDER BY v"},
+      {"line":29,"stage":5,"input":0,"ordered":true,"sql":"SELECT '3' IN (SELECT * FROM stdin WHERE v=s1.v) FROM stdin s1 ORDER BY v"},
+      {"line":36,"stage":5,"input":0,"ordered":true,"sql":"SELECT 'hello' IN (SELECT * FROM stdin WHERE v=s1.v) FROM stdin s1 ORDER BY v"},
+      {"line":43,"stage":5,"input":0,"ordered":true,"sql":"SELECT 'bla' IN (SELECT * FROM stdin WHERE v=s1.v) FROM stdin s1 ORDER BY v"},
+      {"line":50,"stage":5,"input":0,"ordered":true,"sql":"SELECT 'hello' IN (SELECT * FROM stdin WHERE v=s1.v or v IS NULL) FROM stdin s1 ORDER BY v"},
+      {"line":57,"stage":5,"input":0,"ordered":true,"sql":"SELECT 'bla' IN (SELECT * FROM stdin WHERE v=s1.v or v IS NULL) FROM stdin s1 ORDER BY v"},
+      {"line":65,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE EXISTS(SELECT NULL, v) ORDER BY v"},
+      {"line":72,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin s1 WHERE EXISTS(SELECT v FROM stdin WHERE v=s1.v OR v IS NULL) ORDER BY v"},
+      {"line":79,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin s1 WHERE EXISTS(SELECT v FROM stdin WHERE v=s1.v) ORDER BY v"},
+      {"line":86,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT (SELECT v FROM stdin WHERE v=s1.v) FROM stdin s1 ORDER BY v"},
+      {"line":93,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT (SELECT v FROM stdin WHERE v=s1.v OR (v='hello' AND s1.v IS NULL)) FROM stdin s1 ORDER BY v"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/test_window_function_subquery.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":16,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i, (SELECT row_number() OVER (ORDER BY i) FROM stdin WHERE i1.i=i) FROM stdin i1 ORDER BY i"},
+      {"line":44,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT i1.i, (SELECT row_number() OVER (ORDER BY i) FROM stdin WHERE i1.i=i) FROM stdin i1, stdin i2 ORDER BY i1.i"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/scalar/view_filter_below_delim_join.test",
+    "inputs": [
+      [{"id":1,"customer_id":7,"in8":true,"not_in8":false,"max_dim":8},{"id":2,"customer_id":7,"in8":null,"not_in8":null,"max_dim":1},{"id":3,"customer_id":7,"in8":false,"not_in8":true,"max_dim":null},{"id":4,"customer_id":7,"in8":false,"not_in8":true,"max_dim":null},{"id":5,"customer_id":8,"in8":true,"not_in8":false,"max_dim":8}]
+    ],
+    "cases": [
+      {"line":73,"stage":1,"input":0,"ordered":true,"sql":"SELECT id, in8, not_in8, max_dim FROM stdin WHERE customer_id = 7 ORDER BY id"},
+      {"line":81,"stage":1,"input":0,"ordered":true,"sql":"SELECT id FROM stdin WHERE customer_id = 7 AND (in8 OR max_dim = 1) ORDER BY id"},
+      {"line":87,"stage":1,"input":0,"sql":"SELECT id FROM stdin WHERE customer_id = 7 AND in8 IS NULL"},
+      {"line":92,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT id FROM stdin WHERE id + coalesce(max_dim, 0) = 9 AND customer_id = 7"},
+      {"line":97,"stage":1,"input":0,"sql":"SELECT id FROM stdin WHERE customer_id = 8 AND not_in8"},
+      {"line":101,"stage":1,"input":0,"ordered":true,"sql":"SELECT id FROM stdin WHERE customer_id = 7 AND not_in8 ORDER BY id"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/table/test_aliasing.test",
+    "inputs": [
+      [{"i":42}]
+    ],
+    "cases": [
+      {"line":12,"stage":3,"input":0,"sql":"select * from (select i as j from stdin group by j) sq1 where j = 42"},
+      {"line":17,"stage":3,"input":0,"sql":"select * from (select i as j from stdin group by i) sq1 where j = 42"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/table/test_table_subquery.test",
+    "inputs": [
+      [{"i":3,"j":4},{"i":4,"j":5},{"i":5,"j":6}]
+    ],
+    "cases": [
+      {"line":12,"stage":3,"input":0,"sql":"SELECT * FROM (SELECT i, j AS d FROM stdin ORDER BY i) AS b"},
+      {"line":20,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT b.d FROM (SELECT i * 2 + j AS d FROM stdin) AS b"},
+      {"line":28,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT a.i,a.j,b.r,b.j FROM (SELECT i, j FROM stdin) AS a INNER JOIN (SELECT i+1 AS r,j FROM stdin) AS b ON a.i=b.r ORDER BY 1"},
+      {"line":35,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT * FROM (SELECT i, j FROM stdin AS test) AS a, (SELECT i+1 AS r,j FROM stdin AS test) AS b, stdin AS test WHERE a.i=b.r AND test.j=a.i ORDER BY 1"},
+      {"line":42,"stage":3,"input":0,"sql":"select sum(x) from (select i as x from stdin group by i) sq"},
+      {"line":48,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"select sum(x) from (select i+1 as x from stdin group by x) sq"}
+    ]
+  },
+  {
+    "source": "test/sql/subquery/test_neumann.test",
+    "inputs": [
+      {"students":[{"id":1,"name":"Mark","major":"CS","year":2017},{"id":2,"name":"Dirk","major":"CS","year":2017}],"exams":[{"sid":1,"course":"Database Systems","curriculum":"CS","grade":10,"year":2015},{"sid":1,"course":"Graphics","curriculum":"CS","grade":9,"year":2016},{"sid":2,"course":"Database Systems","curriculum":"CS","grade":7,"year":2015},{"sid":2,"course":"Graphics","curriculum":"CS","grade":7,"year":2016}]}
+    ],
+    "cases": [
+      {"line":30,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT s.name, e.course, e.grade FROM stdin.students s, stdin.exams e WHERE s.id=e.sid AND e.grade=(SELECT MAX(e2.grade) FROM stdin.exams e2 WHERE s.id=e2.sid) ORDER BY name, course"},
+      {"line":37,"stage":5,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT s.name, e.course, e.grade FROM stdin.students s, stdin.exams e WHERE s.id=e.sid AND (s.major = 'CS' OR s.major = 'Games Eng') AND e.grade <= (SELECT AVG(e2.grade) - 1 FROM stdin.exams e2 WHERE s.id=e2.sid OR (e2.curriculum=s.major AND s.year>=e2.year)) ORDER BY name, course"},
+      {"line":43,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT name, major FROM stdin.students s WHERE EXISTS(SELECT * FROM stdin.exams e WHERE e.sid=s.id AND grade=10) OR s.name='Dirk' ORDER BY name"}
+    ]
+  }
+]

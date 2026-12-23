@@ -1,0 +1,51 @@
+[
+  {
+    "source": "test/sql/select/test_multi_column_reference.test",
+    "inputs": [
+      [{"col":1},{"col":2},{"col":3}],
+      [{"t":{"t":42}}],
+      [{"t":{"t":{"t":{"t":{"t":{"t":42}}}}}}]
+    ],
+    "cases": [
+      {"line":43,"stage":1,"input":0,"fails":true,"sql":"SELECT test.t.col FROM stdin t"},
+      {"line":48,"stage":1,"input":0,"fails":true,"sql":"SELECT test.tbl.col FROM stdin t"},
+      {"line":65,"stage":1,"input":1,"sql":"SELECT t FROM stdin AS t"},
+      {"line":71,"stage":1,"input":1,"sql":"SELECT t.t FROM stdin AS t"},
+      {"line":77,"stage":1,"input":1,"sql":"SELECT t.t.t FROM stdin AS t"},
+      {"line":103,"stage":1,"input":2,"sql":"SELECT t.t.t.t.t.t.t FROM stdin AS t"},
+      {"line":108,"stage":1,"input":2,"sql":"SELECT t.t.t.t.t.t FROM stdin AS t"},
+      {"line":113,"stage":1,"input":2,"sql":"SELECT t.t.t.t.t FROM stdin AS t"},
+      {"line":118,"stage":1,"input":2,"sql":"SELECT t.t.t.t FROM stdin AS t"},
+      {"line":123,"stage":1,"input":2,"sql":"SELECT t.t.t FROM stdin AS t"},
+      {"line":128,"stage":1,"input":2,"sql":"SELECT t.t FROM stdin AS t"},
+      {"line":133,"stage":1,"input":2,"sql":"SELECT t FROM stdin AS t"},
+      {"line":175,"stage":1,"input":0,"fails":true,"sql":"SELECT testX.tbl.col FROM stdin"},
+      {"line":180,"stage":1,"input":0,"fails":true,"sql":"SELECT test.tblX.col FROM stdin"},
+      {"line":185,"stage":1,"input":0,"fails":true,"sql":"SELECT test.tbl.colX FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/select/test_select_alias_prefix_colon.test",
+    "inputs": [
+      [{"one":1}],
+      [{"i":42}]
+    ],
+    "cases": [
+      {"line":6,"stage":1,"input":0,"sql":"SELECT j : 42 FROM stdin"},
+      {"line":16,"stage":1,"input":0,"sql":"SELECT \"j\" : 42 FROM stdin"},
+      {"line":26,"stage":1,"input":0,"sql":"SELECT \"hel lo\" : 42 FROM stdin"},
+      {"line":36,"stage":1,"input":0,"sql":"SELECT j1 : 42, 42 AS j2, 42 j3 FROM stdin"},
+      {"line":47,"stage":1,"input":1,"sql":"SELECT j : i FROM stdin"},
+      {"line":52,"stage":1,"input":1,"sql":"SELECT \"j\" : \"i\" FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/select/test_select_qualified_view.test",
+    "inputs": [
+      [{"col1":"hello"}]
+    ],
+    "cases": [
+      {"line":18,"stage":1,"input":0,"sql":"select b.col1 from stdin AS b"}
+    ]
+  }
+]

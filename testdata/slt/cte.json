@@ -1,0 +1,167 @@
+[
+  {
+    "source": "test/sql/cte/cte_colname_issue_10074.test",
+    "inputs": [
+      [{"id":1}]
+    ],
+    "cases": [
+      {"line":11,"stage":1,"input":0,"sql":"select id from stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cte/cte_inlining_empty_result.test",
+    "inputs": [
+      [{"id":1}]
+    ],
+    "cases": [
+      {"line":33,"stage":5,"input":0,"sql":"WITH q AS (SELECT id AS c0 FROM stdin WHERE NULL LIMIT 61)\nSELECT t5.c0 FROM q t5 JOIN q t6 ON t5.c0 = t6.c0"},
+      {"line":38,"stage":5,"input":0,"sql":"WITH q AS (SELECT id AS c0 FROM stdin WHERE NULL ORDER BY 1 LIMIT 61)\nSELECT t5.c0 FROM q t5 JOIN q t6 ON t5.c0 = t6.c0 JOIN q t7 ON t5.c0 = t7.c0"},
+      {"line":43,"stage":5,"input":0,"sql":"WITH q AS (SELECT id AS c0 FROM stdin LIMIT 61)\nSELECT t5.c0 FROM q t5 JOIN q t6 ON t5.c0 = t6.c0"}
+    ]
+  },
+  {
+    "source": "test/sql/cte/cte_issue_17311.test",
+    "inputs": [
+      [{"n":1},{"n":2},{"n":3},{"n":4},{"n":5}]
+    ],
+    "cases": [
+      {"line":12,"stage":1,"input":0,"sql":"FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cte/cte_schema.test",
+    "inputs": [
+      [{"a":"hello"}]
+    ],
+    "cases": [
+      {"line":15,"stage":5,"input":0,"sql":"with tbl as (select 'world' b)\nselect * from stdin, tbl"}
+    ]
+  },
+  {
+    "source": "test/sql/cte/dml_cte.test",
+    "inputs": [
+      [{"i":77,"j":77}]
+    ],
+    "cases": [
+      {"line":179,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE i = 77"}
+    ]
+  },
+  {
+    "source": "test/sql/cte/materialized/dml_materialized_cte.test",
+    "inputs": [
+      [{"i":42},{"i":42}],
+      [{"i":42},{"i":42},{"i":2},{"i":2}],
+      [{"i":42},{"i":42},{"i":2},{"i":2},{"i":42}]
+    ],
+    "cases": [
+      {"line":35,"stage":1,"input":0,"sql":"FROM stdin"},
+      {"line":60,"stage":1,"input":1,"ordered":true,"sql":"FROM stdin ORDER BY 1"},
+      {"line":90,"stage":1,"input":2,"ordered":true,"sql":"FROM stdin ORDER BY 1"}
+    ]
+  },
+  {
+    "source": "test/sql/cte/materialized/materialized_cte_order_preservation.test",
+    "inputs": [
+      [{"i":0},{"i":100000},{"i":200000},{"i":300000},{"i":400000},{"i":500000},{"i":600000},{"i":700000},{"i":800000},{"i":900000}]
+    ],
+    "cases": [
+      {"line":79,"stage":2,"input":0,"sql":"SELECT count(*), min(i), max(i) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cte/materialized/materialized_cte_prepared.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null},{"i":42},{"i":84}]
+    ],
+    "cases": [
+      {"line":96,"stage":1,"input":0,"ordered":true,"sql":"FROM stdin ORDER BY 1"}
+    ]
+  },
+  {
+    "source": "test/sql/cte/materialized/recursive_hang_2745_materialized.test",
+    "inputs": [
+      [{"id":1,"value":1,"parent":2},{"id":2,"value":2,"parent":4},{"id":3,"value":1,"parent":4},{"id":4,"value":2,"parent":-1},{"id":5,"value":1,"parent":2},{"id":6,"value":2,"parent":7},{"id":7,"value":1,"parent":-1},{"id":1,"value":3,"parent":2},{"id":2,"value":4,"parent":4},{"id":3,"value":3,"parent":4},{"id":4,"value":4,"parent":-1},{"id":5,"value":3,"parent":2},{"id":6,"value":4,"parent":7},{"id":7,"value":3,"parent":-1}]
+    ],
+    "cases": [
+      {"line":102,"stage":1,"input":0,"ordered":true,"sql":"select * from stdin ORDER BY id, value, parent"}
+    ]
+  },
+  {
+    "source": "test/sql/cte/materialized/test_cte_materialized.test",
+    "inputs": [
+      [{"j":42}],
+      [{"k":43}]
+    ],
+    "cases": [
+      {"line":75,"stage":1,"input":0,"sql":"select * from stdin"},
+      {"line":90,"stage":1,"input":1,"sql":"select * from stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cte/materialized/test_recursive_cte_union_materialized.test",
+    "inputs": [
+      [{"x":1},{"x":2},{"x":3}]
+    ],
+    "cases": [
+      {"line":133,"stage":1,"input":0,"sql":"select * from stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/cte/test_cte.test",
+    "inputs": [
+      [{"i":42}],
+      [{"j":42}]
+    ],
+    "cases": [
+      {"line":12,"stage":3,"input":0,"sql":"with cte1 as (Select i as j from stdin) select * from cte1"},
+      {"line":17,"stage":3,"gaps":["column names after a table alias"],"input":0,"sql":"with cte1 as (Select i as j from stdin) select x from cte1 t1(x)"},
+      {"line":22,"stage":3,"input":0,"sql":"with cte1(xxx) as (Select i as j from stdin) select xxx from cte1"},
+      {"line":27,"stage":3,"gaps":["column names after a table alias"],"input":0,"sql":"with cte1(xxx) as (Select i as j from stdin) select x from cte1 t1(x)"},
+      {"line":32,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"with cte1 as (Select i as j from stdin), cte2 as (select ref.j as k from cte1 as ref), cte3 as (select ref2.j+1 as i from cte1 as ref2) select * from cte2 , cte3"},
+      {"line":50,"stage":5,"input":0,"sql":"with cte1 as (Select i as j from stdin) select * from cte1 cte11, cte1 cte12"},
+      {"line":56,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"with cte1 as (Select i as j from stdin) select * from cte1 where j = (select max(j) from cte1 as cte2)"},
+      {"line":77,"stage":3,"input":1,"sql":"with cte AS (SELECT * FROM stdin) SELECT * FROM cte"}
+    ]
+  },
+  {
+    "source": "test/sql/cte/test_cte_in_cte.test",
+    "inputs": [
+      [{"i":42}]
+    ],
+    "cases": [
+      {"line":17,"stage":3,"gaps":["column names after a table alias"],"input":0,"sql":"with cte1 as (with b as (Select i as j from stdin) Select j from b) select x from cte1 t1(x)"},
+      {"line":22,"stage":3,"input":0,"sql":"with cte1(xxx) as (with ncte(yyy) as (Select i as j from stdin) Select yyy from ncte) select xxx from cte1"},
+      {"line":27,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"with cte1 as (with b as (Select i as j from stdin) select j from b), cte2 as (with c as (select ref.j+1 as k from cte1 as ref) select k from c) select * from cte1 , cte2"},
+      {"line":39,"stage":3,"input":0,"sql":"with cte1 as (Select i as j from stdin) select * from (with cte2 as (select max(j) as j from cte1) select * from cte2) f"},
+      {"line":45,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"with cte1 as (Select i as j from stdin) select * from cte1 where j = (with cte2 as (select max(j) as j from cte1) select j from cte2)"},
+      {"line":53,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"with cte as (Select i as j from stdin) select * from cte where j = (with cte as (select max(j) as j from cte) select j from cte)"}
+    ]
+  },
+  {
+    "source": "test/sql/cte/test_cte_overflow.test",
+    "inputs": [
+      [{"id":1729}]
+    ],
+    "cases": [
+      {"line":15,"stage":3,"input":0,"sql":"with a as (select * from stdin) select * from a"}
+    ]
+  },
+  {
+    "source": "test/sql/cte/test_issue_5673.test",
+    "inputs": [
+      {"stg_orders":[{"ordered_at":1}],"orders":[{"ordered_at":1}]}
+    ],
+    "cases": [
+      {"line":18,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"with\norders as (\n    select * from stdin.stg_orders\n    where ordered_at >= (select max(ordered_at) from stdin.orders)\n),\nsome_more_logic as (\n    select *\n    from orders\n)\nselect * from some_more_logic"}
+    ]
+  },
+  {
+    "source": "test/sql/cte/test_moderate_union_all.test",
+    "inputs": [
+      [{"i":0},{"i":1},{"i":2},{"i":3},{"i":4},{"i":5},{"i":6},{"i":7},{"i":8},{"i":9},{"i":10},{"i":11},{"i":12},{"i":13},{"i":14},{"i":15},{"i":16},{"i":17},{"i":18},{"i":19},{"i":20},{"i":21},{"i":22},{"i":23},{"i":24},{"i":25},{"i":26},{"i":27},{"i":28},{"i":29},{"i":30},{"i":31},{"i":32},{"i":33},{"i":34},{"i":35},{"i":36},{"i":37},{"i":38},{"i":39},{"i":40},{"i":41},{"i":42},{"i":43},{"i":44},{"i":45},{"i":46},{"i":47},{"i":48},{"i":49}]
+    ],
+    "cases": [
+      {"line":108,"stage":2,"input":0,"sql":"SELECT COUNT(*), MIN(i), MAX(i), AVG(i) FROM stdin"}
+    ]
+  }
+]
