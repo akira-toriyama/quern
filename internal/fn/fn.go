@@ -1,6 +1,6 @@
 // Package fn is the table of SQL functions: for each name, how a call is
 // typed and how it is computed. The binder looks a function up and asks it to
-// bind to the argument types; the executor runs what the binding returned; the
+// bind to the arguments; the executor runs what the binding returned; the
 // help text lists the table.
 //
 // Each family of functions has its own file, which declares one Group. This
@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
@@ -46,20 +47,47 @@ type Func struct {
 	Usage string
 	// Summary is one line saying what the function returns.
 	Summary string
-	// Bind checks the argument types of one call and returns how to run it.
-	// The type of a quoted string is value.StringLiteralType and not VARCHAR,
-	// because it converts where a VARCHAR column does not; Params and Result
-	// never have that type. Bind fails with a *diag.Error that has no Span; the
-	// binder adds the span of the call.
-	Bind func(args []value.Type) (*Impl, error)
+	// Bind checks the arguments of one call and returns how to run it. It fails
+	// with a *diag.Error that has no Span; the binder adds the span of the call.
+	Bind func(args []Operand) (*Impl, error)
 }
 
-// Impl is a function bound to the argument types of one call. Exactly one of
+// Operand is what is known about one argument before any row is read.
+type Operand struct {
+	// Type is the type of the argument. That of a quoted string is
+	// value.StringLiteralType and not VARCHAR, because it converts where a
+	// VARCHAR column does not; Params and Result never have that type.
+	Type value.Type
+	// Const is the value of a literal, and nil for any other argument. The
+	// format of strptime has to be one, because it decides the type of the
+	// result.
+	Const *value.Value
+	// Inferred says that the argument is a column of the input, or a field or an
+	// element of one, whose type no schema declares. A date in it was a string in
+	// the JSON (D-022 in docs/duckdb-differences.md).
+	Inferred bool
+}
+
+// byType is a Bind that needs nothing but the types of the arguments.
+func byType(bind func(args []value.Type) (*Impl, error)) func([]Operand) (*Impl, error) {
+	return func(args []Operand) (*Impl, error) {
+		types := make([]value.Type, len(args))
+		for i, a := range args {
+			types[i] = a.Type
+		}
+		return bind(types)
+	}
+}
+
+// Impl is a function bound to the arguments of one call. Exactly one of
 // Scalar and Aggregate is set.
 type Impl struct {
 	// Params has one type per argument: the binder casts each argument to it
 	// before the call.
 	Params []value.Type
+	// AsWritten says that a cast of an argument to VARCHAR gives the string that
+	// the input has (plan.Cast).
+	AsWritten bool
 	// Result is the type the call returns.
 	Result value.Type
 	// Scalar computes the call for one row. It fails with a *diag.Error that
@@ -102,6 +130,44 @@ func Eager(f func(args []value.Value) (value.Value, error)) func(Args) (value.Va
 		}
 		return f(vals)
 	}
+}
+
+// types returns the types of args, for a message: "DATE, VARCHAR".
+func types(args []Operand) string {
+	names := make([]string, len(args))
+	for i, a := range args {
+		names[i] = describe(a.Type)
+	}
+	return strings.Join(names, ", ")
+}
+
+// describe is the name of a type in a message. The type of a quoted string has
+// a name only inside quern.
+func describe(t value.Type) string {
+	if t.Kind == value.KindStringLiteral {
+		return value.VarcharType.String()
+	}
+	return t.String()
+}
+
+// refuse is the error for arguments that no form of the function f takes. want
+// says what it does take.
+func refuse(f, want string, args []Operand) error {
+	if len(args) == 0 {
+		return diag.Errorf(diag.TypeMismatch, "%s needs an argument: %s", f, want)
+	}
+	return diag.Errorf(diag.TypeMismatch, "%s does not take (%s): %s", f, types(args), want)
+}
+
+// isText reports whether t is a string, or fits one: a NULL (D-010) and a value
+// of a column that mixes types, which every text function reads as text (D-013
+// in docs/duckdb-differences.md).
+func isText(t value.Type) bool {
+	switch t.Kind {
+	case value.KindVarchar, value.KindStringLiteral, value.KindNull, value.KindJSON:
+		return true
+	}
+	return false
 }
 
 // Accumulator is the state of an aggregate over one group: Step takes the

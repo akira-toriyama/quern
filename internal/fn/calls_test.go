@@ -103,7 +103,7 @@ func runCall(t *testing.T, sql string) (string, value.Type, error) {
 	for i, arg := range call.Args {
 		types[i], vals[i] = callArgument(t, arg)
 	}
-	impl, err := f.Bind(types)
+	impl, err := f.Bind(operands(types...))
 	if err != nil {
 		return "", value.Type{}, err
 	}
@@ -203,6 +203,15 @@ func argTypes(t *testing.T, sql string) []value.Type {
 		types = append(types, typ)
 	}
 	return types
+}
+
+// operands are arguments of which only the types are known.
+func operands(types ...value.Type) []Operand {
+	out := make([]Operand, len(types))
+	for i, t := range types {
+		out[i] = computed(t)
+	}
+	return out
 }
 
 func textValues(texts ...string) Values {

@@ -3,6 +3,7 @@ package value
 import (
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -397,5 +398,76 @@ func TestJSONWords(t *testing.T) {
 		if ok != (want != 0) || ok && Compare(Double(f), Double(want)) != 0 {
 			t.Errorf("JSONNonFinite(%s) = %v, %v", word, f, ok)
 		}
+	}
+}
+
+func TestJSONField(t *testing.T) {
+	cases := []struct{ text, name, want string }{
+		{`{"a":1,"b":[1,{"a":2}]}`, "b", `[1,{"a":2}]`},
+		{`{"a":1,"A":"x y"}`, "A", `"x y"`},
+		{`{"a":1}`, "A", "NULL"},
+		{`{"a":{"b":1}}`, "b", "NULL"},
+		{`{"\u0061\"":1}`, `a"`, "1"},
+		{`{"":0}`, "", "0"},
+		{`{"$.a":1,"a":2}`, "$.a", "1"},
+		{`{"a":null}`, "a", "null"},
+		{`{ "a" : [ ] , "b" : 1 }`, "b", "1"},
+		{`{}`, "a", "NULL"},
+		{`[{"a":1}]`, "a", "NULL"},
+		{`"a"`, "a", "NULL"},
+	}
+	for _, c := range cases {
+		t.Run(c.text+" "+c.name, func(t *testing.T) {
+			got := JSONField(c.text, c.name)
+			if got.Text() != c.want {
+				t.Errorf("JSONField = %s, want %s", got.Text(), c.want)
+			}
+			if !got.IsNull() && got.Kind() != KindJSON {
+				t.Errorf("the kind is %d, want a JSON", got.Kind())
+			}
+			if c.name == "" || strings.Contains(c.name, `"`) {
+				// DuckDB cannot write the path to such a key, and stops.
+				return
+			}
+			reference(t, "", "", "select (("+quote(c.text)+"::json)["+quote(c.name)+"])::varchar", c.want)
+		})
+	}
+}
+
+// DuckDB counts the elements from 0, and from the end as quern does (D-013).
+func TestJSONElement(t *testing.T) {
+	cases := []struct {
+		text string
+		n    int64
+		want string
+	}{
+		{`[1,"x",[2,3],null]`, 1, "1"},
+		{`[1,"x",[2,3],null]`, 3, "[2,3]"},
+		{`[1,"x",[2,3],null]`, 4, "null"},
+		{`[1,"x",[2,3],null]`, 5, "NULL"},
+		{`[1,"x",[2,3],null]`, -1, "null"},
+		{`[1,"x",[2,3],null]`, -4, "1"},
+		{`[1,"x",[2,3],null]`, -5, "NULL"},
+		{`[ 1 , "a,b" ]`, 2, `"a,b"`},
+		{`[]`, 1, "NULL"},
+		{`[]`, -1, "NULL"},
+		{`{"a":1}`, 1, "NULL"},
+		{`"abc"`, 1, "NULL"},
+	}
+	for _, c := range cases {
+		t.Run(c.text+" "+strconv.FormatInt(c.n, 10), func(t *testing.T) {
+			if got := JSONElement(c.text, c.n); got.Text() != c.want {
+				t.Errorf("JSONElement = %s, want %s", got.Text(), c.want)
+			}
+			at := c.n
+			if at > 0 {
+				at--
+			}
+			reference(t, "", "", "select (("+quote(c.text)+"::json)["+strconv.FormatInt(at, 10)+"])::varchar", c.want)
+		})
+	}
+	// No element has the number 0, which the binder refuses when it is written.
+	if got := JSONElement("[1]", 0); !got.IsNull() {
+		t.Errorf("JSONElement 0 = %s, want NULL", got.Text())
 	}
 }

@@ -152,7 +152,7 @@ func TestSpaces_DuckDB(t *testing.T) {
 	rows := askDuckDB(t, db, "select string_agg(c, '' order by c) as spaces from "+everyCharacter+" where trim(c) = ''")
 	var spaces strings.Builder
 	trim, _ := Builtins().Lookup("trim")
-	impl, err := trim.Bind([]value.Type{value.VarcharType})
+	impl, err := trim.Bind(operands(value.VarcharType))
 	if err != nil {
 		t.Fatal(err)
 	}
