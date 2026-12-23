@@ -31,12 +31,10 @@ var replacements = byName(
 	Replacement{"ucase", "upper(text)", true},
 	Replacement{"^@", "starts_with(text, prefix)", true},
 
-	// Texts, in DuckDB with another result: the place of the part, and a NULL for
-	// a NULL list.
+	// Texts, in DuckDB with another result: the place of the part.
 	Replacement{"instr", "contains(text, part)", true},
 	Replacement{"position", "contains(text, part)", true},
 	Replacement{"strpos", "contains(text, part)", true},
-	Replacement{"array_to_string", "concat_ws(separator, list)", true},
 
 	// Texts, in jq and in other dialects.
 	Replacement{"ascii_downcase", "lower(text)", false},
@@ -53,6 +51,26 @@ var replacements = byName(
 	Replacement{"to_upper", "upper(text)", false},
 	Replacement{"tolower", "lower(text)", false},
 	Replacement{"toupper", "upper(text)", false},
+
+	// Lists, under the other names that DuckDB has, and the place of an element.
+	Replacement{"array_contains", "list_contains(list, value)", true},
+	Replacement{"array_has", "list_contains(list, value)", true},
+	Replacement{"array_indexof", "list_contains(list, value)", true},
+	Replacement{"array_position", "list_contains(list, value)", true},
+	Replacement{"array_reverse_sort", "list_sort(list, 'desc')", true},
+	Replacement{"array_sort", "list_sort(list)", true},
+	Replacement{"list_has", "list_contains(list, value)", true},
+	Replacement{"list_indexof", "list_contains(list, value)", true},
+	Replacement{"list_position", "list_contains(list, value)", true},
+	Replacement{"list_reverse_sort", "list_sort(list, 'desc')", true},
+
+	// JSON, under another name in DuckDB, in jq and in PostgreSQL.
+	Replacement{"json_extract_path_text", "json_extract_string(json, path)", true},
+	Replacement{"json_object_keys", "json_keys(json)", false},
+	Replacement{"json_typeof", "json_type(json)", false},
+	Replacement{"jsonb_object_keys", "json_keys(json)", false},
+	Replacement{"jsonb_typeof", "json_type(json)", false},
+	Replacement{"keys", "json_keys(json)", false},
 
 	// Regular expressions. In DuckDB 2.0.1 a part that matches is enough for ~, as
 	// in PostgreSQL.

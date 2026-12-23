@@ -70,7 +70,7 @@ func TestNewTable_RejectsBadDeclarations(t *testing.T) {
 // The help text prints the families in this order, so the built-in table must
 // keep it.
 func TestBuiltins_HasEveryFamilyInOrder(t *testing.T) {
-	want := []Family{FamilyUtility, FamilyString, FamilyRegexp, FamilyDateTime, FamilyList, FamilyAggregate}
+	want := []Family{FamilyUtility, FamilyString, FamilyRegexp, FamilyDateTime, FamilyList, FamilyJSON, FamilyAggregate}
 	groups := Builtins().Groups()
 	if len(groups) != len(want) {
 		t.Fatalf("Builtins has %d groups, want %d", len(groups), len(want))

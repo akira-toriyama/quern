@@ -29,6 +29,7 @@ const (
 	FamilyRegexp    Family = "regexp"
 	FamilyDateTime  Family = "datetime"
 	FamilyList      Family = "list"
+	FamilyJSON      Family = "json"
 	FamilyAggregate Family = "aggregate"
 )
 
@@ -215,7 +216,7 @@ func (t *Table) Lookup(name string) (*Func, bool) {
 func (t *Table) Groups() []Group { return t.groups }
 
 var builtins = sync.OnceValue(func() *Table {
-	t, err := NewTable(utilityFuncs, stringFuncs, regexpFuncs, dateTimeFuncs, listFuncs, aggregateFuncs)
+	t, err := NewTable(utilityFuncs, stringFuncs, regexpFuncs, dateTimeFuncs, listFuncs, jsonFuncs, aggregateFuncs)
 	if err != nil {
 		// A family file declares a function wrongly: a defect in quern that
 		// the first query of any test run meets.
