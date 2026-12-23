@@ -1,0 +1,103 @@
+[
+  {
+    "name": "whole-numbers",
+    "input": [{"n": 1}, {"n": 0}, {"n": 9223372036854775807}],
+    "types": ["n BIGINT"]
+  },
+  {
+    "name": "negative-whole-numbers",
+    "input": [{"n": -1}, {"n": -9223372036854775808}],
+    "types": ["n BIGINT"]
+  },
+  {
+    "name": "both-signs",
+    "input": [{"n": -1}, {"n": 1}],
+    "types": ["n HUGEINT"]
+  },
+  {
+    "name": "minus-zero",
+    "input": [{"n": -0}],
+    "types": ["n BIGINT"]
+  },
+  {
+    "name": "minus-zero-and-one",
+    "input": [{"n": -0}, {"n": 1}],
+    "types": ["n HUGEINT"]
+  },
+  {
+    "name": "first-past-bigint",
+    "input": [{"n": 1}, {"n": 9223372036854775808}],
+    "types": ["n HUGEINT"]
+  },
+  {
+    "name": "last-of-64-bits",
+    "input": [{"n": 18446744073709551615}, {"n": -1}],
+    "types": ["n HUGEINT"]
+  },
+  {
+    "name": "past-64-bits",
+    "input": [{"n": 5}, {"n": 18446744073709551616}],
+    "types": ["n HUGEINT"],
+    "differs": "D-011",
+    "duckdb": ["n DOUBLE"]
+  },
+  {
+    "name": "below-bigint",
+    "input": [{"n": -5}, {"n": -9223372036854775809}],
+    "types": ["n HUGEINT"],
+    "differs": "D-011",
+    "duckdb": ["n DOUBLE"]
+  },
+  {
+    "name": "ends-of-hugeint",
+    "input": [{"n": 170141183460469231731687303715884105727}, {"n": -170141183460469231731687303715884105728}],
+    "types": ["n HUGEINT"],
+    "differs": "D-011",
+    "duckdb": ["n DOUBLE"]
+  },
+  {
+    "name": "past-hugeint",
+    "input": [{"n": 1}, {"n": 170141183460469231731687303715884105728}],
+    "types": ["n DOUBLE"]
+  },
+  {
+    "name": "decimal-numbers",
+    "input": [{"a": 1.5, "b": 1.0, "c": 1e3, "d": 1E+3, "e": 1e400, "f": -0.0}],
+    "types": ["a DOUBLE", "b DOUBLE", "c DOUBLE", "d DOUBLE", "e DOUBLE", "f DOUBLE"]
+  },
+  {
+    "name": "whole-and-decimal-numbers",
+    "input": [{"n": 1}, {"n": 0.5}],
+    "types": ["n DOUBLE"]
+  },
+  {
+    "name": "large-and-decimal-numbers",
+    "input": [{"n": 18446744073709551616}, {"n": 0.5}],
+    "types": ["n DOUBLE"]
+  },
+  {
+    "name": "numbers-in-strings",
+    "input": [{"n": "190"}, {"n": "1.5"}, {"n": "1e3"}],
+    "types": ["n VARCHAR"]
+  },
+  {
+    "name": "numbers-and-strings",
+    "input": [{"n": 190}, {"n": "190"}],
+    "types": ["n JSON"]
+  },
+  {
+    "name": "booleans",
+    "input": [{"b": true}, {"b": false}, {"b": null}],
+    "types": ["b BOOLEAN"]
+  },
+  {
+    "name": "booleans-in-strings",
+    "input": [{"b": "true"}, {"b": "false"}],
+    "types": ["b VARCHAR"]
+  },
+  {
+    "name": "booleans-and-numbers",
+    "input": [{"b": true}, {"b": 1}],
+    "types": ["b JSON"]
+  }
+]

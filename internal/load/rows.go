@@ -2,7 +2,6 @@ package load
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"strings"
 
@@ -26,8 +25,8 @@ const whole = -1
 type sheet struct {
 	names []string
 	index map[string]int
-	// kept says for each column whether its values are kept, and size how many
-	// bytes they have.
+	// kept says for each column whether its values are kept, and size how much
+	// memory they take.
 	kept []bool
 	size []int64
 	rows [][]cell
@@ -98,7 +97,7 @@ type reader struct {
 	opts Options
 	// all says that every value is kept: for a query that uses every column,
 	// and for one that uses the column json, which can turn out to be the rows
-	// themselves.
+	// themselves. If a column is excluded, they cannot: see Options.Exclude.
 	all bool
 
 	root level
@@ -120,7 +119,7 @@ type reader struct {
 
 func newReader(r io.Reader, opts Options, limit int64) *reader {
 	rd := &reader{scanner: newScanner(r, limit), opts: opts}
-	rd.all = opts.Columns == nil || opts.uses(valuesColumn)
+	rd.all = opts.uses(valuesColumn) && len(opts.Exclude) == 0
 	rd.onRow, rd.onCell, rd.onStep = rd.element, rd.cell, rd.step
 	rd.onElement = func(level int) error { return rd.readRow(&rd.here.sheet, level+1) }
 	return rd
@@ -249,12 +248,21 @@ func (rd *reader) readRow(sh *sheet, at int) error {
 	rd.origin = at - 1
 	defer func() { rd.origin = 0 }()
 	rd.sheet, rd.cells, rd.next = sh, rd.cells[:0], 0
+	rd.kept.size += rowSize
 	if rd.peek() == '{' {
 		if err := rd.object(at, rd.onCell); err != nil {
 			return err
 		}
 		rd.last = '{'
 		sh.add(rd.cells)
+		return nil
+	}
+	rd.kept.size += cellSize
+	if rd.peek() == 'n' {
+		if err := rd.value(at); err != nil {
+			return err
+		}
+		sh.add([]cell{{col: whole, text: "null"}})
 		return nil
 	}
 	sh.others++ // before the value, because tooLarge asks for it
@@ -269,26 +277,25 @@ func (rd *reader) readRow(sh *sheet, at int) error {
 	if err != nil {
 		return err
 	}
-	c := cell{col: whole, text: rd.kept.take()}
-	if rd.last == 'n' {
-		c.text = "null"
-		sh.others--
-	}
-	rd.cells = append(rd.cells, c)
-	sh.add(rd.cells)
+	sh.add([]cell{{col: whole, text: rd.kept.take()}})
 	return nil
 }
 
 // cell reads the value of one key of a row.
 func (rd *reader) cell(at int) error {
 	sh := rd.sheet
+	columns := len(sh.names)
 	col := sh.column(rd.key, rd.next, rd.keep)
 	rd.next = col + 1
 	if !sh.kept[col] {
 		return rd.value(at + 1)
 	}
+	if len(sh.names) > columns {
+		rd.kept.size += placeSize
+	}
 	rd.to = toKept
 	before := rd.kept.size
+	rd.kept.size += cellSize
 	err := rd.value(at + 1)
 	rd.to = nowhere
 	sh.size[col] += rd.kept.size - before
@@ -297,45 +304,6 @@ func (rd *reader) cell(at int) error {
 	}
 	rd.cells = append(rd.cells, cell{col: col, text: rd.kept.take()})
 	return rd.checkSize()
-}
-
-func (rd *reader) checkSize() error {
-	if rd.kept.full() {
-		return errTooLarge
-	}
-	return nil
-}
-
-// tooLarge puts what the reader knows into errTooLarge, and returns any other
-// error as it is.
-func (rd *reader) tooLarge(err error) error {
-	if err != errTooLarge {
-		return err
-	}
-	sh := rd.sheet
-	largest, name := int64(0), valuesColumn
-	if sh.others == 0 || !rd.all { // or else the rows are the one column json, and the query uses it
-		for col, size := range sh.size {
-			if size > largest {
-				largest, name = size, sh.names[col]
-			}
-		}
-	}
-	if largest == 0 {
-		largest = rd.kept.size
-	}
-	name = sqlName(name)
-	return diag.Errorf(diag.InputTooLarge, "quern cannot keep more than %s of values, and the columns that the query uses hold more: it stopped at row %d, and %d%% of that is %s",
-		sizeText(rd.kept.limit), len(sh.rows)+1, largest*100/rd.kept.size, name).
-		WithHint(fmt.Sprintf("leave out %s, filter the input before the pipe, or use DuckDB", name))
-}
-
-func sizeText(n int64) string {
-	const gb = 1_000_000_000
-	if n%gb == 0 {
-		return fmt.Sprintf("%d GB", n/gb)
-	}
-	return fmt.Sprintf("%d bytes", n)
 }
 
 // descend reads a value on the way to the rows, at the step rd.here of the
