@@ -29,6 +29,8 @@ quern stops with an error at each of these.
 |---|---|---|---|
 | The query stops | The values of the columns that it uses are more than 1 GB in total. The size of the input does not matter. The 1 GB is not measured yet and may change. | Error `input-too-large`: the row, the largest column and its share | Select fewer columns, or use DuckDB |
 | The query stops | A row holds arrays and objects nested more than 126 levels deep, as in DuckDB | Error `input-too-large` | Flatten the input with `jq` |
+| The query stops | Numbers, strings, arrays or nulls follow one another and are not one per line, as in `1 2`. Objects, and arrays of objects, can follow one another in any layout. DuckDB stops too. | Error `input-parse`: the line | Put `jq -c .` in front of quern |
+| The query stops | A row is `NaN` or `Infinity` itself, as in `[1,NaN]`, and not a value in an object. DuckDB stops too. | Error `input-parse`: the row and the line | Put `null` in its place |
 | Nothing is printed yet | The input is slow or never ends, as with `tail -f`. All of it is read before the first row is printed, also with `LIMIT`. | A line on stderr after 10 seconds | End the input, for example with `head` |
 | The query stops | Nothing is piped in: standard input is a terminal or `/dev/null` | Error `usage` | Pipe the JSON in |
 | Zero rows | The input has no bytes at all, often because the command before the pipe failed | That the input was empty, which `[]` is not | Run that command alone, or use `set -o pipefail` |

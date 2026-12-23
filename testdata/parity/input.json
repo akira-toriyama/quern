@@ -15,7 +15,7 @@
     "name": "strings",
     "input": "jq/facet/inputs/tags.json",
     "sql": "select * from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "strings-by-name",
@@ -36,7 +36,7 @@
       1
     ],
     "sql": "select * from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "a-row-that-is-null",
@@ -45,7 +45,7 @@
       null
     ],
     "sql": "select a from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "arrays-in-an-array",
@@ -54,7 +54,174 @@
       [3]
     ],
     "sql": "select * from stdin",
-    "expect": "unsupported"
+    "expect": "same"
+  },
+  {
+    "name": "one-string",
+    "input": "parity/inputs/string.json",
+    "sql": "select * from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "numbers-on-their-own-lines",
+    "input": "parity/inputs/numbers.ndjson",
+    "sql": "select json from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "null-before-the-first-object",
+    "input": [null, {"a": 1, "b": "x"}],
+    "sql": "select a, b from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "only-null-in-an-array",
+    "input": [null, null],
+    "sql": "select * from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "an-object-and-a-number",
+    "input": [{"a": 1, "b": [2, {"c": null}]}, 2],
+    "sql": "select * from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "objects-without-a-key",
+    "input": [{}, {}],
+    "sql": "select * from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "an-object-without-a-key-and-one-with",
+    "input": [{}, {"a": 1}],
+    "sql": "select a from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "objects-over-several-lines",
+    "input": "parity/inputs/pretty.json",
+    "sql": "select id, n from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "objects-on-one-line",
+    "input": "parity/inputs/one-line.json",
+    "sql": "select id from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "byte-order-mark-before-an-object",
+    "input": "parity/inputs/bom.ndjson",
+    "sql": "select id from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "byte-order-mark-before-an-array",
+    "input": "parity/inputs/bom.json",
+    "sql": "select id from stdin",
+    "expect": "differs: D-018",
+    "returns": {"columns": ["id"], "rows": [[1], [2]]}
+  },
+  {
+    "name": "arrays-of-numbers-one-after-another",
+    "input": "parity/inputs/arrays-of-numbers.json",
+    "sql": "select * from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arrays-one-with-a-number-in-it",
+    "input": "parity/inputs/arrays-mixed.json",
+    "sql": "select * from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arrays-of-objects-and-an-object",
+    "input": "parity/inputs/arrays-and-object.json",
+    "sql": "select n from stdin",
+    "expect": "differs: D-016",
+    "returns": {"columns": ["n"], "rows": [[1], [2]]}
+  },
+  {
+    "name": "star-of-null",
+    "input": null,
+    "sql": "select * from stdin",
+    "expect": "differs: D-001",
+    "returns": {"columns": [], "rows": []}
+  },
+  {
+    "name": "trailing-commas",
+    "input": "parity/inputs/trailing-commas.json",
+    "sql": "select id, tags from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "trailing-comma-of-the-only-array",
+    "input": "parity/inputs/trailing-comma-outside.json",
+    "sql": "select id from stdin",
+    "expect": "same",
+    "error": "input-parse"
+  },
+  {
+    "name": "escapes-in-a-nested-string",
+    "input": "parity/inputs/escapes.json",
+    "sql": "select a from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "nested-126-levels",
+    "input": "parity/inputs/nested-126.json",
+    "sql": "select id from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "nested-127-levels",
+    "input": "parity/inputs/nested-127.json",
+    "sql": "select id from stdin",
+    "expect": "same",
+    "error": "input-too-large"
+  },
+  {
+    "name": "nan-as-a-row",
+    "input": "parity/inputs/nan-in-an-array.json",
+    "sql": "select * from stdin",
+    "expect": "same",
+    "error": "input-parse"
+  },
+  {
+    "name": "duplicate-key",
+    "input": "parity/inputs/duplicate-key-in-a-row.json",
+    "sql": "select id from stdin",
+    "expect": "same",
+    "error": "input-parse"
+  },
+  {
+    "name": "array-cut-off-after-a-comma",
+    "input": "parity/inputs/cut-off.json",
+    "sql": "select a from stdin",
+    "expect": "differs: D-017",
+    "error": "input-parse"
+  },
+  {
+    "name": "array-cut-off-in-a-row",
+    "input": "parity/inputs/cut-off-in-a-row.json",
+    "sql": "select a from stdin",
+    "expect": "same",
+    "error": "input-parse"
+  },
+  {
+    "name": "half-a-character",
+    "input": "parity/inputs/half-a-character.json",
+    "sql": "select a from stdin",
+    "expect": "same",
+    "error": "input-parse"
+  },
+  {
+    "name": "numbers-on-one-line",
+    "input": "parity/inputs/numbers-on-one-line.txt",
+    "sql": "select json from stdin",
+    "expect": "same",
+    "error": "input-parse"
   },
   {
     "name": "a-key-missing-in-some-rows",
