@@ -1,0 +1,617 @@
+[
+  {
+    "source": "test/sql/storage/adaptive_segment_allocation.test",
+    "inputs": [
+      [{"i":0},{"i":1},{"i":2},{"i":3},{"i":4},{"i":5},{"i":6},{"i":7},{"i":8},{"i":9},{"i":10},{"i":11},{"i":12},{"i":13},{"i":14},{"i":15},{"i":16},{"i":17},{"i":18},{"i":19},{"i":20},{"i":21},{"i":22},{"i":23},{"i":24},{"i":25},{"i":26},{"i":27},{"i":28},{"i":29},{"i":30},{"i":31},{"i":32},{"i":33},{"i":34},{"i":35},{"i":36},{"i":37},{"i":38},{"i":39},{"i":40},{"i":41},{"i":42},{"i":43},{"i":44},{"i":45},{"i":46},{"i":47},{"i":48},{"i":49},{"i":50},{"i":51},{"i":52},{"i":53},{"i":54},{"i":55},{"i":56},{"i":57},{"i":58},{"i":59},{"i":60},{"i":61},{"i":62},{"i":63},{"i":64},{"i":65},{"i":66},{"i":67},{"i":68},{"i":69},{"i":70},{"i":71},{"i":72},{"i":73},{"i":74},{"i":75},{"i":76},{"i":77},{"i":78},{"i":79},{"i":80},{"i":81},{"i":82},{"i":83},{"i":84},{"i":85},{"i":86},{"i":87},{"i":88},{"i":89},{"i":90},{"i":91},{"i":92},{"i":93},{"i":94},{"i":95},{"i":96},{"i":97},{"i":98},{"i":99}],
+      [{"i":0},{"i":1},{"i":2},{"i":3},{"i":4},{"i":5},{"i":null},{"i":7},{"i":8},{"i":9},{"i":10},{"i":11},{"i":12},{"i":null},{"i":14},{"i":15},{"i":16},{"i":17},{"i":18},{"i":19},{"i":null},{"i":21},{"i":22},{"i":23},{"i":24},{"i":25},{"i":26},{"i":null},{"i":28},{"i":29},{"i":30},{"i":31},{"i":32},{"i":33},{"i":null},{"i":35},{"i":36},{"i":37},{"i":38},{"i":39},{"i":40},{"i":null},{"i":42},{"i":43},{"i":44},{"i":45},{"i":46},{"i":47},{"i":null},{"i":49},{"i":50},{"i":51},{"i":52},{"i":53},{"i":54},{"i":null},{"i":56},{"i":57},{"i":58},{"i":59},{"i":60},{"i":61},{"i":null},{"i":63},{"i":64},{"i":65},{"i":66},{"i":67},{"i":68},{"i":null},{"i":70},{"i":71},{"i":72},{"i":73},{"i":74},{"i":75},{"i":null},{"i":77},{"i":78},{"i":79},{"i":80},{"i":81},{"i":82},{"i":null},{"i":84},{"i":85},{"i":86},{"i":87},{"i":88},{"i":89},{"i":null},{"i":91},{"i":92},{"i":93},{"i":94},{"i":95},{"i":96},{"i":null},{"i":98},{"i":99}],
+      [{"s":"0"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx1"},{"s":"2"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx3"},{"s":"4"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx5"},{"s":"6"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx7"},{"s":"8"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx9"},{"s":"10"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx11"},{"s":"12"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx13"},{"s":"14"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx15"},{"s":"16"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx17"},{"s":"18"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx19"},{"s":"20"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx21"},{"s":"22"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx23"},{"s":"24"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx25"},{"s":"26"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx27"},{"s":"28"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx29"},{"s":"30"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx31"},{"s":"32"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx33"},{"s":"34"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx35"},{"s":"36"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx37"},{"s":"38"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx39"},{"s":"40"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx41"},{"s":"42"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx43"},{"s":"44"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx45"},{"s":"46"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx47"},{"s":"48"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx49"},{"s":"50"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx51"},{"s":"52"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx53"},{"s":"54"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx55"},{"s":"56"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx57"},{"s":"58"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx59"},{"s":"60"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx61"},{"s":"62"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx63"},{"s":"64"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx65"},{"s":"66"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx67"},{"s":"68"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx69"},{"s":"70"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx71"},{"s":"72"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx73"},{"s":"74"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx75"},{"s":"76"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx77"},{"s":"78"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx79"},{"s":"80"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx81"},{"s":"82"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx83"},{"s":"84"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx85"},{"s":"86"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx87"},{"s":"88"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx89"},{"s":"90"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx91"},{"s":"92"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx93"},{"s":"94"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx95"},{"s":"96"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx97"},{"s":"98"},{"s":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx99"}]
+    ],
+    "cases": [
+      {"line":84,"stage":2,"input":0,"sql":"SELECT SUM(i) FROM stdin"},
+      {"line":89,"stage":2,"input":0,"sql":"SELECT MIN(i) = 0 AND MAX(i) = 99 FROM stdin"},
+      {"line":126,"stage":2,"input":1,"sql":"SELECT COUNT(*) FILTER (WHERE i IS NULL) FROM stdin"},
+      {"line":131,"stage":2,"input":1,"sql":"SELECT COUNT(*) FILTER (WHERE i IS NOT NULL) FROM stdin"},
+      {"line":137,"stage":5,"gaps":["arithmetic"],"input":1,"sql":"SELECT COUNT(*) FROM (\n    SELECT ROW_NUMBER() OVER () - 1 AS rn, i FROM stdin\n) WHERE (rn % 7 = 6) != (i IS NULL)"},
+      {"line":163,"stage":2,"input":2,"sql":"SELECT COUNT(*) FILTER (WHERE len(s) <= 12) FROM stdin"},
+      {"line":168,"stage":2,"input":2,"sql":"SELECT COUNT(*) FILTER (WHERE len(s) > 50) FROM stdin"},
+      {"line":183,"stage":1,"input":2,"sql":"SELECT s FROM stdin WHERE s = '42'"},
+      {"line":189,"stage":4,"input":2,"sql":"SELECT len(s) FROM stdin WHERE s = repeat('x', 50) || '1'"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/catalog/generated_columns/virtual/basic.test",
+    "inputs": [
+      [{"price":5,"gcol":5}]
+    ],
+    "cases": [
+      {"line":20,"stage":1,"input":0,"sql":"SELECT gcol FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/catalog/test_store_add_column.test",
+    "inputs": [
+      [{"a":11,"b":22,"k":2},{"a":13,"b":22,"k":2},{"a":12,"b":21,"k":2}],
+      [{"a":11,"b":22,"k":2},{"a":13,"b":22,"k":2},{"a":12,"b":21,"k":2},{"a":1,"b":1,"k":2}]
+    ],
+    "cases": [
+      {"line":18,"stage":1,"input":0,"ordered":true,"sql":"SELECT k FROM stdin ORDER BY k"},
+      {"line":40,"stage":1,"input":1,"ordered":true,"sql":"SELECT k FROM stdin ORDER BY k"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/catalog/test_store_alter_type.test",
+    "inputs": [
+      [{"a":11,"b":"22"},{"a":13,"b":"22"},{"a":12,"b":"21"},{"a":10,"b":"hello"}]
+    ],
+    "cases": [
+      {"line":38,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE b='hello'"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/catalog/test_store_default_sequence.test",
+    "inputs": [
+      [{"a":1,"b":11,"c":1}],
+      [{"a":1,"b":11,"c":1},{"a":2,"b":12,"c":2},{"a":3,"b":13,"c":3}],
+      [{"a":1,"b":11,"c":1},{"a":2,"b":12,"c":2},{"a":3,"b":13,"c":3},{"a":4,"b":14,"c":4},{"a":5,"b":15,"c":5}]
+    ],
+    "cases": [
+      {"line":27,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY b"},
+      {"line":41,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY b"},
+      {"line":57,"stage":1,"input":2,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY b"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/catalog/test_store_defaults.test",
+    "inputs": [
+      [{"a":1,"b":11}],
+      [{"a":1,"b":11},{"a":1,"b":12},{"a":1,"b":13}],
+      [{"a":1,"b":11},{"a":1,"b":12},{"a":1,"b":13},{"a":1,"b":14},{"a":1,"b":15}]
+    ],
+    "cases": [
+      {"line":16,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY b"},
+      {"line":35,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY b"},
+      {"line":50,"stage":1,"input":2,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY b"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/catalog/test_store_rename_column.test",
+    "inputs": [
+      [{"a":11,"b":22},{"a":13,"b":22},{"a":12,"b":21}],
+      [{"k":11,"b":22},{"k":13,"b":22},{"k":12,"b":21}]
+    ],
+    "cases": [
+      {"line":19,"stage":1,"input":0,"ordered":true,"sql":"SELECT a FROM stdin ORDER BY a"},
+      {"line":29,"stage":1,"input":1,"ordered":true,"sql":"SELECT k FROM stdin ORDER BY k"},
+      {"line":78,"stage":1,"input":1,"fails":true,"sql":"SELECT a FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/catalog/test_store_rename_table.test",
+    "inputs": [
+      [{"a":11,"b":22},{"a":13,"b":22},{"a":12,"b":21}]
+    ],
+    "cases": [
+      {"line":28,"stage":1,"input":0,"ordered":true,"sql":"SELECT a FROM stdin ORDER BY 1"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/commit_abort.test",
+    "inputs": [
+      [{"a":11,"b":22,"c":"hello"},{"a":13,"b":22,"c":"world"},{"a":12,"b":21,"c":"test"},{"a":10,"b":null,"c":null},{"a":15,"b":null,"c":null}]
+    ],
+    "cases": [
+      {"line":45,"stage":4,"input":0,"sql":"SELECT COUNT(*), COUNT(a), COUNT(b), SUM(a), SUM(b), SUM(LENGTH(c)) FROM stdin"},
+      {"line":50,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a, b, c"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/commit_abort_medium.test",
+    "inputs": [
+      [{"a":11,"b":22,"c":"hello"},{"a":13,"b":22,"c":"world"},{"a":12,"b":21,"c":"test"},{"a":10,"b":null,"c":null}],
+      [{"a":11,"b":22,"c":"hello"},{"a":13,"b":22,"c":"world"},{"a":12,"b":21,"c":"test"},{"a":10,"b":null,"c":null},{"a":15,"b":null,"c":null},{"a":16,"b":24,"c":"blabla"}]
+    ],
+    "cases": [
+      {"line":44,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a, b, c"},
+      {"line":59,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a, b, c"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/commit_index_deletes.test",
+    "inputs": [
+      [{"a":11,"b":22,"c":"hello"},{"a":13,"b":22,"c":"world"},{"a":12,"b":21,"c":"test"},{"a":10,"b":null,"c":null},{"a":14,"b":10,"c":"con"}],
+      [{"a":11,"b":22,"c":"hello"},{"a":13,"b":22,"c":"world"},{"a":12,"b":21,"c":"test"},{"a":10,"b":null,"c":null},{"a":14,"b":11,"c":"bla"}]
+    ],
+    "cases": [
+      {"line":18,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a, b, c"},
+      {"line":43,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a, b, c"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/compression/alp/alp_null_min_regression.test",
+    "inputs": [
+      [{"x":null},{"x":42.5}]
+    ],
+    "cases": [
+      {"line":24,"stage":2,"input":0,"sql":"SELECT MIN(x) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/compression/alp/alp_nulls.test",
+    "inputs": [
+      [{"a":5,"b":"test","c":false,"d":null,"e":"null","f":1.2314233779907227},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":1.2314233779907227},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":1.2314233779907227},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":1.2314233779907227},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":1.2314233779907227},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":1.2314233779907227},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":324213.23123,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":21312.23412,"e":"null","f":12.123233795166016},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null}],
+      [{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348}]
+    ],
+    "cases": [
+      {"line":317,"stage":1,"input":0,"sql":"select d, f from stdin"},
+      {"line":337,"stage":1,"input":1,"sql":"select d, f from stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/compression/alprd/alprd_nulls.test",
+    "inputs": [
+      [{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":null,"e":"null","f":null},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348},{"a":5,"b":"test","c":false,"d":7034.34968234,"e":"null","f":93472952.0},{"a":5,"b":"test","c":false,"d":1.213123,"e":"null","f":1.2321419715881348}]
+    ],
+    "cases": [
+      {"line":338,"stage":1,"input":0,"sql":"select d, f from stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/compression/bitpacking/bitpacking_hugeint.test",
+    "inputs": [
+      [{"id":"0","a":0},{"id":"1","a":1},{"id":"2","a":2},{"id":"3","a":3},{"id":"4","a":4},{"id":"5","a":5},{"id":"6","a":6},{"id":"7","a":7},{"id":"8","a":8},{"id":"9","a":9},{"id":"10","a":10},{"id":"11","a":11},{"id":"12","a":12},{"id":"13","a":13},{"id":"14","a":14},{"id":"15","a":15},{"id":"0","a":13371337},{"id":"1","a":13371337},{"id":"2","a":13371337},{"id":"3","a":13371337},{"id":"4","a":13371337},{"id":"5","a":13371337},{"id":"6","a":13371337},{"id":"7","a":13371337},{"id":"8","a":13371337},{"id":"9","a":13371337},{"id":"10","a":13371337},{"id":"11","a":13371337},{"id":"12","a":13371337},{"id":"13","a":13371337},{"id":"14","a":13371337},{"id":"15","a":13371337}],
+      [{"id":"0","a":3000000000},{"id":"1","a":3000000001},{"id":"2","a":3000000002},{"id":"3","a":3000000003},{"id":"4","a":3000000004},{"id":"5","a":3000000005},{"id":"6","a":3000000006},{"id":"7","a":3000000007},{"id":"8","a":3000000008},{"id":"9","a":3000000009},{"id":"10","a":3000000010},{"id":"11","a":3000000011},{"id":"12","a":3000000012},{"id":"13","a":3000000013},{"id":"14","a":3000000014},{"id":"15","a":3000000015},{"id":"0","a":13371337},{"id":"1","a":13371337},{"id":"2","a":13371337},{"id":"3","a":13371337},{"id":"4","a":13371337},{"id":"5","a":13371337},{"id":"6","a":13371337},{"id":"7","a":13371337},{"id":"8","a":13371337},{"id":"9","a":13371337},{"id":"10","a":13371337},{"id":"11","a":13371337},{"id":"12","a":13371337},{"id":"13","a":13371337},{"id":"14","a":13371337},{"id":"15","a":13371337}],
+      [{"id":"0","a":200000000000},{"id":"1","a":200000000001},{"id":"2","a":200000000002},{"id":"3","a":200000000003},{"id":"4","a":200000000004},{"id":"5","a":200000000005},{"id":"6","a":200000000006},{"id":"7","a":200000000007},{"id":"8","a":200000000008},{"id":"9","a":200000000009},{"id":"10","a":200000000010},{"id":"11","a":200000000011},{"id":"12","a":200000000012},{"id":"13","a":200000000013},{"id":"14","a":200000000014},{"id":"15","a":200000000015},{"id":"0","a":13371337},{"id":"1","a":13371337},{"id":"2","a":13371337},{"id":"3","a":13371337},{"id":"4","a":13371337},{"id":"5","a":13371337},{"id":"6","a":13371337},{"id":"7","a":13371337},{"id":"8","a":13371337},{"id":"9","a":13371337},{"id":"10","a":13371337},{"id":"11","a":13371337},{"id":"12","a":13371337},{"id":"13","a":13371337},{"id":"14","a":13371337},{"id":"15","a":13371337}],
+      [{"id":"0","a":10000000000000000000},{"id":"1","a":10000000000000000001},{"id":"2","a":10000000000000000002},{"id":"3","a":10000000000000000003},{"id":"4","a":10000000000000000004},{"id":"5","a":10000000000000000005},{"id":"6","a":10000000000000000006},{"id":"7","a":10000000000000000007},{"id":"8","a":10000000000000000008},{"id":"9","a":10000000000000000009},{"id":"10","a":10000000000000000010},{"id":"11","a":10000000000000000011},{"id":"12","a":10000000000000000012},{"id":"13","a":10000000000000000013},{"id":"14","a":10000000000000000014},{"id":"15","a":10000000000000000015},{"id":"0","a":13371337},{"id":"1","a":13371337},{"id":"2","a":13371337},{"id":"3","a":13371337},{"id":"4","a":13371337},{"id":"5","a":13371337},{"id":"6","a":13371337},{"id":"7","a":13371337},{"id":"8","a":13371337},{"id":"9","a":13371337},{"id":"10","a":13371337},{"id":"11","a":13371337},{"id":"12","a":13371337},{"id":"13","a":13371337},{"id":"14","a":13371337},{"id":"15","a":13371337}]
+    ],
+    "cases": [
+      {"line":30,"stage":1,"input":0,"sql":"select a from stdin limit 5"},
+      {"line":60,"stage":1,"input":1,"sql":"select a from stdin limit 5"},
+      {"line":90,"stage":1,"input":2,"sql":"select a from stdin limit 5"},
+      {"line":120,"stage":1,"input":3,"sql":"select a from stdin limit 5"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/delete/test_store_deletes.test",
+    "inputs": [
+      [{"a":11,"b":22},{"a":13,"b":22}],
+      [{"a":13,"b":22}],
+      [{"a":13,"b":22},{"a":11,"b":24},{"a":12,"b":25}],
+      [{"a":13,"b":22},{"a":11,"b":24}]
+    ],
+    "cases": [
+      {"line":21,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY a"},
+      {"line":44,"stage":1,"input":1,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY a"},
+      {"line":52,"stage":1,"input":2,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY a"},
+      {"line":62,"stage":1,"input":3,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY a"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/many_checkpoints.test",
+    "inputs": [
+      [{"a":11,"b":22,"c":"hello"},{"a":13,"b":22,"c":"world"},{"a":12,"b":21,"c":"test"},{"a":10,"b":null,"c":null}]
+    ],
+    "cases": [
+      {"line":67,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY 1, 2, 3"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/many_self_append.test",
+    "inputs": [
+      [{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9}],
+      [{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9}],
+      [{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9}],
+      [{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9}],
+      [{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9},{"i":null},{"i":1},{"i":null},{"i":3},{"i":null},{"i":5},{"i":null},{"i":7},{"i":null},{"i":9}]
+    ],
+    "cases": [
+      {"line":15,"stage":2,"input":0,"sql":"SELECT MIN(i), MAX(i), COUNT(i), COUNT(*) FROM stdin"},
+      {"line":26,"stage":2,"input":1,"sql":"SELECT MIN(i), MAX(i), COUNT(i), COUNT(*) FROM stdin"},
+      {"line":37,"stage":2,"input":2,"sql":"SELECT MIN(i), MAX(i), COUNT(i), COUNT(*) FROM stdin"},
+      {"line":48,"stage":2,"input":3,"sql":"SELECT MIN(i), MAX(i), COUNT(i), COUNT(*) FROM stdin"},
+      {"line":59,"stage":2,"input":4,"sql":"SELECT MIN(i), MAX(i), COUNT(i), COUNT(*) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/metadata/full_table_metadata_reuse.test",
+    "inputs": [
+      [{"i":1}],
+      [{"i":1},{"i":1}],
+      [{"i":1},{"i":1},{"i":1}],
+      [{"i":1},{"i":1},{"i":1},{"i":1}],
+      [{"i":1},{"i":1},{"i":1},{"i":1},{"i":1}]
+    ],
+    "cases": [
+      {"line":29,"stage":2,"input":0,"sql":"SELECT SUM(i)=1 FROM stdin"},
+      {"line":29,"stage":2,"input":1,"sql":"SELECT SUM(i)=2 FROM stdin"},
+      {"line":29,"stage":2,"input":2,"sql":"SELECT SUM(i)=3 FROM stdin"},
+      {"line":29,"stage":2,"input":3,"sql":"SELECT SUM(i)=4 FROM stdin"},
+      {"line":29,"stage":2,"input":4,"sql":"SELECT SUM(i)=5 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/mix/test_update_delete_string.test",
+    "inputs": [
+      [{"a":null,"b":"hello"},{"a":13,"b":"abcdefgh"},{"a":12,"b":null}],
+      [{"a":null,"b":null},{"a":13,"b":"abcdefgh"},{"a":12,"b":null}],
+      [{"a":null,"b":null},{"a":13,"b":"abcdefgh"}],
+      [{"a":null,"b":null},{"a":13,"b":"abcdefgh"},{"a":12,"b":"test123"}]
+    ],
+    "cases": [
+      {"line":16,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY a"},
+      {"line":32,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a IS NULL"},
+      {"line":42,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE a IS NULL"},
+      {"line":47,"stage":1,"input":1,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY a"},
+      {"line":70,"stage":1,"input":2,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY a"},
+      {"line":115,"stage":1,"input":3,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY a"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/partial_blocks/many_columns_drop_table.test",
+    "inputs": [
+      [{"i0":0,"i1":1,"i2":2,"i3":3,"i4":4,"i5":5,"i6":6,"i7":7,"i8":8,"i9":9,"i10":10,"i11":11,"i12":12,"i13":13,"i14":14,"i15":15,"i16":16,"i17":17,"i18":18,"i19":19,"i20":20,"i21":21,"i22":22,"i23":23,"i24":24,"i25":25,"i26":26,"i27":27,"i28":28,"i29":29,"i30":30,"i31":31,"i32":32,"i33":33,"i34":34,"i35":35,"i36":36,"i37":37,"i38":38,"i39":39,"i40":40,"i41":41,"i42":42,"i43":43,"i44":44,"i45":45,"i46":46,"i47":47,"i48":48,"i49":49,"i50":50,"i51":51,"i52":52,"i53":53,"i54":54,"i55":55,"i56":56,"i57":57,"i58":58,"i59":59,"i60":60,"i61":61,"i62":62,"i63":63,"i64":64,"i65":65,"i66":66,"i67":67,"i68":68,"i69":69,"i70":70,"i71":71,"i72":72,"i73":73,"i74":74,"i75":75,"i76":76,"i77":77,"i78":78,"i79":79,"i80":80,"i81":81,"i82":82,"i83":83,"i84":84,"i85":85,"i86":86,"i87":87,"i88":88,"i89":89,"i90":90,"i91":91,"i92":92,"i93":93,"i94":94,"i95":95,"i96":96,"i97":97,"i98":98,"i99":99},{"i0":1,"i1":2,"i2":3,"i3":4,"i4":5,"i5":6,"i6":7,"i7":8,"i8":9,"i9":10,"i10":11,"i11":12,"i12":13,"i13":14,"i14":15,"i15":16,"i16":17,"i17":18,"i18":19,"i19":20,"i20":21,"i21":22,"i22":23,"i23":24,"i24":25,"i25":26,"i26":27,"i27":28,"i28":29,"i29":30,"i30":31,"i31":32,"i32":33,"i33":34,"i34":35,"i35":36,"i36":37,"i37":38,"i38":39,"i39":40,"i40":41,"i41":42,"i42":43,"i43":44,"i44":45,"i45":46,"i46":47,"i47":48,"i48":49,"i49":50,"i50":51,"i51":52,"i52":53,"i53":54,"i54":55,"i55":56,"i56":57,"i57":58,"i58":59,"i59":60,"i60":61,"i61":62,"i62":63,"i63":64,"i64":65,"i65":66,"i66":67,"i67":68,"i68":69,"i69":70,"i70":71,"i71":72,"i72":73,"i73":74,"i74":75,"i75":76,"i76":77,"i77":78,"i78":79,"i79":80,"i80":81,"i81":82,"i82":83,"i83":84,"i84":85,"i85":86,"i86":87,"i87":88,"i88":89,"i89":90,"i90":91,"i91":92,"i92":93,"i93":94,"i94":95,"i95":96,"i96":97,"i97":98,"i98":99,"i99":100}]
+    ],
+    "cases": [
+      {"line":34,"stage":1,"input":0,"sql":"SELECT i0=0 FROM stdin"},
+      {"line":40,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i0=0+1 FROM stdin"},
+      {"line":34,"stage":1,"input":0,"sql":"SELECT i1=1 FROM stdin"},
+      {"line":40,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i1=1+1 FROM stdin"},
+      {"line":34,"stage":1,"input":0,"sql":"SELECT i2=2 FROM stdin"},
+      {"line":40,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i2=2+1 FROM stdin"},
+      {"line":34,"stage":1,"input":0,"sql":"SELECT i3=3 FROM stdin"},
+      {"line":40,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i3=3+1 FROM stdin"},
+      {"line":34,"stage":1,"input":0,"sql":"SELECT i4=4 FROM stdin"},
+      {"line":40,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i4=4+1 FROM stdin"},
+      {"line":46,"stage":1,"input":0,"sql":"SELECT i5=5 FROM stdin"},
+      {"line":52,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i5=5+1 FROM stdin"},
+      {"line":46,"stage":1,"input":0,"sql":"SELECT i6=6 FROM stdin"},
+      {"line":52,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i6=6+1 FROM stdin"},
+      {"line":46,"stage":1,"input":0,"sql":"SELECT i7=7 FROM stdin"},
+      {"line":52,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i7=7+1 FROM stdin"},
+      {"line":46,"stage":1,"input":0,"sql":"SELECT i8=8 FROM stdin"},
+      {"line":52,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i8=8+1 FROM stdin"},
+      {"line":46,"stage":1,"input":0,"sql":"SELECT i9=9 FROM stdin"},
+      {"line":52,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i9=9+1 FROM stdin"},
+      {"line":65,"stage":1,"input":0,"sql":"SELECT i10=10 FROM stdin"},
+      {"line":71,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i10=10+1 FROM stdin"},
+      {"line":65,"stage":1,"input":0,"sql":"SELECT i11=11 FROM stdin"},
+      {"line":71,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i11=11+1 FROM stdin"},
+      {"line":65,"stage":1,"input":0,"sql":"SELECT i12=12 FROM stdin"},
+      {"line":71,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i12=12+1 FROM stdin"},
+      {"line":65,"stage":1,"input":0,"sql":"SELECT i13=13 FROM stdin"},
+      {"line":71,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i13=13+1 FROM stdin"},
+      {"line":65,"stage":1,"input":0,"sql":"SELECT i14=14 FROM stdin"},
+      {"line":71,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i14=14+1 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/partial_blocks/many_columns_rle.test",
+    "inputs": [
+      [{"i0":0,"i1":1,"i2":2,"i3":3,"i4":4,"i5":5,"i6":6,"i7":7,"i8":8,"i9":9,"i10":10,"i11":11,"i12":12,"i13":13,"i14":14,"i15":15,"i16":16,"i17":17,"i18":18,"i19":19,"i20":20,"i21":21,"i22":22,"i23":23,"i24":24,"i25":25,"i26":26,"i27":27,"i28":28,"i29":29,"i30":30,"i31":31,"i32":32,"i33":33,"i34":34,"i35":35,"i36":36,"i37":37,"i38":38,"i39":39,"i40":40,"i41":41,"i42":42,"i43":43,"i44":44,"i45":45,"i46":46,"i47":47,"i48":48,"i49":49,"i50":50,"i51":51,"i52":52,"i53":53,"i54":54,"i55":55,"i56":56,"i57":57,"i58":58,"i59":59,"i60":60,"i61":61,"i62":62,"i63":63,"i64":64,"i65":65,"i66":66,"i67":67,"i68":68,"i69":69,"i70":70,"i71":71,"i72":72,"i73":73,"i74":74,"i75":75,"i76":76,"i77":77,"i78":78,"i79":79,"i80":80,"i81":81,"i82":82,"i83":83,"i84":84,"i85":85,"i86":86,"i87":87,"i88":88,"i89":89,"i90":90,"i91":91,"i92":92,"i93":93,"i94":94,"i95":95,"i96":96,"i97":97,"i98":98,"i99":99},{"i0":1,"i1":2,"i2":3,"i3":4,"i4":5,"i5":6,"i6":7,"i7":8,"i8":9,"i9":10,"i10":11,"i11":12,"i12":13,"i13":14,"i14":15,"i15":16,"i16":17,"i17":18,"i18":19,"i19":20,"i20":21,"i21":22,"i22":23,"i23":24,"i24":25,"i25":26,"i26":27,"i27":28,"i28":29,"i29":30,"i30":31,"i31":32,"i32":33,"i33":34,"i34":35,"i35":36,"i36":37,"i37":38,"i38":39,"i39":40,"i40":41,"i41":42,"i42":43,"i43":44,"i44":45,"i45":46,"i46":47,"i47":48,"i48":49,"i49":50,"i50":51,"i51":52,"i52":53,"i53":54,"i54":55,"i55":56,"i56":57,"i57":58,"i58":59,"i59":60,"i60":61,"i61":62,"i62":63,"i63":64,"i64":65,"i65":66,"i66":67,"i67":68,"i68":69,"i69":70,"i70":71,"i71":72,"i72":73,"i73":74,"i74":75,"i75":76,"i76":77,"i77":78,"i78":79,"i79":80,"i80":81,"i81":82,"i82":83,"i83":84,"i84":85,"i85":86,"i86":87,"i87":88,"i88":89,"i89":90,"i90":91,"i91":92,"i92":93,"i93":94,"i94":95,"i95":96,"i96":97,"i97":98,"i98":99,"i99":100}]
+    ],
+    "cases": [
+      {"line":27,"stage":1,"input":0,"sql":"SELECT i15=15 FROM stdin"},
+      {"line":33,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i15=15+1 FROM stdin"},
+      {"line":27,"stage":1,"input":0,"sql":"SELECT i16=16 FROM stdin"},
+      {"line":33,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i16=16+1 FROM stdin"},
+      {"line":27,"stage":1,"input":0,"sql":"SELECT i17=17 FROM stdin"},
+      {"line":33,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i17=17+1 FROM stdin"},
+      {"line":27,"stage":1,"input":0,"sql":"SELECT i18=18 FROM stdin"},
+      {"line":33,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i18=18+1 FROM stdin"},
+      {"line":27,"stage":1,"input":0,"sql":"SELECT i19=19 FROM stdin"},
+      {"line":33,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i19=19+1 FROM stdin"},
+      {"line":45,"stage":1,"input":0,"sql":"SELECT i20=20 FROM stdin"},
+      {"line":51,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i20=20+1 FROM stdin"},
+      {"line":45,"stage":1,"input":0,"sql":"SELECT i21=21 FROM stdin"},
+      {"line":51,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i21=21+1 FROM stdin"},
+      {"line":45,"stage":1,"input":0,"sql":"SELECT i22=22 FROM stdin"},
+      {"line":51,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i22=22+1 FROM stdin"},
+      {"line":45,"stage":1,"input":0,"sql":"SELECT i23=23 FROM stdin"},
+      {"line":51,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i23=23+1 FROM stdin"},
+      {"line":45,"stage":1,"input":0,"sql":"SELECT i24=24 FROM stdin"},
+      {"line":51,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i24=24+1 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/partial_blocks/many_columns_storage.test",
+    "inputs": [
+      [{"i0":0,"i1":1,"i2":2,"i3":3,"i4":4,"i5":5,"i6":6,"i7":7,"i8":8,"i9":9,"i10":10,"i11":11,"i12":12,"i13":13,"i14":14,"i15":15,"i16":16,"i17":17,"i18":18,"i19":19,"i20":20,"i21":21,"i22":22,"i23":23,"i24":24,"i25":25,"i26":26,"i27":27,"i28":28,"i29":29,"i30":30,"i31":31,"i32":32,"i33":33,"i34":34,"i35":35,"i36":36,"i37":37,"i38":38,"i39":39,"i40":40,"i41":41,"i42":42,"i43":43,"i44":44,"i45":45,"i46":46,"i47":47,"i48":48,"i49":49,"i50":50,"i51":51,"i52":52,"i53":53,"i54":54,"i55":55,"i56":56,"i57":57,"i58":58,"i59":59,"i60":60,"i61":61,"i62":62,"i63":63,"i64":64,"i65":65,"i66":66,"i67":67,"i68":68,"i69":69,"i70":70,"i71":71,"i72":72,"i73":73,"i74":74,"i75":75,"i76":76,"i77":77,"i78":78,"i79":79,"i80":80,"i81":81,"i82":82,"i83":83,"i84":84,"i85":85,"i86":86,"i87":87,"i88":88,"i89":89,"i90":90,"i91":91,"i92":92,"i93":93,"i94":94,"i95":95,"i96":96,"i97":97,"i98":98,"i99":99},{"i0":1,"i1":2,"i2":3,"i3":4,"i4":5,"i5":6,"i6":7,"i7":8,"i8":9,"i9":10,"i10":11,"i11":12,"i12":13,"i13":14,"i14":15,"i15":16,"i16":17,"i17":18,"i18":19,"i19":20,"i20":21,"i21":22,"i22":23,"i23":24,"i24":25,"i25":26,"i26":27,"i27":28,"i28":29,"i29":30,"i30":31,"i31":32,"i32":33,"i33":34,"i34":35,"i35":36,"i36":37,"i37":38,"i38":39,"i39":40,"i40":41,"i41":42,"i42":43,"i43":44,"i44":45,"i45":46,"i46":47,"i47":48,"i48":49,"i49":50,"i50":51,"i51":52,"i52":53,"i53":54,"i54":55,"i55":56,"i56":57,"i57":58,"i58":59,"i59":60,"i60":61,"i61":62,"i62":63,"i63":64,"i64":65,"i65":66,"i66":67,"i67":68,"i68":69,"i69":70,"i70":71,"i71":72,"i72":73,"i73":74,"i74":75,"i75":76,"i76":77,"i77":78,"i78":79,"i79":80,"i80":81,"i81":82,"i82":83,"i83":84,"i84":85,"i85":86,"i86":87,"i87":88,"i88":89,"i89":90,"i90":91,"i91":92,"i92":93,"i93":94,"i94":95,"i95":96,"i96":97,"i97":98,"i98":99,"i99":100}]
+    ],
+    "cases": [
+      {"line":37,"stage":1,"input":0,"sql":"SELECT i25=25 FROM stdin"},
+      {"line":43,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i25=25+1 FROM stdin"},
+      {"line":37,"stage":1,"input":0,"sql":"SELECT i26=26 FROM stdin"},
+      {"line":43,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i26=26+1 FROM stdin"},
+      {"line":37,"stage":1,"input":0,"sql":"SELECT i27=27 FROM stdin"},
+      {"line":43,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i27=27+1 FROM stdin"},
+      {"line":37,"stage":1,"input":0,"sql":"SELECT i28=28 FROM stdin"},
+      {"line":43,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i28=28+1 FROM stdin"},
+      {"line":37,"stage":1,"input":0,"sql":"SELECT i29=29 FROM stdin"},
+      {"line":43,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i29=29+1 FROM stdin"},
+      {"line":55,"stage":1,"input":0,"sql":"SELECT i30=30 FROM stdin"},
+      {"line":61,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i30=30+1 FROM stdin"},
+      {"line":55,"stage":1,"input":0,"sql":"SELECT i31=31 FROM stdin"},
+      {"line":61,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i31=31+1 FROM stdin"},
+      {"line":55,"stage":1,"input":0,"sql":"SELECT i32=32 FROM stdin"},
+      {"line":61,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i32=32+1 FROM stdin"},
+      {"line":55,"stage":1,"input":0,"sql":"SELECT i33=33 FROM stdin"},
+      {"line":61,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i33=33+1 FROM stdin"},
+      {"line":55,"stage":1,"input":0,"sql":"SELECT i34=34 FROM stdin"},
+      {"line":61,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i34=34+1 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/partial_blocks/many_columns_strings.test",
+    "inputs": [
+      [{"i0":"0","i1":"1","i2":"2","i3":"3","i4":"4","i5":"5","i6":"6","i7":"7","i8":"8","i9":"9","i10":"10","i11":"11","i12":"12","i13":"13","i14":"14","i15":"15","i16":"16","i17":"17","i18":"18","i19":"19","i20":"20","i21":"21","i22":"22","i23":"23","i24":"24","i25":"25","i26":"26","i27":"27","i28":"28","i29":"29","i30":"30","i31":"31","i32":"32","i33":"33","i34":"34","i35":"35","i36":"36","i37":"37","i38":"38","i39":"39","i40":"40","i41":"41","i42":"42","i43":"43","i44":"44","i45":"45","i46":"46","i47":"47","i48":"48","i49":"49","i50":"50","i51":"51","i52":"52","i53":"53","i54":"54","i55":"55","i56":"56","i57":"57","i58":"58","i59":"59","i60":"60","i61":"61","i62":"62","i63":"63","i64":"64","i65":"65","i66":"66","i67":"67","i68":"68","i69":"69","i70":"70","i71":"71","i72":"72","i73":"73","i74":"74","i75":"75","i76":"76","i77":"77","i78":"78","i79":"79","i80":"80","i81":"81","i82":"82","i83":"83","i84":"84","i85":"85","i86":"86","i87":"87","i88":"88","i89":"89","i90":"90","i91":"91","i92":"92","i93":"93","i94":"94","i95":"95","i96":"96","i97":"97","i98":"98","i99":"99"},{"i0":"1","i1":"2","i2":"3","i3":"4","i4":"5","i5":"6","i6":"7","i7":"8","i8":"9","i9":"10","i10":"11","i11":"12","i12":"13","i13":"14","i14":"15","i15":"16","i16":"17","i17":"18","i18":"19","i19":"20","i20":"21","i21":"22","i22":"23","i23":"24","i24":"25","i25":"26","i26":"27","i27":"28","i28":"29","i29":"30","i30":"31","i31":"32","i32":"33","i33":"34","i34":"35","i35":"36","i36":"37","i37":"38","i38":"39","i39":"40","i40":"41","i41":"42","i42":"43","i43":"44","i44":"45","i45":"46","i46":"47","i47":"48","i48":"49","i49":"50","i50":"51","i51":"52","i52":"53","i53":"54","i54":"55","i55":"56","i56":"57","i57":"58","i58":"59","i59":"60","i60":"61","i61":"62","i62":"63","i63":"64","i64":"65","i65":"66","i66":"67","i67":"68","i68":"69","i69":"70","i70":"71","i71":"72","i72":"73","i73":"74","i74":"75","i75":"76","i76":"77","i77":"78","i78":"79","i79":"80","i80":"81","i81":"82","i82":"83","i83":"84","i84":"85","i85":"86","i86":"87","i87":"88","i88":"89","i89":"90","i90":"91","i91":"92","i92":"93","i93":"94","i94":"95","i95":"96","i96":"97","i97":"98","i98":"99","i99":"100"}]
+    ],
+    "cases": [
+      {"line":24,"stage":1,"input":0,"sql":"SELECT i0='0' FROM stdin"},
+      {"line":30,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i0=(0+1)::VARCHAR FROM stdin"},
+      {"line":24,"stage":1,"input":0,"sql":"SELECT i1='1' FROM stdin"},
+      {"line":30,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i1=(1+1)::VARCHAR FROM stdin"},
+      {"line":24,"stage":1,"input":0,"sql":"SELECT i2='2' FROM stdin"},
+      {"line":30,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i2=(2+1)::VARCHAR FROM stdin"},
+      {"line":24,"stage":1,"input":0,"sql":"SELECT i3='3' FROM stdin"},
+      {"line":30,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i3=(3+1)::VARCHAR FROM stdin"},
+      {"line":24,"stage":1,"input":0,"sql":"SELECT i4='4' FROM stdin"},
+      {"line":30,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i4=(4+1)::VARCHAR FROM stdin"},
+      {"line":42,"stage":1,"input":0,"sql":"SELECT i0=0::VARCHAR FROM stdin"},
+      {"line":42,"stage":1,"input":0,"sql":"SELECT i1=1::VARCHAR FROM stdin"},
+      {"line":42,"stage":1,"input":0,"sql":"SELECT i2=2::VARCHAR FROM stdin"},
+      {"line":42,"stage":1,"input":0,"sql":"SELECT i3=3::VARCHAR FROM stdin"},
+      {"line":42,"stage":1,"input":0,"sql":"SELECT i4=4::VARCHAR FROM stdin"},
+      {"line":48,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i5=(5+1)::VARCHAR FROM stdin"},
+      {"line":48,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i6=(6+1)::VARCHAR FROM stdin"},
+      {"line":48,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i7=(7+1)::VARCHAR FROM stdin"},
+      {"line":48,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i8=(8+1)::VARCHAR FROM stdin"},
+      {"line":48,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i9=(9+1)::VARCHAR FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/partial_blocks/many_columns_validity.test",
+    "inputs": [
+      [{"i0":0,"i1":1,"i2":2,"i3":3,"i4":4,"i5":5,"i6":6,"i7":7,"i8":8,"i9":9,"i10":10,"i11":11,"i12":12,"i13":13,"i14":14,"i15":15,"i16":16,"i17":17,"i18":18,"i19":19,"i20":20,"i21":21,"i22":22,"i23":23,"i24":24,"i25":25,"i26":26,"i27":27,"i28":28,"i29":29,"i30":30,"i31":31,"i32":32,"i33":33,"i34":34,"i35":35,"i36":36,"i37":37,"i38":38,"i39":39,"i40":40,"i41":41,"i42":42,"i43":43,"i44":44,"i45":45,"i46":46,"i47":47,"i48":48,"i49":49,"i50":50,"i51":51,"i52":52,"i53":53,"i54":54,"i55":55,"i56":56,"i57":57,"i58":58,"i59":59,"i60":60,"i61":61,"i62":62,"i63":63,"i64":64,"i65":65,"i66":66,"i67":67,"i68":68,"i69":69,"i70":70,"i71":71,"i72":72,"i73":73,"i74":74,"i75":75,"i76":76,"i77":77,"i78":78,"i79":79,"i80":80,"i81":81,"i82":82,"i83":83,"i84":84,"i85":85,"i86":86,"i87":87,"i88":88,"i89":89,"i90":90,"i91":91,"i92":92,"i93":93,"i94":94,"i95":95,"i96":96,"i97":97,"i98":98,"i99":99},{"i0":1,"i1":2,"i2":3,"i3":4,"i4":5,"i5":6,"i6":7,"i7":8,"i8":9,"i9":10,"i10":11,"i11":12,"i12":13,"i13":14,"i14":15,"i15":16,"i16":17,"i17":18,"i18":19,"i19":20,"i20":21,"i21":22,"i22":23,"i23":24,"i24":25,"i25":26,"i26":27,"i27":28,"i28":29,"i29":30,"i30":31,"i31":32,"i32":33,"i33":34,"i34":35,"i35":36,"i36":37,"i37":38,"i38":39,"i39":40,"i40":41,"i41":42,"i42":43,"i43":44,"i44":45,"i45":46,"i46":47,"i47":48,"i48":49,"i49":50,"i50":51,"i51":52,"i52":53,"i53":54,"i54":55,"i55":56,"i56":57,"i57":58,"i58":59,"i59":60,"i60":61,"i61":62,"i62":63,"i63":64,"i64":65,"i65":66,"i66":67,"i67":68,"i68":69,"i69":70,"i70":71,"i71":72,"i72":73,"i73":74,"i74":75,"i75":76,"i76":77,"i77":78,"i78":79,"i79":80,"i80":81,"i81":82,"i82":83,"i83":84,"i84":85,"i85":86,"i86":87,"i87":88,"i88":89,"i89":90,"i90":91,"i91":92,"i92":93,"i93":94,"i94":95,"i95":96,"i96":97,"i97":98,"i98":99,"i99":100},{"i0":null,"i1":null,"i2":null,"i3":null,"i4":null,"i5":null,"i6":null,"i7":null,"i8":null,"i9":null,"i10":null,"i11":null,"i12":null,"i13":null,"i14":null,"i15":null,"i16":null,"i17":null,"i18":null,"i19":null,"i20":null,"i21":null,"i22":null,"i23":null,"i24":null,"i25":null,"i26":null,"i27":null,"i28":null,"i29":null,"i30":null,"i31":null,"i32":null,"i33":null,"i34":null,"i35":null,"i36":null,"i37":null,"i38":null,"i39":null,"i40":null,"i41":null,"i42":null,"i43":null,"i44":null,"i45":null,"i46":null,"i47":null,"i48":null,"i49":null,"i50":null,"i51":null,"i52":null,"i53":null,"i54":null,"i55":null,"i56":null,"i57":null,"i58":null,"i59":null,"i60":null,"i61":null,"i62":null,"i63":null,"i64":null,"i65":null,"i66":null,"i67":null,"i68":null,"i69":null,"i70":null,"i71":null,"i72":null,"i73":null,"i74":null,"i75":null,"i76":null,"i77":null,"i78":null,"i79":null,"i80":null,"i81":null,"i82":null,"i83":null,"i84":null,"i85":null,"i86":null,"i87":null,"i88":null,"i89":null,"i90":null,"i91":null,"i92":null,"i93":null,"i94":null,"i95":null,"i96":null,"i97":null,"i98":null,"i99":null}]
+    ],
+    "cases": [
+      {"line":27,"stage":1,"input":0,"sql":"SELECT i0=0 FROM stdin"},
+      {"line":34,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i0=0+1 FROM stdin"},
+      {"line":27,"stage":1,"input":0,"sql":"SELECT i1=1 FROM stdin"},
+      {"line":34,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i1=1+1 FROM stdin"},
+      {"line":27,"stage":1,"input":0,"sql":"SELECT i2=2 FROM stdin"},
+      {"line":34,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i2=2+1 FROM stdin"},
+      {"line":27,"stage":1,"input":0,"sql":"SELECT i3=3 FROM stdin"},
+      {"line":34,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i3=3+1 FROM stdin"},
+      {"line":27,"stage":1,"input":0,"sql":"SELECT i4=4 FROM stdin"},
+      {"line":34,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i4=4+1 FROM stdin"},
+      {"line":47,"stage":1,"input":0,"sql":"SELECT i5=5 FROM stdin"},
+      {"line":54,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i5=5+1 FROM stdin"},
+      {"line":47,"stage":1,"input":0,"sql":"SELECT i6=6 FROM stdin"},
+      {"line":54,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i6=6+1 FROM stdin"},
+      {"line":47,"stage":1,"input":0,"sql":"SELECT i7=7 FROM stdin"},
+      {"line":54,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i7=7+1 FROM stdin"},
+      {"line":47,"stage":1,"input":0,"sql":"SELECT i8=8 FROM stdin"},
+      {"line":54,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i8=8+1 FROM stdin"},
+      {"line":47,"stage":1,"input":0,"sql":"SELECT i9=9 FROM stdin"},
+      {"line":54,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i9=9+1 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/revert_append_nested_list.test",
+    "inputs": [
+      [{"i":0,"l":[],"l3":[[]]},{"i":2,"l":[[4]],"l3":[[[4]]]}]
+    ],
+    "cases": [
+      {"line":36,"stage":1,"input":0,"ordered":true,"sql":"SELECT i, l, l3 FROM stdin ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/shutdown_create_index.test",
+    "inputs": [
+      [{"a":11,"b":22},{"a":13,"b":22},{"a":11,"b":24}],
+      [{"a":13,"b":22},{"a":11,"b":22},{"a":11,"b":24}]
+    ],
+    "cases": [
+      {"line":32,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b FROM stdin WHERE a=11 ORDER BY b"},
+      {"line":38,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b FROM stdin WHERE a>11 ORDER BY b"},
+      {"line":68,"stage":1,"input":1,"ordered":true,"sql":"SELECT a, b FROM stdin WHERE a=11 ORDER BY b"},
+      {"line":74,"stage":1,"input":1,"ordered":true,"sql":"SELECT a, b FROM stdin WHERE a>11 ORDER BY b"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/shutdown_unique_index.test",
+    "inputs": [
+      [{"a":11,"b":22},{"a":13,"b":22},{"a":12,"b":24}]
+    ],
+    "cases": [
+      {"line":47,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a=12"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/storage_types.test",
+    "inputs": [
+      [{"i":0},{"i":1},{"i":2},{"i":3},{"i":4},{"i":5},{"i":6},{"i":7},{"i":8},{"i":9},{"i":10},{"i":11},{"i":12},{"i":13},{"i":14},{"i":15},{"i":16},{"i":17},{"i":18},{"i":19},{"i":20},{"i":21},{"i":22},{"i":23},{"i":24},{"i":25},{"i":26},{"i":27},{"i":28},{"i":29},{"i":30},{"i":31},{"i":32},{"i":33},{"i":34},{"i":35},{"i":36},{"i":37},{"i":38},{"i":39},{"i":40},{"i":41},{"i":42},{"i":43},{"i":44},{"i":45},{"i":46},{"i":47},{"i":48},{"i":49},{"i":50},{"i":51},{"i":52},{"i":53},{"i":54},{"i":55},{"i":56},{"i":57},{"i":58},{"i":59},{"i":60},{"i":61},{"i":62},{"i":63},{"i":64},{"i":65},{"i":66},{"i":67},{"i":68},{"i":69},{"i":70},{"i":71},{"i":72},{"i":73},{"i":74},{"i":75},{"i":76},{"i":77},{"i":78},{"i":79},{"i":80},{"i":81},{"i":82},{"i":83},{"i":84},{"i":85},{"i":86},{"i":87},{"i":88},{"i":89},{"i":90},{"i":91},{"i":92},{"i":93},{"i":94},{"i":95},{"i":96},{"i":97},{"i":98},{"i":99}],
+      [{"i":0.0},{"i":1.0},{"i":2.0},{"i":3.0},{"i":4.0},{"i":5.0},{"i":6.0},{"i":7.0},{"i":8.0},{"i":9.0},{"i":10.0},{"i":11.0},{"i":12.0},{"i":13.0},{"i":14.0},{"i":15.0},{"i":16.0},{"i":17.0},{"i":18.0},{"i":19.0},{"i":20.0},{"i":21.0},{"i":22.0},{"i":23.0},{"i":24.0},{"i":25.0},{"i":26.0},{"i":27.0},{"i":28.0},{"i":29.0},{"i":30.0},{"i":31.0},{"i":32.0},{"i":33.0},{"i":34.0},{"i":35.0},{"i":36.0},{"i":37.0},{"i":38.0},{"i":39.0},{"i":40.0},{"i":41.0},{"i":42.0},{"i":43.0},{"i":44.0},{"i":45.0},{"i":46.0},{"i":47.0},{"i":48.0},{"i":49.0},{"i":50.0},{"i":51.0},{"i":52.0},{"i":53.0},{"i":54.0},{"i":55.0},{"i":56.0},{"i":57.0},{"i":58.0},{"i":59.0},{"i":60.0},{"i":61.0},{"i":62.0},{"i":63.0},{"i":64.0},{"i":65.0},{"i":66.0},{"i":67.0},{"i":68.0},{"i":69.0},{"i":70.0},{"i":71.0},{"i":72.0},{"i":73.0},{"i":74.0},{"i":75.0},{"i":76.0},{"i":77.0},{"i":78.0},{"i":79.0},{"i":80.0},{"i":81.0},{"i":82.0},{"i":83.0},{"i":84.0},{"i":85.0},{"i":86.0},{"i":87.0},{"i":88.0},{"i":89.0},{"i":90.0},{"i":91.0},{"i":92.0},{"i":93.0},{"i":94.0},{"i":95.0},{"i":96.0},{"i":97.0},{"i":98.0},{"i":99.0}]
+    ],
+    "cases": [
+      {"line":13,"stage":2,"input":0,"sql":"SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM stdin"},
+      {"line":18,"stage":2,"input":0,"sql":"SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM stdin WHERE i = 1"},
+      {"line":13,"stage":2,"input":1,"sql":"SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM stdin"},
+      {"line":18,"stage":2,"input":1,"sql":"SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM stdin WHERE i = 1"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/test_ignore_duplicate_deletes_unique_index.test",
+    "inputs": [
+      [{"id":1,"age":1}]
+    ],
+    "cases": [
+      {"line":26,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE id=1"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/types/list/list_index_compression.test",
+    "inputs": [
+      [{"id":1,"c":[1,2,3]}],
+      [{"id":1,"c":[1,2,3]},{"id":2,"c":null},{"id":3,"c":[null]},{"id":4,"c":[4,5,null,6]}],
+      [{"id":1,"c":[1,2,3]},{"id":2,"c":null},{"id":3,"c":[null]},{"id":4,"c":[4,5,null,6]},{"id":1,"c":[4,5,null]},{"id":1,"c":null},{"id":1,"c":[null]},{"id":1,"c":[7,8,9,10,11,12,13,14,15]}]
+    ],
+    "cases": [
+      {"line":22,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE id=1"},
+      {"line":37,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE id=2"},
+      {"line":42,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE id=3"},
+      {"line":47,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE id=4"},
+      {"line":74,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE id=1"},
+      {"line":107,"stage":1,"input":2,"sql":"SELECT * FROM stdin WHERE id=1 ORDER BY c[1] NULLS FIRST"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/types/list/store_list_of_array.test",
+    "inputs": [
+      [{"id":1,"values":[[1,2,3],[4,null,6]]},{"id":2,"values":[]},{"id":3,"values":null},{"id":4,"values":[null,[7,8,9]]}]
+    ],
+    "cases": [
+      {"line":23,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY id"},
+      {"line":31,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE id = 4"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/types/list/store_list_of_struct.test",
+    "inputs": [
+      [{"id":1,"b":[{"a":3,"b":7},{"a":null,"b":7},null]},{"id":2,"b":[]},{"id":3,"b":null},{"id":4,"b":[null,{"a":7,"b":null},{"a":1,"b":1}]}]
+    ],
+    "cases": [
+      {"line":24,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY id"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/types/struct/default_struct.test",
+    "inputs": [
+      [{"i":{"a":11,"b":null},"j":42},{"i":{"a":null,"b":12},"j":42},{"i":null,"j":42}]
+    ],
+    "cases": [
+      {"line":66,"stage":1,"input":0,"sql":"SELECT * FROM stdin ORDER BY j, i.a NULLS LAST"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/types/struct/struct_storage.test",
+    "inputs": [
+      [{"b":{"i":1,"j":2}},{"b":null},{"b":{"i":null,"j":2}},{"b":{"i":1,"j":null}}],
+      [{"b":{"i":7,"j":9}},{"b":{"i":null,"j":2}}]
+    ],
+    "cases": [
+      {"line":23,"stage":2,"input":0,"sql":"SELECT COUNT(*) FROM stdin WHERE b IS NULL"},
+      {"line":80,"stage":2,"input":1,"sql":"SELECT COUNT(*) FROM stdin WHERE b IS NULL"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/types/test_unsigned_storage.test",
+    "inputs": [
+      [{"a":1,"b":1,"c":1,"d":1},{"a":42,"b":42,"c":42,"d":42},{"a":null,"b":null,"c":null,"d":null},{"a":255,"b":65535,"c":4294967295,"d":18446744073709551615}]
+    ],
+    "cases": [
+      {"line":29,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a = 42"},
+      {"line":34,"stage":1,"input":0,"ordered":true,"sql":"SELECT a FROM stdin WHERE a < 10 ORDER BY 1"},
+      {"line":39,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE b = 42"},
+      {"line":44,"stage":1,"input":0,"ordered":true,"sql":"SELECT b FROM stdin WHERE b < 10 ORDER BY 1"},
+      {"line":49,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE c = 42"},
+      {"line":54,"stage":1,"input":0,"ordered":true,"sql":"SELECT c FROM stdin WHERE c < 10 ORDER BY 1"},
+      {"line":59,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE d = 42"},
+      {"line":64,"stage":1,"input":0,"ordered":true,"sql":"SELECT d FROM stdin WHERE d < 10 ORDER BY 1"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/types/test_uuid.storage.test",
+    "inputs": [
+      [{"u":"a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"},{"u":null},{"u":"47183823-2574-4bfd-b411-99ed177d3e43"},{"u":"10203040-5060-7080-0102-030405060708"}]
+    ],
+    "cases": [
+      {"line":30,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE u = 'A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11'"},
+      {"line":41,"stage":1,"input":0,"ordered":true,"sql":"SELECT u FROM stdin WHERE u > '10203040-5060-7080-0102-030405060708' ORDER BY 1"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/wal/wal_create_index.test",
+    "inputs": [
+      [{"i":1,"j":1},{"i":2,"j":2},{"i":3,"j":3}]
+    ],
+    "cases": [
+      {"line":30,"stage":1,"input":0,"sql":"SELECT i, j FROM stdin WHERE i = 1"},
+      {"line":99,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i, j FROM stdin WHERE i + j = 2"},
+      {"line":155,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i, j FROM stdin WHERE j + i = 2"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/wal/wal_index_delete.test",
+    "inputs": [
+      [{"a":1,"b":"value_1","c":1.5,"d":"2023-01-02 10:00:00"},{"a":2,"b":"value_2","c":3.0,"d":"2023-01-03 10:00:00"},{"a":3,"b":"value_3","c":4.5,"d":"2023-01-04 10:00:00"},{"a":4,"b":"value_4","c":6.0,"d":"2023-01-05 10:00:00"},{"a":6,"b":"value_6","c":9.0,"d":"2023-01-07 10:00:00"},{"a":7,"b":"value_7","c":10.5,"d":"2023-01-08 10:00:00"},{"a":8,"b":"value_8","c":12.0,"d":"2023-01-09 10:00:00"},{"a":9,"b":"value_9","c":13.5,"d":"2023-01-10 10:00:00"}],
+      [{"a":1,"b":"value_1","c":1.5,"d":"2023-01-02 10:00:00"},{"a":2,"b":"value_2","c":3.0,"d":"2023-01-03 10:00:00"},{"a":3,"b":"value_3","c":4.5,"d":"2023-01-04 10:00:00"},{"a":4,"b":"value_4","c":6.0,"d":"2023-01-05 10:00:00"},{"a":6,"b":"value_6","c":9.0,"d":"2023-01-07 10:00:00"},{"a":7,"b":"value_7","c":10.5,"d":"2023-01-08 10:00:00"},{"a":8,"b":"value_8","c":12.0,"d":"2023-01-09 10:00:00"},{"a":9,"b":"value_9","c":13.5,"d":"2023-01-10 10:00:00"},{"a":5,"b":"value_5","c":7.5,"d":"2023-01-06 10:00:00"}]
+    ],
+    "cases": [
+      {"line":44,"stage":1,"input":0,"sql":"SELECT a, b, c, d FROM stdin WHERE (a) = 1"},
+      {"line":54,"stage":1,"input":0,"sql":"SELECT a, b, c, d FROM stdin WHERE (a) = 5"},
+      {"line":61,"stage":1,"input":1,"sql":"SELECT a, b, c, d FROM stdin WHERE (a) = 5"},
+      {"line":71,"stage":2,"input":1,"sql":"SELECT COUNT(*) FROM stdin where (a) = 2"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/wal/wal_index_delete_gen.test",
+    "inputs": [
+      [{"a":1,"b":2,"c":"foo","d":10.5,"e":12.5,"f":"2023-01-01 10:00:00"},{"a":2,"b":4,"c":"bar","d":20.5,"e":22.5,"f":"2023-02-01 11:00:00"},{"a":3,"b":6,"c":"baz","d":30.5,"e":32.5,"f":"2023-03-01 12:00:00"}],
+      [{"a":1,"b":2,"c":"foo","d":10.5,"e":12.5,"f":"2023-01-01 10:00:00"},{"a":3,"b":6,"c":"baz","d":30.5,"e":32.5,"f":"2023-03-01 12:00:00"},{"a":1,"b":2,"c":"foo","d":10.5,"e":12.5,"f":"2023-01-01 10:00:00"}]
+    ],
+    "cases": [
+      {"line":27,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b, c, d, e, f FROM stdin ORDER BY a"},
+      {"line":48,"stage":1,"input":1,"ordered":true,"sql":"SELECT a, b, c, d, e, f FROM stdin ORDER BY a"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/wal/wal_index_interleaved.test",
+    "inputs": [
+      [{"a":10},{"a":20},{"a":40},{"a":50},{"a":70},{"a":80},{"a":100},{"a":110},{"a":130},{"a":140}],
+      [{"a":10},{"a":20},{"a":40},{"a":50},{"a":70},{"a":80},{"a":100},{"a":110},{"a":130},{"a":140},{"a":150}],
+      [{"a":10},{"a":20},{"a":40},{"a":50},{"a":70},{"a":80},{"a":100},{"a":110},{"a":130},{"a":140},{"a":150},{"a":0}]
+    ],
+    "cases": [
+      {"line":51,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a = 0"},
+      {"line":77,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a = 10"},
+      {"line":82,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a = 70"},
+      {"line":87,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a = 140"},
+      {"line":96,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a = 30"},
+      {"line":100,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a = 90"},
+      {"line":112,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE a = 150"},
+      {"line":125,"stage":1,"input":2,"sql":"SELECT * FROM stdin WHERE a = 0"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/wal/wal_replay_unbound_index_create_index_during_wal.test",
+    "inputs": [
+      [{"a":1,"b":"one"},{"a":2,"b":"two"}]
+    ],
+    "cases": [
+      {"line":51,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE b='one'"},
+      {"line":56,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE b='two'"},
+      {"line":61,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE a=1"},
+      {"line":66,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE a=2"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/wal/wal_storage_types.test",
+    "inputs": [
+      [{"i":0},{"i":1},{"i":2},{"i":3},{"i":4},{"i":5},{"i":6},{"i":7},{"i":8},{"i":9},{"i":10},{"i":11},{"i":12},{"i":13},{"i":14},{"i":15},{"i":16},{"i":17},{"i":18},{"i":19},{"i":20},{"i":21},{"i":22},{"i":23},{"i":24},{"i":25},{"i":26},{"i":27},{"i":28},{"i":29},{"i":30},{"i":31},{"i":32},{"i":33},{"i":34},{"i":35},{"i":36},{"i":37},{"i":38},{"i":39},{"i":40},{"i":41},{"i":42},{"i":43},{"i":44},{"i":45},{"i":46},{"i":47},{"i":48},{"i":49},{"i":50},{"i":51},{"i":52},{"i":53},{"i":54},{"i":55},{"i":56},{"i":57},{"i":58},{"i":59},{"i":60},{"i":61},{"i":62},{"i":63},{"i":64},{"i":65},{"i":66},{"i":67},{"i":68},{"i":69},{"i":70},{"i":71},{"i":72},{"i":73},{"i":74},{"i":75},{"i":76},{"i":77},{"i":78},{"i":79},{"i":80},{"i":81},{"i":82},{"i":83},{"i":84},{"i":85},{"i":86},{"i":87},{"i":88},{"i":89},{"i":90},{"i":91},{"i":92},{"i":93},{"i":94},{"i":95},{"i":96},{"i":97},{"i":98},{"i":99}]
+    ],
+    "cases": [
+      {"line":28,"stage":2,"input":0,"sql":"SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM stdin WHERE i=1"}
+    ]
+  },
+  {
+    "source": "test/sql/storage/wal/wal_timestamp_storage.test",
+    "inputs": [
+      [{"t":"2008-01-01 00:00:01"},{"t":null},{"t":"2007-01-01 00:00:01"},{"t":"2008-02-01 00:00:01"},{"t":"2008-01-02 00:00:01"},{"t":"2008-01-01 10:00:00"},{"t":"2008-01-01 00:10:00"},{"t":"2008-01-01 00:00:10"}]
+    ],
+    "cases": [
+      {"line":30,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY t"},
+      {"line":42,"stage":1,"gaps":["a type in front of a string"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE t=TIMESTAMP '2007-01-01 00:00:01' ORDER BY t"},
+      {"line":47,"stage":1,"gaps":["a type in front of a string"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE t=TIMESTAMP '2000-01-01 00:00:01' ORDER BY t"}
+    ]
+  }
+]

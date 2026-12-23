@@ -1,0 +1,57 @@
+[
+  {
+    "source": "test/sql/topn/test_top_n.test",
+    "inputs": [
+      [{"b":22},{"b":2},{"b":7}]
+    ],
+    "cases": [
+      {"line":13,"stage":1,"input":0,"ordered":true,"sql":"SELECT b FROM stdin ORDER BY b DESC LIMIT 2"},
+      {"line":20,"stage":1,"input":0,"ordered":true,"sql":"SELECT b FROM stdin ORDER BY b LIMIT 1 OFFSET 1"},
+      {"line":26,"stage":1,"input":0,"ordered":true,"sql":"SELECT b FROM stdin ORDER BY b LIMIT 10"},
+      {"line":33,"stage":1,"input":0,"ordered":true,"sql":"SELECT b FROM stdin ORDER BY b DESC LIMIT 10"},
+      {"line":41,"stage":1,"input":0,"ordered":true,"sql":"SELECT b FROM stdin ORDER BY b LIMIT 10 OFFSET 1"},
+      {"line":48,"stage":1,"input":0,"ordered":true,"sql":"SELECT b FROM stdin ORDER BY b LIMIT 10 OFFSET 10"},
+      {"line":53,"stage":1,"input":0,"ordered":true,"sql":"SELECT b FROM stdin ORDER BY b OFFSET 10"}
+    ]
+  },
+  {
+    "source": "test/sql/topn/test_top_n_nulls_first.test",
+    "inputs": [
+      [{"i":1},{"i":null}]
+    ],
+    "cases": [
+      {"line":12,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i NULLS FIRST LIMIT 2"},
+      {"line":18,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i NULLS LAST LIMIT 2"},
+      {"line":24,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i DESC NULLS FIRST LIMIT 2"},
+      {"line":30,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i DESC NULLS LAST LIMIT 2"}
+    ]
+  },
+  {
+    "source": "test/sql/topn/top_n_materialization.test",
+    "inputs": [
+      [{"i":0,"j":1,"k":2,"l":0},{"i":1,"j":2,"k":3,"l":-1},{"i":2,"j":3,"k":4,"l":-2},{"i":3,"j":4,"k":5,"l":-3},{"i":4,"j":5,"k":6,"l":-4},{"i":5,"j":6,"k":7,"l":-5},{"i":6,"j":7,"k":8,"l":-6},{"i":7,"j":8,"k":9,"l":-7},{"i":8,"j":9,"k":10,"l":-8},{"i":9,"j":10,"k":11,"l":-9}],
+      [{"i":0,"j":"01","k":"02","l":0},{"i":1,"j":"02","k":"03","l":-1},{"i":2,"j":"03","k":"04","l":-2},{"i":3,"j":"04","k":"05","l":-3},{"i":4,"j":"05","k":"06","l":-4},{"i":5,"j":"06","k":"07","l":-5},{"i":6,"j":"07","k":"08","l":-6},{"i":7,"j":"08","k":"09","l":-7},{"i":8,"j":"09","k":"10","l":-8},{"i":9,"j":"10","k":"11","l":-9}]
+    ],
+    "cases": [
+      {"line":22,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY j DESC LIMIT 2"},
+      {"line":33,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY j, i LIMIT 2"},
+      {"line":52,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT * FROM (SELECT -i i, -j j, -k k, -l l FROM stdin) ORDER BY -j DESC LIMIT 2"},
+      {"line":59,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT * FROM (SELECT 100 + i i, 1000 + j j, 10000 + k k, 100000 + l l FROM (SELECT -i i, -j j, -k k, -l l FROM stdin)) ORDER BY j DESC LIMIT 2"},
+      {"line":71,"stage":1,"input":0,"sql":"SELECT * FROM stdin LIMIT 2 OFFSET 2"},
+      {"line":90,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY -j DESC LIMIT 2"},
+      {"line":104,"stage":3,"input":0,"sql":"SELECT * FROM (\n\tSELECT * FROM stdin ORDER BY j DESC LIMIT 2\n) WHERE i=8"},
+      {"line":111,"stage":3,"input":0,"sql":"SELECT l FROM (\n\tSELECT * FROM stdin ORDER BY j DESC LIMIT 2\n) WHERE k=10"},
+      {"line":122,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY j DESC LIMIT 2"},
+      {"line":128,"stage":1,"input":1,"ordered":true,"sql":"SELECT j, k, l, i FROM stdin WHERE i > 5 ORDER BY j DESC LIMIT 2"}
+    ]
+  },
+  {
+    "source": "test/sql/topn/topn_nulls_first.test",
+    "inputs": [
+      [{"v":null},{"v":1},{"v":2},{"v":null},{"v":4},{"v":5},{"v":null},{"v":7},{"v":8},{"v":null},{"v":10},{"v":11}]
+    ],
+    "cases": [
+      {"line":25,"stage":1,"input":0,"ordered":true,"sql":"SELECT v FROM stdin ORDER BY v NULLS FIRST LIMIT 6"}
+    ]
+  }
+]

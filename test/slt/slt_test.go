@@ -1,0 +1,183 @@
+//go:build parity
+
+package slt
+
+import (
+	"cmp"
+	"flag"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/akira-toriyama/quern"
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/test/oracle"
+)
+
+var onlyStage = flag.Int("stage", 0, "run the queries of this stage alone, and print each one that quern does not answer")
+
+// quern reads the time zone when it first needs one.
+func TestMain(m *testing.M) {
+	flag.Parse()
+	os.Setenv("TZ", oracle.Zone)
+	os.Exit(m.Run())
+}
+
+// The outcomes of a query. The last two are defects of quern.
+const (
+	answered    = "answered"
+	unsupported = "unsupported"
+	// refused is a query that quern has to refuse, and does.
+	refused = "refused"
+	// differs is a query of listed, with which quern does not do what DuckDB does.
+	differs = "differs"
+	// stopped is an error of quern for a query that DuckDB runs.
+	stopped = "stopped"
+	// ranAnyway is a query that quern answers and DuckDB refuses.
+	ranAnyway = "ran anyway"
+)
+
+var outcomes = []string{answered, refused, unsupported, differs, stopped, ranAnyway}
+
+// listed holds the queries, by their place in the source, whose result a
+// difference in docs/duckdb-differences.md changes. A query that quern learns to
+// run can need an entry here.
+var listed = map[string]string{
+	"test/sql/parser/test_value_functions.test:15": "D-021",
+	"test/sql/parser/test_value_functions.test:40": "D-021",
+}
+
+// The queries are counted and not judged: package parity has the comparison of
+// two results, and it cannot be imported yet. What fails the test is a query that
+// says nothing about quern, because DuckDB does not do with it what its case says.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestSLT(t *testing.T) {
+	root := oracle.Open(t).Root
+	files, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *onlyStage != 0 {
+		for _, f := range files {
+			f.Cases = slices.DeleteFunc(f.Cases, func(c Case) bool { return c.Stage != *onlyStage })
+		}
+	}
+	db, err := Find(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results, err := db.Results(t.Context(), t.TempDir(), files)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	counts := map[int]map[string]int{}
+	messages := map[string]int{}
+	shown := map[string]bool{}
+	total := 0
+	for i, f := range files {
+		for j, c := range f.Cases {
+			at := fmt.Sprintf("%s:%d", f.Source, c.Line)
+			switch duck := results[i][j]; {
+			case duck == nil:
+				t.Errorf("%s: DuckDB returns a value that is not JSON\n%s", at, c.SQL)
+				continue
+			case c.Fails != (duck.Err != ""):
+				t.Errorf("%s: fails is %t, and DuckDB says %q\n%s", at, c.Fails, duck.Err, c.SQL)
+				continue
+			}
+			total++
+			outcome, message := ask(f.Inputs[c.Input], c)
+			if listed[at] != "" && (outcome == stopped || outcome == ranAnyway) {
+				outcome = differs
+				shown[at] = true
+			}
+			if counts[c.Stage] == nil {
+				counts[c.Stage] = map[string]int{}
+			}
+			counts[c.Stage][outcome]++
+			if outcome == unsupported {
+				messages[message]++
+			}
+			if *onlyStage != 0 && outcome != answered && outcome != refused && outcome != differs {
+				t.Logf("%s: %s: %s\n%s", at, outcome, message, c.SQL)
+			}
+		}
+	}
+
+	differences, err := os.ReadFile(filepath.Join(root, "docs", "duckdb-differences.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for at, id := range listed {
+		if !strings.Contains(string(differences), "\n## "+id+" ") {
+			t.Errorf("%s is listed with %s, which docs/duckdb-differences.md does not have", at, id)
+		}
+		if *onlyStage == 0 && !shown[at] {
+			t.Errorf("%s is listed with %s, and no query there differs: remove it", at, id)
+		}
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "%-8s", "stage")
+	for _, outcome := range outcomes {
+		fmt.Fprintf(&b, "%14s", outcome)
+	}
+	sum := map[string]int{}
+	for _, stage := range slices.Sorted(maps.Keys(counts)) {
+		fmt.Fprintf(&b, "\n%-8d", stage)
+		for _, outcome := range outcomes {
+			fmt.Fprintf(&b, "%14d", counts[stage][outcome])
+			sum[outcome] += counts[stage][outcome]
+		}
+	}
+	t.Log("\n" + b.String())
+	var common strings.Builder
+	keys := slices.SortedFunc(maps.Keys(messages), func(a, b string) int {
+		return cmp.Or(messages[b]-messages[a], strings.Compare(a, b))
+	})
+	for _, message := range keys[:min(20, len(keys))] {
+		fmt.Fprintf(&common, "\n%6d %s", messages[message], message)
+	}
+	t.Log("the most common reasons for unsupported:" + common.String())
+	// scripts/parity.sh prints the lines with "parity: ran".
+	t.Logf("parity: ran %d queries of DuckDB's tests: %d answered, %d refused as in DuckDB, %d unsupported, %d differs, %d stopped, %d ran anyway",
+		total, sum[answered], sum[refused], sum[unsupported], sum[differs], sum[stopped], sum[ranAnyway])
+}
+
+// ask runs c on quern and returns the outcome and the message of the error.
+func ask(input []byte, c Case) (outcome, message string) {
+	res, err := quern.Run(strings.NewReader(string(input)), c.SQL, quern.Options{})
+	if err != nil {
+		de, ok := err.(*quern.Error)
+		switch {
+		case ok && de.Kind == diag.UnsupportedSyntax:
+			return unsupported, de.Message
+		case !ok || de.Kind == diag.Internal:
+			return stopped, "a defect: " + err.Error()
+		case c.Fails:
+			return refused, ""
+		}
+		return stopped, string(de.Kind) + ": " + de.Message
+	}
+	if c.Fails {
+		return ranAnyway, fmt.Sprintf("%d rows", res.Rows())
+	}
+	return answered, ""
+}
+
+// Reader is written twice, so that this package needs nothing private of the
+// oracle.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestReader_IsThatOfTheOracle(t *testing.T) {
+	command := oracle.Open(t).Command(oracle.Query{Input: "x.json", SQL: "select 1"})
+	if !strings.Contains(command, Reader) {
+		t.Errorf("the oracle reads its input with\n%s\nand this package with\n%s", command, Reader)
+	}
+}

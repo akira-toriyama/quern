@@ -1,0 +1,210 @@
+[
+  {
+    "source": "test/sql/collate/collate_distinct_aggregate.test",
+    "inputs": [
+      [{"g":1,"s":"a"},{"g":1,"s":"A"},{"g":1,"s":"Z"},{"g":2,"s":"b"},{"g":2,"s":"B"}]
+    ],
+    "cases": [
+      {"line":21,"stage":2,"input":0,"sql":"SELECT count(DISTINCT s) FROM stdin"},
+      {"line":172,"stage":4,"input":0,"sql":"SELECT count(DISTINCT s), len(list(DISTINCT s)), len(list(DISTINCT lower(s)))\nFROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/collate/collate_filter_pushdown.test",
+    "inputs": [
+      {"t0":[{"c0":true}],"t63":[{"c0":"1"}]}
+    ],
+    "cases": [
+      {"line":18,"stage":5,"input":0,"sql":"SELECT t63.c0 FROM stdin.t0 NATURAL LEFT JOIN stdin.t63"}
+    ]
+  },
+  {
+    "source": "test/sql/collate/collate_group_by_all.test",
+    "inputs": [
+      [{"id":0,"c0":"A"},{"id":1,"c0":"a"},{"id":2,"c0":"b"},{"id":3,"c0":null},{"id":4,"c0":null}],
+      [{"c":"é"},{"c":"E"},{"c":"e"}]
+    ],
+    "cases": [
+      {"line":12,"stage":2,"input":0,"ordered":true,"sql":"SELECT c0, count(*) AS n FROM stdin GROUP BY ALL ORDER BY n DESC, c0 NULLS LAST"},
+      {"line":19,"stage":2,"input":0,"ordered":true,"sql":"SELECT c0 AS k, count(*) FROM stdin GROUP BY ALL ORDER BY k NULLS LAST"},
+      {"line":26,"stage":2,"input":0,"ordered":true,"sql":"SELECT id > 1 AS big, c0, count(*) FROM stdin GROUP BY ALL ORDER BY ALL"},
+      {"line":33,"stage":4,"input":0,"ordered":true,"sql":"SELECT c0 || 'x' AS c, count(*) FROM stdin GROUP BY ALL ORDER BY ALL"},
+      {"line":47,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT (SELECT c0) AS k, count(*) FROM stdin GROUP BY ALL ORDER BY ALL"},
+      {"line":54,"stage":4,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT id > 1 AS big, (SELECT c0) || 'x' AS k, count(*) FROM stdin GROUP BY ALL ORDER BY ALL"},
+      {"line":61,"stage":3,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT c0 AS x, (SELECT x) AS k, count(*) FROM stdin GROUP BY ALL ORDER BY ALL"},
+      {"line":85,"stage":3,"gaps":["subquery over a table"],"input":0,"fails":true,"sql":"SELECT (SELECT c0) AS k, count(*) FROM stdin GROUP BY ALL ORDER BY id"},
+      {"line":124,"stage":3,"input":1,"sql":"SELECT count(*) FROM (SELECT c, count(*) FROM stdin GROUP BY ALL)"}
+    ]
+  },
+  {
+    "source": "test/sql/collate/collate_like.test",
+    "inputs": [
+      [{"c1":"A","pattern":"a"},{"c1":"a","pattern":"A"},{"c1":"AAAA","pattern":"AaAa"},{"c1":"aaaa","pattern":"baba"}],
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":49,"stage":1,"input":0,"sql":"SELECT c1 FROM stdin WHERE c1 LIKE pattern"},
+      {"line":72,"stage":1,"input":1,"sql":"SELECT 'oX' ILIKE 'Ö%' FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/collate/collate_string_col.test",
+    "inputs": [
+      [{"col1":"Hello"},{"col1":"hello"},{"col1":"HELLO"},{"col1":"hElLo"}]
+    ],
+    "cases": [
+      {"line":13,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE col1 = 'hello'"}
+    ]
+  },
+  {
+    "source": "test/sql/collate/collate_struct_minmax.test",
+    "inputs": [
+      [{"s":{"x":"a"}},{"s":{"x":"B"}}]
+    ],
+    "cases": [
+      {"line":27,"stage":1,"input":0,"ordered":true,"sql":"SELECT s FROM stdin ORDER BY s DESC LIMIT 1"},
+      {"line":32,"stage":2,"input":0,"sql":"SELECT max(s) FROM stdin"},
+      {"line":37,"stage":2,"input":0,"sql":"SELECT min(s) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/collate/count_distinct_collation.test",
+    "inputs": [
+      [{"g":1,"s":"a"},{"g":1,"s":"A"},{"g":1,"s":"Z"},{"g":1,"s":null},{"g":2,"s":"b"},{"g":2,"s":"B"},{"g":2,"s":"B"},{"g":2,"s":null}]
+    ],
+    "cases": [
+      {"line":74,"stage":2,"input":0,"sql":"SELECT count(DISTINCT s), count(s) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/collate/test_collate_accent_insensitive.test",
+    "inputs": [
+      [{"s":"Mühleisen"},{"s":"Hëllö"}],
+      {"collate_test":[{"s":"Mühleisen"},{"s":"Hëllö"}],"collate_join_table":[{"s":"Hello","i":1},{"s":"Muhleisen","i":3}]},
+      [{"s":"Hällo"},{"s":"Hallo"},{"s":"Hello"}],
+      [{"s":"Hällo"},{"s":"Hallo"}]
+    ],
+    "cases": [
+      {"line":13,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE s='Muhleisen'"},
+      {"line":18,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE s='mühleisen'"},
+      {"line":21,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE s='Hello'"},
+      {"line":33,"stage":5,"input":1,"ordered":true,"sql":"SELECT collate_test.s, collate_join_table.s, i FROM stdin.collate_test JOIN stdin.collate_join_table ON (collate_test.s=collate_join_table.s) ORDER BY 1"},
+      {"line":49,"stage":1,"input":2,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY s"},
+      {"line":66,"stage":2,"input":3,"sql":"SELECT DISTINCT s FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/collate/test_collate_between.test",
+    "inputs": [
+      [{"s":"mark","t":"muhleisen"}]
+    ],
+    "cases": [
+      {"line":12,"stage":2,"gaps":["between"],"input":0,"sql":"SELECT COUNT(*) FROM stdin WHERE 'mórritz' BETWEEN s AND t"}
+    ]
+  },
+  {
+    "source": "test/sql/collate/test_collate_case_insensitive.test",
+    "inputs": [
+      [{"s":"hello"},{"s":"WoRlD"},{"s":"world"},{"s":"Mühleisen"}],
+      {"collate_test":[{"s":"hello"},{"s":"WoRlD"},{"s":"world"},{"s":"Mühleisen"}],"collate_join_table":[{"s":"HeLlO","i":1},{"s":"mÜHLEISEN","i":3}]},
+      [{"s":"Hallo"},{"s":"ham"},{"s":"HELLO"},{"s":"hElp"}],
+      [{"s":"Hallo"},{"s":"hallo"}]
+    ],
+    "cases": [
+      {"line":13,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE s='HeLlo'"},
+      {"line":18,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE s='MÜhleisen'"},
+      {"line":23,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE s='world'"},
+      {"line":36,"stage":5,"input":1,"ordered":true,"sql":"SELECT collate_test.s, collate_join_table.s, i FROM stdin.collate_test JOIN stdin.collate_join_table ON (collate_test.s=collate_join_table.s) ORDER BY i"},
+      {"line":52,"stage":1,"input":2,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY s"},
+      {"line":70,"stage":2,"input":3,"sql":"SELECT DISTINCT s FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/collate/test_collate_expression.test",
+    "inputs": [
+      [{"s":"hEllO"},{"s":"WöRlD"},{"s":"wozld"}]
+    ],
+    "cases": [
+      {"line":27,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE s='hello'"}
+    ]
+  },
+  {
+    "source": "test/sql/collate/test_collate_list_contains.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":35,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_contains(['hello', 'world'], 'HELLO') FROM stdin"},
+      {"line":106,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_contains([1, 2, 3], 2) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/collate/test_collate_null_constant.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":53,"stage":2,"input":0,"sql":"SELECT min(NULL::VARCHAR) FROM stdin"},
+      {"line":77,"stage":5,"input":0,"sql":"SELECT row_number() OVER (PARTITION BY NULL::INTERVAL ORDER BY NULL::INTERVAL) FROM stdin"},
+      {"line":87,"stage":4,"input":0,"sql":"SELECT NULL::INTERVAL = NULL::INTERVAL FROM stdin"},
+      {"line":92,"stage":4,"gaps":["between"],"input":0,"sql":"SELECT NULL::INTERVAL BETWEEN NULL::INTERVAL AND NULL::INTERVAL FROM stdin"},
+      {"line":97,"stage":4,"input":0,"sql":"SELECT NULL::INTERVAL IN (NULL::INTERVAL, INTERVAL 1 DAY) FROM stdin"},
+      {"line":102,"stage":5,"input":0,"sql":"SELECT NULL::INTERVAL IN (SELECT INTERVAL 1 DAY) FROM stdin"},
+      {"line":107,"stage":5,"input":0,"sql":"SELECT NULL::INTERVAL = ANY (SELECT INTERVAL 1 DAY) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/collate/test_combined_collation.test",
+    "inputs": [
+      [{"s":"Mühleisen"},{"s":"Hëllö"}]
+    ],
+    "cases": [
+      {"line":22,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE s='hEllô'"}
+    ]
+  },
+  {
+    "source": "test/sql/collate/test_default_collation_functions.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":54,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT contains('HÉLLO', 'e'), list_contains(['héllo'], 'HELLO') FROM stdin"},
+      {"line":62,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT contains('ABC', 'b'), list_contains(['A'], 'a') FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/collate/test_default_collations.test",
+    "inputs": [
+      [{"s":"hEllO"},{"s":"WöRlD"},{"s":"wozld"}]
+    ],
+    "cases": [
+      {"line":15,"stage":2,"input":0,"sql":"SELECT COUNT(*) FROM stdin WHERE 'BlA'='bLa'"},
+      {"line":25,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY s"}
+    ]
+  },
+  {
+    "source": "test/sql/collate/test_icu_collate.test",
+    "inputs": [
+      [{"s":"Gabel"},{"s":"Göbel"},{"s":"Goethe"},{"s":"Goldmann"},{"s":"Göthe"},{"s":"Götz"}],
+      [{"s":"賃貸人側連絡先 (Lessor side contact)"},{"s":"賃借人側連絡先 (Lessee side contact)"},{"s":"解約連絡先 (Termination contacts)"},{"s":"更新連絡先 (Update contact)"}],
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":33,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE 'Goethe' > s ORDER BY 1"},
+      {"line":65,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY s"},
+      {"line":123,"stage":4,"gaps":["arithmetic"],"input":2,"sql":"select nfc_normalize(chr(2*16*256+1*256+2*16+11))=nfc_normalize(chr(12*16+5)) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/collate/test_strpos_collate.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":122,"stage":4,"input":0,"sql":"SELECT strpos('HELLO', 'el') FROM stdin"},
+      {"line":160,"stage":4,"input":0,"sql":"SELECT strpos('HELLO', 'HELLO') FROM stdin"},
+      {"line":165,"stage":4,"input":0,"sql":"SELECT strpos('HELLO', '') FROM stdin"},
+      {"line":170,"stage":4,"input":0,"sql":"SELECT strpos('HELLO', 'xyz') FROM stdin"}
+    ]
+  }
+]

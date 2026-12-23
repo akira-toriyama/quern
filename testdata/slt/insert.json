@@ -1,0 +1,31 @@
+[
+  {
+    "source": "test/sql/insert/insert_query_node.test",
+    "inputs": [
+      [{"a":1,"b":"hello","c":1.5},{"a":2,"b":"world","c":2.5},{"a":3,"b":"foo","c":3.5}],
+      [{"a":1,"b":"hello","c":1.5},{"a":2,"b":"world","c":2.5},{"a":3,"b":"foo","c":3.5},{"a":4,"b":"bar","c":4.5}]
+    ],
+    "cases": [
+      {"line":23,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a = 3"},
+      {"line":41,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE a = 5"}
+    ]
+  },
+  {
+    "source": "test/sql/insert/test_insert_invalid.test",
+    "inputs": [
+      [{"i":"�("}]
+    ],
+    "cases": [
+      {"line":12,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i = '�('"}
+    ]
+  },
+  {
+    "source": "test/sql/insert/test_insert_type.test",
+    "inputs": [
+      [{"a":"13"},{"a":"4"},{"a":null}]
+    ],
+    "cases": [
+      {"line":31,"stage":1,"gaps":["cast to another type"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY cast(a AS INTEGER)"}
+    ]
+  }
+]

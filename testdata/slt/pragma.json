@@ -1,0 +1,29 @@
+[
+  {
+    "source": "test/sql/pragma/profiling/profiling_output_not_allowed.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":32,"stage":1,"input":0,"sql":"SELECT 44 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/pragma/profiling/test_custom_profiling_row_group_metrics_local_storage.test",
+    "inputs": [
+      {"local_pruned":[{"i":1000000},{"i":1000001},{"i":1000002},{"i":1000003},{"i":1000004},{"i":1000005},{"i":1000006},{"i":1000007},{"i":1000008},{"i":1000009},{"i":0},{"i":1},{"i":2},{"i":3},{"i":4},{"i":5},{"i":6},{"i":7},{"i":8},{"i":9}],"persistent_only":[{"i":0},{"i":1},{"i":2},{"i":3},{"i":4},{"i":5},{"i":6},{"i":7},{"i":8},{"i":9}]}
+    ],
+    "cases": [
+      {"line":43,"stage":5,"input":0,"sql":"SELECT count(*) FROM stdin.local_pruned a, stdin.persistent_only b WHERE a.i < 100 AND b.i < 100"}
+    ]
+  },
+  {
+    "source": "test/sql/pragma/profiling/test_custom_profiling_rows_scanned.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":23,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin i1, stdin i2 WHERE i1.i = i2.i ORDER BY 1"}
+    ]
+  }
+]

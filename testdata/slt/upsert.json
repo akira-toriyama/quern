@@ -1,0 +1,118 @@
+[
+  {
+    "source": "test/sql/upsert/insert_or_replace/issue_20952_non_pk_index_column.test",
+    "inputs": [
+      [{"id":1,"state":60,"payload":50}],
+      [{"id":1,"a":12,"b":21,"payload":"v2"}]
+    ],
+    "cases": [
+      {"line":79,"stage":2,"input":0,"sql":"select count(*) from stdin where state = 10"},
+      {"line":116,"stage":2,"input":1,"sql":"select count(*) from stdin where a = 11 and b = 21"}
+    ]
+  },
+  {
+    "source": "test/sql/upsert/on_conflict_null_unique_key.test",
+    "inputs": [
+      [{"u":null,"w":1},{"u":null,"w":2},{"u":null,"w":3},{"u":null,"w":4},{"u":null,"w":5},{"u":1,"w":10}],
+      [{"a":1,"b":null},{"a":1,"b":null},{"a":2,"b":3}]
+    ],
+    "cases": [
+      {"line":24,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE u = 1"},
+      {"line":29,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE u IS NULL"},
+      {"line":41,"stage":2,"input":1,"ordered":true,"sql":"SELECT a, count(*) FROM stdin GROUP BY a ORDER BY a"}
+    ]
+  },
+  {
+    "source": "test/sql/upsert/test_problematic_conditional_do_update.test",
+    "inputs": [
+      [{"id":3,"username":"existing_user","email":"test"}]
+    ],
+    "cases": [
+      {"line":63,"stage":2,"input":0,"sql":"SELECT count(*), count(*) FILTER (WHERE username = 'existing_user' AND email IN\n    ('test', 'other_test', 'yet_another_test', 'dont_skip_me')) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/upsert/upsert_basic.test",
+    "inputs": [
+      [{"i":1,"j":10,"k":1},{"i":2,"j":20,"k":1},{"i":4,"j":30,"k":2}],
+      [{"i":1,"j":10,"k":1},{"i":2,"j":20,"k":1},{"i":3,"j":30,"k":2}]
+    ],
+    "cases": [
+      {"line":20,"stage":2,"input":0,"ordered":true,"sql":"SELECT i, j, k FROM stdin ORDER BY ALL"},
+      {"line":27,"stage":1,"input":0,"sql":"SELECT i, j, k FROM stdin WHERE i = 4"},
+      {"line":37,"stage":2,"input":1,"ordered":true,"sql":"SELECT i, j, k FROM stdin ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/upsert/upsert_conflict_key_type.test",
+    "inputs": [
+      [{"k":"a"},{"k":"1"}],
+      [{"k":1,"n":9},{"k":2,"n":8}],
+      [{"k":1,"n":9},{"k":2,"n":8},{"k":3,"n":1}],
+      [{"k":"2","n":0},{"k":"2.0","n":1}],
+      [{"k":"3","n":0},{"k":"3.0","n":1}],
+      [{"k":"A","n":1},{"k":"b","n":2},{"k":"c","n":3},{"k":"d","n":4},{"k":"Q","n":5}],
+      [{"a":1,"b":"X","n":1}],
+      [{"k":"B","n":0},{"k":"A","n":1},{"k":"a","n":1},{"k":"b","n":2}]
+    ],
+    "cases": [
+      {"line":19,"stage":1,"input":0,"ordered":true,"sql":"SELECT k FROM stdin ORDER BY k"},
+      {"line":60,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY k"},
+      {"line":80,"stage":1,"input":1,"sql":"SELECT k, n FROM stdin WHERE k = 2"},
+      {"line":89,"stage":2,"input":2,"sql":"SELECT count(*) FROM stdin WHERE k = 3"},
+      {"line":107,"stage":1,"input":3,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY k"},
+      {"line":129,"stage":1,"input":4,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY k"},
+      {"line":178,"stage":4,"input":5,"ordered":true,"sql":"SELECT lower(k), n FROM stdin ORDER BY n"},
+      {"line":187,"stage":1,"input":5,"ordered":true,"sql":"SELECT k FROM stdin WHERE n IN (1, 5) ORDER BY n"},
+      {"line":223,"stage":4,"input":6,"sql":"SELECT a, lower(b) FROM stdin"},
+      {"line":267,"stage":4,"input":7,"ordered":true,"sql":"SELECT lower(k), n FROM stdin ORDER BY n"}
+    ]
+  },
+  {
+    "source": "test/sql/upsert/upsert_conflict_target.test",
+    "inputs": [
+      [{"a":1,"b":2,"c":3},{"a":1,"b":4,"c":5},{"a":1,"b":8,"c":4}]
+    ],
+    "cases": [
+      {"line":33,"stage":2,"input":0,"ordered":true,"sql":"SELECT a, b, c FROM stdin ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/upsert/upsert_default.test",
+    "inputs": [
+      [{"i":7,"j":9}],
+      [{"i":1,"j":20}]
+    ],
+    "cases": [
+      {"line":72,"stage":1,"input":0,"sql":"select i, j from stdin"},
+      {"line":89,"stage":1,"input":1,"sql":"select i, j from stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/upsert/upsert_explicit_index.test",
+    "inputs": [
+      [{"i":5,"j":10},{"i":3,"j":2}]
+    ],
+    "cases": [
+      {"line":22,"stage":2,"input":0,"ordered":true,"sql":"SELECT i, j FROM stdin ORDER BY ALL DESC"}
+    ]
+  },
+  {
+    "source": "test/sql/upsert/upsert_local_no_tuples.test",
+    "inputs": [
+      [{"a":1,"b":2}]
+    ],
+    "cases": [
+      {"line":25,"stage":1,"input":0,"sql":"select * from stdin where a = 1"}
+    ]
+  },
+  {
+    "source": "test/sql/upsert/upsert_multiple_constraints.test",
+    "inputs": [
+      [{"id":1,"uniq":1}]
+    ],
+    "cases": [
+      {"line":14,"stage":1,"input":0,"sql":"SELECT uniq FROM stdin"}
+    ]
+  }
+]

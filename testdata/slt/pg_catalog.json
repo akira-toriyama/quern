@@ -1,0 +1,35 @@
+[
+  {
+    "source": "test/sql/pg_catalog/pg_namespace.test",
+    "inputs": [
+      [{"oid":20744,"nspname":"main","nspowner":0,"nspacl":null}],
+      [{"oid":20744,"nspname":"main","nspowner":0,"nspacl":null},{"oid":22540,"nspname":"myschema","nspowner":0,"nspacl":null}],
+      [{"oid":22542,"nspname":"bla","nspowner":0,"nspacl":null},{"oid":20744,"nspname":"main","nspowner":0,"nspacl":null},{"oid":22540,"nspname":"myschema","nspowner":0,"nspacl":null},{"oid":22546,"nspname":"myschema33","nspowner":0,"nspacl":null},{"oid":22544,"nspname":"test","nspowner":0,"nspacl":null}]
+    ],
+    "cases": [
+      {"line":8,"stage":2,"input":0,"sql":"SELECT COUNT(*) FROM stdin WHERE nspname='myschema'"},
+      {"line":16,"stage":2,"input":1,"sql":"SELECT COUNT(*) FROM stdin WHERE nspname='myschema'"},
+      {"line":29,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE nspname='myschema'"},
+      {"line":41,"stage":1,"input":2,"sql":"SELECT * FROM stdin WHERE nspname='myschema'"}
+    ]
+  },
+  {
+    "source": "test/sql/pg_catalog/pg_sequence.test",
+    "inputs": [
+      [{"seqrelid":22537,"seqtypid":0,"seqstart":1,"seqincrement":1,"seqmax":9223372036854775807,"seqmin":1,"seqcache":0,"seqcycle":false}]
+    ],
+    "cases": [
+      {"line":15,"stage":1,"input":0,"sql":"SELECT seqstart, seqincrement, seqmax, seqmin, seqcycle FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/pg_catalog/sqlalchemy.test",
+    "inputs": [
+      [{"oid":20744,"nspname":"main","nspowner":0,"nspacl":null}]
+    ],
+    "cases": [
+      {"line":32,"stage":4,"input":0,"sql":"select distinct nspname from stdin \" \"where lower(nspname)='main'"},
+      {"line":118,"stage":1,"input":0,"ordered":true,"sql":"SELECT nspname FROM stdin\nWHERE nspname NOT LIKE 'pg_%'\nORDER BY nspname"}
+    ]
+  }
+]

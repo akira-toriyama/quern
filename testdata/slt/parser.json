@@ -1,0 +1,557 @@
+[
+  {
+    "source": "test/sql/parser/adjacent_string_literal.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":1,"input":0,"sql":"SELECT 'foo'\n'bar' FROM stdin"},
+      {"line":30,"stage":1,"input":0,"sql":"SELECT 'one'\n'two'\n'three' FROM stdin"},
+      {"line":37,"stage":1,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT DATE '2020-'\n'01-01'::VARCHAR FROM stdin"},
+      {"line":43,"stage":1,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT N'national'\n' string' FROM stdin"},
+      {"line":49,"stage":4,"input":0,"sql":"SELECT E'escape\\n'\n'string' = 'escape' || chr(10) || 'string' FROM stdin"},
+      {"line":55,"stage":1,"input":0,"sql":"SELECT X'48656C6C6F'\n'20576F726C64'::VARCHAR FROM stdin"},
+      {"line":61,"stage":1,"input":0,"sql":"SELECT B'1010'\n'0101' FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/backtick_identifiers.test",
+    "inputs": [
+      [{"one":1}],
+      [{"a col":1,"b col":"one"},{"a col":2,"b col":"two"}],
+      [{"i":7}]
+    ],
+    "cases": [
+      {"line":16,"stage":1,"input":0,"sql":"SELECT 42 AS `my alias` FROM stdin"},
+      {"line":47,"stage":1,"input":1,"ordered":true,"sql":"SELECT \"a col\", `a col` FROM stdin ORDER BY `a col`"},
+      {"line":68,"stage":1,"input":2,"sql":"SELECT i FROM stdin"},
+      {"line":134,"stage":4,"input":0,"sql":"SELECT '`' || 'a' || '`' FROM stdin"},
+      {"line":139,"stage":1,"input":0,"sql":"SELECT 'it''s `quoted`' FROM stdin"},
+      {"line":145,"stage":1,"input":0,"sql":"SELECT $$`x`$$ FROM stdin"},
+      {"line":150,"stage":1,"input":0,"sql":"SELECT $tag$a ` b$tag$ FROM stdin"},
+      {"line":162,"stage":1,"input":0,"sql":"SELECT /* `also` not */ 2 FROM stdin"},
+      {"line":200,"stage":4,"input":0,"sql":"SELECT `upper`('abc') FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/bare_column_alias.test",
+    "inputs": [
+      [{"a":1,"b":2},{"a":3,"b":4}],
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":13,"stage":1,"input":0,"ordered":true,"sql":"SELECT a foo, b type, a name, b value FROM stdin ORDER BY a"},
+      {"line":19,"stage":1,"input":0,"ordered":true,"sql":"SELECT a first, b last FROM stdin ORDER BY a"},
+      {"line":25,"stage":1,"input":0,"ordered":true,"sql":"SELECT a nulls, b rows, a range FROM stdin ORDER BY a"},
+      {"line":37,"stage":1,"input":0,"ordered":true,"sql":"SELECT a NAME, b Type FROM stdin ORDER BY a"},
+      {"line":85,"stage":3,"input":0,"ordered":true,"sql":"WITH c AS (SELECT a name FROM stdin) SELECT name FROM c ORDER BY name LIMIT 1"},
+      {"line":90,"stage":3,"gaps":["subquery over a table"],"input":1,"sql":"SELECT (SELECT 1 name) sub FROM stdin"},
+      {"line":212,"stage":1,"input":0,"ordered":true,"sql":"SELECT a AS month, b AS filter, a \"over\", b `without` FROM stdin ORDER BY a"},
+      {"line":219,"stage":4,"gaps":["a type in front of a string","arithmetic"],"input":1,"sql":"SELECT (DATE '2020-01-01' + INTERVAL 1 month)::DATE FROM stdin"},
+      {"line":224,"stage":4,"input":1,"sql":"SELECT INTERVAL '1' day FROM stdin"},
+      {"line":229,"stage":1,"input":1,"sql":"SELECT 'a%' LIKE 'a\\%' ESCAPE '\\' FROM stdin"},
+      {"line":234,"stage":2,"input":0,"sql":"SELECT count(*) FILTER (WHERE a > 1) FROM stdin"},
+      {"line":244,"stage":1,"input":1,"sql":"SELECT '2020-01-01'::TIMESTAMP WITHOUT TIME ZONE FROM stdin"},
+      {"line":249,"stage":1,"input":0,"ordered":true,"sql":"SELECT * EXCLUDE (b) FROM stdin ORDER BY a"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/bare_column_alias_keywords.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":19,"stage":1,"input":0,"sql":"SELECT 1 AS year FROM stdin"},
+      {"line":24,"stage":1,"input":0,"sql":"SELECT 1 \"year\" FROM stdin"},
+      {"line":19,"stage":1,"input":0,"sql":"SELECT 1 AS years FROM stdin"},
+      {"line":24,"stage":1,"input":0,"sql":"SELECT 1 \"years\" FROM stdin"},
+      {"line":19,"stage":1,"input":0,"sql":"SELECT 1 AS month FROM stdin"},
+      {"line":24,"stage":1,"input":0,"sql":"SELECT 1 \"month\" FROM stdin"},
+      {"line":19,"stage":1,"input":0,"sql":"SELECT 1 AS months FROM stdin"},
+      {"line":24,"stage":1,"input":0,"sql":"SELECT 1 \"months\" FROM stdin"},
+      {"line":19,"stage":1,"input":0,"sql":"SELECT 1 AS day FROM stdin"},
+      {"line":24,"stage":1,"input":0,"sql":"SELECT 1 \"day\" FROM stdin"},
+      {"line":44,"stage":1,"input":0,"sql":"SELECT 1 type FROM stdin"},
+      {"line":44,"stage":1,"input":0,"sql":"SELECT 1 name FROM stdin"},
+      {"line":44,"stage":1,"input":0,"sql":"SELECT 1 value FROM stdin"},
+      {"line":44,"stage":1,"input":0,"sql":"SELECT 1 key FROM stdin"},
+      {"line":44,"stage":1,"input":0,"sql":"SELECT 1 data FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/custom_prefix_operator.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":131,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 1 - -1 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/digit_separators.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":1,"input":0,"sql":"SELECT 1_2 FROM stdin"},
+      {"line":12,"stage":1,"input":0,"sql":"SELECT 1_2.1_2E1_0 FROM stdin"},
+      {"line":18,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '1_2.1_2E1_0'::DOUBLE FROM stdin"},
+      {"line":24,"stage":1,"input":0,"sql":"SELECT 1__2 FROM stdin"},
+      {"line":29,"stage":1,"input":0,"sql":"SELECT 1_000_000 FROM stdin"},
+      {"line":34,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '1000_000_000'::INT FROM stdin"},
+      {"line":39,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '1000__000__000'::INT FROM stdin"},
+      {"line":45,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '_1_2'::INT FROM stdin"},
+      {"line":52,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '1_2_'::INT FROM stdin"},
+      {"line":58,"stage":1,"input":0,"sql":"SELECT 1_2.1_2 FROM stdin"},
+      {"line":63,"stage":1,"input":0,"sql":"SELECT 12.1_2 FROM stdin"},
+      {"line":68,"stage":1,"input":0,"sql":"SELECT 1_2.12 FROM stdin"},
+      {"line":74,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '_12.12'::DECIMAL(4,2) FROM stdin"},
+      {"line":79,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '12._12'::DECIMAL(4,2) FROM stdin"},
+      {"line":85,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '12_.12'::DECIMAL(4,2) FROM stdin"},
+      {"line":90,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '12.12_'::DECIMAL(4,2) FROM stdin"},
+      {"line":150,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT 1_000_000_000_000_000_000_000::DOUBLE FROM stdin"},
+      {"line":155,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT .000_000_000_000_000_000_000_123::DOUBLE FROM stdin"},
+      {"line":160,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT 1_000_000_000_000_000_000_000.5::DOUBLE FROM stdin"},
+      {"line":165,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '1_000_000_000.000_000_000_5'::DOUBLE FROM stdin"},
+      {"line":171,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '_1_000_000_000_000_000_000_000'::DOUBLE == 1e+21 FROM stdin"},
+      {"line":176,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '._000_000_000_000_000_000_000_123'::DOUBLE == 123e-23 FROM stdin"},
+      {"line":182,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '1_000_000_000_000_000_000_000_'::DOUBLE == 1e+21 FROM stdin"},
+      {"line":187,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '.000_000_000_000_000_000_000_123_'::DOUBLE == 123e-23 FROM stdin"},
+      {"line":203,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '20e10_'::BIGINT FROM stdin"},
+      {"line":208,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"select '20e_10'::BIGINT FROM stdin"},
+      {"line":213,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT 12e1_0::BIGINT == 12e10::BIGINT FROM stdin"},
+      {"line":218,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '12e10_'::BIGINT == 12e10::BIGINT FROM stdin"},
+      {"line":223,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '_12e10::BIGINT' == 12e10::BIGINT FROM stdin"},
+      {"line":231,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0b01_01'::INT FROM stdin"},
+      {"line":236,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0b0_1_0_1'::INT FROM stdin"},
+      {"line":241,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0b0_1_0_1_'::INT FROM stdin"},
+      {"line":246,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0b_0_1_0_1'::INT FROM stdin"},
+      {"line":251,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0b0__1_0_1'::INT FROM stdin"},
+      {"line":258,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0xFF_FF'::INT FROM stdin"},
+      {"line":263,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0xF_F_F_F'::INT FROM stdin"},
+      {"line":268,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0x0_F_F_F_'::INT FROM stdin"},
+      {"line":273,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0x_F_F_F'::INT FROM stdin"},
+      {"line":278,"stage":1,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT '0x0__F_F_F'::INT FROM stdin"},
+      {"line":301,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select 1_2e1_0::BIGINT FROM stdin"},
+      {"line":306,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"select '1_2e1_0'::BIGINT FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/division_operator_precedence.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":7,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 6 * 1 / 2 FROM stdin"},
+      {"line":12,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 6 * 1 // 2 FROM stdin"},
+      {"line":17,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT (6 * 1) // 2 FROM stdin"},
+      {"line":22,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 6 * (1 // 2) FROM stdin"},
+      {"line":27,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 6 + 1 / 2 FROM stdin"},
+      {"line":32,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 6 + 1 // 2 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/dollar_quotes_internal_issue2224.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":14,"stage":1,"input":0,"sql":"select $tag$ $tag$ = $tag$　$tag$ FROM stdin"},
+      {"line":20,"stage":1,"input":0,"sql":"select ' ' = '　' FROM stdin"},
+      {"line":26,"stage":1,"input":0,"sql":"select $$$$ = '' FROM stdin"},
+      {"line":31,"stage":1,"input":0,"sql":"select $tag$$tag$ = '' FROM stdin"},
+      {"line":36,"stage":1,"input":0,"sql":"select '' = $$$$ FROM stdin"},
+      {"line":41,"stage":1,"input":0,"sql":"select '' = $tag$$tag$ FROM stdin"},
+      {"line":46,"stage":1,"input":0,"sql":"select $$ $$ = $$　$$ or ' ' = '　' FROM stdin"},
+      {"line":51,"stage":1,"input":0,"sql":"select $tag$ $tag$ = $tag$　$tag$ or ' ' = '　' FROM stdin"},
+      {"line":56,"stage":1,"input":0,"sql":"select ' ' = '　' or $$ $$ = $$　$$ FROM stdin"},
+      {"line":61,"stage":1,"input":0,"sql":"select ' ' = '　' or $tag$ $tag$ = $tag$　$tag$ FROM stdin"},
+      {"line":67,"stage":1,"input":0,"sql":"select $tag$ $duck$ $tag$ = $tag$　$duck$　$tag$ FROM stdin"},
+      {"line":73,"stage":1,"input":0,"sql":"select $🦆$du ck$🦆$ = $🦆$du　ck$🦆$ FROM stdin"},
+      {"line":79,"stage":1,"input":0,"sql":"select $ü$x x$ü$ = $ü$x　x$ü$ FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/expression_depth_limit.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT (1+(1+(1+(1+(1+(1+(1+1))))))) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/fetch_first.test",
+    "inputs": [
+      [{"a":1},{"a":2},{"a":3}]
+    ],
+    "cases": [
+      {"line":12,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a FETCH FIRST 2 ROWS ONLY"},
+      {"line":18,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a FETCH NEXT 1 ROW ONLY"},
+      {"line":23,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a FETCH FIRST 1 ROW ONLY"},
+      {"line":28,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a FETCH NEXT 2 ROWS ONLY"},
+      {"line":34,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a OFFSET 1 ROW FETCH FIRST 1 ROW ONLY"},
+      {"line":39,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a OFFSET 1 ROWS FETCH NEXT 2 ROWS ONLY"},
+      {"line":45,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a FETCH FIRST (1 + 1) ROWS ONLY"},
+      {"line":51,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a FETCH FIRST ROW ONLY"},
+      {"line":56,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a FETCH FIRST ROWS ONLY"},
+      {"line":61,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a FETCH NEXT ROW ONLY"},
+      {"line":66,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a FETCH NEXT ROWS ONLY"},
+      {"line":71,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a OFFSET 1 ROW FETCH NEXT ROW ONLY"},
+      {"line":76,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a FETCH FIRST 2 ROWS ONLY OFFSET 1 ROW"},
+      {"line":82,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a FETCH NEXT ROW ONLY OFFSET 1 ROWS"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/from_first.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":20,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"FROM stdin SELECT i + 1"},
+      {"line":28,"stage":1,"input":0,"sql":"FROM stdin LIMIT 2"},
+      {"line":34,"stage":1,"input":0,"sql":"FROM stdin WHERE i IS NOT NULL"},
+      {"line":41,"stage":1,"input":0,"ordered":true,"sql":"FROM stdin ORDER BY i DESC NULLS FIRST"},
+      {"line":49,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"FROM stdin SELECT DISTINCT i%2 WHERE i>0 ORDER BY ALL"},
+      {"line":55,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"FROM stdin SELECT i%2 AS g, SUM(i) sum GROUP BY g HAVING sum IS NOT NULL ORDER BY ALL"},
+      {"line":61,"stage":5,"input":0,"sql":"FROM stdin JOIN stdin i2 USING (i)"},
+      {"line":68,"stage":5,"input":0,"sql":"FROM stdin i1, stdin i2 SELECT COUNT(*)"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/function_chaining.test",
+    "inputs": [
+      [{"v":"Hello"},{"v":"World"}],
+      [{"v":"Hello World"}]
+    ],
+    "cases": [
+      {"line":12,"stage":4,"input":0,"fails":true,"sql":"SELECT x.lower() FROM stdin"},
+      {"line":18,"stage":4,"gaps":["column names after a table alias"],"input":0,"fails":true,"sql":"SELECT main.lower() FROM stdin AS t(main)"},
+      {"line":23,"stage":4,"input":0,"sql":"SELECT v.lower() FROM stdin"},
+      {"line":29,"stage":4,"input":0,"sql":"SELECT (v).lower() FROM stdin"},
+      {"line":46,"stage":4,"input":0,"sql":"SELECT v.lower().upper() FROM stdin"},
+      {"line":52,"stage":4,"gaps":["list literal","slice"],"input":0,"sql":"SELECT v.lower()[:3] FROM stdin"},
+      {"line":71,"stage":4,"input":1,"sql":"SELECT v.split(' ') FROM stdin"},
+      {"line":86,"stage":4,"input":1,"sql":"SELECT v.split(' ').length() FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/hex_string_literal.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":11,"stage":1,"input":0,"sql":"SELECT X'41'::VARCHAR FROM stdin"},
+      {"line":16,"stage":1,"input":0,"sql":"SELECT X'48656C6C6F'::VARCHAR FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/indirection.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":13,"stage":4,"gaps":["list literal"],"input":0,"sql":"select [42][1] FROM stdin"},
+      {"line":24,"stage":4,"gaps":["list literal"],"input":0,"sql":"select [a for a in [42, 84]][1] FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/invisible_spaces.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":16,"stage":1,"input":0,"sql":"SELECT​42 FROM stdin"},
+      {"line":22,"stage":4,"input":0,"sql":"SELECT​strlen('​')>=2 FROM stdin"},
+      {"line":28,"stage":4,"input":0,"sql":"SELECT​strlen(' ''​')>=4 FROM stdin"},
+      {"line":41,"stage":1,"input":0,"sql":"SELECT​42​​​​​ FROM stdin"},
+      {"line":16,"stage":1,"input":0,"sql":"SELECT﻿42 FROM stdin"},
+      {"line":22,"stage":4,"input":0,"sql":"SELECT﻿strlen('﻿')>=2 FROM stdin"},
+      {"line":28,"stage":4,"input":0,"sql":"SELECT﻿strlen(' ''﻿')>=4 FROM stdin"},
+      {"line":41,"stage":1,"input":0,"sql":"SELECT﻿42﻿﻿﻿﻿﻿ FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/is_not_null_cast.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":1,"input":0,"sql":"SELECT 10 IS NOT NULL::VARCHAR FROM stdin"},
+      {"line":16,"stage":1,"input":0,"sql":"SELECT 10 NOTNULL::VARCHAR, 10 ISNULL::VARCHAR FROM stdin"},
+      {"line":21,"stage":1,"input":0,"sql":"SELECT true IS TRUE::VARCHAR, true IS NOT FALSE::VARCHAR, NULL IS UNKNOWN::VARCHAR FROM stdin"},
+      {"line":26,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT NULL IS NULL::INT::VARCHAR FROM stdin"},
+      {"line":31,"stage":4,"gaps":["arithmetic","cast to another type"],"input":0,"sql":"SELECT 10 IS NOT NULL::INT + 1 FROM stdin"},
+      {"line":36,"stage":1,"input":0,"sql":"SELECT NOT 10 IS NOT NULL::VARCHAR FROM stdin"},
+      {"line":46,"stage":1,"gaps":["a type in front of a string","cast to another type"],"input":0,"sql":"SELECT 1 NOT IN (1, 2)::INT, 1 IN (1)::INT::VARCHAR::INT FROM stdin"},
+      {"line":51,"stage":1,"gaps":["between","cast to another type"],"input":0,"sql":"SELECT 1 IN (1)::INT IN (1), 1 IN (1) BETWEEN 0 AND 1 FROM stdin"},
+      {"line":56,"stage":5,"gaps":["cast to another type"],"input":0,"sql":"SELECT 1 IN (SELECT 1)::INT FROM stdin"},
+      {"line":61,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT 1 IN (1) IS NULL::INT FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/literal_round_trip.test",
+    "inputs": [
+      [{"one":1}],
+      [{"i":1000,"s":"it's","d":"2020-01-01","f":1000.0},{"i":1000,"s":"it's","d":"2020-01-01","f":1000.0}],
+      [{"v":{"a":1,"b":"x","c":7}},{"v":{"a":1,"b":"x","c":7}}]
+    ],
+    "cases": [
+      {"line":9,"stage":4,"gaps":["a type in front of a string","arithmetic"],"input":0,"sql":"SELECT 1_000, 1e3, 1.50, -9223372036854775808, -170141183460469231731687303715884105728, X'FF', B'0101', E'a\\x41b', $$a'b$$, N'x', 'it''s', DATE '2020-01-01', -(-5), 2 - -5, .5, 170141183460469231731687303715884105728, 123456789012345678901234567890123456789012345678901234567890, TRUE FROM stdin"},
+      {"line":82,"stage":2,"input":1,"ordered":true,"sql":"SELECT i FROM stdin GROUP BY 1 ORDER BY 1"},
+      {"line":87,"stage":1,"input":1,"fails":true,"sql":"SELECT i FROM stdin ORDER BY 0"},
+      {"line":92,"stage":1,"input":1,"fails":true,"sql":"SELECT i FROM stdin ORDER BY 'i'"},
+      {"line":134,"stage":4,"gaps":["list literal","slice"],"input":0,"sql":"SELECT [1, 2, 3, 4, 5][2:[]], [1, 2, 3, 4, 5][[]:2] FROM stdin"},
+      {"line":139,"stage":4,"gaps":["list literal","slice"],"input":0,"fails":true,"sql":"SELECT [1, 2, 3][[1]:2] FROM stdin"},
+      {"line":159,"stage":2,"input":2,"ordered":true,"sql":"SELECT v FROM stdin ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/negative_integer_literal_types.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":12,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT -2147483648 * 2 FROM stdin"},
+      {"line":47,"stage":1,"input":0,"sql":"SELECT -(2147483648) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/not_comparison_precedence.test",
+    "inputs": [
+      [{"one":1}],
+      [{"a":1,"b":null},{"a":2,"b":2}]
+    ],
+    "cases": [
+      {"line":7,"stage":1,"input":0,"sql":"SELECT false < NOT true IS NULL FROM stdin"},
+      {"line":12,"stage":1,"input":0,"sql":"SELECT NOT NULL IS NULL FROM stdin"},
+      {"line":18,"stage":1,"input":0,"sql":"SELECT 1 < NOT 2 = 2 FROM stdin"},
+      {"line":23,"stage":1,"input":0,"sql":"SELECT (1 < NOT 2) = 2 FROM stdin"},
+      {"line":28,"stage":1,"input":0,"sql":"SELECT true = NOT false FROM stdin"},
+      {"line":33,"stage":1,"input":0,"sql":"SELECT true = NOT NOT true FROM stdin"},
+      {"line":38,"stage":1,"input":0,"sql":"SELECT true = NOT 3 IN (1, 2) FROM stdin"},
+      {"line":43,"stage":1,"gaps":["between"],"input":0,"sql":"SELECT false = NOT 1 BETWEEN 0 AND 2 FROM stdin"},
+      {"line":48,"stage":1,"input":0,"sql":"SELECT true <> NOT 'a' LIKE 'b' FROM stdin"},
+      {"line":53,"stage":1,"input":0,"sql":"SELECT true = NOT false IS DISTINCT FROM NULL FROM stdin"},
+      {"line":59,"stage":1,"input":0,"sql":"SELECT 1 < NOT 2 = 2 AND true FROM stdin"},
+      {"line":64,"stage":1,"input":0,"sql":"SELECT 1 < NOT 2 = 2 OR false FROM stdin"},
+      {"line":69,"stage":1,"input":0,"sql":"SELECT NOT 1 < 2 IS NULL FROM stdin"},
+      {"line":74,"stage":1,"input":0,"sql":"SELECT false < NOT true IS NULL = true FROM stdin"},
+      {"line":82,"stage":1,"input":1,"ordered":true,"sql":"SELECT a, a < NOT b IS NULL FROM stdin ORDER BY a"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/numeric_literal_underscore_trailing_dot.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":38,"stage":1,"input":0,"sql":"SELECT 1.23, 1_000.5, 1_2., 12., 100000.000001, -1.23 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/parenthesized_table_ref.test",
+    "inputs": [
+      [{"x":7}]
+    ],
+    "cases": [
+      {"line":37,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"FROM (stdin a CROSS JOIN stdin b) SELECT a.x + b.x"},
+      {"line":42,"stage":5,"input":0,"sql":"FROM ((stdin a CROSS JOIN stdin b)) j SELECT count(*)"},
+      {"line":47,"stage":5,"input":0,"sql":"FROM j: (stdin a CROSS JOIN stdin b) SELECT count(*)"},
+      {"line":58,"stage":5,"input":0,"sql":"FROM ((((((((((((((((((((((((((((((stdin a CROSS JOIN stdin b)))))))))))))))))))))))))))))) SELECT count(*)"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/parser_rewrites_method_chain.test",
+    "inputs": [
+      [{"one":1}],
+      [{"a":1,"b":2},{"a":3,"b":4}]
+    ],
+    "cases": [
+      {"line":13,"stage":1,"input":0,"sql":"SELECT (3).ifnull(5) FROM stdin"},
+      {"line":18,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT (NULL::INTEGER).ifnull(5) FROM stdin"},
+      {"line":23,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT ifnull(NULL::INTEGER, 5) FROM stdin"},
+      {"line":29,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT ['abc'].ifnull(['def']) FROM stdin"},
+      {"line":34,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT ['abc'].ifnull(NULL) FROM stdin"},
+      {"line":40,"stage":1,"input":0,"sql":"SELECT (NULL::VARCHAR).ifnull('x').ifnull('y') FROM stdin"},
+      {"line":46,"stage":4,"input":0,"sql":"SELECT (3).nullif(3) FROM stdin"},
+      {"line":77,"stage":1,"input":0,"sql":"SELECT ('2020-01-01').date() FROM stdin"},
+      {"line":82,"stage":1,"input":0,"sql":"SELECT date('2020-01-01') FROM stdin"},
+      {"line":103,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT (NULL::INTEGER).coalesce(5) FROM stdin"},
+      {"line":108,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT (NULL::INTEGER).coalesce(NULL, 7) FROM stdin"},
+      {"line":113,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT coalesce(NULL::INTEGER, 5) FROM stdin"},
+      {"line":119,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT (NULL::INTEGER).coalesce(NULL, NULL, 9) FROM stdin"},
+      {"line":228,"stage":1,"input":0,"sql":"SELECT COALESCE(NULL, 5) FROM stdin"},
+      {"line":234,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT (NULL::INTEGER).coalesce(1) FROM stdin"},
+      {"line":283,"stage":2,"input":1,"sql":"SELECT (a).string_agg(',' ORDER BY a DESC) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/qualified_underscore_digit.test",
+    "inputs": [
+      [{"n":4}]
+    ],
+    "cases": [
+      {"line":33,"stage":1,"input":0,"sql":"SELECT n FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/reject_accidental_expression_syntax.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":104,"stage":1,"input":0,"sql":"SELECT 1.5, .5, 1., 1e5, 1.5e-3, 1_000.5 FROM stdin"},
+      {"line":128,"stage":1,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT x'41', e'ab', b'101', n'abc' FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/single_quoted_names.test",
+    "inputs": [
+      [{"renamed_i":1}]
+    ],
+    "cases": [
+      {"line":59,"stage":1,"input":0,"sql":"SELECT renamed_i FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/star_expression.test",
+    "inputs": [
+      [{"i":42,"j":84},{"i":13,"j":14}]
+    ],
+    "cases": [
+      {"line":9,"stage":1,"input":0,"fails":true,"sql":"SELECT * FROM stdin WHERE *"},
+      {"line":14,"stage":1,"input":0,"fails":true,"sql":"SELECT * FROM stdin WHERE * IS NOT NULL"},
+      {"line":28,"stage":4,"gaps":["arithmetic"],"input":0,"fails":true,"sql":"SELECT * FROM stdin GROUP BY * + 42"},
+      {"line":33,"stage":2,"input":0,"fails":true,"sql":"SELECT * FROM stdin GROUP BY i HAVING * > 42"},
+      {"line":43,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY *, *"},
+      {"line":49,"stage":4,"gaps":["arithmetic"],"input":0,"fails":true,"sql":"SELECT * FROM stdin ORDER BY * + 42"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/switch_case.test",
+    "inputs": [
+      [{"i":0},{"i":1},{"i":2},{"i":3},{"i":4}],
+      [{"val":1},{"val":null},{"val":2}]
+    ],
+    "cases": [
+      {"line":29,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT\n    CASE (i % 2)\n        WHEN 0 THEN 'even'\n        WHEN 1 THEN 'odd'\n        ELSE 'error'\n    END\nFROM stdin\nORDER BY i"},
+      {"line":54,"stage":4,"input":0,"ordered":true,"sql":"SELECT\n    CASE i\n        WHEN 1 THEN 100\n        WHEN 3 THEN 300\n    END\nFROM stdin\nORDER BY i"},
+      {"line":77,"stage":4,"input":1,"ordered":true,"sql":"SELECT\n    CASE val\n        WHEN 1 THEN 'one'\n        WHEN NULL THEN 'is_null'\n        ELSE 'other'\n    END\nFROM stdin\nORDER BY val"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/test_columns.test",
+    "inputs": [
+      [{"id":1,"index1":42,"index2":84},{"id":2,"index1":13,"index2":14}]
+    ],
+    "cases": [
+      {"line":96,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY COLUMNS('index[0-9]')"},
+      {"line":102,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY COLUMNS(*)"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/test_columns_lists.test",
+    "inputs": [
+      [{"i":42,"j":84},{"i":13,"j":14}]
+    ],
+    "cases": [
+      {"line":77,"stage":4,"gaps":["arithmetic"],"input":0,"fails":true,"sql":"SELECT * + 42 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/test_columns_order.test",
+    "inputs": [
+      [{"col1":1,"col2":200,"col3":10},{"col1":2,"col2":100,"col3":20},{"col1":3,"col2":200,"col3":0}]
+    ],
+    "cases": [
+      {"line":12,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY COLUMNS('col1|col3')"},
+      {"line":19,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY COLUMNS('col2|col3')"},
+      {"line":26,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY COLUMNS('col2|col3') DESC"},
+      {"line":33,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY COLUMNS('col2') DESC, COLUMNS('col3') ASC"},
+      {"line":40,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY COLUMNS(lambda x: x[-1] IN ('2', '3'))"},
+      {"line":56,"stage":2,"input":0,"fails":true,"sql":"SELECT * FROM stdin ORDER BY COLUMNS('xxxx')"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/test_columns_where.test",
+    "inputs": [
+      [{"col1":1,"col2":200,"col3":10},{"col1":2,"col2":100,"col3":20},{"col1":3,"col2":200,"col3":0}]
+    ],
+    "cases": [
+      {"line":44,"stage":2,"input":0,"fails":true,"sql":"SELECT * FROM stdin WHERE * ORDER BY ALL"},
+      {"line":49,"stage":2,"input":0,"fails":true,"sql":"SELECT * FROM stdin WHERE * >= 2 ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/test_deep_expression_nesting.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":47,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] IS NOT NULL FROM stdin"},
+      {"line":52,"stage":4,"gaps":["number function"],"input":0,"sql":"SELECT abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(1)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/test_long_error.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":12,"stage":1,"input":0,"fails":true,"sql":"SELECT xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/test_operator_precedence.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":7,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 2*3+1 FROM stdin"},
+      {"line":12,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 1+2*3 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/test_value_functions.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":15,"stage":1,"input":0,"sql":"SELECT user FROM stdin"},
+      {"line":40,"stage":1,"input":0,"sql":"SELECT current_catalog FROM stdin"},
+      {"line":40,"stage":1,"input":0,"sql":"SELECT current_schema FROM stdin"},
+      {"line":40,"stage":1,"input":0,"sql":"SELECT current_role FROM stdin"},
+      {"line":40,"stage":1,"input":0,"sql":"SELECT current_user FROM stdin"},
+      {"line":40,"stage":1,"input":0,"sql":"SELECT session_user FROM stdin"},
+      {"line":45,"stage":1,"input":0,"fails":true,"sql":"SELECT useRrr FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/trailing_commas.test",
+    "inputs": [
+      [{"one":1}],
+      [{"i":42,"j":84}],
+      [{"i":100,"j":84}]
+    ],
+    "cases": [
+      {"line":6,"stage":1,"input":0,"sql":"SELECT 42, FROM stdin"},
+      {"line":11,"stage":1,"input":0,"sql":"SELECT 42,\n       84, FROM stdin"},
+      {"line":44,"stage":1,"input":1,"sql":"SELECT * FROM stdin,"},
+      {"line":49,"stage":2,"input":1,"sql":"SELECT i, SUM(j) FROM stdin GROUP BY i,"},
+      {"line":57,"stage":1,"input":2,"sql":"SELECT i FROM stdin"},
+      {"line":63,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT [1,] FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/parser/unquoted_underscore_digit_identifiers.test",
+    "inputs": [
+      [{"id":1,"_1099_amount":12.5}],
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":12,"stage":1,"input":0,"sql":"SELECT v._1099_amount FROM stdin v"},
+      {"line":67,"stage":1,"input":1,"sql":"SELECT 1_000, .5, 1.5_5, 1_0.2_5 FROM stdin"}
+    ]
+  }
+]

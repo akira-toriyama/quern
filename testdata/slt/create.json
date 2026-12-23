@@ -1,0 +1,11 @@
+[
+  {
+    "source": "test/sql/create/create_table_with_arraybounds.test",
+    "inputs": [
+      [{"vis":["foo","bar"]}]
+    ],
+    "cases": [
+      {"line":39,"stage":1,"input":0,"sql":"from stdin"}
+    ]
+  }
+]

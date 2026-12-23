@@ -1,0 +1,976 @@
+[
+  {
+    "source": "test/sql/join/asof/test_asof_join_not_distinct_predicate.test",
+    "inputs": [
+      [{"id":1,"k":1},{"id":2,"k":1},{"id":3,"k":null},{"id":4,"k":null}]
+    ],
+    "cases": [
+      {"line":31,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin l JOIN LATERAL (\n\tSELECT * FROM stdin r WHERE l.k IS NOT DISTINCT FROM r.k AND l.id >= r.id AND l.id <> r.id\n\tORDER BY r.id DESC LIMIT 1) q ON TRUE ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/join/cross_product/test_cross_product.test",
+    "inputs": [
+      [{"a":11,"b":1},{"a":12,"b":2}]
+    ],
+    "cases": [
+      {"line":12,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin t1, stdin t2 ORDER BY 1, 2, 3, 4"}
+    ]
+  },
+  {
+    "source": "test/sql/join/full_outer/full_outer_join_union.test",
+    "inputs": [
+      [{"i":1,"j":1,"k":1,"l":10},{"i":3,"j":3,"k":null,"l":null},{"i":null,"j":null,"k":2,"l":20},{"i":1,"j":1,"k":1,"l":10},{"i":3,"j":3,"k":null,"l":null},{"i":null,"j":null,"k":2,"l":20}]
+    ],
+    "cases": [
+      {"line":90,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin FULL OUTER JOIN stdin v2 USING (i, j) ORDER BY 1, 2, 3, 4, 5, 6"}
+    ]
+  },
+  {
+    "source": "test/sql/join/full_outer/test_full_outer_join.test",
+    "inputs": [
+      {"integers":[{"i":1,"j":1},{"i":3,"j":3}],"integers2":[{"k":1,"l":10},{"k":2,"l":20}]}
+    ],
+    "cases": [
+      {"line":25,"stage":5,"input":0,"ordered":true,"sql":"SELECT i, j, k, l FROM stdin.integers FULL OUTER JOIN stdin.integers2 ON integers.i=integers2.k ORDER BY i"},
+      {"line":33,"stage":5,"input":0,"ordered":true,"sql":"SELECT i, j, k, l FROM stdin.integers FULL OUTER JOIN stdin.integers2 ON integers.i=integers2.k AND integers.j > integers2.l ORDER BY 1, 2, 3, 4"},
+      {"line":42,"stage":5,"input":0,"ordered":true,"sql":"SELECT i, j, k, l FROM stdin.integers FULL OUTER JOIN (SELECT k, l::VARCHAR AS l FROM stdin.integers2) integers2 ON integers.i=integers2.k ORDER BY 1, 2, 3, 4"},
+      {"line":50,"stage":5,"input":0,"ordered":true,"sql":"SELECT i, j, k, l FROM stdin.integers FULL OUTER JOIN (SELECT * FROM stdin.integers2 WHERE 1=0) integers2 ON integers.i=integers2.k ORDER BY 1, 2, 3, 4"}
+    ]
+  },
+  {
+    "source": "test/sql/join/full_outer/test_full_outer_join_complex.test",
+    "inputs": [
+      {"integers":[{"i":1,"j":1}],"integers2":[{"k":1,"l":10}]}
+    ],
+    "cases": [
+      {"line":24,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT i, j, k, l FROM stdin.integers FULL OUTER JOIN stdin.integers2 ON integers.i+integers2.k+9<>integers.j+integers2.l ORDER BY 1, 2, 3, 4"},
+      {"line":31,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT i, j, k, l FROM stdin.integers FULL OUTER JOIN (SELECT * FROM stdin.integers2 WHERE 1=0) integers2 ON integers.i+integers2.k+9<>integers.j+integers2.l ORDER BY 1, 2, 3, 4"}
+    ]
+  },
+  {
+    "source": "test/sql/join/full_outer/test_full_outer_join_inequality.test",
+    "inputs": [
+      {"integers":[{"i":1,"j":1}],"integers2":[{"k":1,"l":10}]}
+    ],
+    "cases": [
+      {"line":24,"stage":5,"input":0,"ordered":true,"sql":"SELECT i, j, k, l FROM stdin.integers FULL OUTER JOIN stdin.integers2 ON integers.i<>integers2.k ORDER BY 1, 2, 3, 4"},
+      {"line":31,"stage":5,"input":0,"ordered":true,"sql":"SELECT i, j, k, l FROM stdin.integers FULL OUTER JOIN (SELECT * FROM stdin.integers2 WHERE 1=0) integers2 ON integers.i<>integers2.k ORDER BY 1, 2, 3, 4"}
+    ]
+  },
+  {
+    "source": "test/sql/join/full_outer/test_full_outer_join_issue_4252.test",
+    "inputs": [
+      [{"x":1,"y":1},{"x":2,"y":2},{"x":3,"y":3}]
+    ],
+    "cases": [
+      {"line":12,"stage":5,"input":0,"sql":"SELECT * FROM (SELECT a2.x FROM (SELECT x FROM stdin WHERE x > 3) AS a1 FULL OUTER JOIN (SELECT x FROM stdin WHERE x = 1) AS a2 ON a1.x = a2.x) AS a3 FULL OUTER JOIN (SELECT 1 AS x) AS a4 ON a3.x = a4.x"}
+    ]
+  },
+  {
+    "source": "test/sql/join/full_outer/test_full_outer_join_range.test",
+    "inputs": [
+      {"integers":[{"i":1,"j":1}],"integers2":[{"k":1,"l":10}]}
+    ],
+    "cases": [
+      {"line":25,"stage":5,"input":0,"ordered":true,"sql":"SELECT i, j, k, l FROM stdin.integers FULL OUTER JOIN stdin.integers2 ON integers.i<integers2.k ORDER BY 1, 2, 3, 4"},
+      {"line":32,"stage":5,"input":0,"ordered":true,"sql":"SELECT i, j, k, l FROM stdin.integers FULL OUTER JOIN (SELECT * FROM stdin.integers2 WHERE 1=0) integers2 ON integers.i<integers2.k ORDER BY 1, 2, 3, 4"}
+    ]
+  },
+  {
+    "source": "test/sql/join/full_outer/test_zero_column_materialized_join.test",
+    "inputs": [
+      [{"c0":1},{"c0":2},{"c0":null}]
+    ],
+    "cases": [
+      {"line":74,"stage":5,"input":0,"sql":"SELECT 0 FROM stdin HAVING 0 IN (SELECT 0 FROM stdin)"},
+      {"line":79,"stage":5,"input":0,"sql":"SELECT 0 FROM stdin HAVING 1 IN (SELECT 0 FROM stdin)"}
+    ]
+  },
+  {
+    "source": "test/sql/join/hash_join/hash_join_constant_probe.test",
+    "inputs": [
+      [{"k":"EUR","name":"Euro"},{"k":"USD","name":"Dollar"},{"k":"GBP","name":"Pound"}]
+    ],
+    "cases": [
+      {"line":144,"stage":5,"input":0,"sql":"SELECT count(*) FROM (SELECT 'EUR' AS ccy) t JOIN stdin d ON t.ccy = d.k"}
+    ]
+  },
+  {
+    "source": "test/sql/join/hash_join/hash_join_dict_surviving.test",
+    "inputs": [
+      {"nation":[{"nk":0,"n_name":"NATION_0","n_region":0},{"nk":1,"n_name":"NATION_1","n_region":10},{"nk":2,"n_name":"NATION_2","n_region":20},{"nk":3,"n_name":"NATION_3","n_region":30},{"nk":4,"n_name":"NATION_4","n_region":40},{"nk":5,"n_name":"NATION_0","n_region":0},{"nk":6,"n_name":"NATION_1","n_region":10},{"nk":7,"n_name":"NATION_2","n_region":20},{"nk":8,"n_name":"NATION_3","n_region":30},{"nk":9,"n_name":"NATION_4","n_region":40},{"nk":10,"n_name":"NATION_0","n_region":0},{"nk":11,"n_name":"NATION_1","n_region":10},{"nk":12,"n_name":"NATION_2","n_region":20},{"nk":13,"n_name":"NATION_3","n_region":30},{"nk":14,"n_name":"NATION_4","n_region":40},{"nk":15,"n_name":"NATION_0","n_region":0},{"nk":16,"n_name":"NATION_1","n_region":10},{"nk":17,"n_name":"NATION_2","n_region":20},{"nk":18,"n_name":"NATION_3","n_region":30},{"nk":19,"n_name":"NATION_4","n_region":40},{"nk":20,"n_name":"NATION_0","n_region":0},{"nk":21,"n_name":"NATION_1","n_region":10},{"nk":22,"n_name":"NATION_2","n_region":20},{"nk":23,"n_name":"NATION_3","n_region":30},{"nk":24,"n_name":"NATION_4","n_region":40}],"customer_tiny":[{"ck":0,"nk":0},{"ck":100000,"nk":1},{"ck":200000,"nk":2},{"ck":300000,"nk":3},{"ck":400000,"nk":4},{"ck":500000,"nk":5},{"ck":600000,"nk":6},{"ck":700000,"nk":7},{"ck":800000,"nk":8},{"ck":900000,"nk":9},{"ck":1000000,"nk":10},{"ck":1100000,"nk":11},{"ck":1200000,"nk":12},{"ck":1300000,"nk":13},{"ck":1400000,"nk":14},{"ck":1500000,"nk":15},{"ck":1600000,"nk":16},{"ck":1700000,"nk":17},{"ck":1800000,"nk":18},{"ck":1900000,"nk":19},{"ck":2000000,"nk":20},{"ck":2100000,"nk":21},{"ck":2200000,"nk":22},{"ck":2300000,"nk":23},{"ck":2400000,"nk":24},{"ck":2500000,"nk":0},{"ck":2600000,"nk":1},{"ck":2700000,"nk":2},{"ck":2800000,"nk":3},{"ck":2900000,"nk":4},{"ck":3000000,"nk":5},{"ck":3100000,"nk":6},{"ck":3200000,"nk":7},{"ck":3300000,"nk":8},{"ck":3400000,"nk":9},{"ck":3500000,"nk":10},{"ck":3600000,"nk":11},{"ck":3700000,"nk":12},{"ck":3800000,"nk":13},{"ck":3900000,"nk":14},{"ck":4000000,"nk":15},{"ck":4100000,"nk":16},{"ck":4200000,"nk":17},{"ck":4300000,"nk":18},{"ck":4400000,"nk":19},{"ck":4500000,"nk":20},{"ck":4600000,"nk":21},{"ck":4700000,"nk":22},{"ck":4800000,"nk":23},{"ck":4900000,"nk":24}],"orders_tiny":[{"ok":0,"ck":0},{"ok":1,"ck":100000},{"ok":2,"ck":200000},{"ok":3,"ck":300000},{"ok":4,"ck":400000},{"ok":5,"ck":500000},{"ok":6,"ck":600000},{"ok":7,"ck":700000},{"ok":8,"ck":800000},{"ok":9,"ck":900000},{"ok":10,"ck":1000000},{"ok":11,"ck":1100000},{"ok":12,"ck":1200000},{"ok":13,"ck":1300000},{"ok":14,"ck":1400000},{"ok":15,"ck":1500000},{"ok":16,"ck":1600000},{"ok":17,"ck":1700000},{"ok":18,"ck":1800000},{"ok":19,"ck":1900000},{"ok":20,"ck":2000000},{"ok":21,"ck":2100000},{"ok":22,"ck":2200000},{"ok":23,"ck":2300000},{"ok":24,"ck":2400000},{"ok":25,"ck":2500000},{"ok":26,"ck":2600000},{"ok":27,"ck":2700000},{"ok":28,"ck":2800000},{"ok":29,"ck":2900000},{"ok":30,"ck":3000000},{"ok":31,"ck":3100000},{"ok":32,"ck":3200000},{"ok":33,"ck":3300000},{"ok":34,"ck":3400000},{"ok":35,"ck":3500000},{"ok":36,"ck":3600000},{"ok":37,"ck":3700000},{"ok":38,"ck":3800000},{"ok":39,"ck":3900000},{"ok":40,"ck":4000000},{"ok":41,"ck":4100000},{"ok":42,"ck":4200000},{"ok":43,"ck":4300000},{"ok":44,"ck":4400000},{"ok":45,"ck":4500000},{"ok":46,"ck":4600000},{"ok":47,"ck":4700000},{"ok":48,"ck":4800000},{"ok":49,"ck":4900000},{"ok":50,"ck":0},{"ok":51,"ck":100000},{"ok":52,"ck":200000},{"ok":53,"ck":300000},{"ok":54,"ck":400000},{"ok":55,"ck":500000},{"ok":56,"ck":600000},{"ok":57,"ck":700000},{"ok":58,"ck":800000},{"ok":59,"ck":900000},{"ok":60,"ck":1000000},{"ok":61,"ck":1100000},{"ok":62,"ck":1200000},{"ok":63,"ck":1300000},{"ok":64,"ck":1400000},{"ok":65,"ck":1500000},{"ok":66,"ck":1600000},{"ok":67,"ck":1700000},{"ok":68,"ck":1800000},{"ok":69,"ck":1900000},{"ok":70,"ck":2000000},{"ok":71,"ck":2100000},{"ok":72,"ck":2200000},{"ok":73,"ck":2300000},{"ok":74,"ck":2400000},{"ok":75,"ck":2500000},{"ok":76,"ck":2600000},{"ok":77,"ck":2700000},{"ok":78,"ck":2800000},{"ok":79,"ck":2900000},{"ok":80,"ck":3000000},{"ok":81,"ck":3100000},{"ok":82,"ck":3200000},{"ok":83,"ck":3300000},{"ok":84,"ck":3400000},{"ok":85,"ck":3500000},{"ok":86,"ck":3600000},{"ok":87,"ck":3700000},{"ok":88,"ck":3800000},{"ok":89,"ck":3900000},{"ok":90,"ck":4000000},{"ok":91,"ck":4100000},{"ok":92,"ck":4200000},{"ok":93,"ck":4300000},{"ok":94,"ck":4400000},{"ok":95,"ck":4500000},{"ok":96,"ck":4600000},{"ok":97,"ck":4700000},{"ok":98,"ck":4800000},{"ok":99,"ck":4900000},{"ok":100,"ck":0},{"ok":101,"ck":100000},{"ok":102,"ck":200000},{"ok":103,"ck":300000},{"ok":104,"ck":400000},{"ok":105,"ck":500000},{"ok":106,"ck":600000},{"ok":107,"ck":700000},{"ok":108,"ck":800000},{"ok":109,"ck":900000},{"ok":110,"ck":1000000},{"ok":111,"ck":1100000},{"ok":112,"ck":1200000},{"ok":113,"ck":1300000},{"ok":114,"ck":1400000},{"ok":115,"ck":1500000},{"ok":116,"ck":1600000},{"ok":117,"ck":1700000},{"ok":118,"ck":1800000},{"ok":119,"ck":1900000},{"ok":120,"ck":2000000},{"ok":121,"ck":2100000},{"ok":122,"ck":2200000},{"ok":123,"ck":2300000},{"ok":124,"ck":2400000},{"ok":125,"ck":2500000},{"ok":126,"ck":2600000},{"ok":127,"ck":2700000},{"ok":128,"ck":2800000},{"ok":129,"ck":2900000},{"ok":130,"ck":3000000},{"ok":131,"ck":3100000},{"ok":132,"ck":3200000},{"ok":133,"ck":3300000},{"ok":134,"ck":3400000},{"ok":135,"ck":3500000},{"ok":136,"ck":3600000},{"ok":137,"ck":3700000},{"ok":138,"ck":3800000},{"ok":139,"ck":3900000},{"ok":140,"ck":4000000},{"ok":141,"ck":4100000},{"ok":142,"ck":4200000},{"ok":143,"ck":4300000},{"ok":144,"ck":4400000},{"ok":145,"ck":4500000},{"ok":146,"ck":4600000},{"ok":147,"ck":4700000},{"ok":148,"ck":4800000},{"ok":149,"ck":4900000},{"ok":150,"ck":0},{"ok":151,"ck":100000},{"ok":152,"ck":200000},{"ok":153,"ck":300000},{"ok":154,"ck":400000},{"ok":155,"ck":500000},{"ok":156,"ck":600000},{"ok":157,"ck":700000},{"ok":158,"ck":800000},{"ok":159,"ck":900000},{"ok":160,"ck":1000000},{"ok":161,"ck":1100000},{"ok":162,"ck":1200000},{"ok":163,"ck":1300000},{"ok":164,"ck":1400000},{"ok":165,"ck":1500000},{"ok":166,"ck":1600000},{"ok":167,"ck":1700000},{"ok":168,"ck":1800000},{"ok":169,"ck":1900000},{"ok":170,"ck":2000000},{"ok":171,"ck":2100000},{"ok":172,"ck":2200000},{"ok":173,"ck":2300000},{"ok":174,"ck":2400000},{"ok":175,"ck":2500000},{"ok":176,"ck":2600000},{"ok":177,"ck":2700000},{"ok":178,"ck":2800000},{"ok":179,"ck":2900000},{"ok":180,"ck":3000000},{"ok":181,"ck":3100000},{"ok":182,"ck":3200000},{"ok":183,"ck":3300000},{"ok":184,"ck":3400000},{"ok":185,"ck":3500000},{"ok":186,"ck":3600000},{"ok":187,"ck":3700000},{"ok":188,"ck":3800000},{"ok":189,"ck":3900000},{"ok":190,"ck":4000000},{"ok":191,"ck":4100000},{"ok":192,"ck":4200000},{"ok":193,"ck":4300000},{"ok":194,"ck":4400000},{"ok":195,"ck":4500000},{"ok":196,"ck":4600000},{"ok":197,"ck":4700000},{"ok":198,"ck":4800000},{"ok":199,"ck":4900000}]}
+    ],
+    "cases": [
+      {"line":133,"stage":5,"input":0,"ordered":true,"sql":"SELECT n.n_name, COUNT(*) AS cnt\nFROM stdin.nation n JOIN stdin.customer_tiny c ON n.nk = c.nk JOIN stdin.orders_tiny o ON o.ck = c.ck\nGROUP BY n.n_name ORDER BY n.n_name"}
+    ]
+  },
+  {
+    "source": "test/sql/join/iejoin/test_iejoin_east_west.test",
+    "inputs": [
+      [{"rid":"s1","t_id":404,"time":100,"cost":6,"cores":4},{"rid":"s2","t_id":498,"time":140,"cost":11,"cores":2},{"rid":"s3","t_id":676,"time":80,"cost":10,"cores":1},{"rid":"s4","t_id":742,"time":90,"cost":5,"cores":4}],
+      {"east":[{"rid":"r1","id":100,"dur":140,"rev":12,"cores":2},{"rid":"r2","id":101,"dur":100,"rev":12,"cores":8},{"rid":"r3","id":103,"dur":90,"rev":5,"cores":4}],"west":[{"rid":"s1","t_id":404,"time":100,"cost":6,"cores":4},{"rid":"s2","t_id":498,"time":140,"cost":11,"cores":2},{"rid":"s3","t_id":676,"time":80,"cost":10,"cores":1},{"rid":"s4","t_id":742,"time":90,"cost":5,"cores":4}]},
+      [{"rid":"s1","time":"100","cost":"6"},{"rid":"s2","time":"140","cost":"11"},{"rid":"s3","time":"80","cost":"10"},{"rid":"s4","time":"90","cost":"5"}]
+    ],
+    "cases": [
+      {"line":44,"stage":5,"input":0,"ordered":true,"sql":"SELECT s1.rid, s2.rid\nFROM stdin s1, stdin s2\nWHERE s1.time > s2.time\nORDER BY 1, 2"},
+      {"line":67,"stage":5,"input":0,"ordered":true,"sql":"SELECT s1.rid, s2.rid\nFROM stdin s1, stdin s2\nWHERE s1.time > s2.time AND s1.cost < s2.cost\nORDER BY 1, 2"},
+      {"line":86,"stage":5,"input":1,"ordered":true,"sql":"SELECT east.rid, west.rid\nFROM stdin.east, stdin.west\nWHERE east.dur < west.time AND east.rev > west.cost\nORDER BY 1, 2"},
+      {"line":110,"stage":5,"input":2,"ordered":true,"sql":"SELECT s1.rid, s2.rid\nFROM stdin s1, stdin s2\nWHERE s1.time > s2.time AND s1.cost < s2.cost\nORDER BY 1, 2"}
+    ]
+  },
+  {
+    "source": "test/sql/join/iejoin/test_iejoin_null_keys.test",
+    "inputs": [
+      [{"x":null,"y":null,"z":0},{"x":1,"y":1,"z":1},{"x":2,"y":2,"z":2},{"x":null,"y":3,"z":3},{"x":1,"y":4,"z":4},{"x":2,"y":null,"z":5},{"x":null,"y":1,"z":6},{"x":1,"y":2,"z":7},{"x":2,"y":3,"z":8},{"x":null,"y":4,"z":9}],
+      [{"x":0},{"x":1},{"x":2},{"x":3},{"x":4},{"x":5},{"x":6},{"x":7},{"x":8},{"x":9}]
+    ],
+    "cases": [
+      {"line":33,"stage":5,"input":0,"ordered":true,"sql":"select * \nfrom stdin t1 left join stdin t2 \non t1.x < t2.x and t1.y < t2.y \norder by t1.x nulls first, t1.y nulls first, t1.z, t2.x, t2.y, t2.z"},
+      {"line":72,"stage":5,"input":1,"ordered":true,"sql":"select t1.x, t1.y\nfrom (\n    select (case when x < 100 then null else 99 end) x, (case when x < 100 then 99 else 99 end) y\n    from stdin\n) t1 left join stdin t2\non t1.x < t2.x and t1.y < t2.x\norder by t1.x nulls first, t1.y nulls first"}
+    ]
+  },
+  {
+    "source": "test/sql/join/iejoin/test_iejoin_predicate.test",
+    "inputs": [
+      [{"k100":0,"b100":"2024-01-01 00:00:00","e100":"2024-01-01 00:00:01"},{"k100":1,"b100":"2024-01-01 00:00:01","e100":"2024-01-01 00:00:02"},{"k100":2,"b100":"2024-01-01 00:00:02","e100":"2024-01-01 00:00:03"},{"k100":3,"b100":"2024-01-01 00:00:03","e100":"2024-01-01 00:00:04"},{"k100":4,"b100":"2024-01-01 00:00:04","e100":"2024-01-01 00:00:05"},{"k100":5,"b100":"2024-01-01 00:00:05","e100":"2024-01-01 00:00:06"},{"k100":6,"b100":"2024-01-01 00:00:06","e100":"2024-01-01 00:00:07"},{"k100":7,"b100":"2024-01-01 00:00:07","e100":"2024-01-01 00:00:08"},{"k100":8,"b100":"2024-01-01 00:00:08","e100":"2024-01-01 00:00:09"},{"k100":9,"b100":"2024-01-01 00:00:09","e100":"2024-01-01 00:00:10"}]
+    ],
+    "cases": [
+      {"line":24,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"select l.k100 as lid, r.k100 as rid\nfrom stdin l \ninner join stdin r \non l.b100 < r.e100\nand r.b100 < l.e100\nand l.k100 + r.k100 < 10\norder by 1"},
+      {"line":51,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"select l.k100 as lid, r.k100 as rid\nfrom stdin l \nleft join stdin r \non l.b100 < r.e100\nand r.b100 < l.e100\nand l.k100 + r.k100 < 10\norder by 1"},
+      {"line":83,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"select l.k100 as lid, r.k100 as rid\nfrom stdin l \nright join stdin r \non l.b100 < r.e100\nand r.b100 < l.e100\nand l.k100 + r.k100 < 10\norder by 2"},
+      {"line":115,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"select l.k100 as lid, r.k100 as rid\nfrom stdin l \nfull join stdin r \non l.b100 < r.e100\nand r.b100 < l.e100\nand l.k100 + r.k100 < 10\norder by all"}
+    ]
+  },
+  {
+    "source": "test/sql/join/inner/equality_join_limits.test",
+    "inputs": [
+      {"t":[{"t_k0":-128},{"t_k0":127}],"u":[{"u_k0":-128},{"u_k0":127}]},
+      {"t":[{"t_k0":-32768},{"t_k0":32767}],"u":[{"u_k0":-32768},{"u_k0":32767}]},
+      {"t":[{"t_k0":-2147483648},{"t_k0":2147483647}],"u":[{"u_k0":-2147483648},{"u_k0":2147483647}]},
+      {"t":[{"t_k0":-9223372036854775808},{"t_k0":9223372036854775807}],"u":[{"u_k0":-9223372036854775808},{"u_k0":9223372036854775807}]},
+      {"t":[{"t_k0":0},{"t_k0":255}],"u":[{"u_k0":0},{"u_k0":255}]},
+      {"t":[{"t_k0":0},{"t_k0":65535}],"u":[{"u_k0":0},{"u_k0":65535}]},
+      {"t":[{"t_k0":0},{"t_k0":4294967295}],"u":[{"u_k0":0},{"u_k0":4294967295}]},
+      {"t":[{"t_k0":0},{"t_k0":18446744073709551615}],"u":[{"u_k0":0},{"u_k0":18446744073709551615}]}
+    ],
+    "cases": [
+      {"line":19,"stage":5,"input":0,"sql":"SELECT t_k0, u_k0 FROM   stdin.t, stdin.u   WHERE t_k0 = u_k0"},
+      {"line":44,"stage":5,"input":1,"sql":"SELECT t_k0, u_k0 FROM   stdin.t, stdin.u   WHERE t_k0 = u_k0"},
+      {"line":69,"stage":5,"input":2,"sql":"SELECT t_k0, u_k0 FROM   stdin.t, stdin.u   WHERE t_k0 = u_k0"},
+      {"line":94,"stage":5,"input":3,"sql":"SELECT t_k0, u_k0 FROM   stdin.t, stdin.u   WHERE t_k0 = u_k0"},
+      {"line":144,"stage":5,"input":4,"sql":"SELECT t_k0, u_k0 FROM   stdin.t, stdin.u   WHERE t_k0 = u_k0"},
+      {"line":169,"stage":5,"input":5,"sql":"SELECT t_k0, u_k0 FROM   stdin.t, stdin.u   WHERE t_k0 = u_k0"},
+      {"line":194,"stage":5,"input":6,"sql":"SELECT t_k0, u_k0 FROM   stdin.t, stdin.u   WHERE t_k0 = u_k0"},
+      {"line":219,"stage":5,"input":7,"sql":"SELECT t_k0, u_k0 FROM   stdin.t, stdin.u   WHERE t_k0 = u_k0"}
+    ]
+  },
+  {
+    "source": "test/sql/join/inner/join_cross_product.test",
+    "inputs": [
+      {"t1":[{"i":1}],"t2":[{"j":1}],"t3":[{"k":2},{"k":3}],"t4":[{"l":2},{"l":3}]}
+    ],
+    "cases": [
+      {"line":30,"stage":5,"input":0,"ordered":true,"sql":"select * from stdin.t1 join stdin.t2 on (i=j), stdin.t3 join stdin.t4 on (k=l) order by 1, 2, 3, 4"},
+      {"line":38,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"select * from stdin.t1 join stdin.t2 on (i=j), stdin.t3 join stdin.t4 on (i+k=j+l)"},
+      {"line":45,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"select * from stdin.t1 join stdin.t2 on (i=j), lateral (select * from stdin.t3 join stdin.t4 on (i+k=j+l)) t(x)"}
+    ]
+  },
+  {
+    "source": "test/sql/join/inner/null_safe_runtime_filter.test",
+    "inputs": [
+      {"date_probe":[{"id":0,"k":null},{"id":1,"k":"2020-01-02"},{"id":2,"k":"2020-01-03"},{"id":3,"k":"2020-01-04"},{"id":4,"k":"2020-01-05"},{"id":5,"k":"2020-01-06"}],"date_build":[{"k":null},{"k":"2020-01-03"},{"k":"2020-01-05"}]},
+      {"timestamp_probe":[{"id":0,"k":null},{"id":1,"k":"2020-01-02 00:00:00"},{"id":2,"k":"2020-01-03 00:00:00"},{"id":3,"k":"2020-01-04 00:00:00"},{"id":4,"k":"2020-01-05 00:00:00"},{"id":5,"k":"2020-01-06 00:00:00"}],"timestamp_build":[{"k":null},{"k":"2020-01-03 00:00:00"},{"k":"2020-01-05 00:00:00"}]}
+    ],
+    "cases": [
+      {"line":154,"stage":5,"input":0,"ordered":true,"sql":"SELECT id FROM stdin.date_probe p JOIN stdin.date_build b ON p.k IS NOT DISTINCT FROM b.k ORDER BY id"},
+      {"line":167,"stage":5,"input":1,"ordered":true,"sql":"SELECT id FROM stdin.timestamp_probe p JOIN stdin.timestamp_build b ON p.k IS NOT DISTINCT FROM b.k ORDER BY id"}
+    ]
+  },
+  {
+    "source": "test/sql/join/inner/right_semi_dict_emission_dead_end.test",
+    "inputs": [
+      {"p":[{"pb":true},{"pb":true},{"pb":null}],"v":[{"f":true,"s":""},{"f":true,"s":"dup"},{"f":true,"s":"zzz"},{"f":true,"s":"a"},{"f":true,"s":""},{"f":true,"s":"dup"},{"f":true,"s":"zzz"},{"f":true,"s":"a"},{"f":true,"s":""},{"f":true,"s":"dup"},{"f":true,"s":"zzz"},{"f":true,"s":"a"},{"f":true,"s":""},{"f":true,"s":"dup"},{"f":true,"s":"zzz"},{"f":true,"s":"a"},{"f":true,"s":""},{"f":true,"s":"dup"},{"f":true,"s":"zzz"},{"f":true,"s":"a"},{"f":true,"s":""},{"f":true,"s":"dup"},{"f":true,"s":"zzz"},{"f":true,"s":"a"},{"f":true,"s":""},{"f":true,"s":"dup"},{"f":true,"s":"zzz"},{"f":true,"s":"a"},{"f":true,"s":""},{"f":true,"s":"dup"}]},
+      {"p":[{"pb":true},{"pb":true},{"pb":null},{"pb":false}],"v":[{"f":true,"s":""},{"f":true,"s":"dup"},{"f":true,"s":"zzz"},{"f":true,"s":"a"},{"f":true,"s":""},{"f":true,"s":"dup"},{"f":true,"s":"zzz"},{"f":true,"s":"a"},{"f":true,"s":""},{"f":true,"s":"dup"},{"f":true,"s":"zzz"},{"f":true,"s":"a"},{"f":true,"s":""},{"f":true,"s":"dup"},{"f":true,"s":"zzz"},{"f":true,"s":"a"},{"f":true,"s":""},{"f":true,"s":"dup"},{"f":true,"s":"zzz"},{"f":true,"s":"a"},{"f":true,"s":""},{"f":true,"s":"dup"},{"f":true,"s":"zzz"},{"f":true,"s":"a"},{"f":true,"s":""},{"f":true,"s":"dup"},{"f":true,"s":"zzz"},{"f":true,"s":"a"},{"f":true,"s":""},{"f":true,"s":"dup"}]}
+    ],
+    "cases": [
+      {"line":25,"stage":5,"input":0,"sql":"SELECT COUNT(*) FROM stdin.p WHERE p.pb IN (SELECT x.f FROM stdin.v x JOIN stdin.v y ON x.s = y.s CROSS JOIN stdin.v z)"},
+      {"line":46,"stage":5,"input":1,"sql":"SELECT COUNT(*) FROM stdin.p WHERE p.pb NOT IN (SELECT x.f FROM stdin.v x JOIN stdin.v y ON x.s = y.s)"},
+      {"line":51,"stage":3,"gaps":["subquery over a table"],"input":1,"sql":"SELECT COUNT(*) FROM stdin.p WHERE EXISTS (SELECT 1 FROM stdin.v x WHERE x.f = p.pb)"},
+      {"line":56,"stage":5,"input":1,"sql":"SELECT COUNT(*) FROM stdin.p WHERE p.pb IN (SELECT f FROM stdin.v)"}
+    ]
+  },
+  {
+    "source": "test/sql/join/inner/test_eq_ineq_join.test",
+    "inputs": [
+      {"test":[{"a":11,"b":1},{"a":12,"b":2},{"a":13,"b":3}],"test2":[{"a":11,"c":1},{"a":12,"c":1},{"a":13,"c":4}]},
+      {"test":[{"a":11,"b":1,"str":"a"},{"a":12,"b":2,"str":"b"},{"a":13,"b":3,"str":"c"}],"test2":[{"a":11,"c":1,"str2":"d"},{"a":12,"c":1,"str2":"e"},{"a":13,"c":4,"str2":"f"}]}
+    ],
+    "cases": [
+      {"line":18,"stage":5,"input":0,"ordered":true,"sql":"SELECT test.a, b, c FROM stdin.test, stdin.test2 WHERE test.a = test2.a AND test.b <> test2.c ORDER BY test.a"},
+      {"line":24,"stage":5,"input":0,"ordered":true,"sql":"SELECT test.a, b, c FROM stdin.test, stdin.test2 WHERE test.a = test2.a AND test.b < test2.c ORDER BY test.a"},
+      {"line":29,"stage":5,"input":0,"ordered":true,"sql":"SELECT test.a, b, c FROM stdin.test, stdin.test2 WHERE test.a = test2.a AND test.b <= test2.c ORDER BY test.a"},
+      {"line":35,"stage":5,"input":0,"ordered":true,"sql":"SELECT test.a, b, c FROM stdin.test, stdin.test2 WHERE test.a = test2.a AND test.b > test2.c ORDER BY test.a"},
+      {"line":40,"stage":5,"input":0,"ordered":true,"sql":"SELECT test.a, b, c FROM stdin.test, stdin.test2 WHERE test.a = test2.a AND test.b >= test2.c ORDER BY test.a"},
+      {"line":65,"stage":3,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT * FROM stdin.test WHERE EXISTS(SELECT * FROM stdin.test2 WHERE test.a=test2.a AND test.b<>test2.c) order by 2"},
+      {"line":71,"stage":3,"gaps":["subquery over a table"],"input":1,"sql":"SELECT * FROM stdin.test WHERE EXISTS(SELECT * FROM stdin.test2 WHERE test.a=test2.a AND test.b<>test2.c) AND NOT EXISTS(SELECT * FROM stdin.test2 WHERE test.a=test2.a AND test.b<test2.c)"},
+      {"line":76,"stage":3,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT * FROM stdin.test WHERE NOT EXISTS(SELECT * FROM stdin.test2 WHERE test.a=test2.a AND test.b<test2.c) order by 1"},
+      {"line":82,"stage":3,"gaps":["subquery over a table"],"input":1,"sql":"SELECT * FROM stdin.test WHERE NOT EXISTS(SELECT * FROM stdin.test2 WHERE test.a=test2.a AND test.b<test2.c) AND NOT EXISTS(SELECT * FROM stdin.test2 WHERE test.a=test2.a AND test.b>test2.c)"},
+      {"line":87,"stage":3,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT * FROM stdin.test WHERE EXISTS(SELECT * FROM stdin.test2 WHERE test.a=test2.a AND test.b<>test2.c) AND test.a > 11 order by b"},
+      {"line":112,"stage":3,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT * FROM stdin.test WHERE NOT EXISTS(SELECT * FROM stdin.test2 WHERE test.a=test2.a AND test.b<test2.c AND test2.a>14) AND NOT EXISTS(SELECT * FROM stdin.test2 WHERE test.a=test2.a AND test.b>test2.c AND test2.a<10) order by 1"},
+      {"line":119,"stage":3,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT * FROM stdin.test WHERE NOT EXISTS(SELECT * FROM stdin.test2 WHERE test.a=test2.a AND test.b<test2.c AND test2.a=12) AND NOT EXISTS(SELECT * FROM stdin.test2 WHERE test.a=test2.a AND test.b>test2.c AND test2.a=12) order by 1"},
+      {"line":125,"stage":3,"gaps":["subquery over a table"],"input":1,"sql":"SELECT * FROM stdin.test WHERE EXISTS(SELECT * FROM stdin.test2 WHERE test.a=test2.a AND test.b<>test2.c) AND test.a < 13"}
+    ]
+  },
+  {
+    "source": "test/sql/join/inner/test_inner_join_filter_pushdown.test",
+    "inputs": [
+      {"left_table":[{"id":1,"val":1,"amount":50},{"id":2,"val":1,"amount":75},{"id":3,"val":2,"amount":60},{"id":4,"val":2,"amount":90},{"id":5,"val":3,"amount":100}],"right_table":[{"id":1,"category":1,"budget":1000},{"id":2,"category":2,"budget":2000},{"id":3,"category":1,"budget":1500}]},
+      {"ordered_probe":[{"flag":true,"ord":1},{"flag":true,"ord":2},{"flag":false,"ord":3}],"boolean_keys":[{"flag_key":false}]}
+    ],
+    "cases": [
+      {"line":18,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nINNER JOIN stdin.right_table r ON l.id = r.id AND l.val > 1 AND r.category = 1"},
+      {"line":24,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nINNER JOIN stdin.right_table r ON l.id = r.id AND r.category = 1"},
+      {"line":31,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nINNER JOIN stdin.right_table r ON l.id = r.id AND l.val > 1"},
+      {"line":37,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nINNER JOIN stdin.right_table r ON l.id = r.id AND true"},
+      {"line":45,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nINNER JOIN stdin.right_table r ON l.id = r.id AND false"},
+      {"line":50,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"SELECT * FROM stdin.left_table l\nINNER JOIN stdin.right_table r ON l.id = r.id AND l.amount + r.budget > 1100"},
+      {"line":70,"stage":5,"input":1,"sql":"WITH c AS (\n\tSELECT flag FROM stdin.ordered_probe ORDER BY ord OFFSET 2\n)\nSELECT * FROM c INNER JOIN stdin.boolean_keys ON flag = flag_key"},
+      {"line":78,"stage":5,"input":1,"sql":"WITH c AS (\n\tSELECT flag FROM stdin.ordered_probe ORDER BY ord LIMIT 1\n)\nSELECT * FROM c INNER JOIN stdin.boolean_keys ON flag = flag_key"}
+    ]
+  },
+  {
+    "source": "test/sql/join/inner/test_join.test",
+    "inputs": [
+      {"test":[{"a":11,"b":1},{"a":12,"b":2},{"a":13,"b":3}],"test2":[{"b":1,"c":10},{"b":1,"c":20},{"b":2,"c":30}]}
+    ],
+    "cases": [
+      {"line":22,"stage":5,"input":0,"ordered":true,"sql":"SELECT a, test.b, c FROM stdin.test, stdin.test2 WHERE test.b = test2.b ORDER BY c"},
+      {"line":30,"stage":5,"input":0,"fails":true,"sql":"SELECT b FROM stdin.test, stdin.test2 WHERE test.b > test2.b"},
+      {"line":35,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"SELECT a, test.b, c FROM stdin.test, stdin.test2 WHERE test.b=test2.b AND test.a-1=test2.c"},
+      {"line":41,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT a, (SELECT test.a), c FROM stdin.test, stdin.test2 WHERE test.b = test2.b ORDER BY c"},
+      {"line":49,"stage":5,"input":0,"ordered":true,"sql":"SELECT a, test.b, c FROM stdin.test INNER JOIN stdin.test2 ON test.b = test2.b ORDER BY c"},
+      {"line":57,"stage":5,"input":0,"ordered":true,"sql":"SELECT a, test.b, c FROM stdin.test INNER JOIN stdin.test2 ON test2.b = test.b ORDER BY c"},
+      {"line":65,"stage":5,"input":0,"sql":"SELECT a, test.b, c FROM stdin.test INNER JOIN stdin.test2 ON test2.b = test.b and test.b = 2"},
+      {"line":71,"stage":5,"input":0,"ordered":true,"sql":"SELECT a, test.b, c FROM stdin.test INNER JOIN stdin.test2 ON test2.b = test.b and 2 = 2 ORDER BY c"},
+      {"line":79,"stage":5,"input":0,"ordered":true,"sql":"SELECT a, test.b, c FROM stdin.test INNER JOIN stdin.test2 ON test.b = 2 ORDER BY c"},
+      {"line":87,"stage":5,"input":0,"sql":"SELECT a, test.b, c FROM stdin.test INNER JOIN stdin.test2 ON NULL = 2"}
+    ]
+  },
+  {
+    "source": "test/sql/join/inner/test_join_is_distinct.test",
+    "inputs": [
+      [{"col0":1,"col1":0},{"col0":1,"col1":1}],
+      [{"col0":1,"col1":0},{"col0":1,"col1":1},{"col0":1,"col1":0},{"col0":1,"col1":1}],
+      [{"col0":{"x":1},"col1":{"x":0}},{"col0":{"x":1},"col1":{"x":1}}],
+      [{"col0":{"x":1},"col1":{"x":0}},{"col0":{"x":1},"col1":{"x":1}},{"col0":{"x":1},"col1":{"x":0}},{"col0":{"x":1},"col1":{"x":1}}],
+      [{"col0":[1],"col1":[0]},{"col0":[1],"col1":[1]}],
+      [{"col0":[1],"col1":[0]},{"col0":[1],"col1":[1]},{"col0":[1],"col1":[0]},{"col0":[1],"col1":[1]}],
+      [{"col0":1,"col1":0},{"col0":1,"col1":1},{"col0":1,"col1":null},{"col0":null,"col1":1},{"col0":0,"col1":null},{"col0":null,"col1":0},{"col0":null,"col1":null}],
+      [{"col0":{"x":1},"col1":{"x":0}},{"col0":{"x":1},"col1":{"x":1}},{"col0":{"x":1},"col1":null},{"col0":{"x":1},"col1":{"x":null}}],
+      [{"col0":[1],"col1":[0]},{"col0":[1],"col1":[1]},{"col0":[1],"col1":null},{"col0":[1],"col1":[null]}],
+      {"tb1":[{"a":0,"b":0},{"a":2,"b":50},{"a":null,"b":null},{"a":null,"b":null}],"tb2":[{"a":0,"b":0},{"a":4,"b":500},{"a":null,"b":null},{"a":null,"b":null}]}
+    ],
+    "cases": [
+      {"line":14,"stage":5,"input":0,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS DISTINCT FROM y.col1)\nORDER BY x.col1"},
+      {"line":22,"stage":5,"input":0,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 != y.col1\nORDER BY x.col1"},
+      {"line":33,"stage":5,"input":1,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS DISTINCT FROM y.col1)\nORDER BY x.col1"},
+      {"line":47,"stage":5,"input":1,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 != y.col1\nORDER BY x.col1"},
+      {"line":68,"stage":5,"input":2,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS DISTINCT FROM y.col1)\nORDER BY x.col1"},
+      {"line":76,"stage":5,"input":2,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 != y.col1\nORDER BY x.col1"},
+      {"line":87,"stage":5,"input":3,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS DISTINCT FROM y.col1)\nORDER BY x.col1"},
+      {"line":101,"stage":5,"input":3,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 != y.col1\nORDER BY x.col1"},
+      {"line":122,"stage":5,"input":4,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS DISTINCT FROM y.col1)\nORDER BY x.col1"},
+      {"line":130,"stage":5,"input":4,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 != y.col1\nORDER BY x.col1"},
+      {"line":141,"stage":5,"input":5,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS DISTINCT FROM y.col1)\nORDER BY x.col1"},
+      {"line":155,"stage":5,"input":5,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 != y.col1\nORDER BY x.col1"},
+      {"line":197,"stage":5,"input":6,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS DISTINCT FROM y.col1)\nORDER BY x.col1, y.col1"},
+      {"line":209,"stage":5,"input":6,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 != y.col1\nORDER BY x.col1"},
+      {"line":217,"stage":5,"input":6,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS NOT DISTINCT FROM y.col1)\nORDER BY x.col1"},
+      {"line":227,"stage":5,"input":6,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 = y.col1\nORDER BY x.col1"},
+      {"line":242,"stage":5,"input":7,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS DISTINCT FROM y.col1)\nORDER BY x.col1, y.col1 NULLS LAST"},
+      {"line":260,"stage":5,"input":7,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 != y.col1\nORDER BY x.col1.x, y.col1.x NULLS LAST"},
+      {"line":272,"stage":5,"input":7,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 > y.col1\nORDER BY x.col1.x, y.col1.x NULLS LAST"},
+      {"line":281,"stage":5,"input":7,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS NOT DISTINCT FROM y.col1)\nORDER BY x.col1"},
+      {"line":291,"stage":5,"input":7,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 = y.col1\nORDER BY x.col1"},
+      {"line":308,"stage":5,"input":8,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS DISTINCT FROM y.col1)\nORDER BY x.col1, y.col1"},
+      {"line":326,"stage":5,"input":8,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 != y.col1\nORDER BY x.col1, y.col1 NULLS LAST"},
+      {"line":338,"stage":5,"input":8,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS NOT DISTINCT FROM y.col1)\nORDER BY x.col1"},
+      {"line":348,"stage":5,"input":8,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 = y.col1\nORDER BY x.col1"},
+      {"line":389,"stage":5,"input":9,"ordered":true,"sql":"SELECT lhs.a, rhs.a FROM stdin.tb1 AS lhs LEFT JOIN stdin.tb2 AS rhs ON (lhs.a IS DISTINCT FROM rhs.a) ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/join/inner/test_join_is_not_distinct.test",
+    "inputs": [
+      [{"col0":1,"col1":0},{"col0":1,"col1":1}],
+      [{"col0":1,"col1":0},{"col0":1,"col1":1},{"col0":1,"col1":0},{"col0":1,"col1":1}],
+      [{"col0":{"x":1},"col1":{"x":0}},{"col0":{"x":1},"col1":{"x":1}}],
+      [{"col0":{"x":1},"col1":{"x":0}},{"col0":{"x":1},"col1":{"x":1}},{"col0":{"x":1},"col1":{"x":0}},{"col0":{"x":1},"col1":{"x":1}}],
+      [{"col0":[1],"col1":[0]},{"col0":[1],"col1":[1]}],
+      [{"col0":[1],"col1":[0]},{"col0":[1],"col1":[1]},{"col0":[1],"col1":[0]},{"col0":[1],"col1":[1]}],
+      [{"col0":1,"col1":0},{"col0":1,"col1":1},{"col0":1,"col1":null},{"col0":null,"col1":1},{"col0":0,"col1":null},{"col0":null,"col1":0},{"col0":null,"col1":null}],
+      [{"col0":{"x":1},"col1":{"x":0}},{"col0":{"x":1},"col1":{"x":1}},{"col0":{"x":1},"col1":null},{"col0":{"x":1},"col1":{"x":null}}],
+      [{"col0":[1],"col1":[0]},{"col0":[1],"col1":[1]},{"col0":[1],"col1":null},{"col0":[1],"col1":[null]}],
+      {"tb1":[{"a":0,"b":0},{"a":2,"b":50},{"a":null,"b":null},{"a":null,"b":null}],"tb2":[{"a":0,"b":0},{"a":4,"b":500},{"a":null,"b":null},{"a":null,"b":null}]}
+    ],
+    "cases": [
+      {"line":14,"stage":5,"input":0,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS NOT DISTINCT FROM y.col1)\nORDER BY x.col1"},
+      {"line":22,"stage":5,"input":0,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 = y.col1\nORDER BY x.col1"},
+      {"line":33,"stage":5,"input":1,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS NOT DISTINCT FROM y.col1)\nORDER BY x.col1"},
+      {"line":47,"stage":5,"input":1,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 = y.col1\nORDER BY x.col1"},
+      {"line":68,"stage":5,"input":2,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS NOT DISTINCT FROM y.col1)\nORDER BY x.col1"},
+      {"line":76,"stage":5,"input":2,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 = y.col1\nORDER BY x.col1"},
+      {"line":87,"stage":5,"input":3,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS NOT DISTINCT FROM y.col1)\nORDER BY x.col1"},
+      {"line":101,"stage":5,"input":3,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 = y.col1\nORDER BY x.col1"},
+      {"line":122,"stage":5,"input":4,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS NOT DISTINCT FROM y.col1)\nORDER BY x.col1"},
+      {"line":130,"stage":5,"input":4,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 = y.col1\nORDER BY x.col1"},
+      {"line":141,"stage":5,"input":5,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS NOT DISTINCT FROM y.col1)\nORDER BY x.col1"},
+      {"line":155,"stage":5,"input":5,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 = y.col1\nORDER BY x.col1"},
+      {"line":197,"stage":5,"input":6,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS NOT DISTINCT FROM y.col1)\nORDER BY x.col1, y.col1"},
+      {"line":240,"stage":5,"input":7,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS NOT DISTINCT FROM y.col1)\nORDER BY x.col1, y.col1 NULLS LAST"},
+      {"line":250,"stage":5,"input":7,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 = y.col1\nORDER BY x.col1.x, y.col1.x NULLS LAST"},
+      {"line":295,"stage":5,"input":8,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND (x.col1 IS NOT DISTINCT FROM y.col1)\nORDER BY x.col1, y.col1"},
+      {"line":305,"stage":5,"input":8,"ordered":true,"sql":"SELECT x.col1, y.col1 FROM stdin x JOIN stdin y\nON x.col0 = y.col0 AND x.col1 = y.col1\nORDER BY x.col1, y.col1 NULLS LAST"},
+      {"line":365,"stage":5,"input":9,"ordered":true,"sql":"SELECT lhs.a, rhs.a FROM stdin.tb1 AS lhs LEFT JOIN stdin.tb2 AS rhs ON (lhs.a IS NOT DISTINCT FROM rhs.a) ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/join/inner/test_prefix_range_filter_pushdown.test",
+    "inputs": [
+      {"prf_probe_small":[{"id":1,"k":-3,"g":1},{"id":2,"k":-1,"g":5},{"id":3,"k":0,"g":0},{"id":4,"k":2,"g":2},{"id":5,"k":7,"g":1},{"id":6,"k":null,"g":4},{"id":7,"k":9,"g":null},{"id":8,"k":11,"g":3},{"id":9,"k":12,"g":6}],"prf_build_small":[{"k":-3,"g":0,"payload":100},{"k":-1,"g":4,"payload":101},{"k":-1,"g":6,"payload":102},{"k":0,"g":0,"payload":103},{"k":2,"g":3,"payload":104},{"k":7,"g":1,"payload":105},{"k":11,"g":4,"payload":106},{"k":11,"g":2,"payload":107},{"k":null,"g":0,"payload":108},{"k":12,"g":null,"payload":109}]},
+      {"prf_probe_string":[{"id":1,"k":"ab","g":1},{"id":2,"k":"abc","g":2},{"id":3,"k":"abcd0","g":3},{"id":4,"k":"abcd1","g":4},{"id":5,"k":"abcd9","g":8},{"id":6,"k":"abce0","g":5},{"id":7,"k":"","g":5},{"id":8,"k":null,"g":1},{"id":9,"k":"zzzz","g":null},{"id":10,"k":"zzzzzz","g":4}],"prf_build_string":[{"k":"ab","g":0,"payload":100},{"k":"abc","g":2,"payload":101},{"k":"abcd0","g":4,"payload":102},{"k":"abcd1","g":3,"payload":103},{"k":"abce0","g":6,"payload":104},{"k":"","g":6,"payload":105},{"k":"zzzzzz","g":4,"payload":106},{"k":null,"g":0,"payload":107},{"k":"abcd2","g":1,"payload":108}]},
+      {"prf_probe_string_nul":[{"id":1,"k":"ab\u0000d","g":2},{"id":2,"k":"ab\u0000x","g":3},{"id":3,"k":"ab","g":4},{"id":4,"k":"zzzz","g":5}],"prf_build_string_nul":[{"k":"ab\u0000d","g":1,"payload":200},{"k":"ab\u0000x","g":4,"payload":201},{"k":"ab","g":2,"payload":202}]},
+      {"prf_probe_span":[{"id":1,"k":0,"g":0},{"id":2,"k":1,"g":0},{"id":3,"k":1048576,"g":5},{"id":4,"k":1048577,"g":5},{"id":5,"k":2097152,"g":2},{"id":6,"k":3145728,"g":9}],"prf_build_span":[{"k":0,"g":0,"payload":10},{"k":1048576,"g":3,"payload":11},{"k":2097152,"g":4,"payload":12},{"k":3145728,"g":10,"payload":13}]}
+    ],
+    "cases": [
+      {"line":197,"stage":5,"input":0,"ordered":true,"sql":"SELECT p.id, p.k, p.g, b.payload\nFROM stdin.prf_probe_small p\nJOIN stdin.prf_build_small b\n  ON p.k = b.k\n AND p.g >= b.g\nORDER BY ALL"},
+      {"line":272,"stage":5,"input":1,"ordered":true,"sql":"SELECT p.id, p.k, p.g, b.payload\nFROM stdin.prf_probe_string p\nJOIN stdin.prf_build_string b\n  ON p.k = b.k\n AND p.g >= b.g\nORDER BY ALL"},
+      {"line":312,"stage":5,"input":2,"ordered":true,"sql":"SELECT p.id, hex(p.k), p.g, b.payload\nFROM stdin.prf_probe_string_nul p\nJOIN stdin.prf_build_string_nul b\n  ON p.k = b.k\n AND p.g >= b.g\nORDER BY ALL"},
+      {"line":353,"stage":5,"input":3,"ordered":true,"sql":"SELECT p.id, p.k, p.g, b.payload\nFROM stdin.prf_probe_span p\nJOIN stdin.prf_build_span b\n  ON p.k = b.k\n AND p.g >= b.g\nORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/join/inner/test_range_join.test",
+    "inputs": [
+      {"test":[{"a":11,"b":1},{"a":12,"b":2},{"a":13,"b":3}],"test2":[{"b":1,"c":10},{"b":1,"c":20},{"b":2,"c":30}]},
+      {"test":[{"a":11,"b":1},{"a":12,"b":2},{"a":13,"b":3},{"a":11,"b":null},{"a":null,"b":1}],"test2":[{"b":1,"c":10},{"b":1,"c":20},{"b":2,"c":30}]},
+      {"test":[{"a":11,"b":1},{"a":12,"b":2},{"a":13,"b":3},{"a":11,"b":null},{"a":null,"b":1}],"test2":[{"b":1,"c":10},{"b":1,"c":20},{"b":2,"c":30},{"b":1,"c":null},{"b":null,"c":10}]},
+      [{"x":1,"y":"sssssssssssssssssueufuheuooefef"},{"x":2,"y":"sssssssssssssssssueufuheuooefesffff"},{"x":2,"y":"sssssssssssssssssueufuheuooefesffffsssssssieiffih"}]
+    ],
+    "cases": [
+      {"line":19,"stage":5,"input":0,"sql":"SELECT test.b, test2.b FROM stdin.test, stdin.test2 WHERE test.b<test2.b"},
+      {"line":24,"stage":5,"input":0,"ordered":true,"sql":"SELECT test.b, test2.b FROM stdin.test, stdin.test2 WHERE test.b <= test2.b ORDER BY 1,2"},
+      {"line":33,"stage":5,"input":0,"sql":"SELECT test.a, test.b, test2.b, test2.c FROM stdin.test, stdin.test2 WHERE test.a>test2.c AND test.b <= test2.b"},
+      {"line":43,"stage":5,"input":1,"sql":"SELECT test.a, test.b, test2.b, test2.c FROM stdin.test, stdin.test2 WHERE test.a>test2.c AND test.b <= test2.b"},
+      {"line":53,"stage":5,"input":2,"sql":"SELECT test.a, test.b, test2.b, test2.c FROM stdin.test, stdin.test2 WHERE test.a>test2.c AND test.b <= test2.b"},
+      {"line":75,"stage":5,"input":3,"sql":"SELECT * FROM stdin t1 INNER JOIN stdin t2 ON t1.x < t2.x"}
+    ]
+  },
+  {
+    "source": "test/sql/join/inner/test_unequal_join.test",
+    "inputs": [
+      {"test":[{"a":11,"b":1},{"a":12,"b":2},{"a":13,"b":3}],"test2":[{"b":1,"c":10},{"b":1,"c":20},{"b":2,"c":30}]},
+      {"test":[{"a":11,"b":1},{"a":12,"b":2},{"a":13,"b":3},{"a":null,"b":null}],"test2":[{"b":1,"c":10},{"b":1,"c":20},{"b":2,"c":30},{"b":null,"c":null}]},
+      {"a":[{"i":28579},{"i":16098},{"i":25281},{"i":28877},{"i":18048},{"i":26820},{"i":26971},{"i":22812},{"i":11757},{"i":21851},{"i":27752},{"i":28354},{"i":29843},{"i":28828},{"i":16668},{"i":20534},{"i":28222},{"i":24244},{"i":28877},{"i":20150},{"i":23451},{"i":23683},{"i":20419},{"i":28048},{"i":24244},{"i":28605},{"i":25752},{"i":24466},{"i":26557},{"i":16098},{"i":29454},{"i":24854},{"i":13298},{"i":29584},{"i":13394},{"i":24843},{"i":22477},{"i":14593},{"i":24244},{"i":28722},{"i":25124},{"i":16668},{"i":26787},{"i":28877},{"i":27752},{"i":28482},{"i":24408},{"i":25752},{"i":24136},{"i":28222},{"i":17683},{"i":24244},{"i":19275},{"i":21087},{"i":26594},{"i":22293},{"i":25281},{"i":12898},{"i":23451},{"i":12898},{"i":21757},{"i":20965},{"i":25709},{"i":26614},{"i":10399},{"i":28773},{"i":11933},{"i":29584},{"i":29003},{"i":26871},{"i":17746},{"i":24092},{"i":26192},{"i":19310},{"i":10965},{"i":29275},{"i":20191},{"i":29101},{"i":28059},{"i":29584},{"i":20399},{"i":24338},{"i":26192},{"i":25124},{"i":28605},{"i":13003},{"i":16668},{"i":23511},{"i":26534},{"i":24107}],"b":[{"j":31904},{"j":31904},{"j":31904},{"j":31904},{"j":35709},{"j":31904},{"j":31904},{"j":35709},{"j":31904},{"j":31904},{"j":31904},{"j":31904}]}
+    ],
+    "cases": [
+      {"line":20,"stage":5,"input":0,"ordered":true,"sql":"SELECT test.b, test2.b FROM stdin.test, stdin.test2 WHERE test.b <> test2.b ORDER BY test.b, test2.b"},
+      {"line":31,"stage":5,"input":0,"ordered":true,"sql":"SELECT test.b, test2.b FROM stdin.test, stdin.test2 WHERE test.b <> test2.b AND test.b <> 1 AND test2.b <> 2 ORDER BY test.b, test2.b"},
+      {"line":46,"stage":5,"input":1,"ordered":true,"sql":"SELECT test.b, test2.b FROM stdin.test, stdin.test2 WHERE test.b <> test2.b ORDER BY test.b, test2.b"},
+      {"line":57,"stage":5,"input":1,"ordered":true,"sql":"SELECT test.b, test2.b FROM stdin.test, stdin.test2 WHERE test.b <> test2.b AND test.b <> 1 AND test2.b <> 2 ORDER BY test.b, test2.b"},
+      {"line":77,"stage":5,"input":2,"sql":"select count(*) from stdin.a,stdin.b where i <> j"}
+    ]
+  },
+  {
+    "source": "test/sql/join/inner/test_using_chain.test",
+    "inputs": [
+      {"t1":[{"a":1,"b":2}],"t2":[{"b":2,"c":3}],"t3":[{"c":3,"d":4}]},
+      {"t1":[{"a":1,"b":2}],"t2":[{"b":2,"c":3}]},
+      {"t1":[{"a":1,"b":2,"c":2}],"t2":[{"b":2,"c":2,"d":3,"e":4}],"t3":[{"d":3,"e":4}]}
+    ],
+    "cases": [
+      {"line":26,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.t1 JOIN stdin.t2 USING (b) JOIN stdin.t3 USING (c) ORDER BY 1, 2, 3, 4"},
+      {"line":32,"stage":5,"input":1,"fails":true,"sql":"SELECT * FROM stdin.t1 JOIN stdin.t2 USING (c)"},
+      {"line":37,"stage":5,"input":1,"fails":true,"sql":"SELECT * FROM stdin.t1 JOIN stdin.t2 USING (a)"},
+      {"line":69,"stage":5,"input":2,"sql":"SELECT * FROM stdin.t1 JOIN stdin.t2 USING (b, c) JOIN stdin.t3 USING (d, e)"}
+    ]
+  },
+  {
+    "source": "test/sql/join/inner/test_using_join.test",
+    "inputs": [
+      {"t1":[{"a":1,"b":2,"c":3}],"t2":[{"a":1,"b":2,"c":3},{"a":2,"b":2,"c":4},{"a":1,"b":3,"c":4}]}
+    ],
+    "cases": [
+      {"line":19,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.t1 JOIN stdin.t2 USING(a) JOIN stdin.t2 t2b USING (a) ORDER BY 1, 2, 3, 4, 5, 6, 7"},
+      {"line":28,"stage":5,"input":0,"ordered":true,"sql":"SELECT t2.a, t2.b, t2.c FROM stdin.t1 JOIN stdin.t2 USING(a) ORDER BY t2.b"},
+      {"line":34,"stage":5,"input":0,"ordered":true,"sql":"SELECT t2.a, t2.b, t2.c FROM stdin.t1 JOIN stdin.t2 USING(b) ORDER BY t2.c"},
+      {"line":40,"stage":5,"input":0,"sql":"SELECT t2.a, t2.b, t2.c FROM stdin.t1 JOIN stdin.t2 USING(a,b)"},
+      {"line":45,"stage":5,"input":0,"sql":"SELECT t2.a, t2.b, t2.c FROM stdin.t1 JOIN stdin.t2 USING(a,b,c)"},
+      {"line":51,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT a+1 FROM stdin.t1 JOIN stdin.t2 USING(a) ORDER BY a"},
+      {"line":67,"stage":5,"input":0,"fails":true,"sql":"SELECT t2.a, t2.b, t2.c FROM stdin.t1 JOIN stdin.t2 USING(d)"},
+      {"line":76,"stage":5,"input":0,"sql":"SELECT * FROM stdin.t1 JOIN stdin.t2 USING(a,b)"},
+      {"line":84,"stage":5,"input":0,"fails":true,"sql":"SELECT * FROM stdin.t1 JOIN stdin.t2 USING(a) JOIN stdin.t2 t2b USING (b)"}
+    ]
+  },
+  {
+    "source": "test/sql/join/left_outer/left_join_issue_1172.test",
+    "inputs": [
+      {"t1":[{"id":"1"},{"id":"1"},{"id":null}],"t2":[{"id":"1"},{"id":"1"},{"id":"1"},{"id":"1"},{"id":"1"},{"id":"1"}]},
+      {"t1":[{"id":"1"},{"id":"1"},{"id":null}],"t2":[{"id":"1"},{"id":"1"},{"id":"1"},{"id":"1"},{"id":"1"},{"id":"1"},{"id":"1"}]}
+    ],
+    "cases": [
+      {"line":100,"stage":5,"input":0,"ordered":true,"sql":"select * from stdin.t1 left join stdin.t2 on t1.id = t2.id order by 1, 2"},
+      {"line":120,"stage":5,"input":1,"ordered":true,"sql":"select * from stdin.t1 left join stdin.t2 on t1.id = t2.id order by 1, 2"}
+    ]
+  },
+  {
+    "source": "test/sql/join/left_outer/left_join_issue_15316.test",
+    "inputs": [
+      {"integers1":[{"i":1},{"i":2},{"i":3}],"integers2":[{"i":1,"s":"1"},{"i":2,"s":"2"},{"i":3,"s":"3"}],"integers3":[{"i":1,"s":"4"},{"i":2,"s":"5"},{"i":3,"s":"6"}]}
+    ],
+    "cases": [
+      {"line":43,"stage":5,"input":0,"sql":"SELECT\n    i1.i AS i1_i,\n    i2.s,\n    i3.i AS i3_i\nFROM\n    stdin.integers1 i1\nLEFT OUTER JOIN (stdin.integers2 i2 LEFT OUTER JOIN stdin.integers3 i3 ON i2.i = i3.i) on false"}
+    ]
+  },
+  {
+    "source": "test/sql/join/left_outer/left_join_issue_23805.test",
+    "inputs": [
+      {"t3":[{"id":"match"},{"id":"missing"}],"t":[{"id":"match","c2":42},{"id":"other","c2":7}]}
+    ],
+    "cases": [
+      {"line":18,"stage":5,"input":0,"sql":"SELECT\n\tt3.id,\n\tb.c2 AS m1,\n\tb.c2 AS m2\nFROM stdin.t3\nCROSS JOIN (SELECT 42 AS x) t2\nLEFT JOIN stdin.t a ON t3.id = a.id\nLEFT JOIN stdin.t b ON t3.id = b.id\nLEFT JOIN stdin.t c ON t3.id = c.id"}
+    ]
+  },
+  {
+    "source": "test/sql/join/left_outer/test_left_join_filter_pushdown.test",
+    "inputs": [
+      {"left_table":[{"id":1,"val":1,"amount":50},{"id":2,"val":1,"amount":75},{"id":3,"val":2,"amount":60},{"id":4,"val":2,"amount":90},{"id":5,"val":99,"amount":100}],"right_table":[{"id":1,"category":1,"budget":1000},{"id":2,"category":2,"budget":2000},{"id":3,"category":1,"budget":1500}]}
+    ],
+    "cases": [
+      {"line":18,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nLEFT JOIN stdin.right_table r ON l.id = r.id AND l.val > 1 AND r.category = 1"},
+      {"line":28,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nLEFT JOIN stdin.right_table r ON l.id = r.id AND r.category = 1"},
+      {"line":38,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nLEFT JOIN stdin.right_table r ON l.id = r.id AND l.val > 1"},
+      {"line":48,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nLEFT JOIN stdin.right_table r ON l.id = r.id AND true"},
+      {"line":58,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nLEFT JOIN stdin.right_table r ON l.id = r.id AND false"},
+      {"line":68,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"SELECT * FROM stdin.left_table l\nLEFT JOIN stdin.right_table r ON l.id = r.id AND l.amount + r.budget > 1100"}
+    ]
+  },
+  {
+    "source": "test/sql/join/left_outer/test_left_join_on_true.test",
+    "inputs": [
+      {"integers":[{"i":1,"j":2},{"i":2,"j":3},{"i":3,"j":4}],"integers2":[{"k":1,"l":10},{"k":2,"l":20}]}
+    ],
+    "cases": [
+      {"line":99,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON TRUE AND integers.i=integers2.k AND TRUE ORDER BY i"},
+      {"line":106,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON TRUE AND integers.i=integers2.k AND FALSE ORDER BY i"},
+      {"line":115,"stage":5,"input":0,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON TRUE ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/join/left_outer/test_left_outer.test",
+    "inputs": [
+      {"integers":[{"i":1,"j":2},{"i":2,"j":3},{"i":3,"j":4}],"integers2":[{"k":1,"l":10},{"k":2,"l":20}]},
+      {"integers2":[{"k":1,"l":10},{"k":2,"l":20}],"integers":[{"i":1,"j":2},{"i":2,"j":3},{"i":3,"j":4}]}
+    ],
+    "cases": [
+      {"line":21,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON integers.i=integers2.k ORDER BY i"},
+      {"line":30,"stage":5,"input":1,"ordered":true,"sql":"SELECT * FROM stdin.integers2 RIGHT OUTER JOIN stdin.integers ON integers.i=integers2.k ORDER BY i"},
+      {"line":39,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON integers.i=integers2.k  WHERE k IS NOT NULL ORDER BY i"},
+      {"line":47,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON integers.i=integers2.k AND integers2.k IS NOT NULL ORDER BY i"},
+      {"line":55,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON i=1 ORDER BY i, k"},
+      {"line":64,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON 1=1 ORDER BY i, k"},
+      {"line":75,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN (SELECT * FROM stdin.integers2 WHERE 1<>1) tbl2 ON 1=2 ORDER BY i"},
+      {"line":83,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON 1=2 ORDER BY i"},
+      {"line":91,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON NULL<>NULL ORDER BY i"},
+      {"line":108,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON l=20 ORDER BY i, k"},
+      {"line":115,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON l>0 ORDER BY i, k"},
+      {"line":126,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON i=1 OR l=20 ORDER BY i, k"},
+      {"line":134,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON i=4 OR l=17 ORDER BY i"},
+      {"line":141,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON i+l=21 ORDER BY i"},
+      {"line":148,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON i+l>12 ORDER BY i, k"},
+      {"line":157,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON integers.i<integers2.k WHERE integers.i <= 2 ORDER BY i"},
+      {"line":164,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN stdin.integers2 ON integers.i<integers2.k AND integers.i<integers2.l WHERE integers.i <= 2 ORDER BY i"},
+      {"line":170,"stage":5,"input":0,"ordered":true,"sql":"SELECT * FROM stdin.integers LEFT OUTER JOIN (SELECT * FROM stdin.integers2 WHERE k=100) integers2 ON integers.i<integers2.k ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/join/left_outer/unique_left_join.test",
+    "inputs": [
+      {"fact":[{"fk":1,"value":10},{"fk":2,"value":20},{"fk":3,"value":30},{"fk":1,"value":40},{"fk":2,"value":50}],"dim":[{"id":1,"label":"a"},{"id":2,"label":"b"},{"id":3,"label":"c"},{"id":4,"label":"d"},{"id":5,"label":"e"}]},
+      {"fact":[{"fk":1,"value":10},{"fk":2,"value":20},{"fk":3,"value":30},{"fk":1,"value":40},{"fk":2,"value":50},{"fk":99,"value":999}],"dim":[{"id":1,"label":"a"},{"id":2,"label":"b"},{"id":3,"label":"c"},{"id":4,"label":"d"},{"id":5,"label":"e"}]},
+      {"fact":[{"fk":1,"value":10},{"fk":2,"value":20},{"fk":3,"value":30},{"fk":1,"value":40},{"fk":2,"value":50},{"fk":99,"value":999}],"dim_unique":[{"id":1,"label":"x"},{"id":2,"label":"y"}]},
+      {"fact_multi":[{"fa":1,"fb":1,"value":10},{"fa":2,"fb":2,"value":20},{"fa":3,"fb":3,"value":30}],"dim_multi":[{"a":1,"b":1,"label":"aa"},{"a":2,"b":2,"label":"bb"}]},
+      {"fact":[{"fk":1,"value":10},{"fk":2,"value":20},{"fk":3,"value":30},{"fk":1,"value":40},{"fk":2,"value":50},{"fk":99,"value":999}],"dim_wide":[{"id":1,"a":"x","b":"y","c":100},{"id":2,"a":"p","b":"q","c":200}]},
+      {"fact":[{"fk":1,"value":10},{"fk":2,"value":20},{"fk":3,"value":30},{"fk":1,"value":40},{"fk":2,"value":50},{"fk":99,"value":999},{"fk":null,"value":777}],"dim":[{"id":1,"label":"a"},{"id":2,"label":"b"},{"id":3,"label":"c"},{"id":4,"label":"d"},{"id":5,"label":"e"}]}
+    ],
+    "cases": [
+      {"line":20,"stage":5,"input":0,"sql":"SELECT f.fk, f.value, d.label\nFROM stdin.fact f LEFT JOIN stdin.dim d ON f.fk = d.id"},
+      {"line":34,"stage":5,"input":1,"sql":"SELECT f.fk, f.value, d.label\nFROM stdin.fact f LEFT JOIN stdin.dim d ON f.fk = d.id\nWHERE f.fk IN (1, 99)"},
+      {"line":65,"stage":5,"input":2,"sql":"SELECT f.fk, f.value, d.label\nFROM stdin.fact f LEFT JOIN stdin.dim_unique d ON f.fk = d.id\nWHERE f.fk <= 2"},
+      {"line":88,"stage":5,"input":3,"sql":"SELECT f.fa, f.fb, f.value, d.label\nFROM stdin.fact_multi f LEFT JOIN stdin.dim_multi d ON f.fa = d.a AND f.fb = d.b"},
+      {"line":120,"stage":5,"input":1,"sql":"SELECT SUM(f.fk) FROM stdin.fact f LEFT JOIN stdin.dim d ON f.fk = d.id"},
+      {"line":132,"stage":5,"input":4,"sql":"SELECT f.fk, f.value, d.a, d.b, d.c\nFROM stdin.fact f LEFT JOIN stdin.dim_wide d ON f.fk = d.id\nWHERE f.fk <= 3"},
+      {"line":147,"stage":5,"input":5,"sql":"SELECT f.fk, f.value, d.label\nFROM stdin.fact f LEFT JOIN stdin.dim d ON f.fk = d.id\nWHERE f.value = 777"},
+      {"line":156,"stage":5,"input":5,"sql":"SELECT f.fk, f.value, d.label\nFROM stdin.fact f FULL OUTER JOIN stdin.dim d ON f.fk = d.id\nWHERE d.id > 3 OR f.fk IS NULL"}
+    ]
+  },
+  {
+    "source": "test/sql/join/mark/constant_mark_join.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":134,"stage":5,"input":0,"sql":"SELECT 1 = ANY(SELECT 1) FROM stdin"},
+      {"line":144,"stage":5,"input":0,"sql":"SELECT NULL::INTERVAL IN(SELECT INTERVAL 1 DAY) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/join/mark/inferred_groups.test",
+    "inputs": [
+      {"candidates":[{"g":1,"v":null},{"g":2,"v":5},{"g":2,"v":5},{"g":3,"v":null},{"g":3,"v":6},{"g":4,"v":8},{"g":null,"v":9}],"probes":[{"id":0,"g":0,"v":null},{"id":1,"g":1,"v":7},{"id":2,"g":2,"v":5},{"id":3,"g":3,"v":4},{"id":4,"g":4,"v":7},{"id":5,"g":null,"v":9},{"id":6,"g":5,"v":null}]}
+    ],
+    "cases": [
+      {"line":19,"stage":5,"input":0,"ordered":true,"sql":"SELECT id, p.v = ANY(SELECT c.v FROM stdin.candidates c WHERE p.g IS NOT DISTINCT FROM c.g) FROM stdin.probes p ORDER BY id"}
+    ]
+  },
+  {
+    "source": "test/sql/join/mark/test_null_safe_semi_uncommitted_stats.test",
+    "inputs": [
+      {"a":[{"x":1},{"x":null}],"b":[{"y":1},{"y":null}]},
+      {"u":[{"x":1},{"x":null}],"v":[{"y":1},{"y":null}]}
+    ],
+    "cases": [
+      {"line":32,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT count(*) FROM stdin.a WHERE EXISTS (SELECT 1 FROM stdin.b WHERE a.x IS NOT DISTINCT FROM b.y)"},
+      {"line":120,"stage":3,"gaps":["subquery over a table"],"input":1,"sql":"SELECT count(*) FROM stdin.u WHERE EXISTS (SELECT 1 FROM stdin.v WHERE u.x IS NOT DISTINCT FROM v.y)"}
+    ]
+  },
+  {
+    "source": "test/sql/join/natural/natural_join.test",
+    "inputs": [
+      {"t1":[{"a":1,"b":2}],"t2":[{"a":1,"c":3},{"a":2,"c":4}]},
+      {"t1":[{"a":1,"b":2}],"t3":[{"a":1,"b":2,"c":3}]},
+      {"t3":[{"a":1,"b":2,"c":3}],"t2":[{"a":1,"c":3},{"a":2,"c":4}]},
+      {"t1":[{"a":1,"b":2}],"t2":[{"a":1,"c":3},{"a":2,"c":4}],"t3":[{"a":1,"b":2,"c":3}]},
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":20,"stage":5,"input":0,"sql":"SELECT * FROM stdin.t1 NATURAL JOIN stdin.t2"},
+      {"line":25,"stage":5,"input":0,"sql":"SELECT t1.a, t1.b, t2.c FROM stdin.t1 NATURAL JOIN stdin.t2"},
+      {"line":30,"stage":5,"input":0,"ordered":true,"sql":"SELECT t1.a, t1.b, t2.c FROM stdin.t1 NATURAL JOIN stdin.t2 ORDER BY t2.a"},
+      {"line":42,"stage":5,"input":1,"sql":"SELECT * FROM stdin.t1 NATURAL JOIN stdin.t3"},
+      {"line":47,"stage":5,"input":2,"sql":"SELECT * FROM stdin.t3 NATURAL JOIN stdin.t2"},
+      {"line":53,"stage":5,"input":3,"sql":"SELECT * FROM stdin.t1 NATURAL JOIN stdin.t2 NATURAL JOIN stdin.t3"},
+      {"line":114,"stage":5,"gaps":["subquery over a table"],"input":4,"sql":"select (select * from (select 42) tbl(a) natural join (select 42) tbl2(a)) FROM stdin"},
+      {"line":253,"stage":5,"gaps":["subquery over a table"],"input":4,"fails":true,"sql":"select (select * from (select 42) tbl(a) natural join (select 42) tbl(a)) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/join/nearest/nearest_parser.test",
+    "inputs": [
+      [{"approx":1,"exact":2,"distance":3,"similarity":4}],
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":13,"stage":1,"input":0,"ordered":true,"sql":"SELECT approx, exact, distance, similarity FROM stdin AS nearest ORDER BY nearest.approx"},
+      {"line":19,"stage":1,"input":1,"sql":"SELECT 5 AS nearest, 6 AS approx, 7 AS exact FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/join/non_inner_join_subquery.test",
+    "inputs": [
+      {"non_inner_l":[{"i":1,"j":10},{"i":2,"j":20},{"i":3,"j":30}],"non_inner_r":[{"i":1,"j":100},{"i":2,"j":200},{"i":4,"j":400},{"i":null,"j":999}],"non_inner_s":[{"i":1,"j":10},{"i":2,"j":20},{"i":null,"j":99}]},
+      {"non_inner_l":[{"i":1,"j":10},{"i":2,"j":20},{"i":3,"j":30}],"non_inner_r":[{"i":1,"j":100},{"i":2,"j":200},{"i":4,"j":400},{"i":null,"j":999}]}
+    ],
+    "cases": [
+      {"line":26,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.i, r.i\nFROM stdin.non_inner_l l\nLEFT JOIN stdin.non_inner_r r ON l.i IN (SELECT s.i FROM stdin.non_inner_s s WHERE s.i = l.i)\nORDER BY l.i, r.i NULLS LAST"},
+      {"line":44,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.i, r.i\nFROM stdin.non_inner_l l\nLEFT JOIN stdin.non_inner_r r ON r.i IN (SELECT s.i FROM stdin.non_inner_s s WHERE s.i = r.i)\nORDER BY l.i, r.i NULLS LAST"},
+      {"line":58,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.i, r.i\nFROM stdin.non_inner_l l\nLEFT JOIN stdin.non_inner_r r ON r.i = CASE\n\tWHEN l.j >= 20 THEN (SELECT s.i FROM stdin.non_inner_s s WHERE s.i = l.i LIMIT 1)\n\tELSE NULL\nEND\nORDER BY l.i, r.i NULLS LAST"},
+      {"line":74,"stage":5,"gaps":["arithmetic","subquery over a table"],"input":1,"ordered":true,"sql":"SELECT l.i, r.i\nFROM stdin.non_inner_l l\nLEFT JOIN stdin.non_inner_r r ON l.i + (SELECT 1) = r.i + (SELECT 0)\nORDER BY l.i, r.i NULLS LAST"},
+      {"line":86,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.i, r.i, r.j\nFROM stdin.non_inner_l l\nLEFT JOIN stdin.non_inner_r r ON r.i IS NULL OR (r.i = l.i AND l.i NOT IN (SELECT i FROM stdin.non_inner_s))\nORDER BY l.i, r.i NULLS LAST, r.j NULLS LAST"},
+      {"line":98,"stage":5,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.i, r.i, r.j, nested.i\nFROM stdin.non_inner_l l\nLEFT JOIN stdin.non_inner_r r ON EXISTS (\n\tSELECT 1 FROM stdin.non_inner_s s WHERE s.i = l.i AND s.j * 10 = r.j\n)\nLEFT JOIN stdin.non_inner_s nested ON FALSE\nORDER BY l.i, r.i NULLS LAST, r.j NULLS LAST"},
+      {"line":113,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.i, r.i, r.j\nFROM stdin.non_inner_l l\nFULL OUTER JOIN stdin.non_inner_r r ON l.i = (SELECT MIN(i) FROM stdin.non_inner_s)\nORDER BY l.i, r.i NULLS LAST, r.j NULLS LAST"},
+      {"line":129,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.i, r.i, r.j\nFROM stdin.non_inner_l l\nFULL OUTER JOIN stdin.non_inner_r r ON l.i IN (SELECT s.i FROM stdin.non_inner_s s WHERE s.i = l.i)\nORDER BY l.i NULLS LAST, r.i NULLS LAST, r.j NULLS LAST"},
+      {"line":145,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.i, r.i, r.j\nFROM stdin.non_inner_l l\nFULL OUTER JOIN stdin.non_inner_r r ON r.i IN (SELECT s.i FROM stdin.non_inner_s s WHERE s.i = r.i)\nORDER BY l.i NULLS LAST, r.i NULLS LAST, r.j NULLS LAST"},
+      {"line":162,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.i, r.i, r.j\nFROM stdin.non_inner_l l\nRIGHT JOIN stdin.non_inner_r r ON l.i IN (SELECT s.i FROM stdin.non_inner_s s WHERE s.i = l.i)\nORDER BY l.i NULLS LAST, r.i NULLS LAST, r.j NULLS LAST"},
+      {"line":177,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.i, r.i, r.j\nFROM stdin.non_inner_l l\nRIGHT JOIN stdin.non_inner_r r ON r.i IN (SELECT s.i FROM stdin.non_inner_s s WHERE s.i = r.i)\nORDER BY l.i NULLS LAST, r.i NULLS LAST, r.j NULLS LAST"}
+    ]
+  },
+  {
+    "source": "test/sql/join/non_inner_join_subquery_binding.test",
+    "inputs": [
+      [{"i":11},{"i":12}]
+    ],
+    "cases": [
+      {"line":237,"stage":1,"input":0,"ordered":true,"sql":"SELECT i FROM stdin ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/join/non_inner_join_subquery_pushdown.test",
+    "inputs": [
+      {"l":[{"i":1,"j":10},{"i":2,"j":20},{"i":2,"j":20},{"i":3,"j":30},{"i":null,"j":40}],"r":[{"i":1,"j":100},{"i":2,"j":200},{"i":2,"j":250},{"i":4,"j":400},{"i":null,"j":999}],"s":[{"i":1,"j":10},{"i":2,"j":20},{"i":2,"j":20},{"i":null,"j":99}]}
+    ],
+    "cases": [
+      {"line":25,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.i, l.j, r.i, r.j FROM stdin.l LEFT JOIN stdin.r ON r.i IN (SELECT i FROM stdin.s) AND r.j >= 150 AND l.i <= r.i ORDER BY ALL"},
+      {"line":38,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.i, r.i FROM stdin.l LEFT JOIN stdin.r ON r.i IN (SELECT i FROM stdin.s) AND r.j > 200 ORDER BY ALL"},
+      {"line":48,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.i, r.i FROM stdin.l LEFT JOIN stdin.r ON l.i IN (SELECT i FROM stdin.s) AND r.j < 150 ORDER BY ALL"},
+      {"line":58,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.i, l.j, r.i FROM stdin.l RIGHT JOIN stdin.r ON l.i IN (SELECT i FROM stdin.s) AND l.j > 15 AND l.i = r.i ORDER BY ALL"},
+      {"line":70,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.i, r.i FROM stdin.l FULL JOIN stdin.r ON r.i IN (SELECT i FROM stdin.s) AND l.i = r.i AND l.j < 25 ORDER BY ALL"},
+      {"line":84,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.i, r.i FROM stdin.l LEFT JOIN stdin.r ON r.i NOT IN (SELECT i FROM stdin.s) AND l.i < r.i ORDER BY ALL"},
+      {"line":112,"stage":5,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.i, r.i, r.j FROM stdin.l LEFT JOIN stdin.r ON EXISTS (SELECT 1 FROM stdin.s WHERE s.i = r.i AND s.j * 10 = r.j) AND l.i = r.i ORDER BY ALL"},
+      {"line":122,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.i, r.i, r.j FROM stdin.l LEFT JOIN stdin.r ON EXISTS (SELECT 1 FROM stdin.s WHERE s.i = l.i AND s.i = r.i) AND r.j < 220 ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/join/pair_dependent_full_outer_join_subquery.test",
+    "inputs": [
+      {"pair_l":[{"a":1,"x":10},{"a":1,"x":11},{"a":2,"x":20},{"a":3,"x":30}],"pair_r":[{"b":10,"y":100},{"b":20,"y":200},{"b":30,"y":300},{"b":40,"y":400}],"pair_s":[{"a":1,"b":10},{"a":1,"b":20},{"a":2,"b":20},{"a":null,"b":30},{"a":3,"b":null}]},
+      {"pair_nested_l":[{"a":1},{"a":2},{"a":3}],"pair_nested_r":[{"b":10},{"b":20},{"b":30}],"pair_nested_s":[{"a":1,"b":10},{"a":2,"b":20}]},
+      {"pair_nested_l":[{"a":1},{"a":2},{"a":3}],"pair_nested_r":[{"b":10},{"b":20},{"b":30}],"pair_split_l":[{"a":1},{"a":2}],"pair_split_r":[{"b":10},{"b":20}]},
+      {"pair_nested_l":[{"a":1},{"a":2},{"a":3}],"pair_nested_r":[{"b":10},{"b":20},{"b":30}],"pair_nested_local_t":[{"c":5}],"pair_nested_local_s":[{"a":1,"b":10,"c":5},{"a":2,"b":20,"c":5}]},
+      {"pair_nested_outer_o":[{"x":5}],"pair_nested_l":[{"a":1},{"a":2},{"a":3}],"pair_nested_r":[{"b":10},{"b":20},{"b":30}],"pair_nested_local_s":[{"a":1,"b":10,"c":5},{"a":2,"b":20,"c":5}]},
+      {"pair_nested_outer_o":[{"x":5}],"pair_nested_l":[{"a":1},{"a":2},{"a":3}],"pair_nested_r":[{"b":10},{"b":20},{"b":30}],"pair_nested_local_t":[{"c":5}],"pair_nested_local_s":[{"a":1,"b":10,"c":5},{"a":2,"b":20,"c":5}]},
+      {"pair_decor_l":[{"a":1},{"a":2},{"a":3}],"pair_decor_r":[{"b":10},{"b":20},{"b":30}],"pair_decor_s":[{"a":1,"b":20},{"a":1,"b":10},{"a":2,"b":20}]},
+      {"pair_nested_full_l":[{"a":1},{"a":2}],"pair_nested_full_m":[{"b":10},{"b":20}],"pair_nested_full_s1":[{"a":1,"b":10}],"pair_nested_full_r":[{"c":100},{"c":200}],"pair_nested_full_s2":[{"a":1,"c":100},{"a":2,"c":200}]},
+      {"pair_dup_l":[{"a":1,"x":10},{"a":1,"x":10},{"a":1,"x":11}],"pair_dup_r":[{"b":10,"y":100},{"b":10,"y":100},{"b":20,"y":200},{"b":30,"y":300}],"pair_dup_s":[{"a":1,"b":10},{"a":1,"b":10},{"a":1,"b":20}]},
+      {"pair_l_order":[{"a":1,"x":10},{"a":2,"x":20}],"pair_r_order":[{"b":10,"y":100},{"b":20,"y":200},{"b":30,"y":300}],"pair_s_order":[{"x":10,"b":10},{"x":20,"b":20}]},
+      {"pair_dup_l":[{"a":1,"x":10},{"a":1,"x":10},{"a":1,"x":11}],"pair_dup_r":[{"b":10,"y":100},{"b":10,"y":100},{"b":20,"y":200},{"b":30,"y":300}],"pair_s_null":[{"a":1,"b":10},{"a":1,"b":20},{"a":1,"b":null}]},
+      {"pair_generated_l":[{"a":1,"x":2},{"a":2,"x":3}],"pair_generated_r":[{"b":10,"y":100},{"b":20,"y":200},{"b":30,"y":300}],"pair_generated_s":[{"a":1,"b":10},{"a":2,"b":20}]},
+      {"pair_generated_l":[{"a":1,"x":2},{"a":2,"x":3}],"pair_generated_r":[{"b":10,"y":100},{"b":20,"y":200},{"b":30,"y":300}],"pair_generated_match_s":[{"x":2,"b":10},{"x":3,"b":20}]},
+      {"pair_sparse_l":[{"x":100,"a":1},{"x":200,"a":2},{"x":300,"a":3}],"pair_sparse_r":[{"y":1000,"b":10},{"y":2000,"b":20},{"y":3000,"b":30}],"pair_sparse_s":[{"a":1,"b":10},{"a":2,"b":20}]}
+    ],
+    "cases": [
+      {"line":26,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.a, r.b\nFROM stdin.pair_l l\nFULL OUTER JOIN stdin.pair_r r ON EXISTS (\n\tSELECT 1 FROM stdin.pair_s s WHERE s.a = l.a AND s.b = r.b\n)\nORDER BY l.a NULLS LAST, r.b NULLS LAST"},
+      {"line":43,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.a, r.b\nFROM stdin.pair_l l\nFULL OUTER JOIN stdin.pair_r r ON r.b IN (\n\tSELECT s.b FROM stdin.pair_s s WHERE s.a = l.a\n)\nORDER BY l.a NULLS LAST, r.b NULLS LAST"},
+      {"line":60,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.a, r.b\nFROM stdin.pair_l l\nFULL OUTER JOIN stdin.pair_r r ON r.b = ANY (\n\tSELECT s.b FROM stdin.pair_s s WHERE s.a = l.a\n)\nORDER BY l.a NULLS LAST, r.b NULLS LAST"},
+      {"line":77,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.a, r.b\nFROM stdin.pair_l l\nFULL OUTER JOIN stdin.pair_r r ON r.b <> ALL (\n\tSELECT s.b FROM stdin.pair_s s WHERE s.a = l.a\n)\nORDER BY l.a NULLS LAST, r.b NULLS LAST"},
+      {"line":95,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.a, r.b\nFROM stdin.pair_l l\nFULL OUTER JOIN stdin.pair_r r ON NOT EXISTS (\n\tSELECT 1 FROM stdin.pair_s s WHERE s.a = l.a AND s.b = r.b\n)\nORDER BY l.a NULLS LAST, r.b NULLS LAST"},
+      {"line":136,"stage":5,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT l.a, r.b\nFROM stdin.pair_nested_l l\nFULL OUTER JOIN stdin.pair_nested_r r ON EXISTS (\n\tSELECT 1 WHERE EXISTS (\n\t\tSELECT 1 FROM stdin.pair_nested_s s WHERE s.a = l.a AND s.b = r.b\n\t)\n)\nORDER BY ALL"},
+      {"line":167,"stage":5,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT l.a, r.b\nFROM stdin.pair_nested_l l\nFULL OUTER JOIN stdin.pair_nested_r r ON EXISTS (\n\tWITH c AS (\n\t\tSELECT s.b\n\t\tFROM stdin.pair_nested_s s\n\t\tWHERE s.a = l.a\n\t)\n\tSELECT 1\n\tFROM c\n\tWHERE c.b = r.b\n)\nORDER BY ALL"},
+      {"line":199,"stage":5,"gaps":["subquery over a table"],"input":2,"ordered":true,"sql":"SELECT l.a, r.b\nFROM stdin.pair_nested_l l\nFULL OUTER JOIN stdin.pair_nested_r r ON EXISTS (\n\tSELECT 1\n\tWHERE EXISTS (\n\t\tSELECT 1 FROM stdin.pair_split_l sl WHERE sl.a = l.a\n\t)\n\tAND EXISTS (\n\t\tSELECT 1 FROM stdin.pair_split_r sr WHERE sr.b = r.b\n\t)\n)\nORDER BY l.a NULLS LAST, r.b NULLS LAST"},
+      {"line":220,"stage":5,"gaps":["subquery over a table"],"input":2,"ordered":true,"sql":"SELECT l.a, r.b\nFROM stdin.pair_nested_l l\nFULL OUTER JOIN stdin.pair_nested_r r ON EXISTS (\n\tSELECT 1\n\tWHERE EXISTS (\n\t\tSELECT 1 FROM stdin.pair_split_l sl WHERE sl.a = l.a\n\t)\n\tOR EXISTS (\n\t\tSELECT 1 FROM stdin.pair_split_r sr WHERE sr.b = r.b\n\t)\n)\nORDER BY l.a NULLS LAST, r.b NULLS LAST"},
+      {"line":255,"stage":5,"gaps":["subquery over a table"],"input":3,"ordered":true,"sql":"SELECT l.a, r.b\nFROM stdin.pair_nested_l l\nFULL OUTER JOIN stdin.pair_nested_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_nested_local_t t\n\tWHERE EXISTS (\n\t\tSELECT 1\n\t\tFROM stdin.pair_nested_local_s s\n\t\tWHERE s.a = l.a\n\t\t  AND s.b = r.b\n\t\t  AND s.c = t.c\n\t)\n)\nORDER BY ALL"},
+      {"line":276,"stage":5,"gaps":["subquery over a table"],"input":3,"ordered":true,"sql":"SELECT l.a, r.b\nFROM stdin.pair_nested_l l\nFULL OUTER JOIN stdin.pair_nested_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_nested_local_t t\n\tWHERE EXISTS (\n\t\tSELECT 1\n\t\tWHERE EXISTS (\n\t\t\tSELECT 1\n\t\t\tFROM stdin.pair_nested_local_s s\n\t\t\tWHERE s.a = l.a\n\t\t\t  AND s.b = r.b\n\t\t\t  AND s.c = t.c\n\t\t)\n\t)\n)\nORDER BY ALL"},
+      {"line":306,"stage":5,"gaps":["subquery over a table"],"input":4,"sql":"SELECT *\nFROM stdin.pair_nested_outer_o o\nWHERE EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_nested_l l\n\tFULL OUTER JOIN stdin.pair_nested_r r ON EXISTS (\n\t\tSELECT 1\n\t\tFROM stdin.pair_nested_local_s s\n\t\tWHERE s.a = l.a\n\t\t  AND s.b = r.b\n\t\t  AND s.c = o.x\n\t)\n)"},
+      {"line":323,"stage":5,"gaps":["subquery over a table"],"input":5,"sql":"SELECT *\nFROM stdin.pair_nested_outer_o o\nWHERE EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_nested_l l\n\tFULL OUTER JOIN stdin.pair_nested_r r ON EXISTS (\n\t\tSELECT 1\n\t\tFROM stdin.pair_nested_local_t t\n\t\tWHERE EXISTS (\n\t\t\tSELECT 1\n\t\t\tFROM stdin.pair_nested_local_s s\n\t\t\tWHERE s.a = l.a\n\t\t\t  AND s.b = r.b\n\t\t\t  AND s.c = t.c\n\t\t\t  AND s.c = o.x\n\t\t)\n\t)\n)"},
+      {"line":365,"stage":5,"gaps":["subquery over a table"],"input":6,"ordered":true,"sql":"SELECT l.a, r.b\nFROM stdin.pair_decor_l l\nFULL OUTER JOIN stdin.pair_decor_r r ON EXISTS (\n\tSELECT 1\n\tFROM (\n\t\tSELECT s.b\n\t\tFROM stdin.pair_decor_s s\n\t\tWHERE s.a = l.a\n\t\tORDER BY s.b\n\t\tLIMIT 1\n\t) q\n\tWHERE q.b = r.b\n)\nORDER BY ALL"},
+      {"line":386,"stage":5,"gaps":["subquery over a table"],"input":6,"ordered":true,"sql":"SELECT l.a, r.b\nFROM stdin.pair_decor_l l\nFULL OUTER JOIN stdin.pair_decor_r r ON EXISTS (\n\tSELECT s.a\n\tFROM stdin.pair_decor_s s\n\tWHERE s.a = l.a\n\t  AND s.b = r.b\n\tGROUP BY s.a\n\tHAVING count(*) > 0\n)\nORDER BY ALL"},
+      {"line":405,"stage":5,"gaps":["subquery over a table"],"input":6,"ordered":true,"sql":"SELECT l.a, r.b\nFROM stdin.pair_decor_l l\nFULL OUTER JOIN stdin.pair_decor_r r ON EXISTS (\n\tSELECT 1\n\tFROM (\n\t\tSELECT s.b, row_number() OVER (PARTITION BY s.a ORDER BY s.b) rn\n\t\tFROM stdin.pair_decor_s s\n\t\tWHERE s.a = l.a\n\t) q\n\tWHERE q.b = r.b\n\t  AND q.rn = 1\n)\nORDER BY ALL"},
+      {"line":458,"stage":5,"gaps":["subquery over a table"],"input":7,"ordered":true,"sql":"SELECT l.a, m.b, r.c\nFROM stdin.pair_nested_full_l l\nFULL OUTER JOIN stdin.pair_nested_full_m m ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_nested_full_s1 s\n\tWHERE s.a = l.a\n\t  AND s.b = m.b\n)\nFULL OUTER JOIN stdin.pair_nested_full_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_nested_full_s2 s\n\tWHERE s.a = l.a\n\t  AND s.c = r.c\n)\nORDER BY ALL"},
+      {"line":481,"stage":5,"gaps":["cast to another type","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.a, l.x, r.b, r.y, count(*)::INTEGER\nFROM stdin.pair_l l\nFULL OUTER JOIN stdin.pair_r r ON EXISTS (\n\tSELECT 1 FROM stdin.pair_s s WHERE s.a = l.a AND s.b = r.b\n)\nGROUP BY ALL\nORDER BY ALL"},
+      {"line":499,"stage":5,"gaps":["cast to another type","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.a, l.x, r.b, r.y, count(*)::INTEGER\nFROM stdin.pair_l l\nFULL OUTER JOIN stdin.pair_r r ON r.b = (\n\tSELECT max(s.b) FROM stdin.pair_s s WHERE s.a = l.a AND s.b <= r.b\n)\nGROUP BY ALL\nORDER BY ALL"},
+      {"line":517,"stage":5,"gaps":["cast to another type"],"input":0,"ordered":true,"sql":"SELECT l.a, l.x, r.b, r.y, count(*)::INTEGER\nFROM stdin.pair_l l\nFULL OUTER JOIN stdin.pair_r r ON l.x > 10 AND r.b IN (\n\tSELECT s.b FROM stdin.pair_s s WHERE s.a = l.a\n)\nGROUP BY ALL\nORDER BY ALL"},
+      {"line":534,"stage":5,"gaps":["cast to another type"],"input":0,"ordered":true,"sql":"SELECT l.a, l.x, r.b, r.y, count(*)::INTEGER\nFROM stdin.pair_l l\nFULL OUTER JOIN stdin.pair_r r ON r.b NOT IN (\n\tSELECT s.b FROM stdin.pair_s s WHERE s.a = l.a\n)\nGROUP BY ALL\nORDER BY ALL"},
+      {"line":571,"stage":5,"gaps":["cast to another type","subquery over a table"],"input":8,"ordered":true,"sql":"SELECT l.a, l.x, r.b, r.y, count(*)::INTEGER\nFROM stdin.pair_dup_l l\nFULL OUTER JOIN stdin.pair_dup_r r ON EXISTS (\n\tSELECT 1 FROM stdin.pair_dup_s s WHERE s.a = l.a AND s.b = r.b\n)\nGROUP BY ALL\nORDER BY ALL"},
+      {"line":625,"stage":5,"gaps":["subquery over a table"],"input":9,"ordered":true,"sql":"SELECT l.a, l.x, r.b, r.y\nFROM stdin.pair_l_order l\nFULL OUTER JOIN stdin.pair_r_order r ON EXISTS (\n\tSELECT 1 FROM stdin.pair_s_order s WHERE s.x = l.x AND s.b = r.b\n)\nORDER BY ALL"},
+      {"line":643,"stage":5,"gaps":["cast to another type"],"input":10,"ordered":true,"sql":"SELECT l.a, l.x, r.b, r.y, count(*)::INTEGER\nFROM stdin.pair_dup_l l\nFULL OUTER JOIN stdin.pair_dup_r r ON r.b NOT IN (\n\tSELECT s.b FROM stdin.pair_s_null s WHERE s.a = l.a\n)\nGROUP BY ALL\nORDER BY ALL"},
+      {"line":745,"stage":5,"gaps":["subquery over a table"],"input":11,"ordered":true,"sql":"SELECT l.a, l.x, r.b, r.y\nFROM stdin.pair_generated_l l\nFULL OUTER JOIN stdin.pair_generated_r r ON EXISTS (\n\tSELECT 1 FROM stdin.pair_generated_s s WHERE s.a = l.a AND s.b = r.b\n)\nORDER BY ALL"},
+      {"line":763,"stage":5,"gaps":["subquery over a table"],"input":12,"ordered":true,"sql":"SELECT l.a, l.x, r.b\nFROM stdin.pair_generated_l l\nFULL OUTER JOIN stdin.pair_generated_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_generated_match_s s\n\tWHERE s.x = l.x\n\t  AND s.b = r.b\n)\nORDER BY ALL"},
+      {"line":778,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.a, l.x, r.b, r.y\nFROM (SELECT * FROM stdin.pair_l WHERE x >= 10) l\nFULL OUTER JOIN (SELECT * FROM stdin.pair_r WHERE y >= 100) r ON EXISTS (\n\tSELECT 1 FROM stdin.pair_s s WHERE s.a = l.a AND s.b = r.b\n)\nORDER BY ALL"},
+      {"line":813,"stage":5,"gaps":["subquery over a table"],"input":13,"ordered":true,"sql":"SELECT l.a, r.b\nFROM (SELECT a FROM stdin.pair_sparse_l) l\nFULL OUTER JOIN (SELECT b FROM stdin.pair_sparse_r) r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_sparse_s s\n\tWHERE s.a = l.a\n\t  AND s.b = r.b\n)\nORDER BY l.a NULLS LAST, r.b NULLS LAST"}
+    ]
+  },
+  {
+    "source": "test/sql/join/pair_dependent_full_outer_join_subquery_bindings.test",
+    "inputs": [
+      {"pair_multi_l":[{"a":1},{"a":2}],"pair_multi_l2":[{"c":5}],"pair_multi_r":[{"b":10},{"b":20},{"b":30}],"pair_multi_s":[{"a":1,"b":10,"c":5},{"a":2,"b":20,"c":5}]},
+      {"pair_multi_l":[{"a":1},{"a":2}],"pair_multi_r":[{"b":10},{"b":20},{"b":30}],"pair_multi_l2":[{"c":5}],"pair_multi_s":[{"a":1,"b":10,"c":5},{"a":2,"b":20,"c":5}]},
+      {"pair_multi_l":[{"a":1},{"a":2}],"pair_multi_l2":[{"c":5}],"pair_multi_r":[{"b":10},{"b":20},{"b":30}],"pair_multi_quant_s":[{"a":1,"b":10,"c":5},{"a":1,"b":null,"c":5},{"a":2,"b":20,"c":5}]},
+      {"pair_multi_l":[{"a":1},{"a":2}],"pair_multi_l2":[{"c":5}],"pair_multi_l3":[{"d":7}],"pair_multi_r":[{"b":10},{"b":20},{"b":30}],"pair_multi_s3":[{"a":1,"b":10,"c":5,"d":7},{"a":2,"b":20,"c":5,"d":7}]},
+      {"pair_using_l":[{"k":1,"a":1},{"k":2,"a":2}],"pair_using_l2":[{"k":1,"c":5},{"k":2,"c":6}],"pair_multi_r":[{"b":10},{"b":20},{"b":30}],"pair_using_s":[{"a":1,"b":10,"c":5},{"a":2,"b":20,"c":6}]},
+      {"pair_multi_l":[{"a":1},{"a":2}],"pair_multi_r":[{"b":10},{"b":20},{"b":30}],"pair_multi_agg_s":[{"a":1,"b":10,"cnt":1},{"a":2,"b":20,"cnt":1}]},
+      {"pair_multi_l":[{"a":1},{"a":2}],"pair_multi_r":[{"b":10},{"b":20},{"b":30}],"pair_multi_window_s":[{"a":1,"b":10,"rn":1},{"a":2,"b":20,"rn":2}]},
+      {"pair_null_l":[{"a":null},{"a":1},{"a":2}],"pair_null_r":[{"b":null},{"b":10},{"b":20}],"pair_null_s":[{"a":null,"b":null},{"a":1,"b":10}]},
+      {"pair_multi_dup_l":[{"a":1},{"a":1}],"pair_multi_dup_l2":[{"c":5}],"pair_multi_dup_r":[{"b":10},{"b":10},{"b":20}],"pair_multi_dup_s":[{"a":1,"b":10,"c":5}]},
+      {"pair_dup_unmatched_l":[{"a":1},{"a":1},{"a":2}],"pair_dup_unmatched_r":[{"b":10},{"b":20},{"b":20}],"pair_dup_unmatched_s":[{"a":1,"b":10}]}
+    ],
+    "cases": [
+      {"line":32,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.a, l2.c, r.b\nFROM stdin.pair_multi_l l\nJOIN stdin.pair_multi_l2 l2 ON true\nFULL OUTER JOIN stdin.pair_multi_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_multi_s s\n\tWHERE s.a = l.a\n\t  AND s.b = r.b\n\t  AND s.c = l2.c\n)\nORDER BY ALL"},
+      {"line":49,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT *\nFROM stdin.pair_multi_l l\nJOIN stdin.pair_multi_l2 l2 ON true\nFULL OUTER JOIN stdin.pair_multi_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_multi_s s\n\tWHERE s.a = l.a\n\t  AND s.b = r.b\n\t  AND s.c = l2.c\n)\nORDER BY ALL"},
+      {"line":91,"stage":5,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT l.a, r.b, r2.c\nFROM stdin.pair_multi_l l\nFULL OUTER JOIN (\n\tstdin.pair_multi_r r\n\tJOIN stdin.pair_multi_l2 r2 ON true\n) ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_multi_s s\n\tWHERE s.a = l.a\n\t  AND s.b = r.b\n\t  AND s.c = r2.c\n)\nORDER BY ALL"},
+      {"line":110,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.a, l2.c, r.b, r2.c\nFROM stdin.pair_multi_l l\nJOIN stdin.pair_multi_l2 l2 ON true\nFULL OUTER JOIN (\n\tstdin.pair_multi_r r\n\tJOIN stdin.pair_multi_l2 r2 ON true\n) ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_multi_s s\n\tWHERE s.a = l.a\n\t  AND s.b = r.b\n\t  AND s.c = l2.c\n\t  AND s.c = r2.c\n)\nORDER BY ALL"},
+      {"line":137,"stage":5,"input":2,"ordered":true,"sql":"SELECT l.a, l2.c, r.b\nFROM stdin.pair_multi_l l\nJOIN stdin.pair_multi_l2 l2 ON true\nFULL OUTER JOIN stdin.pair_multi_r r ON r.b NOT IN (\n\tSELECT s.b\n\tFROM stdin.pair_multi_quant_s s\n\tWHERE s.a = l.a\n\t  AND s.c = l2.c\n)\nORDER BY ALL"},
+      {"line":166,"stage":5,"gaps":["subquery over a table"],"input":3,"ordered":true,"sql":"SELECT l.a, l2.c, l3.d, r.b\nFROM stdin.pair_multi_l l\nJOIN stdin.pair_multi_l2 l2 ON true\nJOIN stdin.pair_multi_l3 l3 ON true\nFULL OUTER JOIN stdin.pair_multi_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_multi_s3 s\n\tWHERE s.a = l.a\n\t  AND s.b = r.b\n\t  AND s.c = l2.c\n\t  AND s.d = l3.d\n)\nORDER BY ALL"},
+      {"line":291,"stage":5,"gaps":["subquery over a table"],"input":4,"ordered":true,"sql":"SELECT l.a, l.c, r.b\nFROM (stdin.pair_using_l JOIN stdin.pair_using_l2 USING (k)) l\nFULL OUTER JOIN stdin.pair_multi_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_using_s s\n\tWHERE s.a = l.a\n\t  AND s.b = r.b\n\t  AND s.c = l.c\n)\nORDER BY ALL"},
+      {"line":315,"stage":5,"gaps":["subquery over a table"],"input":5,"ordered":true,"sql":"SELECT l.a, l.cnt, r.b\nFROM (SELECT a, count(*) AS cnt FROM stdin.pair_multi_l GROUP BY a) l\nFULL OUTER JOIN stdin.pair_multi_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_multi_agg_s s\n\tWHERE s.a = l.a\n\t  AND s.b = r.b\n\t  AND s.cnt = l.cnt\n)\nORDER BY ALL"},
+      {"line":337,"stage":5,"gaps":["subquery over a table"],"input":6,"ordered":true,"sql":"SELECT l.a, l.rn, r.b\nFROM (SELECT a, row_number() OVER (ORDER BY a) AS rn FROM stdin.pair_multi_l) l\nFULL OUTER JOIN stdin.pair_multi_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_multi_window_s s\n\tWHERE s.a = l.a\n\t  AND s.b = r.b\n\t  AND s.rn = l.rn\n)\nORDER BY ALL"},
+      {"line":373,"stage":5,"gaps":["subquery over a table"],"input":7,"ordered":true,"sql":"SELECT l.a, r.b\nFROM stdin.pair_null_l l\nFULL OUTER JOIN stdin.pair_null_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_null_s s\n\tWHERE s.a IS NOT DISTINCT FROM l.a\n\t  AND s.b IS NOT DISTINCT FROM r.b\n)\nORDER BY ALL"},
+      {"line":462,"stage":5,"gaps":["cast to another type","subquery over a table"],"input":8,"ordered":true,"sql":"SELECT l.a, l2.c, r.b, count(*)::INTEGER\nFROM stdin.pair_multi_dup_l l\nJOIN stdin.pair_multi_dup_l2 l2 ON true\nFULL OUTER JOIN stdin.pair_multi_dup_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_multi_dup_s s\n\tWHERE s.a = l.a\n\t  AND s.b = r.b\n\t  AND s.c = l2.c\n)\nGROUP BY ALL\nORDER BY ALL"},
+      {"line":497,"stage":5,"gaps":["cast to another type","subquery over a table"],"input":9,"ordered":true,"sql":"SELECT l.a, r.b, count(*)::INTEGER\nFROM stdin.pair_dup_unmatched_l l\nFULL OUTER JOIN stdin.pair_dup_unmatched_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_dup_unmatched_s s\n\tWHERE s.a = l.a\n\t  AND s.b = r.b\n)\nGROUP BY ALL\nORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/join/pair_dependent_full_outer_join_subquery_cte.test",
+    "inputs": [
+      {"pair_list_domain_l":[{"v":[1,2],"payload":1},{"v":[1,2],"payload":2},{"v":[3],"payload":3}],"pair_list_domain_r":[{"v":[10],"payload":10},{"v":[20],"payload":20}],"pair_list_domain_s":[{"lv":[1,2],"rv":[10]}]},
+      {"pair_unique_domain_l":[{"a":1,"x":5},{"a":1,"x":7},{"a":2,"x":9},{"a":3,"x":11}],"pair_unique_domain_r":[{"b":10,"y":100},{"b":10,"y":110},{"b":20,"y":200},{"b":30,"y":300}],"pair_unique_domain_s":[{"a":1,"b":10},{"a":2,"b":20}]}
+    ],
+    "cases": [
+      {"line":97,"stage":5,"gaps":["subquery over a table"],"input":0,"sql":"SELECT l.payload, r.payload\nFROM stdin.pair_list_domain_l l\nFULL OUTER JOIN stdin.pair_list_domain_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_list_domain_s s\n\tWHERE s.lv = l.v\n\t  AND s.rv = r.v\n)"},
+      {"line":132,"stage":5,"gaps":["cast to another type","subquery over a table"],"input":1,"sql":"SELECT l.a, l.x, r.b, r.y\nFROM (SELECT a, max(x)::INTEGER AS x FROM stdin.pair_unique_domain_l GROUP BY a) l\nFULL OUTER JOIN (SELECT b, max(y)::INTEGER AS y FROM stdin.pair_unique_domain_r GROUP BY b) r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_unique_domain_s s\n\tWHERE s.a = l.a\n\t  AND s.b = r.b\n)"}
+    ]
+  },
+  {
+    "source": "test/sql/join/pair_dependent_join_subquery.test",
+    "inputs": [
+      {"pair_l":[{"a":1,"x":10},{"a":1,"x":11},{"a":2,"x":20},{"a":3,"x":30}],"pair_r":[{"b":10,"y":100},{"b":20,"y":200},{"b":30,"y":300},{"b":40,"y":400}],"pair_s":[{"a":1,"b":10},{"a":1,"b":20},{"a":2,"b":20},{"a":null,"b":30},{"a":3,"b":null}]},
+      {"pair_l":[{"a":1,"x":10},{"a":1,"x":11},{"a":2,"x":20},{"a":3,"x":30}],"pair_r":[{"b":10,"y":100},{"b":20,"y":200},{"b":30,"y":300},{"b":40,"y":400}],"pair_left_multi_r2":[{"c":5},{"c":6}],"pair_left_multi_s":[{"a":1,"b":10,"c":5},{"a":2,"b":20,"c":5}]},
+      {"pair_l":[{"a":1,"x":10},{"a":1,"x":11},{"a":2,"x":20},{"a":3,"x":30}],"pair_left_multi_l2":[{"c":5}],"pair_r":[{"b":10,"y":100},{"b":20,"y":200},{"b":30,"y":300},{"b":40,"y":400}],"pair_left_multi_s":[{"a":1,"b":10,"c":5},{"a":2,"b":20,"c":5}]},
+      {"pair_l":[{"a":1,"x":10},{"a":1,"x":11},{"a":2,"x":20},{"a":3,"x":30}],"pair_r":[{"b":10,"y":100},{"b":20,"y":200},{"b":30,"y":300},{"b":40,"y":400}],"pair_left_nested_t":[{"c":5}],"pair_left_multi_s":[{"a":1,"b":10,"c":5},{"a":2,"b":20,"c":5}]},
+      {"pair_left_dup_l":[{"a":1},{"a":1},{"a":2},{"a":3}],"pair_left_dup_r":[{"b":10},{"b":10},{"b":20}],"pair_left_dup_s":[{"a":1,"b":10},{"a":2,"b":20}]},
+      {"pair_left_null_l":[{"a":null},{"a":null},{"a":1},{"a":2}],"pair_left_null_r":[{"b":null},{"b":10},{"b":20}],"pair_left_null_s":[{"a":null,"b":null},{"a":1,"b":10}]},
+      {"pair_right_corr_outer_l":[{"a":1},{"a":2},{"a":4}],"pair_right_corr_l":[{"a":1,"x":10},{"a":1,"x":11},{"a":2,"x":20},{"a":3,"x":30}],"pair_right_corr_r":[{"b":10},{"b":20},{"b":30}],"pair_right_corr_s":[{"a":1,"b":10},{"a":1,"b":20},{"a":2,"b":20},{"a":3,"b":30}]},
+      {"pair_right_corr_outer_r":[{"b":10},{"b":20},{"b":99}],"pair_right_corr_l":[{"a":1,"x":10},{"a":1,"x":11},{"a":2,"x":20},{"a":3,"x":30}],"pair_right_corr_r":[{"b":10},{"b":20},{"b":30}],"pair_right_corr_s":[{"a":1,"b":10},{"a":1,"b":20},{"a":2,"b":20},{"a":3,"b":30}]}
+    ],
+    "cases": [
+      {"line":27,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.a, l.x, r.b\nFROM stdin.pair_l l\nLEFT JOIN stdin.pair_r r ON EXISTS (\n\tSELECT 1 FROM stdin.pair_s s WHERE s.a = l.a AND s.b = r.b\n)\nORDER BY l.x, r.b NULLS LAST"},
+      {"line":47,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.a, l.x, r.b, r.y\nFROM stdin.pair_l l\nRIGHT JOIN stdin.pair_r r ON EXISTS (\n\tSELECT 1 FROM stdin.pair_s s WHERE s.a = l.a AND s.b = r.b\n)\nORDER BY ALL"},
+      {"line":67,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.a, l.x, r.b\nFROM stdin.pair_l l\nLEFT JOIN stdin.pair_r r ON l.a IN (\n\tSELECT s.a FROM stdin.pair_s s WHERE s.b = r.b\n)\nORDER BY l.x, r.b NULLS LAST"},
+      {"line":82,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.a, l.x, r.b\nFROM stdin.pair_l l\nLEFT JOIN stdin.pair_r r ON r.b IN (\n\tSELECT s.b FROM stdin.pair_s s WHERE s.a = l.a\n)\nORDER BY l.x, r.b NULLS LAST"},
+      {"line":97,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.a, l.x, r.b\nFROM stdin.pair_l l\nLEFT JOIN stdin.pair_r r ON l.x > 10 AND r.b IN (\n\tSELECT s.b FROM stdin.pair_s s WHERE s.a = l.a\n)\nORDER BY l.x, r.b NULLS LAST"},
+      {"line":112,"stage":5,"input":0,"ordered":true,"sql":"SELECT l.a, l.x, r.b\nFROM stdin.pair_l l\nLEFT JOIN stdin.pair_r r ON r.b NOT IN (\n\tSELECT s.b FROM stdin.pair_s s WHERE s.a = l.a\n)\nORDER BY l.a, l.x, r.b NULLS LAST"},
+      {"line":130,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.a, l.x, r.b\nFROM stdin.pair_l l\nLEFT JOIN stdin.pair_r r ON r.b = (\n\tSELECT max(s.b) FROM stdin.pair_s s WHERE s.a = l.a AND s.b <= r.b\n)\nORDER BY l.a, l.x, r.b NULLS LAST"},
+      {"line":145,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.a, l.x, r.b\nFROM stdin.pair_l l\nLEFT JOIN stdin.pair_r r ON CASE WHEN l.x > 10 THEN r.b ELSE NULL END = (\n\tSELECT s.b FROM stdin.pair_s s WHERE s.a = l.a AND s.b = r.b LIMIT 1\n)\nORDER BY l.a, l.x, r.b NULLS LAST"},
+      {"line":160,"stage":5,"gaps":["arithmetic","subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.a, l.x, r.b, r.y\nFROM stdin.pair_l l\nFULL OUTER JOIN stdin.pair_r r ON EXISTS (\n\tSELECT 1 FROM stdin.pair_s s WHERE s.a = l.a AND s.b = r.b\n) OR l.x * 10 = r.y\nORDER BY ALL"},
+      {"line":199,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.a, l.x, count(r.b)\nFROM stdin.pair_l l\nLEFT JOIN stdin.pair_r r ON EXISTS (\n\tSELECT 1 FROM stdin.pair_s s WHERE s.b = r.b\n)\nGROUP BY l.a, l.x\nORDER BY ALL"},
+      {"line":233,"stage":5,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT l.a, r.b, r2.c\nFROM stdin.pair_l l\nLEFT JOIN (stdin.pair_r r JOIN stdin.pair_left_multi_r2 r2 ON true) ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_left_multi_s s\n\tWHERE s.a = l.a\n\t  AND s.b = r.b\n\t  AND s.c = r2.c\n)\nORDER BY l.a, r.b NULLS LAST, r2.c NULLS LAST"},
+      {"line":250,"stage":5,"gaps":["subquery over a table"],"input":2,"ordered":true,"sql":"SELECT l.a, l2.c, r.b\nFROM (stdin.pair_l l JOIN stdin.pair_left_multi_l2 l2 ON true)\nLEFT JOIN stdin.pair_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_left_multi_s s\n\tWHERE s.a = l.a\n\t  AND s.b = r.b\n\t  AND s.c = l2.c\n)\nORDER BY l.a, l2.c, r.b NULLS LAST"},
+      {"line":275,"stage":5,"gaps":["subquery over a table"],"input":3,"ordered":true,"sql":"SELECT l.a, l.x, r.b\nFROM stdin.pair_l l\nLEFT JOIN stdin.pair_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_left_nested_t t\n\tWHERE EXISTS (\n\t\tSELECT 1\n\t\tFROM stdin.pair_left_multi_s s\n\t\tWHERE s.a = l.a\n\t\t  AND s.b = r.b\n\t\t  AND s.c = t.c\n\t)\n)\nORDER BY l.a, l.x, r.b NULLS LAST"},
+      {"line":296,"stage":5,"gaps":["subquery over a table"],"input":3,"ordered":true,"sql":"SELECT l.a, l.x, r.b\nFROM stdin.pair_l l\nLEFT JOIN stdin.pair_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_left_nested_t t\n\tWHERE EXISTS (\n\t\tSELECT 1\n\t\tWHERE EXISTS (\n\t\t\tSELECT 1\n\t\t\tFROM stdin.pair_left_multi_s s\n\t\t\tWHERE s.a = l.a\n\t\t\t  AND s.b = r.b\n\t\t\t  AND s.c = t.c\n\t\t)\n\t)\n)\nORDER BY l.a, l.x, r.b NULLS LAST"},
+      {"line":386,"stage":5,"gaps":["cast to another type","subquery over a table"],"input":4,"ordered":true,"sql":"SELECT l.a, r.b, count(*)::INTEGER\nFROM stdin.pair_left_dup_l l\nLEFT JOIN stdin.pair_left_dup_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_left_dup_s s\n\tWHERE s.a = l.a\n\t  AND s.b = r.b\n)\nGROUP BY ALL\nORDER BY ALL"},
+      {"line":449,"stage":5,"gaps":["cast to another type","subquery over a table"],"input":5,"ordered":true,"sql":"SELECT l.a, r.b, count(*)::INTEGER\nFROM stdin.pair_left_null_l l\nLEFT JOIN stdin.pair_left_null_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_left_null_s s\n\tWHERE s.a IS NOT DISTINCT FROM l.a\n\t  AND s.b IS NOT DISTINCT FROM r.b\n)\nGROUP BY ALL\nORDER BY ALL"},
+      {"line":589,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT l.a, l.x, r.b\nFROM stdin.pair_l l\nRIGHT JOIN stdin.pair_r r ON EXISTS (\n\tSELECT 1 FROM stdin.pair_s s WHERE s.a = l.a AND s.b = r.b\n)\nORDER BY r.b, l.x NULLS LAST"},
+      {"line":605,"stage":5,"gaps":["subquery over a table"],"input":3,"ordered":true,"sql":"SELECT l.a, l.x, r.b\nFROM stdin.pair_l l\nRIGHT JOIN stdin.pair_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_left_nested_t t\n\tWHERE EXISTS (\n\t\tSELECT 1\n\t\tFROM stdin.pair_left_multi_s s\n\t\tWHERE s.a = l.a\n\t\t  AND s.b = r.b\n\t\t  AND s.c = t.c\n\t)\n)\nORDER BY r.b, l.x NULLS LAST"},
+      {"line":646,"stage":5,"gaps":["subquery over a table"],"input":3,"ordered":true,"sql":"SELECT l.a, l.x, r.b\nFROM stdin.pair_l l\nRIGHT JOIN stdin.pair_r r ON EXISTS (\n\tSELECT 1\n\tFROM stdin.pair_left_nested_t t\n\tWHERE EXISTS (\n\t\tSELECT 1\n\t\tWHERE EXISTS (\n\t\t\tSELECT 1\n\t\t\tFROM stdin.pair_left_multi_s s\n\t\t\tWHERE s.a = l.a\n\t\t\t  AND s.b = r.b\n\t\t\t  AND s.c = t.c\n\t\t)\n\t)\n)\nORDER BY r.b, l.x NULLS LAST"},
+      {"line":671,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT *\nFROM stdin.pair_l l\nRIGHT JOIN stdin.pair_r r ON EXISTS (\n\tSELECT 1 FROM stdin.pair_s s WHERE s.a = l.a AND s.b = r.b\n)\nORDER BY r.b, l.x NULLS LAST"},
+      {"line":717,"stage":5,"gaps":["subquery over a table"],"input":6,"ordered":true,"sql":"SELECT o.a, q.a, q.x, q.b\nFROM stdin.pair_right_corr_outer_l o\nLEFT JOIN LATERAL (\n\tSELECT l.a, l.x, r.b\n\tFROM (SELECT * FROM stdin.pair_right_corr_l WHERE pair_right_corr_l.a = o.a) l\n\tRIGHT JOIN stdin.pair_right_corr_r r ON EXISTS (\n\t\tSELECT 1\n\t\tFROM stdin.pair_right_corr_s s\n\t\tWHERE s.a = l.a\n\t\t  AND s.b = r.b\n\t)\n) q ON true\nORDER BY ALL"},
+      {"line":744,"stage":5,"gaps":["subquery over a table"],"input":7,"ordered":true,"sql":"SELECT o.b, q.a, q.x, q.b\nFROM stdin.pair_right_corr_outer_r o\nLEFT JOIN LATERAL (\n\tSELECT l.a, l.x, r.b\n\tFROM stdin.pair_right_corr_l l\n\tRIGHT JOIN (SELECT * FROM stdin.pair_right_corr_r WHERE pair_right_corr_r.b = o.b) r ON EXISTS (\n\t\tSELECT 1\n\t\tFROM stdin.pair_right_corr_s s\n\t\tWHERE s.a = l.a\n\t\t  AND s.b = r.b\n\t)\n) q ON true\nORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/join/pair_dependent_outer_reference_subquery.test",
+    "inputs": [
+      {"pair_l":[{"a":1,"x":10},{"a":1,"x":11},{"a":2,"x":20},{"a":3,"x":30}],"pair_r":[{"b":10,"y":100},{"b":20,"y":200},{"b":30,"y":300},{"b":40,"y":400}],"pair_s":[{"a":1,"b":10},{"a":1,"b":20},{"a":2,"b":20},{"a":null,"b":30},{"a":3,"b":null}]},
+      {"pair_r":[{"b":10,"y":100},{"b":20,"y":200},{"b":30,"y":300},{"b":40,"y":400}],"pair_l":[{"a":1,"x":10},{"a":1,"x":11},{"a":2,"x":20},{"a":3,"x":30}],"pair_s":[{"a":1,"b":10},{"a":1,"b":20},{"a":2,"b":20},{"a":null,"b":30},{"a":3,"b":null}]},
+      {"pair_right_corr_outer_l":[{"a":1},{"a":2},{"a":4}],"pair_l":[{"a":1,"x":10},{"a":1,"x":11},{"a":2,"x":20},{"a":3,"x":30}],"pair_r":[{"b":10,"y":100},{"b":20,"y":200},{"b":30,"y":300},{"b":40,"y":400}],"pair_s":[{"a":1,"b":10},{"a":1,"b":20},{"a":2,"b":20},{"a":null,"b":30},{"a":3,"b":null}]},
+      {"pair_outer_nested_o":[{"x":5},{"x":6}],"pair_l":[{"a":1,"x":10},{"a":1,"x":11},{"a":2,"x":20},{"a":3,"x":30}],"pair_r":[{"b":10,"y":100},{"b":20,"y":200},{"b":30,"y":300},{"b":40,"y":400}],"pair_left_nested_t":[{"c":5}],"pair_left_multi_s":[{"a":1,"b":10,"c":5},{"a":2,"b":20,"c":5}]}
+    ],
+    "cases": [
+      {"line":45,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT outer_l.x, q.a, q.b\nFROM stdin.pair_l outer_l\nLEFT JOIN LATERAL (\n\tSELECT l.a, r.b\n\tFROM stdin.pair_l l\n\tLEFT JOIN stdin.pair_r r ON EXISTS (\n\t\tSELECT 1\n\t\tFROM stdin.pair_s s\n\t\tWHERE s.a = l.a\n\t\t  AND s.b = r.b\n\t\t  AND s.a = outer_l.a\n\t)\n\tWHERE l.x = outer_l.x\n) q ON true\nORDER BY outer_l.x, q.a, q.b NULLS LAST"},
+      {"line":148,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT outer_l.x, q.lx, q.b\nFROM stdin.pair_l outer_l\nLEFT JOIN LATERAL (\n\tSELECT l.x AS lx, r.b\n\tFROM (SELECT * FROM stdin.pair_l WHERE pair_l.a = outer_l.a) l\n\tLEFT JOIN stdin.pair_r r ON EXISTS (\n\t\tSELECT 1\n\t\tFROM stdin.pair_s s\n\t\tWHERE s.a = l.a\n\t\t  AND s.b = r.b\n\t)\n) q ON true\nORDER BY outer_l.x, q.lx, q.b NULLS LAST"},
+      {"line":174,"stage":5,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT outer_r.y, q.a, q.x, q.b\nFROM stdin.pair_r outer_r\nLEFT JOIN LATERAL (\n\tSELECT l.a, l.x, r.b\n\tFROM stdin.pair_l l\n\tLEFT JOIN (SELECT * FROM stdin.pair_r WHERE pair_r.b = outer_r.b) r ON EXISTS (\n\t\tSELECT 1\n\t\tFROM stdin.pair_s s\n\t\tWHERE s.a = l.a\n\t\t  AND s.b = r.b\n\t)\n) q ON true\nORDER BY outer_r.y, q.a, q.x, q.b NULLS LAST"},
+      {"line":208,"stage":5,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT outer_r.b, q.a, q.x, q.b\nFROM stdin.pair_r outer_r\nLEFT JOIN LATERAL (\n\tWITH cr AS (SELECT b FROM stdin.pair_r WHERE pair_r.b = outer_r.b)\n\tSELECT l.a, l.x, cr.b\n\tFROM stdin.pair_l l\n\tLEFT JOIN cr ON EXISTS (\n\t\tSELECT 1\n\t\tFROM stdin.pair_s s\n\t\tWHERE s.a = l.a\n\t\t  AND s.b = cr.b\n\t)\n) q ON true\nORDER BY outer_r.b, q.a, q.x, q.b NULLS LAST"},
+      {"line":241,"stage":5,"gaps":["subquery over a table"],"input":2,"ordered":true,"sql":"SELECT outer_l.a, q.a, q.x, q.b\nFROM stdin.pair_right_corr_outer_l outer_l\nLEFT JOIN LATERAL (\n\tWITH cl AS (SELECT a, x FROM stdin.pair_l WHERE pair_l.a = outer_l.a)\n\tSELECT cl.a, cl.x, r.b\n\tFROM cl\n\tLEFT JOIN stdin.pair_r r ON EXISTS (\n\t\tSELECT 1\n\t\tFROM stdin.pair_s s\n\t\tWHERE s.a = cl.a\n\t\t  AND s.b = r.b\n\t)\n) q ON true\nORDER BY outer_l.a, q.a, q.x, q.b NULLS LAST"},
+      {"line":264,"stage":5,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT outer_r.b, q.a, q.x, q.b\nFROM stdin.pair_r outer_r\nLEFT JOIN LATERAL (\n\tWITH cr AS (SELECT b, y FROM stdin.pair_r WHERE pair_r.b = outer_r.b)\n\tSELECT l.a, l.x, cr.b\n\tFROM stdin.pair_l l\n\tRIGHT JOIN cr ON EXISTS (\n\t\tSELECT 1\n\t\tFROM stdin.pair_s s\n\t\tWHERE s.a = l.a\n\t\t  AND s.b = cr.b\n\t)\n) q ON true\nORDER BY outer_r.b, q.a, q.x, q.b NULLS LAST"},
+      {"line":440,"stage":5,"gaps":["subquery over a table"],"input":3,"ordered":true,"sql":"SELECT o.x, q.a, q.lx, q.b\nFROM stdin.pair_outer_nested_o o\nLEFT JOIN LATERAL (\n\tSELECT l.a, l.x AS lx, r.b\n\tFROM stdin.pair_l l\n\tLEFT JOIN stdin.pair_r r ON EXISTS (\n\t\tSELECT 1\n\t\tFROM stdin.pair_left_nested_t t\n\t\tWHERE EXISTS (\n\t\t\tSELECT 1\n\t\t\tFROM stdin.pair_left_multi_s s\n\t\t\tWHERE s.a = l.a\n\t\t\t  AND s.b = r.b\n\t\t\t  AND s.c = t.c\n\t\t\t  AND s.c = o.x\n\t\t)\n\t)\n) q ON true\nORDER BY o.x, q.a, q.lx, q.b NULLS LAST"},
+      {"line":470,"stage":5,"gaps":["subquery over a table"],"input":3,"ordered":true,"sql":"SELECT o.x, q.a, q.lx, q.b\nFROM stdin.pair_outer_nested_o o\nLEFT JOIN LATERAL (\n\tSELECT l.a, l.x AS lx, r.b\n\tFROM stdin.pair_l l\n\tLEFT JOIN stdin.pair_r r ON EXISTS (\n\t\tSELECT 1\n\t\tFROM stdin.pair_left_nested_t t\n\t\tWHERE EXISTS (\n\t\t\tSELECT 1\n\t\t\tWHERE EXISTS (\n\t\t\t\tSELECT 1\n\t\t\t\tFROM stdin.pair_left_multi_s s\n\t\t\t\tWHERE s.a = l.a\n\t\t\t\t  AND s.b = r.b\n\t\t\t\t  AND s.c = t.c\n\t\t\t\t  AND s.c = o.x\n\t\t\t)\n\t\t)\n\t)\n) q ON true\nORDER BY o.x, q.a, q.lx, q.b NULLS LAST"},
+      {"line":503,"stage":5,"gaps":["subquery over a table"],"input":0,"ordered":true,"sql":"SELECT outer_l.x, q.a, q.b\nFROM stdin.pair_l outer_l\nLEFT JOIN LATERAL (\n\tSELECT l.a, r.b\n\tFROM stdin.pair_l l\n\tFULL OUTER JOIN stdin.pair_r r ON EXISTS (\n\t\tSELECT 1\n\t\tFROM stdin.pair_s s\n\t\tWHERE s.a = l.a\n\t\t  AND s.b = r.b\n\t\t  AND s.a = outer_l.a\n\t)\n\tWHERE l.x = outer_l.x\n) q ON true\nORDER BY outer_l.x, q.a, q.b NULLS LAST"},
+      {"line":527,"stage":5,"input":0,"ordered":true,"sql":"SELECT outer_l.x, q.a, q.b\nFROM stdin.pair_l outer_l\nLEFT JOIN LATERAL (\n\tSELECT l.a, r.b\n\tFROM stdin.pair_l l\n\tLEFT JOIN stdin.pair_r r ON l.a = outer_l.a AND r.b IN (\n\t\tSELECT s.b\n\t\tFROM stdin.pair_s s\n\t\tWHERE s.a = l.a\n\t)\n\tWHERE l.x = outer_l.x\n) q ON true\nORDER BY outer_l.x, q.a, q.b NULLS LAST"}
+    ]
+  },
+  {
+    "source": "test/sql/join/right_outer/test_right_join_filter_pushdown.test",
+    "inputs": [
+      {"left_table":[{"id":1,"val":1},{"id":2,"val":1},{"id":3,"val":2}],"right_table":[{"id":1,"category":1},{"id":2,"category":2},{"id":3,"category":1},{"id":4,"category":1}]}
+    ],
+    "cases": [
+      {"line":18,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nRIGHT JOIN stdin.right_table r ON l.id = r.id AND l.val > 1 AND r.category = 1"},
+      {"line":27,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nRIGHT JOIN stdin.right_table r ON l.id = r.id AND r.category = 1"},
+      {"line":36,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nRIGHT JOIN stdin.right_table r ON l.id = r.id AND l.val > 1"},
+      {"line":45,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nRIGHT JOIN stdin.right_table r ON l.id = r.id AND true"},
+      {"line":54,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nRIGHT JOIN stdin.right_table r ON l.id = r.id AND false"},
+      {"line":63,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"SELECT * FROM stdin.left_table l\nRIGHT JOIN stdin.right_table r ON l.id = r.id AND l.val + r.category > 2"}
+    ]
+  },
+  {
+    "source": "test/sql/join/right_outer/test_right_outer.test",
+    "inputs": [
+      {"integers2":[{"k":1,"l":10},{"k":2,"l":20}],"integers":[{"i":1,"j":2},{"i":2,"j":3},{"i":3,"j":4}]}
+    ],
+    "cases": [
+      {"line":24,"stage":5,"input":0,"ordered":true,"sql":"SELECT integers.*, integers2.* FROM stdin.integers2 RIGHT OUTER JOIN stdin.integers ON integers.i=integers2.k ORDER BY i"},
+      {"line":31,"stage":5,"input":0,"ordered":true,"sql":"SELECT integers.*, integers2.* FROM stdin.integers2 RIGHT OUTER JOIN stdin.integers ON integers.i=integers2.k  WHERE k IS NOT NULL ORDER BY i"},
+      {"line":37,"stage":5,"input":0,"ordered":true,"sql":"SELECT integers.*, integers2.* FROM stdin.integers2 RIGHT OUTER JOIN stdin.integers ON integers.i=integers2.k AND integers2.k IS NOT NULL ORDER BY i"},
+      {"line":44,"stage":5,"input":0,"ordered":true,"sql":"SELECT integers.*, integers2.* FROM stdin.integers2 RIGHT OUTER JOIN stdin.integers ON i=1 ORDER BY i, k"},
+      {"line":52,"stage":5,"input":0,"ordered":true,"sql":"SELECT integers.*, integers2.* FROM stdin.integers2 RIGHT OUTER JOIN stdin.integers ON 1=1 ORDER BY i, k"},
+      {"line":62,"stage":5,"input":0,"ordered":true,"sql":"SELECT integers.*, integers2.* FROM stdin.integers2 RIGHT OUTER JOIN stdin.integers ON 1=2 ORDER BY i"},
+      {"line":69,"stage":5,"input":0,"ordered":true,"sql":"SELECT integers.*, integers2.* FROM stdin.integers2 RIGHT OUTER JOIN stdin.integers ON NULL<>NULL ORDER BY i"},
+      {"line":84,"stage":5,"input":0,"ordered":true,"sql":"SELECT integers.*, integers2.* FROM stdin.integers2 RIGHT OUTER JOIN stdin.integers ON l=20 ORDER BY i, k"},
+      {"line":91,"stage":5,"input":0,"ordered":true,"sql":"SELECT integers.*, integers2.* FROM stdin.integers2 RIGHT OUTER JOIN stdin.integers ON l>0 ORDER BY i, k"},
+      {"line":101,"stage":5,"input":0,"ordered":true,"sql":"SELECT integers.*, integers2.* FROM stdin.integers2 RIGHT OUTER JOIN stdin.integers ON i=1 OR l=20 ORDER BY i, k"},
+      {"line":109,"stage":5,"input":0,"ordered":true,"sql":"SELECT integers.*, integers2.* FROM stdin.integers2 RIGHT OUTER JOIN stdin.integers ON i=4 OR l=17 ORDER BY i"},
+      {"line":116,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT integers.*, integers2.* FROM stdin.integers2 RIGHT OUTER JOIN stdin.integers ON i+l=21 ORDER BY i"},
+      {"line":123,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT integers.*, integers2.* FROM stdin.integers2 RIGHT OUTER JOIN stdin.integers ON i+l>12 ORDER BY i, k"},
+      {"line":131,"stage":5,"input":0,"ordered":true,"sql":"SELECT integers.*, integers2.* FROM stdin.integers2 RIGHT OUTER JOIN stdin.integers ON integers.i<integers2.k WHERE integers.i <= 2 ORDER BY i"},
+      {"line":137,"stage":5,"input":0,"ordered":true,"sql":"SELECT integers.*, integers2.* FROM stdin.integers2 RIGHT OUTER JOIN stdin.integers ON integers.i<integers2.k AND integers.i<integers2.l WHERE integers.i <= 2 ORDER BY i"},
+      {"line":143,"stage":5,"input":0,"ordered":true,"sql":"SELECT integers.*, integers2.* FROM (SELECT * FROM stdin.integers2 WHERE k=100) integers2 RIGHT OUTER JOIN stdin.integers ON integers.i<integers2.k ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/join/runtime_filter_target_safety.test",
+    "inputs": [
+      [{"a":1,"v":10},{"a":1,"v":20},{"a":2,"v":30}],
+      {"choices":[{"a":1,"v":10},{"a":1,"v":20},{"a":2,"v":30}],"probe":[{"a":0},{"a":1},{"a":2}],"build":[{"b":1,"c":1}]},
+      {"choices":[{"a":1,"v":10},{"a":1,"v":20},{"a":2,"v":30}],"probe":[{"a":0},{"a":1},{"a":2}]}
+    ],
+    "cases": [
+      {"line":53,"stage":5,"input":0,"sql":"SELECT v FROM (SELECT DISTINCT ON (a) a,v FROM stdin ORDER BY a,v) p\nJOIN (SELECT 20 AS b) b ON v=b"},
+      {"line":74,"stage":5,"input":0,"sql":"SELECT v FROM (SELECT v FROM stdin ORDER BY v LIMIT 1) p\nJOIN (SELECT 20 AS b) b ON v=b"},
+      {"line":79,"stage":5,"gaps":["subquery over a table"],"input":1,"sql":"SELECT a,v FROM (\n    SELECT a,(SELECT max(v) FROM stdin.choices WHERE choices.a=probe.a) AS v FROM stdin.probe\n) p JOIN stdin.build ON a=b"},
+      {"line":87,"stage":5,"input":2,"ordered":true,"sql":"SELECT choices.a FROM stdin.choices RIGHT JOIN stdin.probe ON choices.a=probe.a\nORDER BY choices.a NULLS FIRST LIMIT 2"},
+      {"line":94,"stage":5,"input":2,"ordered":true,"sql":"SELECT choices.a FROM stdin.choices FULL JOIN stdin.probe ON choices.a=probe.a\nORDER BY choices.a NULLS FIRST LIMIT 2"}
+    ]
+  },
+  {
+    "source": "test/sql/join/semianti/antijoin.test",
+    "inputs": [
+      {"left_table":[{"a":42,"b":1,"c":1},{"a":43,"b":1,"c":1}],"right_table":[{"a":42,"b":1}]}
+    ],
+    "cases": [
+      {"line":116,"stage":5,"input":0,"sql":"SELECT * from stdin.left_table, stdin.right_table"}
+    ]
+  },
+  {
+    "source": "test/sql/join/semianti/test_simple_anti_join.test",
+    "inputs": [
+      [{"l_orderkey":1,"l_suppkey":1,"l_partkey":42},{"l_orderkey":1,"l_suppkey":2,"l_partkey":43},{"l_orderkey":3,"l_suppkey":3,"l_partkey":44},{"l_orderkey":4,"l_suppkey":5,"l_partkey":45},{"l_orderkey":5,"l_suppkey":5,"l_partkey":46},{"l_orderkey":6,"l_suppkey":5,"l_partkey":47}]
+    ],
+    "cases": [
+      {"line":38,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"select * from stdin l1 where exists (\n    select * from stdin l2\n    where\n        l2.l_orderkey = l1.l_orderkey\n        and l2.l_suppkey <> l1.l_suppkey\n)"}
+    ]
+  },
+  {
+    "source": "test/sql/join/test_between_null_bound_join.test",
+    "inputs": [
+      [{"one":1}],
+      [{"c0":false,"c1":1,"c2":null},{"c0":false,"c1":2,"c2":null},{"c0":false,"c1":3,"c2":null},{"c0":false,"c1":4,"c2":null},{"c0":false,"c1":5,"c2":null},{"c0":false,"c1":6,"c2":null},{"c0":false,"c1":7,"c2":null},{"c0":false,"c1":8,"c2":null},{"c0":false,"c1":9,"c2":null},{"c0":false,"c1":10,"c2":null},{"c0":false,"c1":11,"c2":null},{"c0":false,"c1":12,"c2":null},{"c0":false,"c1":13,"c2":null},{"c0":false,"c1":14,"c2":null},{"c0":false,"c1":15,"c2":null},{"c0":false,"c1":16,"c2":null},{"c0":false,"c1":17,"c2":null},{"c0":false,"c1":18,"c2":null},{"c0":false,"c1":19,"c2":null},{"c0":false,"c1":20,"c2":null},{"c0":false,"c1":21,"c2":null},{"c0":false,"c1":22,"c2":null},{"c0":false,"c1":23,"c2":-1}]
+    ],
+    "cases": [
+      {"line":32,"stage":3,"gaps":["between","cast to another type","subquery over a table"],"input":0,"sql":"SELECT ((EXISTS (SELECT 1)) BETWEEN NULL::BOOLEAN AND false) AS b, ((EXISTS (SELECT 1)) BETWEEN NULL::BOOLEAN AND false) IS NULL FROM stdin"},
+      {"line":37,"stage":3,"gaps":["between","cast to another type","subquery over a table"],"input":0,"sql":"SELECT ((EXISTS (SELECT 1)) NOT BETWEEN NULL::BOOLEAN AND false) FROM stdin"},
+      {"line":77,"stage":5,"gaps":["between","subquery over a table"],"input":1,"sql":"SELECT count(*) FROM (\n  SELECT 1 FROM stdin AS t1 RIGHT JOIN (SELECT 1 AS col0 FROM stdin AS t1) AS sub0\n    ON ((EXISTS (SELECT 1 FROM stdin AS t1 WHERE t1.c2 < 0)) NOT BETWEEN (t1.c2 = t1.c1) AND t1.c0)\n) x"}
+    ]
+  },
+  {
+    "source": "test/sql/join/test_complex_join_expr.test",
+    "inputs": [
+      {"test":[{"a":4,"b":1},{"a":2,"b":2}],"test2":[{"b":1,"c":2},{"b":3,"c":0}]}
+    ],
+    "cases": [
+      {"line":22,"stage":5,"gaps":["arithmetic"],"input":0,"sql":"SELECT * FROM stdin.test JOIN stdin.test2 ON test.a+test2.c=test.b+test2.b"},
+      {"line":27,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin.test LEFT JOIN stdin.test2 ON test.a+test2.c=test.b+test2.b ORDER BY 1"},
+      {"line":33,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin.test RIGHT JOIN stdin.test2 ON test.a+test2.c=test.b+test2.b ORDER BY 1"},
+      {"line":39,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT * FROM stdin.test FULL OUTER JOIN stdin.test2 ON test.a+test2.c=test.b+test2.b ORDER BY 1"}
+    ]
+  },
+  {
+    "source": "test/sql/join/test_complex_range_join.test",
+    "inputs": [
+      [{"z":117},{"z":134},{"z":151},{"z":168},{"z":185},{"z":102},{"z":119},{"z":136},{"z":153}],
+      {"wide":[{"i":1,"c0":10,"c1":20,"c2":30,"c3":40,"c4":50,"c5":60,"c6":70,"c7":80,"c8":90,"c9":100},{"i":2,"c0":20,"c1":30,"c2":40,"c3":50,"c4":60,"c5":70,"c6":80,"c7":90,"c8":100,"c9":110},{"i":3,"c0":30,"c1":40,"c2":50,"c3":60,"c4":70,"c5":80,"c6":90,"c7":100,"c8":110,"c9":120},{"i":4,"c0":40,"c1":50,"c2":60,"c3":70,"c4":80,"c5":90,"c6":100,"c7":110,"c8":120,"c9":130},{"i":5,"c0":50,"c1":60,"c2":70,"c3":80,"c4":90,"c5":100,"c6":110,"c7":120,"c8":130,"c9":140},{"i":6,"c0":60,"c1":70,"c2":80,"c3":90,"c4":100,"c5":110,"c6":120,"c7":130,"c8":140,"c9":150},{"i":7,"c0":70,"c1":80,"c2":90,"c3":100,"c4":110,"c5":120,"c6":130,"c7":140,"c8":150,"c9":160},{"i":8,"c0":80,"c1":90,"c2":100,"c3":110,"c4":120,"c5":130,"c6":140,"c7":150,"c8":160,"c9":170},{"i":9,"c0":90,"c1":100,"c2":110,"c3":120,"c4":130,"c5":140,"c6":150,"c7":160,"c8":170,"c9":180}],"limits":[{"z":117},{"z":134},{"z":151},{"z":168},{"z":185},{"z":102},{"z":119},{"z":136},{"z":153}]},
+      {"wide_nulls":[{"i":1,"c0":10,"c1":20,"c2":30,"c3":40,"c4":50,"c5":60,"c6":70,"c7":80,"c8":90,"c9":100},{"i":2,"c0":20,"c1":30,"c2":40,"c3":50,"c4":60,"c5":70,"c6":80,"c7":90,"c8":100,"c9":110},{"i":3,"c0":30,"c1":40,"c2":50,"c3":60,"c4":70,"c5":80,"c6":90,"c7":100,"c8":110,"c9":120},{"i":4,"c0":40,"c1":50,"c2":60,"c3":70,"c4":80,"c5":90,"c6":100,"c7":110,"c8":120,"c9":130},{"i":5,"c0":50,"c1":60,"c2":70,"c3":80,"c4":90,"c5":100,"c6":110,"c7":120,"c8":null,"c9":140},{"i":6,"c0":60,"c1":70,"c2":80,"c3":90,"c4":100,"c5":110,"c6":120,"c7":130,"c8":140,"c9":150},{"i":7,"c0":70,"c1":80,"c2":90,"c3":null,"c4":110,"c5":120,"c6":130,"c7":140,"c8":150,"c9":160},{"i":8,"c0":80,"c1":90,"c2":100,"c3":110,"c4":120,"c5":130,"c6":140,"c7":150,"c8":160,"c9":170},{"i":9,"c0":90,"c1":100,"c2":110,"c3":120,"c4":130,"c5":140,"c6":150,"c7":160,"c8":170,"c9":180}],"limits_nulls":[{"z":null},{"z":134},{"z":151},{"z":168},{"z":185},{"z":102},{"z":119},{"z":136},{"z":null}]},
+      [{"i":1,"c0":10,"c1":20,"c2":30,"c3":40,"c4":50,"c5":60,"c6":70,"c7":80,"c8":90,"c9":100},{"i":2,"c0":20,"c1":30,"c2":40,"c3":50,"c4":60,"c5":70,"c6":80,"c7":90,"c8":100,"c9":110},{"i":3,"c0":30,"c1":40,"c2":50,"c3":60,"c4":70,"c5":80,"c6":90,"c7":100,"c8":110,"c9":120},{"i":4,"c0":40,"c1":50,"c2":60,"c3":70,"c4":80,"c5":90,"c6":100,"c7":110,"c8":120,"c9":130},{"i":5,"c0":50,"c1":60,"c2":70,"c3":80,"c4":90,"c5":100,"c6":110,"c7":120,"c8":null,"c9":140},{"i":6,"c0":60,"c1":70,"c2":80,"c3":90,"c4":100,"c5":110,"c6":120,"c7":130,"c8":140,"c9":150},{"i":7,"c0":70,"c1":80,"c2":90,"c3":null,"c4":110,"c5":120,"c6":130,"c7":140,"c8":150,"c9":160},{"i":8,"c0":80,"c1":90,"c2":100,"c3":110,"c4":120,"c5":130,"c6":140,"c7":150,"c8":160,"c9":170},{"i":9,"c0":90,"c1":100,"c2":110,"c3":120,"c4":130,"c5":140,"c6":150,"c7":160,"c8":170,"c9":180}]
+    ],
+    "cases": [
+      {"line":83,"stage":1,"input":0,"sql":"SELECT z FROM stdin"},
+      {"line":96,"stage":5,"input":1,"ordered":true,"sql":"SELECT i, z\nFROM stdin.wide, stdin.limits\nWHERE c0 < z\n  AND c1 < z\n  AND c2 < z\n  AND c3 < z\n  AND c4 < z\n  AND c5 < z\n  AND c6 < z\n  AND c7 < z\n  AND c8 < z\n  AND c9 < z\nORDER BY 1, 2"},
+      {"line":196,"stage":5,"input":2,"ordered":true,"sql":"SELECT i, z\nFROM stdin.wide_nulls, stdin.limits_nulls\nWHERE c0 < z\n  AND c1 < z\n  AND c2 < z\n  AND c3 < z\n  AND c4 < z\n  AND c5 < z\n  AND c6 < z\n  AND c7 < z\n  AND c8 < z\n  AND c9 < z\nORDER BY 1, 2"},
+      {"line":241,"stage":5,"gaps":["between"],"input":1,"ordered":true,"sql":"SELECT i, z\nFROM stdin.wide, stdin.limits\nWHERE z BETWEEN c8 AND c9\nORDER BY 1, 2"},
+      {"line":256,"stage":5,"gaps":["between"],"input":2,"ordered":true,"sql":"SELECT i, z\nFROM stdin.wide_nulls, stdin.limits_nulls\nWHERE z BETWEEN c8 AND c9\nORDER BY 1, 2"},
+      {"line":268,"stage":5,"gaps":["between"],"input":1,"ordered":true,"sql":"SELECT i, z\nFROM stdin.wide, stdin.limits\nWHERE z NOT BETWEEN c8 AND c9\nORDER BY 1, 2"},
+      {"line":348,"stage":5,"gaps":["between"],"input":2,"ordered":true,"sql":"SELECT i, z\nFROM stdin.wide_nulls, stdin.limits_nulls\nWHERE z NOT BETWEEN c8 AND c9\nORDER BY 1, 2"},
+      {"line":411,"stage":5,"input":3,"ordered":true,"sql":"SELECT lhs.i, rhs.i\nFROM stdin lhs, stdin rhs\nWHERE lhs.c3 < rhs.c0\n  AND lhs.c8 IS DISTINCT FROM rhs.c3\nORDER BY 1, 2"}
+    ]
+  },
+  {
+    "source": "test/sql/join/test_join_always_true_conditions.test",
+    "inputs": [
+      {"left_table":[{"id":1,"val":10},{"id":2,"val":20}],"right_table":[{"id":1,"category":100},{"id":2,"category":200}]},
+      {"left_table":[{"id":1,"val":10},{"id":2,"val":20}],"stats_table":[{"category":100,"tag":1}]}
+    ],
+    "cases": [
+      {"line":22,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nINNER JOIN stdin.right_table r ON TRUE"},
+      {"line":32,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nLEFT JOIN stdin.right_table r ON TRUE"},
+      {"line":42,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nRIGHT JOIN stdin.right_table r ON TRUE"},
+      {"line":52,"stage":5,"input":0,"sql":"SELECT * FROM stdin.left_table l\nFULL OUTER JOIN stdin.right_table r ON TRUE"},
+      {"line":104,"stage":5,"gaps":["arithmetic"],"input":1,"sql":"SELECT * FROM stdin.left_table l\nJOIN (SELECT * FROM stdin.stats_table WHERE tag % 7 = 3) e ON l.val <= e.category"}
+    ]
+  },
+  {
+    "source": "test/sql/join/test_join_by.test",
+    "inputs": [
+      {"t2":[{"b":2},{"b":3},{"b":null}],"t1":[{"a":1},{"a":2},{"a":3},{"a":null}]},
+      {"t1":[{"a":1},{"a":2},{"a":3},{"a":null}],"t2":[{"b":2},{"b":3},{"b":null}]},
+      [{"mark":1,"single":2}]
+    ],
+    "cases": [
+      {"line":28,"stage":5,"input":0,"ordered":true,"sql":"SELECT a, a IN (SELECT b FROM stdin.t2) FROM stdin.t1 ORDER BY a NULLS LAST"},
+      {"line":60,"stage":5,"input":1,"sql":"SELECT count(*) FROM stdin.t1 JOIN BY (TYPE inner) stdin.t2 ON (a = b)"},
+      {"line":65,"stage":5,"input":1,"sql":"SELECT count(*) FROM stdin.t1 JOIN BY (TYPE left) stdin.t2 ON (a = b)"},
+      {"line":70,"stage":5,"input":1,"sql":"SELECT count(*) FROM stdin.t1 JOIN BY (TYPE full) stdin.t2 ON (a = b)"},
+      {"line":116,"stage":1,"input":2,"sql":"SELECT mark, single FROM stdin AS mark"}
+    ]
+  },
+  {
+    "source": "test/sql/join/test_join_on_aggregates.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}],
+      [{"i":1,"j":1},{"i":2,"j":1},{"i":3,"j":2},{"i":null,"j":2}]
+    ],
+    "cases": [
+      {"line":13,"stage":5,"input":0,"sql":"SELECT * FROM (SELECT SUM(i) AS x FROM stdin) a, (SELECT SUM(i) AS x FROM stdin) b WHERE a.x=b.x"},
+      {"line":25,"stage":5,"input":1,"ordered":true,"sql":"SELECT a.j,a.x,a.y,b.y FROM (SELECT j, MIN(i) AS y, SUM(i) AS x FROM stdin GROUP BY j) a, (SELECT j, MIN(i) AS y, SUM(i) AS x FROM stdin GROUP BY j) b WHERE a.j=b.j AND a.x=b.x ORDER BY a.j"}
+    ]
+  },
+  {
+    "source": "test/sql/join/test_merge_join_predicate.test",
+    "inputs": [
+      [{"k100":0,"b100":"2024-01-01 00:00:00","e100":"2024-01-01 00:00:01"},{"k100":1,"b100":"2024-01-01 00:00:01","e100":"2024-01-01 00:00:02"},{"k100":2,"b100":"2024-01-01 00:00:02","e100":"2024-01-01 00:00:03"},{"k100":3,"b100":"2024-01-01 00:00:03","e100":"2024-01-01 00:00:04"},{"k100":4,"b100":"2024-01-01 00:00:04","e100":"2024-01-01 00:00:05"},{"k100":5,"b100":"2024-01-01 00:00:05","e100":"2024-01-01 00:00:06"},{"k100":6,"b100":"2024-01-01 00:00:06","e100":"2024-01-01 00:00:07"},{"k100":7,"b100":"2024-01-01 00:00:07","e100":"2024-01-01 00:00:08"},{"k100":8,"b100":"2024-01-01 00:00:08","e100":"2024-01-01 00:00:09"},{"k100":9,"b100":"2024-01-01 00:00:09","e100":"2024-01-01 00:00:10"}],
+      {"tleft":[{"c0":1,"c2":false},{"c0":0,"c2":true}],"tright":[{"c0":-1,"c1":false},{"c0":-1,"c1":false},{"c0":2,"c1":false}]}
+    ],
+    "cases": [
+      {"line":31,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"select l.k100 as lid, r.k100 as rid\nfrom stdin l \ninner join stdin r \non l.b100 < r.e100\nand l.k100 + r.k100 < 10\norder by all"},
+      {"line":81,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"select l.k100 as lid, r.k100 as rid\nfrom stdin l \nleft join stdin r \non l.b100 < r.e100\nand l.k100 + r.k100 < 10\norder by all"},
+      {"line":136,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"select l.k100 as lid, r.k100 as rid\nfrom stdin l \nright join stdin r \non r.b100 < l.e100\nand l.k100 + r.k100 < 10\norder by 2, 1"},
+      {"line":191,"stage":5,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"select l.k100 as lid, r.k100 as rid\nfrom stdin l \nfull join stdin r \non l.b100 < r.e100\nand l.k100 + r.k100 < 10\norder by all"},
+      {"line":266,"stage":5,"input":1,"ordered":true,"sql":"select l.c2\nfrom stdin.tleft l\nleft join stdin.tright r\non l.c0 >= r.c0\nand l.c2 != r.c1\nand l.c2\norder by 1"}
+    ]
+  },
+  {
+    "source": "test/sql/join/test_nested_inequality.test",
+    "inputs": [
+      [{"i":0,"i2":0,"l3":[0,1,2]},{"i":1,"i2":1,"l3":[1,2,3]},{"i":2,"i2":0,"l3":[2,3,4]},{"i":3,"i2":1,"l3":[3,4,5]},{"i":4,"i2":0,"l3":[4,5,6]},{"i":5,"i2":1,"l3":[5,6,7]},{"i":6,"i2":0,"l3":[6,7,8]},{"i":7,"i2":1,"l3":[7,8,9]},{"i":8,"i2":0,"l3":[8,9,10]},{"i":9,"i2":1,"l3":[9,10,11]}],
+      [{"s":{"a":1}},{"s":{"a":2}},{"s":null},{"s":null},{"s":{"a":null}}]
+    ],
+    "cases": [
+      {"line":11,"stage":5,"input":0,"ordered":true,"sql":"select lhs.*, rhs.*\nfrom stdin lhs, stdin rhs\nwhere lhs.i2 = rhs.i2 and lhs.l3 <> rhs.l3\norder by lhs.i, rhs.i"},
+      {"line":58,"stage":5,"input":0,"ordered":true,"sql":"select lhs.*, rhs.*\nfrom stdin lhs, stdin rhs\nwhere lhs.i2 = rhs.i2 and lhs.l3 <= rhs.l3\norder by lhs.i, rhs.i"},
+      {"line":95,"stage":5,"input":0,"ordered":true,"sql":"select lhs.*, rhs.*\nfrom stdin lhs, stdin rhs\nwhere lhs.i2 = rhs.i2 and lhs.l3 < rhs.l3\norder by lhs.i, rhs.i"},
+      {"line":122,"stage":5,"input":0,"ordered":true,"sql":"select lhs.*, rhs.*\nfrom stdin lhs, stdin rhs\nwhere lhs.i2 = rhs.i2 and lhs.l3 >= rhs.l3\norder by lhs.i, rhs.i"},
+      {"line":159,"stage":5,"input":0,"ordered":true,"sql":"select lhs.*, rhs.*\nfrom stdin lhs, stdin rhs\nwhere lhs.i2 = rhs.i2 and lhs.l3 > rhs.l3\norder by lhs.i, rhs.i"},
+      {"line":199,"stage":5,"input":1,"ordered":true,"sql":"SELECT issue23927.s, sub0.s\nFROM stdin AS issue23927 \nINNER JOIN stdin AS sub0 \nON (issue23927.s <= sub0.s)\nORDER BY ALL"},
+      {"line":214,"stage":5,"input":1,"sql":"SELECT (issue23927.s < issue23927.s) \nFROM stdin AS issue23927 \nINNER JOIN stdin AS sub0 \nON (issue23927.s <= sub0.s)"},
+      {"line":227,"stage":5,"input":1,"ordered":true,"sql":"SELECT issue23927.s, sub0.s\nFROM stdin AS issue23927 \nINNER JOIN stdin AS sub0 \nON (issue23927.s <= sub0.s) \nWHERE NOT (issue23927.s < issue23927.s)\nORDER BY ALL"},
+      {"line":242,"stage":5,"input":1,"ordered":true,"sql":"SELECT issue23927.s, sub0.s\nFROM stdin AS issue23927 \nINNER JOIN stdin AS sub0 \nON (issue23927.s <= sub0.s) \nWHERE (issue23927.s < issue23927.s) IS NULL\nORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/join/test_predicate_binding.test",
+    "inputs": [
+      [{"id":-3,"name":"a","created_at":"a"},{"id":null,"name":"b","created_at":"b"}]
+    ],
+    "cases": [
+      {"line":22,"stage":5,"input":0,"sql":"SELECT t5.created_at\nFROM (SELECT 'YEAR' AS c0\n      FROM stdin AS t1 \n      INNER JOIN stdin AS t2 \n      ON t1.created_at <= t2.created_at\n      WHERE COALESCE(t1.id, t2.id) IS NOT NULL\n) AS sq4\nINNER JOIN stdin AS t5 \nON sq4.c0 = t5.created_at"},
+      {"line":33,"stage":5,"input":0,"sql":"SELECT t5.created_at\nFROM (SELECT 'YEAR' AS c0\n      FROM stdin AS t1 \n      INNER JOIN stdin AS t2 \n      ON t1.created_at = t2.created_at\n      WHERE COALESCE(t1.id, t2.id) IS NOT NULL\n) AS sq4\nINNER JOIN stdin AS t5 \nON sq4.c0 = t5.created_at"}
+    ]
+  },
+  {
+    "source": "test/sql/join/test_string_payload.test",
+    "inputs": [
+      {"test1":[{"i":1,"s1":"thisisareallylongstring","s2":"thisisareallylongstringtoo"}],"test2":[{"i":1,"s1":"longstringsarecool","s2":"coolerthanshortstrings"}]}
+    ],
+    "cases": [
+      {"line":21,"stage":5,"input":0,"sql":"SELECT t1.i, t1.s1, t1.s2, t2.s1, t2.s2 FROM stdin.test1 t1, stdin.test2 t2 WHERE t1.i = t2.i"}
+    ]
+  }
+]

@@ -1,0 +1,171 @@
+[
+  {
+    "source": "test/sql/order/limit_full_outer_join.test",
+    "inputs": [
+      {"integers":[{"i":1,"j":1},{"i":3,"j":3}],"integers2":[{"k":1,"l":10},{"k":2,"l":20}]}
+    ],
+    "cases": [
+      {"line":18,"stage":5,"input":0,"ordered":true,"sql":"SELECT i, j, k, l FROM stdin.integers FULL OUTER JOIN stdin.integers2 ON integers.i=integers2.k ORDER BY ALL LIMIT 2"},
+      {"line":24,"stage":5,"input":0,"sql":"SELECT COUNT(*) FROM (SELECT i, j, k, l FROM stdin.integers FULL OUTER JOIN stdin.integers2 ON integers.i=integers2.k LIMIT 2) tbl"}
+    ]
+  },
+  {
+    "source": "test/sql/order/order_by_all.test",
+    "inputs": [
+      [{"g":0,"i":1},{"g":0,"i":2},{"g":1,"i":3},{"g":1,"i":null}]
+    ],
+    "cases": [
+      {"line":16,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY ALL"},
+      {"line":24,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY * DESC"},
+      {"line":32,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY * DESC NULLS LAST"}
+    ]
+  },
+  {
+    "source": "test/sql/order/order_by_internal_5293.test",
+    "inputs": [
+      [{"a":"A","b":1},{"a":"B","b":3},{"a":"C","b":12},{"a":"A","b":5},{"a":"B","b":8},{"a":"C","b":9},{"a":"A","b":10},{"a":"B","b":20},{"a":"C","b":3}]
+    ],
+    "cases": [
+      {"line":22,"stage":1,"input":0,"sql":"from stdin order by a"}
+    ]
+  },
+  {
+    "source": "test/sql/order/test_limit.test",
+    "inputs": [
+      [{"a":11,"b":22},{"a":12,"b":21},{"a":13,"b":22}],
+      [{"i":1},{"i":2},{"i":3},{"i":4},{"i":5}],
+      [{"x":0},{"x":1},{"x":2},{"x":3},{"x":4},{"x":5},{"x":6},{"x":7},{"x":8},{"x":9}]
+    ],
+    "cases": [
+      {"line":13,"stage":1,"input":0,"sql":"SELECT a FROM stdin LIMIT 1"},
+      {"line":39,"stage":1,"input":0,"sql":"SELECT a FROM stdin LIMIT 1.25"},
+      {"line":51,"stage":1,"input":0,"fails":true,"sql":"SELECT a FROM stdin LIMIT a"},
+      {"line":57,"stage":4,"gaps":["arithmetic"],"input":0,"fails":true,"sql":"SELECT a FROM stdin LIMIT a+1"},
+      {"line":63,"stage":2,"input":0,"fails":true,"sql":"SELECT a FROM stdin LIMIT SUM(42)"},
+      {"line":69,"stage":5,"input":0,"fails":true,"sql":"SELECT a FROM stdin LIMIT row_number() OVER ()"},
+      {"line":175,"stage":3,"gaps":["subquery over a table"],"input":1,"sql":"SELECT * FROM stdin as int LIMIT (SELECT max(integers.i) FROM stdin AS integers where i > 5)"},
+      {"line":195,"stage":3,"gaps":["subquery over a table"],"input":1,"sql":"SELECT * FROM stdin as int LIMIT (SELECT NULL)"},
+      {"line":206,"stage":3,"gaps":["subquery over a table"],"input":1,"fails":true,"sql":"SELECT * FROM stdin as int LIMIT (SELECT -1)"},
+      {"line":212,"stage":3,"gaps":["subquery over a table"],"input":1,"fails":true,"sql":"SELECT * FROM stdin as int LIMIT (SELECT 'ab')"},
+      {"line":221,"stage":1,"input":2,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY x"},
+      {"line":235,"stage":1,"input":2,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY x OFFSET 5"},
+      {"line":245,"stage":3,"gaps":["subquery over a table"],"input":2,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY x OFFSET (SELECT 5)"},
+      {"line":255,"stage":3,"gaps":["subquery over a table"],"input":2,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY x LIMIT (SELECT 5)"},
+      {"line":265,"stage":3,"gaps":["subquery over a table"],"input":2,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY x LIMIT (SELECT 3) OFFSET (SELECT 3)"},
+      {"line":273,"stage":3,"gaps":["subquery over a table"],"input":2,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY x LIMIT 3 OFFSET (SELECT 3)"},
+      {"line":281,"stage":3,"gaps":["subquery over a table"],"input":2,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY x LIMIT (SELECT 3) OFFSET 3"},
+      {"line":289,"stage":3,"gaps":["subquery over a table"],"input":2,"fails":true,"sql":"SELECT * FROM stdin ORDER BY x LIMIT (SELECT -1)"},
+      {"line":295,"stage":3,"gaps":["subquery over a table"],"input":2,"fails":true,"sql":"SELECT * FROM stdin ORDER BY x OFFSET (SELECT -1)"}
+    ]
+  },
+  {
+    "source": "test/sql/order/test_nulls_first.test",
+    "inputs": [
+      [{"i":1},{"i":null}],
+      [{"i":1,"j":1},{"i":null,"j":1},{"i":1,"j":null}]
+    ],
+    "cases": [
+      {"line":22,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i NULLS FIRST"},
+      {"line":28,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i NULLS LAST"},
+      {"line":34,"stage":1,"input":0,"ordered":true,"sql":"SELECT 10 AS j, i FROM stdin ORDER BY j, i NULLS LAST"},
+      {"line":47,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i NULLS FIRST, j NULLS LAST"},
+      {"line":54,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i NULLS FIRST, j NULLS FIRST"},
+      {"line":61,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i NULLS LAST, j NULLS FIRST"},
+      {"line":69,"stage":5,"input":1,"ordered":true,"sql":"SELECT i, j, row_number() OVER (PARTITION BY i ORDER BY j NULLS FIRST) FROM stdin ORDER BY i NULLS FIRST, j NULLS FIRST"},
+      {"line":76,"stage":5,"input":1,"ordered":true,"sql":"SELECT i, j, row_number() OVER (PARTITION BY i ORDER BY j NULLS LAST) FROM stdin ORDER BY i NULLS FIRST, j NULLS FIRST"},
+      {"line":84,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i NULLS FIRST, j NULLS LAST LIMIT 2"},
+      {"line":90,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i NULLS LAST, j NULLS LAST LIMIT 2"}
+    ]
+  },
+  {
+    "source": "test/sql/order/test_order_by.test",
+    "inputs": [
+      [{"a":11,"b":22},{"a":12,"b":21},{"a":13,"b":22}]
+    ],
+    "cases": [
+      {"line":12,"stage":1,"input":0,"sql":"select b from stdin where a = 12"},
+      {"line":18,"stage":1,"input":0,"ordered":true,"sql":"SELECT b FROM stdin ORDER BY a DESC"},
+      {"line":25,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY a"},
+      {"line":32,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY a DESC"},
+      {"line":40,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY b, a"},
+      {"line":48,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY 2, 1"},
+      {"line":55,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY b DESC, a"},
+      {"line":62,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY b, a DESC"},
+      {"line":70,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY b, a DESC LIMIT 1"},
+      {"line":76,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY b, a DESC LIMIT 1 OFFSET 1"},
+      {"line":82,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY b, a DESC OFFSET 1"},
+      {"line":88,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b FROM stdin WHERE a < 13 ORDER BY b"},
+      {"line":94,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b FROM stdin WHERE a < 13 ORDER BY 2"},
+      {"line":100,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b FROM stdin WHERE a < 13 ORDER BY b DESC"},
+      {"line":106,"stage":1,"input":0,"ordered":true,"sql":"SELECT b, a FROM stdin WHERE a < 13 ORDER BY b DESC"},
+      {"line":113,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT b % 2 AS f, SUM(a) FROM stdin GROUP BY f ORDER BY b % 2"},
+      {"line":120,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT b % 2 AS f, a FROM stdin ORDER BY b % 2, a"},
+      {"line":128,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT b % 2 AS f, SUM(a) FROM stdin GROUP BY f ORDER BY f"},
+      {"line":134,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT b % 2 AS f, SUM(a) FROM stdin GROUP BY f ORDER BY 1"},
+      {"line":182,"stage":1,"input":0,"fails":true,"sql":"SELECT a FROM stdin ORDER BY 'hello world', a"}
+    ]
+  },
+  {
+    "source": "test/sql/order/test_order_by_exceptions.test",
+    "inputs": [
+      [{"a":11,"b":22},{"a":12,"b":21},{"a":13,"b":22}]
+    ],
+    "cases": [
+      {"line":13,"stage":1,"input":0,"fails":true,"sql":"SELECT a FROM stdin ORDER BY 2"},
+      {"line":20,"stage":1,"input":0,"fails":true,"sql":"SELECT a FROM stdin ORDER BY 'hello', a"}
+    ]
+  },
+  {
+    "source": "test/sql/order/test_order_by_non_ordinal_literal.test",
+    "inputs": [
+      [{"a":11,"b":22},{"a":12,"b":21},{"a":13,"b":22}]
+    ],
+    "cases": [
+      {"line":13,"stage":1,"input":0,"ordered":true,"sql":"SELECT a, b FROM stdin ORDER BY 1, 2"},
+      {"line":24,"stage":1,"input":0,"fails":true,"sql":"SELECT a FROM stdin ORDER BY NULL, a"},
+      {"line":29,"stage":1,"input":0,"fails":true,"sql":"SELECT a FROM stdin ORDER BY true, a"},
+      {"line":34,"stage":1,"input":0,"fails":true,"sql":"SELECT a FROM stdin ORDER BY false, a"},
+      {"line":44,"stage":1,"input":0,"ordered":true,"sql":"SELECT a FROM stdin ORDER BY CAST('a' AS VARCHAR), a"},
+      {"line":47,"stage":1,"gaps":["cast to another type"],"input":0,"ordered":true,"sql":"SELECT a FROM stdin ORDER BY CAST('t' AS BOOLEAN), a"},
+      {"line":50,"stage":1,"gaps":["cast to another type"],"input":0,"ordered":true,"sql":"SELECT a FROM stdin ORDER BY CAST('yes' AS BOOLEAN), a"},
+      {"line":76,"stage":5,"input":0,"fails":true,"sql":"SELECT DISTINCT ON (true) a, b FROM stdin ORDER BY a, b"},
+      {"line":81,"stage":5,"input":0,"fails":true,"sql":"SELECT DISTINCT ON (false) a, b FROM stdin ORDER BY a, b"},
+      {"line":87,"stage":5,"input":0,"fails":true,"sql":"SELECT DISTINCT ON (a) a, b FROM stdin ORDER BY true, a"}
+    ]
+  },
+  {
+    "source": "test/sql/order/test_order_pragma.test",
+    "inputs": [
+      [{"a":11,"b":22},{"a":12,"b":21},{"a":13,"b":22}]
+    ],
+    "cases": [
+      {"line":13,"stage":1,"input":0,"ordered":true,"sql":"SELECT a FROM stdin ORDER BY a"}
+    ]
+  },
+  {
+    "source": "test/sql/order/test_order_unnest.test",
+    "inputs": [
+      [{"s1":{"a":2.0,"b":"hello","c":[1,2]},"i":1,"s2":{"k":1,"j":false}},{"s1":{"a":1.0,"b":"yay","c":[10,20]},"i":42,"s2":{"k":2,"j":true}}]
+    ],
+    "cases": [
+      {"line":20,"stage":3,"input":0,"ordered":true,"sql":"SELECT UNNEST(s1), s1.a AS id FROM stdin ORDER BY id"},
+      {"line":26,"stage":1,"input":0,"ordered":true,"sql":"SELECT s1, s1.a FROM stdin ORDER BY 1"},
+      {"line":32,"stage":3,"input":0,"ordered":true,"sql":"SELECT UNNEST(s1), s1.a AS id FROM stdin ORDER BY 1"},
+      {"line":38,"stage":3,"input":0,"ordered":true,"sql":"SELECT UNNEST(s1), UNNEST(s2), i FROM stdin ORDER BY i"},
+      {"line":44,"stage":3,"input":0,"ordered":true,"sql":"SELECT UNNEST(s1), UNNEST(s2), i FROM stdin ORDER BY 2 DESC"},
+      {"line":50,"stage":3,"input":0,"ordered":true,"sql":"SELECT i, UNNEST(s1), UNNEST(s2) FROM stdin ORDER BY 5 DESC"}
+    ]
+  },
+  {
+    "source": "test/sql/order/top_n_limit_zero.test",
+    "inputs": [
+      [{"vp_rowid":1,"c0":true,"c1":null,"c2":null},{"vp_rowid":2,"c0":true,"c1":false,"c2":42}],
+      {"l":[{"vp_rowid":1,"c2":null},{"vp_rowid":2,"c2":42}],"r":[{"vp_rowid":1,"c0":true,"c1":null},{"vp_rowid":2,"c0":true,"c1":false}]}
+    ],
+    "cases": [
+      {"line":24,"stage":1,"input":0,"ordered":true,"sql":"SELECT c2 FROM stdin ORDER BY vp_rowid LIMIT 0"},
+      {"line":28,"stage":1,"input":0,"ordered":true,"sql":"SELECT c2 FROM stdin ORDER BY vp_rowid LIMIT 0 OFFSET 1"},
+      {"line":36,"stage":5,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT sub.c2\nFROM (\n    SELECT l.vp_rowid, r.c0, r.c1, l.c2\n    FROM stdin.l\n    JOIN stdin.r ON l.vp_rowid = r.vp_rowid\n    WHERE NOT EXISTS (SELECT 1 FROM stdin.r rx WHERE rx.vp_rowid = l.vp_rowid AND rx.vp_rowid <> l.vp_rowid)\n) sub\nORDER BY sub.vp_rowid\nLIMIT 0"}
+    ]
+  }
+]

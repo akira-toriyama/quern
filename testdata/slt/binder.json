@@ -1,0 +1,317 @@
+[
+  {
+    "source": "test/sql/binder/alias_qualification_errors.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":7,"stage":4,"gaps":["arithmetic"],"input":0,"fails":true,"sql":"SELECT alias.x + 1 AS y, 1 AS x FROM stdin"},
+      {"line":13,"stage":1,"input":0,"fails":true,"sql":"SELECT alias.nope FROM stdin"},
+      {"line":19,"stage":3,"gaps":["subquery over a table"],"input":0,"fails":true,"sql":"SELECT (SELECT 1) AS x, alias.x FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/alias_qualification_group_by.test",
+    "inputs": [
+      [{"g":1},{"g":1},{"g":2}]
+    ],
+    "cases": [
+      {"line":34,"stage":2,"input":0,"ordered":true,"sql":"SELECT g AS x, COUNT(*) c FROM stdin AS alias\nGROUP BY alias.g\nORDER BY x"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/alias_qualification_having.test",
+    "inputs": [
+      [{"g":1},{"g":1},{"g":2}]
+    ],
+    "cases": [
+      {"line":46,"stage":2,"input":0,"ordered":true,"sql":"SELECT g AS x, COUNT(*) c FROM stdin AS alias\nGROUP BY alias.g\nHAVING alias.c = 2\nORDER BY x"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/alias_qualification_order_by.test",
+    "inputs": [
+      [{"v":20},{"v":10}]
+    ],
+    "cases": [
+      {"line":40,"stage":1,"input":0,"ordered":true,"sql":"SELECT v AS x FROM stdin AS alias\nORDER BY alias.v"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/alias_qualification_select_projection.test",
+    "inputs": [
+      [{"col1":11,"col2":22}],
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":96,"stage":1,"input":0,"sql":"SELECT alias.col1, alias.col2 FROM stdin AS alias"},
+      {"line":103,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT col1 * 10 AS col2, alias.col2 AS projected_col2 FROM stdin AS alias"},
+      {"line":109,"stage":4,"input":1,"sql":"SELECT 'AbC' AS s, alias.s.lower() FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/alias_qualification_where.test",
+    "inputs": [
+      [{"v":10},{"v":20}]
+    ],
+    "cases": [
+      {"line":38,"stage":1,"input":0,"ordered":true,"sql":"SELECT v AS x FROM stdin AS alias\nWHERE alias.v > 10\nORDER BY v"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/column_ref_as_alias.test",
+    "inputs": [
+      {"ss_items":[{"item_id":1,"ss_item_rev":10}],"cs_items":[{"item_id":1,"cs_item_rev":100}]}
+    ],
+    "cases": [
+      {"line":12,"stage":5,"input":0,"ordered":true,"sql":"select ss_items.item_id\nfrom stdin.ss_items,stdin.cs_items\nwhere ss_items.item_id = cs_items.item_id\norder by item_id"},
+      {"line":20,"stage":5,"input":0,"fails":true,"sql":"select ss_items.item_id, cs_items.item_id\nfrom stdin.ss_items,stdin.cs_items\nwhere ss_items.item_id = cs_items.item_id\norder by item_id"},
+      {"line":28,"stage":5,"input":0,"fails":true,"sql":"select ss_items.item_id\nfrom stdin.ss_items,stdin.cs_items\nwhere ss_items.item_id = cs_items.item_id\ngroup by item_id"},
+      {"line":37,"stage":5,"input":0,"fails":true,"sql":"select item_id\nfrom stdin.ss_items,stdin.cs_items\nwhere ss_items.item_id = cs_items.item_id"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/column_value_alias_group.test",
+    "inputs": [
+      [{"a":2},{"a":1},{"a":3}]
+    ],
+    "cases": [
+      {"line":13,"stage":2,"input":0,"sql":"select a as \"user\" from stdin group by \"user\""},
+      {"line":21,"stage":2,"input":0,"sql":"select a as \"user\" from stdin group by \"user\" having \"user\"=1"},
+      {"line":27,"stage":1,"input":0,"ordered":true,"sql":"select a as \"user\" from stdin order by \"user\""},
+      {"line":35,"stage":2,"input":0,"ordered":true,"sql":"select a as \"user\" from stdin group by \"user\" order by \"user\""}
+    ]
+  },
+  {
+    "source": "test/sql/binder/duplicate_alias.test",
+    "inputs": [
+      [{"i":42}]
+    ],
+    "cases": [
+      {"line":13,"stage":5,"input":0,"sql":"SELECT COUNT(*) FROM stdin, stdin"},
+      {"line":35,"stage":5,"input":0,"fails":true,"sql":"SELECT t.i FROM stdin AS t, stdin AS t"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/function_chaining_19035.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":26,"stage":4,"gaps":["arithmetic","list literal"],"input":0,"sql":"select list_transform(\n           [1,2,3],\n           lambda x: list_max(\n                list_transform([4,5,6], lambda y: y + x)\n           )) as result FROM stdin"},
+      {"line":57,"stage":4,"gaps":["list literal"],"input":0,"sql":"select ['a a ', ' b ', ' cc'].list_transform(lambda x: nullif(trim(x), '')) as trimmed_and_nulled FROM stdin"},
+      {"line":62,"stage":4,"gaps":["list literal"],"input":0,"sql":"select ['a a ', ' b ', ' cc'].list_transform(lambda x: x.trim().nullif('')) as trimmed_and_nulled FROM stdin"},
+      {"line":67,"stage":4,"gaps":["list literal"],"input":0,"sql":"select ['a a ', ' b ', ' cd'].list_transform(lambda x: x.trim().nullif('').reverse()) as trimmed_and_nulled FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/group_by_incremental_alias.test",
+    "inputs": [
+      [{"function_name":"my_name"}]
+    ],
+    "cases": [
+      {"line":9,"stage":4,"input":0,"sql":"select\n    function_name as raw,\n    replace(raw, '_', ' ') as prettier\nfrom stdin\ngroup by all"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/not_similar_to.test",
+    "inputs": [
+      [{"a":"d","b":"e","c":"f"}],
+      [{"c0":"0.1"}],
+      [{"one":1}],
+      [{"col1":1,"col2":2,"k":3}]
+    ],
+    "cases": [
+      {"line":10,"stage":4,"input":0,"sql":"select * similar to '(a|c)' from stdin"},
+      {"line":16,"stage":4,"input":0,"sql":"select * not similar to '(a|c)' from stdin"},
+      {"line":22,"stage":4,"input":0,"sql":"SELECT * similar to 'b' FROM (select * not similar to '(a|c)' from stdin)"},
+      {"line":27,"stage":4,"input":0,"fails":true,"sql":"SELECT * similar to 'a' FROM (select * not similar to '(a|c)' from stdin)"},
+      {"line":39,"stage":4,"input":1,"sql":"SELECT * FROM stdin AS t0 WHERE REGEXP_MATCHES(t0.c0, '1')"},
+      {"line":44,"stage":4,"input":1,"sql":"SELECT * FROM stdin AS t0 WHERE NOT REGEXP_MATCHES(t0.c0, '1')"},
+      {"line":49,"stage":4,"input":2,"sql":"SELECT 'aaa' NOT SIMILAR TO '[b-z]{3}' FROM stdin"},
+      {"line":60,"stage":1,"input":3,"sql":"SELECT * LIKE 'col%' FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/old_implicit_cast.test",
+    "inputs": [
+      [{"i":42,"v":"5"}]
+    ],
+    "cases": [
+      {"line":9,"stage":1,"input":0,"fails":true,"sql":"SELECT i >= v FROM stdin"},
+      {"line":14,"stage":1,"input":0,"fails":true,"sql":"SELECT i[1] FROM stdin"},
+      {"line":19,"stage":4,"gaps":["list literal"],"input":0,"fails":true,"sql":"SELECT [i, v] FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/qualified_alias_method_call.test",
+    "inputs": [
+      [{"a":1,"b":"hello"},{"a":2,"b":"world"},{"a":3,"b":"foo"}]
+    ],
+    "cases": [
+      {"line":13,"stage":4,"input":0,"ordered":true,"sql":"SELECT a, b || '!' AS greeting FROM stdin GROUP BY a, b HAVING greeting.lower() != 'foo!' ORDER BY a"},
+      {"line":20,"stage":4,"input":0,"ordered":true,"sql":"SELECT a, b || '!' AS greeting FROM stdin GROUP BY a, b HAVING alias.greeting.lower() != 'foo!' ORDER BY a"},
+      {"line":27,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT a, (a*10)::VARCHAR AS big FROM stdin WHERE big.length() > 1 ORDER BY a"},
+      {"line":35,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT a, (a*10)::VARCHAR AS big FROM stdin WHERE alias.big.length() > 1 ORDER BY a"},
+      {"line":59,"stage":4,"input":0,"ordered":true,"sql":"SELECT a, b AS x, alias.x.upper() AS y FROM stdin ORDER BY a"},
+      {"line":67,"stage":2,"input":0,"ordered":true,"sql":"SELECT a, sum(a) AS total FROM stdin GROUP BY a HAVING alias.total > 1 ORDER BY a"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/string_literal_binding.test",
+    "inputs": [
+      [{"one":1}],
+      [{"date":"2023-08-01","value":"1"},{"date":"2023-08-02","value":"2"},{"date":"2023-08-03","value":"3"},{"date":"2023-08-04","value":"4"},{"date":"2023-08-05","value":"5"},{"date":"2023-08-06","value":"6"},{"date":"2023-08-07","value":"7"}]
+    ],
+    "cases": [
+      {"line":9,"stage":1,"input":0,"sql":"select '01'=1 FROM stdin"},
+      {"line":20,"stage":1,"gaps":["a type in front of a string"],"input":0,"sql":"select date '1992-01-01'>'1991-01-01' FROM stdin"},
+      {"line":26,"stage":1,"gaps":["a type in front of a string"],"input":0,"sql":"select date '2023-12-11' < '2023-12-11 15:54:45.119' FROM stdin"},
+      {"line":41,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE date >= '2023-08-05 00:00:00' AND date < '2023-08-06 00:00:00'"},
+      {"line":47,"stage":1,"input":0,"sql":"SELECT '[hello]'[1] FROM stdin"},
+      {"line":52,"stage":2,"input":0,"sql":"SELECT list('hello world') FROM stdin"},
+      {"line":58,"stage":1,"input":0,"sql":"select 1 IN ('1', '2') FROM stdin"},
+      {"line":64,"stage":1,"input":0,"sql":"SELECT COALESCE(1, '1') FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/table_alias_single_quotes.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":15,"stage":2,"gaps":["column names after a table alias"],"input":0,"ordered":true,"sql":"SELECT t.k FROM stdin AS 't'('k') ORDER BY ALL"},
+      {"line":23,"stage":2,"gaps":["column names after a table alias"],"input":0,"ordered":true,"sql":"SELECT t.k FROM stdin t('k') ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/table_view_alias.test",
+    "inputs": [
+      [{"c":42}]
+    ],
+    "cases": [
+      {"line":31,"stage":1,"input":0,"fails":true,"sql":"SELECT s1.x.c FROM stdin AS x"},
+      {"line":36,"stage":1,"input":0,"fails":true,"sql":"SELECT s1.v.c FROM stdin AS x"},
+      {"line":41,"stage":1,"input":0,"fails":true,"sql":"SELECT s1.v.c FROM stdin AS v"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/test_alias.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}],
+      [{"a":42,"b":10},{"a":43,"b":100}]
+    ],
+    "cases": [
+      {"line":15,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT i % 2 AS p, SUM(i) AS sum_i FROM stdin GROUP BY p ORDER BY 1"},
+      {"line":27,"stage":4,"gaps":["arithmetic","number function"],"input":0,"ordered":true,"sql":"SELECT i + 1 + 1 + 1 AS k, abs(i) AS l FROM stdin WHERE i=1 ORDER BY 1"},
+      {"line":54,"stage":4,"gaps":["arithmetic"],"input":1,"ordered":true,"sql":"SELECT a, b, a * 2 AS c, b * (a * 2) AS d FROM stdin ORDER BY a"},
+      {"line":68,"stage":1,"input":0,"sql":"select i as b, b as c, c as d, d as e from stdin where e = 3"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/test_alias_map_in_subquery.test",
+    "inputs": [
+      [{"example":"hello"}]
+    ],
+    "cases": [
+      {"line":13,"stage":3,"gaps":["subquery over a table"],"input":0,"sql":"SELECT (WITH keys AS (\n    \t\tSELECT example AS k\n    \t), nonNull AS (\n    \t\tSELECT keys.k, example AS v\n    \t\tFROM keys\n    \t\tWHERE v IS NOT NULL\n    \t)\n    \tSELECT nonNull.v\n    \tFROM nonNull\n)\nFROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/test_case_insensitive_binding.test",
+    "inputs": [
+      [{"HeLlO":1}]
+    ],
+    "cases": [
+      {"line":15,"stage":1,"input":0,"sql":"SELECT HeLlO FROM stdin"},
+      {"line":21,"stage":1,"input":0,"sql":"SELECT \"HeLlO\" FROM stdin"},
+      {"line":48,"stage":1,"input":0,"sql":"SELECT test.HeLlO FROM stdin AS test"},
+      {"line":54,"stage":1,"input":0,"sql":"SELECT test.\"HeLlO\" FROM stdin AS test"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/test_function_chaining_alias.test",
+    "inputs": [
+      [{"one":1}],
+      [{"v":">>%Test<<"},{"v":"%FUNCTION%"},{"v":"Chaining"}],
+      [{"v":"Test Function Chaining Alias"}]
+    ],
+    "cases": [
+      {"line":6,"stage":4,"input":0,"sql":"SELECT 'test' || ' more testing' AS added, added.substr(5) AS my_substr FROM stdin"},
+      {"line":17,"stage":4,"input":1,"sql":"SELECT v.lower() FROM stdin"},
+      {"line":26,"stage":4,"input":1,"fails":true,"sql":"SELECT\n\tv.trim('><') AS trim_inequality,\n\tonly_alphabet.lower() AS lower,\n\ttrim_inequality.replace('%', '') AS only_alphabet,\nFROM stdin"},
+      {"line":35,"stage":4,"input":1,"sql":"SELECT\n\tv.trim('><') AS trim_inequality,\n\ttrim_inequality.replace('%', '') AS only_alphabet,\n\tonly_alphabet.lower() AS lower\nFROM stdin"},
+      {"line":65,"stage":4,"input":2,"sql":"SELECT\n\tv.split(' ')::VARCHAR strings,\n\tstrings.lower() lower,\n\tlower.upper() upper\nFROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/test_having_alias.test",
+    "inputs": [
+      [{"i":0},{"i":1},{"i":2},{"i":3},{"i":4}]
+    ],
+    "cases": [
+      {"line":10,"stage":2,"input":0,"ordered":true,"sql":"SELECT i, COUNT(*) AS k FROM stdin GROUP BY i HAVING k=1 ORDER BY i"},
+      {"line":20,"stage":2,"input":0,"fails":true,"sql":"SELECT i, COUNT(*) AS k FROM stdin AS integers GROUP BY i HAVING integers.k=1 ORDER BY i"},
+      {"line":26,"stage":2,"input":0,"sql":"SELECT 1 AS i, COUNT(*) FROM stdin GROUP BY i HAVING i=2"},
+      {"line":32,"stage":2,"input":0,"ordered":true,"sql":"SELECT i AS j, COUNT(*) AS i FROM stdin AS integers GROUP BY j HAVING integers.i=1 ORDER BY i"},
+      {"line":38,"stage":2,"input":0,"ordered":true,"sql":"SELECT i AS j, COUNT(*) AS i FROM stdin GROUP BY j HAVING j=1 ORDER BY i"},
+      {"line":43,"stage":2,"input":0,"sql":"SELECT COUNT(i) AS j FROM stdin HAVING j=5"},
+      {"line":49,"stage":2,"input":0,"sql":"SELECT COUNT(i) AS i FROM stdin HAVING i=5"},
+      {"line":54,"stage":2,"input":0,"sql":"SELECT COUNT(i) AS i FROM stdin GROUP BY i HAVING i=5"},
+      {"line":58,"stage":2,"input":0,"ordered":true,"sql":"SELECT COUNT(i) AS i FROM stdin HAVING i=5 ORDER BY i"},
+      {"line":64,"stage":2,"input":0,"sql":"SELECT COUNT(i) AS j FROM stdin HAVING j=j"},
+      {"line":76,"stage":2,"input":0,"fails":true,"sql":"SELECT COUNT(i) AS i FROM stdin AS integers HAVING integers.i=5 ORDER BY i"},
+      {"line":82,"stage":4,"gaps":["arithmetic"],"input":0,"fails":true,"sql":"SELECT i + i AS i FROM stdin HAVING i=5 ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/test_implicit_struct_pack.test",
+    "inputs": [
+      [{"i":0},{"i":1},{"i":2}],
+      {"main":[{"test":3}],"test":[{"i":0},{"i":1},{"i":2}]},
+      {"structs":[{"main":{"test":4}}],"test":[{"i":0},{"i":1},{"i":2}]}
+    ],
+    "cases": [
+      {"line":9,"stage":1,"input":0,"sql":"select test from stdin AS test"},
+      {"line":23,"stage":1,"input":0,"sql":"SELECT t FROM stdin AS t"},
+      {"line":26,"stage":3,"input":0,"sql":"select t from (SELECT * FROM stdin) AS t"},
+      {"line":30,"stage":1,"input":0,"fails":true,"sql":"select main.test from stdin t"},
+      {"line":34,"stage":1,"input":0,"fails":true,"sql":"select main.t from stdin t"},
+      {"line":53,"stage":5,"input":1,"sql":"select main.test from stdin.main, stdin.test"},
+      {"line":60,"stage":5,"input":1,"sql":"select test from stdin.main, stdin.test"},
+      {"line":73,"stage":5,"input":2,"sql":"select main.test from stdin.structs, stdin.test"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/test_in_with_collate.test",
+    "inputs": [
+      [{"str":"ABCDE"},{"str":"aBcDe"},{"str":"àbcdë"},{"str":"ÀbCdÈ"}]
+    ],
+    "cases": [
+      {"line":23,"stage":1,"input":0,"sql":"select * from stdin where str in ('AbCdE')"},
+      {"line":50,"stage":1,"input":0,"sql":"select * from stdin where str not in ('abcde')"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/test_null_type_propagation.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":7,"stage":1,"input":0,"sql":"SELECT NULL FROM stdin"},
+      {"line":179,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT [NULL] FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/binder/test_select_clause_alias.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3}]
+    ],
+    "cases": [
+      {"line":13,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT i + 1 AS a, a + 1 AS b FROM stdin ORDER BY b"},
+      {"line":21,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT i + 1 AS a, a + a AS b, b + b AS c, c + c AS d FROM stdin ORDER BY b"},
+      {"line":29,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT i + 1 AS i, i + 1 AS b FROM stdin ORDER BY b"},
+      {"line":37,"stage":4,"gaps":["arithmetic"],"input":0,"fails":true,"sql":"SELECT a + 1 AS b, i + 1 AS a FROM stdin"}
+    ]
+  }
+]

@@ -1,0 +1,89 @@
+[
+  {
+    "source": "test/sql/json/issues/issue13948.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":8,"stage":3,"input":0,"sql":"SELECT '{\"Status / SubStatus\": \"test\"}' -> 'Status / SubStatus' FROM stdin"},
+      {"line":23,"stage":3,"input":0,"sql":"SELECT '{\"\\\"Status / SubStatus\\\"\": \"test\"}' -> '\"Status / SubStatus\"' FROM stdin"},
+      {"line":37,"stage":3,"input":0,"sql":"SELECT '{\"Status / SubStatus\": \"test\"}' -> '$.\"Status / SubStatus\"' FROM stdin"},
+      {"line":51,"stage":3,"input":0,"sql":"SELECT '[1, 2, 3]'->0 FROM stdin"},
+      {"line":65,"stage":3,"input":0,"sql":"SELECT '[1, 2, 3]'->'0' FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/json/issues/issue14245.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":8,"stage":3,"input":0,"sql":"SELECT '{ \"foo\": [\"bar\", \"baz\"], \"\": 0 }' -> '/' FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/json/issues/large_quoted_string_constant.test",
+    "inputs": [
+      [{"id":3,"json":"[\n    {\n        \"id\": \"0001\",\n        \"type\": \"donut\",\n        \"name\": \"Cake\",\n        \"ppu\": 0.55,\n        \"batters\":\n            {\n                \"batter\":\n                    [\n                        { \"id\": \"1001\", \"type\": \"Regular\" },\n                        { \"id\": \"1002\", \"type\": \"Chocolate\" },\n                        { \"id\": \"1003\", \"type\": \"Blueberry\" },\n                        { \"id\": \"1004\", \"type\": \"Devil's Food\" }\n                    ]\n            },\n        \"topping\":\n            [\n                { \"id\": \"5001\", \"type\": \"None\" },\n                { \"id\": \"5002\", \"type\": \"Glazed\" },\n                { \"id\": \"5005\", \"type\": \"Sugar\" },\n                { \"id\": \"5007\", \"type\": \"Powdered Sugar\" },\n                { \"id\": \"5006\", \"type\": \"Chocolate with Sprinkles\" },\n                { \"id\": \"5003\", \"type\": \"Chocolate\" },\n                { \"id\": \"5004\", \"type\": \"Maple\" }\n            ]\n    },\n    {\n        \"id\": \"0002\",\n        \"type\": \"donut\",\n        \"name\": \"Raised\",\n        \"ppu\": 0.55,\n        \"batters\":\n            {\n                \"batter\":\n                    [\n                        { \"id\": \"1001\", \"type\": \"Regular\" }\n                    ]\n            },\n        \"topping\":\n            [\n                { \"id\": \"5001\", \"type\": \"None\" },\n                { \"id\": \"5002\", \"type\": \"Glazed\" },\n                { \"id\": \"5005\", \"type\": \"Sugar\" },\n                { \"id\": \"5003\", \"type\": \"Chocolate\" },\n                { \"id\": \"5004\", \"type\": \"Maple\" }\n            ]\n    },\n    {\n        \"id\": \"0003\",\n        \"type\": \"donut\",\n        \"name\": \"Old Fashioned\",\n        \"ppu\": 0.55,\n        \"batters\":\n            {\n                \"batter\":\n                    [\n                        { \"id\": \"1001\", \"type\": \"Regular\" },\n                        { \"id\": \"1002\", \"type\": \"Chocolate\" }\n                    ]\n            },\n        \"topping\":\n            [\n                { \"id\": \"5001\", \"type\": \"None\" },\n                { \"id\": \"5002\", \"type\": \"Glazed\" },\n                { \"id\": \"5003\", \"type\": \"Chocolate\" },\n                { \"id\": \"5004\", \"type\": \"Maple\" }\n            ]\n    }\n    ]","src":"https://adobe.github.io/Spry/samples/data_region/JSONDataSetSample.html"}]
+    ],
+    "cases": [
+      {"line":82,"stage":1,"input":0,"sql":"SELECT len(json) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/json/scalar/test_json_arrow_chain_precedence.test",
+    "inputs": [
+      [{"r":true}]
+    ],
+    "cases": [
+      {"line":153,"stage":1,"input":0,"sql":"SELECT r FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/json/scalar/test_json_decimal_no_integer_digits.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":15,"stage":3,"gaps":["cast to another type"],"input":0,"sql":"SELECT to_json('0.5'::DECIMAL(16,16)), to_json('0.5'::DECIMAL(18,18)), to_json('0.5'::DECIMAL(19,19)), to_json('0.5'::DECIMAL(38,38)) FROM stdin"},
+      {"line":21,"stage":3,"gaps":["cast to another type"],"input":0,"sql":"SELECT to_json('0'::DECIMAL(18,18)), to_json('-0.000000000000000001'::DECIMAL(18,18)), to_json('0.999999999999999999'::DECIMAL(18,18)), to_json(NULL::DECIMAL(18,18)) FROM stdin"},
+      {"line":47,"stage":3,"gaps":["cast to another type"],"input":0,"sql":"SELECT to_json('0.5'::DECIMAL(19,18)), to_json('12.5'::DECIMAL(18,2)), to_json('0.5'::DECIMAL(3,3)) FROM stdin"},
+      {"line":53,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT '0.5'::DECIMAL(18,18)::VARCHAR FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/json/scalar/test_json_extract.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":328,"stage":3,"input":0,"sql":"select '{\"\\\"duck\\\"\": 42}'->'$.\"\\\"duck\\\"\"' FROM stdin"},
+      {"line":333,"stage":3,"input":0,"sql":"select '{\"\\\"du\\\\ck\\\"\": 42}'->'$.\"\\\"du\\\\ck\\\"\"' FROM stdin"},
+      {"line":338,"stage":3,"input":0,"sql":"select '{\"\\\"du\\\\ck\\\"\": 42}'->'$.\"\\\"du\\ck\\\"\"' FROM stdin"},
+      {"line":343,"stage":3,"input":0,"sql":"select '{\"du\\\\ck\": 42}'->'$.du\\ck' FROM stdin"},
+      {"line":349,"stage":3,"input":0,"sql":"select '{\"\\\"du\\nck\\\"\": 42}'->'$.\"\\\"du\\nck\\\"\"' FROM stdin"},
+      {"line":355,"stage":4,"input":0,"sql":"select '{\"\\\"du\\nck\\\"\": 42}'->('$.\"\\\"du' || chr(10) || 'ck\\\"\"') FROM stdin"},
+      {"line":361,"stage":3,"input":0,"sql":"select '{\"duck\":null}'->'$.duck' FROM stdin"},
+      {"line":367,"stage":3,"input":0,"sql":"select '{\"duck\":null}'->>'$.duck' FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/json/table/read_json_dates.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":344,"stage":1,"input":0,"fails":true,"sql":"SELECT strptime('2026-04-01T06:03:00+00:01', '%Y-%m-%dT%H:%M:%S') FROM stdin"},
+      {"line":349,"stage":1,"input":0,"fails":true,"sql":"SELECT strptime('2026-04-01T06:03:00Z', '%Y-%m-%dT%H:%M:%S') FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/json/table/read_json_decimal.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":110,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('1.005' AS DECIMAL(4,2)) FROM stdin"}
+    ]
+  }
+]

@@ -1,0 +1,123 @@
+[
+  {
+    "source": "test/sql/peg_parser/escape_string.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":16,"stage":1,"input":0,"sql":"SELECT E'a\\'b\\'c' = 'a''b''c' FROM stdin"},
+      {"line":21,"stage":1,"input":0,"sql":"SELECT E'\\\\' = '\\' FROM stdin"},
+      {"line":26,"stage":1,"input":0,"sql":"SELECT E'\\\\\\\\' = '\\\\' FROM stdin"},
+      {"line":31,"stage":4,"input":0,"sql":"SELECT e'\\033' = chr(27) FROM stdin"},
+      {"line":36,"stage":4,"input":0,"sql":"SELECT e'\\7' = chr(7) FROM stdin"},
+      {"line":46,"stage":1,"input":0,"sql":"SELECT e'\\x41' = 'A' FROM stdin"},
+      {"line":51,"stage":1,"input":0,"sql":"SELECT e'\\101' = 'A' FROM stdin"},
+      {"line":56,"stage":1,"input":0,"sql":"SELECT e'\\x' = 'x' FROM stdin"},
+      {"line":61,"stage":4,"input":0,"sql":"SELECT e'\\b' = chr(8) FROM stdin"},
+      {"line":66,"stage":4,"input":0,"sql":"SELECT e'\\f' = chr(12) FROM stdin"},
+      {"line":71,"stage":4,"input":0,"sql":"SELECT e'\\n' = chr(10) FROM stdin"},
+      {"line":76,"stage":1,"input":0,"sql":"SELECT e'\\1012' = 'A2' FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/peg_parser/fuzzer/new_parser_failure_0076.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":1,"input":0,"sql":"SELECT 1 IN (1, 2) IN (TRUE, FALSE) FROM stdin"},
+      {"line":11,"stage":1,"input":0,"sql":"SELECT 3 IN (1, 2) IN (FALSE) FROM stdin"},
+      {"line":16,"stage":1,"input":0,"sql":"SELECT 1 IN (1, 2) NOT IN (FALSE) FROM stdin"},
+      {"line":21,"stage":1,"gaps":["between"],"input":0,"sql":"SELECT 1 IN (1, 2) BETWEEN FALSE AND TRUE FROM stdin"},
+      {"line":26,"stage":1,"gaps":["between"],"input":0,"sql":"SELECT 1 IN (1, 2) NOT BETWEEN FALSE AND TRUE FROM stdin"},
+      {"line":31,"stage":1,"gaps":["between"],"input":0,"sql":"SELECT 1 IN (1) IN (TRUE) BETWEEN FALSE AND TRUE FROM stdin"},
+      {"line":36,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT 1 IN [1, 2] IN (TRUE) FROM stdin"},
+      {"line":41,"stage":5,"input":0,"sql":"SELECT 1 IN (SELECT 1) IN (TRUE) FROM stdin"},
+      {"line":46,"stage":1,"input":0,"sql":"SELECT NOT 1 IN (1) IN (TRUE) FROM stdin"},
+      {"line":51,"stage":1,"input":0,"sql":"SELECT 1 IN (1) IN (FALSE) = FALSE FROM stdin"},
+      {"line":56,"stage":1,"input":0,"sql":"SELECT FALSE OR 0 IN (1) IN (FALSE) AND TRUE FROM stdin"},
+      {"line":61,"stage":1,"input":0,"fails":true,"sql":"SELECT 1 IN (1) LIKE 'true' FROM stdin"},
+      {"line":71,"stage":1,"gaps":["between"],"input":0,"sql":"SELECT (1 BETWEEN 0 AND 2) IN (TRUE) FROM stdin"},
+      {"line":81,"stage":1,"input":0,"sql":"SELECT 'a' LIKE 'a' ESCAPE '' = TRUE FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/peg_parser/identifier.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":1,"input":0,"sql":"SELECT 1 a FROM stdin"},
+      {"line":11,"stage":1,"input":0,"sql":"SELECT 1 A1 FROM stdin"},
+      {"line":16,"stage":1,"input":0,"sql":"SELECT 1 _abc FROM stdin"},
+      {"line":21,"stage":1,"input":0,"sql":"SELECT 1 _ FROM stdin"},
+      {"line":31,"stage":1,"input":0,"sql":"SELECT 1 a_1 FROM stdin"},
+      {"line":36,"stage":1,"input":0,"sql":"SELECT 1 a_b FROM stdin"},
+      {"line":41,"stage":1,"input":0,"sql":"SELECT 1 abc123 FROM stdin"},
+      {"line":46,"stage":1,"input":0,"sql":"SELECT 1 a$c FROM stdin"},
+      {"line":51,"stage":1,"input":0,"sql":"SELECT 1 a$1 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/peg_parser/peg_syntax_error.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":136,"stage":4,"gaps":["slice"],"input":0,"sql":"SELECT ('abcd'::VARCHAR)[1:3] FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/peg_parser/qualified_operator.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"select 1 OPERATOR(main.+) 2 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/peg_parser/transformer/between_asymmetric.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":1,"gaps":["between"],"input":0,"sql":"SELECT 5 BETWEEN ASYMMETRIC 1 AND 10 FROM stdin"},
+      {"line":11,"stage":1,"gaps":["between"],"input":0,"sql":"SELECT 5 NOT BETWEEN ASYMMETRIC 1 AND 10 FROM stdin"},
+      {"line":16,"stage":1,"gaps":["between"],"input":0,"sql":"SELECT 5 BETWEEN 1 AND 10 FROM stdin"},
+      {"line":21,"stage":1,"gaps":["between"],"input":0,"sql":"SELECT 5 BETWEEN ASYMMETRIC 10 AND 1 FROM stdin"},
+      {"line":26,"stage":1,"gaps":["between"],"input":0,"sql":"SELECT 5 NOT BETWEEN ASYMMETRIC 10 AND 1 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/peg_parser/transformer/is_predicate_operators.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":1,"input":0,"sql":"SELECT 1 IS NULL = FALSE FROM stdin"},
+      {"line":11,"stage":1,"input":0,"sql":"SELECT 1 IS NOT NULL = TRUE FROM stdin"},
+      {"line":16,"stage":1,"input":0,"sql":"SELECT NULL ISNULL = TRUE FROM stdin"},
+      {"line":21,"stage":1,"input":0,"sql":"SELECT NULL NOTNULL = FALSE FROM stdin"},
+      {"line":26,"stage":1,"input":0,"sql":"SELECT 1 IS UNKNOWN = FALSE FROM stdin"},
+      {"line":31,"stage":4,"input":0,"sql":"SELECT 1 IS NULL || '' FROM stdin"},
+      {"line":36,"stage":1,"input":0,"sql":"SELECT 1 IS DISTINCT FROM 2 FROM stdin"},
+      {"line":41,"stage":1,"input":0,"sql":"SELECT 1 IS NOT DISTINCT FROM 1 FROM stdin"},
+      {"line":46,"stage":1,"input":0,"sql":"SELECT 1 = 1 IS DISTINCT FROM FALSE FROM stdin"},
+      {"line":51,"stage":1,"input":0,"sql":"SELECT 1 IS NULL IS DISTINCT FROM TRUE FROM stdin"},
+      {"line":56,"stage":1,"input":0,"sql":"SELECT 1 IS NOT NULL IS NOT DISTINCT FROM TRUE FROM stdin"},
+      {"line":61,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT (1 + 2) IS NULL = FALSE FROM stdin"},
+      {"line":66,"stage":1,"input":0,"sql":"SELECT (1 IS NULL) = FALSE FROM stdin"},
+      {"line":71,"stage":1,"input":0,"sql":"SELECT 1 = 1 IS NULL FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/peg_parser/transformer/trim.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":10,"stage":4,"input":0,"sql":"SELECT TRIM(TRAILING FROM 'hello') FROM stdin"}
+    ]
+  }
+]

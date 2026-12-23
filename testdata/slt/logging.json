@@ -1,0 +1,50 @@
+[
+  {
+    "source": "test/sql/logging/enable_logging_file_keeps_path.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":16,"stage":1,"input":0,"sql":"SELECT 1 FROM stdin"},
+      {"line":24,"stage":1,"input":0,"sql":"SELECT 2 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/logging/logging_branch_coverage.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":35,"stage":1,"input":0,"sql":"SELECT 43 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/logging/logging_buffer_size.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":13,"stage":1,"input":0,"sql":"SELECT 1 as a FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/logging/logging_file_bind_replace.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":47,"stage":1,"input":0,"sql":"SELECT 1 as b FROM stdin"},
+      {"line":72,"stage":1,"input":0,"sql":"SELECT 1 as c FROM stdin"},
+      {"line":95,"stage":1,"input":0,"sql":"SELECT 1 as d FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/logging/logging_types.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":42,"stage":1,"input":0,"sql":"SELECT 'hallo' as value FROM stdin"}
+    ]
+  }
+]

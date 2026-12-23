@@ -1,0 +1,51 @@
+[
+  {
+    "source": "test/sql/setops/test_full_outer_join_union.test",
+    "inputs": [
+      {"v1":[{"i":1},{"i":2},{"i":1},{"i":2}],"v2":[{"i":2},{"i":3},{"i":2},{"i":3}]},
+      [{"i":1},{"i":2},{"i":1},{"i":2}],
+      {"v3":[{"i":1},{"i":2},{"i":1},{"i":2}],"v4":[{"i":2},{"i":3},{"i":2},{"i":3}]}
+    ],
+    "cases": [
+      {"line":24,"stage":5,"input":0,"sql":"SELECT COUNT(*) FROM stdin.v1 JOIN stdin.v2 USING (i)"},
+      {"line":29,"stage":5,"input":0,"sql":"SELECT COUNT(*) FROM stdin.v1 LEFT JOIN stdin.v2 USING (i)"},
+      {"line":34,"stage":5,"input":0,"sql":"SELECT COUNT(*) FROM stdin.v1 RIGHT JOIN stdin.v2 USING (i)"},
+      {"line":39,"stage":5,"input":0,"sql":"SELECT COUNT(*) FROM stdin.v1 FULL OUTER JOIN stdin.v2 USING (i)"},
+      {"line":45,"stage":5,"input":1,"sql":"SELECT COUNT(*) FROM stdin JOIN stdin v2 USING (i)"},
+      {"line":50,"stage":5,"input":1,"sql":"SELECT COUNT(*) FROM stdin FULL OUTER JOIN stdin v2 USING (i)"},
+      {"line":72,"stage":5,"input":2,"sql":"SELECT COUNT(*) FROM stdin.v3 JOIN stdin.v4 USING (i)"},
+      {"line":77,"stage":5,"input":2,"sql":"SELECT COUNT(*) FROM stdin.v3 LEFT JOIN stdin.v4 USING (i)"},
+      {"line":82,"stage":5,"input":2,"sql":"SELECT COUNT(*) FROM stdin.v3 RIGHT JOIN stdin.v4 USING (i)"},
+      {"line":87,"stage":5,"input":2,"sql":"SELECT COUNT(*) FROM stdin.v3 FULL OUTER JOIN stdin.v4 USING (i)"}
+    ]
+  },
+  {
+    "source": "test/sql/setops/test_pg_union.test",
+    "inputs": [
+      [{"q1":123,"q2":456},{"q1":123,"q2":4567890123456789},{"q1":4567890123456789,"q2":123},{"q1":4567890123456789,"q2":4567890123456789},{"q1":4567890123456789,"q2":-4567890123456789}]
+    ],
+    "cases": [
+      {"line":505,"stage":1,"input":0,"sql":"(((((select * from stdin)))))"}
+    ]
+  },
+  {
+    "source": "test/sql/setops/test_union_staged_types.test",
+    "inputs": [
+      [{"x":"text"},{"x":"1.5"},{"x":"87.0"}]
+    ],
+    "cases": [
+      {"line":93,"stage":1,"input":0,"ordered":true,"sql":"SELECT x FROM stdin ORDER BY 1"}
+    ]
+  },
+  {
+    "source": "test/sql/setops/value_union.test",
+    "inputs": [
+      [{"i":1,"j":10},{"i":2,"j":5},{"i":3,"j":4},{"i":1,"j":10},{"i":2,"j":5},{"i":3,"j":4}]
+    ],
+    "cases": [
+      {"line":32,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i LIMIT 1"},
+      {"line":37,"stage":3,"input":0,"ordered":true,"sql":"SELECT * FROM (SELECT * FROM stdin ORDER BY i LIMIT 4) tbl ORDER BY j LIMIT 2"},
+      {"line":43,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i=1"}
+    ]
+  }
+]

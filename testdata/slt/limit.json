@@ -1,0 +1,12 @@
+[
+  {
+    "source": "test/sql/limit/limit_exceeds_child_cardinality.test",
+    "inputs": [
+      [{"i":0},{"i":1},{"i":2},{"i":3},{"i":4}]
+    ],
+    "cases": [
+      {"line":54,"stage":1,"input":0,"ordered":true,"sql":"SELECT i FROM stdin ORDER BY i LIMIT 9223372036854775807"},
+      {"line":63,"stage":3,"input":0,"sql":"SELECT count(*) FROM (SELECT i FROM stdin ORDER BY i LIMIT 100)"}
+    ]
+  }
+]
