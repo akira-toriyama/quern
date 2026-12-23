@@ -120,6 +120,7 @@ func bindRegexp(f regexpFunc, usage string, args []value.Type) (*Impl, error) {
 		}
 		types = append(types, value.VarcharType)
 	}
+	literals := c.literal && args[n-1].Kind == value.KindStringLiteral
 	return &Impl{Params: types, Result: f.result, Scalar: Eager(func(args []value.Value) (value.Value, error) {
 		written := ""
 		if len(args) > n {
@@ -142,7 +143,11 @@ func bindRegexp(f regexpFunc, usage string, args []value.Type) (*Impl, error) {
 		if err != nil || args[0].IsNull() {
 			return value.Null, err
 		}
-		return f.eval(p, args[:n])
+		v, err := f.eval(p, args[:n])
+		if de, ok := errors.AsType[*diag.Error](err); ok && !literals {
+			de.Kind = diag.Conversion // a new text of the input is no mistake in the SQL
+		}
+		return v, err
 	})}, nil
 }
 

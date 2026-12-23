@@ -90,6 +90,7 @@ var regexpCases = []callCase{
 	{sql: `regexp_replace(s, 'z', '\n')`, fails: diag.SQLSyntax},
 	{sql: `regexp_replace(s, 'b', '\')`, fails: diag.SQLSyntax},
 	{sql: `regexp_replace(s, '(a)(b)', '\3')`, fails: diag.SQLSyntax},
+	{sql: `regexp_replace(s, s, '\1')`, fails: diag.Conversion},
 	{sql: "regexp_replace(s, 'b', 'X', 'k')", fails: diag.SQLSyntax},
 	{sql: "regexp_replace(s, 'b', 5)", fails: diag.TypeMismatch},
 	{sql: "regexp_replace(s, 'b')", fails: diag.TypeMismatch},
