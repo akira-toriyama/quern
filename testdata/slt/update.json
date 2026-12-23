@@ -1,0 +1,66 @@
+[
+  {
+    "source": "test/sql/update/issue_22392.test",
+    "inputs": [
+      [{"k":0,"v":0},{"k":1,"v":99}]
+    ],
+    "cases": [
+      {"line":21,"stage":1,"input":0,"sql":"SELECT k, v FROM stdin WHERE k IN (0)"},
+      {"line":26,"stage":1,"input":0,"sql":"SELECT k, v FROM stdin WHERE k IN (1)"}
+    ]
+  },
+  {
+    "source": "test/sql/update/test_big_string_update.test",
+    "inputs": [
+      [{"a":"a"}]
+    ],
+    "cases": [
+      {"line":73,"stage":4,"input":0,"sql":"SELECT LENGTH(a) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/update/test_update.test",
+    "inputs": [
+      [{"a":3}],
+      [{"a":1}]
+    ],
+    "cases": [
+      {"line":18,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a=3"},
+      {"line":36,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE a=1"},
+      {"line":46,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE a=3"}
+    ]
+  },
+  {
+    "source": "test/sql/update/test_update_mix.test",
+    "inputs": [
+      [{"a":1},{"a":2},{"a":3}],
+      [{"a":1},{"a":2},{"a":3},{"a":4},{"a":5},{"a":6}],
+      [{"a":4},{"a":5},{"a":6}]
+    ],
+    "cases": [
+      {"line":15,"stage":2,"input":0,"sql":"SELECT SUM(a) FROM stdin"},
+      {"line":27,"stage":2,"input":1,"sql":"SELECT SUM(a) FROM stdin"},
+      {"line":41,"stage":2,"input":2,"sql":"SELECT SUM(a) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/update/test_update_same_value.test",
+    "inputs": [
+      [{"a":2},{"a":3},{"a":4}],
+      [{"a":3},{"a":4},{"a":5}]
+    ],
+    "cases": [
+      {"line":35,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a=4"},
+      {"line":94,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE a=5"}
+    ]
+  },
+  {
+    "source": "test/sql/update/update_query_node.test",
+    "inputs": [
+      [{"a":10,"b":"hello","c":0.0},{"a":1,"b":"changed","c":0.0},{"a":3,"b":"updated","c":0.0}]
+    ],
+    "cases": [
+      {"line":94,"stage":2,"input":0,"sql":"SELECT DISTINCT c FROM stdin"}
+    ]
+  }
+]

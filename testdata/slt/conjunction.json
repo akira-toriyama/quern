@@ -1,0 +1,21 @@
+[
+  {
+    "source": "test/sql/conjunction/or_between.test",
+    "inputs": [
+      [{"pk":0,"col0":22,"col1":43.959999084472656,"col2":"yoyca","col3":0,"col4":80.13999938964844,"col5":"eoenc"},{"pk":1,"col0":51,"col1":34.900001525878906,"col2":"zeqhw","col3":44,"col4":13.489999771118164,"col5":"easox"},{"pk":2,"col0":42,"col1":59.7599983215332,"col2":"ylshk","col3":15,"col4":4.449999809265137,"col5":"xgrvy"},{"pk":3,"col0":67,"col1":90.66000366210938,"col2":"rnadc","col3":77,"col4":50.36000061035156,"col5":"knooo"},{"pk":4,"col0":48,"col1":53.099998474121094,"col2":"txhlv","col3":75,"col4":9.770000457763672,"col5":"gvudx"},{"pk":5,"col0":18,"col1":40.58000183105469,"col2":"wgfxz","col3":96,"col4":12.5,"col5":"mmxbj"},{"pk":6,"col0":84,"col1":24.239999771118164,"col2":"ttodp","col3":31,"col4":73.0,"col5":"wujjl"},{"pk":7,"col0":86,"col1":67.44999694824219,"col2":"mwgbl","col3":38,"col4":10.479999542236328,"col5":"ypcha"},{"pk":8,"col0":68,"col1":38.470001220703125,"col2":"kaoqh","col3":8,"col4":41.5,"col5":"fyhzl"},{"pk":9,"col0":29,"col1":19.600000381469727,"col2":"kbenw","col3":20,"col4":19.579999923706055,"col5":"gsszq"}]
+    ],
+    "cases": [
+      {"line":39,"stage":1,"gaps":["between"],"input":0,"sql":"SELECT pk FROM stdin WHERE (col0 BETWEEN 67 AND 0 OR col0 > 17 AND (col0 > 3))"}
+    ]
+  },
+  {
+    "source": "test/sql/conjunction/or_comparison.test",
+    "inputs": [
+      [{"pk":0,"col0":86,"col1":94.95999908447266,"col2":"vuopk","col3":91,"col4":47.779998779296875,"col5":"sikuk"},{"pk":1,"col0":37,"col1":20.850000381469727,"col2":"zfuqj","col3":30,"col4":10.6899995803833,"col5":"rtcha"},{"pk":2,"col0":6,"col1":47.540000915527344,"col2":"vubiv","col3":38,"col4":46.630001068115234,"col5":"nnuey"},{"pk":3,"col0":72,"col1":30.6299991607666,"col2":"rezor","col3":59,"col4":11.1899995803833,"col5":"mdler"},{"pk":4,"col0":12,"col1":29.6200008392334,"col2":"gvmir","col3":68,"col4":69.66999816894531,"col5":"yfnxa"},{"pk":5,"col0":64,"col1":21.489999771118164,"col2":"ruygp","col3":31,"col4":13.65999984741211,"col5":"fhwkn"},{"pk":6,"col0":90,"col1":9.369999885559082,"col2":"tehgk","col3":71,"col4":65.72000122070312,"col5":"uibwi"},{"pk":7,"col0":38,"col1":43.13999938964844,"col2":"axgch","col3":27,"col4":98.94999694824219,"col5":"oikcl"},{"pk":8,"col0":3,"col1":22.399999618530273,"col2":"yigev","col3":19,"col4":45.650001525878906,"col5":"tbbkw"},{"pk":9,"col0":95,"col1":14.319999694824219,"col2":"vssyg","col3":8,"col4":12.930000305175781,"col5":"epgyr"}]
+    ],
+    "cases": [
+      {"line":39,"stage":1,"input":0,"sql":"SELECT pk FROM stdin WHERE col0 < 84 OR col0 < 8"},
+      {"line":50,"stage":1,"input":0,"sql":"select pk from stdin where col0 = 37 or col0 = 86"}
+    ]
+  }
+]

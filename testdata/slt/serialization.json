@@ -1,0 +1,28 @@
+[
+  {
+    "source": "test/sql/serialization/function_argument_names.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":17,"stage":4,"gaps":["subquery over a table"],"input":0,"sql":"SELECT least((SELECT 41), (SELECT 42), (SELECT 43)) FROM stdin"},
+      {"line":22,"stage":4,"gaps":["subquery over a table"],"input":0,"sql":"SELECT greatest((SELECT 41), (SELECT 42), (SELECT 43)) FROM stdin"},
+      {"line":27,"stage":4,"gaps":["subquery over a table"],"input":0,"sql":"SELECT concat((SELECT 'x'), (SELECT 'y'), (SELECT 'z')) FROM stdin"},
+      {"line":34,"stage":4,"gaps":["subquery over a table"],"input":0,"sql":"SELECT least(100, (SELECT 1)) FROM stdin"},
+      {"line":39,"stage":4,"gaps":["subquery over a table"],"input":0,"sql":"SELECT least(10, 20, (SELECT 3)) FROM stdin"},
+      {"line":44,"stage":4,"gaps":["subquery over a table"],"input":0,"sql":"SELECT greatest(1, 2, (SELECT 30)) FROM stdin"},
+      {"line":49,"stage":4,"gaps":["subquery over a table"],"input":0,"sql":"SELECT concat('a', 'b', (SELECT 'c')) FROM stdin"},
+      {"line":55,"stage":4,"gaps":["subquery over a table"],"input":0,"sql":"SELECT least((SELECT 5), 4, (SELECT 3)) FROM stdin"},
+      {"line":61,"stage":4,"gaps":["subquery over a table"],"input":0,"sql":"SELECT least(9, (SELECT greatest(1, (SELECT 8)))) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/serialization/logical_operator_serialization.test",
+    "inputs": [
+      [{"id":1,"v":20},{"id":2,"v":30}]
+    ],
+    "cases": [
+      {"line":53,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY id"}
+    ]
+  }
+]

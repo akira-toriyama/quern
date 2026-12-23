@@ -1,0 +1,378 @@
+[
+  {
+    "source": "test/sql/catalog/case_insensitive_operations.test",
+    "inputs": [
+      [{"I":1},{"I":2},{"I":3},{"I":null}],
+      [{"I":2},{"I":3},{"I":4},{"I":null}],
+      [{"I":2},{"I":3},{"I":4}],
+      [{"J":2},{"J":3},{"J":4}],
+      [{"S":{"I":{"K":42}}}]
+    ],
+    "cases": [
+      {"line":17,"stage":1,"input":0,"ordered":true,"sql":"SELECT integers.i FROM stdin AS integers ORDER BY i"},
+      {"line":25,"stage":2,"input":0,"ordered":true,"sql":"SELECT integers.i AS i FROM stdin AS integers GROUP BY I ORDER BY \"integers\".\"I\""},
+      {"line":33,"stage":2,"input":0,"ordered":true,"sql":"SELECT integers.i AS \"ZZZ\" FROM stdin AS integers GROUP BY \"zzz\" ORDER BY \"INTEGERS\".\"i\""},
+      {"line":42,"stage":3,"input":0,"ordered":true,"sql":"WITH \"CTE\"(\"ZZZ\") AS (\n\tSELECT integers.i AS \"ZZZ\" FROM stdin AS integers GROUP BY \"zzz\"\n)\nSELECT * FROM cte ORDER BY zZz"},
+      {"line":65,"stage":1,"input":1,"ordered":true,"sql":"SELECT i FROM stdin AS integers ORDER BY integers.i"},
+      {"line":78,"stage":1,"input":2,"ordered":true,"sql":"SELECT i FROM stdin AS integers ORDER BY integers.i"},
+      {"line":103,"stage":1,"input":3,"ordered":true,"sql":"SELECT j FROM stdin AS integers ORDER BY integers.j"},
+      {"line":110,"stage":3,"input":3,"ordered":true,"sql":"SELECT tbl.k FROM (SELECT j FROM stdin) TBL(K) ORDER BY K"},
+      {"line":127,"stage":1,"input":4,"sql":"SELECT structs.S.i.K, \"STRUCTS\".\"S\".\"I\".\"K\", \"structs\".\"s\".\"i\".\"k\" FROM stdin AS structs"},
+      {"line":132,"stage":2,"input":4,"sql":"SELECT \"STRUCTS\".\"S\".\"I\".\"K\" FROM stdin AS structs GROUP BY \"STRUCTS\".\"S\".\"I\".\"K\""},
+      {"line":137,"stage":2,"input":4,"sql":"SELECT structs.S.i.K FROM stdin AS structs GROUP BY structs.S.i.K"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/case_insensitive_using.test",
+    "inputs": [
+      {"A":[{"X":1,"Y":2}],"B":[{"X":1,"Z":3}]},
+      {"a":[{"hello":1,"x":2}],"b":[{"HELLO":1,"x2":3}]},
+      {"a":[{"hello":1,"x":2}],"b":[{"HELLO":1,"x2":3}],"c":[{"hEllO":1,"x3":4}]},
+      {"a":[{"hello":1,"x":2}],"b":[{"HELLO":1,"x2":3}],"c":[{"hEllO":1,"x3":4}],"d":[{"HElLo":1,"x4":5}]},
+      {"a":[{"hello":1,"x":2}],"b":[{"HELLO":1,"x2":3}],"c":[{"hEllO":1,"x3":4}],"d":[{"HElLo":1,"x4":5}],"e":[{"heLLo":1,"x5":6}]},
+      {"a":[{"hello":1,"x":2}],"b":[{"HELLO":1,"x2":3}],"d":[{"HElLo":1,"x4":5}],"e":[{"heLLo":1,"x5":6}]}
+    ],
+    "cases": [
+      {"line":12,"stage":5,"input":0,"sql":"select * from stdin.A join stdin.B using(X)"},
+      {"line":17,"stage":5,"input":0,"sql":"select * from stdin.A join stdin.B using(\"X\")"},
+      {"line":67,"stage":5,"input":1,"sql":"SELECT * FROM stdin.a JOIN stdin.b USING (hello)"},
+      {"line":72,"stage":5,"input":1,"sql":"SELECT * FROM stdin.a JOIN stdin.b USING (hello, \"HELLO\")"},
+      {"line":77,"stage":5,"input":2,"sql":"SELECT * FROM stdin.a JOIN stdin.b USING (hello) JOIN stdin.c USING (hello)"},
+      {"line":82,"stage":5,"input":2,"sql":"SELECT * FROM stdin.a JOIN stdin.b USING (hello) JOIN stdin.c USING (\"HELLO\")"},
+      {"line":87,"stage":5,"input":3,"sql":"SELECT * FROM stdin.a JOIN stdin.b USING (hello) JOIN stdin.c USING (hello) JOIN stdin.d USING (hello)"},
+      {"line":92,"stage":5,"input":3,"sql":"SELECT * FROM stdin.a JOIN stdin.b USING (\"HELLO\") JOIN stdin.c USING (\"HeLLo\") JOIN stdin.d USING (hello)"},
+      {"line":98,"stage":5,"input":4,"sql":"SELECT * FROM stdin.a JOIN stdin.b USING (hello) JOIN stdin.c USING (hello) JOIN stdin.d USING (hello) JOIN stdin.e USING (hello)"},
+      {"line":103,"stage":5,"input":1,"sql":"SELECT * FROM stdin.a FULL OUTER JOIN stdin.b USING (hello)"},
+      {"line":108,"stage":5,"input":2,"sql":"SELECT * FROM stdin.a FULL OUTER JOIN stdin.b USING (hello) FULL OUTER JOIN stdin.c USING (hello)"},
+      {"line":113,"stage":5,"input":3,"sql":"SELECT * FROM stdin.a FULL OUTER JOIN stdin.b USING (hello) FULL OUTER JOIN stdin.c USING (hello) FULL OUTER JOIN stdin.d USING (hello)"},
+      {"line":118,"stage":5,"input":4,"sql":"SELECT * FROM stdin.a FULL OUTER JOIN stdin.b USING (hello) FULL OUTER JOIN stdin.c USING (hello) FULL OUTER JOIN stdin.d USING (hello) FULL OUTER JOIN stdin.e USING (hello)"},
+      {"line":124,"stage":5,"input":1,"sql":"SELECT * FROM stdin.a NATURAL JOIN stdin.b"},
+      {"line":129,"stage":5,"input":2,"sql":"SELECT * FROM stdin.a NATURAL JOIN stdin.b NATURAL JOIN stdin.c"},
+      {"line":134,"stage":5,"input":3,"sql":"SELECT * FROM stdin.a NATURAL JOIN stdin.b NATURAL JOIN stdin.c NATURAL JOIN stdin.d"},
+      {"line":139,"stage":5,"input":4,"sql":"SELECT * FROM stdin.a NATURAL JOIN stdin.b NATURAL JOIN stdin.c NATURAL JOIN stdin.d NATURAL JOIN stdin.e"},
+      {"line":144,"stage":5,"input":4,"sql":"SELECT * FROM (stdin.a NATURAL JOIN stdin.b NATURAL JOIN stdin.c) NATURAL JOIN (stdin.d NATURAL JOIN stdin.e)"},
+      {"line":150,"stage":5,"input":1,"sql":"SELECT * FROM stdin.a NATURAL FULL OUTER JOIN stdin.b"},
+      {"line":155,"stage":5,"input":2,"sql":"SELECT * FROM stdin.a NATURAL FULL OUTER JOIN stdin.b NATURAL FULL OUTER JOIN stdin.c"},
+      {"line":160,"stage":5,"input":3,"sql":"SELECT * FROM stdin.a NATURAL FULL OUTER JOIN stdin.b NATURAL FULL OUTER JOIN stdin.c NATURAL FULL OUTER JOIN stdin.d"},
+      {"line":165,"stage":5,"input":4,"sql":"SELECT * FROM stdin.a NATURAL FULL OUTER JOIN stdin.b NATURAL FULL OUTER JOIN stdin.c NATURAL FULL OUTER JOIN stdin.d NATURAL FULL OUTER JOIN stdin.e"},
+      {"line":170,"stage":5,"input":4,"sql":"SELECT * FROM (stdin.a NATURAL FULL OUTER JOIN stdin.b NATURAL FULL OUTER JOIN stdin.c) NATURAL FULL OUTER JOIN (stdin.d NATURAL FULL OUTER JOIN stdin.e)"},
+      {"line":203,"stage":5,"input":5,"fails":true,"sql":"SELECT hello FROM (stdin.a JOIN stdin.b USING (hello)), (stdin.d JOIN stdin.e USING (hello))"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/comment_on.test",
+    "inputs": [
+      [{"test_table_column":1}]
+    ],
+    "cases": [
+      {"line":183,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE test_table_column=1"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/dependencies/add_column_to_table_referenced_by_fk.test",
+    "inputs": [
+      [{"a":"abc","b":5}],
+      [{"a":"abc"}]
+    ],
+    "cases": [
+      {"line":23,"stage":1,"input":0,"sql":"select * from stdin"},
+      {"line":28,"stage":1,"input":1,"sql":"select * from stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/dependencies/drop_recreate_schema_dependency.test",
+    "inputs": [
+      [{"term":"hello"},{"term":"world"}]
+    ],
+    "cases": [
+      {"line":31,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/dependencies/set_default_of_table_column_referenced_by_index.test",
+    "inputs": [
+      [{"a":"test","b":1}]
+    ],
+    "cases": [
+      {"line":17,"stage":1,"input":0,"sql":"select a, b from stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/dependencies/test_alter_dependency_ownership.test",
+    "inputs": [
+      [{"colname":1,"colname2":1,"colname3":10,"colname4":2.0,"colname5":"aaaa"},{"colname":2,"colname2":2,"colname3":20,"colname4":3.0,"colname5":"bbbb"}]
+    ],
+    "cases": [
+      {"line":208,"stage":1,"input":0,"sql":"SELECT colname, colname2, colname3, colname4, colname5 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/dependencies/test_default_value_dependency.test",
+    "inputs": [
+      [{"i":1,"j":1},{"i":2,"j":1},{"i":3,"j":1},{"i":4,"j":1},{"i":5,"j":1}]
+    ],
+    "cases": [
+      {"line":19,"stage":2,"input":0,"sql":"SELECT SUM(i) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/dependencies/test_write_after_rename.test",
+    "inputs": [
+      [{"i":5}],
+      [{"b":"test"}]
+    ],
+    "cases": [
+      {"line":36,"stage":1,"input":0,"sql":"select * from stdin"},
+      {"line":41,"stage":1,"input":1,"sql":"select * from stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/identifier_embedded_nul.test",
+    "inputs": [
+      [{"x":42}]
+    ],
+    "cases": [
+      {"line":42,"stage":1,"input":0,"sql":"SELECT x FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/nested_schema/nested_alter.test",
+    "inputs": [
+      [{"i":1,"k":10}],
+      [{"i":1,"k":10,"l":42}]
+    ],
+    "cases": [
+      {"line":44,"stage":1,"input":0,"sql":"SELECT k FROM stdin"},
+      {"line":54,"stage":1,"input":1,"sql":"SELECT i, k, l FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/nested_schema/nested_entries.test",
+    "inputs": [
+      [{"x":10},{"x":20}],
+      [{"x":100},{"x":200}],
+      [{"i":5}],
+      [{"i":1}]
+    ],
+    "cases": [
+      {"line":26,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY x"},
+      {"line":46,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY x"},
+      {"line":80,"stage":1,"input":2,"sql":"SELECT i FROM stdin"},
+      {"line":174,"stage":2,"input":3,"sql":"SELECT count(*) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/nested_schema/nested_export.test",
+    "inputs": [
+      [{"i":1,"s":"a"},{"i":2,"s":"b"}],
+      [{"i":99}]
+    ],
+    "cases": [
+      {"line":77,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i"},
+      {"line":152,"stage":2,"input":1,"sql":"SELECT count(*) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/nested_schema/nested_schema_limits.test",
+    "inputs": [
+      [{"oid":20744,"nspname":"main","nspowner":0,"nspacl":null},{"oid":22537,"nspname":"s1","nspowner":0,"nspacl":null},{"oid":22539,"nspname":"s2","nspowner":0,"nspacl":null},{"oid":22552,"nspname":"shadow","nspowner":0,"nspacl":null}]
+    ],
+    "cases": [
+      {"line":148,"stage":1,"input":0,"sql":"SELECT nspname FROM stdin WHERE nspname = 's2'"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/nested_schema/nested_table_columnref.test",
+    "inputs": [
+      [{"i":1,"s":{"a":10,"b":20}}]
+    ],
+    "cases": [
+      {"line":31,"stage":1,"input":0,"sql":"SELECT tbl.i FROM stdin AS tbl"},
+      {"line":37,"stage":1,"input":0,"sql":"SELECT i FROM stdin"},
+      {"line":49,"stage":1,"input":0,"sql":"SELECT tbl.s.b FROM stdin AS tbl"},
+      {"line":61,"stage":1,"input":0,"sql":"SELECT s.a FROM stdin"},
+      {"line":84,"stage":1,"input":0,"fails":true,"sql":"SELECT s1.tbl.i FROM stdin"},
+      {"line":90,"stage":1,"input":0,"fails":true,"sql":"SELECT nope.s2.tbl.i FROM stdin"},
+      {"line":155,"stage":1,"input":0,"sql":"SELECT t.i FROM stdin AS t"},
+      {"line":160,"stage":1,"input":0,"fails":true,"sql":"SELECT s1.s2.tbl.i FROM stdin AS t"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/nested_schema/nested_table_dml.test",
+    "inputs": [
+      [{"i":1,"s":"a"},{"i":2,"s":"b"},{"i":3,"s":"c"},{"i":11,"s":"a"},{"i":12,"s":"b"},{"i":13,"s":"c"}],
+      [{"i":1,"s":"a"},{"i":2,"s":"b"},{"i":3,"s":"c"},{"i":11,"s":"a"},{"i":12,"s":"b"},{"i":13,"s":"c"},{"i":99,"s":"updated"}],
+      [{"i":1,"s":"a"},{"i":2,"s":"b"},{"i":3,"s":"c"}],
+      {"t1":[{"i":1,"s":"a"},{"i":2,"s":"b"},{"i":3,"s":"c"}],"t2":[{"i":1,"v":100},{"i":2,"v":200}]},
+      [{"i":1,"s":"a"},{"i":2,"s":"b"},{"i":3,"s":"c"},{"i":42,"s":"tx"}]
+    ],
+    "cases": [
+      {"line":36,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin"},
+      {"line":51,"stage":1,"input":1,"sql":"SELECT s FROM stdin WHERE i = 99"},
+      {"line":60,"stage":2,"input":2,"sql":"SELECT count(*) FROM stdin"},
+      {"line":72,"stage":5,"input":3,"ordered":true,"sql":"SELECT l.i, l.s, r.v FROM stdin.t1 l JOIN stdin.t2 r USING (i) ORDER BY l.i"},
+      {"line":163,"stage":2,"input":4,"sql":"SELECT count(*) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/nested_schema_ctas_temp.test",
+    "inputs": [
+      [{"n":2}],
+      [{"n":1}]
+    ],
+    "cases": [
+      {"line":13,"stage":1,"input":0,"sql":"SELECT n FROM stdin"},
+      {"line":27,"stage":1,"input":1,"sql":"SELECT n FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/table/test_default.test",
+    "inputs": [
+      [{"a":1,"b":2},{"a":2,"b":4},{"a":3,"b":6},{"a":4,"b":2},{"a":5,"b":4}],
+      [{"a":2,"b":1}]
+    ],
+    "cases": [
+      {"line":104,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY 1"},
+      {"line":138,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY 1"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/table/test_default_not_null.test",
+    "inputs": [
+      [{"v":42,"a":1}],
+      [{"v":true,"a":1}]
+    ],
+    "cases": [
+      {"line":42,"stage":1,"input":0,"sql":"SELECT v, a FROM stdin"},
+      {"line":63,"stage":1,"input":1,"sql":"SELECT v, a FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/test_create_from_select.test",
+    "inputs": [
+      [{"i":3,"j":5},{"i":4,"j":6},{"i":5,"j":7},{"i":6,"j":8},{"i":7,"j":9},{"i":8,"j":10}]
+    ],
+    "cases": [
+      {"line":35,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i"},
+      {"line":45,"stage":1,"input":0,"ordered":true,"sql":"SELECT i FROM stdin ORDER BY i"},
+      {"line":55,"stage":1,"input":0,"ordered":true,"sql":"SELECT j FROM stdin ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/test_quoted_column_name.test",
+    "inputs": [
+      [{"42":33}],
+      [{"col \".":"quote_escaped_quote_'"}]
+    ],
+    "cases": [
+      {"line":12,"stage":1,"input":0,"sql":"SELECT \"42\" FROM stdin"},
+      {"line":24,"stage":1,"input":1,"sql":"SELECT \"table \"\".\".\"col \"\".\", \"col \"\".\" FROM stdin AS \"table \"\".\""}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/test_set_schema.test",
+    "inputs": [
+      [{"j":6}],
+      [{"k":9}],
+      [{"j":600}],
+      [{"i":1}]
+    ],
+    "cases": [
+      {"line":106,"stage":1,"input":0,"sql":"SELECT j FROM stdin"},
+      {"line":111,"stage":1,"input":1,"sql":"SELECT k FROM stdin"},
+      {"line":137,"stage":1,"input":2,"sql":"SELECT j FROM stdin"},
+      {"line":163,"stage":4,"gaps":["number function"],"input":3,"sql":"SELECT abs(i) FROM stdin"},
+      {"line":169,"stage":2,"input":3,"sql":"SELECT sum(i) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/test_temporary.test",
+    "inputs": [
+      [{"i":42}],
+      [{"42":42}]
+    ],
+    "cases": [
+      {"line":85,"stage":1,"input":0,"sql":"SELECT i from stdin"},
+      {"line":116,"stage":1,"input":1,"sql":"SELECT * from stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/test_unicode_schema.test",
+    "inputs": [
+      {"👤":[{"🔑":1,"🗣":"Jeff","🗓":"2019-01-01"},{"🔑":2,"🗣":"Annie","🗓":"2019-01-01"}],"👤🏠📕":[{"👤":1,"📕":1,"⭐":"😍"},{"👤":1,"📕":2,"⭐":"🤢"},{"👤":2,"📕":2,"⭐":"🙂"}],"📕":[{"🔑":1,"💬":"Alice in Wonderland","🔖":"🔮","✍":2},{"🔑":2,"💬":"Moby Dick","🔖":"📖","✍":1},{"🔑":3,"💬":"Through the Looking-Glass","🔖":"🔮","✍":2}]},
+      {"👤🏠📕":[{"👤":1,"📕":1,"⭐":"😍"},{"👤":1,"📕":2,"⭐":"🤢"},{"👤":2,"📕":2,"⭐":"🙂"}],"📕":[{"🔑":1,"💬":"Alice in Wonderland","🔖":"🔮","✍":2},{"🔑":2,"💬":"Moby Dick","🔖":"📖","✍":1},{"🔑":3,"💬":"Through the Looking-Glass","🔖":"🔮","✍":2}],"👤":[{"🔑":1,"🗣":"Jeff","🗓":"2019-01-01"},{"🔑":2,"🗣":"Annie","🗓":"2019-01-01"}]},
+      [{"type":"table","name":"✍","tbl_name":"✍","rootpage":0,"sql":"CREATE TABLE \"✍\"(\"🔑\" INTEGER PRIMARY KEY, \"🗣\" VARCHAR);"},{"type":"table","name":"👤","tbl_name":"👤","rootpage":0,"sql":"CREATE TABLE \"👤\"(\"🔑\" INTEGER PRIMARY KEY, \"🗣\" VARCHAR, \"🗓\" DATE);"},{"type":"table","name":"👤🏠📕","tbl_name":"👤🏠📕","rootpage":0,"sql":"CREATE TABLE \"👤🏠📕\"(\"👤\" INTEGER, \"📕\" INTEGER, \"⭐\" VARCHAR);"},{"type":"table","name":"📕","tbl_name":"📕","rootpage":0,"sql":"CREATE TABLE \"📕\"(\"🔑\" INTEGER PRIMARY KEY, \"💬\" VARCHAR, \"🔖\" VARCHAR, \"✍\" INTEGER);"}]
+    ],
+    "cases": [
+      {"line":30,"stage":5,"input":0,"ordered":true,"sql":"SELECT 👤.🗣 AS 👤, 📕.💬 AS 📕 FROM stdin.\"👤\" JOIN stdin.\"👤🏠📕\" ON 👤.🔑 = 👤🏠📕.👤 JOIN stdin.\"📕\" ON 📕.🔑 = 👤🏠📕.📕 ORDER BY 👤, 📕"},
+      {"line":37,"stage":5,"input":1,"ordered":true,"sql":"SELECT 👤.🗣, 👤🏠📕.⭐ FROM stdin.\"👤🏠📕\" JOIN stdin.\"📕\" ON 👤🏠📕.📕 = 📕.🔑 JOIN stdin.\"👤\" ON 👤🏠📕.👤=👤.🔑 WHERE 📕.💬 = 'Moby Dick' ORDER BY 👤.🗣"},
+      {"line":43,"stage":1,"input":2,"ordered":true,"sql":"SELECT type, name FROM stdin WHERE name='👤' ORDER BY name"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/view/secure_view.test",
+    "inputs": [
+      [{"i":1,"j":10},{"i":2,"j":20},{"i":3,"j":30}],
+      [{"a":1,"b":10},{"a":2,"b":20},{"a":3,"b":30}],
+      [{"i":2,"j":20},{"i":3,"j":30}],
+      [{"i":1},{"i":2},{"i":3}],
+      [{"n":1},{"n":2},{"n":3}],
+      {"v2":[{"a":1,"b":10},{"a":2,"b":20},{"a":3,"b":30}],"other":[{"i":1,"k":100},{"i":3,"k":300}]},
+      {"other":[{"i":1,"k":100},{"i":3,"k":300}],"v2":[{"a":1,"b":10},{"a":2,"b":20},{"a":3,"b":30}]}
+    ],
+    "cases": [
+      {"line":16,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i = 2"},
+      {"line":21,"stage":2,"input":0,"sql":"SELECT SUM(j) FROM stdin"},
+      {"line":26,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i DESC LIMIT 1"},
+      {"line":35,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE a = 1"},
+      {"line":47,"stage":1,"input":2,"sql":"SELECT * FROM stdin WHERE j = 30"},
+      {"line":56,"stage":1,"input":3,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i"},
+      {"line":76,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i = 1"},
+      {"line":85,"stage":1,"input":4,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY n"},
+      {"line":99,"stage":5,"input":5,"ordered":true,"sql":"SELECT v2.a, v2.b, other.k FROM stdin.v2 JOIN stdin.other ON v2.a = other.i ORDER BY 1"},
+      {"line":105,"stage":3,"gaps":["subquery over a table"],"input":5,"ordered":true,"sql":"SELECT i, (SELECT SUM(b) FROM stdin.v2 WHERE v2.a = other.i) FROM stdin.other ORDER BY 1"},
+      {"line":111,"stage":5,"input":6,"ordered":true,"sql":"SELECT other.i, other.k, l.b FROM stdin.other, LATERAL (SELECT b FROM stdin.v2 WHERE v2.a = other.i) l ORDER BY 1"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/view/test_stacked_view.test",
+    "inputs": [
+      [{"v3c1":44,"v3c2":89}]
+    ],
+    "cases": [
+      {"line":22,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT v3c2+1 FROM stdin WHERE v3c1 > 42"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/view/test_view.test",
+    "inputs": [
+      [{"j":41},{"j":42}]
+    ],
+    "cases": [
+      {"line":23,"stage":1,"input":0,"sql":"SELECT j FROM stdin WHERE j > 41"},
+      {"line":29,"stage":1,"gaps":["column names after a table alias"],"input":0,"sql":"SELECT x FROM stdin t1(x) WHERE x > 41"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/view/test_view_alias.test",
+    "inputs": [
+      [{"j":41,"j2":42},{"j":42,"j2":43},{"j":43,"j2":44}],
+      [{"j":41,"j2":42,"(i + 2)":43},{"j":42,"j2":43,"(i + 2)":44},{"j":43,"j2":44,"(i + 2)":45}],
+      [{"j":41,"j2":42,"x":43},{"j":42,"j2":43,"x":44},{"j":43,"j2":44,"x":45}]
+    ],
+    "cases": [
+      {"line":21,"stage":1,"input":0,"sql":"SELECT j, j2 FROM stdin"},
+      {"line":34,"stage":1,"input":1,"sql":"SELECT j, j2 FROM stdin"},
+      {"line":47,"stage":1,"input":2,"sql":"SELECT j, j2, x FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/catalog/view/test_view_duplicate_columns.test",
+    "inputs": [
+      [{"column_a":42,"column_a_1":37}]
+    ],
+    "cases": [
+      {"line":20,"stage":1,"input":0,"sql":"from stdin"}
+    ]
+  }
+]

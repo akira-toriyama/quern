@@ -1,0 +1,216 @@
+[
+  {
+    "source": "test/sql/filter/between_nested_exponential.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":9,"stage":1,"gaps":["between","cast to another type"],"input":0,"sql":"SELECT ((((((((((((((((((((((((((((((1 BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2)::INT BETWEEN 0 AND 2 FROM stdin"},
+      {"line":14,"stage":1,"gaps":["between"],"input":0,"sql":"SELECT 1 BETWEEN 0 AND 2 FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/filter/test_alias_filter.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":null}]
+    ],
+    "cases": [
+      {"line":13,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i % 2 AS k FROM stdin WHERE k<>0"},
+      {"line":23,"stage":4,"gaps":["arithmetic"],"input":0,"fails":true,"sql":"SELECT i % 2 AS k FROM stdin AS integers WHERE integers.k<>0"},
+      {"line":29,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i % 2 AS i FROM stdin WHERE i<>0"},
+      {"line":37,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i % 2 AS k FROM stdin AS integers WHERE integers.i<>0"},
+      {"line":45,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i % 2 AS k FROM stdin WHERE k=k"},
+      {"line":53,"stage":4,"gaps":["arithmetic"],"input":0,"fails":true,"sql":"SELECT i % 2 AS o, COUNT(i) AS c FROM stdin WHERE c = 0 GROUP BY o"}
+    ]
+  },
+  {
+    "source": "test/sql/filter/test_constant_comparisons.test",
+    "inputs": [
+      [{"a":2,"b":12}],
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":15,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE 2=2"},
+      {"line":20,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE 2=3"},
+      {"line":23,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE 2<>3"},
+      {"line":28,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE 2<>2"},
+      {"line":31,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE 2>1"},
+      {"line":36,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE 2>2"},
+      {"line":39,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE 2>=2"},
+      {"line":44,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE 2>=3"},
+      {"line":47,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE 2<3"},
+      {"line":52,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE 2<2"},
+      {"line":55,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE 2<=2"},
+      {"line":60,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE 2<=1"},
+      {"line":63,"stage":1,"input":0,"sql":"SELECT a=NULL FROM stdin"},
+      {"line":68,"stage":1,"input":0,"sql":"SELECT NULL=a FROM stdin"},
+      {"line":73,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE 2 IN (2, 3, 4, 5)"},
+      {"line":78,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE 2 NOT IN (2, 3, 4, 5)"},
+      {"line":81,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT * FROM stdin WHERE 2 IN (((1*2)+(1*0))*1, 3, 4, 5)"},
+      {"line":86,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT * FROM stdin WHERE 2 IN ((1+1)*2, 3, 4, 5)"},
+      {"line":89,"stage":4,"input":1,"sql":"SELECT CASE WHEN 1 THEN 13 ELSE 12 END FROM stdin"},
+      {"line":94,"stage":4,"input":0,"sql":"SELECT * FROM stdin WHERE CASE WHEN 2=2 THEN true ELSE false END"},
+      {"line":99,"stage":4,"input":0,"sql":"SELECT * FROM stdin WHERE CASE WHEN 2=3 THEN true ELSE false END"}
+    ]
+  },
+  {
+    "source": "test/sql/filter/test_illegal_filters.test",
+    "inputs": [
+      [{"a":2,"b":12}]
+    ],
+    "cases": [
+      {"line":13,"stage":2,"input":0,"fails":true,"sql":"SELECT * FROM stdin WHERE SUM(a)>10"}
+    ]
+  },
+  {
+    "source": "test/sql/filter/test_like_null.test",
+    "inputs": [
+      [{"c1":"Jd*q^c"},{"c1":""},{"c1":"x"}],
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":27,"stage":4,"input":0,"sql":"SELECT count(*) FROM stdin WHERE c1 ILIKE (CASE WHEN true THEN 'x' ELSE 'other' END)"},
+      {"line":32,"stage":4,"input":0,"sql":"SELECT count(*) FROM stdin WHERE c1 ILIKE (CASE WHEN false THEN 'other' ELSE 'x' END)"},
+      {"line":44,"stage":4,"input":0,"sql":"SELECT count(*) FROM stdin WHERE c1 ILIKE (CASE WHEN false THEN c1 END)"},
+      {"line":49,"stage":4,"input":0,"sql":"SELECT count(*) FROM stdin WHERE c1 ILIKE (CASE WHEN false THEN c1 ELSE NULL END)"},
+      {"line":55,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE c1 ILIKE NULL"},
+      {"line":60,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE c1 NOT ILIKE NULL"},
+      {"line":65,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE c1 LIKE NULL"},
+      {"line":70,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin WHERE c1 NOT LIKE NULL"},
+      {"line":76,"stage":1,"input":1,"sql":"SELECT 'x' LIKE NULL, 'x' NOT LIKE NULL, 'x' ILIKE NULL, 'x' NOT ILIKE NULL, NULL LIKE NULL, NULL ILIKE NULL FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/filter/test_obsolete_filters.test",
+    "inputs": [
+      [{"a":1,"b":10},{"a":2,"b":12},{"a":3,"b":14},{"a":4,"b":16},{"a":5,"b":null},{"a":null,"b":null}],
+      [{"s":"hello"},{"s":"world"},{"s":null}]
+    ],
+    "cases": [
+      {"line":15,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE TRUE ORDER BY 1"},
+      {"line":26,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE FALSE ORDER BY 1"},
+      {"line":30,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE NULL ORDER BY 1"},
+      {"line":35,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a=2 AND a=2"},
+      {"line":40,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a=2 AND a>0"},
+      {"line":45,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a>0 AND a=2"},
+      {"line":50,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a=2 AND a<4"},
+      {"line":55,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a<4 AND a=2"},
+      {"line":60,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a=2 AND a<=2"},
+      {"line":65,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a=2 AND a>=2"},
+      {"line":71,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a>2 AND a>4"},
+      {"line":76,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a>4 AND a>2"},
+      {"line":81,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a>4 AND a>=4"},
+      {"line":86,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a>=4 AND a>4"},
+      {"line":92,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a<2 AND a<4"},
+      {"line":97,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a<4 AND a<2"},
+      {"line":102,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a<2 AND a<=2"},
+      {"line":107,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a<=2 AND a<2"},
+      {"line":113,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a<2 AND a<>3"},
+      {"line":118,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a<=1 AND a<>3"},
+      {"line":123,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a>4 AND a<>2"},
+      {"line":128,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a>=5 AND a<>2"},
+      {"line":133,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a>=4 AND a<>4 AND a<>4"},
+      {"line":139,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a<3 AND a<4 AND a<5 AND a<10 AND a<2 AND a<20"},
+      {"line":147,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a=2 AND a=4"},
+      {"line":151,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a=2 AND a>4"},
+      {"line":155,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a>4 AND a=2"},
+      {"line":159,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a=2 AND a>2"},
+      {"line":163,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a>=4 AND a=2"},
+      {"line":167,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a=4 AND a<2"},
+      {"line":171,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a<2 AND a=4"},
+      {"line":175,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a=2 AND a<2"},
+      {"line":179,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a<=2 AND a=4"},
+      {"line":183,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a<2 AND a>4"},
+      {"line":187,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a=2 AND a<>2"},
+      {"line":191,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a<>2 AND a=2"},
+      {"line":195,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE 0"},
+      {"line":199,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a<2 AND 0"},
+      {"line":210,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE s='hello' AND s='hello'"},
+      {"line":215,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE s='hello' AND s='world'"},
+      {"line":219,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE s='hello' AND s<>'hello'"},
+      {"line":223,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE s='hello' AND s<>'world'"},
+      {"line":228,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE s='hello' AND s>'a'"},
+      {"line":233,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE s='hello' AND s>='hello'"},
+      {"line":238,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE s='hello' AND s<='hello'"},
+      {"line":243,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE s='hello' AND s<'z'"},
+      {"line":248,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE s='hello' AND s<='a'"},
+      {"line":252,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE s='hello' AND s<'hello'"},
+      {"line":256,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE s='hello' AND s>'hello'"},
+      {"line":260,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE s='hello' AND s>='z'"},
+      {"line":264,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE s<>'hello' AND s<='a'"},
+      {"line":268,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE s<>'hello' AND s<'hello'"},
+      {"line":272,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE s<>'hello' AND s>'hello'"},
+      {"line":277,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE s<>'world' AND s>='hello'"}
+    ]
+  },
+  {
+    "source": "test/sql/filter/test_transitive_filters.test",
+    "inputs": [
+      [{"i":0,"j":0},{"i":1,"j":1},{"i":2,"j":2},{"i":3,"j":3},{"i":4,"j":4},{"i":5,"j":5},{"i":6,"j":6},{"i":7,"j":7},{"i":8,"j":8},{"i":9,"j":9},{"i":10,"j":10},{"i":0,"j":1},{"i":1,"j":2},{"i":2,"j":3},{"i":3,"j":4},{"i":4,"j":5},{"i":5,"j":6},{"i":6,"j":7},{"i":7,"j":8},{"i":8,"j":9},{"i":9,"j":10},{"i":10,"j":11},{"i":0,"j":-1},{"i":1,"j":0},{"i":2,"j":1},{"i":3,"j":2},{"i":4,"j":3},{"i":5,"j":4},{"i":6,"j":5},{"i":7,"j":6},{"i":8,"j":7},{"i":9,"j":8},{"i":10,"j":9}],
+      {"vals1":[{"i":0,"j":0},{"i":1,"j":1},{"i":2,"j":2},{"i":3,"j":3},{"i":4,"j":4},{"i":5,"j":5},{"i":6,"j":6},{"i":7,"j":7},{"i":8,"j":8},{"i":9,"j":9},{"i":10,"j":10},{"i":0,"j":1},{"i":1,"j":2},{"i":2,"j":3},{"i":3,"j":4},{"i":4,"j":5},{"i":5,"j":6},{"i":6,"j":7},{"i":7,"j":8},{"i":8,"j":9},{"i":9,"j":10},{"i":10,"j":11},{"i":0,"j":-1},{"i":1,"j":0},{"i":2,"j":1},{"i":3,"j":2},{"i":4,"j":3},{"i":5,"j":4},{"i":6,"j":5},{"i":7,"j":6},{"i":8,"j":7},{"i":9,"j":8},{"i":10,"j":9}],"vals2":[{"k":0,"l":0},{"k":1,"l":1},{"k":2,"l":2},{"k":3,"l":3},{"k":4,"l":4},{"k":5,"l":5},{"k":6,"l":6},{"k":7,"l":7},{"k":8,"l":8},{"k":9,"l":9},{"k":10,"l":10},{"k":0,"l":1},{"k":1,"l":2},{"k":2,"l":3},{"k":3,"l":4},{"k":4,"l":5},{"k":5,"l":6},{"k":6,"l":7},{"k":7,"l":8},{"k":8,"l":9},{"k":9,"l":10},{"k":10,"l":11},{"k":0,"l":-1},{"k":1,"l":0},{"k":2,"l":1},{"k":3,"l":2},{"k":4,"l":3},{"k":5,"l":4},{"k":6,"l":5},{"k":7,"l":6},{"k":8,"l":7},{"k":9,"l":8},{"k":10,"l":9}]}
+    ],
+    "cases": [
+      {"line":23,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i=5 AND j>=i"},
+      {"line":29,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i>9 AND j>=i"},
+      {"line":35,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i>=10 AND j>=i"},
+      {"line":41,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i<1 AND j>=i"},
+      {"line":47,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i<=0 AND j>=i"},
+      {"line":55,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i=5 AND j<=i"},
+      {"line":61,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i>9 AND j<=i"},
+      {"line":67,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i>=10 AND j<=i"},
+      {"line":73,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i<1 AND j<=i"},
+      {"line":79,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i<=0 AND j<=i"},
+      {"line":87,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i=5 AND j>i"},
+      {"line":92,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i>9 AND j>i"},
+      {"line":97,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i>=10 AND j>i"},
+      {"line":102,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i<1 AND j>i"},
+      {"line":107,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i<=0 AND j>i"},
+      {"line":114,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i=5 AND j<i"},
+      {"line":119,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i>9 AND j<i"},
+      {"line":124,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i>=10 AND j<i"},
+      {"line":129,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i<1 AND j<i"},
+      {"line":134,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE i<=0 AND j<i"},
+      {"line":146,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j>=i AND i=5"},
+      {"line":152,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j>=i AND i>9"},
+      {"line":158,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j>=i AND i>=10"},
+      {"line":164,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j>=i AND i<1"},
+      {"line":170,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j>=i AND i<=0"},
+      {"line":178,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j<=i AND i=5"},
+      {"line":184,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j<=i AND i>9"},
+      {"line":190,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j<=i AND i>=10"},
+      {"line":196,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j<=i AND i<1"},
+      {"line":202,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j<=i AND i<=0"},
+      {"line":210,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j>i AND i=5"},
+      {"line":215,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j>i AND i>9"},
+      {"line":220,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j>i AND i>=10"},
+      {"line":225,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j>i AND i<1"},
+      {"line":230,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j>i AND i<=0"},
+      {"line":237,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j<i AND i=5"},
+      {"line":242,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j<i AND i>9"},
+      {"line":247,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j<i AND i>=10"},
+      {"line":252,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j<i AND i<1"},
+      {"line":257,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE j<i AND i<=0"},
+      {"line":269,"stage":5,"input":1,"ordered":true,"sql":"SELECT * FROM stdin.vals1, stdin.vals2 WHERE i>9 AND j<=l AND k>=i AND l<11\nORDER BY 2 DESC, 4 DESC"},
+      {"line":277,"stage":5,"input":1,"ordered":true,"sql":"SELECT * FROM stdin.vals1, stdin.vals2 WHERE i>9 AND j>=i AND k>=j ORDER by l"},
+      {"line":284,"stage":5,"input":1,"sql":"SELECT * FROM stdin.vals1, stdin.vals2 WHERE i>9 AND k>=j AND j>=i AND l>=k"},
+      {"line":290,"stage":5,"input":1,"sql":"SELECT * FROM stdin.vals1, stdin.vals2 WHERE i<1 AND k<=j AND j<=i AND l<=k"}
+    ]
+  },
+  {
+    "source": "test/sql/filter/transitive_filter_bounds.test",
+    "inputs": [
+      [{"a":0,"b":0,"c":0},{"a":1,"b":1,"c":2},{"a":1,"b":1,"c":2},{"a":1,"b":2,"c":3},{"a":2,"b":1,"c":3},{"a":null,"b":1,"c":2},{"a":1,"b":null,"c":2},{"a":1,"b":1,"c":null}],
+      {"lhs":[{"i":1},{"i":2}],"rhs":[{"j":0},{"j":1},{"j":null}]},
+      {"rhs":[{"j":0},{"j":1},{"j":null}],"lhs":[{"i":1},{"i":2}]},
+      [{"i0":0,"i1":0,"i2":0,"i3":0,"i4":0,"i5":0,"i6":0,"i7":0},{"i0":1,"i1":1,"i2":1,"i3":1,"i4":1,"i5":1,"i6":1,"i7":1},{"i0":2,"i1":2,"i2":2,"i3":2,"i4":2,"i5":2,"i6":2,"i7":2},{"i0":3,"i1":3,"i2":3,"i3":3,"i4":3,"i5":3,"i6":3,"i7":3},{"i0":4,"i1":4,"i2":4,"i3":4,"i4":4,"i5":4,"i6":4,"i7":4},{"i0":5,"i1":5,"i2":5,"i3":5,"i4":5,"i5":5,"i6":5,"i7":5},{"i0":6,"i1":6,"i2":6,"i3":6,"i4":6,"i5":6,"i6":6,"i7":6},{"i0":7,"i1":7,"i2":7,"i3":7,"i4":7,"i5":7,"i6":7,"i7":7},{"i0":8,"i1":8,"i2":8,"i3":8,"i4":8,"i5":8,"i6":8,"i7":8},{"i0":9,"i1":9,"i2":9,"i3":9,"i4":9,"i5":9,"i6":9,"i7":9}]
+    ],
+    "cases": [
+      {"line":97,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a >= 0 AND b >= a AND a >= b AND c > b"},
+      {"line":103,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a >= 1 AND b >= a AND c > a"},
+      {"line":110,"stage":1,"input":0,"sql":"SELECT * FROM stdin WHERE a > 0 AND a = b AND b > a"},
+      {"line":121,"stage":5,"input":1,"sql":"SELECT i,j FROM stdin.lhs LEFT JOIN stdin.rhs ON j >= i WHERE i >= 1"},
+      {"line":127,"stage":5,"input":2,"sql":"SELECT i,j FROM stdin.rhs RIGHT JOIN stdin.lhs ON j >= i WHERE i >= 1"},
+      {"line":151,"stage":1,"input":3,"ordered":true,"sql":"SELECT i7 FROM stdin\nWHERE i0 >= 5 AND i1 >= i0 AND i2 >= i1 AND i3 >= i2 AND i4 >= i3\n\tAND i5 >= i4 AND i6 >= i5 AND i7 >= i6 ORDER BY i7"}
+    ]
+  }
+]

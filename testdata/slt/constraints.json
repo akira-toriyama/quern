@@ -1,0 +1,190 @@
+[
+  {
+    "source": "test/sql/constraints/check/check_qualified_names.test",
+    "inputs": [
+      [{"x":{"y":1},"y":{"x":100},"z":1}]
+    ],
+    "cases": [
+      {"line":49,"stage":1,"input":0,"sql":"SELECT z FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/constraints/check/test_update_check_non_updated_columns.test",
+    "inputs": [
+      [{"a":1,"b":1,"c":1}],
+      [{"x":1,"y":2,"z":3},{"x":2,"y":3,"z":5}],
+      [{"id":1,"payload":99,"flag":true}],
+      [{"username":"alice","status":"inactive"}]
+    ],
+    "cases": [
+      {"line":54,"stage":1,"input":0,"sql":"SELECT a, b, c FROM stdin"},
+      {"line":82,"stage":1,"input":1,"ordered":true,"sql":"SELECT x, y, z FROM stdin ORDER BY x"},
+      {"line":105,"stage":1,"input":2,"sql":"SELECT id, payload, flag FROM stdin"},
+      {"line":146,"stage":1,"input":3,"sql":"SELECT username, status FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/constraints/foreignkey/fk_alter_preserves_parent_dependency.test",
+    "inputs": [
+      [{"id":10,"pid":1,"extra2":0},{"id":11,"pid":2,"extra2":7}]
+    ],
+    "cases": [
+      {"line":67,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/constraints/foreignkey/test_fk_pk_multi_transaction_delete.test",
+    "inputs": [
+      [{"id":42}]
+    ],
+    "cases": [
+      {"line":18,"stage":1,"input":0,"sql":"SELECT id FROM stdin LIMIT 1"}
+    ]
+  },
+  {
+    "source": "test/sql/constraints/foreignkey/test_fk_self_referencing.test",
+    "inputs": [
+      [{"id":1,"managerid":null,"name":"Smith"},{"id":2,"managerid":null,"name":"Jhon"},{"id":4,"managerid":2,"name":"Juliet"}],
+      [{"id":1,"managerid":null,"name":"Smith"},{"id":2,"managerid":null,"name":"Jhon"},{"id":5,"managerid":2,"name":"Juliet"}]
+    ],
+    "cases": [
+      {"line":92,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY ALL"},
+      {"line":102,"stage":1,"input":1,"sql":"SELECT * FROM stdin WHERE managerid = 2"}
+    ]
+  },
+  {
+    "source": "test/sql/constraints/foreignkey/test_fk_temporary.test",
+    "inputs": [
+      [{"artistid":1,"albumname":"A","albumcover":"A_cover"},{"artistid":2,"albumname":"B","albumcover":"B_cover"},{"artistid":3,"albumname":"C","albumcover":"C_cover"}],
+      [{"songid":11,"songartist":1,"songalbum":"A","songname":"A_song"},{"songid":13,"songartist":3,"songalbum":"C","songname":"C_song"},{"songid":12,"songartist":1,"songalbum":"A","songname":"B_song"}]
+    ],
+    "cases": [
+      {"line":39,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY ALL"},
+      {"line":62,"stage":2,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/constraints/foreignkey/test_fk_transaction.test",
+    "inputs": [
+      [{"id":1}]
+    ],
+    "cases": [
+      {"line":185,"stage":2,"input":0,"sql":"SELECT count(*) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/constraints/primarykey/test_pk_bool.test",
+    "inputs": [
+      [{"i":1,"j":false},{"i":1,"j":true},{"i":2,"j":false},{"i":2,"j":true}]
+    ],
+    "cases": [
+      {"line":20,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY 1, 2"}
+    ]
+  },
+  {
+    "source": "test/sql/constraints/primarykey/test_pk_concurrency_conflicts.test",
+    "inputs": [
+      [{"i":1},{"i":4},{"i":5}]
+    ],
+    "cases": [
+      {"line":52,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/constraints/primarykey/test_pk_update_delete.test",
+    "inputs": [
+      [{"a":12,"b":2},{"a":13,"b":2}],
+      [{"a":12,"b":2},{"a":13,"b":2},{"a":11,"b":1}],
+      [{"a":12,"b":2},{"a":13,"b":2},{"a":4,"b":1}]
+    ],
+    "cases": [
+      {"line":33,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a"},
+      {"line":42,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a"},
+      {"line":63,"stage":1,"input":2,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a"}
+    ]
+  },
+  {
+    "source": "test/sql/constraints/primarykey/test_pk_updel_local.test",
+    "inputs": [
+      [{"i":1},{"i":33}],
+      [{"i":33},{"i":1}]
+    ],
+    "cases": [
+      {"line":27,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i"},
+      {"line":48,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/constraints/primarykey/test_pk_updel_multi_column.test",
+    "inputs": [
+      [{"a":11,"b":"pandas"},{"a":12,"b":"pandas"},{"a":13,"b":"pandas"}],
+      [{"a":14,"b":"pandas"},{"a":15,"b":"pandas"},{"a":16,"b":"pandas"}],
+      [{"a":11,"b":"pandas"},{"a":13,"b":"pandas"}],
+      [{"a":11,"b":"pandas"},{"a":13,"b":"pandas"},{"a":12,"b":"pandas"}],
+      [{"a":11,"b":"pandas"},{"a":13,"b":"pandas"},{"a":4,"b":"other pandas"}]
+    ],
+    "cases": [
+      {"line":15,"stage":2,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY ALL"},
+      {"line":25,"stage":2,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY ALL"},
+      {"line":42,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a"},
+      {"line":62,"stage":1,"input":2,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a"},
+      {"line":71,"stage":1,"input":3,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a"},
+      {"line":101,"stage":1,"input":4,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY a"}
+    ]
+  },
+  {
+    "source": "test/sql/constraints/test_not_null.test",
+    "inputs": [
+      [{"i":4},{"i":3},{"i":4},{"i":5}],
+      [{"i":4},{"i":3},{"i":4},{"i":4}]
+    ],
+    "cases": [
+      {"line":36,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i"},
+      {"line":47,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i"}
+    ]
+  },
+  {
+    "source": "test/sql/constraints/unique/test_unique.test",
+    "inputs": [
+      [{"i":3,"j":4},{"i":2,"j":5},{"i":null,"j":6},{"i":null,"j":7}],
+      [{"i":3,"j":4},{"i":2,"j":5},{"i":null,"j":7},{"i":77,"j":6}]
+    ],
+    "cases": [
+      {"line":35,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i, j"},
+      {"line":47,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i, j"}
+    ]
+  },
+  {
+    "source": "test/sql/constraints/unique/test_unique_multi_column.test",
+    "inputs": [
+      [{"i":3,"j":4},{"i":2,"j":5},{"i":null,"j":6},{"i":null,"j":6},{"i":null,"j":7}],
+      [{"i":3,"j":4},{"i":2,"j":5},{"i":null,"j":6},{"i":null,"j":6},{"i":77,"j":7}]
+    ],
+    "cases": [
+      {"line":36,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i, j"},
+      {"line":48,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i, j"}
+    ]
+  },
+  {
+    "source": "test/sql/constraints/unique/test_unique_multi_constraint.test",
+    "inputs": [
+      [{"i":1,"j":1},{"i":2,"j":2},{"i":3,"j":3},{"i":4,"j":4}],
+      [{"i":1,"j":1},{"i":2,"j":2},{"i":3,"j":3},{"i":4,"j":4},{"i":5,"j":5},{"i":6,"j":6}],
+      [{"i":1,"j":1},{"i":2,"j":2},{"i":3,"j":3},{"i":4,"j":4},{"i":5,"j":5},{"i":6,"j":6},{"i":100,"j":100}]
+    ],
+    "cases": [
+      {"line":27,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin WHERE i > 0 ORDER BY 1"},
+      {"line":40,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin WHERE i > 0 ORDER BY 1"},
+      {"line":65,"stage":1,"input":2,"ordered":true,"sql":"SELECT * FROM stdin WHERE i > 0 ORDER BY 1"}
+    ]
+  },
+  {
+    "source": "test/sql/constraints/unique/test_unique_string.test",
+    "inputs": [
+      [{"i":3,"j":"4"},{"i":2,"j":"5"},{"i":6,"j":null},{"i":7,"j":null}]
+    ],
+    "cases": [
+      {"line":32,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY i, j"}
+    ]
+  }
+]
