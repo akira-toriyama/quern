@@ -142,6 +142,12 @@
     "expect": "same"
   },
   {
+    "name": "alias-dot-name-of-an-alias-in-another-case-than-a-column-twice-in-the-result",
+    "input": [{"id": 2, "n": 1, "alias": {"id": 2}}, {"id": 1, "n": 2, "alias": {"id": 1}}],
+    "sql": "select id, id, n as ID from stdin order by alias.id",
+    "expect": "same"
+  },
+  {
     "name": "alias-dot-name-of-a-column-twice-in-the-result-without-such-a-column",
     "input": [{"id": 2, "n": 1}, {"id": 1, "n": 2}],
     "sql": "select id, id from stdin order by alias.id",

@@ -273,6 +273,8 @@ func TestBind(t *testing.T) {
 		{"order by a column that the result has twice", board, "select id, stdin.id, ID from stdin order by id, alias.ID", "id=id#0:VARCHAR, id=id#0:VARCHAR, id=id#0:VARCHAR | sort id#0, id#0"},
 		{"a column twice in the result is not behind the word alias", aliasColumn, "select a, a from stdin order by alias.a, alias.A", "a=a#1:BIGINT, a=a#1:BIGINT | sort alias#0.a#0, alias#0.a#0"},
 		{"a column of a star and once more is not behind the word alias", aliasColumn, "select *, a from stdin order by alias.a", "alias=alias#0:STRUCT(a DATE), a=a#1:BIGINT, a=a#1:BIGINT | sort alias#0.a#0"},
+		{"an alias in another case than a column twice in the result", aliasColumn, "select a, a, alias as A from stdin order by alias.a", "a=a#1:BIGINT, a=a#1:BIGINT, A=alias#0:STRUCT(a DATE) | sort alias#0"},
+		{"the column itself without the word alias", aliasColumn, "select a, a, alias as A from stdin order by a", "a=a#1:BIGINT, a=a#1:BIGINT, A=alias#0:STRUCT(a DATE) | sort a#1"},
 		{"a column once in the result is behind the word alias", aliasColumn, "select a, a as b from stdin order by alias.a", "a=a#1:BIGINT, b=a#1:BIGINT | sort a#1"},
 		{"inside an expression a column goes first", board, "select steps as tags, facet as f from stdin order by tags[1], (f).workspace",
 			"tags=steps#5:STRUCT(\"text\" VARCHAR, done BOOLEAN)[], f=facet#4:STRUCT(workspace VARCHAR, tags VARCHAR[], frame STRUCT(w DOUBLE)) | sort tags#3[1], facet#4.workspace#0"},

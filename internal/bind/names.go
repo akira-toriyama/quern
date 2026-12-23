@@ -236,7 +236,11 @@ func (b *binder) output(path []ast.Ident) (plan.Expr, error) {
 				continue
 			}
 			if !isAlias && b.twice(o.name) {
-				return nil, nil
+				if len(path) == 1 {
+					return nil, nil
+				}
+				// An alias in another case is left, as in DuckDB.
+				return b.alias(name)
 			}
 			return o.expr, nil
 		}
