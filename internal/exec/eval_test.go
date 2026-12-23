@@ -105,15 +105,16 @@ func TestEval(t *testing.T) {
 		{sql: "map {'a': 1::bigint, 'b': 2}['b']", e: element(letters, lit("b")), want: "2; 2; 2; 2"},
 		{sql: "map {'a': 1::bigint, 'b': 2}['B']", e: element(letters, lit("B")), want: "NULL; NULL; NULL; NULL"},
 		{sql: "null[1]", e: element(lit(nil), lit(1)), want: "NULL; NULL; NULL; NULL", duckdb: "null"},
-		// In a column that mixes types. An element is counted from 1 (D-013), and a
-		// null inside the value is not NULL.
+		// In a column that mixes types. An element is counted from 1, and a null
+		// inside the value is NULL (D-013).
 		{sql: "j.k", e: &plan.Field{X: col("j"), Name: "k", Index: -1, Typ: value.JSONType}, want: "1; NULL; NULL; NULL"},
 		{sql: "j.K", e: &plan.Field{X: col("j"), Name: "K", Index: -1, Typ: value.JSONType}, want: "2; NULL; NULL; NULL"},
-		{sql: "j.z", e: &plan.Field{X: col("j"), Name: "z", Index: -1, Typ: value.JSONType}, want: "null; NULL; NULL; NULL"},
-		{sql: "j.z is null", e: &plan.IsNull{X: &plan.Field{X: col("j"), Name: "z", Index: -1, Typ: value.JSONType}}, want: "false; true; true; true"},
+		{sql: "j.z", e: &plan.Field{X: col("j"), Name: "z", Index: -1, Typ: value.JSONType}, want: "NULL; NULL; NULL; NULL", duckdb: "nullif(j.z, 'null'::json)"},
+		{sql: "j.z is null", e: &plan.IsNull{X: &plan.Field{X: col("j"), Name: "z", Index: -1, Typ: value.JSONType}}, want: "true; true; true; true", duckdb: "nullif(j.z, 'null'::json) is null"},
 		{sql: "j['k']", e: element(col("j"), lit("k")), want: "1; NULL; NULL; NULL"},
+		{sql: "j['z']", e: element(col("j"), lit("z")), want: "NULL; NULL; NULL; NULL", duckdb: "nullif(j['z'], 'null'::json)"},
 		{sql: "j[2]", e: element(col("j"), two), want: `NULL; "x"; NULL; NULL`, duckdb: "j[1]"},
-		{sql: "j[-1]", e: element(col("j"), lit(-1)), want: "NULL; null; NULL; NULL"},
+		{sql: "j[-1]", e: element(col("j"), lit(-1)), want: "NULL; NULL; NULL; NULL", duckdb: "nullif(j[-1], 'null'::json)"},
 		{sql: "j[9]", e: element(col("j"), lit(9)), want: "NULL; NULL; NULL; NULL"},
 
 		// Casts.

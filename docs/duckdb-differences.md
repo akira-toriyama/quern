@@ -341,7 +341,7 @@ quern   [{"a":"x"}]
 ## D-013 A column that mixes types compares by the other side
 
 - Kind: change, add, stop
-- Date: 2026-12-22
+- Date: 2026-12-22, and 2026-12-23 for a null inside a value
 - Reason: one row of another type changes the result for all rows. DuckDB makes the column `JSON` and compares strings
   as JSON text, with their quotes. So `port = '10'` finds the string `"10"` until one row holds a number, and then
   silently does not.
@@ -357,6 +357,10 @@ element that mixes types:
 
 `v[1]` is the first element, as in a list. `len` and `length` are the error `type-mismatch`: DuckDB counts the
 characters of the JSON text.
+
+A null inside such a value is NULL, as it is in a column that does not mix types. In DuckDB, `v.o` of `{"o":null}` is a
+JSON value that is not NULL, so `v.o is null` finds the row only as long as no row of the column has another type. A
+whole value is compared as it is: `{"o":null}` and `{}` are two values.
 
 ```text
 input   [{"id":1,"port":"10"},{"id":2,"port":9},{"id":3,"port":"http"},{"id":4,"port":100},{"id":5,"port":10},{"id":6,"port":2.5}]
@@ -396,6 +400,14 @@ quern   [{"id":1,"n":"x"},{"id":2,"n":null}]
 query   select id, len(needs) as n from stdin
 DuckDB  [{"id":1,"n":9},{"id":2,"n":3}]
 quern   error type-mismatch
+
+input   [{"id":1,"v":{"o":null}},{"id":2,"v":"s"},{"id":3,"v":{"o":"x"}}]
+query   select id from stdin where v.o is null
+DuckDB  [{"id":2}]
+quern   [{"id":1},{"id":2}]
+query   select max(v.o) as m from stdin
+DuckDB  [{"m":null}]
+quern   [{"m":"x"}]
 ```
 
 ## D-014 Only ISO dates are read as dates
