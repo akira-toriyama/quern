@@ -85,8 +85,9 @@ func (b *binder) agree(c comparison) (left, right plan.Expr, mixed bool, err err
 	common, ok := value.CompareType(lt, rt, c.ordering)
 	if !ok {
 		// DuckDB refuses the pair too, whatever the rows hold.
+		left, right := aEach(lt, rt)
 		return nil, nil, false, diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is %s: %s does not order two values of these types",
-			b.text(c.left), a(lt), b.text(c.right), a(rt), c.op).At(c.span)
+			b.text(c.left), left, b.text(c.right), right, c.op).At(c.span)
 	}
 	if common.Kind == value.KindNumber {
 		// No type of a plan holds both sides without rounding one of them.
@@ -136,11 +137,11 @@ func shaped(text string, t value.Type) bool {
 func (b *binder) incomparable(c comparison, by, bad side, common value.Type) error {
 	byText, badText := b.text(by), b.text(bad)
 	var e *diag.Error
-	switch byType := by.x.Type(); {
-	case byType.Kind == value.KindList:
+	switch byType, badType := by.x.Type(), bad.x.Type(); {
+	case byType.Kind == value.KindList && badType.Kind != value.KindList:
 		e = diag.Errorf(diag.TypeMismatch, "%s is a list, and %s is not: list_contains(%s, value) looks for a value in the list, and len(%s) counts its elements",
 			byText, badText, byText, byText).WithHint(b.listHint(c, by, bad))
-	case byType.Kind == value.KindStruct:
+	case byType.Kind == value.KindStruct && badType.Kind != value.KindStruct:
 		e = diag.Errorf(diag.TypeMismatch, "%s is an object, and %s is not: compare a field of the object", byText, badText)
 		if len(byType.Fields) > 0 {
 			e.Message += ", such as " + byText + "." + byType.Fields[0].Name
@@ -151,7 +152,7 @@ func (b *binder) incomparable(c comparison, by, bad side, common value.Type) err
 			// The values are strings in the JSON.
 			because = " because every value of it looks like one"
 		}
-		e = diag.Errorf(diag.TypeMismatch, "%s is %s%s, and %s is not %s", byText, a(byType), because, badText, valueOf(common))
+		e = diag.Errorf(diag.TypeMismatch, "%s is %s%s, and %s %s", byText, a(byType), because, badText, misfit(bad.x, common))
 		if _, constant := by.x.(*plan.Const); !constant {
 			e.Hint = b.asVarchar(by)
 		}
@@ -161,8 +162,16 @@ func (b *binder) incomparable(c comparison, by, bad side, common value.Type) err
 		if bad.at.Pos().Offset < by.at.Pos().Offset {
 			first, second = bad, by
 		}
-		e = diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is %s: the two cannot be compared",
-			b.text(first), a(first.x.Type()), b.text(second), a(second.x.Type()))
+		firstType, secondType := aEach(first.x.Type(), second.x.Type())
+		what := "the two"
+		if byType.Kind == value.KindStruct {
+			what = "a field that both have"
+		}
+		e = diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is %s: %s cannot be compared",
+			b.text(first), firstType, b.text(second), secondType, what)
+		if byType.Kind == value.KindList {
+			e.Hint = b.listHint(c, by, bad)
+		}
 	}
 	return e.At(c.span)
 }
@@ -207,13 +216,35 @@ func a(t value.Type) string {
 	return "a " + name
 }
 
+// aEach is a of two types in one message. Two lists differ in their elements.
+func aEach(s, t value.Type) (string, string) {
+	if s.Kind == value.KindList && t.Kind == value.KindList {
+		return "a list of " + s.Elem.String(), "a list of " + t.Elem.String()
+	}
+	return a(s), a(t)
+}
+
+// misfit says why the quoted string x is no value of the type t: it is none of
+// that kind, or it is a number that t does not hold.
+func misfit(x plan.Expr, t value.Type) string {
+	is := valueOf(t)
+	if c, ok := x.(*plan.Const); ok && is == aNumber {
+		if _, err := value.Cast(c.Value, value.VarcharType, value.DoubleType, nil); err == nil {
+			return "does not fit in " + a(t)
+		}
+	}
+	return "is not " + is
+}
+
+const aNumber = "a number"
+
 // valueOf is what a value of the type t is called: "a number", "a date".
 func valueOf(t value.Type) string {
 	switch t.Kind {
 	case value.KindBoolean:
 		return "true or false"
 	case value.KindInteger, value.KindBigInt, value.KindHugeInt, value.KindUHugeInt, value.KindDouble, value.KindDecimal, value.KindBigNum:
-		return "a number"
+		return aNumber
 	case value.KindDate:
 		return "a date"
 	case value.KindTime:
@@ -418,7 +449,7 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 	refuse := func() error {
 		xText := textOf(b.sql, e.X.Pos())
 		if isLiteral(x) {
-			return diag.Errorf(diag.TypeMismatch, "%s is a list of %s, and %s is not %s", listText, elem, xText, valueOf(common)).At(e.Span)
+			return diag.Errorf(diag.TypeMismatch, "%s is a list of %s, and %s %s", listText, elem, xText, misfit(x, common)).At(e.Span)
 		}
 		return diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list of %s: the two cannot be compared", xText, a(xt), listText, elem).At(e.Span)
 	}
