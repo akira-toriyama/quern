@@ -52,6 +52,9 @@ import (
 // is one array of 22.5 million numbers, 10.9 million rows of one number or 1,480
 // texts of 1 MB. Printing everything then takes up to 7.1 GB, for the texts of
 // 1 MB, because the output is put together in memory.
+// Reading takes more for one text of 1.5 GB, 3.1 GB, and for those texts of 1 MB
+// in an array beside a value that is no object, 6.0 GB: arraysAsRows writes the
+// array a second time.
 const maxKept = 1_500_000_000
 
 // Options say which part of the input a query uses. The zero value is all of
