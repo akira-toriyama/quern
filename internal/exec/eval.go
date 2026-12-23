@@ -130,6 +130,45 @@ func constant(e plan.Expr) bool {
 	return false
 }
 
+// foldable reports whether e reads no column, which makes it a constant for
+// DuckDB. A call is one too: quern has no function that DuckDB calls volatile.
+func foldable(e plan.Expr) bool {
+	all := func(es ...plan.Expr) bool {
+		return !slices.ContainsFunc(es, func(e plan.Expr) bool { return !foldable(e) })
+	}
+	switch e := e.(type) {
+	case *plan.Const:
+		return true
+	case *plan.Field:
+		return all(e.X)
+	case *plan.Element:
+		return all(e.X, e.Index)
+	case *plan.Cast:
+		return all(e.X)
+	case *plan.Compare:
+		return all(e.Left, e.Right)
+	case *plan.Logic:
+		return all(e.Left, e.Right)
+	case *plan.Not:
+		return all(e.X)
+	case *plan.IsNull:
+		return all(e.X)
+	case *plan.IsBool:
+		return all(e.X)
+	case *plan.In:
+		return all(e.X) && all(e.List...)
+	case *plan.InText:
+		return all(e.X, e.Text)
+	case *plan.EqualsAny:
+		return all(e.X, e.List)
+	case *plan.Like:
+		return all(e.X, e.Pattern) && (e.Escape == nil || all(e.Escape))
+	case *plan.Call:
+		return all(e.Args...)
+	}
+	return false
+}
+
 // once keeps what a constant expression gives the first time, an error included.
 func (c compiler) once(eval evaluator) evaluator {
 	var done bool
@@ -429,16 +468,14 @@ const (
 //     filter of its own.
 //   - NOT IN, which DuckDB reads as NOT (x IN …), and an IN below NOT, IS TRUE or
 //     any other expression. The OR is then computed as a value, with every side.
-//   - Five entries or more that are all constants. DuckDB looks X up in a table
-//     of them, and keeps the IN if a constant fails. A call is a constant for
-//     DuckDB and not here (constant). That shows only if such a list has an
-//     entry that fails and every row equals an earlier one.
+//   - Five entries or more that all read no column. DuckDB looks X up in a table
+//     of them, and keeps the IN if one of them fails.
 func lazyIn(e *plan.In, at place) bool {
 	const lookup = 5
 	if e.Negated || at == later {
 		return false
 	}
-	return len(e.List) < lookup || slices.ContainsFunc(e.List, func(entry plan.Expr) bool { return !constant(entry) })
+	return len(e.List) < lookup || slices.ContainsFunc(e.List, func(entry plan.Expr) bool { return !foldable(entry) })
 }
 
 // part compiles a part of a condition that stands at a place in it.

@@ -386,9 +386,13 @@ func TestCondition(t *testing.T) {
 		{"n not in (2, x::bigint)", &plan.In{X: col("n"), List: []plan.Expr{lit(2), xBig}, Negated: true}, fails},
 		{"not (n in (2, x::bigint))", &plan.Not{X: in(col("n"), lit(2), xBig)}, fails},
 		{"(n in (2, x::bigint)) is true", &plan.IsBool{X: in(col("n"), lit(2), xBig), Value: true}, fails},
-		// Five entries that are all constants are looked up, and all computed.
+		// Five entries that all read no column are looked up, and all computed.
 		{"id <> 'r3' and x in ('7', 'zz', '2.5', 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), noNumber)), "r1 r2 r4"},
 		{"id <> 'r3' and x in ('7', 'zz', '2.5', '9', 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), lit("9"), noNumber)), fails},
+		{"id <> 'r3' and x in ('7', 'zz', '2.5', lower('Q'), 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), call("lower", lit("Q")), noNumber)), fails},
+		{"id <> 'r3' and x in ('7', 'zz', '2.5', '9', lower('no'::bigint::varchar))", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), lit("9"), call("lower", noNumber))), fails},
+		{"id <> 'r3' and x in ('7', 'zz', '2.5', '9', ('no'::bigint::varchar is null)::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), lit("9"), cast(&plan.IsNull{X: noNumber}, value.VarcharType))), fails},
+		{"id <> 'r3' and x in ('7', 'zz', '2.5', lower(id), 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), call("lower", col("id")), noNumber)), "r1 r2 r4"},
 		{"id <> 'r3' and x in ('7', 'zz', '2.5', id, 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), col("id"), noNumber)), "r1 r2 r4"},
 	}
 	for _, c := range cases {

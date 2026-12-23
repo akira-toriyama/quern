@@ -371,6 +371,13 @@
     "error": "conversion"
   },
   {
+    "name": "in-computes-five-entries-that-read-no-column",
+    "input": [{"id": "r1", "x": "a"}, {"id": "r2", "x": "b"}],
+    "sql": "select id from stdin where x in ('a', 'b', 'c', lower('D'), lower(cast('zz' as date)::varchar))",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
     "name": "whole-number-past-64-bits-in-a-list-with-a-decimal",
     "input": [{"id": "a", "n": 10000000000000000000000000000000000000}, {"id": "b", "n": 1}, {"id": "c", "n": 0}],
     "sql": "select id from stdin where n in (0.5, 1)",
