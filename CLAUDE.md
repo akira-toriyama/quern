@@ -69,6 +69,8 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。今あるのは
   足す。`check.sh` と `build.yml` の両方がそれを呼ぶ。
 - merge の前に `origin/main` を取り込み、`sh scripts/parity.sh` を流す。古い main との組み合わせで緑になった CI は、
   merge の後に job `parity` を赤にしうる。`go test ./...` は突き合わせを流さない（build tag `parity`）。
+- SQL の動きを変えたら、`go run ./test/gen/run` も流す。入力と SQL を作って quern と DuckDB に流し、直すべき違いを
+  数える。CI はまだ流さない。長く流す形と、作らない形の理由は、package `test/gen` の doc comment にある。
 - release は、glyph が書いた draft を publish して切る。tag は手で push しない: tag だけでは binary が作られない。
 - 本体の依存は 0 を保つ（cgo も使わない）。`go.mod` に `require` を足さない。
 - error は stderr に、payload だけを stdout に出す。

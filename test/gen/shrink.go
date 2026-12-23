@@ -1,0 +1,332 @@
+package gen
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"slices"
+
+	"github.com/akira-toriyama/quern/test/compare"
+	"github.com/akira-toriyama/quern/test/oracle"
+)
+
+// Shrink returns the smallest case it finds that has the same problem as c.
+func Shrink(ctx context.Context, db *oracle.DuckDB, engine Engine, c *Case, v Verdict) (*Case, Verdict, error) {
+	c, err := shrink(c, func(cases []*Case) (int, error) {
+		verdicts, err := Check(ctx, db, engine, cases)
+		if err != nil {
+			return -1, err
+		}
+		i := slices.IndexFunc(verdicts, func(w Verdict) bool { return sameProblem(w, v) })
+		if i >= 0 {
+			v = verdicts[i]
+		}
+		return i, nil
+	})
+	return c, v, err
+}
+
+// shrink replaces c with a smaller case as long as failed finds one that still
+// fails. failed returns its index in the cases, or -1.
+func shrink(c *Case, failed func([]*Case) (int, error)) (*Case, error) {
+	const perRun = 40
+	rest := smaller(c)
+	for tried := 0; tried < len(rest); {
+		next := rest[tried:min(tried+perRun, len(rest))]
+		i, err := failed(next)
+		if err != nil {
+			return nil, err
+		}
+		if i < 0 {
+			tried += len(next)
+			continue
+		}
+		c = next[i]
+		// What did not help before seldom helps now, so it goes to the end.
+		done := tried + i
+		rest = smaller(c)
+		done = min(done, len(rest))
+		rest = slices.Concat(rest[done:], rest[:done])
+		tried = 0
+	}
+	return c, nil
+}
+
+func sameProblem(a, b Verdict) bool {
+	return a.Class == b.Class && a.Kind == b.Kind && a.summary() == b.summary()
+}
+
+// smaller returns the cases that are one step smaller than c, those with the
+// largest step first. Each is a case that New could have made.
+func smaller(c *Case) []*Case {
+	return slices.DeleteFunc(candidates(c), func(d *Case) bool {
+		return c.bad != nil && !d.query.has(c.bad) || d.query.unsettled()
+	})
+}
+
+func (q *query) has(part *node) bool {
+	return q.where.has(part) || slices.ContainsFunc(q.items, func(it item) bool { return it.expr.has(part) })
+}
+
+func candidates(c *Case) []*Case {
+	var out []*Case
+	try := func(change func(*query)) { out = append(out, c.with(change)) }
+	q := c.query
+
+	rows := c.input.rows
+	for size := len(rows) / 2; size > 0; size /= 2 {
+		for from := 0; from+size <= len(rows); from += size {
+			out = c.addInput(out, slices.Concat(rows[:from], rows[from+size:]))
+		}
+	}
+	if q.where != nil {
+		try(func(q *query) { q.where = nil })
+	}
+	if q.limit != "" {
+		try(func(q *query) { q.limit = "" })
+	}
+	if q.offset != "" {
+		try(func(q *query) { q.offset = "" })
+	}
+	if len(q.order) > 0 {
+		try(func(q *query) { q.order = nil })
+	}
+	// The last key settles the order.
+	for i := range max(0, len(q.order)-1) {
+		try(func(q *query) { q.order = slices.Delete(slices.Clone(q.order), i, i+1) })
+	}
+	for i, it := range q.items {
+		if len(q.items) > 1 && !c.numbered() {
+			try(func(q *query) { q.items = slices.Delete(slices.Clone(q.items), i, i+1) })
+		}
+		replace := func(changed item) {
+			try(func(q *query) {
+				q.items = slices.Clone(q.items)
+				q.items[i] = changed
+			})
+		}
+		if it.star && len(it.exclude) > 0 {
+			replace(item{star: true})
+		}
+		if it.star {
+			replace(item{expr: leaf(scalar(kInt), "1"), alias: "one"})
+		}
+		for _, less := range it.expr.smaller() {
+			changed := it
+			changed.expr = less
+			if less.differs() && changed.alias == "" && less.reads == "" {
+				continue
+			}
+			replace(changed)
+		}
+	}
+	for _, less := range q.where.smaller() {
+		try(func(q *query) { q.where = less })
+	}
+	for i, o := range q.order {
+		change := func(o order) {
+			try(func(q *query) {
+				q.order = slices.Clone(q.order)
+				q.order[i] = o
+			})
+		}
+		if o.tail != "" {
+			change(order{expr: o.expr, value: o.value})
+		}
+		if o.expr != o.value {
+			continue
+		}
+		for _, less := range o.expr.smaller() {
+			if sortable(less) {
+				change(order{expr: less, value: less, tail: o.tail})
+			}
+		}
+	}
+	if q.fromFirst || q.upper || q.comma {
+		try(func(q *query) { q.fromFirst, q.upper, q.comma = false, false, false })
+	}
+
+	for _, col := range c.input.columns() {
+		if !c.uses(col.name) {
+			out = c.addInput(out, mapRows(rows, func(row value) value { return without(row, col.name) }))
+		}
+	}
+	if c.input.shape == lines {
+		out = append(out, c.withInput(&input{rows: rows}))
+	}
+	for i, row := range rows {
+		for j, m := range row.members {
+			for _, less := range smallerValues(m.value) {
+				changed := object(slices.Clone(row.members)...)
+				changed.members[j].value = less
+				next := slices.Clone(rows)
+				next[i] = changed
+				out = c.addInput(out, next)
+			}
+		}
+	}
+	return out
+}
+
+// numbered reports that a key of ORDER BY is the number of an item.
+func (c *Case) numbered() bool {
+	return slices.ContainsFunc(c.query.order, func(o order) bool { return digits.MatchString(o.expr.form) })
+}
+
+// uses reports that the query names the column.
+func (c *Case) uses(key string) bool {
+	named := false
+	look := func(n *node) bool {
+		named = named || n.reads == key
+		return !named
+	}
+	for _, it := range c.query.items {
+		it.expr.all(look)
+		named = named || slices.Contains(it.exclude, key)
+	}
+	c.query.where.all(look)
+	for _, o := range c.query.order {
+		o.expr.all(look)
+	}
+	return named
+}
+
+func (c *Case) withInput(in *input) *Case {
+	other := *c
+	other.input = in
+	return &other
+}
+
+// addInput adds c with other rows to cases. It leaves c out if a column that is
+// left has another type or another name in DuckDB then, because the query was made
+// for that type. The values of the unique key have to stay unique, too.
+func (c *Case) addInput(cases []*Case, rows []value) []*Case {
+	if len(rows) == 0 {
+		return cases
+	}
+	in := *c.input
+	in.rows = rows
+	before := c.input.columns()
+	seen := map[string]bool{}
+	for _, row := range rows {
+		id := row.get(uniqueKey).text
+		if seen[id] {
+			return cases
+		}
+		seen[id] = true
+	}
+	after := in.columns()
+	if len(after) == 0 {
+		return cases
+	}
+	for _, col := range after {
+		same := func(old column) bool {
+			return old.name == col.name && old.duck == col.duck && old.typ.equal(col.typ)
+		}
+		if !slices.ContainsFunc(before, same) {
+			return cases
+		}
+	}
+	for _, col := range before {
+		if c.uses(col.name) && !slices.ContainsFunc(after, func(d column) bool { return d.name == col.name }) {
+			return cases
+		}
+	}
+	return append(cases, c.withInput(&in))
+}
+
+func mapRows(rows []value, change func(value) value) []value {
+	out := make([]value, len(rows))
+	for i, row := range rows {
+		out[i] = change(row)
+	}
+	return out
+}
+
+func without(o value, key string) value {
+	return object(slices.DeleteFunc(slices.Clone(o.members), func(m member) bool { return m.key == key })...)
+}
+
+// smallerValues are the values to try in the place of v.
+func smallerValues(v value) []value {
+	switch v.kind {
+	case nullValue:
+		return nil
+	case listValue:
+		out := []value{null}
+		for i := range v.list {
+			out = append(out, list(slices.Delete(slices.Clone(v.list), i, i+1)...))
+		}
+		for i, e := range v.list {
+			for _, less := range smallerValues(e) {
+				changed := list(slices.Clone(v.list)...)
+				changed.list[i] = less
+				out = append(out, changed)
+			}
+		}
+		return out
+	case objectValue:
+		out := []value{null}
+		for _, m := range v.members {
+			out = append(out, without(v, m.key))
+		}
+		for i, m := range v.members {
+			for _, less := range smallerValues(m.value) {
+				changed := object(slices.Clone(v.members)...)
+				changed.members[i].value = less
+				out = append(out, changed)
+			}
+		}
+		return out
+	}
+	return []value{null}
+}
+
+// Export writes c as a case of testdata/parity, with expect as it has to be once
+// quern is right.
+func Export(ctx context.Context, db *oracle.DuckDB, c *Case) (string, error) {
+	out := struct {
+		Name   string         `json:"name"`
+		Input  jsontext.Value `json:"input"`
+		SQL    string         `json:"sql"`
+		Expect string         `json:"expect"`
+		DuckDB string         `json:"duckdb,omitempty"`
+		Error  string         `json:"error,omitempty"`
+	}{
+		Name:   fmt.Sprintf("generated-%d-%d", c.Seed, c.Index),
+		SQL:    c.SQL(),
+		Expect: "same",
+		Error:  c.Error,
+	}
+	in := *c.input
+	if in.shape == lines {
+		in.shape = array
+	}
+	out.Input = jsontext.Value(in.json())
+
+	plain, err := db.Run(ctx, oracle.Query{JSON: in.json(), SQL: c.SQL()})
+	if err != nil {
+		return "", err
+	}
+	if ids := c.Differences(); len(ids) > 0 {
+		differs := plain.Err == ""
+		if c.Error == "" {
+			// A listed difference may not show with this input.
+			right, err := db.Run(ctx, oracle.Query{JSON: in.json(), SQL: c.DuckDB()})
+			if err != nil {
+				return "", err
+			}
+			differs = compare.ResultText(plain) != compare.ResultText(right)
+			if differs {
+				out.DuckDB = c.DuckDB()
+			}
+		}
+		if differs {
+			// A case names one difference. After Shrink there is rarely another.
+			out.Expect = "differs: " + ids[0]
+		}
+	}
+	text, err := json.Marshal(out)
+	return string(text), err
+}

@@ -164,3 +164,36 @@ func TestCommand_GivesTheSameAnswer(t *testing.T) {
 		}
 	}
 }
+
+// RunAll gives what Run gives: for a query that DuckDB refuses before it runs and
+// one that it refuses at a row, for no rows, and when the input changes.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestRunAll(t *testing.T) {
+	db := Open(t)
+	queries := []Query{
+		{JSON: board, SQL: "select * from stdin"},
+		{JSON: board, SQL: "select nope from stdin"},
+		{JSON: board, SQL: "select id from stdin where n = 9"},
+		{JSON: board, SQL: "select id::date as d from stdin"},
+		{JSON: board, SQL: "select updated >= '2026-12-14' as late, 'it''s' as s from stdin order by id"},
+		{JSON: `[{"n":"x"}]`, SQL: "select n from stdin -- a comment"},
+		{JSON: `[{"n":`, SQL: "select n from stdin"},
+		{Input: "testdata/parity/inputs/rare-key.json", SQL: "select meta from stdin limit 1", DefaultReader: true},
+		{Input: "testdata/parity/inputs/rare-key.json", SQL: "select meta from stdin limit 1"},
+		{JSON: `[{"v":["x",1,null,"NULL","a\"NULL"]}]`, SQL: "select v from stdin"},
+	}
+	got, err := db.RunAll(t.Context(), queries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, q := range queries {
+		want := run(t, db, q)
+		if show(got[i]) != show(want) || got[i].Err != want.Err {
+			t.Errorf("RunAll(%q)\n%s%s\nRun\n%s%s", q.SQL, show(got[i]), got[i].Err, show(want), want.Err)
+		}
+	}
+	if got, want := string(got[len(got)-1].Rows[0][0]), `["x", 1, null, "NULL", "a\"NULL"]`; got != want {
+		t.Errorf("a list of JSON values is %s, want %s", got, want)
+	}
+}

@@ -1,0 +1,278 @@
+//go:build parity
+
+package gen
+
+import (
+	"fmt"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/akira-toriyama/quern"
+	"github.com/akira-toriyama/quern/test/compare"
+	"github.com/akira-toriyama/quern/test/oracle"
+)
+
+// tsv is a result of DuckDB as quern would print it.
+func tsv(res *oracle.Result) *compare.Output {
+	if res.Err != "" {
+		return &compare.Output{Kind: "type-mismatch", Stderr: res.Err}
+	}
+	out := &compare.Output{}
+	for _, col := range res.Columns {
+		out.Columns = append(out.Columns, col.Name)
+	}
+	for _, row := range res.Rows {
+		out.Rows = append(out.Rows, compare.Cells(row, res.Columns))
+	}
+	return out
+}
+
+// pretend returns an engine that answers each case with what DuckDB says to the
+// SQL that ask makes of it.
+func pretend(t *testing.T, db *oracle.DuckDB, cases []*Case, ask func(*Case) string) Engine {
+	t.Helper()
+	queries := make([]oracle.Query, len(cases))
+	for i, c := range cases {
+		queries[i] = oracle.Query{JSON: c.Input(), SQL: ask(c)}
+	}
+	results, err := db.RunAll(t.Context(), queries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := map[string]*compare.Output{}
+	for i, c := range cases {
+		known[c.Input()+c.SQL()] = tsv(results[i])
+	}
+	return func(in io.Reader, sql string) (*compare.Output, []quern.Warning) {
+		input, err := io.ReadAll(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return known[string(input)+sql], nil
+	}
+}
+
+func classesOf(t *testing.T, db *oracle.DuckDB, engine Engine, cases []*Case) map[Class]int {
+	t.Helper()
+	verdicts, err := Check(t.Context(), db, engine, cases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := map[Class]int{}
+	for _, v := range verdicts {
+		count[v.Class]++
+	}
+	return count
+}
+
+// madeWith returns up to n cases that fit and that quern has to run.
+func madeWith(n int, fits func(*Case) bool) []*Case {
+	var cases []*Case
+	for i := 0; len(cases) < n && i < 10000; i++ {
+		if c := New(1, i); c.Error == "" && fits(c) {
+			cases = append(cases, c)
+		}
+	}
+	return cases
+}
+
+// A quern that is wrong in one way is found, and one that is right passes.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestCheck_FindsWhatIsWrong(t *testing.T) {
+	db := oracle.Open(t)
+	right := madeWith(300, func(*Case) bool { return true })
+	engine := pretend(t, db, right, (*Case).DuckDB)
+	if got := classesOf(t, db, engine, right); got[Same]+got[Listed] != len(right) || got[Listed] == 0 {
+		t.Errorf("a quern that is right gives %v", got)
+	}
+
+	for _, wrong := range []struct{ name, from, to string }{
+		{"NULLs come first", " desc", " desc nulls first"},
+		{"NULLs come last", " nulls first", " nulls last"},
+		{"the order of ORDER BY is ignored", " desc", " asc"},
+		{"like ignores case", " like ", " ilike "},
+		{"the end of a range is left out", " <= ", " < "},
+		{"NULL is distinct from nothing", " is distinct from ", " != "},
+		{"not in is in", " not in (", " in ("},
+		{"or is and", " or ", " and "},
+		{"a NULL is false", " is not true", " is false"},
+		{"the first element is the second", "[1]", "[2]"},
+		{"limit cuts one row more", " limit 2", " limit 1"},
+		{"a date is a time", "::date", "::timestamp"},
+		{"coalesce does nothing", "coalesce(", "nullif("},
+	} {
+		cases := madeWith(60, func(c *Case) bool {
+			sql := c.DuckDB()
+			return len(c.Differences()) == 0 && strings.Contains(sql, wrong.from) && !strings.Contains(sql, wrong.from+" nulls")
+		})
+		engine := pretend(t, db, cases, func(c *Case) string {
+			return strings.ReplaceAll(c.DuckDB(), wrong.from, wrong.to)
+		})
+		if got := classesOf(t, db, engine, cases); got[ToFix] == 0 {
+			t.Errorf("%s: %d cases do not show it: %v", wrong.name, len(cases), got)
+		}
+	}
+}
+
+// Each listed difference shows: quern would be wrong there if it did what DuckDB
+// does with the same SQL.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestCheck_ListedDifferences(t *testing.T) {
+	db := oracle.Open(t)
+	for _, id := range []string{"D-009", "D-010", "D-013", "D-015", "D-021", "D-022", "D-023"} {
+		cases := madeWith(25, func(c *Case) bool {
+			ids := c.Differences()
+			return len(ids) == 1 && ids[0] == id
+		})
+		if len(cases) == 0 {
+			t.Errorf("no case shows %s alone", id)
+			continue
+		}
+		if got := classesOf(t, db, pretend(t, db, cases, (*Case).SQL), cases); got[ToFix] == 0 {
+			t.Errorf("%s: DuckDB does the same in %d cases", id, len(cases))
+		}
+	}
+}
+
+// The parts of a WHERE are the whole in DuckDB.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestPartition_DuckDB(t *testing.T) {
+	db := oracle.Open(t)
+	cases := madeWith(300, func(c *Case) bool { return c.query.where != nil && len(c.Differences()) == 0 })
+	var all []*Case
+	for _, c := range cases {
+		where := c.query.where
+		for _, part := range []*node{nil, where, op(notLevel, where.typ, "not {0}", []int{notLevel}, where), op(testLevel, where.typ, "{0} is null", []int{testLevel}, where)} {
+			all = append(all, c.with(func(q *query) { q.where, q.order, q.limit, q.offset = part, nil, "", "" }))
+		}
+	}
+	engine := pretend(t, db, all, (*Case).SQL)
+	for _, c := range cases {
+		if problem, ran := Partition(engine, c); problem != "" || !ran {
+			t.Errorf("%s: ran %v, %s", c.SQL(), ran, problem)
+		}
+	}
+}
+
+// infer gives the types that DuckDB gives.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestInfer_DuckDB(t *testing.T) {
+	db := oracle.Open(t)
+	var inputs []*input
+	var queries []oracle.Query
+	for i := range 1500 {
+		in := New(2, i*perInput).input
+		if in.shape == nested {
+			continue
+		}
+		inputs = append(inputs, in)
+		queries = append(queries, oracle.Query{JSON: in.json(), SQL: "select * from stdin limit 0"})
+	}
+	results, err := db.RunAll(t.Context(), queries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, in := range inputs {
+		for j, col := range in.columns() {
+			got := results[i].Columns[j]
+			// DuckDB writes some names in quotes that do not need them. A list with
+			// nothing but nulls is a "NULL"[], which D-009 is not about.
+			typ := strings.ReplaceAll(strings.ReplaceAll(got.Type, `"`, ""), "NULL[]", "JSON[]")
+			if want := typeName(col.typ); typ != want || got.Name != col.duck {
+				t.Errorf("DuckDB has %s %s, and infer gives %s %s\n%s", got.Name, got.Type, col.duck, want, in.json())
+			}
+		}
+	}
+}
+
+func typeName(t *typ) string {
+	switch t.kind {
+	case kList:
+		if t.elem.kind == kNull {
+			return "JSON[]"
+		}
+		return typeName(t.elem) + "[]"
+	case kStruct:
+		if len(t.fields) == 0 {
+			return "JSON"
+		}
+		var fields []string
+		for _, f := range t.fields {
+			fields = append(fields, f.name+" "+typeName(f.typ))
+		}
+		return "STRUCT(" + strings.Join(fields, ", ") + ")"
+	}
+	return map[kind]string{
+		kNull: "NULL", kBool: "BOOLEAN", kInt: "BIGINT", kHuge: "HUGEINT", kDouble: "DOUBLE", kText: "VARCHAR",
+		kDate: "DATE", kTime: "TIME", kStamp: "TIMESTAMP", kStampTZ: "TIMESTAMP WITH TIME ZONE", kUUID: "UUID", kMixed: "JSON",
+	}[t.kind]
+}
+
+// The SQL that stands for a column that mixes types has the results that D-013 in
+// docs/duckdb-differences.md gives for quern.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestMixedTypes(t *testing.T) {
+	db := oracle.Open(t)
+	const ports = `[{"id":1,"port":"10"},{"id":2,"port":9},{"id":3,"port":"http"},{"id":4,"port":100},{"id":5,"port":10},{"id":6,"port":2.5}]`
+	const numbers = `[{"id":1,"v":10.5},{"id":2,"v":"10"},{"id":3,"v":10},{"id":4,"v":9.5}]`
+	column := func(name string) *node { return leaf(scalar(kMixed), name) }
+	compared := func(sign string, left *node, right string) *node {
+		return op(comparisonLevel, scalar(kBool), "{0} "+sign+" {1}", []int{memberLevel}, left, leaf(scalar(kText), right))
+	}
+	for _, c := range []struct {
+		json  string
+		where *node
+		want  string
+	}{
+		{ports, compared("=", asText(column("port")), "'10'"), "[1 5]"},
+		{ports, compared("=", asText(column("port")), "'http'"), "[3]"},
+		{ports, compared("like", asText(column("port")), "'h%'"), "[3]"},
+		{numbers, compared("=", asNumber(column("v")), "10"), "[2 3]"},
+		{numbers, compared(">", asNumber(column("v")), "10"), "[1]"},
+	} {
+		sql := "select id from stdin where " + c.where.sql(anyLevel, true) + " order by id"
+		if got := first(t, db, c.json, sql); got != c.want {
+			t.Errorf("%s: %s, want %s", c.where.sql(anyLevel, false), got, c.want)
+		}
+	}
+	if got := first(t, db, ports, "select id from stdin order by "+strings.Join(mixedKeys("port"), ", ")); got != "[6 2 5 4 1 3]" {
+		t.Errorf("order by port: %s", got)
+	}
+
+	const needs = `[{"id":1,"needs":["x","y"]},{"id":2,"needs":"z"},{"id":3,"needs":[null]}]`
+	g := &maker{in: &input{rows: []value{
+		object(member{"needs", list(text("x"), text("y"))}), object(member{"needs", text("z")}),
+	}}}
+	var places []operand
+	g.expand(operand{node: leaf(infer([]value{list(text("x")), text("z")}), "needs"), values: []value{list(text("x"))}}, 1, &places)
+	for _, p := range places[1:] {
+		sql := p.node.sql(anyLevel, true)
+		want := map[string]string{"needs[1]": `["x" null null]`, "needs[-1]": `["y" null null]`}[p.node.sql(anyLevel, false)]
+		if got := first(t, db, needs, "select "+sql+" as n from stdin"); got != want {
+			t.Errorf("%s: %s, want %s", sql, got, want)
+		}
+	}
+}
+
+// first is the first column of a result.
+func first(t *testing.T, db *oracle.DuckDB, json, sql string) string {
+	t.Helper()
+	res, err := db.Run(t.Context(), oracle.Query{JSON: json, SQL: sql})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Err != "" {
+		t.Fatal(res.Err)
+	}
+	var out []string
+	for _, row := range res.Rows {
+		out = append(out, string(row[0]))
+	}
+	return fmt.Sprint(out)
+}
