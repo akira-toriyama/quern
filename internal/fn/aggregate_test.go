@@ -2,6 +2,7 @@ package fn
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -236,7 +237,6 @@ func aggCases(t *testing.T) []aggCase {
 		{call("sum"), aggOf(t, "DOUBLE", "0.3", "0.2", "0.1"), "DOUBLE", "0.6"},
 		{call("sum"), aggOf(t, "DOUBLE", "1e100", "1", "-1e100"), "DOUBLE", "0.0"},
 		{call("sum"), aggOf(t, "DOUBLE", "1.7e308", "1.7e308"), "DOUBLE", "inf"},
-		{call("sum"), aggOf(t, "DOUBLE", "inf", "-inf"), "DOUBLE", "nan"},
 		{call("sum"), aggOf(t, "DOUBLE", "-0.0"), "DOUBLE", "0.0"},
 
 		{call("avg"), aggOf(t, "BIGINT", "1", "NULL", "2"), "DOUBLE", "1.5"},
@@ -423,6 +423,17 @@ func TestAggregates_ColumnThatMixesTypes(t *testing.T) {
 		}
 		if got := aggText(v, typ); got != c.want {
 			t.Errorf("%s = %s, want %s", c.call, got, c.want)
+		}
+	}
+}
+
+// The processor chooses the sign of this NaN: the text is nan on arm64 and -nan
+// on amd64. That is why it is not a row of aggCases.
+func TestAggregates_SumOfBothInfinitiesIsNaN(t *testing.T) {
+	for _, name := range []string{"sum", "avg"} {
+		_, v, err := aggRun(t, aggCall{name: name}, aggOf(t, "DOUBLE", "inf", "-inf"))
+		if err != nil || v.IsNull() || !math.IsNaN(v.Float64()) {
+			t.Errorf("%s = %s, %v, want NaN", name, v.Text(), err)
 		}
 	}
 }
