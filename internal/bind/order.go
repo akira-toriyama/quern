@@ -9,13 +9,13 @@ import (
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
-// sorted returns the rows to project, in the order that ORDER BY asks for.
-// items are the columns of the result.
-func (b *binder) sorted(q *ast.Query, items []plan.Item) (plan.Node, error) {
+// sorted returns rows in the order that ORDER BY asks for. items are the columns
+// of the result.
+func (b *binder) sorted(q *ast.Query, rows plan.Node, items []plan.Item) (plan.Node, error) {
 	if len(q.OrderBy) == 0 {
-		return b.scan, nil
+		return rows, nil
 	}
-	sort := &plan.Sort{Input: b.scan}
+	sort := &plan.Sort{Input: rows}
 	for _, o := range q.OrderBy {
 		x, err := b.sortKey(o.Expr, items)
 		if err != nil {
@@ -32,9 +32,9 @@ func (b *binder) sorted(q *ast.Query, items []plan.Item) (plan.Node, error) {
 func (b *binder) sortKey(e ast.Expr, items []plan.Item) (plan.Expr, error) {
 	if ref, ok := e.(*ast.ColumnRef); ok {
 		if x, err := b.output(ref.Path); x != nil || err != nil {
-			return x, err
+			return settled(x), err
 		}
-		return b.ref(ref)
+		return b.expr(ref)
 	}
 	c, ok := constant(e)
 	if !ok {

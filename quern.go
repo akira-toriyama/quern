@@ -10,6 +10,7 @@ package quern
 
 import (
 	"io"
+	"time"
 
 	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/bind"
@@ -67,6 +68,9 @@ func Run(input io.Reader, sql string, _ Options) (*Result, error) {
 	if in.NoPlace != nil {
 		return nil, bind.PlaceNotFound(query, in.NoPlace.Depth, in.NoPlace.Keys)
 	}
+	// TZ, or else the zone of the machine: a time without an offset in the query
+	// is read in it, and a computed time is printed in it.
+	in.Table.Zone = time.Local
 	src := bind.Source{Name: Input, Columns: in.Table.Columns, Names: in.Names, Open: in.Open, Zone: in.Table.Zone}
 	bound, warnings, err := bind.Bind(query, src, fn.Builtins())
 	if err != nil {

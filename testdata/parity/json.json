@@ -7,7 +7,7 @@
       {"id": "c", "meta": null, "raw": null}
     ],
     "sql": "select id, json_keys(meta) as k, json_keys(meta, '$.port') as p from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "keys-of-a-text",
@@ -17,13 +17,13 @@
       {"id": "c", "meta": null, "raw": null}
     ],
     "sql": "select id, json_keys(raw) as k, json_keys(raw, '$.a[2]') as p from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "keys-of-other-types",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, json_keys(labels) as a, json_keys(size) as b, json_keys(done) as c from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "type",
@@ -33,7 +33,7 @@
       {"id": "c", "meta": null, "raw": null}
     ],
     "sql": "select id, json_type(meta) as m, json_type(meta, '$.port.http') as p, json_type(raw, '$.n') as n from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "type-of-every-type",
@@ -42,13 +42,13 @@
       {"id": "b", "labels": [], "size": 2, "done": false, "due": "[1]", "priority": -1}
     ],
     "sql": "select id, json_type(labels) as a, json_type(size) as b, json_type(done) as c, json_type(due) as d, json_type(priority) as e from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "type-of-a-text-that-is-not-json",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, json_type(title) as t from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "conversion"
   },
   {
@@ -59,7 +59,7 @@
       {"id": "c", "meta": null, "raw": null}
     ],
     "sql": "select id, json_extract_string(meta, '$.port.tags[0]') as a, json_extract_string(meta, '/port/tags/1') as b, json_extract_string(meta, 'note') as c from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "string-of-a-time-at-a-path",
@@ -69,7 +69,7 @@
       {"id": "c", "meta": null, "raw": null}
     ],
     "sql": "select id, json_extract_string(meta, '$.at') as t from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "string-of-an-object",
@@ -79,19 +79,19 @@
       {"id": "c", "meta": null, "raw": null}
     ],
     "sql": "select id, json_extract_string(meta, '$') as m, json_extract_string(raw, '$') as r from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "string-at-an-index",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, json_extract_string(labels, 0) as a, json_extract_string(labels, -1) as b, json_extract_string(labels, 9) as c from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "star-in-a-path",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, json_extract_string(steps, '$[*].text') as t, json_type(steps, '$[0].*') as m from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "path-in-a-column",
@@ -101,20 +101,20 @@
       {"id": 3, "o": {"a": 2, "b": [6]}, "p": null}
     ],
     "sql": "select id, json_extract_string(o, p) as v from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "wrong-path",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, json_extract_string(steps, '$[0') as t from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "sql-syntax"
   },
   {
     "name": "wrong-path-in-a-column",
     "input": [{"o": {"a": 1}, "p": "$["}],
     "sql": "select json_extract_string(o, p) as v from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "conversion"
   },
   {
@@ -127,6 +127,6 @@
     "name": "json-functions-of-a-null-column",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, json_keys(closed) as k, json_type(closed) as t, json_extract_string(closed, '$.a') as s from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   }
 ]

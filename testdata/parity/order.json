@@ -79,7 +79,7 @@
     "name": "expression",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin order by coalesce(value, 9), id",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "limit",
@@ -121,6 +121,6 @@
     "name": "filter-order-limit",
     "input": "jq/furrow/inputs/ls.json",
     "sql": "select id, title from stdin where lane != 'done' order by priority desc, id limit 3",
-    "expect": "unsupported"
+    "expect": "same"
   }
 ]

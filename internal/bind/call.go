@@ -1,0 +1,111 @@
+package bind
+
+import (
+	_ "embed" // for duckdb_functions.txt
+	"strings"
+	"sync"
+
+	"github.com/akira-toriyama/quern/internal/ast"
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/fn"
+	"github.com/akira-toriyama/quern/internal/plan"
+	"github.com/akira-toriyama/quern/internal/value"
+)
+
+// call binds a function call. The function says what it takes (fn.Func.Bind): it
+// sees a quoted string as one, and gets each argument converted to the type it
+// asks for.
+func (b *binder) call(e *ast.Call) (plan.Expr, error) {
+	f, ok := b.funcs.Lookup(e.Name.Name)
+	if !ok {
+		return nil, b.unknownFunction(e.Name)
+	}
+	args := make([]plan.Expr, len(e.Args))
+	operands := make([]fn.Operand, len(e.Args))
+	for i, arg := range e.Args {
+		x, err := b.operand(arg)
+		if err != nil {
+			return nil, err
+		}
+		args[i], operands[i] = x, fn.Operand{Type: x.Type(), Inferred: inferred(x)}
+		if c, ok := x.(*plan.Const); ok {
+			operands[i].Const = &c.Value
+		}
+	}
+	impl, err := f.Bind(operands)
+	if err != nil {
+		return nil, located(err, e.Span)
+	}
+	if impl.Scalar == nil {
+		return nil, diag.Unsupported(e.Span, "an aggregate such as "+f.Name)
+	}
+	if len(impl.Params) != len(args) {
+		return nil, diag.Errorf(diag.Internal, "%s is bound to %d parameters for %d arguments", f.Name, len(impl.Params), len(args)).At(e.Span)
+	}
+	for i, to := range impl.Params {
+		x, err := b.convert(args[i], to, nil)
+		if err != nil {
+			return nil, err
+		}
+		if cast, ok := x.(*plan.Cast); ok && cast.Implicit && impl.AsWritten && to.Kind == value.KindVarchar {
+			cast.AsWritten = true
+		}
+		args[i] = x
+	}
+	return &plan.Call{Span: e.Span, Func: f, Impl: impl, Args: args}, nil
+}
+
+// unknownFunction is the error for a name that the table of functions does not
+// have. A function of DuckDB is unsupported-syntax, because the query is not
+// wrong. Any other name is function-not-found, with the names that are close
+// to it.
+func (b *binder) unknownFunction(name ast.Ident) error {
+	if r, ok := fn.Instead(name.Name); ok {
+		kind, what := diag.FunctionNotFound, "there is no function %s: write %s"
+		if r.DuckDB {
+			kind, what = diag.UnsupportedSyntax, "the function %s is not supported yet: write %s"
+		}
+		use := strings.TrimPrefix(r.Use, "not ")
+		use, _, _ = strings.Cut(use, "(")
+		return diag.Errorf(kind, what, name.Name, r.Use).At(name.Span).WithCandidates(use)
+	}
+	if duckDBFunctions()[lower(name.Name)] {
+		return diag.Unsupported(name.Span, "the function "+lower(name.Name))
+	}
+	var names []string
+	for _, group := range b.funcs.Groups() {
+		for _, f := range group.Funcs {
+			names = append(names, f.Name)
+		}
+	}
+	return diag.Errorf(diag.FunctionNotFound, "function %q not found", name.Name).
+		At(name.Span).
+		WithCandidates(similar(names, lower(name.Name))...)
+}
+
+// duckdb_functions.txt has the name of every function, macro and operator of
+// DuckDB 2.0.1, one in a line. It is what tells a function that quern lacks
+// from a name that is none. This writes it again, for another version:
+//
+//	"$(sh scripts/duckdb.sh)" -no-init -noheader -list -c \
+//	  'select distinct function_name from duckdb_functions() order by function_name collate "C"' \
+//	  > internal/bind/duckdb_functions.txt
+//
+//go:embed duckdb_functions.txt
+var duckDBFunctionList string
+
+// parserFunctions are the names that DuckDB's parser turns into other syntax, so
+// duckdb_functions() does not list them (ParserRewriteFunction in
+// src/parser/peg/transformer/transform_expression.cpp).
+var parserFunctions = [...]string{"construct_array", "date", "ifnull", "try", "unpack"}
+
+var duckDBFunctions = sync.OnceValue(func() map[string]bool {
+	names := map[string]bool{}
+	for name := range strings.Lines(duckDBFunctionList) {
+		names[strings.TrimSuffix(name, "\n")] = true
+	}
+	for _, name := range parserFunctions {
+		names[name] = true
+	}
+	return names
+})

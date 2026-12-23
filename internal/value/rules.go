@@ -1,10 +1,12 @@
 package value
 
-// This file is DuckDB 2.0.1's rule for bringing two types to one, except for
-// JSON, the type of a column that mixes types. The other side then says how the
-// two compare (D-013 in docs/duckdb-differences.md): as text beside a string, as
-// numbers beside a number or a BOOLEAN, and as DuckDB does beside a date or a
-// time. In DuckDB a string beside a JSON becomes a JSON. The source
+// This file is DuckDB 2.0.1's rule for bringing two types to one, with two
+// exceptions. One is JSON, the type of a column that mixes types. The other side
+// then says how the two compare (D-013 in docs/duckdb-differences.md): as text
+// beside a string, as numbers beside a number or a BOOLEAN, and as DuckDB does
+// beside a date or a time. In DuckDB a string beside a JSON becomes a JSON. The
+// other is a HUGEINT compared with a DECIMAL: the two compare as the numbers
+// they are (KindNumber), where DuckDB brings both to a DECIMAL. The source
 // is LogicalType::TryGetMaxLogicalType and ForceMaxLogicalType in
 // src/common/types.cpp, the list in src/function/combine_types_rules.cpp, the
 // costs in src/function/cast_rules.cpp and
@@ -62,6 +64,14 @@ func CompareType(a, b Type, ordering bool) (Type, bool) {
 			res = VarcharType
 		}
 	case KindDecimal:
+		if a.Kind == KindHugeInt || b.Kind == KindHugeInt {
+			// DuckDB compares the two as DECIMAL(38, scale), which holds no
+			// HUGEINT past its digits before the point. But a column of whole
+			// numbers is a HUGEINT here where DuckDB reads a DOUBLE (D-011 in
+			// docs/duckdb-differences.md), and there no value fails.
+			res = Type{Kind: KindNumber, Elem: &HugeIntType}
+			break
+		}
 		// Wide enough for the digits before the point and after it of both.
 		aw, as, aok := decimalDigits(a)
 		bw, bs, bok := decimalDigits(b)

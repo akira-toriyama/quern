@@ -51,7 +51,7 @@
     "name": "an-empty-object-is-not-null",
     "input": [{"id": 1, "meta": {}}, {"id": 2, "meta": null}],
     "sql": "select id from stdin where meta is null",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "list-in-a-struct",
@@ -63,31 +63,31 @@
     "name": "boolean-field",
     "input": "jq/facet/inputs/windows.json",
     "sql": "select id from stdin where facet.floating",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "not-boolean-field",
     "input": "jq/facet/inputs/windows.json",
     "sql": "select id from stdin where not facet.floating",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "field-is-not-true",
     "input": "jq/facet/inputs/windows.json",
     "sql": "select id from stdin where facet.floating is not true",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "struct-is-null",
     "input": "jq/facet/inputs/windows.json",
     "sql": "select id, app from stdin where facet is null",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "filter-on-a-field",
     "input": "jq/facet/inputs/windows.json",
     "sql": "select id, title from stdin where facet.workspace = 'Alpha' order by id",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "order-by-a-field",

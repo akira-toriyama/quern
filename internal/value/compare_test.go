@@ -1,6 +1,7 @@
 package value
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -173,6 +174,52 @@ func TestCompare_numbers(t *testing.T) {
 		{val(t, "BOOLEAN", "true"), "=", val(t, "DOUBLE", "1.5"), "false"},
 		{val(t, "BOOLEAN", "true"), "<", val(t, "DOUBLE", "1"), "Binder Error"},
 	})
+}
+
+// A HUGEINT and a DECIMAL compare as the numbers they are, with every digit of
+// both. DuckDB brings the two to DECIMAL(38, scale) and fails for a HUGEINT with
+// more digits before the point than that holds. duckdb is its answer where it
+// is not want.
+func TestCompare_hugeIntAndDecimal(t *testing.T) {
+	huge := func(text string) typed { return val(t, "HUGEINT", text) }
+	n := func(text string) typed { return num(t, text) }
+	const fails = "Conversion Error"
+	cases := []struct {
+		compareCase
+		duckdb string
+	}{
+		{compareCase{huge("1"), ">", n("0.5"), "true"}, ""},
+		{compareCase{huge("0"), ">", n("0.5"), "false"}, ""},
+		{compareCase{n("0.5"), "<", huge("1"), "true"}, ""},
+		{compareCase{huge("1"), "=", n("1.0"), "true"}, ""},
+		{compareCase{huge("1"), "<>", n("1.5"), "true"}, ""},
+		{compareCase{huge("2"), "IS DISTINCT FROM", n("2.00"), "false"}, ""},
+		{compareCase{huge("-18446744073709551617"), "<", n("-0.5"), "true"}, ""},
+		{compareCase{nullOf("HUGEINT", HugeIntType), ">", n("0.5"), "NULL"}, ""},
+		// As DOUBLEs, the two sides of each are one number.
+		{compareCase{huge("9007199254740992"), "<", n("9007199254740992.5"), "true"}, ""},
+		{compareCase{huge("18446744073709551617"), ">", n("18446744073709551616.5"), "true"}, ""},
+		// 18 digits before the point are left beside a scale of 20.
+		{compareCase{huge("1"), ">", n("0.00000000000000000001"), "true"}, ""},
+		{compareCase{huge("1000000000000000000"), ">", n("0.00000000000000000001"), "true"}, fails},
+		// 10^37 has 38 digits, and DECIMAL(38,1) holds 37 before the point.
+		{compareCase{huge("10000000000000000000000000000000000000"), ">", n("0.5"), "true"}, fails},
+		{compareCase{huge("-10000000000000000000000000000000000000"), "<=", n("-0.5"), "true"}, fails},
+		{compareCase{huge("170141183460469231731687303715884105727"), ">=", n("9999999999999999999999999999999999999.5"), "true"}, fails},
+		{compareCase{huge("170141183460469231731687303715884105727"), "=", n("1.5"), "false"}, fails},
+	}
+	for _, c := range cases {
+		for _, ordering := range [...]bool{false, true} {
+			if typ, ok := CompareType(c.a.t, c.b.t, ordering); !ok || typ.Kind != KindNumber {
+				t.Errorf("CompareType(%s, %s, %v) = %s, %v, want the type for numbers", c.a.t, c.b.t, ordering, typ, ok)
+			}
+		}
+		sql := "select (" + c.a.sql + " " + c.op + " " + c.b.sql + ")::VARCHAR"
+		reference(t, "", "", sql, cmp.Or(c.duckdb, c.want))
+		if got := compare(t, c.compareCase); got != c.want {
+			t.Errorf("%s: got %s, want %s", sql, got, c.want)
+		}
+	}
 }
 
 // A quoted string takes the type of the other side. A VARCHAR that is not a

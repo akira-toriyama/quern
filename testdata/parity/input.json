@@ -21,7 +21,7 @@
     "name": "strings-by-name",
     "input": "jq/facet/inputs/tags.json",
     "sql": "select json from stdin where json = '190'",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "strings-with-an-alias",

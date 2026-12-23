@@ -1,6 +1,7 @@
 # CLAUDE.md — quern
 
-quern は、標準入力の JSON を SQL で読む CLI（Go）。今あるのは骨組みだけで、クエリはまだ動かない。
+quern は、標準入力の JSON を SQL で読む CLI（Go）。今動くのは 1 段目（絞り込みと表示）で、この build で動く範囲は
+`quern --help` が言う。
 
 ## 最初に読む
 

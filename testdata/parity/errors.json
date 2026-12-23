@@ -80,7 +80,7 @@
     "name": "column-not-found-in-where",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where priorty = 1",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "column-not-found"
   },
   {
@@ -108,7 +108,7 @@
     "name": "function-not-found",
     "input": "parity/inputs/tasks.json",
     "sql": "select lenght(title) from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "function-not-found"
   },
   {
@@ -136,14 +136,14 @@
     "name": "comparison-of-a-list-and-a-number",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where labels = 1",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "type-mismatch"
   },
   {
     "name": "comparison-of-a-string-column-and-a-time",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where title >= timestamptz '2026-12-14 00:00:00+09'",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "type-mismatch"
   }
 ]

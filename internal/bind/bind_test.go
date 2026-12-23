@@ -57,19 +57,26 @@ func bindSQL(t *testing.T, sql string, src Source) (*plan.Query, []diag.Warning,
 	return Bind(q, src, fn.Builtins())
 }
 
-// dump prints a plan from the result to the input: the items as name=expression
-// with their types, then what is done to the rows.
+// dump prints a plan from the result to the input, one operator after the other:
+// the items of the select list as name=expression:type, then what is done to the
+// rows below them.
 func dump(q *plan.Query) string {
-	project := q.Root.(*plan.Project)
-	var items []string
-	for _, it := range project.Items {
-		items = append(items, fmt.Sprintf("%s=%s:%s", it.Name, dumpExpr(it.Expr), it.Expr.Type()))
-	}
-	out := []string{strings.Join(items, ", ")}
-	for node := project.Input; ; {
+	var out []string
+	for node := q.Root; ; {
 		switch n := node.(type) {
 		case *plan.Scan:
 			return strings.Join(out, " | ")
+		case *plan.Project:
+			var items []string
+			for _, it := range n.Items {
+				item := it.Name + "=" + dumpExpr(it.Expr)
+				if _, isConst := it.Expr.(*plan.Const); !isConst {
+					item += ":" + it.Expr.Type().String()
+				}
+				items = append(items, item)
+			}
+			out = append(out, strings.Join(items, ", "))
+			node = n.Input
 		case *plan.Limit:
 			count := "all"
 			if n.HasCount {
@@ -91,15 +98,43 @@ func dump(q *plan.Query) string {
 			}
 			out = append(out, "sort "+strings.Join(keys, ", "))
 			node = n.Input
+		case *plan.Filter:
+			out = append(out, "where "+dumpExpr(n.Cond))
+			node = n.Input
 		default:
 			return fmt.Sprintf("%T", n)
 		}
 	}
 }
 
-// dumpExpr prints a column as name#index and a field as .name#index, where a
-// field that is looked up by its name has none.
+var compareText = map[plan.CompareOp]string{
+	plan.Eq: "=", plan.Ne: "!=", plan.Lt: "<", plan.Le: "<=", plan.Gt: ">", plan.Ge: ">=",
+	plan.Distinct: "is distinct from", plan.NotDistinct: "is not distinct from",
+}
+
+// dumpExpr prints a column as name#index, a field as .name#index (one that is
+// looked up by its name has no index), and a constant as value:TYPE. A cast that
+// the query wrote is x::TYPE, and one that the binder added is x~>TYPE.
 func dumpExpr(e plan.Expr) string {
+	not := func(negated bool) string {
+		if negated {
+			return "not "
+		}
+		return ""
+	}
+	mixed := func(mixed bool) string {
+		if mixed {
+			return " mixed"
+		}
+		return ""
+	}
+	list := func(es []plan.Expr) string {
+		var parts []string
+		for _, x := range es {
+			parts = append(parts, dumpExpr(x))
+		}
+		return strings.Join(parts, ", ")
+	}
 	switch e := e.(type) {
 	case *plan.Column:
 		return fmt.Sprintf("%s#%d", e.Name, e.Index)
@@ -109,12 +144,57 @@ func dumpExpr(e plan.Expr) string {
 		}
 		return fmt.Sprintf("%s.%s#%d", dumpExpr(e.X), e.Name, e.Index)
 	case *plan.Element:
-		return dumpExpr(e.X) + "[" + dumpExpr(e.Index) + "]"
+		return dumpExpr(e.X) + "[" + e.Index.(*plan.Const).Value.Text() + "]"
 	case *plan.Const:
-		if e.Value.IsNull() {
-			return "null"
+		switch {
+		case e.Value.IsNull():
+			return "null:" + e.Typ.String()
+		case e.Typ.Kind == value.KindVarchar:
+			return "'" + e.Value.Str() + "'"
 		}
-		return e.Value.Text()
+		return e.Value.Text() + ":" + e.Typ.String()
+	case *plan.Cast:
+		switch {
+		case e.Try:
+			return "try(" + dumpExpr(e.X) + "::" + e.To.String() + ")"
+		case e.AsWritten:
+			return dumpExpr(e.X) + "~>" + e.To.String() + " as written"
+		case e.Implicit:
+			return dumpExpr(e.X) + "~>" + e.To.String()
+		}
+		return dumpExpr(e.X) + "::" + e.To.String()
+	case *plan.Compare:
+		return "(" + dumpExpr(e.Left) + " " + compareText[e.Op] + " " + dumpExpr(e.Right) + mixed(e.Mixed) + ")"
+	case *plan.Logic:
+		op := " and "
+		if e.Op == plan.Or {
+			op = " or "
+		}
+		return "(" + dumpExpr(e.Left) + op + dumpExpr(e.Right) + ")"
+	case *plan.Not:
+		return "not " + dumpExpr(e.X)
+	case *plan.IsNull:
+		return "(" + dumpExpr(e.X) + " is " + not(e.Negated) + "null)"
+	case *plan.IsBool:
+		return fmt.Sprintf("(%s is %s%t)", dumpExpr(e.X), not(e.Negated), e.Value)
+	case *plan.In:
+		return "(" + dumpExpr(e.X) + " " + not(e.Negated) + "in (" + list(e.List) + ")" + mixed(e.Mixed) + ")"
+	case *plan.InText:
+		return "(" + dumpExpr(e.X) + " " + not(e.Negated) + "in text " + dumpExpr(e.Text) + ")"
+	case *plan.EqualsAny:
+		return "(" + dumpExpr(e.X) + " = any(" + dumpExpr(e.List) + ")" + mixed(e.Mixed) + ")"
+	case *plan.Like:
+		word := "like"
+		if e.IgnoreCase {
+			word = "ilike"
+		}
+		out := "(" + dumpExpr(e.X) + " " + not(e.Negated) + word + " " + dumpExpr(e.Pattern)
+		if e.Escape != nil {
+			out += " escape " + dumpExpr(e.Escape)
+		}
+		return out + ")"
+	case *plan.Call:
+		return e.Func.Name + "(" + list(e.Args) + ")"
 	}
 	return fmt.Sprintf("%T", e)
 }
@@ -199,7 +279,7 @@ func TestBind(t *testing.T) {
 
 		{"limit", board, "select id from stdin limit 5", "id=id#0:VARCHAR | limit 5 offset 0"},
 		{"offset", board, "select id from stdin offset 5 rows", "id=id#0:VARCHAR | limit all offset 5"},
-		{"order by, limit and offset", board, "select id from stdin order by 1 limit 0 offset 2", "id=id#0:VARCHAR | limit 0 offset 2 | sort id#0"},
+		{"order by, limit and offset", board, "select id from stdin order by 1 limit 0 offset 2", "limit 0 offset 2 | id=id#0:VARCHAR | sort id#0"},
 		{"limit of nothing", board, "select id from stdin limit null offset null", "id=id#0:VARCHAR"},
 		{"limit all", board, "select id from stdin limit all", "id=id#0:VARCHAR"},
 		{"a limit is converted to a number", board, "select id from stdin limit '3' offset ' 2 '", "id=id#0:VARCHAR | limit 3 offset 2"},
@@ -233,14 +313,24 @@ func TestBind_Spans(t *testing.T) {
 	}
 	var got []string
 	at := func(s diag.Span) { got = append(got, textOf(sql, s)) }
-	project := q.Root.(*plan.Project)
+	limit, isLimit := q.Root.(*plan.Limit)
+	if !isLimit {
+		t.Fatalf("the root is a %T, want the Limit", q.Root)
+	}
+	project, isProject := limit.Input.(*plan.Project)
+	if !isProject {
+		t.Fatalf("below the Limit is a %T, want the Project", limit.Input)
+	}
+	sort, isSort := project.Input.(*plan.Sort)
+	if !isSort {
+		t.Fatalf("below the Project is a %T, want the Sort", project.Input)
+	}
 	for _, it := range project.Items {
 		at(it.Span)
 		at(it.Expr.Pos())
 	}
-	limit := project.Input.(*plan.Limit)
 	at(limit.Span)
-	at(limit.Input.(*plan.Sort).Keys[0].Expr.Pos())
+	at(sort.Keys[0].Expr.Pos())
 	want := []string{
 		"(id)", "id",
 		"facet.* exclude tags", "facet.* exclude tags", "facet.* exclude tags", "facet.* exclude tags",
@@ -331,9 +421,6 @@ func TestBind_Errors(t *testing.T) {
 		{board, "select id from «tasks»", diag.TableNotFound, `table "tasks" not found: the input is the table stdin`, "select id from stdin", names("stdin")},
 		{board, "select id from «tasks».items", diag.TableNotFound, `table "tasks" not found: the input is the table stdin`, "select id from stdin.items", names("stdin")},
 		{board, "select id from «memory.main.stdin»", diag.UnsupportedSyntax, "a schema in front of the table is not supported yet", "select id from stdin", nil},
-		{board, "select id from stdin where «n = 1»", diag.UnsupportedSyntax, "WHERE is not supported yet", "", nil},
-		{board, "select «42» from stdin", diag.UnsupportedSyntax, "an expression other than a column or a place in one is not supported yet", "", nil},
-		{board, "select id from stdin order by «n = 1»", diag.UnsupportedSyntax, "an expression other than a column or a place in one is not supported yet", "", nil},
 		{board, "select «stdin» from stdin", diag.UnsupportedSyntax, "a whole row as a value (stdin) is not supported yet", "", nil},
 		{board, "select lane as t, «T» from stdin as t", diag.UnsupportedSyntax, "a whole row as a value (T) is not supported yet", "", nil},
 		{board, "select «Current_Date» from stdin", diag.UnsupportedSyntax, "current_date is not supported yet", "", nil},
