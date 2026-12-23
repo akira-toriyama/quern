@@ -87,7 +87,7 @@
     "name": "array-to-string",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, array_to_string(labels, ',') as labels from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "ilike",

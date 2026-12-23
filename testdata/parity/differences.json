@@ -275,6 +275,111 @@
     "error": "type-mismatch"
   },
   {
+    "name": "mixed-types-in-a-list-of-texts",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
+    "sql": "select id from stdin where port in ('10', 'http')",
+    "expect": "differs: D-013",
+    "duckdb": "select id from stdin where port->>'$' in ('10', 'http')"
+  },
+  {
+    "name": "mixed-types-not-in-a-list-of-texts",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
+    "sql": "select id from stdin where port not in ('10', 'http')",
+    "expect": "differs: D-013",
+    "duckdb": "select id from stdin where port->>'$' not in ('10', 'http')"
+  },
+  {
+    "name": "mixed-types-above-a-text",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
+    "sql": "select id from stdin where port > '5'",
+    "expect": "differs: D-013",
+    "duckdb": "select id from stdin where port->>'$' > '5'"
+  },
+  {
+    "name": "mixed-types-distinct-from-a-text",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
+    "sql": "select id from stdin where port is distinct from '10'",
+    "expect": "differs: D-013",
+    "duckdb": "select id from stdin where port->>'$' is distinct from '10'"
+  },
+  {
+    "name": "mixed-types-in-a-text-function",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
+    "sql": "select id, lower(port) as p from stdin",
+    "expect": "differs: D-013",
+    "duckdb": "select id, lower(port->>'$') as p from stdin"
+  },
+  {
+    "name": "mixed-types-coalesce-with-a-text",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": null}, {"id": 4}],
+    "sql": "select id, coalesce(port, '-') as p from stdin",
+    "expect": "differs: D-013",
+    "duckdb": "select id, coalesce(port->>'$', '-') as p from stdin"
+  },
+  {
+    "name": "mixed-types-number-as-the-input-wrote-it",
+    "input": [{"id": 1, "v": 1.50}, {"id": 2, "v": "1.5"}, {"id": 3, "v": 1.5}, {"id": 4, "v": "x"}],
+    "sql": "select id from stdin where v = '1.5'",
+    "expect": "differs: D-013",
+    "returns": {"columns": ["id"], "rows": [[2], [3]]}
+  },
+  {
+    "name": "mixed-types-equal-to-the-text-of-an-array",
+    "input": [{"id": 1, "v": [1,2]}, {"id": 2, "v": [1, 2]}, {"id": 3, "v": "[1,2]"}, {"id": 4, "v": "x"}],
+    "sql": "select id from stdin where v = '[1,2]'",
+    "expect": "differs: D-013",
+    "duckdb": "select id from stdin where v->>'$' = '[1,2]'"
+  },
+  {
+    "name": "mixed-types-in-a-list-of-numbers",
+    "input": [{"id": 1, "v": 10.5}, {"id": 2, "v": "10"}, {"id": 3, "v": 10}, {"id": 4, "v": 9.5}],
+    "sql": "select id from stdin where v in (10, 9)",
+    "expect": "differs: D-013",
+    "duckdb": "select id from stdin where try_cast(v->>'$' as double) in (10, 9)"
+  },
+  {
+    "name": "mixed-types-equal-to-a-boolean",
+    "input": [{"id": 1, "v": true}, {"id": 2, "v": "true"}, {"id": 3, "v": false}, {"id": 4, "v": 1}, {"id": 5, "v": 2.5}],
+    "sql": "select id from stdin where v = true",
+    "expect": "differs: D-013",
+    "returns": {"columns": ["id"], "rows": [[1], [2], [4]]}
+  },
+  {
+    "name": "mixed-types-in-the-elements-of-a-list",
+    "input": [{"id": 1, "tags": ["a", 10]}, {"id": 2, "tags": ["10", "b"]}, {"id": 3, "tags": []}],
+    "sql": "select id from stdin where list_contains(tags, '10')",
+    "expect": "differs: D-013",
+    "duckdb": "select id from stdin where list_contains([t->>'$' for t in tags], '10')"
+  },
+  {
+    "name": "mixed-types-any-element-of-a-list",
+    "input": [{"id": 1, "tags": ["a", 10]}, {"id": 2, "tags": ["10", "b"]}, {"id": 3, "tags": []}],
+    "sql": "select id from stdin where '10' = any(tags)",
+    "expect": "differs: D-013",
+    "duckdb": "select id from stdin where '10' = any([t->>'$' for t in tags])"
+  },
+  {
+    "name": "mixed-types-number-in-the-elements-of-a-list",
+    "input": [{"id": 1, "tags": ["10", 9]}, {"id": 2, "tags": [10, "9"]}, {"id": 3, "tags": ["8", 9.5]}],
+    "sql": "select id from stdin where 10 = any(tags)",
+    "expect": "differs: D-013",
+    "returns": {"columns": ["id"], "rows": [[1], [2]]}
+  },
+  {
+    "name": "mixed-types-element-that-is-no-number",
+    "input": [{"id": 1, "tags": ["a", 10]}, {"id": 2, "tags": ["10", "b"]}, {"id": 3, "tags": []}],
+    "sql": "select id from stdin where list_contains(tags, 10)",
+    "expect": "differs: D-013",
+    "error": "conversion"
+  },
+  {
+    "name": "mixed-types-in-a-field",
+    "input": [{"id": 1, "o": {"p": "http"}}, {"id": 2, "o": {"p": 80}}, {"id": 3, "o": {"p": "80"}}],
+    "sql": "select id from stdin where o.p = '80'",
+    "expect": "differs: D-013",
+    "duckdb": "select id from stdin where o.p->>'$' = '80'"
+  },
+  {
     "name": "day-first-dates-are-text",
     "input": [{"id": "a", "d": "22-12-2026"}, {"id": "b", "d": "05-01-2027"}, {"id": "c", "d": "31-12-1999"}],
     "sql": "select id from stdin where d > '2000-12-31'",
