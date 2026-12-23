@@ -1,0 +1,7 @@
+{"name":"mill","lockfileVersion":3,"packages":{
+  "":{"name":"mill","version":"1.0.0","dependencies":{"grain":"^2.0.0","@mill/stone":"~1.4.0"}},
+  "node_modules/grain":{"version":"2.1.0","resolved":"https://registry.example.com/grain-2.1.0.tgz","integrity":"sha512-aaaa","engines":{"node":">=20"}},
+  "node_modules/@mill/stone":{"version":"1.4.2","resolved":"https://registry.example.com/stone-1.4.2.tgz","integrity":"sha512-bbbb","dependencies":{"grain":"^2.0.0"},"funding":"https://example.com/fund"},
+  "node_modules/sieve":{"version":"0.3.0","resolved":"https://registry.example.com/sieve-0.3.0.tgz","integrity":"sha512-cccc","dev":true,"engines":["node >= 18"],"funding":{"url":"https://example.com/fund"}},
+  "node_modules/husk":{"version":"5.0.0","resolved":"https://registry.example.com/husk-5.0.0.tgz","integrity":"sha512-dddd","dev":true}
+}}

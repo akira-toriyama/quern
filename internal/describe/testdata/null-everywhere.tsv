@@ -1,0 +1,7 @@
+name	type	count	missing	nulls	empty	values	note
+id	VARCHAR	3	0	0	0	'a' (1), 'b' (1), 'c' (1)	
+closed	"NULL"	3	1	2	0		
+refs	"NULL"[]	3	1	0	2		
+meta	"NULL"	3	1	0	2		
+rows	"NULL"[]	3	1	0	0		
+rows[]	"NULL"	3	0	3	0		
