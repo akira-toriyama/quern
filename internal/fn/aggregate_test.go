@@ -230,6 +230,8 @@ func aggCases(t *testing.T) []aggCase {
 		{call("sum"), aggOf(t, "DECIMAL(4,2)", "0.50", "-0.25"), "DECIMAL(38,2)", "0.25"},
 		{call("sum"), aggOf(t, "DECIMAL(4,2)", "NULL"), "DECIMAL(38,2)", "NULL"},
 		{call("sum"), aggOf(t, "DECIMAL(38,0)", strings.Repeat("9", 37), "1"), "DECIMAL(38,0)", "1" + strings.Repeat("0", 37)},
+		// Unlike the 128 bits, the 38 digits are checked once, after the last row.
+		{call("sum"), aggOf(t, "DECIMAL(38,0)", strings.Repeat("9", 38), "1", "-1"), "DECIMAL(38,0)", strings.Repeat("9", 38)},
 		{call("sum"), aggOf(t, "UHUGEINT", "340282366920938463463374607431768211455", "1"), "DOUBLE", "3.402823669209385e+38"},
 		{call("sum"), aggOf(t, `"NULL"`, "NULL"), "HUGEINT", "NULL"},
 		// The order of the rows decides the last digit, and nothing corrects it.
