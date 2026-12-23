@@ -5,7 +5,10 @@
 // A plan is complete: every column is an index into its operator's input,
 // every implicit conversion is a Cast node, every function is bound to its
 // argument types and every default (where NULL sorts) is filled in. The
-// executor therefore decides nothing about names or types.
+// executor therefore decides nothing about names or types. One conversion is
+// no Cast, because the type to convert to depends on the row: a value of a
+// mixed column (type JSON) beside a number or a boolean. The comparison is
+// marked Mixed instead.
 //
 // Each expression keeps the Span of the SQL it came from, and Query keeps the
 // SQL, so the executor can quote the query in a warning or a run-time error.
@@ -83,8 +86,10 @@ type Project struct {
 }
 
 // Item is one output column of a Project: its name in the result and the
-// expression that computes it.
+// expression that computes it. Span is the entry of the select list that the
+// column comes from, with its alias, so the columns of one `*` share a Span.
 type Item struct {
+	Span diag.Span
 	Name string
 	Expr Expr
 }
@@ -166,12 +171,14 @@ type Element struct {
 }
 
 // Cast converts X to the type To. Implicit marks a conversion the binder added
-// to make two types agree, which the query did not write.
+// to make two types agree, which the query did not write. Try marks TRY_CAST: a
+// value that cannot be converted is NULL, where a Cast stops the query.
 type Cast struct {
 	Span     diag.Span
 	X        Expr
 	To       value.Type
 	Implicit bool
+	Try      bool
 }
 
 // CompareOp is a comparison operator.
@@ -194,11 +201,21 @@ const (
 // Compare compares Left with Right, which the binder has brought to one type.
 // OpSpan covers the operator alone, so a warning can quote the comparison with
 // `is distinct from` in its place.
+//
+// Mixed says that they are not of one type: one side is a value of a mixed
+// column (type JSON), and the other is a number or a boolean. Each row then
+// compares by the type of the other side. A JSON number compares with a number
+// as numbers, without rounding, and a JSON boolean with a boolean. A JSON
+// string is converted to the type of the other side, and one that cannot be is
+// a conversion error, but only if the comparison reaches the row. Beside a
+// text there is no mark: the binder puts a Cast to VARCHAR around the JSON
+// side.
 type Compare struct {
 	Span        diag.Span
 	OpSpan      diag.Span
 	Op          CompareOp
 	Left, Right Expr
+	Mixed       bool
 }
 
 // LogicOp is AND or OR.
@@ -230,23 +247,62 @@ type IsNull struct {
 	Negated bool
 }
 
+// IsBool is `X IS TRUE` or `X IS FALSE`, as Value says, or with NOT in between
+// when Negated is set. X is a BOOLEAN, and the result is never NULL: a NULL is
+// neither true nor false.
+type IsBool struct {
+	Span    diag.Span
+	X       Expr
+	Value   bool
+	Negated bool
+}
+
 // In is `X IN (List…)`, or `X NOT IN (List…)` when Negated is set. X and every
-// entry of List have one type.
+// entry of List have one type, unless Mixed is set: then X compares with each
+// entry as the sides of a Compare that is marked Mixed.
 type In struct {
 	Span    diag.Span
 	X       Expr
 	List    []Expr
 	Negated bool
+	Mixed   bool
 }
 
-// Like is `X LIKE Pattern`, or `X NOT LIKE Pattern` when Negated is set.
-// Escape is the ESCAPE expression, or nil.
-type Like struct {
+// InText is `X IN 'text'`, or `X NOT IN 'text'` when Negated is set: whether
+// Text holds X as a part of it, in the case it is written. Both are VARCHAR. An
+// empty X is a part of every text, and a NULL gives NULL.
+type InText struct {
 	Span    diag.Span
 	X       Expr
-	Pattern Expr
-	Escape  Expr
+	Text    Expr
 	Negated bool
+}
+
+// EqualsAny is `X = ANY(List)`: whether an element of List, which is a LIST,
+// equals X. It is the only comparison with a list that is false, and not NULL,
+// when List is NULL. An empty List gives false too, even if X is NULL.
+// Otherwise it is IN over the elements: true if one equals X, NULL if none does
+// and X or an element is NULL, and else false.
+//
+// X and the elements have one type, unless Mixed is set: then X compares with
+// each element as the sides of a Compare that is marked Mixed.
+type EqualsAny struct {
+	Span  diag.Span
+	X     Expr
+	List  Expr
+	Mixed bool
+}
+
+// Like is `X LIKE Pattern`, or `X NOT LIKE Pattern` when Negated is set. All of
+// it is VARCHAR. IgnoreCase marks ILIKE, which lets upper case match lower case.
+// Escape is the ESCAPE expression, or nil.
+type Like struct {
+	Span       diag.Span
+	X          Expr
+	Pattern    Expr
+	Escape     Expr
+	Negated    bool
+	IgnoreCase bool
 }
 
 // Call calls a function. Impl is what Func bound to for the types of Args,
@@ -291,6 +347,15 @@ func (*In) Type() value.Type { return value.BooleanType }
 // Type returns BOOLEAN.
 func (*Like) Type() value.Type { return value.BooleanType }
 
+// Type returns BOOLEAN.
+func (*IsBool) Type() value.Type { return value.BooleanType }
+
+// Type returns BOOLEAN.
+func (*InText) Type() value.Type { return value.BooleanType }
+
+// Type returns BOOLEAN.
+func (*EqualsAny) Type() value.Type { return value.BooleanType }
+
 // Type returns the type the bound function returns.
 func (e *Call) Type() value.Type { return e.Impl.Result }
 
@@ -328,17 +393,29 @@ func (e *In) Pos() diag.Span { return e.Span }
 func (e *Like) Pos() diag.Span { return e.Span }
 
 // Pos returns the expression's span.
+func (e *IsBool) Pos() diag.Span { return e.Span }
+
+// Pos returns the expression's span.
+func (e *InText) Pos() diag.Span { return e.Span }
+
+// Pos returns the expression's span.
+func (e *EqualsAny) Pos() diag.Span { return e.Span }
+
+// Pos returns the expression's span.
 func (e *Call) Pos() diag.Span { return e.Span }
 
-func (*Column) expr()  {}
-func (*Const) expr()   {}
-func (*Field) expr()   {}
-func (*Element) expr() {}
-func (*Cast) expr()    {}
-func (*Compare) expr() {}
-func (*Logic) expr()   {}
-func (*Not) expr()     {}
-func (*IsNull) expr()  {}
-func (*In) expr()      {}
-func (*Like) expr()    {}
-func (*Call) expr()    {}
+func (*Column) expr()    {}
+func (*Const) expr()     {}
+func (*Field) expr()     {}
+func (*Element) expr()   {}
+func (*Cast) expr()      {}
+func (*Compare) expr()   {}
+func (*Logic) expr()     {}
+func (*Not) expr()       {}
+func (*IsNull) expr()    {}
+func (*In) expr()        {}
+func (*Like) expr()      {}
+func (*IsBool) expr()    {}
+func (*InText) expr()    {}
+func (*EqualsAny) expr() {}
+func (*Call) expr()      {}

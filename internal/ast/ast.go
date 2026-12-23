@@ -43,8 +43,12 @@ type SelectItem struct {
 
 // TableRef is a table named in FROM, with an optional alias.
 type TableRef struct {
-	Span  diag.Span
-	Name  Ident
+	Span diag.Span
+	Name Ident
+	// Place is the names after the dots of `stdin.data.items`, or nil: the
+	// place in the input that holds the rows. DuckDB reads a schema and a table
+	// there, so `main.stdin` has a Place too, and the binder tells them apart.
+	Place []Ident
 	Alias *Ident
 }
 
@@ -82,10 +86,15 @@ type Expr interface {
 	expr()
 }
 
-// Star is `*` or `table.*` in the select list.
+// Star is `*` or `table.*` in the select list, with the columns that EXCLUDE
+// leaves out of it, or nil. An excluded column is a name, or a dotted run of
+// names as in a ColumnRef. No two of them are spelled the same, but `id` and
+// `ID` can be: whether they are one column is the binder's question, because an
+// input can have both keys. DuckDB refuses to exclude one column twice.
 type Star struct {
-	Span  diag.Span
-	Table *Ident
+	Span    diag.Span
+	Table   *Ident
+	Exclude []*ColumnRef
 }
 
 // ColumnRef is a name or a dotted run of names: `lane`, `stdin.lane`,
@@ -183,6 +192,16 @@ type IsNull struct {
 	Not  bool
 }
 
+// IsBool is `x IS TRUE` or `x IS FALSE`, as Value says, and with NOT in between
+// when Not is set. It is never NULL: `x IS NOT TRUE` is true when x is false or
+// NULL.
+type IsBool struct {
+	Span  diag.Span
+	X     Expr
+	Value bool
+	Not   bool
+}
+
 // In is `x IN (a, b, …)`, or `x NOT IN (…)` when Not is set.
 type In struct {
 	Span diag.Span
@@ -191,14 +210,59 @@ type In struct {
 	Not  bool
 }
 
-// Like is `x LIKE pattern`, or `x NOT LIKE pattern` when Not is set. Escape is
-// the expression after ESCAPE, or nil.
+// InText is `x IN 'text'`, or `x NOT IN 'text'` when Not is set: a search for x
+// inside the text, and not a list of one. Text is a string literal.
+type InText struct {
+	Span diag.Span
+	X    Expr
+	Text *Literal
+	Not  bool
+}
+
+// EqualsAny is `x = ANY(list)`: whether an element of the list equals x. List
+// is any expression, with or without the parentheses.
+type EqualsAny struct {
+	Span diag.Span
+	X    Expr
+	List Expr
+}
+
+// Like is `x LIKE pattern`, or `x NOT LIKE pattern` when Not is set. IgnoreCase
+// says that it was written ILIKE. Escape is the expression after ESCAPE, or nil.
 type Like struct {
-	Span    diag.Span
-	X       Expr
-	Pattern Expr
-	Escape  Expr
-	Not     bool
+	Span       diag.Span
+	X          Expr
+	Pattern    Expr
+	Escape     Expr
+	Not        bool
+	IgnoreCase bool
+}
+
+// TypeKind is a type that a Cast converts to.
+type TypeKind uint8
+
+// The types of a Cast. A type with several names has one kind: TEXT and STRING
+// are TypeVarchar, and TIMESTAMP WITH TIME ZONE is TypeTimestampTZ.
+const (
+	TypeVarchar TypeKind = iota + 1
+	TypeDate
+	TypeTimestamp
+	TypeTimestampTZ
+)
+
+// TypeName is a type as written: `date`, `timestamp with time zone`.
+type TypeName struct {
+	Span diag.Span
+	Kind TypeKind
+}
+
+// Cast is `CAST(x AS type)` or `x::type`, or `TRY_CAST(x AS type)` when Try is
+// set.
+type Cast struct {
+	Span diag.Span
+	X    Expr
+	Type TypeName
+	Try  bool
 }
 
 // Call is a function call: `coalesce(a, b)`.
@@ -239,6 +303,18 @@ func (n *In) Pos() diag.Span { return n.Span }
 func (n *Like) Pos() diag.Span { return n.Span }
 
 // Pos returns the node's span.
+func (n *IsBool) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
+func (n *InText) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
+func (n *EqualsAny) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
+func (n *Cast) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
 func (n *Call) Pos() diag.Span { return n.Span }
 
 func (*Star) expr()      {}
@@ -251,4 +327,8 @@ func (*Binary) expr()    {}
 func (*IsNull) expr()    {}
 func (*In) expr()        {}
 func (*Like) expr()      {}
+func (*IsBool) expr()    {}
+func (*InText) expr()    {}
+func (*EqualsAny) expr() {}
+func (*Cast) expr()      {}
 func (*Call) expr()      {}

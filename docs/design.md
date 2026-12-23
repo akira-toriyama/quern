@@ -174,9 +174,12 @@ is longer than about 30,000, so a line after the rows would not be seen.
 
 - The number of rows of the result, and the number that was read, always: `rows: 232 (read 1391)`. If `LIMIT` cut the
   result: `rows: 5 of 232, cut by limit 5 (read 1391)`.
-- With `--short`, the number of cells that were cut and their columns: `clipped: 12 cells (title, body)`.
+- With `--short`, the number of cells that were cut and their columns, as the warning `clipped`.
 - The time zone, if the result depends on [it](#dates-and-times).
 - The notices under [Silent traps](#silent-traps) and in [limits.md](limits.md), and [errors](#errors).
+
+The number of rows, the time zone, the size of the output and the line that says quern still waits for its input are
+plain text. Every other notice is a [warning](#warnings), one line of JSON (2026-12-23).
 
 ## Silent traps
 
@@ -269,8 +272,8 @@ Set on 2026-12-22. An error is one line of JSON on stderr, in the form that furr
 `position`, `candidates` and `hint` are left out when there is nothing to put in them. Candidates for a column
 name are chosen as DuckDB chooses them (2026-12-16).
 
-The list of kinds is closed. `duplicate-column` and `input-too-large` were decided before their code exists. Any other
-new kind is added here in the same pull request as its code.
+The list of kinds is closed. No code raises `duplicate-column` and `input-too-large` yet. A new kind is added here in
+the same pull request as its constant in `internal/diag/diag.go`.
 
 | `kind` | Exit code | Meaning |
 |---|---|---|
@@ -292,6 +295,55 @@ new kind is added here in the same pull request as its code.
 
 `unsupported-syntax` and `sql-syntax` are separate because the next step differs: use `jq` for the first, and
 correct the SQL for the second (2026-12-18). A query that matches no row is not an error and exits 0.
+
+### Warnings
+
+Set on 2026-12-23. A warning is one line of JSON on stderr. It never changes the result or the exit code:
+
+```json
+{"warning":{"kind":"rows-dropped-by-null","message":"…","position":{"offset":27,"length":14},"rows":3,"hint":"lane is distinct from 'done'"}}
+```
+
+| Key | Meaning |
+|---|---|
+| `kind` | One of the kinds below |
+| `message` | What quern did, and an example from this run |
+| `position` | As in an error |
+| `rows`, `cells` | How many rows, or how many cells of the output, it is about |
+| `columns` | The columns it is about |
+| `candidates`, `hint` | As in an error |
+
+Only `kind` and `message` are always there. This list of kinds is closed too. The kinds of the first
+[stage](#the-range-of-sql) were set together, and code raises only `columns-unchecked` so far.
+
+| `kind` | Meaning |
+|---|---|
+| `input-empty` | Standard input held no bytes |
+| `input-null` | The input is only `null`, which counts as no rows |
+| `columns-unchecked` | No row shows whether a name in the query exists |
+| `null-comparison` | A comparison with a written `NULL` is never true |
+| `substring-search` | `lane in 'ready'` searched inside the text |
+| `literal-changed` | A literal was converted to another value than it shows: `'2.5'` became 3 |
+| `string-is-a-key` | A string in single quotes has the name of a column |
+| `missing-comma` | An alias without `AS` has the name of a column: `select id lane` |
+| `alias-not-used` | A condition read a column of the input, not the alias with the same name |
+| `minutes-in-date` | A date format has `%M`, the minutes, in the place of the month |
+| `rows-dropped-by-null` | A condition was NULL and [dropped rows](#rows-that-a-null-drops) that were probably meant to stay |
+| `no-rows-matched` | The result has no rows, and this condition matched none |
+| `key-case` | Some rows spell the key with other upper and lower case |
+| `missing-key` | A test for NULL met both a missing key and a `null` |
+| `empty-text` | A test for NULL did not match an empty text |
+| `column-is-a-value` | A name in double quotes is a column, and the other side holds it as a value |
+| `compared-as-text` | Dates or numbers were compared as text, which gave another answer |
+| `date-read-as-midnight` | A date stood for its midnight, which dropped rows from later that day |
+| `time-rounded` | Times that differ below a microsecond became equal |
+| `number-rounded` | Numbers that a `DOUBLE` cannot hold were compared or sorted |
+| `like-backslash` | A `\` in a pattern without `ESCAPE` is an ordinary character |
+| `clipped` | `--short` cut cells |
+| `number-precision` | The output has numbers that a reader with 64-bit floats rounds |
+| `non-finite-number` | A number is NaN or an infinity |
+| `hidden-characters` | The output has characters that do not show |
+| `duplicate-column` | Two columns have the same name in TSV. With `--json` it is an error. |
 
 ## DuckDB in the tests
 

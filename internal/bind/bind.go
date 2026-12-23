@@ -72,6 +72,9 @@ func checkShape(q *ast.Query, src Source) error {
 			At(q.Span).
 			WithHint(q.Text[:at] + " from " + src.Name + q.Text[at:])
 	}
+	if err := checkPlace(q, src); err != nil {
+		return err
+	}
 	if table := q.From.Name; !strings.EqualFold(table.Name, src.Name) {
 		return diag.Errorf(diag.TableNotFound, "table %q not found: the input is the table %s", table.Name, src.Name).
 			At(table.Span).
@@ -93,6 +96,25 @@ func checkShape(q *ast.Query, src Source) error {
 	return nil
 }
 
+// checkPlace refuses a dotted name in FROM. `stdin.tasks` is a place in the
+// input, and `main.stdin` is how DuckDB names the table with its schema.
+func checkPlace(q *ast.Query, src Source) error {
+	place := q.From.Place
+	if place == nil {
+		return nil
+	}
+	last := place[len(place)-1]
+	at := q.From.Name.Span.Cover(last.Span)
+	switch {
+	case strings.EqualFold(q.From.Name.Name, src.Name):
+		return diag.Unsupported(at, "a place in the input ("+q.Text[at.Offset:at.End()]+")")
+	case strings.EqualFold(last.Name, src.Name):
+		return diag.Unsupported(at, "a schema in front of the table").
+			WithHint(q.Text[:at.Offset] + src.Name + q.Text[at.End():])
+	}
+	return nil
+}
+
 type binder struct {
 	src Source
 	// scan is the leaf of the plan. Over an Open source it gains a column for
@@ -109,9 +131,12 @@ func (b *binder) selectItem(item ast.SelectItem) ([]plan.Item, error) {
 		if e.Table != nil {
 			return nil, diag.Unsupported(e.Span, "a * with a table name")
 		}
+		if e.Exclude != nil {
+			return nil, diag.Unsupported(e.Span, "* EXCLUDE")
+		}
 		items := make([]plan.Item, len(b.scan.Cols))
 		for i, col := range b.scan.Cols {
-			items[i] = plan.Item{Name: col.Name, Expr: &plan.Column{Span: e.Span, Index: i, Name: col.Name, Typ: col.Type}}
+			items[i] = plan.Item{Span: item.Span, Name: col.Name, Expr: &plan.Column{Span: e.Span, Index: i, Name: col.Name, Typ: col.Type}}
 		}
 		return items, nil
 	case *ast.ColumnRef:
@@ -122,7 +147,7 @@ func (b *binder) selectItem(item ast.SelectItem) ([]plan.Item, error) {
 		if err != nil {
 			return nil, err
 		}
-		return []plan.Item{{Name: col.Name, Expr: col}}, nil
+		return []plan.Item{{Span: item.Span, Name: col.Name, Expr: col}}, nil
 	default:
 		return nil, diag.Unsupported(item.Expr.Pos(), "an expression other than a column name")
 	}
