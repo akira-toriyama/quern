@@ -1,0 +1,13 @@
+name	type	count	missing	nulls	empty	values	note
+id	BIGINT	6	0	0	0	6 different: 1 to 6	
+port	JSON	6	1	0	1	'10' (1), 9 (1), 'http' (1), 10 (1), '' (1)	mixes 3 texts, 2 numbers; the first of another type is 9 in row 2
+after	JSON	6	1	1	0	'none' (1)	mixes 1 text, 3 objects; the first of another type is 'none' in row 2
+after.due	JSON	3	1	1	0	'2026-12-16' (1)	
+after.n	JSON	3	1	0	0	1 (1), 2 (1)	
+after.o	JSON	3	2	0	1		
+after.l	JSON	3	2	0	0		
+after.l[]	JSON	2	0	0	1	1 (1)	mixes 1 number, 1 list; the first of another type is [] in row 4
+after."say ""hi"""	JSON	3	2	0	0	'it''s' (1)	
+tags	JSON[]	6	1	0	1		
+tags[]	JSON	8	0	1	0	'a' (3), 1 (1), 'b' (1), true (1)	mixes 4 texts, 1 number, 1 boolean, 1 object; the first of another type is 1 in row 1
+tags[].k	JSON	1	0	0	1	'' (1)	

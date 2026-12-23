@@ -1,0 +1,18 @@
+name	type	count	missing	nulls	empty	values	note
+name	VARCHAR	1	0	0	0	'mill' (1)	
+lockfileVersion	BIGINT	1	0	0	0	3 (1)	
+packages	STRUCT	1	0	0	0		
+packages{}	STRUCT	5	0	0	0		stands for 5 keys: "", "node_modules/grain", "node_modules/@mill/stone", "node_modules/sieve", "node_modules/husk"
+packages{}.name	VARCHAR	5	4	0	0	'mill' (1)	
+packages{}.version	VARCHAR	5	0	0	0	'1.0.0' (1), '2.1.0' (1), '1.4.2' (1), '0.3.0' (1), '5.0.0' (1)	
+packages{}.dependencies	STRUCT	5	3	0	0		
+packages{}.dependencies.grain	VARCHAR	2	0	0	0	'^2.0.0' (2)	
+packages{}.dependencies."@mill/stone"	VARCHAR	2	1	0	0	'~1.4.0' (1)	
+packages{}.resolved	VARCHAR	5	1	0	0	'https://registry.example.com/grain-2.1.0…' (1), 'https://registry.example.com/stone-1.4.2…' (1), 'https://registry.example.com/sieve-0.3.0…' (1), 'https://registry.example.com/husk-5.0.0.…' (1)	
+packages{}.integrity	VARCHAR	5	1	0	0	'sha512-aaaa' (1), 'sha512-bbbb' (1), 'sha512-cccc' (1), 'sha512-dddd' (1)	
+packages{}.engines	STRUCT or VARCHAR[]	5	3	0	0		mixes 1 list, 1 object
+packages{}.engines.node	VARCHAR	1	0	0	0	'>=20' (1)	
+packages{}.engines[]	VARCHAR	1	0	0	0	'node >= 18' (1)	
+packages{}.funding	VARCHAR or STRUCT	5	3	0	0	'https://example.com/fund' (1)	mixes 1 text, 1 object
+packages{}.funding.url	VARCHAR	1	0	0	0	'https://example.com/fund' (1)	
+packages{}.dev	BOOLEAN	5	3	0	0	true (2)	

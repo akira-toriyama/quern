@@ -1,0 +1,9 @@
+name	type	count	missing	nulls	empty	values	note
+"id"	BIGINT	3	1	0	0	1 (1), 2 (1)	differs only in case from "ID", "Id"
+"ID"	VARCHAR	3	2	0	0	'x' (1)	differs only in case from "id", "Id"
+env	STRUCT	3	1	0	0		
+env."http_proxy"	VARCHAR	2	1	0	0	'a' (1)	differs only in case from "HTTP_PROXY"
+env."HTTP_PROXY"	VARCHAR	2	0	0	1	'b' (1), '' (1)	differs only in case from "http_proxy"
+"Id"	BOOLEAN	3	2	0	0	true (1)	differs only in case from "id", "ID"
+"É"	BIGINT	3	2	0	0	1 (1)	
+"é"	BIGINT	3	2	0	0	2 (1)	

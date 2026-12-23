@@ -1,0 +1,2 @@
+name	type	count	missing	nulls	empty	values	note
+json	JSON	3	0	0	0	3 (1), 1 (1), 'x' (1)	mixes 1 text, 2 numbers; the first of another type is 'x' in row 3

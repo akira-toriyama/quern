@@ -1,0 +1,8 @@
+[
+  {"id":"t-01","title":"Grind the rye","lane":"done","priority":100,"value":3,"labels":["recipe","rye"],"checklist":[{"text":"buy rye","done":true},{"text":"grind it","done":true}],"created":"2026-12-01T08:00:00Z","closed":"2026-12-05T09:30:00Z","epic":"e-1"},
+  {"id":"t-02","title":"Paint the shop sign","lane":"ready","priority":120,"labels":[],"checklist":[],"created":"2026-12-02T08:00:00Z","closed":null,"epic":"e-1"},
+  {"id":"t-03","title":"石臼を直す","lane":"ready","priority":90,"value":5,"labels":["tools"],"checklist":[{"text":"order a new belt","done":false}],"created":"2026-12-03T08:00:00Z","closed":null},
+  {"id":"t-04","title":"Write the opening hours on the door, on the web site and on the bags","lane":"backlog","priority":80,"value":3,"labels":["web","print"],"checklist":[],"created":"2026-12-03T11:00:00Z","closed":null,"epic":"e-2","due":"2027-01-10"},
+  {"id":"t-05","title":"Ask for a second oven","lane":"backlog","priority":70,"value":2,"labels":["tools"],"checklist":[],"created":"2026-12-04T08:00:00Z","closed":null,"epic":"e-2"},
+  {"id":"t-06","title":"Bake Ann's bread","lane":"done","priority":110,"value":3,"labels":["recipe"],"checklist":[],"created":"2026-12-05T08:00:00Z","closed":"2026-12-06T07:00:00Z","epic":"e-1"}
+]

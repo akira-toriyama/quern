@@ -1,0 +1,11 @@
+name	type	count	missing	nulls	empty	values	note
+total	BIGINT	1	0	0	0	3 (1)	
+next	"NULL"	1	0	1	0		
+errors	"NULL"[]	1	0	0	1		
+items	STRUCT[]	1	0	0	0		
+items[]	STRUCT	3	0	0	0		
+items[].id	BIGINT	3	0	0	0	11 (1), 12 (1), 13 (1)	
+items[].state	VARCHAR	3	0	0	0	'open' (2), 'closed' (1)	
+items[].owner	STRUCT	3	0	1	0		
+items[].owner.login	VARCHAR	2	0	0	0	'ann' (1), 'bob' (1)	
+items[].owner.site_admin	BOOLEAN	2	0	0	0	false (2)	

@@ -1,0 +1,8 @@
+[
+  {"id":1,"port":"10","after":{"due":"2026-12-16","n":1},"tags":["a",1]},
+  {"id":2,"port":9,"after":"none","tags":["b",{"k":""}]},
+  {"id":3,"port":"http","after":null,"tags":[]},
+  {"id":4,"port":10,"after":{"due":null,"o":{},"l":[1,[]]},"tags":["a",null]},
+  {"id":5,"port":"","after":{"n":2,"say \"hi\"":"it's"},"tags":["a",true]},
+  {"id":6}
+]
