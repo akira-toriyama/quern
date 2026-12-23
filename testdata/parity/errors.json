@@ -7,6 +7,69 @@
     "error": "column-not-found"
   },
   {
+    "name": "column-not-found-in-exclude",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * exclude (priorty) from stdin",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "column-excluded-twice",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * exclude (id, stdin.ID) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "every-column-of-a-star-excluded",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * exclude (id, lane, title, priority, value, labels, steps, due, updated, size, closed, done) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "alias-of-a-later-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select x as y, id as x from stdin",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "field-of-a-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select title.x from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "order-by-a-column-past-the-last",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin order by 2",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "order-by-a-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin order by 'id'",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "negative-limit",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin limit -1",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "column-in-limit",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin limit priority",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
     "name": "column-not-found-in-where",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where priorty = 1",
@@ -19,6 +82,20 @@
     "sql": "select id from tasks",
     "expect": "same",
     "error": "table-not-found"
+  },
+  {
+    "name": "table-that-has-an-alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select stdin.id from stdin as t",
+    "expect": "same",
+    "error": "table-not-found"
+  },
+  {
+    "name": "place-not-found",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin.taks",
+    "expect": "same",
+    "error": "column-not-found"
   },
   {
     "name": "function-not-found",

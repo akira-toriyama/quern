@@ -1,0 +1,120 @@
+package bind
+
+import (
+	"errors"
+
+	"github.com/akira-toriyama/quern/internal/ast"
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/plan"
+	"github.com/akira-toriyama/quern/internal/value"
+)
+
+// sorted returns the rows to project, in the order that ORDER BY asks for.
+// items are the columns of the result.
+func (b *binder) sorted(q *ast.Query, items []plan.Item) (plan.Node, error) {
+	if len(q.OrderBy) == 0 {
+		return b.scan, nil
+	}
+	sort := &plan.Sort{Input: b.scan}
+	for _, o := range q.OrderBy {
+		x, err := b.sortKey(o.Expr, items)
+		if err != nil {
+			return nil, err
+		}
+		// NULL goes last without a word about it, even with DESC.
+		sort.Keys = append(sort.Keys, plan.SortKey{Expr: x, Desc: o.Desc, NullsFirst: o.Nulls == ast.NullsFirst})
+	}
+	return sort, nil
+}
+
+// sortKey binds an entry of ORDER BY: the number of a column of the result, a
+// name, or an expression.
+func (b *binder) sortKey(e ast.Expr, items []plan.Item) (plan.Expr, error) {
+	if ref, ok := e.(*ast.ColumnRef); ok && len(ref.Path) == 1 {
+		return b.output(ref.Path[0])
+	}
+	c, ok := constant(e)
+	if !ok {
+		return b.expr(e)
+	}
+	if kind := c.Typ.Kind; kind != value.KindInteger && kind != value.KindBigInt {
+		return nil, diag.Errorf(diag.SQLSyntax, "ORDER BY %s does nothing: it takes a name, or the number of a column of the result", textOf(b.sql, c.Span)).At(c.Span)
+	}
+	n := c.Value.Int64()
+	if n < 1 || n > int64(len(items)) {
+		return nil, diag.Errorf(diag.ColumnNotFound, "ORDER BY %d names no column: the result has %d, counted from 1", n, len(items)).At(c.Span)
+	}
+	return items[n-1].Expr, nil
+}
+
+// limited returns rows cut to what LIMIT and OFFSET leave of them.
+func (b *binder) limited(q *ast.Query, rows plan.Node) (plan.Node, error) {
+	count, hasCount, err := b.rowCount(q.Limit, "LIMIT")
+	if err != nil {
+		return nil, err
+	}
+	offset, hasOffset, err := b.rowCount(q.Offset, "OFFSET")
+	if err != nil {
+		return nil, err
+	}
+	if !hasCount && !hasOffset {
+		return rows, nil
+	}
+	return &plan.Limit{Span: q.Paging, Input: rows, Count: count, HasCount: hasCount, Offset: offset}, nil
+}
+
+// rowCount is the number of rows after LIMIT or OFFSET. As in DuckDB, NULL is as
+// good as no clause, and any other constant is converted: '2' is 2 rows. A
+// conversion that package value does not have yet is refused there.
+func (b *binder) rowCount(e ast.Expr, clause string) (n int64, given bool, err error) {
+	if e == nil {
+		return 0, false, nil
+	}
+	c, ok := constant(e)
+	if !ok {
+		if _, isName := e.(*ast.ColumnRef); isName {
+			return 0, false, diag.Errorf(diag.SQLSyntax, "%s takes a number of rows and cannot read a column", clause).At(e.Pos())
+		}
+		return 0, false, diag.Unsupported(e.Pos(), clause+" with anything but a number")
+	}
+	v, err := toBigInt(c)
+	if err != nil || v.IsNull() {
+		return 0, false, err
+	}
+	if v.Int64() < 0 {
+		return 0, false, diag.Errorf(diag.SQLSyntax, "%s cannot be negative", clause).At(c.Span)
+	}
+	return v.Int64(), true, nil
+}
+
+// constant returns the value of a literal, or of a number with signs in front of
+// it. ok is false for any other expression.
+func constant(e ast.Expr) (c *plan.Const, ok bool) {
+	c = &plan.Const{Span: e.Pos()}
+	if n, minus := number(e); n != nil {
+		if c.Value, c.Typ, ok = value.NumberLiteral(n.Text); minus {
+			c.Value, c.Typ = value.NegateLiteral(c.Value, c.Typ)
+		}
+		return c, ok
+	}
+	lit, ok := e.(*ast.Literal)
+	if !ok {
+		return nil, false
+	}
+	switch lit.Kind {
+	case ast.LiteralBoolean:
+		c.Value, c.Typ = value.Boolean(lit.Text == "true"), value.BooleanType
+	case ast.LiteralString:
+		c.Value, c.Typ = value.Varchar(lit.Text), value.VarcharType
+	}
+	return c, true
+}
+
+// toBigInt converts a constant to a BIGINT as DuckDB does.
+func toBigInt(c *plan.Const) (value.Value, error) {
+	v, err := value.Cast(c.Value, c.Typ, value.BigIntType, nil)
+	if e, ok := errors.AsType[*diag.Error](err); ok {
+		return v, e.At(c.Span)
+	}
+	return v, err
+}

@@ -2,126 +2,209 @@ package bind
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/fn"
+	"github.com/akira-toriyama/quern/internal/parse"
 	"github.com/akira-toriyama/quern/internal/plan"
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
-// spanOf is the span of the first occurrence of word in sql.
-func spanOf(t *testing.T, sql, word string) diag.Span {
+func field(name string, t value.Type) value.Field { return value.Field{Name: name, Type: t} }
+
+// mixed is the type of a place where values of several types stand, with the
+// keys of the objects among them.
+func mixed(keys ...value.Field) value.Type { return value.Type{Kind: value.KindJSON, Fields: keys} }
+
+func stdin(cols ...value.Field) Source { return Source{Name: "stdin", Columns: cols} }
+
+// board is an input with a column of each shape that a name can lead through.
+var board = stdin(
+	field("id", value.VarcharType),
+	field("lane", value.VarcharType),
+	field("n", value.BigIntType),
+	field("tags", value.ListOf(value.VarcharType)),
+	field("facet", value.StructOf(
+		field("workspace", value.VarcharType),
+		field("tags", value.ListOf(value.VarcharType)),
+		field("frame", value.StructOf(field("w", value.DoubleType))),
+	)),
+	field("steps", value.ListOf(value.StructOf(field("text", value.VarcharType), field("done", value.BooleanType)))),
+	field("closed", value.NullType),
+	field("meta", mixed(field("Owner", value.JSONType), field("at", mixed(field("x", value.JSONType))))),
+)
+
+// both is an input whose keys differ in case alone, at every level.
+var both = stdin(
+	field("id", value.BigIntType),
+	field("ID", value.BigIntType),
+	field("x", value.BigIntType),
+	field("o", value.StructOf(field("k", value.BigIntType), field("K", value.VarcharType))),
+	field("m", mixed(field("k", value.JSONType), field("K", value.JSONType))),
+)
+
+func bindSQL(t *testing.T, sql string, src Source) (*plan.Query, []diag.Warning, error) {
 	t.Helper()
-	at := strings.Index(sql, word)
-	if at < 0 {
-		t.Fatalf("%q is not in %q", word, sql)
+	q, err := parse.Parse(sql)
+	if err != nil {
+		t.Fatalf("Parse(%q): %v", sql, err)
 	}
-	return diag.Span{Offset: at, Length: len(word)}
+	return Bind(q, src, fn.Builtins())
 }
 
-func name(t *testing.T, sql, word string) ast.Ident {
-	t.Helper()
-	return ast.Ident{Span: spanOf(t, sql, word), Name: word}
-}
-
-// selectFrom builds the tree of `select <columns> from <table>`, which sql
-// must spell out, so that every span points into sql.
-func selectFrom(t *testing.T, sql, table string, columns ...string) *ast.Query {
-	t.Helper()
-	q := &ast.Query{Text: sql, Span: diag.Span{Length: len(sql)}}
-	for _, c := range columns {
-		id := name(t, sql, c)
-		q.Select = append(q.Select, ast.SelectItem{Span: id.Span, Expr: &ast.ColumnRef{Span: id.Span, Path: []ast.Ident{id}}})
-	}
-	from := spanOf(t, sql, "from "+table)
-	tableSpan := diag.Span{Offset: from.Offset + len("from "), Length: len(table)}
-	q.From = &ast.TableRef{Span: tableSpan, Name: ast.Ident{Span: tableSpan, Name: table}}
-	return q
-}
-
-// selectFromPlace is the tree of `select id from <table>.<place>…`.
-func selectFromPlace(t *testing.T, sql, table string, place ...string) *ast.Query {
-	t.Helper()
-	q := selectFrom(t, sql, table, "id")
-	for _, part := range place {
-		q.From.Place = append(q.From.Place, name(t, sql, part))
-	}
-	return q
-}
-
-func stdin(open bool, cols ...value.Field) Source {
-	return Source{Name: "stdin", Columns: cols, Open: open}
-}
-
-var board = []value.Field{
-	{Name: "id", Type: value.VarcharType},
-	{Name: "lane", Type: value.VarcharType},
-	{Name: "priority", Type: value.BigIntType},
-}
-
-// items prints the projection at the root of a plan as "name=index:TYPE".
-func items(t *testing.T, q *plan.Query) string {
-	t.Helper()
-	project, ok := q.Root.(*plan.Project)
-	if !ok {
-		t.Fatalf("root is %T, want *plan.Project", q.Root)
-	}
-	if _, ok := project.Input.(*plan.Scan); !ok {
-		t.Fatalf("the projection reads %T, want *plan.Scan", project.Input)
-	}
-	var parts []string
+// dump prints a plan from the result to the input: the items as name=expression
+// with their types, then what is done to the rows.
+func dump(q *plan.Query) string {
+	project := q.Root.(*plan.Project)
+	var items []string
 	for _, it := range project.Items {
-		col, ok := it.Expr.(*plan.Column)
-		if !ok {
-			t.Fatalf("item %q is %T, want *plan.Column", it.Name, it.Expr)
-		}
-		parts = append(parts, it.Name+"="+string(rune('0'+col.Index))+":"+col.Type().String())
+		items = append(items, fmt.Sprintf("%s=%s:%s", it.Name, dumpExpr(it.Expr), it.Expr.Type()))
 	}
-	return strings.Join(parts, " ")
+	out := []string{strings.Join(items, ", ")}
+	for node := project.Input; ; {
+		switch n := node.(type) {
+		case *plan.Scan:
+			return strings.Join(out, " | ")
+		case *plan.Limit:
+			count := "all"
+			if n.HasCount {
+				count = fmt.Sprint(n.Count)
+			}
+			out = append(out, fmt.Sprintf("limit %s offset %d", count, n.Offset))
+			node = n.Input
+		case *plan.Sort:
+			var keys []string
+			for _, k := range n.Keys {
+				key := dumpExpr(k.Expr)
+				if k.Desc {
+					key += " desc"
+				}
+				if k.NullsFirst {
+					key += " nulls first"
+				}
+				keys = append(keys, key)
+			}
+			out = append(out, "sort "+strings.Join(keys, ", "))
+			node = n.Input
+		default:
+			return fmt.Sprintf("%T", n)
+		}
+	}
 }
 
-func TestBind_Columns(t *testing.T) {
+// dumpExpr prints a column as name#index and a field as .name#index, where a
+// field that is looked up by its name has none.
+func dumpExpr(e plan.Expr) string {
+	switch e := e.(type) {
+	case *plan.Column:
+		return fmt.Sprintf("%s#%d", e.Name, e.Index)
+	case *plan.Field:
+		if e.Index < 0 {
+			return dumpExpr(e.X) + "." + e.Name
+		}
+		return fmt.Sprintf("%s.%s#%d", dumpExpr(e.X), e.Name, e.Index)
+	case *plan.Element:
+		return dumpExpr(e.X) + "[" + dumpExpr(e.Index) + "]"
+	case *plan.Const:
+		if e.Value.IsNull() {
+			return "null"
+		}
+		return e.Value.Text()
+	}
+	return fmt.Sprintf("%T", e)
+}
+
+func TestBind(t *testing.T) {
 	cases := []struct {
-		name    string
-		sql     string
-		table   string
-		columns []string
-		src     Source
-		want    string
+		name string
+		src  Source
+		sql  string
+		want string
 	}{
-		{
-			name: "columns in the order the query lists them",
-			sql:  "select priority, id from stdin", table: "stdin", columns: []string{"priority", "id"},
-			src:  stdin(false, board...),
-			want: "priority=2:BIGINT id=0:VARCHAR",
-		},
-		{
-			name: "a name matches without regard to case and comes out as the input spells it",
-			sql:  "select LANE from STDIN", table: "STDIN", columns: []string{"LANE"},
-			src:  stdin(false, board...),
-			want: "lane=1:VARCHAR",
-		},
-		{
-			name: "the spelling as written wins over another case",
-			sql:  "select X from stdin", table: "stdin", columns: []string{"X"},
-			src:  stdin(false, value.Field{Name: "x", Type: value.BigIntType}, value.Field{Name: "X", Type: value.VarcharType}),
-			want: "X=1:VARCHAR",
-		},
-		{
-			name: "the same column twice",
-			sql:  "select id, id from stdin", table: "stdin", columns: []string{"id", "id"},
-			src:  stdin(false, board...),
-			want: "id=0:VARCHAR id=0:VARCHAR",
-		},
+		{"columns in the order of the query", board, "select n, id from stdin", "n=n#2:BIGINT, id=id#0:VARCHAR"},
+		{"another case has the spelling of the input", board, "select LANE from STDIN", "lane=lane#1:VARCHAR"},
+		{"the same column twice", board, "select id, id from stdin", "id=id#0:VARCHAR, id=id#0:VARCHAR"},
+		{"every column", both, "select * from stdin", "id=id#0:BIGINT, ID=ID#1:BIGINT, x=x#2:BIGINT, o=o#3:STRUCT(k BIGINT, K VARCHAR), m=m#4:JSON"},
+		{"the same spelling goes first", both, "select ID, id from stdin", "ID=ID#1:BIGINT, id=id#0:BIGINT"},
+		{"quotes change nothing", both, `select "ID", "X" from stdin`, "ID=ID#1:BIGINT, x=x#2:BIGINT"},
+		{"only ASCII letters have a case", stdin(field("É", value.BigIntType), field("é", value.DateType)), `select "é" from stdin`, "é=é#1:DATE"},
+		{"a column called user", stdin(field("User", value.VarcharType)), "select user from stdin", "User=User#0:VARCHAR"},
+		{"a column called current_date", stdin(field("current_date", value.DateType)), "select current_date from stdin", "current_date=current_date#0:DATE"},
+
+		{"the table in front of a column", board, "select stdin.id, STDIN.Lane from stdin", "id=id#0:VARCHAR, lane=lane#1:VARCHAR"},
+		{"an alias of the table", board, "select t.id, T.facet.workspace from stdin as t", "id=id#0:VARCHAR, workspace=facet#4.workspace#0:VARCHAR"},
+		{"the table goes before a column of its name", stdin(field("stdin", value.StructOf(field("id", value.DateType), field("x", value.DateType))), field("id", value.BigIntType)),
+			"select stdin.id, stdin.x, stdin.stdin.id, stdin from stdin",
+			"id=id#1:BIGINT, x=stdin#0.x#1:DATE, id=stdin#0.id#0:DATE, stdin=stdin#0:STRUCT(id DATE, x DATE)"},
+		{"an alias gives the name of the table back to a column", stdin(field("stdin", value.StructOf(field("id", value.DateType))), field("id", value.BigIntType)),
+			"select stdin.id, s.id from stdin as s", "id=stdin#0.id#0:DATE, id=id#1:BIGINT"},
+		{"an alias of the table that is a column", board, "select lane, lane.id from stdin as lane", "lane=lane#1:VARCHAR, id=id#0:VARCHAR"},
+
+		{"a field has the spelling of the query", board, "select facet.workspace, Facet.WORKSPACE, facet.frame.w from stdin",
+			"workspace=facet#4.workspace#0:VARCHAR, WORKSPACE=facet#4.workspace#0:VARCHAR, w=facet#4.frame#2.w#0:DOUBLE"},
+		{"a field by its spelling", both, "select o.k, o.K, m.k, m.K from stdin", "k=o#3.k#0:BIGINT, K=o#3.K#1:VARCHAR, k=m#4.k:JSON, K=m#4.K:JSON"},
+		{"a field of a mixed column", board, "select meta.owner, meta.at.X, meta.nope, meta.nope.deeper from stdin",
+			"owner=meta#7.Owner:JSON, X=meta#7.at.x:JSON, nope=meta#7.nope:JSON, deeper=meta#7.nope.deeper:JSON"},
+		{"a field of nothing but null", board, "select closed.at, closed.at.x, closed[1], closed[-1].x from stdin",
+			`at=null:"NULL", x=null:"NULL", closed[1]=null:"NULL", (closed[-1]).x=null:"NULL"`},
+		{"a field after an expression", board, "select (facet).workspace, steps[1].text, steps[-1].DONE from stdin",
+			"(facet).workspace=facet#4.workspace#0:VARCHAR, (steps[1]).\"text\"=steps#5[1].text#0:VARCHAR, (steps[-1]).DONE=steps#5[-1].done#1:BOOLEAN"},
+		{"an element", board, "select tags[1], facet.tags[- 2], lane[1], meta[2], tags['3'], tags[1][1] from stdin",
+			"tags[1]=tags#3[1]:VARCHAR, facet.tags[-2]=facet#4.tags#1[-2]:VARCHAR, lane[1]=lane#1[1]:VARCHAR, meta[2]=meta#7[2]:JSON, tags['3']=tags#3[3]:VARCHAR, tags[1][1]=tags#3[1][1]:VARCHAR"},
+		{"an element of a mixed list", stdin(field("m", value.Type{Kind: value.KindJSON, Elem: new(mixed(field("Key", value.JSONType)))})),
+			"select m[1].key from stdin", "(m[1]).\"key\"=m#0[1].Key:JSON"},
+		{"no first character of a text", board, "select lane[0] from stdin", "lane[0]=lane#1[0]:VARCHAR"},
+		{"a NULL index", board, "select tags[null], meta[null] from stdin", "tags[NULL]=null:VARCHAR, meta[NULL]=null:JSON"},
+
+		{"the star of the table", both, "select stdin.* exclude (o, m) from stdin", "id=id#0:BIGINT, ID=ID#1:BIGINT, x=x#2:BIGINT"},
+		{"the star of an alias", both, "select T.* exclude (t.O, m), x from stdin t", "id=id#0:BIGINT, ID=ID#1:BIGINT, x=x#2:BIGINT, x=x#2:BIGINT"},
+		{"the star of a column", board, "select facet.* exclude (TAGS) from stdin", "workspace=facet#4.workspace#0:VARCHAR, frame=facet#4.frame#2:STRUCT(w DOUBLE)"},
+		{"exclude one of two keys", both, "select * exclude (id, o, m), * exclude (ID, o, m) from stdin", "ID=ID#1:BIGINT, x=x#2:BIGINT, id=id#0:BIGINT, x=x#2:BIGINT"},
+		{"exclude both keys", both, "select * exclude (id, ID, o, m) from stdin", "x=x#2:BIGINT"},
+		{"exclude all of one star", both, "select * exclude (id, ID, x, o, m), x from stdin", "x=x#2:BIGINT"},
+
+		{"an alias", board, `select id as key, facet.workspace "Work Space", tags[1] t from stdin`, "key=id#0:VARCHAR, Work Space=facet#4.workspace#0:VARCHAR, t=tags#3[1]:VARCHAR"},
+		{"an alias of an earlier item", board, "select id as a, A, a as c, alias.a as d, tags as e, e[1] from stdin",
+			"a=id#0:VARCHAR, A=id#0:VARCHAR, c=id#0:VARCHAR, d=id#0:VARCHAR, e=tags#3:VARCHAR[], e[1]=tags#3[1]:VARCHAR"},
+		{"the last alias of a name", board, "select id as a, n as a, a as b, lane as A, a as c from stdin", "a=id#0:VARCHAR, a=n#2:BIGINT, b=n#2:BIGINT, A=lane#1:VARCHAR, c=lane#1:VARCHAR"},
+		{"a column goes before an alias", board, "select id as n, N as x from stdin", "n=id#0:VARCHAR, x=n#2:BIGINT"},
+		{"a column called alias goes before the word", stdin(field("alias", value.StructOf(field("a", value.DateType))), field("n", value.BigIntType)),
+			"select n as a, alias.a as b from stdin", "a=n#1:BIGINT, b=alias#0.a#0:DATE"},
+
+		{"order by columns", board, "select id from stdin order by n desc, stdin.lane, facet.frame.w nulls first, tags[1] desc nulls last",
+			"id=id#0:VARCHAR | sort n#2 desc, lane#1, facet#4.frame#2.w#0 nulls first, tags#3[1] desc"},
+		{"order by a position", board, "select id, n as p from stdin order by 2, (01) desc, -(-2)", "id=id#0:VARCHAR, p=n#2:BIGINT | sort n#2, id#0 desc, n#2"},
+		{"order by a position after a star", board, "select facet.*, n from stdin order by 3, 4 desc",
+			"workspace=facet#4.workspace#0:VARCHAR, tags=facet#4.tags#1:VARCHAR[], frame=facet#4.frame#2:STRUCT(w DOUBLE), n=n#2:BIGINT | sort facet#4.frame#2, n#2 desc"},
+		{"order by an alias", board, "select n as id, lane as p from stdin order by id, P, alias.p", "id=n#2:BIGINT, p=lane#1:VARCHAR | sort n#2, lane#1, lane#1"},
+		{"order by the column of the table and not its alias", board, "select n as id from stdin order by stdin.id", "id=n#2:BIGINT | sort id#0"},
+		{"order by the last alias of a name", board, "select n as a, lane as a from stdin order by a", "a=n#2:BIGINT, a=lane#1:VARCHAR | sort lane#1"},
+		{"order by an alias and not the column beside it", board, "select id, n as id from stdin order by id", "id=id#0:VARCHAR, id=n#2:BIGINT | sort n#2"},
+		{"inside an expression a column goes first", board, "select steps as tags, facet as f from stdin order by tags[1], (f).workspace",
+			"tags=steps#5:STRUCT(\"text\" VARCHAR, done BOOLEAN)[], f=facet#4:STRUCT(workspace VARCHAR, tags VARCHAR[], frame STRUCT(w DOUBLE)) | sort tags#3[1], facet#4.workspace#0"},
+
+		{"order by the same spelling in the result", board, "select n as ID, id from stdin order by id", "ID=n#2:BIGINT, id=id#0:VARCHAR | sort id#0"},
+		{"order by an alias in another case", board, "select n as ID from stdin order by id", "ID=n#2:BIGINT | sort n#2"},
+		{"order by the alias of a key", both, "select id as ID, x from stdin order by ID", "ID=id#0:BIGINT, x=x#2:BIGINT | sort id#0"},
+		{"order by one key while the other is in the result", both, "select id from stdin order by ID", "id=id#0:BIGINT | sort ID#1"},
+
+		{"limit", board, "select id from stdin limit 5", "id=id#0:VARCHAR | limit 5 offset 0"},
+		{"offset", board, "select id from stdin offset 5 rows", "id=id#0:VARCHAR | limit all offset 5"},
+		{"order by, limit and offset", board, "select id from stdin order by 1 limit 0 offset 2", "id=id#0:VARCHAR | limit 0 offset 2 | sort id#0"},
+		{"limit of nothing", board, "select id from stdin limit null offset null", "id=id#0:VARCHAR"},
+		{"limit all", board, "select id from stdin limit all", "id=id#0:VARCHAR"},
+		{"a limit is converted to a number", board, "select id from stdin limit '3' offset ' 2 '", "id=id#0:VARCHAR | limit 3 offset 2"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			q, warnings, err := Bind(selectFrom(t, c.sql, c.table, c.columns...), c.src, fn.Builtins())
+			q, warnings, err := bindSQL(t, c.sql, c.src)
 			if err != nil {
-				t.Fatalf("Bind: %v", err)
+				t.Fatalf("Bind(%q): %v", c.sql, err)
 			}
 			if len(warnings) != 0 {
 				t.Errorf("warnings = %+v, want none", warnings)
@@ -129,282 +212,286 @@ func TestBind_Columns(t *testing.T) {
 			if q.SQL != c.sql {
 				t.Errorf("SQL = %q, want %q", q.SQL, c.sql)
 			}
-			if got := items(t, q); got != c.want {
-				t.Errorf("items = %s, want %s", got, c.want)
+			if got := dump(q); got != c.want {
+				t.Errorf("Bind(%q)\n got %s\nwant %s", c.sql, got, c.want)
 			}
 		})
 	}
 }
 
-func TestBind_StarIsEveryColumnInInputOrder(t *testing.T) {
-	sql := "select * from stdin"
-	q := selectFrom(t, sql, "stdin")
-	star := spanOf(t, sql, "*")
-	q.Select = []ast.SelectItem{{Span: star, Expr: &ast.Star{Span: star}}}
-
-	bound, _, err := Bind(q, stdin(false, board...), fn.Builtins())
-	if err != nil {
-		t.Fatalf("Bind: %v", err)
-	}
-	if got, want := items(t, bound), "id=0:VARCHAR lane=1:VARCHAR priority=2:BIGINT"; got != want {
-		t.Errorf("items = %s, want %s", got, want)
-	}
-}
-
 // A later error points at the entry of the select list, which is more than the
-// expression when there are parentheses.
-func TestBind_ItemsKeepTheSpanOfTheirEntry(t *testing.T) {
-	sql := "select (id), * from stdin"
-	q := selectFrom(t, sql, "stdin", "id")
-	entry, star := spanOf(t, sql, "(id)"), spanOf(t, sql, "*")
-	q.Select[0].Span = entry
-	q.Select = append(q.Select, ast.SelectItem{Span: star, Expr: &ast.Star{Span: star}})
-
-	bound, _, err := Bind(q, stdin(false, board...), fn.Builtins())
+// expression when there are parentheses, and a warning quotes LIMIT and OFFSET.
+func TestBind_Spans(t *testing.T) {
+	sql := "select (id), facet.* exclude tags, (steps[1]).text as step from stdin order by ( n ) limit (2) offset 1 rows"
+	q, _, err := bindSQL(t, sql, board)
 	if err != nil {
 		t.Fatalf("Bind: %v", err)
 	}
-	for i, it := range bound.Root.(*plan.Project).Items {
-		want := star
-		if i == 0 {
-			want = entry
-		}
-		if it.Span != want {
-			t.Errorf("item %d has the span %+v, want %+v", i, it.Span, want)
-		}
+	var got []string
+	at := func(s diag.Span) { got = append(got, textOf(sql, s)) }
+	project := q.Root.(*plan.Project)
+	for _, it := range project.Items {
+		at(it.Span)
+		at(it.Expr.Pos())
+	}
+	limit := project.Input.(*plan.Limit)
+	at(limit.Span)
+	at(limit.Input.(*plan.Sort).Keys[0].Expr.Pos())
+	want := []string{
+		"(id)", "id",
+		"facet.* exclude tags", "facet.* exclude tags", "facet.* exclude tags", "facet.* exclude tags",
+		"(steps[1]).text as step", "(steps[1]).text",
+		"limit (2) offset 1 rows", "n",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("spans\n got %q\nwant %q", got, want)
 	}
 }
 
 // An input without rows says nothing about its columns: the names bind, and
 // the caller is told that nothing checked them.
 func TestBind_OpenSourceTakesNamesOnTrust(t *testing.T) {
-	sql := "select id, lane from stdin"
-	src := stdin(true)
-	q, warnings, err := Bind(selectFrom(t, sql, "stdin", "id", "lane"), src, fn.Builtins())
-	if err != nil {
-		t.Fatalf("Bind: %v", err)
-	}
-	if got, want := items(t, q), `id=0:"NULL" lane=1:"NULL"`; got != want {
-		t.Errorf("items = %s, want %s", got, want)
-	}
-	if len(warnings) != 1 || warnings[0].Kind != diag.ColumnsUnchecked {
-		t.Fatalf("warnings = %+v, want one %s", warnings, diag.ColumnsUnchecked)
-	}
-	if len(src.Columns) != 0 {
-		t.Errorf("Bind changed the caller's columns: %+v", src.Columns)
-	}
-}
-
-func TestBind_Errors(t *testing.T) {
-	const base = "select id from stdin"
-	lit := func(sql, text string) *ast.Literal {
-		return &ast.Literal{Span: spanOf(t, sql, text), Kind: ast.LiteralNumber, Text: text}
-	}
 	cases := []struct {
-		name     string
-		sql      string
-		query    func(sql string) *ast.Query
-		wantKind diag.Kind
-		wantAt   string // the text the error's span must cover
-		wantMsg  string
-		wantHint string
-		wantCand []string
+		name, sql, want string
 	}{
-		{
-			name:     "a column the input does not have",
-			sql:      "select id, priorty from stdin",
-			query:    func(sql string) *ast.Query { return selectFrom(t, sql, "stdin", "id", "priorty") },
-			wantKind: diag.ColumnNotFound, wantAt: "priorty", wantMsg: `column "priorty" not found in stdin`,
-		},
-		{
-			name:     "a table that is not the input",
-			sql:      "select id from tasks",
-			query:    func(sql string) *ast.Query { return selectFrom(t, sql, "tasks", "id") },
-			wantKind: diag.TableNotFound, wantAt: "tasks", wantMsg: `table "tasks" not found`,
-			wantHint: "select id from stdin", wantCand: []string{"stdin"},
-		},
-		{
-			name:     "a place in a table that is not the input",
-			sql:      "select id from tasks.items",
-			query:    func(sql string) *ast.Query { return selectFromPlace(t, sql, "tasks", "items") },
-			wantKind: diag.TableNotFound, wantAt: "tasks", wantMsg: `table "tasks" not found`,
-			wantHint: "select id from stdin.items", wantCand: []string{"stdin"},
-		},
-		{
-			name:     "a place in the input",
-			sql:      "select id from STDIN.data.items",
-			query:    func(sql string) *ast.Query { return selectFromPlace(t, sql, "STDIN", "data", "items") },
-			wantKind: diag.UnsupportedSyntax, wantAt: "STDIN.data.items", wantMsg: "a place in the input (STDIN.data.items) is not supported yet",
-		},
-		{
-			name:     "the input with the schema of DuckDB",
-			sql:      "select id from memory.main.stdin",
-			query:    func(sql string) *ast.Query { return selectFromPlace(t, sql, "memory", "main", "stdin") },
-			wantKind: diag.UnsupportedSyntax, wantAt: "memory.main.stdin", wantMsg: "a schema in front of the table is not supported yet",
-			wantHint: "select id from stdin",
-		},
-		{
-			name: "star without a column",
-			sql:  "select * exclude id from stdin",
-			query: func(sql string) *ast.Query {
-				q := selectFrom(t, sql, "stdin", "id")
-				span := spanOf(t, sql, "* exclude id")
-				q.Select = []ast.SelectItem{{Span: span, Expr: &ast.Star{Span: span, Exclude: []*ast.ColumnRef{q.Select[0].Expr.(*ast.ColumnRef)}}}}
-				return q
-			},
-			wantKind: diag.UnsupportedSyntax, wantAt: "* exclude id", wantMsg: "* EXCLUDE is not supported yet",
-		},
-		{
-			name: "no FROM",
-			sql:  "select id",
-			query: func(sql string) *ast.Query {
-				q := selectFrom(t, sql+" from stdin", "stdin", "id")
-				q.Text, q.Span, q.From = sql, diag.Span{Length: len(sql)}, nil
-				return q
-			},
-			wantKind: diag.UnsupportedSyntax, wantAt: "select id", wantMsg: "the query has no FROM: the input is the table stdin",
-			wantHint: "select id from stdin",
-		},
-		{
-			name: "no FROM before a WHERE",
-			sql:  "select id where 1;",
-			query: func(sql string) *ast.Query {
-				id := name(t, sql, "id")
-				return &ast.Query{
-					Text:   sql,
-					Span:   spanOf(t, sql, "select id where 1"),
-					Select: []ast.SelectItem{{Span: id.Span, Expr: &ast.ColumnRef{Span: id.Span, Path: []ast.Ident{id}}}},
-					Where:  lit(sql, "1"),
-				}
-			},
-			wantKind: diag.UnsupportedSyntax, wantAt: "select id where 1", wantMsg: "the query has no FROM: the input is the table stdin",
-			wantHint: "select id from stdin where 1;",
-		},
-		{
-			name: "table alias",
-			sql:  base + " t",
-			query: func(sql string) *ast.Query {
-				q := selectFrom(t, sql, "stdin", "id")
-				alias := ast.Ident{Span: diag.Span{Offset: len(sql) - 1, Length: 1}, Name: "t"}
-				q.From.Alias = &alias
-				return q
-			},
-			wantKind: diag.UnsupportedSyntax, wantAt: "t", wantMsg: "a table alias is not supported yet",
-		},
-		{
-			name: "where",
-			sql:  base + " where 1",
-			query: func(sql string) *ast.Query {
-				q := selectFrom(t, sql, "stdin", "id")
-				q.Where = lit(sql, "1")
-				return q
-			},
-			wantKind: diag.UnsupportedSyntax, wantAt: "1", wantMsg: "WHERE is not supported yet",
-		},
-		{
-			name: "order by",
-			sql:  base + " order by 1",
-			query: func(sql string) *ast.Query {
-				q := selectFrom(t, sql, "stdin", "id")
-				q.OrderBy = []ast.OrderItem{{Span: spanOf(t, sql, "1"), Expr: lit(sql, "1")}}
-				return q
-			},
-			wantKind: diag.UnsupportedSyntax, wantAt: "1", wantMsg: "ORDER BY is not supported yet",
-		},
-		{
-			name: "limit",
-			sql:  base + " limit 5",
-			query: func(sql string) *ast.Query {
-				q := selectFrom(t, sql, "stdin", "id")
-				q.Limit = lit(sql, "5")
-				return q
-			},
-			wantKind: diag.UnsupportedSyntax, wantAt: "5", wantMsg: "LIMIT is not supported yet",
-		},
-		{
-			name: "offset",
-			sql:  base + " offset 5",
-			query: func(sql string) *ast.Query {
-				q := selectFrom(t, sql, "stdin", "id")
-				q.Offset = lit(sql, "5")
-				return q
-			},
-			wantKind: diag.UnsupportedSyntax, wantAt: "5", wantMsg: "OFFSET is not supported yet",
-		},
-		{
-			name: "column alias",
-			sql:  "select id as key from stdin",
-			query: func(sql string) *ast.Query {
-				q := selectFrom(t, sql, "stdin", "id")
-				alias := name(t, sql, "key")
-				q.Select[0].Alias = &alias
-				return q
-			},
-			wantKind: diag.UnsupportedSyntax, wantAt: "key", wantMsg: "a column alias is not supported yet",
-		},
-		{
-			name: "star with a table name",
-			sql:  "select stdin.* from stdin",
-			query: func(sql string) *ast.Query {
-				q := selectFrom(t, sql, "stdin")
-				table := name(t, sql, "stdin")
-				span := spanOf(t, sql, "stdin.*")
-				q.Select = []ast.SelectItem{{Span: span, Expr: &ast.Star{Span: span, Table: &table}}}
-				return q
-			},
-			wantKind: diag.UnsupportedSyntax, wantAt: "stdin.*", wantMsg: "a * with a table name is not supported yet",
-		},
-		{
-			name: "a name with a dot",
-			sql:  "select stdin.id from stdin",
-			query: func(sql string) *ast.Query {
-				q := selectFrom(t, sql, "stdin")
-				span := spanOf(t, sql, "stdin.id")
-				ref := &ast.ColumnRef{Span: span, Path: []ast.Ident{name(t, sql, "stdin"), name(t, sql, "id")}}
-				q.Select = []ast.SelectItem{{Span: span, Expr: ref}}
-				return q
-			},
-			wantKind: diag.UnsupportedSyntax, wantAt: "stdin.id", wantMsg: "a name with a dot is not supported yet",
-		},
-		{
-			name: "an expression in the select list",
-			sql:  "select 42 from stdin",
-			query: func(sql string) *ast.Query {
-				q := selectFrom(t, sql, "stdin")
-				q.Select = []ast.SelectItem{{Span: spanOf(t, sql, "42"), Expr: lit(sql, "42")}}
-				return q
-			},
-			wantKind: diag.UnsupportedSyntax, wantAt: "42", wantMsg: "an expression other than a column name is not supported yet",
-		},
+		{"columns", "select id, stdin.lane, ID, id from stdin", `id=id#0:"NULL", lane=lane#1:"NULL", ID=ID#2:"NULL", id=id#0:"NULL"`},
+		{"star", "select * exclude (nope) from stdin", ""},
+		{"places in a column", "select facet.workspace, tags[1], nope.*, a.b.c from stdin", `workspace=null:"NULL", tags[1]=null:"NULL", c=null:"NULL"`},
+		{"aliases", "select b as a, a as b, alias.a from stdin order by a, n, 1", `a=b#0:"NULL", b=b#0:"NULL", a=b#0:"NULL" | sort b#0, n#1, b#0`},
+		{"user", "select user from stdin", `user=user#0:"NULL"`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			q, _, err := Bind(c.query(c.sql), stdin(false, board...), fn.Builtins())
-			if err == nil {
-				t.Fatalf("Bind = %+v, want an error", q)
+			src := Source{Name: "stdin", Open: true, Columns: make([]value.Field, 0, 8)}
+			q, warnings, err := bindSQL(t, c.sql, src)
+			if err != nil {
+				t.Fatalf("Bind(%q): %v", c.sql, err)
 			}
-			de, ok := errors.AsType[*diag.Error](err)
-			if !ok {
-				t.Fatalf("error %v is %T, want *diag.Error", err, err)
+			if got := dump(q); got != c.want {
+				t.Errorf("Bind(%q)\n got %s\nwant %s", c.sql, got, c.want)
 			}
-			if de.Kind != c.wantKind {
-				t.Errorf("Kind = %q, want %q", de.Kind, c.wantKind)
+			if len(warnings) != 1 || warnings[0].Kind != diag.ColumnsUnchecked {
+				t.Errorf("warnings = %+v, want one %s", warnings, diag.ColumnsUnchecked)
 			}
-			if de.Message != c.wantMsg && !strings.HasPrefix(de.Message, c.wantMsg) {
-				t.Errorf("Message = %q, want it to start with %q", de.Message, c.wantMsg)
-			}
-			if de.Span == nil {
-				t.Fatalf("the error has no span")
-			}
-			if got := c.sql[de.Span.Offset:de.Span.End()]; got != c.wantAt {
-				t.Errorf("the span covers %q, want %q", got, c.wantAt)
-			}
-			if de.Hint != c.wantHint {
-				t.Errorf("Hint = %q, want %q", de.Hint, c.wantHint)
-			}
-			if strings.Join(de.Candidates, ",") != strings.Join(c.wantCand, ",") {
-				t.Errorf("Candidates = %q, want %q", de.Candidates, c.wantCand)
+			if spare := src.Columns[:1][0]; spare.Name != "" {
+				t.Errorf("Bind wrote to the caller's columns: %+v", spare)
 			}
 		})
 	}
+}
+
+// checkError compares err with what a case wants. sql has the text that the
+// error points at between « and ».
+func checkError(t *testing.T, err error, sql string, kind diag.Kind, message, hint string, candidates []string) {
+	t.Helper()
+	e, ok := errors.AsType[*diag.Error](err)
+	if !ok {
+		t.Fatalf("%s: error %v is %T, want *diag.Error", sql, err, err)
+	}
+	if e.Kind != kind {
+		t.Errorf("%s: Kind = %q, want %q", sql, e.Kind, kind)
+	}
+	if e.Message != message {
+		t.Errorf("%s: Message\n got %s\nwant %s", sql, e.Message, message)
+	}
+	if e.Hint != hint {
+		t.Errorf("%s: Hint\n got %s\nwant %s", sql, e.Hint, hint)
+	}
+	if !slices.Equal(e.Candidates, candidates) {
+		t.Errorf("%s: Candidates = %q, want %q", sql, e.Candidates, candidates)
+	}
+	if e.Span == nil {
+		t.Fatalf("%s: the error has no span", sql)
+	}
+	plain := unmarked(sql)
+	if got := plain[:e.Span.Offset] + "«" + textOf(plain, *e.Span) + "»" + plain[e.Span.End():]; got != sql {
+		t.Errorf("the error points at\n     %s\nwant %s", got, sql)
+	}
+}
+
+func unmarked(sql string) string { return strings.NewReplacer("«", "", "»", "").Replace(sql) }
+
+func TestBind_Errors(t *testing.T) {
+	names := func(names ...string) []string { return names }
+	allColumns := "the columns that differ from it only in case"
+	cases := []struct {
+		src        Source
+		sql        string
+		kind       diag.Kind
+		message    string
+		hint       string
+		candidates []string
+	}{
+		{board, "«select id»", diag.UnsupportedSyntax, "the query has no FROM: the input is the table stdin", "select id from stdin", nil},
+		{board, "«select id where n = 1»;", diag.UnsupportedSyntax, "the query has no FROM: the input is the table stdin", "select id from stdin where n = 1;", nil},
+		{board, "select id from «tasks»", diag.TableNotFound, `table "tasks" not found: the input is the table stdin`, "select id from stdin", names("stdin")},
+		{board, "select id from «tasks».items", diag.TableNotFound, `table "tasks" not found: the input is the table stdin`, "select id from stdin.items", names("stdin")},
+		{board, "select id from «memory.main.stdin»", diag.UnsupportedSyntax, "a schema in front of the table is not supported yet", "select id from stdin", nil},
+		{board, "select id from stdin where «n = 1»", diag.UnsupportedSyntax, "WHERE is not supported yet", "", nil},
+		{board, "select «42» from stdin", diag.UnsupportedSyntax, "an expression other than a column or a place in one is not supported yet", "", nil},
+		{board, "select id from stdin order by «n = 1»", diag.UnsupportedSyntax, "an expression other than a column or a place in one is not supported yet", "", nil},
+		{board, "select «stdin» from stdin", diag.UnsupportedSyntax, "a whole row as a value (stdin) is not supported yet", "", nil},
+		{board, "select lane as t, «T» from stdin as t", diag.UnsupportedSyntax, "a whole row as a value (T) is not supported yet", "", nil},
+		{board, "select «Current_Date» from stdin", diag.UnsupportedSyntax, "current_date is not supported yet", "", nil},
+		{board, "select «main.stdin».id from stdin", diag.UnsupportedSyntax, "a schema in front of the table is not supported yet", "select stdin.id from stdin", nil},
+		{board, "select id, «memory.main.stdin».facet.workspace from stdin", diag.UnsupportedSyntax, "a schema in front of the table is not supported yet", "select id, stdin.facet.workspace from stdin", nil},
+
+		{board, "select id, «lnae» from stdin", diag.ColumnNotFound, `column "lnae" not found in stdin`, "", names("lane", "n", "facet", "closed", "meta")},
+		{board, "select stdin.«lnae».x from stdin", diag.ColumnNotFound, `column "lnae" not found in stdin`, "", names("lane", "n", "facet", "closed", "meta")},
+		{board, "select t.«lnae» from stdin t", diag.ColumnNotFound, `column "lnae" not found in t`, "", names("lane", "n", "facet", "closed", "meta")},
+		{board, "select «user» from stdin", diag.ColumnNotFound, `column "user" not found in stdin`, "", names("steps", "closed", "lane", "meta")},
+		{board, "select id from stdin order by «lnae»", diag.ColumnNotFound, `column "lnae" not found in stdin`, "", names("lane", "n", "facet", "closed", "meta")},
+		{board, "select «facte».workspace from stdin", diag.ColumnNotFound, `"facte" is neither a column nor the table stdin`, "", names("facet", "lane", "closed")},
+		{board, "select «stdn».id from stdin", diag.ColumnNotFound, `"stdn" is neither a column nor the table stdin`, "", names("stdin", "steps", "id", "lane", "meta")},
+		{board, "select «stdin».id from stdin as \"a b\"", diag.TableNotFound, `table "stdin" not found: this query calls it "a b"`, `select "a b".id from stdin as "a b"`, names("a b")},
+		{board, "select «main».t.id from stdin as t", diag.ColumnNotFound, `"main" is neither a column nor the table t`, "", names("lane", "meta", "tags")},
+		{board, "select facet.«wrkspace» from stdin", diag.ColumnNotFound, `facet has no field "wrkspace"`, "", names("workspace", "frame")},
+		{board, "select steps[1].«txet» from stdin", diag.ColumnNotFound, `steps[1] has no field "txet"`, "", names("text", "done")},
+		{board, "select «y» as x, id as y from stdin", diag.ColumnNotFound, `"y" is an alias that only the items after it can use, and there is no column of that name`, "", names("closed")},
+		{board, "select «y» as y from stdin", diag.ColumnNotFound, `"y" is an alias that only the items after it can use, and there is no column of that name`, "", names("closed")},
+		{board, "select alias.«y», id as y from stdin", diag.ColumnNotFound, `"y" is an alias that only the items after it can use, and there is no column of that name`, "", names("closed")},
+		{board, "select facet.workspace from stdin order by «workspace»", diag.ColumnNotFound, `column "workspace" not found in stdin`, "", names("closed")},
+
+		{both, "select «Id» from stdin", diag.ColumnNotFound, `"Id" could be any of ` + allColumns + ` ("id", "ID"): write it as the input spells it`, "", names("id", "ID")},
+		{both, "select stdin.«Id» from stdin", diag.ColumnNotFound, `"Id" could be any of ` + allColumns + ` ("id", "ID"): write it as the input spells it`, "", names("id", "ID")},
+		{both, "select * exclude («Id») from stdin", diag.ColumnNotFound, `"Id" could be any of ` + allColumns + ` ("id", "ID"): write it as the input spells it`, "", names("id", "ID")},
+		{stdin(field("o", value.StructOf(field("ab", value.DateType), field("AB", value.DateType)))), "select o.«Ab» from stdin", diag.ColumnNotFound, `"Ab" could be any of the keys of o that differ from it only in case ("ab", "AB"): write it as the input spells it`, "", names("ab", "AB")},
+		{stdin(field("o", mixed(field("ab", value.JSONType), field("AB", value.JSONType)))), "select o.«Ab» from stdin", diag.ColumnNotFound, `"Ab" could be any of the keys of o that differ from it only in case ("ab", "AB"): write it as the input spells it`, "", names("ab", "AB")},
+		{board, "select n as Key, id as KEY from stdin order by «key»", diag.ColumnNotFound, `"key" could be any of the columns of the result that differ from it only in case ("Key", "KEY"): write it as the input spells it`, "", names("Key", "KEY")},
+		{board, "select * exclude («ID_1») from stdin", diag.ColumnNotFound, "EXCLUDE names ID_1, which is not in the *", "", names("id")},
+		{board, "select * exclude («nope.id») from stdin", diag.ColumnNotFound, "EXCLUDE names nope.id, which is not in the *", "", names("id")},
+		{board, "select * exclude («stdin.id») from stdin as t", diag.ColumnNotFound, "EXCLUDE names stdin.id, which is not in the *", "", names("id")},
+		{board, "select facet.* exclude («WRKSPACE») from stdin", diag.ColumnNotFound, "EXCLUDE names WRKSPACE, which is not in the *", "", names("workspace", "frame")},
+		{board, "select * exclude (id, «stdin.id») from stdin", diag.SQLSyntax, "EXCLUDE names the column id twice", "", nil},
+		{board, "select * exclude (id, «Id») from stdin", diag.SQLSyntax, "EXCLUDE names the column id twice", "", nil},
+		{board, "select * exclude («main.stdin».id) from stdin", diag.UnsupportedSyntax, "a schema in front of the table is not supported yet", "select * exclude (stdin.id) from stdin", nil},
+		{board, "select facet.* exclude («stdin.tags») from stdin", diag.UnsupportedSyntax, "a dotted name in the EXCLUDE of facet.* is not supported yet", "select facet.* exclude (tags) from stdin", nil},
+		{board, "select «facet.* exclude (workspace, tags, frame)» from stdin", diag.SQLSyntax, "the result has no columns: EXCLUDE leaves out every one", "", nil},
+		{board, "select «nope».* from stdin", diag.ColumnNotFound, `"nope" is neither a column nor the table stdin`, "", names("n", "closed", "lane")},
+		{board, "select «lane».* from stdin", diag.TypeMismatch, "lane is VARCHAR, and only an object has fields that .* can list", "", nil},
+		{board, "select «closed».* from stdin", diag.TypeMismatch, `closed is "NULL", and only an object has fields that .* can list`, "", nil},
+		{board, "select «meta».* from stdin", diag.UnsupportedSyntax, ".* after meta, which is not an object in every row, is not supported yet", "", nil},
+
+		{board, "select lane.«x» from stdin", diag.TypeMismatch, "lane is VARCHAR, and only an object has fields", "", nil},
+		{board, "select steps.«text» from stdin", diag.TypeMismatch, "steps is a list, and a list has no fields: steps[1] is its first element", "", nil},
+		{board, "select n[«1»] from stdin", diag.TypeMismatch, "n is BIGINT, and only a list has a position [n]", "", nil},
+		{board, "select facet[«1»] from stdin", diag.TypeMismatch, "facet is an object, and only a list has a position [n]", "", nil},
+		{board, "select tags[«1.5»] from stdin", diag.TypeMismatch, "1.5 is no position in a list: [n] takes a whole number, and the first element is [1]", "", nil},
+		{board, "select tags[«true»] from stdin", diag.TypeMismatch, "true is no position in a list: [n] takes a whole number, and the first element is [1]", "", nil},
+		{board, "select tags[«99999999999999999999»] from stdin", diag.TypeMismatch, "99999999999999999999 is no position in a list: [n] takes a whole number, and the first element is [1]", "", nil},
+		{board, "select tags[«'x'»] from stdin", diag.Conversion, "the string 'x' cannot be converted to BIGINT", "", nil},
+		{board, "select tags[«n»] from stdin", diag.UnsupportedSyntax, "an index that is not a number is not supported yet", "", nil},
+		{board, "select (facet)[ «'work space'» ] from stdin", diag.UnsupportedSyntax, "a key in brackets is not supported yet", `select (facet)."work space" from stdin`, nil},
+		{board, "select meta[«'Owner'»] from stdin", diag.UnsupportedSyntax, "a key in brackets is not supported yet", `select meta."Owner" from stdin`, nil},
+		{board, "select facet.tags[«0»] from stdin", diag.ZeroIndex, "facet.tags[0] is no element: a list starts at [1], and [-1] is the last element", "select facet.tags[1] from stdin", nil},
+		{board, "select meta[«-0»] from stdin", diag.ZeroIndex, "meta[0] is no element: a list starts at [1], and [-1] is the last element", "select meta[1] from stdin", nil},
+		{board, "select closed[«0»] from stdin", diag.ZeroIndex, "closed[0] is no element: a list starts at [1], and [-1] is the last element", "select closed[1] from stdin", nil},
+
+		{board, "select id, n from stdin order by «3»", diag.ColumnNotFound, "ORDER BY 3 names no column: the result has 2, counted from 1", "", nil},
+		{board, "select id from stdin order by «0»", diag.ColumnNotFound, "ORDER BY 0 names no column: the result has 1, counted from 1", "", nil},
+		{board, "select id from stdin order by «-1»", diag.ColumnNotFound, "ORDER BY -1 names no column: the result has 1, counted from 1", "", nil},
+		{board, "select id from stdin order by «'id'»", diag.SQLSyntax, "ORDER BY 'id' does nothing: it takes a name, or the number of a column of the result", "", nil},
+		{board, "select id from stdin order by «1.0»", diag.SQLSyntax, "ORDER BY 1.0 does nothing: it takes a name, or the number of a column of the result", "", nil},
+		{board, "select id from stdin order by «null»", diag.SQLSyntax, "ORDER BY null does nothing: it takes a name, or the number of a column of the result", "", nil},
+		{board, "select id from stdin order by «99999999999999999999»", diag.SQLSyntax, "ORDER BY 99999999999999999999 does nothing: it takes a name, or the number of a column of the result", "", nil},
+		{board, "select id from stdin limit «-1»", diag.SQLSyntax, "LIMIT cannot be negative", "", nil},
+		{board, "select id from stdin offset «'-1'»", diag.SQLSyntax, "OFFSET cannot be negative", "", nil},
+		{board, "select id from stdin limit «n»", diag.SQLSyntax, "LIMIT takes a number of rows and cannot read a column", "", nil},
+		{board, "select id from stdin limit «1.5»", diag.UnsupportedSyntax, "converting a DECIMAL(2,1) to BIGINT is not supported yet", "", nil},
+		{board, "select id from stdin limit «n = 1»", diag.UnsupportedSyntax, "LIMIT with anything but a number is not supported yet", "", nil},
+		{board, "select id from stdin limit «'x'»", diag.Conversion, "the string 'x' cannot be converted to BIGINT", "", nil},
+		{board, "select id from stdin offset «99999999999999999999»", diag.Conversion, "the HUGEINT value 99999999999999999999 cannot be converted to BIGINT", "", nil},
+	}
+	for _, c := range cases {
+		t.Run(c.sql, func(t *testing.T) {
+			q, _, err := bindSQL(t, unmarked(c.sql), c.src)
+			if err == nil {
+				t.Fatalf("Bind = %s, want an error", dump(q))
+			}
+			checkError(t, err, c.sql, c.kind, c.message, c.hint, c.candidates)
+		})
+	}
+}
+
+// The columns that the query does not read are not loaded, and are still what a
+// misspelled name is compared with.
+func TestBind_CandidatesFromColumnsThatAreNotLoaded(t *testing.T) {
+	src := stdin(field("id", value.BigIntType))
+	src.Names = []string{"title", "id", "priority"}
+	_, _, err := bindSQL(t, "select id, priorty from stdin", src)
+	checkError(t, err, "select id, «priorty» from stdin", diag.ColumnNotFound, `column "priorty" not found in stdin`, "", []string{"priority", "id"})
+}
+
+func TestPlaceNotFound(t *testing.T) {
+	cases := []struct {
+		sql        string
+		depth      int
+		keys       []string
+		message    string
+		candidates []string
+	}{
+		{"select id from stdin.«TAKS»", 0, []string{"total", "tasks"}, `stdin has no key "TAKS"`, []string{"tasks"}},
+		{"select id from Stdin.data.«itms».x", 1, []string{"items"}, `Stdin.data has no key "itms"`, []string{"items"}},
+		{"select id from stdin.a.«b»", 1, nil, `stdin.a is no object in any row, so it has no key "b"`, nil},
+		{"select id from stdin.«Tasks»", 0, []string{"tasks", "TASKS", "x"}, `"Tasks" could be any of the keys of stdin that differ from it only in case ("tasks", "TASKS"): write it as the input spells it`, []string{"tasks", "TASKS"}},
+	}
+	for _, c := range cases {
+		t.Run(c.sql, func(t *testing.T) {
+			q, err := parse.Parse(unmarked(c.sql))
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkError(t, PlaceNotFound(q, c.depth, c.keys), c.sql, diag.ColumnNotFound, c.message, "", c.candidates)
+		})
+	}
+}
+
+// later is a node of the syntax tree that this package does not know.
+type later struct{ ast.Expr }
+
+func TestReads(t *testing.T) {
+	all := []string(nil)
+	cases := []struct {
+		sql  string
+		want []string
+	}{
+		{"select id, lane from stdin", []string{"id", "lane"}},
+		{"select stdin.id, facet.tags[n], (steps[1]).text from stdin", []string{"stdin", "id", "facet", "tags", "n", "steps"}},
+		{"select id as x from stdin where a = b or not c is null order by x, d.e.f desc limit g", []string{"id", "x", "d", "e", "a", "b", "c", "g"}},
+		{"select a in (b, 1), c in 'x', d = any(e), f like g escape h, i is true, -j::date, coalesce(k, l) from stdin offset m",
+			[]string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"}},
+		{"select f like 'x' from stdin", []string{"f"}},
+		{"select 1, 'a' from stdin", []string{}},
+		{"select facet.* exclude (tags) from stdin", []string{"facet"}},
+		{"select * exclude (big) from stdin", all},
+		{"select id, STDIN.* from stdin", all},
+		{"select id, t.* from stdin as t", all},
+		{"select stdin.* from stdin as t", []string{"stdin"}},
+		{"select stdin from stdin", all},
+		{"select coalesce(id, T) from stdin as t", all},
+		{"select id from stdin order by stdin", all},
+	}
+	for _, c := range cases {
+		t.Run(c.sql, func(t *testing.T) {
+			q, err := parse.Parse(c.sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := Reads(q, "stdin")
+			if !slices.Equal(got, c.want) || (got == nil) != (c.want == nil) {
+				t.Errorf("Reads = %#v, want %#v", got, c.want)
+			}
+		})
+	}
+
+	t.Run("a node that is not known", func(t *testing.T) {
+		q, err := parse.Parse("select not id from stdin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		q.Select[0].Expr.(*ast.Unary).X = later{}
+		if got := Reads(q, "stdin"); got != nil {
+			t.Errorf("Reads = %#v, want nil: every column", got)
+		}
+	})
 }

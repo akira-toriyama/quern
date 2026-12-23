@@ -97,3 +97,15 @@ func TestLookup_HoldsTheWholeList(t *testing.T) {
 		}
 	}
 }
+
+func TestQuote(t *testing.T) {
+	for name, want := range map[string]string{
+		"id": "id", "_a1": "_a1", "ID": "ID",
+		"text": `"text"`, "TEXT": `"TEXT"`, "select": `"select"`,
+		"My Col": `"My Col"`, "1a": `"1a"`, "a$": `"a$"`, "é": `"é"`, `q"r`: `"q""r"`, "": `""`,
+	} {
+		if got := Quote(name); got != want {
+			t.Errorf("Quote(%q) = %s, want %s", name, got, want)
+		}
+	}
+}

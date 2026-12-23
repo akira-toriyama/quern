@@ -1,0 +1,97 @@
+package bind
+
+import (
+	"github.com/akira-toriyama/quern/internal/ast"
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/plan"
+	"github.com/akira-toriyama/quern/internal/value"
+)
+
+// star binds `*` or `x.*`: one item for each column of the table, or for each
+// field of the column x, without those that EXCLUDE names.
+func (b *binder) star(item ast.SelectItem, s *ast.Star) ([]plan.Item, error) {
+	var parent *plan.Column
+	members := b.scan.Cols
+	if s.Table != nil && !b.isTable(*s.Table) {
+		var err error
+		if parent, err = b.starColumn(*s.Table); err != nil {
+			return nil, err
+		}
+		members = parent.Typ.Fields
+	}
+	left, err := b.exclude(s, members, parent)
+	if err != nil {
+		return nil, err
+	}
+	var items []plan.Item
+	for i, m := range members {
+		if left[i] {
+			continue
+		}
+		var x plan.Expr = &plan.Column{Span: s.Span, Index: i, Name: m.Name, Typ: m.Type}
+		if parent != nil {
+			x = &plan.Field{Span: s.Span, X: parent, Name: m.Name, Index: i, Typ: m.Type}
+		} else {
+			b.outputs = append(b.outputs, output{name: m.Name, expr: x})
+		}
+		items = append(items, plan.Item{Span: item.Span, Name: m.Name, Expr: x})
+	}
+	return items, nil
+}
+
+// starColumn returns the column in front of `.*`, which has to be an object.
+// Over an open source it may be anything, and has no fields.
+func (b *binder) starColumn(name ast.Ident) (*plan.Column, error) {
+	col, err := b.column(name, name.Span)
+	switch {
+	case err != nil:
+		return nil, err
+	case col == nil:
+		return nil, b.unknownPath([]ast.Ident{name})
+	case col.Typ.Kind == value.KindJSON:
+		return nil, diag.Unsupported(name.Span, ".* after "+col.Name+", which is not an object in every row,")
+	case col.Typ.Kind != value.KindStruct && !b.src.Open:
+		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and only an object has fields that .* can list", col.Name, col.Typ).At(name.Span)
+	}
+	return col, nil
+}
+
+// exclude returns which of the members of a star EXCLUDE names. parent is the
+// column in front of the star, or nil for the table.
+func (b *binder) exclude(s *ast.Star, members []value.Field, parent *plan.Column) (map[int]bool, error) {
+	left, names := map[int]bool{}, fieldNames(members)
+	for _, ref := range s.Exclude {
+		path := ref.Path
+		name := path[len(path)-1]
+		switch n := b.schema(path); {
+		case len(path) == 1:
+		case parent != nil:
+			// DuckDB drops the names in front of a field without a look at them.
+			return nil, diag.Unsupported(ref.Span, "a dotted name in the EXCLUDE of "+parent.Name+".*").
+				WithHint(rewrite(b.sql, ref.Span, textOf(b.sql, name.Span)))
+		case n > 0 && len(path) == n+2:
+			return nil, schemaInFront(b.sql, path[0].Span, path[n])
+		case len(path) != 2 || !b.isTable(path[0]):
+			return nil, b.notInStar(ref, names)
+		}
+		at, several := find(names, name.Name)
+		switch {
+		case len(several) > 0:
+			return nil, ambiguous(name, "columns", several)
+		case at < 0 && b.src.Open:
+		case at < 0:
+			return nil, b.notInStar(ref, names)
+		case left[at]:
+			return nil, diag.Errorf(diag.SQLSyntax, "EXCLUDE names the column %s twice", names[at]).At(ref.Span)
+		default:
+			left[at] = true
+		}
+	}
+	return left, nil
+}
+
+func (b *binder) notInStar(ref *ast.ColumnRef, names []string) error {
+	return diag.Errorf(diag.ColumnNotFound, "EXCLUDE names %s, which is not in the *", textOf(b.sql, ref.Span)).
+		At(ref.Span).
+		WithCandidates(similar(names, lower(ref.Path[len(ref.Path)-1].Name))...)
+}
