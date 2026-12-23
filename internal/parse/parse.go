@@ -20,6 +20,7 @@
 package parse
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/akira-toriyama/quern/internal/ast"
@@ -200,6 +201,9 @@ func (p *parser) endsList() bool {
 func (p *parser) selectItem() (ast.SelectItem, error) {
 	start := p.peek().span.Offset
 	if star := p.star(); star != nil {
+		if err := p.exclude(star); err != nil {
+			return ast.SelectItem{}, err
+		}
 		if err := p.afterStar(star); err != nil {
 			return ast.SelectItem{}, err
 		}
@@ -251,12 +255,83 @@ func (p *parser) star() *ast.Star {
 	return &ast.Star{Span: p.since(t.span.Offset), Table: &table}
 }
 
+// exclude reads the columns that EXCLUDE takes out of star, if it is next.
+// DuckDB also spells it EXCEPT, which is a set operation if a query follows.
+func (p *parser) exclude(star *ast.Star) error {
+	open := p.peekAt(1)
+	inParens := open.isOp("(")
+	switch t := p.peek(); {
+	case t.is("exclude"):
+	case t.is("except") && (inParens && !p.queryAhead(2) || isColumn(open) || open.kind == tokString):
+	default:
+		return nil
+	}
+	p.next()
+	if inParens {
+		p.next()
+	}
+	seen := map[string]bool{}
+	for {
+		column, err := p.excluded()
+		if err != nil {
+			return err
+		}
+		var name strings.Builder
+		for _, part := range column.Path {
+			name.WriteString(strconv.Quote(part.Name))
+		}
+		if seen[name.String()] {
+			return diag.Errorf(diag.SQLSyntax, "EXCLUDE names %s twice", p.sql[column.Span.Offset:column.Span.End()]).At(column.Span)
+		}
+		seen[name.String()] = true
+		star.Exclude = append(star.Exclude, column)
+		if !inParens {
+			break
+		}
+		comma := p.acceptOp(",")
+		if p.acceptOp(")") {
+			break
+		}
+		if !comma {
+			return p.unclosed(open, p.peek(), "a comma or )")
+		}
+	}
+	star.Span = p.since(star.Span.Offset)
+	return nil
+}
+
+// excluded reads one column of EXCLUDE: a name, a dotted run of names or a
+// string.
+func (p *parser) excluded() (*ast.ColumnRef, error) {
+	first := p.peek()
+	if first.kind == tokString {
+		if _, err := p.str(); err != nil {
+			return nil, err
+		}
+		return &ast.ColumnRef{Span: first.span, Path: []ast.Ident{first.ident()}}, nil
+	}
+	if !isColumn(first) {
+		return nil, p.expected(first, "a column to leave out")
+	}
+	column := &ast.ColumnRef{Path: []ast.Ident{p.next().ident()}}
+	for p.acceptOp(".") {
+		if t := p.peek(); !t.isName() {
+			return nil, p.expected(t, "a name after the dot")
+		}
+		column.Path = append(column.Path, p.next().ident())
+	}
+	column.Span = p.since(first.span.Offset)
+	return column, nil
+}
+
 // afterStar refuses what DuckDB allows after a star in the select list and this
 // package does not read.
 func (p *parser) afterStar(star *ast.Star) error {
 	t := p.peek()
 	switch {
-	case t.is("exclude"), t.is("except") && p.peekAt(1).isOp("("), t.is("replace"), t.is("rename"):
+	case t.is("exclude"):
+		return diag.Errorf(diag.SQLSyntax, "one EXCLUDE takes all the columns: exclude (a, b)").At(t.span)
+	case t.is("replace"), t.is("rename"):
 		return diag.Unsupported(t.span, "* "+strings.ToUpper(t.text))
 	case t.is("as"), t.kind == tokQuoted, t.kind == tokWord && keyword.IsBareAlias(t.text):
 		return diag.Unsupported(star.Span.Cover(t.span), "an alias for *")
@@ -288,17 +363,6 @@ func (p *parser) from(q *ast.Query) error {
 		return diag.Unsupported(name.span, "a function in FROM")
 	case isColumn(name) && after.isOp(":"):
 		return diag.Unsupported(name.span.Cover(after.span), "a table alias in front of the table")
-	case isColumn(name) && after.isOp(".") && p.peekAt(2).isName():
-		last := 2
-		for p.peekAt(last+1).isOp(".") && p.peekAt(last+2).isName() {
-			last += 2
-		}
-		at := name.span.Cover(p.peekAt(last).span)
-		if p.peekAt(last + 1).isOp("(") {
-			return diag.Unsupported(at, "a function in FROM")
-		}
-		return diag.Unsupported(at, "a table name with a dot (the input is the table "+input+")").
-			WithHint(p.rewrite(at, input))
 	case !isColumn(name):
 		if name.kind == tokEOF || name.kind == tokSemicolon || p.endsList() {
 			return diag.Errorf(diag.SQLSyntax, "FROM names no table").
@@ -310,6 +374,15 @@ func (p *parser) from(q *ast.Query) error {
 	p.next()
 	table := &ast.TableRef{Name: name.ident()}
 	q.From = table
+	for p.acceptOp(".") {
+		if t := p.peek(); !t.isName() {
+			return p.expected(t, "a name after the dot")
+		}
+		table.Place = append(table.Place, p.next().ident())
+	}
+	if table.Place != nil && p.peek().isOp("(") {
+		return diag.Unsupported(p.since(name.span.Offset), "a function in FROM")
+	}
 
 	as := p.accept("as")
 	switch t := p.peek(); {
