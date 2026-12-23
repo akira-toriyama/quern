@@ -314,7 +314,7 @@ func (rd *reader) tooLarge(err error) error {
 	}
 	sh := rd.sheet
 	largest, name := int64(0), valuesColumn
-	if sh.others == 0 { // or else the rows are the one column json
+	if sh.others == 0 || !rd.all { // or else the rows are the one column json, and the query uses it
 		for col, size := range sh.size {
 			if size > largest {
 				largest, name = size, sh.names[col]

@@ -1,0 +1,369 @@
+package bind
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/akira-toriyama/quern/internal/ast"
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/keyword"
+	"github.com/akira-toriyama/quern/internal/plan"
+	"github.com/akira-toriyama/quern/internal/value"
+)
+
+// find returns the index in names of the one that name means: the one with the
+// same spelling, or else the only one that differs in nothing but case. It is -1
+// if there is none, and also if there are several, which it then returns
+// (D-015 in docs/duckdb-differences.md).
+func find(names []string, name string) (at int, several []string) {
+	if at = slices.Index(names, name); at >= 0 {
+		return at, nil
+	}
+	for i, n := range names {
+		if value.EqualName(n, name) {
+			at = i
+			several = append(several, n)
+		}
+	}
+	if len(several) > 1 {
+		return -1, several
+	}
+	return at, nil
+}
+
+// ambiguous is the error for a name that find has several names for. what says
+// what those are.
+func ambiguous(name ast.Ident, what string, several []string) error {
+	return diag.Errorf(diag.ColumnNotFound, "%q could be any of the %s that differ from it only in case (%s): use the spelling of one of them",
+		name.Name, what, quoted(several)).
+		At(name.Span).
+		WithCandidates(several...)
+}
+
+// ref binds a name or a dotted run of names.
+func (b *binder) ref(ref *ast.ColumnRef) (plan.Expr, error) {
+	path := ref.Path
+	if len(path) == 1 {
+		return b.single(path[0])
+	}
+	schema := b.schema(path)
+	if schema > 0 && schema+1 < len(path) {
+		// DuckDB looks for the table furthest to the right first, so this goes
+		// before a column called main. The column after the table may not be loaded,
+		// because Reads does not know a schema.
+		if at, several := find(b.names(), path[schema+1].Name); at >= 0 || len(several) > 0 {
+			return nil, schemaInFront(b.sql, path[0].Span, path[schema])
+		}
+	}
+	if b.isTable(path[0]) {
+		if col, err := b.column(path[1], ref.Path[0].Span); col != nil || err != nil {
+			return b.fields(col, err, path, 2)
+		}
+	}
+	// Over an open source any name can be a column, so what else the first one
+	// can be goes first.
+	if !b.src.Open {
+		if col, err := b.column(path[0], path[0].Span); col != nil || err != nil {
+			return b.fields(col, err, path, 1)
+		}
+	}
+	if name, ok := aliasName(path); ok {
+		if x, err := b.alias(name); x != nil || err != nil {
+			return x, err
+		}
+	}
+	if schema > 0 {
+		return nil, schemaInFront(b.sql, path[0].Span, path[schema])
+	}
+	if b.src.Open {
+		return b.fields(b.trust(path[0], path[0].Span), nil, path, 1)
+	}
+	if b.isTable(path[0]) {
+		return nil, b.unknownColumn(path[1])
+	}
+	return nil, b.unknownParent(path[0])
+}
+
+// aliasName returns the part of path that can be an alias: x of `x`, and also of
+// `alias.x`, which DuckDB 2.0 has for an alias. ok is false for any other path.
+func aliasName(path []ast.Ident) (name ast.Ident, ok bool) {
+	switch {
+	case len(path) == 1:
+		return path[0], true
+	case len(path) == 2 && value.EqualName(path[0].Name, "alias"):
+		return path[1], true
+	}
+	return ast.Ident{}, false
+}
+
+// fields binds the names of path from the one at next on, as fields of the
+// column that the names before it are. It passes on the error of that column.
+func (b *binder) fields(col *plan.Column, err error, path []ast.Ident, next int) (plan.Expr, error) {
+	if err != nil {
+		return nil, err
+	}
+	var x plan.Expr = col
+	for _, name := range path[next:] {
+		if x, err = b.field(x, name, path[0].Span.Cover(name.Span)); err != nil {
+			return nil, err
+		}
+	}
+	return x, nil
+}
+
+// sqlValues are the names that DuckDB computes a value for if no column has
+// them, apart from user and the like, which quern reads as a column only (D-021
+// in docs/duckdb-differences.md).
+var sqlValues = []string{"current_date", "current_time", "current_timestamp", "localtime", "localtimestamp"}
+
+// single binds a name alone.
+func (b *binder) single(name ast.Ident) (plan.Expr, error) {
+	if !b.src.Open {
+		if col, err := b.column(name, name.Span); err != nil {
+			return nil, err
+		} else if col != nil {
+			return col, nil
+		}
+	}
+	if b.isTable(name) {
+		return nil, diag.Unsupported(name.Span, "a whole row as a value ("+name.Name+")")
+	}
+	if x, err := b.alias(name); x != nil || err != nil {
+		return x, err
+	}
+	switch word := lower(name.Name); {
+	case slices.Contains(sqlValues, word):
+		return nil, diag.Unsupported(name.Span, word)
+	case b.src.Open:
+		return b.trust(name, name.Span), nil
+	}
+	return nil, b.unknownColumn(name)
+}
+
+// isTable reports whether the query calls the table name.
+func (b *binder) isTable(name ast.Ident) bool { return value.EqualName(name.Name, b.table) }
+
+// schema returns the index in path of the table, if the names in front of it are
+// the ones that DuckDB gives to the database and the schema of a table, and
+// otherwise 0. A table with an alias has none.
+func (b *binder) schema(path []ast.Ident) int {
+	if b.table != b.src.Name {
+		return 0
+	}
+	is := func(i int, name string) bool { return i < len(path) && value.EqualName(path[i].Name, name) }
+	switch {
+	case (is(0, "main") || is(0, "memory")) && is(1, b.table):
+		return 1
+	case is(0, "memory") && is(1, "main") && is(2, b.table):
+		return 2
+	}
+	return 0
+}
+
+// column finds the column called name, whose table is at table or which starts
+// there itself. Without one, it is nil, or over an open source a new column.
+func (b *binder) column(name ast.Ident, start diag.Span) (*plan.Column, error) {
+	if b.src.Open {
+		return b.trust(name, start), nil
+	}
+	at, several := find(fieldNames(b.scan.Cols), name.Name)
+	switch {
+	case len(several) > 0:
+		return nil, ambiguous(name, "columns", several)
+	case at >= 0:
+		return b.columnAt(at, start.Cover(name.Span)), nil
+	}
+	return nil, nil
+}
+
+func (b *binder) columnAt(at int, span diag.Span) *plan.Column {
+	col := b.scan.Cols[at]
+	return &plan.Column{Span: span, Index: at, Name: col.Name, Typ: col.Type}
+}
+
+// trust returns a column of the NULL type called name. Nothing says which
+// columns an input without rows has, so the name is taken on trust. No row will
+// ever be read through it.
+func (b *binder) trust(name ast.Ident, start diag.Span) *plan.Column {
+	at := slices.IndexFunc(b.scan.Cols, func(f value.Field) bool { return f.Name == name.Name })
+	if at < 0 {
+		at = len(b.scan.Cols)
+		b.scan.Cols = append(b.scan.Cols[:at:at], value.Field{Name: name.Name, Type: value.NullType})
+	}
+	return b.columnAt(at, start.Cover(name.Span))
+}
+
+// alias returns the expression that an earlier item of the select list, or in
+// another clause any item, gives the alias name to. Without one it is nil. As in
+// DuckDB, case does not count, and only the last item with the alias does: if
+// that is this one or a later one, it is an error, even if an earlier one has the
+// alias too. Over an open source it is none, because a column can have the name.
+//
+// A column of the same name goes first, so the caller asks for that before.
+func (b *binder) alias(name ast.Ident) (plan.Expr, error) {
+	for _, item := range b.later {
+		if !b.src.Open && item.Alias != nil && value.EqualName(item.Alias.Name, name.Name) {
+			return nil, diag.Errorf(diag.ColumnNotFound, "%q means the last alias of that name, which only the items after it can use, and there is no column of that name", name.Name).
+				At(name.Span).
+				WithCandidates(similar(b.names(), name.Name)...)
+		}
+	}
+	for _, o := range slices.Backward(b.outputs) {
+		if o.isAlias && value.EqualName(o.name, name.Name) {
+			return o.expr, nil
+		}
+	}
+	return nil, nil
+}
+
+// output returns the column of the result that `x` or `alias.x` in ORDER BY
+// means, or nil if there is none. One with the same spelling goes first, and an
+// alias goes before the column of the input whose name it has.
+func (b *binder) output(path []ast.Ident) (plan.Expr, error) {
+	name, ok := aliasName(path)
+	if !ok {
+		return nil, nil
+	}
+	for _, isAlias := range [...]bool{true, false} {
+		for _, o := range slices.Backward(b.outputs) {
+			if o.isAlias == isAlias && o.name == name.Name {
+				return o.expr, nil
+			}
+		}
+	}
+	var alias plan.Expr
+	var several []string
+	for _, o := range b.outputs {
+		if !value.EqualName(o.name, name.Name) {
+			continue
+		}
+		if !slices.Contains(several, o.name) {
+			several = append(several, o.name)
+		}
+		if o.isAlias {
+			alias = o.expr
+		}
+	}
+	switch {
+	case len(several) > 1:
+		return nil, ambiguous(name, "columns of the result", several)
+	case alias != nil:
+		return alias, nil
+	case len(several) == 1:
+		// It is a column of the input, and that may have one with this very
+		// spelling that is not in the result.
+		return b.single(name)
+	}
+	return nil, nil
+}
+
+// field binds `x.name`, which is at span.
+func (b *binder) field(x plan.Expr, name ast.Ident, span diag.Span) (plan.Expr, error) {
+	t, parent := x.Type(), textOf(b.sql, x.Pos())
+	switch t.Kind {
+	case value.KindNull:
+		// No row has a value here, so nothing says what it would be (D-009).
+		return null(span, value.NullType), nil
+	case value.KindStruct, value.KindJSON:
+		names := fieldNames(t.Fields)
+		at, several := find(names, name.Name)
+		switch {
+		case len(several) > 0:
+			return nil, ambiguous(name, "keys of "+parent, several)
+		case t.Kind == value.KindStruct && at >= 0:
+			return &plan.Field{Span: span, X: x, Name: names[at], Index: at, Typ: t.Fields[at].Type}, nil
+		case at >= 0:
+			return &plan.Field{Span: span, X: x, Name: names[at], Index: -1, Typ: t.Fields[at].Type}, nil
+		case t.Kind == value.KindJSON:
+			return &plan.Field{Span: span, X: x, Name: name.Name, Index: -1, Typ: value.JSONType}, nil
+		}
+		return nil, diag.Errorf(diag.ColumnNotFound, "%s has no field %q", parent, name.Name).
+			At(name.Span).
+			WithCandidates(similar(names, lower(name.Name))...)
+	case value.KindList:
+		return nil, diag.Errorf(diag.TypeMismatch, "%s is a list, and a list has no fields: %s[1] is its first element", parent, parent).At(name.Span)
+	}
+	return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and only an object has fields", parent, t).At(name.Span)
+}
+
+func null(span diag.Span, t value.Type) *plan.Const {
+	return &plan.Const{Span: span, Value: value.Null, Typ: t}
+}
+
+// element binds `x[i]`.
+func (b *binder) element(x plan.Expr, e *ast.Index) (plan.Expr, error) {
+	t, parent := x.Type(), textOf(b.sql, x.Pos())
+	at := e.Index.Pos()
+	elem := value.NullType
+	switch t.Kind {
+	case value.KindStruct, value.KindJSON, value.KindNull:
+		if key, ok := e.Index.(*ast.Literal); ok && key.Kind == ast.LiteralString {
+			bracket := strings.LastIndexByte(b.sql[:at.Offset], '[')
+			return nil, diag.Unsupported(at, "a key in brackets").
+				WithHint(b.sql[:bracket] + "." + keyword.Quote(key.Text) + b.sql[e.Span.End():])
+		}
+		if t.Kind == value.KindStruct {
+			return nil, diag.Errorf(diag.TypeMismatch, "%s is an object, and only a list has a position [n]", parent).At(at)
+		}
+		if t.Kind == value.KindJSON {
+			if elem = value.JSONType; t.Elem != nil {
+				elem = *t.Elem
+			}
+		}
+	case value.KindList:
+		elem = *t.Elem
+	case value.KindVarchar:
+		elem = value.VarcharType
+	default:
+		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and only a list has a position [n]", parent, t).At(at)
+	}
+	index, ok := constant(e.Index)
+	if !ok {
+		return nil, diag.Unsupported(at, "an index that is not a number")
+	}
+	switch index.Typ.Kind {
+	case value.KindNull, value.KindInteger, value.KindBigInt, value.KindVarchar:
+	default:
+		return nil, diag.Errorf(diag.TypeMismatch, "%s is no position in a list: [n] takes a whole number, and the first element is [1]", textOf(b.sql, at)).At(at)
+	}
+	n, err := toBigInt(index)
+	switch {
+	case err != nil:
+		return nil, err
+	case n.IsNull() || t.Kind == value.KindNull && n.Int64() != 0:
+		return null(e.Span, elem), nil
+	case n.Int64() == 0 && t.Kind != value.KindVarchar:
+		return nil, diag.Errorf(diag.ZeroIndex, "%s[0] is no element: a list starts at [1], and [-1] is the last element", parent).
+			At(at).
+			WithHint(rewrite(b.sql, at, "1"))
+	}
+	return &plan.Element{Span: e.Span, X: x, Index: &plan.Const{Span: at, Value: n, Typ: value.BigIntType}, Typ: elem}, nil
+}
+
+// names are the names of all columns of the input.
+func (b *binder) names() []string {
+	if b.src.Names != nil {
+		return b.src.Names
+	}
+	return fieldNames(b.src.Columns)
+}
+
+func (b *binder) unknownColumn(name ast.Ident) error {
+	return diag.Errorf(diag.ColumnNotFound, "column %q not found in %s", name.Name, b.from).
+		At(name.Span).
+		WithCandidates(similar(b.names(), name.Name)...)
+}
+
+// unknownParent is the error for a name in front of a dot that is neither a
+// column nor the table.
+func (b *binder) unknownParent(name ast.Ident) error {
+	if value.EqualName(name.Name, b.src.Name) {
+		return diag.Errorf(diag.TableNotFound, "table %q not found: this query calls it %s", name.Name, b.from).
+			At(name.Span).
+			WithCandidates(b.table).
+			WithHint(rewrite(b.sql, name.Span, b.from))
+	}
+	return diag.Errorf(diag.ColumnNotFound, "%q is neither a column nor the table %s", name.Name, b.table).
+		At(name.Span).
+		WithCandidates(similar(append(slices.Clone(b.names()), b.table), name.Name)...)
+}
