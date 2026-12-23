@@ -83,8 +83,9 @@ func (p *place) reading() string {
 		}
 	}
 	switch {
-	case best.Count < strs && !text:
-		// Under the mark {}, the keys have types of their own: DATE or TIMESTAMP.
+	case !text && (strs == 0 || best.Count < strs):
+		// Under the mark {}, the keys have types of their own: DATE or TIMESTAMP,
+		// JSON or BIGINT.
 	case best.Count == 0 || best.Count*2 < strs-p.blank:
 		if p.values.likeDates() {
 			return "these look like dates, but quern compares them as text: only YYYY-MM-DD is read as a date"

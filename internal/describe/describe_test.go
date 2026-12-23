@@ -182,6 +182,10 @@ func TestTable_TypesOfSeveralKeys(t *testing.T) {
 			t.Errorf("%s = %q, want %q", name, got, want)
 		}
 	}
+	mixed := cells(t, `{"1":{"d":[1,"2026-12-16"]},"2":{"d":[1]}}`)["{}.d[]"]
+	if want := "mixes 1 text, 2 numbers; the first of another type is '2026-12-16' in row 1"; mixed["note"] != want {
+		t.Errorf("the note on %s is %q, want %q", mixed["type"], mixed["note"], want)
+	}
 }
 
 // Every cell has a limit, so the list of a long input is short.
