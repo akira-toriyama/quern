@@ -199,6 +199,63 @@ func (v Value) toDouble() float64 {
 	return f
 }
 
+// toNumber converts a number or a BOOLEAN to a value of KindNumber: a HUGEINT
+// if it is a whole number in the range of one, and otherwise a DOUBLE. So two
+// equal numbers are of one kind, and AppendKey gives them one key.
+func (v Value) toNumber() Value {
+	switch v.kind {
+	case KindDouble:
+		return Double(v.Float64()).wholeOrDouble()
+	case KindBoolean:
+		return HugeInt(0, v.lo)
+	case KindDecimal:
+		whole, rest := new(big.Int).QuoRem(v.integer(), pow10(int(v.scale)), new(big.Int))
+		if rest.Sign() != 0 {
+			return Double(v.toDouble()).wholeOrDouble()
+		}
+		n, _ := integerOf(KindHugeInt, whole) // 38 digits always fit
+		return n
+	}
+	if n, ok := integerOf(KindHugeInt, v.integer()); ok {
+		return n
+	}
+	// Not toDouble, which adds a BIGNUM up as DuckDB does: the same digits in a
+	// JSON are the nearest DOUBLE.
+	f, _ := new(big.Float).SetInt(v.integer()).Float64()
+	return Double(f).wholeOrDouble()
+}
+
+// wholeOrDouble returns the HUGEINT that is the same number as v, a HUGEINT or
+// a DOUBLE, and v itself if there is none.
+func (v Value) wholeOrDouble() Value {
+	f := v.Float64()
+	if v.kind != KindDouble || math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) {
+		return v
+	}
+	whole, _ := big.NewFloat(f).Int(nil)
+	if n, ok := integerOf(KindHugeInt, whole); ok {
+		return n
+	}
+	return v
+}
+
+// compareNumbers orders two values that are each a HUGEINT or a DOUBLE by the
+// numbers they hold, without rounding either: 2^53 + 1 is above the DOUBLE
+// 2^53. NaN is the same as NaN and after every other number.
+func compareNumbers(a, b Value) int {
+	if a.kind == b.kind {
+		return Compare(a, b)
+	}
+	if a.kind == KindDouble {
+		return -compareNumbers(b, a)
+	}
+	f := b.Float64()
+	if math.IsNaN(f) {
+		return -1
+	}
+	return new(big.Float).SetInt(a.integer()).Cmp(big.NewFloat(f))
+}
+
 // bigNumDouble adds the bytes of n from the lowest up, each times its power
 // of 256, as DuckDB does. Every step rounds, so the sum is not always the
 // nearest double: 2^64 + 2^63 + 5121 comes out one step above it. Past the

@@ -32,6 +32,7 @@ type parityCase struct {
 	Then    string         `json:"then"`
 	Error   string         `json:"error"`
 	Returns *table         `json:"returns"`
+	DuckDB  string         `json:"duckdb"`
 }
 
 // table is a result written out in a case.
@@ -66,17 +67,32 @@ func loadSuites(testdata string) ([]suite, error) {
 	return suites, nil
 }
 
+// objectFields is the listed difference about reading an object as fields and
+// never as a MAP. The oracle tells DuckDB to do the same, so a case of this
+// difference is the only one that runs with the settings of DuckDB itself.
+const objectFields = "D-012"
+
 // query is the case as the oracle takes it.
 func (c *parityCase) query() oracle.Query {
+	q := oracle.Query{SQL: c.SQL, DefaultReader: c.difference() == objectFields}
 	if c.Input.Kind() == jsontext.KindString {
 		var path string
 		// The value is a valid JSON string, because the decoder read it.
 		_ = json.Unmarshal(c.Input, &path)
-		return oracle.Query{Input: "testdata/" + path, SQL: c.SQL}
+		q.Input = "testdata/" + path
+		return q
 	}
 	input := c.Input.Clone()
 	_ = input.Compact()
-	return oracle.Query{JSON: string(input), SQL: c.SQL}
+	q.JSON = string(input)
+	return q
+}
+
+// translated is the case with the SQL that has the result of quern in DuckDB.
+func (c *parityCase) translated() oracle.Query {
+	q := c.query()
+	q.SQL, q.DefaultReader = c.DuckDB, false
+	return q
 }
 
 // difference is the id the case points at, now or once quern supports the
@@ -100,9 +116,10 @@ var withoutCase = []string{
 	// It is an error of --json alone. TSV prints both columns, as DuckDB does.
 	// internal/cli: its tests pass the flags.
 	"D-026",
-	// It is about how TSV spells a NULL. cellText writes the NULL of DuckDB and
-	// that of "returns" in quern's spelling, so the spelling never differs.
-	// internal/render: TestCells has a NULL beside the string NULL.
+	// It is about how TSV spells a NULL. The harness reads the values of DuckDB
+	// from its JSON, so DuckDB has no spelling here that could differ. The case
+	// null-beside-the-string-null shows that quern tells the two apart.
+	// internal/render: TestNull_IsNoString has the spelling.
 	"D-027",
 	// It needs an input of more than 16 MiB, and the inputs of the cases are
 	// files in the repository. internal/load: its tests build their input.
@@ -171,8 +188,20 @@ func (c *parityCase) mistakes(ids, kinds []string) []string {
 	if id == "" && c.Returns != nil {
 		add("returns is only for a listed difference: DuckDB gives the result of any other case")
 	}
-	if id != "" && (c.Returns == nil) == (c.Error == "") {
-		add(`a listed difference needs one of "returns" and "error"`)
+	if id == "" && c.DuckDB != "" {
+		add("duckdb is only for a listed difference: any other case runs the same SQL on both")
+	}
+	if c.DuckDB == c.SQL && c.SQL != "" {
+		add("duckdb is the same SQL as sql")
+	}
+	results := 0
+	for _, given := range []bool{c.Returns != nil, c.Error != "", c.DuckDB != ""} {
+		if given {
+			results++
+		}
+	}
+	if id != "" && results != 1 {
+		add(`a listed difference needs one of "returns", "error" and "duckdb"`)
 	}
 	if c.Error != "" && (c.Error == "unsupported-syntax" || !slices.Contains(kinds, c.Error)) {
 		add("error is %q, want a kind of docs/design.md other than unsupported-syntax", c.Error)

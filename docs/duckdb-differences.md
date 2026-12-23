@@ -64,7 +64,9 @@ the stronger the reason has to be:
 entry has cases in `testdata/parity/`, which the comparison tests check as soon as quern runs the query. The exceptions
 are D-025, D-026, D-027 and D-028: the tests compare values, read quern's TSV and keep their inputs in the repository,
 so they cannot show a form of the output or an input of 16 MiB. For each of the four, the list `withoutCase` in
-[`cases_test.go`](../test/parity/cases_test.go) names the package that has to test it instead.
+[`cases_test.go`](../test/parity/cases_test.go) names the package that has to test it instead. The tests give DuckDB
+[settings](design.md#duckdb-in-the-tests) with which it reads objects as quern does. Only the cases of D-012 leave them
+out.
 
 The DuckDB lines are the output of DuckDB 2.0.1, measured on 2026-12-23 in the time zone `Asia/Tokyo`, without its line
 breaks. Both sides are shown as JSON. An `input` that starts with `$` is a command that prints the input. With the input
@@ -170,9 +172,10 @@ quern   error zero-index
   DuckDB prints it in the form of the inferred type, prints a time in the time zone of the machine, and adds keys that
   the input did not have.
 - The rule covers columns, fields and list elements, and values that pass through `distinct`, `group by`, `min`, `max`
-  or `coalesce`. A value that is calculated, or converted to text, has the form of DuckDB. Comparing, sorting and
-  grouping use the value and not its spelling, as in DuckDB. A group of equal values is printed in the spelling that
-  comes first.
+  or `coalesce`. A value that is calculated, or converted to text, has the form of DuckDB. In a column that mixes
+  types, [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side) applies instead: a number becomes text as
+  the input wrote it. Comparing, sorting and grouping use the value and not its spelling, as in DuckDB. A group of equal
+  values is printed in the spelling that comes first.
 - A nested object keeps its own keys. A column at the top level is NULL in a row without the key, because every row of a
   table has every column.
 - One thing is rewritten: an escape in a string of a nested value becomes the character, so `\u65e5` is printed as `日`

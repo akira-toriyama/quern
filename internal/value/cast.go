@@ -48,6 +48,9 @@ func castable(from, to Type) castStatus {
 		return castOK
 	}
 	fromString := from.Kind == KindVarchar || from.Kind == KindStringLiteral
+	if from.Kind == KindJSON {
+		return castableJSON(to)
+	}
 	switch to.Kind {
 	case KindVarchar:
 		switch from.Kind {
@@ -92,7 +95,11 @@ func castable(from, to Type) castStatus {
 			return castOK
 		}
 	case KindJSON:
-		if fromString || from.Kind == KindJSON {
+		if fromString || from.Kind == KindBoolean || isNumeric(from.Kind) || from.Kind == KindBigNum {
+			return castOK
+		}
+	case KindNumber:
+		if from.Kind == KindBoolean || isNumeric(from.Kind) || from.Kind == KindBigNum {
 			return castOK
 		}
 	case KindList:
@@ -114,14 +121,25 @@ func castable(from, to Type) castStatus {
 	return castNotYet
 }
 
-// castableStruct pairs the fields of two STRUCTs by name, in any case. A
+// castableJSON has the conversions of a JSON that a comparison asks for
+// (CompareType). DuckDB has the others too, each with rules of its own: it
+// rounds 10.5 to the INTEGER 10, and '10.5' to 11.
+func castableJSON(to Type) castStatus {
+	switch to.Kind {
+	case KindJSON, KindVarchar, KindNumber, KindDate, KindTime, KindTimestamp, KindTimestampTZ:
+		return castOK
+	}
+	return castNotYet
+}
+
+// castableStruct pairs the fields of two STRUCTs by name (pairFields). A
 // field only the source has is dropped and one only the target has becomes
 // NULL, but the two have to share at least one.
 func castableStruct(from, to Type) castStatus {
 	status, shared := castOK, false
-	for _, f := range from.Fields {
-		if i := fieldIndex(to, f.Name); i >= 0 {
-			status, shared = min(status, castable(f.Type, to.Fields[i].Type)), true
+	for i, at := range pairFields(from.Fields, to.Fields) {
+		if at >= 0 {
+			status, shared = min(status, castable(from.Fields[i].Type, to.Fields[at].Type)), true
 		}
 	}
 	if !shared {
@@ -130,13 +148,30 @@ func castableStruct(from, to Type) castStatus {
 	return status
 }
 
-func fieldIndex(t Type, name string) int {
-	for i, f := range t.Fields {
-		if strings.EqualFold(f.Name, name) {
-			return i
-		}
+// keepsEntries reports whether a cast between two nested types leaves every
+// entry as it is, so that the text of the value still holds. The cast may add
+// fields, which are NULL.
+func keepsEntries(from, to Type) bool {
+	switch {
+	case from.Kind == KindNull:
+		return true
+	case from.Kind != to.Kind:
+		return false
 	}
-	return -1
+	switch from.Kind {
+	case KindList:
+		return keepsEntries(*from.Elem, *to.Elem)
+	case KindMap:
+		return keepsEntries(*from.Key, *to.Key) && keepsEntries(*from.Elem, *to.Elem)
+	case KindStruct:
+		for i, at := range pairFields(from.Fields, to.Fields) {
+			if at < 0 || !keepsEntries(from.Fields[i].Type, to.Fields[at].Type) {
+				return false
+			}
+		}
+		return true
+	}
+	return from.Equal(to)
 }
 
 // missingInDuckDB lists the conversions DuckDB 2.0.1 refuses with
@@ -167,6 +202,13 @@ func missingInDuckDB(from, to Kind) bool {
 // Cast converts v, a value of the type from, to the type to, as DuckDB 2.0.1
 // does. NULL converts to NULL. z is the time zone of the query and may be nil.
 //
+// A value that the cast does not change keeps its source, and so does a LIST, a
+// STRUCT or a MAP whose entries it does not change.
+//
+// Two conversions of a JSON are not those of DuckDB (json.go). To VARCHAR it
+// gives the text inside: 10 for the string "10" as well as for the number.
+// KindNumber takes a JSON, a number or a BOOLEAN.
+//
 // The error is a *diag.Error with no Span, for the caller to place: conversion
 // when this value does not convert ('x' to a BIGINT), and what CheckCast
 // returns when no value of the type does. Where DuckDB has no such conversion
@@ -180,13 +222,40 @@ func Cast(v Value, from, to Type, z *Zone) (Value, error) {
 	default:
 		return Null, CheckCast(from, to)
 	}
-	if v.IsNull() {
-		return Null, nil
+	if v.IsNull() || from.Equal(to) {
+		return v, nil
 	}
 	fail := func() (Value, error) {
-		return Null, diag.Errorf(diag.Conversion, "%s cannot be converted to %s", describe(v, from, z), to)
+		target := to.String()
+		if to.Kind == KindNumber {
+			target = "a number"
+		}
+		return Null, diag.Errorf(diag.Conversion, "%s cannot be converted to %s", describe(v, from, z), target)
+	}
+	// nested is a LIST, a STRUCT or a MAP after the cast of its entries.
+	nested := func(out Value) (Value, error) {
+		if src, ok := v.Source(); ok && keepsEntries(from, to) {
+			out = out.WithSource(src)
+		}
+		return out, nil
 	}
 	switch from.Kind {
+	case KindJSON:
+		switch to.Kind {
+		case KindVarchar:
+			return castJSONText(v.text), nil
+		case KindNumber:
+			n, ok := castJSONNumber(v.text, to.Elem != nil && to.Elem.Kind == KindBoolean)
+			if !ok {
+				return fail()
+			}
+			return n, nil
+		}
+		text := castJSONText(v.text)
+		if text.IsNull() {
+			return Null, nil
+		}
+		return Cast(text, VarcharType, to, z)
 	case KindVarchar, KindStringLiteral:
 		out, how := castString(v.text, to, z)
 		switch how {
@@ -205,7 +274,7 @@ func Cast(v Value, from, to Type, z *Zone) (Value, error) {
 			}
 			elems[i] = out
 		}
-		return List(elems), nil
+		return nested(List(elems))
 	case KindMap:
 		entries := make([]Value, len(v.elems))
 		for i, e := range v.elems {
@@ -219,24 +288,28 @@ func Cast(v Value, from, to Type, z *Zone) (Value, error) {
 			}
 			entries[i] = out
 		}
-		return Map(entries), nil
+		return nested(Map(entries))
 	case KindStruct:
 		fields := make([]Value, len(to.Fields))
-		for i, f := range from.Fields {
-			at := fieldIndex(to, f.Name)
+		for i, at := range pairFields(from.Fields, to.Fields) {
 			if at < 0 {
 				continue
 			}
-			out, err := Cast(v.elems[i], f.Type, to.Fields[at].Type, z)
+			out, err := Cast(v.elems[i], from.Fields[i].Type, to.Fields[at].Type, z)
 			if err != nil {
 				return Null, err
 			}
 			fields[at] = out
 		}
-		return Struct(fields), nil
+		return nested(Struct(fields))
 	}
-	if to.Kind == KindVarchar {
+	switch to.Kind {
+	case KindVarchar:
 		return Varchar(castText(v, from, z)), nil
+	case KindJSON:
+		return castToJSON(v, from), nil
+	case KindNumber:
+		return v.toNumber(), nil
 	}
 	switch from.Kind {
 	case KindBoolean:
@@ -445,8 +518,8 @@ func castClock(s string) (Value, outcome) {
 	return Time(clock), converted
 }
 
-// parseJSON keeps a string that is JSON as it is written, spaces included:
-// two JSON values are the same when their text is.
+// parseJSON keeps a string that is JSON as it is written, spaces included, as
+// DuckDB does. compareJSON does not look at the spaces.
 func parseJSON(s string) (Value, outcome) {
 	if !validJSON(s) {
 		return Null, malformed
@@ -532,6 +605,16 @@ func describe(v Value, t Type, z *Zone) string {
 		return "the string '" + strings.ReplaceAll(v.text, "'", "''") + "'"
 	case KindList, KindStruct, KindMap:
 		return "a " + t.String() + " value"
+	case KindJSON:
+		switch rankJSON(strings.TrimFunc(v.text, isJSONSpace)) {
+		case jsonText:
+			return describe(castJSONText(v.text), VarcharType, z)
+		case jsonArray:
+			return "an array"
+		case jsonObject:
+			return "an object"
+		}
+		return "the value " + v.text
 	}
 	return "the " + t.String() + " value " + castText(v, t, z)
 }

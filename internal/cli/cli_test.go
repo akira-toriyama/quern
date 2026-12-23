@@ -62,7 +62,7 @@ func TestExecute_Query(t *testing.T) {
 		want string
 	}{
 		{name: "columns in the order asked", sql: "select lane, id from stdin", want: "lane\tid\nready\tt-1\ndone\tt-2\n"},
-		{name: "star", sql: "select * from stdin", want: "id\tlane\tpriority\nt-1\tready\t10\nt-2\tdone\tNULL\n"},
+		{name: "star", sql: "select * from stdin", want: "id\tlane\tpriority\nt-1\tready\t10\nt-2\tdone\t\\N\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

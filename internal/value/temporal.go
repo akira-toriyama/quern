@@ -28,8 +28,8 @@ const (
 // Zone is the time zone of one query, for the conversions that read or print a
 // time without an offset. Loc is value.Table.Zone: nil means the data named no
 // single offset and UTC is used. A conversion that depended on the zone sets
-// Used, so the caller can warn (diag.TimeZoneAssumed) when Loc is nil. A nil
-// *Zone is UTC, and records nothing.
+// Used, so the caller can warn when Loc is nil. A nil *Zone is UTC, and records
+// nothing.
 type Zone struct {
 	Loc  *time.Location
 	Used bool

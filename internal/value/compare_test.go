@@ -255,13 +255,10 @@ func TestCompare_datesAndUUIDs(t *testing.T) {
 		{uuid("ffffffff-ffff-ffff-ffff-ffffffffffff"), ">", uuid("00000000-0000-0000-0000-000000000000"), "true"},
 		{uuid("00000000-0000-0000-0001-000000000000"), ">", uuid("00000000-0000-0000-0000-ffffffffffff"), "true"},
 		{uuid("550e8400-e29b-41d4-a716-446655440000"), "=", str("550E8400E29B41D4A716446655440000"), "true"},
-		// JSON compares as the text it is written in.
+		// json_test.go has the comparisons of a JSON that differ.
 		{val(t, "JSON", `{"a":1}`), "=", val(t, "JSON", `{"a":1}`), "true"},
-		{val(t, "JSON", `{"a":1}`), "=", val(t, "JSON", `{"a": 1}`), "false"},
-		{val(t, "JSON", "1"), "=", val(t, "JSON", "1.0"), "false"},
 		{val(t, "JSON", "[1]"), "<", val(t, "JSON", "[2]"), "true"},
 		{val(t, "JSON", `{"a":1}`), "=", str(`{"a":1}`), "true"},
-		{val(t, "JSON", `{"a":1}`), "=", str("x"), failed},
 	})
 }
 
@@ -487,10 +484,6 @@ func TestAppendKey(t *testing.T) {
 				null, row("a", null, "b", null), row("a", null, "b", null),
 			},
 			want: "0,1;2;3;4,5",
-		},
-		{
-			xs:   []typed{val(t, "JSON", `{"a":1}`), val(t, "JSON", `{"a": 1}`), val(t, "JSON", `{"a":1}`)},
-			want: "0,2;1",
 		},
 	}
 	for _, c := range cases {

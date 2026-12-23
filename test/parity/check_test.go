@@ -73,7 +73,9 @@ func TestCheck(t *testing.T) {
 		{name: "a wrong order", c: parityCase{SQL: byOrder, Expect: same}, stdout: "id\tn\na\t1\nb\t2\n", want: "the order of the rows differs"},
 		{name: "any order without ORDER BY", c: parityCase{SQL: plain, Expect: same}, stdout: "id\tn\nb\t2\na\t1\n"},
 		{name: "a wrong column name", c: parityCase{SQL: plain, Expect: same}, stdout: "id\tN\na\t1\nb\t2\n", want: "the columns differ"},
-		{name: "a string that TSV writes like a NULL", c: parityCase{SQL: "select 'NULL' as s from stdin limit 1", Expect: same}, stdout: "s\nNULL\n", want: "change the input"},
+		{name: "the string NULL", c: parityCase{SQL: "select 'NULL' as s from stdin limit 1", Expect: same}, stdout: "s\nNULL\n"},
+		{name: "a NULL for the string NULL", c: parityCase{SQL: "select 'NULL' as s from stdin limit 1", Expect: same}, stdout: "s\n\\N\n", want: `only quern:  ["\\N"]`},
+		{name: "the string NULL for a NULL", c: parityCase{SQL: "select null as s from stdin limit 1", Expect: same}, stdout: "s\nNULL\n", want: `only DuckDB: ["\\N"]`},
 		{name: "cells that do not fit the header", c: parityCase{SQL: plain, Expect: same}, stdout: "id\tn\na\n", want: "row 1 has 1 cells, and the header has 2"},
 
 		{name: "only quern stops", c: parityCase{SQL: plain, Expect: same}, stderr: stop("type-mismatch"), exit: 2, want: "stops with type-mismatch, and DuckDB runs the query"},
@@ -98,6 +100,14 @@ func TestCheck(t *testing.T) {
 		{name: "a difference that is none", c: parityCase{SQL: "select id from stdin", Expect: "differs: D-1", Returns: rows("a", "b")}, stdout: "id\na\nb\n", want: "DuckDB does the same"},
 		{name: "an order that DuckDB returns by chance", c: parityCase{SQL: "select id from stdin", Expect: "differs: D-007", Returns: rows("a", "b")}, stdout: "id\na\nb\n"},
 		{name: "more than another order", c: parityCase{SQL: "select id from stdin", Expect: "differs: D-007", Returns: rows("b")}, stdout: "id\nb\n", want: "shows more than D-007"},
+		{name: "a difference that other SQL has", c: parityCase{SQL: "select id from stdin", Expect: "differs: D-1", DuckDB: "select id from stdin where n = 2"}, stdout: "id\nb\n"},
+		{name: "in any order without ORDER BY", c: parityCase{SQL: "select n from stdin", Expect: "differs: D-1", DuckDB: "select n + 1 as n from stdin"}, stdout: "n\n3\n2\n"},
+		{name: "another result than that of the other SQL", c: parityCase{SQL: "select id from stdin", Expect: "differs: D-1", DuckDB: "select id from stdin where n = 2"}, stdout: "id\na\n", want: `only DuckDB: ["b"]`},
+		{name: "the result of the listed SQL itself", c: parityCase{SQL: "select id from stdin", Expect: "differs: D-1", DuckDB: "select id from stdin where n = 2"}, stdout: "id\na\nb\n", want: `only quern:  ["a"]`},
+		{name: "a wrong order for the other SQL", c: parityCase{SQL: "select n from stdin order by n", Expect: "differs: D-1", DuckDB: "select n + 1 as n from stdin order by n"}, stdout: "n\n3\n2\n", want: "the order of the rows differs"},
+		{name: "other SQL with the same result", c: parityCase{SQL: "select id from stdin", Expect: "differs: D-1", DuckDB: "select id from stdin order by id desc"}, stdout: "id\na\nb\n", want: "does not show D-1"},
+		{name: "other SQL that DuckDB refuses", c: parityCase{SQL: "select id from stdin", Expect: "differs: D-1", DuckDB: "select x from stdin"}, stdout: "id\na\n", want: `DuckDB refuses the SQL in "duckdb"`},
+		{name: "a difference to come, with other SQL", c: parityCase{SQL: "select id from stdin", Expect: unsupported, Then: "differs: D-1", DuckDB: "select id from stdin where n = 2"}, stderr: stop("unsupported-syntax"), exit: 2},
 		{name: "a listed error", c: parityCase{SQL: "select id from stdin", Expect: "differs: D-1", Error: "zero-index"}, stderr: stop("zero-index"), exit: 2},
 		{name: "a listed error that both give", c: parityCase{SQL: "select x from stdin", Expect: "differs: D-1", Error: "column-not-found"}, stderr: stop("column-not-found"), exit: 2, want: "DuckDB does the same"},
 	}
@@ -115,6 +125,22 @@ func TestCheck(t *testing.T) {
 				t.Errorf("report = %q, want it to contain %q", got, c.want)
 			}
 		})
+	}
+}
+
+// A literal without an offset is midnight in the time zone of the program, so
+// both have to run in the same one.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestCheck_RunsQuernInTheTimeZoneOfDuckDB(t *testing.T) {
+	h := fakeQuern(t, oracle.Open(t), "", "", 0)
+	if err := os.WriteFile(h.quern, []byte("#!/bin/sh\nprintf 'z\\n%s\\n' \"$TZ\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c := &parityCase{Input: jsontext.Value(tasks), SQL: "select current_setting('TimeZone') as z from stdin limit 1", Expect: same}
+	got, err := h.check(t.Context(), c)
+	if err != nil || got != "" {
+		t.Errorf("%v\n%s", err, got)
 	}
 }
 
@@ -165,7 +191,11 @@ func TestValidate(t *testing.T) {
 		{name: "an id that is not listed", c: parityCase{Name: "x", Expect: "differs: D-9", Error: "zero-index"}, want: "D-9 is not in docs/duckdb-differences.md"},
 		{name: "an id for later that is not listed", c: parityCase{Name: "x", Expect: unsupported, Then: "differs: D-9", Error: "zero-index"}, want: "D-9 is not in docs/duckdb-differences.md"},
 		{name: "then in a case that runs", c: parityCase{Name: "x", Expect: same, Then: "differs: D-1"}, want: `then is only for an "unsupported" case`},
-		{name: "a difference without a result", c: parityCase{Name: "x", Expect: "differs: D-1"}, want: `needs one of "returns" and "error"`},
+		{name: "a difference without a result", c: parityCase{Name: "x", Expect: "differs: D-1"}, want: `needs one of "returns", "error" and "duckdb"`},
+		{name: "a difference with two results", c: parityCase{Name: "x", Expect: "differs: D-1", Error: "zero-index", DuckDB: "select 2"}, want: `needs one of "returns", "error" and "duckdb"`},
+		{name: "a difference with other SQL", c: parityCase{Name: "x", Expect: "differs: D-1", DuckDB: "select 2"}},
+		{name: "other SQL that is the same", c: parityCase{Name: "x", Expect: "differs: D-1", DuckDB: "select 1"}, want: "duckdb is the same SQL as sql"},
+		{name: "other SQL without a difference", c: parityCase{Name: "x", Expect: same, DuckDB: "select 2"}, want: "duckdb is only for a listed difference"},
 		{name: "a result without a difference", c: parityCase{Name: "x", Expect: same, Returns: &table{}}, want: "returns is only for a listed difference"},
 		{name: "no such kind", c: parityCase{Name: "x", Expect: same, Error: "column-missing"}, want: `error is "column-missing"`},
 	}
@@ -219,8 +249,14 @@ func TestCellEqual(t *testing.T) {
 		{typ: "DOUBLE", duck: `0.1`, cell: "0.10000000000000002", want: false},
 		{typ: "DECIMAL(3,2)", duck: `"1.50"`, cell: "3/2", want: false},
 		{typ: "DOUBLE", duck: `1000.0`, cell: "1_000", want: false},
-		{typ: "BIGINT", duck: `null`, cell: "NULL", want: true},
-		{typ: "BIGINT", duck: `0`, cell: "NULL", want: false},
+		{typ: "BIGINT", duck: `null`, cell: `\N`, want: true},
+		{typ: "BIGINT", duck: `null`, cell: "NULL", want: false},
+		{typ: "BIGINT", duck: `0`, cell: `\N`, want: false},
+		{typ: "VARCHAR", duck: `"NULL"`, cell: "NULL", want: true},
+		{typ: "VARCHAR", duck: `"NULL"`, cell: `\N`, want: false},
+		{typ: "VARCHAR", duck: `"\\N"`, cell: `\N`, want: false},
+		{typ: "VARCHAR", duck: `"\\N"`, cell: `\\N`, want: true},
+		{typ: "JSON", duck: `null`, cell: "null", want: false},
 		{typ: "VARCHAR", duck: `null`, cell: "", want: false},
 		{typ: "VARCHAR", duck: `"1"`, cell: "1.0", want: false},
 		{typ: "TIMESTAMP WITH TIME ZONE", duck: `"2026-12-16 17:10:00+09"`, cell: "2026-12-16T08:10:00Z", want: true},
@@ -233,7 +269,7 @@ func TestCellEqual(t *testing.T) {
 		{typ: "TIME", duck: `"17:10:00"`, cell: "17:10", want: true},
 		{typ: "UUID", duck: `"550e8400-e29b-41d4-a716-446655440000"`, cell: "550E8400-E29B-41D4-A716-446655440000", want: true},
 		{typ: "INTERVAL", duck: `"1 day"`, cell: "24:00:00", want: false},
-		{typ: `"NULL"`, duck: `null`, cell: "NULL", want: true},
+		{typ: `"NULL"`, duck: `null`, cell: `\N`, want: true},
 
 		{typ: "VARCHAR", duck: `"a\tb\\n"`, cell: `a\tb\\n`, want: true},
 		{typ: "VARCHAR", duck: `"a\\nb"`, cell: `a\nb`, want: false},
@@ -249,9 +285,23 @@ func TestCellEqual(t *testing.T) {
 		{typ: "BIGINT[]", duck: `[1]`, cell: `["1"]`, want: false},
 		{typ: "TIMESTAMP WITH TIME ZONE[]", duck: `["2026-12-16 17:10:00+09"]`, cell: `["2026-12-16T17:10:00+09:00"]`, want: true},
 		{typ: `STRUCT("a b" DATE, x STRUCT(y BIGINT)[], "c""d" "NULL")`, duck: `{"a b":"2026-09-01","x":[{"y":1}],"c\"d":null}`, cell: `{"a b":"2026-9-1","x":[{"y":1}],"c\"d":null}`, want: true},
-		{typ: "STRUCT(a BIGINT, b BIGINT)", duck: `{"a":1,"b":null}`, cell: `{"a":1}`, want: false},
+		{typ: "STRUCT(a BIGINT, b BIGINT)", duck: `{"a":1,"b":null}`, cell: `{"a":1}`, want: true},
+		{typ: "STRUCT(a BIGINT, b BIGINT)", duck: `{"a":1,"b":null}`, cell: `{"b":null,"a":1}`, want: true},
+		{typ: "STRUCT(a BIGINT, b BIGINT)", duck: `{"a":1,"b":2}`, cell: `{"a":1}`, want: false},
+		{typ: "STRUCT(a BIGINT, b BIGINT)", duck: `{"a":1,"b":2}`, cell: `{"a":2,"b":1}`, want: false},
+		{typ: "STRUCT(a BIGINT)", duck: `{"a":1}`, cell: `{"a":1,"b":null}`, want: false},
+		{typ: "STRUCT(a BIGINT, b DATE)", duck: `{"a":1,"b":"2026-09-01"}`, cell: `{"b":"2026-9-1","a":1}`, want: true},
+		{typ: "STRUCT(a BIGINT)", duck: `{"a":1}`, cell: `{"A":1}`, want: false},
+		{typ: "STRUCT(a STRUCT(b BIGINT))", duck: `{"a":{"b":null}}`, cell: `{"a":{}}`, want: true},
+		{typ: "STRUCT(a STRUCT(b BIGINT))", duck: `{"a":{"b":null}}`, cell: `{}`, want: false},
+		{typ: "STRUCT(a DOUBLE)[]", duck: `[{"a":1000.0},{"a":null}]`, cell: `[{"a":1e3},{}]`, want: true},
+		{typ: "MAP(VARCHAR, BIGINT)", duck: `{"a":1,"b":null}`, cell: `{"a":1}`, want: false},
 		{typ: "MAP(VARCHAR, DATE)", duck: `{"k":"2026-09-01","l":"2026-09-02"}`, cell: `{"k":"2026-9-1","l":"2026-9-2"}`, want: true},
 		{typ: "JSON", duck: `{"a":1.0}`, cell: `{"a":1}`, want: true},
+		{typ: "JSON", duck: `1000.0`, cell: "1e3", want: true},
+		{typ: "JSON", duck: `0.1`, cell: "0.10", want: true},
+		{typ: "JSON", duck: `9007199254740993`, cell: "9007199254740992", want: false},
+		{typ: "JSON", duck: `{"a":1,"b":null}`, cell: `{"a":1}`, want: false},
 		{typ: "JSON", duck: `"web"`, cell: `"web"`, want: true},
 		{typ: "JSON", duck: `"web"`, cell: `web`, want: false},
 	}
