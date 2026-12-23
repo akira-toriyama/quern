@@ -46,25 +46,34 @@ if [ -n "$err" ]; then
   exit 1
 fi
 
+# WHERE keeps the rows that the condition holds for.
+echo "→ smoke: a query with WHERE prints the rows that match"
+want="$(printf 'id\nt-1')"
+out="$(printf '%s' "$BOARD" | "$BIN" "select id from stdin where lane = 'ready'" 2>/dev/null)"
+if [ "$out" != "$want" ]; then
+  echo "  a query with WHERE printed: $out" >&2
+  exit 1
+fi
+
 # SQL that this build does not run stops with exit 2, an empty stdout and one
 # line of JSON on stderr that names the kind.
 echo "→ smoke: unsupported SQL exits 2 with a JSON error on stderr"
-UNSUPPORTED="select id from stdin where lane = 'ready'"
+UNSUPPORTED="select lane from stdin group by lane"
 rc=0
 out="$(printf '%s' "$BOARD" | "$BIN" "$UNSUPPORTED" 2>/dev/null)" || rc=$?
 if [ "$rc" -ne 2 ]; then
-  echo "  expected exit 2 for a query with WHERE, got $rc" >&2
+  echo "  expected exit 2 for a query with GROUP BY, got $rc" >&2
   exit 1
 fi
 if [ -n "$out" ]; then
-  echo "  a query with WHERE wrote to stdout: $out" >&2
+  echo "  a query with GROUP BY wrote to stdout: $out" >&2
   exit 1
 fi
 err="$(printf '%s' "$BOARD" | "$BIN" "$UNSUPPORTED" 2>&1 >/dev/null)" || true
 case "$err" in
   '{"error":{"kind":"unsupported-syntax","retryable":false,"exit":2,'*) ;;
   *)
-    echo "  a query with WHERE wrote to stderr: $err" >&2
+    echo "  a query with GROUP BY wrote to stderr: $err" >&2
     exit 1
     ;;
 esac

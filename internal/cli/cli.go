@@ -37,11 +37,16 @@ const (
 
 var usage = fmt.Sprintf(`quern reads JSON from standard input and queries it with SQL.
 
-This build runs only a select list of columns, values inside them (meta.owner,
-tags[1]) and *, with aliases and EXCLUDE, from stdin or a place in it (from
-stdin.tasks), and ORDER BY, LIMIT and OFFSET. Any other SQL that DuckDB runs
-stops with an unsupported-syntax error, and SQL that is wrong with a sql-syntax
-error.
+This build filters and prints. It runs a select list of columns, values inside
+them (meta.owner, tags[1]), *, conditions and function calls, with aliases and
+EXCLUDE, from stdin or a place in it (from stdin.tasks), and WHERE, ORDER BY,
+LIMIT and OFFSET. A condition compares with =, <, IN, LIKE, IS NULL or
+= ANY(list), and joins others with AND, OR and NOT. CAST, :: and TRY_CAST
+convert to varchar, date, timestamp and timestamptz. The functions are those of
+texts, lists and JSON, such as coalesce, lower, len, list_contains,
+regexp_matches and strptime. There is no arithmetic, CASE, aggregate or
+GROUP BY yet. Any other SQL that DuckDB runs stops with an unsupported-syntax
+error, and SQL that is wrong with a sql-syntax error.
 
 Usage:
   quern "<query>"
