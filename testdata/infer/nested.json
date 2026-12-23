@@ -1,0 +1,156 @@
+[
+  {
+    "name": "lists",
+    "input": [{"a": ["x", "y"], "b": [1, 2], "c": [true], "d": [1, 0.5], "e": [null], "f": ["x", null]}],
+    "types": ["a VARCHAR[]", "b BIGINT[]", "c BOOLEAN[]", "d DOUBLE[]", "e \"NULL\"[]", "f VARCHAR[]"]
+  },
+  {
+    "name": "lists-over-the-rows",
+    "input": [{"l": [1]}, {"l": []}, {"l": null}, {"l": [0.5]}],
+    "types": ["l DOUBLE[]"]
+  },
+  {
+    "name": "lists-in-lists",
+    "input": [{"a": [["x"], []], "b": [[[1]]]}, {"a": [], "b": [[], null]}],
+    "types": ["a VARCHAR[][]", "b BIGINT[][][]"]
+  },
+  {
+    "name": "lists-of-dates",
+    "input": [{"a": ["2026-12-16", "2026-1-6"], "b": ["2026-12-16T17:10:00Z"]}, {"a": ["2026-12-17"], "b": ["unknown"]}],
+    "types": ["a DATE[]", "b VARCHAR[]"]
+  },
+  {
+    "name": "lists-that-mix-types",
+    "input": [{"a": ["x", 1], "b": [[1], 2], "c": [{"k": 1}, "x"]}],
+    "types": ["a JSON[]", "b JSON[]", "c JSON[]"]
+  },
+  {
+    "name": "lists-of-objects",
+    "input": [{"l": [{"a": 1}, {"b": "x"}]}, {"l": [{"a": null, "c": [1]}]}],
+    "types": ["l STRUCT(a BIGINT, b VARCHAR, c BIGINT[])[]"]
+  },
+  {
+    "name": "lists-that-are-empty-in-every-row",
+    "input": [{"id": 1, "tags": []}, {"id": 2, "tags": []}],
+    "types": ["id BIGINT", "tags \"NULL\"[]"],
+    "differs": "D-009",
+    "duckdb": ["id BIGINT", "tags JSON[]"]
+  },
+  {
+    "name": "lists-of-empty-lists",
+    "input": [{"l": [[], []]}],
+    "types": ["l \"NULL\"[][]"],
+    "differs": "D-009",
+    "duckdb": ["l JSON[][]"]
+  },
+  {
+    "name": "lists-of-empty-objects",
+    "input": [{"l": [{}, {}]}],
+    "types": ["l \"NULL\"[]"],
+    "differs": "D-009",
+    "duckdb": ["l JSON[]"]
+  },
+  {
+    "name": "lists-of-null-and-empty-lists",
+    "input": [{"l": [null]}, {"l": []}],
+    "types": ["l \"NULL\"[]"]
+  },
+  {
+    "name": "objects",
+    "input": [{"o": {"a": 1, "b": {"c": "x", "d": [1]}}}],
+    "types": ["o STRUCT(a BIGINT, b STRUCT(c VARCHAR, d BIGINT[]))"]
+  },
+  {
+    "name": "objects-with-other-keys",
+    "input": [{"o": {"a": 1}}, {"o": {"b": 2}}],
+    "types": ["o STRUCT(a BIGINT, b BIGINT)"]
+  },
+  {
+    "name": "objects-with-the-keys-in-another-order",
+    "input": [{"o": {"a": 1, "b": 2}}, {"o": {"b": 2, "a": 1}}],
+    "types": ["o STRUCT(a BIGINT, b BIGINT)"]
+  },
+  {
+    "name": "an-object-without-a-key-first",
+    "input": [{"o": {}}, {"o": {"b": 2}}],
+    "types": ["o STRUCT(b BIGINT)"]
+  },
+  {
+    "name": "objects-that-are-empty-in-every-row",
+    "input": [{"id": 1, "meta": {}}, {"id": 2, "meta": {}}],
+    "types": ["id BIGINT", "meta \"NULL\""],
+    "differs": "D-009",
+    "duckdb": ["id BIGINT", "meta JSON"]
+  },
+  {
+    "name": "an-object-in-an-object-that-is-empty-in-every-row",
+    "input": [{"o": {"id": 1, "meta": {}}}, {"o": {"id": 2}}],
+    "types": ["o STRUCT(id BIGINT, meta \"NULL\")"],
+    "differs": "D-009",
+    "duckdb": ["o STRUCT(id BIGINT, meta JSON)"]
+  },
+  {
+    "name": "an-object-that-is-null-in-some-rows",
+    "input": [{"id": 1, "facet": {"floating": false, "mark": null, "tags": ["web"]}}, {"id": 2, "facet": {"floating": true, "mark": null, "tags": []}}, {"id": 3, "facet": null}],
+    "types": ["id BIGINT", "facet STRUCT(floating BOOLEAN, mark \"NULL\", tags VARCHAR[])"]
+  },
+  {
+    "name": "an-object-that-is-null-in-every-row",
+    "input": [{"id": 1, "facet": null}, {"id": 2, "facet": null}],
+    "types": ["id BIGINT", "facet \"NULL\""]
+  },
+  {
+    "name": "a-nested-object-that-is-null-in-every-row",
+    "input": [{"o": {"a": null}}, {"o": {"a": null}}],
+    "types": ["o STRUCT(a \"NULL\")"]
+  },
+  {
+    "name": "an-object-and-a-list",
+    "input": [{"o": {"a": 1}}, {"o": [1]}],
+    "types": ["o JSON"]
+  },
+  {
+    "name": "an-object-and-a-string",
+    "input": [{"o": {"a": 1}}, {"o": "x"}, {"o": null}],
+    "types": ["o JSON"]
+  },
+  {
+    "name": "rows-that-are-strings",
+    "input": ["web", "190"],
+    "types": ["json VARCHAR"]
+  },
+  {
+    "name": "rows-that-are-dates",
+    "input": ["2026-12-16", "2026-1-6"],
+    "types": ["json DATE"]
+  },
+  {
+    "name": "rows-that-are-lists",
+    "input": [[1, 2], []],
+    "types": ["json BIGINT[]"]
+  },
+  {
+    "name": "rows-of-several-types",
+    "input": ["web", 1],
+    "types": ["json JSON"]
+  },
+  {
+    "name": "rows-without-a-key",
+    "input": [{}, {}],
+    "types": ["json \"NULL\""],
+    "differs": "D-009",
+    "duckdb": ["json JSON"]
+  },
+  {
+    "name": "rows-that-are-null",
+    "input": [null, null],
+    "types": ["json \"NULL\""]
+  },
+  {
+    "name": "no-rows",
+    "input": [],
+    "types": [],
+    "differs": "D-001",
+    "duckdb": ["json JSON"]
+  }
+]

@@ -27,7 +27,7 @@ quern stops with an error at each of these.
 
 | What happens | When | What quern says | What to do |
 |---|---|---|---|
-| The query stops | The values of the columns that it uses are more than 1 GB in total. The size of the input does not matter. The 1 GB is not measured yet and may change. | Error `input-too-large`: the row, the largest column and its share | Select fewer columns, or use DuckDB |
+| The query stops | The values of the columns that it uses take more than 1.5 GB of memory. Each value takes at least 64 bytes besides its text, so small values reach the limit first: 10.9 million rows with one number of one digit, or 6.3 million rows with one text of 100 characters. The size of the input does not matter. | Error `input-too-large`: the row, the largest column and its share | Select fewer columns, or use DuckDB |
 | The query stops | A row holds arrays and objects nested more than 126 levels deep, as in DuckDB | Error `input-too-large` | Flatten the input with `jq` |
 | The query stops | Numbers, strings, arrays or nulls follow one another and are not one per line, as in `1 2`. Objects, and arrays of objects, can follow one another in any layout. DuckDB stops too. | Error `input-parse`: the line | Put `jq -c .` in front of quern |
 | The query stops | A row is `NaN` or `Infinity` itself, as in `[1,NaN]`, and not a value in an object. DuckDB stops too. | Error `input-parse`: the row and the line | Put `null` in its place |

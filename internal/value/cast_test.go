@@ -2,6 +2,7 @@ package value
 
 import (
 	"math/big"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -986,5 +987,27 @@ func TestCast_fieldsThatDifferInCase(t *testing.T) {
 	joined, ok := MixType(from, to)
 	if want := `STRUCT(ID BIGINT, id BIGINT, "É" BIGINT, "é" BIGINT)`; !ok || joined.String() != want {
 		t.Errorf("MixType = %s, %v, want %s", joined, ok, want)
+	}
+}
+
+// An object that is empty in every row has the type "NULL" and is not NULL
+// (D-009). It fits every type, as that type does.
+func TestCast_EmptyObject(t *testing.T) {
+	empty := Struct(nil).WithSource("{}")
+	for _, c := range []struct {
+		to   Type
+		want Value
+	}{
+		{NullType, empty},
+		{VarcharType, Varchar("{}")},
+		{JSONType, JSON("{}")},
+		{BigIntType, Null},
+		{ListOf(BigIntType), Null},
+		{StructOf(Field{Name: "a", Type: BigIntType}), Struct([]Value{Null}).WithSource("{}")},
+	} {
+		got, err := Cast(empty, NullType, c.to, nil)
+		if err != nil || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("to %s: %#v, %v, want %#v", c.to, got, err, c.want)
+		}
 	}
 }

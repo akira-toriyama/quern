@@ -225,6 +225,9 @@ func Cast(v Value, from, to Type, z *Zone) (Value, error) {
 	if v.IsNull() || from.Equal(to) {
 		return v, nil
 	}
+	if from.Kind == KindNull {
+		return emptyObject(v, to), nil
+	}
 	fail := func() (Value, error) {
 		target := to.String()
 		if to.Kind == KindNumber {
@@ -386,6 +389,24 @@ func Cast(v Value, from, to Type, z *Zone) (Value, error) {
 	}
 	// What is left converts only to its own type.
 	return v, nil
+}
+
+// emptyObject converts v, an object without a key at a place where no object
+// has one. Such a place has the type "NULL", which fits any other type, so there
+// is no error: what cannot hold an object gets NULL (D-009 in
+// docs/duckdb-differences.md).
+func emptyObject(v Value, to Type) Value {
+	switch to.Kind {
+	case KindVarchar:
+		return Varchar(v.text)
+	case KindJSON:
+		return JSON(v.text)
+	case KindStruct:
+		return Struct(make([]Value, len(to.Fields))).WithSource(v.text)
+	case KindMap:
+		return Map(nil).WithSource(v.text)
+	}
+	return Null
 }
 
 // castInteger converts a whole number to an integer type, a DECIMAL or a

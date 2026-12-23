@@ -96,11 +96,18 @@ const (
 type Type struct {
 	Kind Kind
 	// Elem is the element type of a LIST and the value type of a MAP. KindNumber
-	// says what it means there.
+	// says what it means there. In a JSON it is what the arrays hold, for the
+	// Fields of the objects in them, or nil.
 	Elem *Type
 	// Key is the key type of a MAP.
 	Key *Type
 	// Fields are the fields of a STRUCT, in their order.
+	//
+	// In a JSON that a column of the input has, they are the keys of all objects
+	// at that place: each with the spelling of the input, in the order in which
+	// they first appear, with the type JSON and its own Fields and Elem. A name in
+	// a query is then resolved once for the column and not in each row. They are
+	// not part of the type: Equal and String ignore them.
 	Fields []Field
 	// Width and Scale are the digits of a DECIMAL: in all, and after the point.
 	Width, Scale uint8
@@ -193,7 +200,8 @@ func MapOf(key, val Type) Type {
 	return Type{Kind: KindMap, Key: &key, Elem: &val}
 }
 
-// Equal reports whether t and u are the same type. Allowed does not count.
+// Equal reports whether t and u are the same type. Allowed does not count, and
+// neither do the Fields and the Elem of a JSON.
 func (t Type) Equal(u Type) bool {
 	if t.Kind != u.Kind {
 		return false

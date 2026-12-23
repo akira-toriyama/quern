@@ -242,6 +242,12 @@
     "expect": "unsupported"
   },
   {
+    "name": "large-whole-number-above-a-decimal",
+    "input": [{"n": 10000000000000000000000000000000000000}, {"n": 1}, {"n": 0}],
+    "sql": "select n from stdin where n > 0.5",
+    "expect": "unsupported"
+  },
+  {
     "name": "unicode",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where title = '特設ページを作る'",

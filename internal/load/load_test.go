@@ -69,17 +69,17 @@ func TestRead(t *testing.T) {
 		{
 			name:  "integers keep every digit",
 			input: `[{"n":9007199254740993},{"n":-9223372036854775808},{"n":9223372036854775807}]`,
-			want:  "n BIGINT\n9007199254740993\n-9223372036854775808\n9223372036854775807",
+			want:  "n HUGEINT\n9007199254740993\n-9223372036854775808\n9223372036854775807",
 		},
 		{
-			name:  "an integer past 64 bits makes the column JSON, with its digits kept",
+			name:  "an integer past 64 bits makes the column a HUGEINT, with its digits kept",
 			input: `[{"n":1},{"n":9223372036854775808}]`,
-			want:  "n JSON\n1\n9223372036854775808",
+			want:  "n HUGEINT\n1\n9223372036854775808",
 		},
 		{
-			name:  "a fraction or an exponent makes the column JSON",
+			name:  "a fraction or an exponent makes the column a DOUBLE, printed as it was written",
 			input: `[{"f":1.50,"e":1e2}]`,
-			want:  "f JSON | e JSON\n1.50 | 1e2",
+			want:  "f DOUBLE | e DOUBLE\n1.50 | 1e2",
 		},
 		{
 			name:  "mixed types make the column JSON, and a string keeps its quotes there",
@@ -87,14 +87,14 @@ func TestRead(t *testing.T) {
 			want:  "m JSON\n1\n\"x\"\nNULL",
 		},
 		{
-			name:  "nested values are JSON on one line",
+			name:  "nested values print as JSON on one line",
 			input: "[{\"labels\": [\"a\", \"b\"], \"o\": {\n  \"k\": [1, {\"z\": null}]\n}}]",
-			want:  `labels JSON | o JSON` + "\n" + `["a","b"] | {"k":[1,{"z":null}]}`,
+			want:  `labels VARCHAR[] | o STRUCT(k JSON[])` + "\n" + `["a","b"] | {"k":[1,{"z":null}]}`,
 		},
 		{
 			name:  "an escape in a nested string becomes its character unless JSON needs it",
 			input: `[{"o":["\u65e5\/\ud83d\ude00","\u0022\u005c\u001B\u000A\u007f"]}]`,
-			want:  "o JSON\n" + `["日/😀","\"\\\u001b\n` + "\x7f" + `"]`,
+			want:  "o VARCHAR[]\n" + `["日/😀","\"\\\u001b\n` + "\x7f" + `"]`,
 		},
 		{
 			name:  "string escapes are decoded",
