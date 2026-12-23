@@ -11,8 +11,8 @@ import (
 
 // This file binds what compares two values: the comparison operators, IN,
 // = ANY, LIKE and `x in 'text'`. The types follow DuckDB 2.0.1
-// (value.CompareType), with two differences that docs/duckdb-differences.md
-// lists:
+// (value.CompareType), with three differences that come from
+// docs/duckdb-differences.md:
 //
 //   - D-020: two sides that cannot be brought to one type stop here, and so does
 //     a quoted string that is no value of the type of the other side. DuckDB
@@ -21,6 +21,9 @@ import (
 //     other side. Beside a text it gets a Cast to VARCHAR. Beside a number or a
 //     BOOLEAN the type depends on the row, so the comparison is marked Mixed and
 //     keeps both sides as they are.
+//   - D-011: a HUGEINT beside a DECIMAL is marked Mixed too. DuckDB reads a
+//     column of large whole numbers as a DOUBLE, which it compares with any
+//     DECIMAL. As DECIMAL(38, scale), a HUGEINT of 38 digits would fail.
 
 // side is one operand of a comparison: what it was bound to, and where the
 // query wrote it. The two differ for an alias, which is bound to the expression
@@ -84,15 +87,14 @@ func (b *binder) agree(c comparison) (left, right plan.Expr, mixed bool, err err
 		return nil, nil, false, diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is %s: %s does not order two values of these types",
 			b.text(c.left), a(lt), b.text(c.right), a(rt), c.op).At(c.span)
 	}
-	if lt.Kind == value.KindJSON || rt.Kind == value.KindJSON {
-		switch {
-		case common.Kind == value.KindNumber:
-			return c.left.x, c.right.x, true, nil
-		case c.ordering && (lt.Kind == value.KindUUID || rt.Kind == value.KindUUID):
-			// DuckDB orders the JSON text of the value, with its quotes, against
-			// the UUID. No rule of D-013 says how the two compare.
-			return nil, nil, false, diag.Unsupported(c.span, "the order of a UUID and a value of a column that mixes types")
-		}
+	if common.Kind == value.KindNumber {
+		// No type of a plan holds both sides without rounding one of them.
+		return c.left.x, c.right.x, true, nil
+	}
+	if (lt.Kind == value.KindJSON || rt.Kind == value.KindJSON) && c.ordering && (lt.Kind == value.KindUUID || rt.Kind == value.KindUUID) {
+		// DuckDB orders the JSON text of the value, with its quotes, against the
+		// UUID. No rule of D-013 says how the two compare.
+		return nil, nil, false, diag.Unsupported(c.span, "the order of a UUID and a value of a column that mixes types")
 	}
 	if left, err = b.bring(c, c.left, c.right, common); err != nil {
 		return nil, nil, false, err
@@ -278,20 +280,19 @@ func (b *binder) in(e *ast.In) (plan.Expr, error) {
 		return nil, err
 	}
 	sides := []side{{x, e.X}}
-	mixed := x.Type().Kind == value.KindJSON
 	for _, entry := range e.List {
 		bound, err := b.operand(entry)
 		if err != nil {
 			return nil, err
 		}
 		sides = append(sides, side{bound, entry})
-		mixed = mixed || bound.Type().Kind == value.KindJSON
 	}
-	out := &plan.In{Span: e.Span, Negated: e.Not, Mixed: mixed}
-	if mixed {
+	common, ok := oneType(sides)
+	out := &plan.In{Span: e.Span, Negated: e.Not, Mixed: !ok}
+	if out.Mixed {
 		// Each entry compares with X by the types of the two, as in a comparison
-		// of its own (D-013). The executor converts X for each entry, so only a
-		// quoted string is converted here.
+		// of its own. The executor converts X for each entry, so only a quoted
+		// string is converted here.
 		out.X = settled(x)
 		for _, entry := range sides[1:] {
 			_, right, _, err := b.agree(comparison{span: e.Span, left: sides[0], right: entry})
@@ -304,11 +305,6 @@ func (b *binder) in(e *ast.In) (plan.Expr, error) {
 			out.List = append(out.List, right)
 		}
 		return out, nil
-	}
-	// DuckDB joins the types from the left, each with the next.
-	common := x.Type()
-	for _, entry := range sides[1:] {
-		common, _ = value.CompareType(common, entry.x.Type(), false)
 	}
 	c := comparison{span: e.Span, left: sides[0], right: sides[1]}
 	for i, s := range sides {
@@ -323,6 +319,33 @@ func (b *binder) in(e *ast.In) (plan.Expr, error) {
 		}
 	}
 	return out, nil
+}
+
+// oneType returns the type to which X and every entry of an IN are brought.
+// DuckDB joins the types from the left, each with the next. ok is false where
+// X compares with each entry by the types of the two instead:
+//
+//   - A side is a value of a column that mixes types (D-013).
+//   - X has the type "NULL". The entries then need no common type, and a quoted
+//     string among them is not read as a number. DuckDB answers NULL for
+//     `closed in (1, 'a')` over a column that is null in every row, and does
+//     not convert 'a' (D-020 does not cover such a column).
+//   - The join is no type of a plan (value.KindNumber).
+func oneType(sides []side) (common value.Type, ok bool) {
+	common = sides[0].x.Type()
+	if common.Kind == value.KindNull {
+		return common, false
+	}
+	for _, s := range sides[1:] {
+		t := s.x.Type()
+		if common.Kind == value.KindJSON || t.Kind == value.KindJSON {
+			return common, false
+		}
+		if common, _ = value.CompareType(common, t, false); common.Kind == value.KindNumber {
+			return common, false
+		}
+	}
+	return common, true
 }
 
 // decides returns the side that gives the comparison its type common: the first

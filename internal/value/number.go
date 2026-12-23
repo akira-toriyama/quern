@@ -225,6 +225,24 @@ func (v Value) toNumber() Value {
 	return Double(f).wholeOrDouble()
 }
 
+// wholeAndDecimal reports whether t is the KindNumber in which a HUGEINT is
+// compared with a DECIMAL.
+func wholeAndDecimal(t Type) bool {
+	return t.Kind == KindNumber && t.Elem != nil && t.Elem.Kind == KindHugeInt
+}
+
+// toWideDecimal converts a HUGEINT or a DECIMAL to a value of the KindNumber
+// that wholeAndDecimal names: a DECIMAL as it is, and a HUGEINT as a DECIMAL
+// with no digit after the point. Such a value may have 39 digits, which no
+// DECIMAL type holds. Compare orders two of them by the numbers they are, at any
+// scale.
+func (v Value) toWideDecimal() Value {
+	if v.kind == KindHugeInt {
+		return Decimal(v.hi, v.lo, 0)
+	}
+	return v
+}
+
 // wholeOrDouble returns the HUGEINT that is the same number as v, a HUGEINT or
 // a DOUBLE, and v itself if there is none.
 func (v Value) wholeOrDouble() Value {

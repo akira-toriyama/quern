@@ -99,6 +99,13 @@ func castable(from, to Type) castStatus {
 			return castOK
 		}
 	case KindNumber:
+		if wholeAndDecimal(to) {
+			// Only the two kinds that CompareType pairs in it.
+			if from.Kind == KindHugeInt || from.Kind == KindDecimal {
+				return castOK
+			}
+			break
+		}
 		if from.Kind == KindBoolean || isNumeric(from.Kind) || from.Kind == KindBigNum {
 			return castOK
 		}
@@ -207,7 +214,8 @@ func missingInDuckDB(from, to Kind) bool {
 //
 // Two conversions of a JSON are not those of DuckDB (json.go). To VARCHAR it
 // gives the text inside: 10 for the string "10" as well as for the number.
-// KindNumber takes a JSON, a number or a BOOLEAN.
+// KindNumber takes a JSON, a number or a BOOLEAN, and where it stands for a
+// HUGEINT beside a DECIMAL, those two.
 //
 // The error is a *diag.Error with no Span, for the caller to place: conversion
 // when this value does not convert ('x' to a BIGINT), and what CheckCast
@@ -312,6 +320,9 @@ func Cast(v Value, from, to Type, z *Zone) (Value, error) {
 	case KindJSON:
 		return castToJSON(v, from), nil
 	case KindNumber:
+		if wholeAndDecimal(to) {
+			return v.toWideDecimal(), nil
+		}
 		return v.toNumber(), nil
 	}
 	switch from.Kind {

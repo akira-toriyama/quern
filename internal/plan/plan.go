@@ -211,14 +211,19 @@ const (
 // OpSpan covers the operator alone, so a warning can quote the comparison with
 // `is distinct from` in its place.
 //
-// Mixed says that they are not of one type: one side is a value of a mixed
-// column (type JSON), and the other is a number or a boolean. Each row then
-// compares by the type of the other side. A JSON number compares with a number
-// as numbers, without rounding, and a JSON boolean with a boolean. A JSON
-// string is converted to the type of the other side, and one that cannot be is
-// a conversion error, but only if the comparison reaches the row. Beside a
-// text there is no mark: the binder puts a Cast to VARCHAR around the JSON
-// side.
+// Mixed says that they are not of one type, because the type in which they
+// compare is none that a plan has (value.CompareType gives a value.KindNumber).
+// The executor converts both sides for each row. There are two such pairs:
+//
+//   - One side is a value of a mixed column (type JSON), and the other is a
+//     number or a boolean. Each row then compares by the type of the other side.
+//     A JSON number compares with a number as numbers, without rounding, and a
+//     JSON boolean with a boolean. A JSON string is converted to the type of the
+//     other side, and one that cannot be is a conversion error, but only if the
+//     comparison reaches the row. Beside a text there is no mark: the binder
+//     puts a Cast to VARCHAR around the JSON side.
+//   - One side is a HUGEINT and the other a DECIMAL. They compare as the
+//     numbers they are, and no HUGEINT is too large for that.
 type Compare struct {
 	Span        diag.Span
 	OpSpan      diag.Span
@@ -268,7 +273,9 @@ type IsBool struct {
 
 // In is `X IN (List…)`, or `X NOT IN (List…)` when Negated is set. X and every
 // entry of List have one type, unless Mixed is set: then X compares with each
-// entry as the sides of a Compare that is marked Mixed.
+// entry in the type that value.CompareType gives the two, and the executor
+// converts both. The binder sets it where a Compare would be marked Mixed, and
+// for an X of the type "NULL", whose entries need no common type.
 type In struct {
 	Span    diag.Span
 	X       Expr

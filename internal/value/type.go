@@ -89,6 +89,10 @@ const (
 	// Table column has it. A value cast to it is a HUGEINT if it is a whole
 	// number in the range of one, and otherwise a DOUBLE. Elem is BOOLEAN if the
 	// other side is one, and then a string such as "true" is converted too.
+	//
+	// Elem is HUGEINT where a HUGEINT is compared with a DECIMAL. A value cast
+	// to that one is a DECIMAL with every digit of the number, also past the 38
+	// that a DECIMAL type holds, so neither side is rounded and none fails.
 	KindNumber
 )
 

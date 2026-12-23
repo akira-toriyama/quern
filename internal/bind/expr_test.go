@@ -11,7 +11,8 @@ import (
 )
 
 // typed is an input with a column of each type that an expression can meet. mix
-// is a column that mixes types, and mixes is a list of such values.
+// is a column that mixes types, and mixes is a list of such values. big is a
+// column of whole numbers of which one is past a BIGINT.
 var typed = stdin(
 	field("id", value.VarcharType),
 	field("lane", value.VarcharType),
@@ -28,6 +29,8 @@ var typed = stdin(
 	field("closed", value.NullType),
 	field("mix", value.JSONType),
 	field("mixes", value.ListOf(value.JSONType)),
+	field("big", value.HugeIntType),
+	field("bigs", value.ListOf(value.HugeIntType)),
 )
 
 // zoned is typed in a time zone, in which a time without an offset is read.
@@ -38,8 +41,10 @@ func zoned() Source {
 }
 
 // The plan of each kind of expression: the types that the two sides of a
-// comparison are brought to, the casts that the query did not write, and where a
-// column that mixes types is compared by the row (mixed).
+// comparison are brought to, the casts that the query did not write, and where
+// the executor converts the two sides instead (mixed): a column that mixes
+// types beside a number, a HUGEINT beside a DECIMAL, and an IN whose left side
+// is null in every row.
 func TestBind_Expressions(t *testing.T) {
 	cases := []struct{ sql, want string }{
 		{"select 1, -2, 1.5, 'a', true, null from stdin",
@@ -108,6 +113,12 @@ func TestBind_Expressions(t *testing.T) {
 			"id=id#0:VARCHAR | where (((mix#13~>DATE = due#5) and (mix#13~>VARCHAR = u#7~>VARCHAR)) and (mix#13 is distinct from 1:INTEGER mixed))"},
 		{"select id from stdin where 'a' = any(mixes) and 1 = any(mixes) and mix = any(tags) and mix = any(ns) and o.p = 'http' and o.p > 1",
 			"id=id#0:VARCHAR | where (((((('a' = any(mixes#14~>VARCHAR[])) and (1:INTEGER = any(mixes#14) mixed)) and (mix#13~>VARCHAR = any(tags#8))) and (mix#13 = any(ns#9) mixed)) and (o#11.p#1~>VARCHAR = 'http')) and (o#11.p#1 > 1:INTEGER mixed))"},
+		{"select id from stdin where closed in (1, 'a') and closed not in (n, due) and null in ('a', 1)",
+			"id=id#0:VARCHAR | where (((closed#12 in (1:INTEGER, 'a') mixed) and (closed#12 not in (n#2, due#5) mixed)) and (null:\"NULL\" in ('a', 1:INTEGER) mixed))"},
+		{"select id from stdin where big > 0.5 and 1.0 = big and big is distinct from 2.5 and big = 1 and big > f and big = '3'",
+			"id=id#0:VARCHAR | where ((((((big#15 > 0.5:DECIMAL(2,1) mixed) and (1.0:DECIMAL(2,1) = big#15 mixed)) and (big#15 is distinct from 2.5:DECIMAL(2,1) mixed)) and (big#15 = 1:HUGEINT)) and (big#15~>DOUBLE > f#3)) and (big#15 = 3:HUGEINT))"},
+		{"select id from stdin where big in (1, 0.5) and 2.5 in (n, big) and big in (1, '2') and 0.5 = any(bigs) and big = any(ns)",
+			"id=id#0:VARCHAR | where (((((big#15 in (1:INTEGER, 0.5:DECIMAL(2,1)) mixed) and (2.5:DECIMAL(2,1) in (n#2, big#15) mixed)) and (big#15 in (1:HUGEINT, 2:HUGEINT))) and (0.5:DECIMAL(2,1) = any(bigs#16) mixed)) and (big#15 = any(ns#9~>HUGEINT[])))"},
 		{"select coalesce(mix, '-'), coalesce(mix, 0), lower(mix), list_contains(mixes, 'a'), list_contains(mixes, 1), mix::varchar from stdin order by mix",
 			"COALESCE(mix, '-')=coalesce(mix#13~>VARCHAR, '-'):VARCHAR, COALESCE(mix, 0)=coalesce(mix#13, 0:JSON):JSON, lower(mix)=lower(mix#13~>VARCHAR):VARCHAR, list_contains(mixes, 'a')=list_contains(mixes#14~>VARCHAR[], 'a'):BOOLEAN, list_contains(mixes, 1)=list_contains(mixes#14, 1:INTEGER):BOOLEAN, CAST(mix AS VARCHAR)=mix#13::VARCHAR:VARCHAR | sort mix#13"},
 	}
@@ -275,9 +286,6 @@ func TestBind_ExpressionErrors(t *testing.T) {
 			"", nil},
 		{"select id, «lower(n)» from stdin", "type-mismatch",
 			"lower does not take (BIGINT): write lower(text); write ::varchar after a value that is not a text",
-			"", nil},
-		{"select id from stdin where «closed in (1, 'a')»", "type-mismatch",
-			"1 is an INTEGER, and 'a' is not a number",
 			"", nil},
 	}
 	for _, c := range cases {
