@@ -1,0 +1,8 @@
+[
+  {"id":1,"note":"x","list":[1],"obj":{"a":1}},
+  {"id":2,"note":"","list":[],"obj":{}},
+  {"id":3,"note":null,"list":null,"obj":null},
+  {"id":4},
+  null,
+  {"id":5,"note":"","list":[null,2],"obj":{"a":null}}
+]

@@ -1,0 +1,21 @@
+name	type	count	missing	nulls	empty	values	note
+id	VARCHAR	2	0	0	0	'a' (1), 'b' (1)	
+form	STRUCT	2	0	0	0		
+form."First Name"	VARCHAR	2	0	0	0	'Ann' (1), 'Bob' (1)	
+form."Last Name"	VARCHAR	2	0	0	0	'Lee' (1), 'Kim' (1)	
+form.street	VARCHAR	2	0	0	0	'Mill Road 1' (1), 'Mill Road 2' (1)	
+form.city	VARCHAR	2	0	0	0	'Ulm' (2)	
+form.zip	VARCHAR	2	0	0	0	'89073' (1), '89075' (1)	
+form.country	VARCHAR	2	0	0	0	'DE' (2)	
+form.phone	VARCHAR	2	0	0	0	'0731-1' (1), '0731-3' (1)	
+form.fax	VARCHAR	2	1	0	0	'0731-2' (1)	
+form.mail	VARCHAR	2	0	0	0	'ann@example.com' (1), 'bob@example.com' (1)	
+form.web	VARCHAR	2	1	0	0	'example.com' (1)	
+form."tax-id"	VARCHAR	2	0	0	0	'DE1' (1), 'DE2' (1)	
+form.note	VARCHAR	2	1	0	1	'' (1)	
+created	STRUCT	2	0	0	0		
+created.by	VARCHAR	2	0	0	0	'ann' (2)	
+created.at	DATE	2	0	0	0	'2026-12-01' (1), '2026-12-03' (1)	read as %Y-%m-%d
+updated	STRUCT	2	0	0	0		
+updated.by	VARCHAR	2	0	0	0	'bob' (1), 'ann' (1)	
+updated.at	DATE	2	0	0	0	'2026-12-02' (1), '2026-12-03' (1)	read as %Y-%m-%d

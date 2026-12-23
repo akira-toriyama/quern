@@ -79,7 +79,8 @@ type scanner struct {
 	alone error
 
 	// nested reads a member or an element of a nested value. It is a field so
-	// that not every array and object makes a new method value.
+	// that not every array and object makes a new method value, and so that
+	// reader.remember can put its own in its place.
 	nested func(level int) error
 }
 

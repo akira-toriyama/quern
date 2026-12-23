@@ -1,0 +1,4 @@
+[
+  {"id":"a","form":{"First Name":"Ann","Last Name":"Lee","street":"Mill Road 1","city":"Ulm","zip":"89073","country":"DE","phone":"0731-1","fax":"0731-2","mail":"ann@example.com","web":"example.com","tax-id":"DE1","note":""},"created":{"by":"ann","at":"2026-12-01"},"updated":{"by":"bob","at":"2026-12-02"}},
+  {"id":"b","form":{"First Name":"Bob","Last Name":"Kim","street":"Mill Road 2","city":"Ulm","zip":"89075","country":"DE","phone":"0731-3","mail":"bob@example.com","tax-id":"DE2"},"created":{"by":"ann","at":"2026-12-03"},"updated":{"by":"ann","at":"2026-12-03"}}
+]

@@ -3,6 +3,7 @@ package load
 import (
 	"bytes"
 	"encoding/json/jsontext"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -13,6 +14,7 @@ func FuzzRead(f *testing.F) {
 	for _, seed := range []string{
 		`[{"a":[1,-0.5e+3,"\u65e5\n\\",true,null],"b":{"c":{}}},{"a":"x"}]`,
 		"{\"a\":1}\r\n{\"a\":nan,}\n", "[1,]\n[2]", "\ufeff[{\"\":\"\\ud83d\\ude00\"}]",
+		`[{"o":{"a":[[{"b":1}],{"c":2}]}},{"o":[{"a":3}]}]`, `[{"a":{"b":1}},[{"a":2}],3]`,
 		"warning\n[1]", `[{"a":1,"a":2}]`, `{"a":"`, "[-inf,1]", "[\"\xe9\"]", "null", " ", "1 2",
 	} {
 		f.Add([]byte(seed))
@@ -25,6 +27,25 @@ func FuzzRead(f *testing.F) {
 		}
 		if err == nil && shape(in) != shape(again) {
 			t.Fatalf("at once:\n%s\nin 1 byte:\n%s", shape(in), shape(again))
+		}
+
+		// The keys inside a column that is left out are those in the type that it has
+		// when it is kept.
+		without, errWithout := Read(bytes.NewReader(input), Options{Columns: []string{}})
+		if text(err) != text(errWithout) {
+			t.Fatalf("with every column: %v\nwith none: %v", err, errWithout)
+		}
+		if err == nil && !without.InnerCut {
+			var inType, inner []string
+			for _, column := range in.Table.Columns {
+				inType = append(inType, typePaths(column.Type, []Step{{Key: column.Name}})...)
+			}
+			for _, key := range without.Inner {
+				inner = append(inner, pathText(key.Path))
+			}
+			if !slices.Equal(inner, inType) {
+				t.Fatalf("the keys inside are %q, and in the types %q", inner, inType)
+			}
 		}
 
 		// Rows that mix types keep a value as text. JSON of the standard library

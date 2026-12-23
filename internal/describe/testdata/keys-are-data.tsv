@@ -1,0 +1,8 @@
+name	type	count	missing	nulls	empty	values	note
+{}	STRUCT	3	0	0	0		stands for 3 keys: "2026-12-14", "2026-12-15", "2026-12-16"
+{}.open	BIGINT	3	0	0	0	4 (1), 2 (1), 7 (1)	
+{}.closed	BIGINT	3	1	0	0	1 (1), 0 (1)	
+{}.by	STRUCT	3	1	0	0		
+{}.by.ann	BIGINT	2	0	0	0	3 (1), 2 (1)	
+{}.by.bob	BIGINT	2	1	0	0	1 (1)	
+{}.note	VARCHAR	3	2	0	0	'first day of the sale' (1)	
