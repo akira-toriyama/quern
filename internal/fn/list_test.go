@@ -60,6 +60,7 @@ var listCases = []callCase{
 	{"list_sort(nums, null)", `"NULL" [null,null,null]`, ""},
 	{"list_sort(nums, 'asc', null)", `"NULL" [null,null,null]`, ""},
 	{"list_sort(nums, 'up')", "", diag.SQLSyntax},
+	{"list_sort(nums, 'order default')", "", diag.SQLSyntax},
 	{"list_sort(nums, 'asc', 'first')", "", diag.SQLSyntax},
 	{"list_sort(nums, 1)", "", diag.TypeMismatch},
 	{"list_sort(nums, day)", "", diag.TypeMismatch},

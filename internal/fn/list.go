@@ -226,13 +226,13 @@ func bindListSort(args []Operand) (*Impl, error) {
 		}
 		impl.Params = append(impl.Params, value.VarcharType)
 		null = null || c.IsNull()
-		switch order := strings.ToUpper(strings.ReplaceAll(c.Str(), "_", " ")); {
-		case c.IsNull(), order == "DEFAULT", order == "ORDER DEFAULT":
+		switch order := strings.ToUpper(c.Str()); {
+		case c.IsNull(), order == "DEFAULT", order == "ORDER_DEFAULT":
 		case i == 0 && (order == "ASC" || order == "ASCENDING"):
 		case i == 0 && (order == "DESC" || order == "DESCENDING"):
 			desc = true
-		case i == 1 && order == "NULLS LAST":
-		case i == 1 && order == "NULLS FIRST":
+		case i == 1 && (order == "NULLS LAST" || order == "NULLS_LAST"):
+		case i == 1 && (order == "NULLS FIRST" || order == "NULLS_FIRST"):
 			nullsFirst = true
 		default:
 			choice := [...]string{"'asc' or 'desc'", "'nulls first' or 'nulls last'"}[i]
