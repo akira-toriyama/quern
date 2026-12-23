@@ -390,7 +390,7 @@ type errorCase struct {
 }
 
 // checkErrors parses each case and compares its error. A hint is a query to run
-// next, so it must parse.
+// next, so it must parse, or else a command.
 func checkErrors(t *testing.T, kind diag.Kind, cases []errorCase, sameMessage func(got, want string) bool) {
 	t.Helper()
 	for _, c := range cases {
@@ -418,7 +418,7 @@ func checkErrors(t *testing.T, kind diag.Kind, cases []errorCase, sameMessage fu
 			if de.Hint != c.hint {
 				t.Errorf("Hint = %q, want %q", de.Hint, c.hint)
 			}
-			if de.Hint == "" {
+			if de.Hint == "" || strings.HasPrefix(de.Hint, "quern ") {
 				return
 			}
 			if _, err := Parse(de.Hint); err != nil {
@@ -667,7 +667,12 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		{"select id from «(»values (1)) t(id)", "a subquery in FROM", ""},
 		{"select id from «stdin.range»(3)", "a function in FROM", ""},
 		{"select range from «main.range»(3)", "a function in FROM", ""},
-		{"select id from «'tasks.json'»", "a file as the table (quern reads the JSON from standard input)", "select id from stdin"},
+		{"select id from «'tasks.json'» where n = 1", "a file as the table (quern reads the JSON from standard input)", `quern "select id from stdin where n = 1" < tasks.json`},
+		{`select "a b" from «'my dir/a.json'» t where t.id = 'x'`, "a file as the table (quern reads the JSON from standard input)", `quern 'select "a b" from stdin t where t.id = '\''x'\''' < "my dir/a.json"`},
+		{`select id from «"~/tasks.JSON"»`, "a file as the table (quern reads the JSON from standard input)", "quern \"select id from stdin\" < ~/tasks.JSON"},
+		{"select id from «out.tasks.ndjson» as t", "a file as the table (quern reads the JSON from standard input)", `quern "select id from stdin as t" < out.tasks.ndjson`},
+		{"select id from «'logs/*.json'»", "a file as the table (quern reads the JSON from standard input)", ""},
+		{"select id from «'https://example.com/a.json'»", "a file as the table (quern reads the JSON from standard input)", ""},
 		{"select id from «t:» stdin", "a table alias in front of the table", ""},
 		{"select id from stdin t«(»id)", "a list of column names after a table alias", ""},
 		{"select id from stdin «tablesample» 50%", "TABLESAMPLE", ""},
