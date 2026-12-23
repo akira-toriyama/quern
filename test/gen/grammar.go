@@ -284,8 +284,6 @@ func (g *maker) sides(ordering bool, n int) (*node, []*node, bool) {
 		return left, []*node{other.node}, true
 	case k == kText && o.node.typ.numeric && !ordering && chance(g.r, 0.3):
 		// DuckDB converts the column to the type of the number.
-		k = kInt
-		values = nil
 		var right []*node
 		for range n {
 			right = append(right, leaf(scalar(kInt), oneOf(g.r, []string{"10", "9", "7", "2", "0"})))

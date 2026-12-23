@@ -31,7 +31,7 @@ func (d *DuckDB) RunAll(ctx context.Context, queries []Query) ([]*Result, error)
 	if err != nil {
 		return nil, fmt.Errorf("oracle: %w", err)
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	script, err := d.script(dir, queries)
 	if err != nil {
 		return nil, fmt.Errorf("oracle: write the input: %w", err)
