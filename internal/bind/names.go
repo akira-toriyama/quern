@@ -219,6 +219,12 @@ func (b *binder) alias(name ast.Ident) (plan.Expr, error) {
 // output returns the column of the result that `x` or `alias.x` in ORDER BY
 // means, or nil if there is none. One with the same spelling goes first, and an
 // alias goes before the column of the input whose name it has.
+//
+// A column that the result has twice under its own name is none of them. DuckDB
+// then reads the name as the select list does (OrderBinder in
+// src/planner/expression_binder/order_binder.cpp takes such a column only if it
+// is the only one), so `alias.x` is the field x of a column called alias, or an
+// error.
 func (b *binder) output(path []ast.Ident) (plan.Expr, error) {
 	name, ok := aliasName(path)
 	if !ok {
@@ -226,9 +232,13 @@ func (b *binder) output(path []ast.Ident) (plan.Expr, error) {
 	}
 	for _, isAlias := range [...]bool{true, false} {
 		for _, o := range slices.Backward(b.outputs) {
-			if o.isAlias == isAlias && o.name == name.Name {
-				return o.expr, nil
+			if o.isAlias != isAlias || o.name != name.Name {
+				continue
 			}
+			if !isAlias && b.twice(o.name) {
+				return nil, nil
+			}
+			return o.expr, nil
 		}
 	}
 	var alias plan.Expr
@@ -249,12 +259,24 @@ func (b *binder) output(path []ast.Ident) (plan.Expr, error) {
 		return nil, ambiguous(name, "columns of the result", several)
 	case alias != nil:
 		return alias, nil
-	case len(several) == 1:
+	case len(several) == 1 && !b.twice(several[0]):
 		// It is a column of the input, and that may have one with this very
 		// spelling that is not in the result.
 		return b.single(name)
 	}
 	return nil, nil
+}
+
+// twice reports whether the result has the column of the input called name more
+// than once under that name.
+func (b *binder) twice(name string) bool {
+	n := 0
+	for _, o := range b.outputs {
+		if !o.isAlias && o.name == name {
+			n++
+		}
+	}
+	return n > 1
 }
 
 // field binds `x.name`, which is at span.
@@ -330,6 +352,10 @@ func (b *binder) element(x plan.Expr, e *ast.Index) (plan.Expr, error) {
 	switch {
 	case err != nil:
 		return nil, err
+	case n.IsNull() && t.Kind == value.KindList:
+		// As in DuckDB, where the type is that of the element for a text and for a
+		// value of a column that mixes types.
+		return null(e.Span, value.NullType), nil
 	case n.IsNull() || t.Kind == value.KindNull && n.Int64() != 0:
 		return null(e.Span, elem), nil
 	case n.Int64() == 0 && t.Kind != value.KindVarchar:

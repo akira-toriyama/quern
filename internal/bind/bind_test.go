@@ -200,6 +200,7 @@ func dumpExpr(e plan.Expr) string {
 }
 
 func TestBind(t *testing.T) {
+	aliasColumn := stdin(field("alias", value.StructOf(field("a", value.DateType))), field("a", value.BigIntType))
 	cases := []struct {
 		name string
 		src  Source
@@ -239,7 +240,7 @@ func TestBind(t *testing.T) {
 		{"an element of a mixed list", stdin(field("m", value.Type{Kind: value.KindJSON, Elem: new(mixed(field("Key", value.JSONType)))})),
 			"select m[1].key from stdin", "(m[1]).\"key\"=m#0[1].Key:JSON"},
 		{"no first character of a text", board, "select lane[0] from stdin", "lane[0]=lane#1[0]:VARCHAR"},
-		{"a NULL index", board, "select tags[null], meta[null] from stdin", "tags[NULL]=null:VARCHAR, meta[NULL]=null:JSON"},
+		{"a NULL index", board, "select tags[null], meta[null], lane[null] from stdin", `tags[NULL]=null:"NULL", meta[NULL]=null:JSON, lane[NULL]=null:VARCHAR`},
 
 		{"the star of the table", both, "select stdin.* exclude (o, m) from stdin", "id=id#0:BIGINT, ID=ID#1:BIGINT, x=x#2:BIGINT"},
 		{"the star of an alias", both, "select T.* exclude (t.O, m), x from stdin t", "id=id#0:BIGINT, ID=ID#1:BIGINT, x=x#2:BIGINT, x=x#2:BIGINT"},
@@ -269,6 +270,10 @@ func TestBind(t *testing.T) {
 		{"order by the last alias of a name", board, "select n as a, lane as a from stdin order by a", "a=n#2:BIGINT, a=lane#1:VARCHAR | sort lane#1"},
 		{"order by a column in another case and not the alias before it", board, "select n as id, ID, alias.id as x from stdin order by id", "id=n#2:BIGINT, id=id#0:VARCHAR, x=id#0:VARCHAR | sort id#0"},
 		{"order by an alias and not the column beside it", board, "select id, n as id from stdin order by id", "id=id#0:VARCHAR, id=n#2:BIGINT | sort n#2"},
+		{"order by a column that the result has twice", board, "select id, stdin.id, ID from stdin order by id, alias.ID", "id=id#0:VARCHAR, id=id#0:VARCHAR, id=id#0:VARCHAR | sort id#0, id#0"},
+		{"a column twice in the result is not behind the word alias", aliasColumn, "select a, a from stdin order by alias.a, alias.A", "a=a#1:BIGINT, a=a#1:BIGINT | sort alias#0.a#0, alias#0.a#0"},
+		{"a column of a star and once more is not behind the word alias", aliasColumn, "select *, a from stdin order by alias.a", "alias=alias#0:STRUCT(a DATE), a=a#1:BIGINT, a=a#1:BIGINT | sort alias#0.a#0"},
+		{"a column once in the result is behind the word alias", aliasColumn, "select a, a as b from stdin order by alias.a", "a=a#1:BIGINT, b=a#1:BIGINT | sort a#1"},
 		{"inside an expression a column goes first", board, "select steps as tags, facet as f from stdin order by tags[1], (f).workspace",
 			"tags=steps#5:STRUCT(\"text\" VARCHAR, done BOOLEAN)[], f=facet#4:STRUCT(workspace VARCHAR, tags VARCHAR[], frame STRUCT(w DOUBLE)) | sort tags#3[1], facet#4.workspace#0"},
 
@@ -446,6 +451,8 @@ func TestBind_Errors(t *testing.T) {
 		{board, "select id as y, «y» as y from stdin", diag.ColumnNotFound, `"y" means the last alias of that name, which only the items after it can use, and there is no column of that name`, "", names("closed")},
 		{board, "select alias.«y», id as y from stdin", diag.ColumnNotFound, `"y" means the last alias of that name, which only the items after it can use, and there is no column of that name`, "", names("closed")},
 		{board, "select facet.workspace from stdin order by «workspace»", diag.ColumnNotFound, `column "workspace" not found in stdin`, "", names("closed")},
+		{board, "select id, id from stdin order by «alias».id", diag.ColumnNotFound, `"alias" is neither a column nor the table stdin`, "", names("tags", "closed")},
+		{board, "select *, id from stdin order by «alias».ID", diag.ColumnNotFound, `"alias" is neither a column nor the table stdin`, "", names("tags", "closed")},
 
 		{both, "select «Id» from stdin", diag.ColumnNotFound, `"Id" could be any of ` + allColumns + ` ("id", "ID"): use the spelling of one of them`, "", names("id", "ID")},
 		{both, "select stdin.«Id» from stdin", diag.ColumnNotFound, `"Id" could be any of ` + allColumns + ` ("id", "ID"): use the spelling of one of them`, "", names("id", "ID")},
