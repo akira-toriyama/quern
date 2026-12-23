@@ -26,19 +26,22 @@ type sheet struct {
 	names []string
 	index map[string]int
 	// kept says for each column whether its values are kept, and size how much
-	// memory they take.
-	kept []bool
-	size []int64
-	rows [][]cell
+	// memory they take. used says whether the query uses the column, and has how
+	// many rows have it.
+	kept, used []bool
+	size       []int64
+	has        []int
+	rows       [][]cell
 	// block is where the cells of the next rows go.
 	block []cell
 	// others is the number of rows that are neither an object nor null.
 	others int
+	inner  innerKeys
 }
 
 // column returns the number of the column called name, which is probably the
 // one after the column guess.
-func (sh *sheet) column(name []byte, guess int, keep func(string) bool) int {
+func (sh *sheet) column(name []byte, guess int, keep func(string) (kept, used bool)) int {
 	if guess < len(sh.names) && sh.names[guess] == string(name) {
 		return guess
 	}
@@ -50,8 +53,11 @@ func (sh *sheet) column(name []byte, guess int, keep func(string) bool) int {
 		}
 		sh.index[string(name)] = col
 		sh.names = append(sh.names, string(name))
-		sh.kept = append(sh.kept, keep(string(name)))
+		kept, used := keep(string(name))
+		sh.kept = append(sh.kept, kept)
+		sh.used = append(sh.used, used)
 		sh.size = append(sh.size, 0)
+		sh.has = append(sh.has, 0)
 	}
 	return col
 }
@@ -113,19 +119,28 @@ type reader struct {
 
 	order order
 
+	// node is where the keys of the value that is being read are remembered, or
+	// nil if they are not. See inner.go.
+	node *node
+
 	// The callbacks of the scanner, as fields for the reason of scanner.nested.
-	onRow, onCell, onStep, onElement func(level int) error
+	// onNested is what scanner.nested is apart from when it is onInner.
+	onRow, onCell, onStep, onElement, onNested, onInner func(level int) error
 }
 
 func newReader(r io.Reader, opts Options, limit int64) *reader {
 	rd := &reader{scanner: newScanner(r, limit), opts: opts}
 	rd.all = opts.uses(valuesColumn) && len(opts.Exclude) == 0
 	rd.onRow, rd.onCell, rd.onStep = rd.element, rd.cell, rd.step
+	rd.onNested, rd.onInner = rd.nested, rd.inner
 	rd.onElement = func(level int) error { return rd.readRow(&rd.here.sheet, level+1) }
 	return rd
 }
 
-func (rd *reader) keep(name string) bool { return rd.all || rd.opts.uses(name) }
+func (rd *reader) keep(name string) (kept, used bool) {
+	used = rd.opts.uses(name)
+	return rd.all || used, used
+}
 
 var byteOrderMark = []byte("\ufeff")
 
@@ -254,6 +269,7 @@ func (rd *reader) readRow(sh *sheet, at int) error {
 			return err
 		}
 		rd.last = '{'
+		sh.inner.rows.objects++
 		sh.add(rd.cells)
 		return nil
 	}
@@ -266,11 +282,14 @@ func (rd *reader) readRow(sh *sheet, at int) error {
 		return nil
 	}
 	sh.others++ // before the value, because tooLarge asks for it
+	var err error
 	if rd.all {
 		rd.to = toKept
+		err = rd.value(at)
+		rd.to = nowhere
+	} else {
+		err = rd.remember(&sh.inner.rows, at)
 	}
-	err := rd.value(at)
-	rd.to = nowhere
 	if err == nil {
 		err = rd.checkSize()
 	}
@@ -287,8 +306,9 @@ func (rd *reader) cell(at int) error {
 	columns := len(sh.names)
 	col := sh.column(rd.key, rd.next, rd.keep)
 	rd.next = col + 1
+	sh.has[col]++
 	if !sh.kept[col] {
-		return rd.value(at + 1)
+		return rd.columnValue(col, at+1)
 	}
 	if len(sh.names) > columns {
 		rd.kept.size += placeSize
@@ -296,7 +316,7 @@ func (rd *reader) cell(at int) error {
 	rd.to = toKept
 	before := rd.kept.size
 	rd.kept.size += cellSize
-	err := rd.value(at + 1)
+	err := rd.columnValue(col, at+1)
 	rd.to = nowhere
 	sh.size[col] += rd.kept.size - before
 	if err != nil {
@@ -304,6 +324,19 @@ func (rd *reader) cell(at int) error {
 	}
 	rd.cells = append(rd.cells, cell{col: col, text: rd.kept.take()})
 	return rd.checkSize()
+}
+
+// columnValue reads a value of a column, and remembers the keys inside it if the
+// query does not use the column.
+func (rd *reader) columnValue(col, level int) error {
+	if !rd.atNested() {
+		return rd.value(level)
+	}
+	if rd.sheet.used[col] {
+		rd.sheet.inner.passed = true
+		return rd.value(level)
+	}
+	return rd.remember(rd.sheet.inner.column(col), level)
 }
 
 // descend reads a value on the way to the rows, at the step rd.here of the
