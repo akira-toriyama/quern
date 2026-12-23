@@ -166,7 +166,8 @@ func TestCommand_GivesTheSameAnswer(t *testing.T) {
 }
 
 // RunAll gives what Run gives: for a query that DuckDB refuses before it runs and
-// one that it refuses at a row, for no rows, and when the input changes.
+// one that it refuses at a row, for no rows, when the input changes, and for a
+// condition that DuckDB answers in another way over a table.
 //
 // bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestRunAll(t *testing.T) {
@@ -181,6 +182,7 @@ func TestRunAll(t *testing.T) {
 		{JSON: `[{"n":`, SQL: "select n from stdin"},
 		{Input: "testdata/parity/inputs/rare-key.json", SQL: "select meta from stdin limit 1", DefaultReader: true},
 		{Input: "testdata/parity/inputs/rare-key.json", SQL: "select meta from stdin limit 1"},
+		{JSON: `[{"id":null,"size":{"tags":1e3}},{"id":14,"size":{"owner":true}}]`, SQL: "select size as x1 from stdin where size.owner"},
 		{JSON: `[{"v":["x",1,null,"NULL","a\"NULL"]}]`, SQL: "select v from stdin"},
 	}
 	got, err := db.RunAll(t.Context(), queries)

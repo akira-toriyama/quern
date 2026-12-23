@@ -22,8 +22,10 @@ import (
 //
 // The answers are those of Run. DuckDB prints its errors to another stream, so
 // RunAll asks Run again for each query that DuckDB refused: it is slow if there
-// are many of them. The input is a table here and a view there, which changes no
-// result that is there.
+// are many of them. The input is a view, as it is for Run, and DuckDB reads the
+// file again for each query. Over a table, DuckDB 2.0.1 keeps the rows where
+// `size.owner` is NULL for `select size from stdin where size.owner`, if some
+// object has no key owner.
 //
 // The SQL of a query is one statement without a semicolon at the end.
 func (d *DuckDB) RunAll(ctx context.Context, queries []Query) ([]*Result, error) {
@@ -79,7 +81,7 @@ func (d *DuckDB) RunAll(ctx context.Context, queries []Query) ([]*Result, error)
 // with it.
 const mark = "@"
 
-// script is what the process reads: each input as a table, and each query with
+// script is what the process reads: each input as a view, and each query with
 // its DESCRIBE after a mark. The inputs go to files in dir.
 func (d *DuckDB) script(dir string, queries []Query) (io.Reader, error) {
 	var b bytes.Buffer
@@ -93,7 +95,7 @@ func (d *DuckDB) script(dir string, queries []Query) (io.Reader, error) {
 				}
 			}
 			// Without the drop, a bad input would leave the one before it.
-			fmt.Fprintf(&b, "drop table if exists stdin;\ncreate table stdin as %s;\n", q.read(path))
+			fmt.Fprintf(&b, "drop view if exists stdin;\ncreate view stdin as %s;\n", q.read(path))
 		}
 		fmt.Fprintf(&b, ".print %s%d\n%s\n;\ndescribe %s\n;\n", mark, i, q.SQL, q.SQL)
 	}
