@@ -85,8 +85,8 @@ func TestCells(t *testing.T) {
 		tsv  string
 		json string
 	}{
-		{name: "null", typ: value.VarcharType, v: value.Null, tsv: "NULL", json: "null"},
-		{name: "null in a column that is always null", typ: value.NullType, v: value.Null, tsv: "NULL", json: "null"},
+		{name: "null", typ: value.VarcharType, v: value.Null, tsv: `\N`, json: "null"},
+		{name: "null in a column that is always null", typ: value.NullType, v: value.Null, tsv: `\N`, json: "null"},
 		{name: "the string NULL", typ: value.VarcharType, v: value.Varchar("NULL"), tsv: "NULL", json: `"NULL"`},
 		{name: "the empty string", typ: value.VarcharType, v: value.Varchar(""), tsv: "", json: `""`},
 		{
@@ -122,7 +122,7 @@ func TestCells(t *testing.T) {
 		{name: "list", typ: value.ListOf(value.VarcharType), v: value.List([]value.Value{value.Varchar("a\nb"), value.Null}), tsv: `["a\nb",null]`, json: `["a\nb",null]`},
 		{name: "empty list", typ: value.ListOf(value.JSONType), v: value.List(nil), tsv: "[]", json: "[]"},
 		{name: "list of json with a null", typ: value.ListOf(value.JSONType), v: value.List([]value.Value{value.JSON(`"a"`), value.JSON("1"), value.Null}), tsv: `["a",1,null]`, json: `["a",1,null]`},
-		{name: "null in place of a list", typ: value.ListOf(value.VarcharType), v: value.Null, tsv: "NULL", json: "null"},
+		{name: "null in place of a list", typ: value.ListOf(value.VarcharType), v: value.Null, tsv: `\N`, json: "null"},
 		{
 			name: "struct", typ: person, v: value.Struct([]value.Value{value.Varchar("石"), value.List([]value.Value{value.BigInt(1), value.BigInt(2)})}),
 			tsv: `{"name":"石","k\"":[1,2]}`, json: `{"name":"石","k\"":[1,2]}`,
@@ -163,13 +163,75 @@ func TestCells(t *testing.T) {
 	}
 }
 
-// In TSV a NULL and the string NULL are the same text. JSON tells them apart.
-func TestJSON_TellsNullFromTheStringNULL(t *testing.T) {
-	null, text := table(value.VarcharType, value.Null), table(value.VarcharType, value.Varchar("NULL"))
-	checkRender(t, "TSV of NULL", TSV, null, "v\nNULL\n", Report{})
-	checkRender(t, "TSV of the string", TSV, text, "v\nNULL\n", Report{})
-	checkRender(t, "JSON of NULL", JSON, null, "[{\"v\":null}]\n", Report{})
-	checkRender(t, "JSON of the string", JSON, text, "[{\"v\":\"NULL\"}]\n", Report{})
+// No string looks like a NULL, in either format. This is D-027 of
+// docs/duckdb-differences.md, which the comparison with DuckDB cannot show.
+func TestNull_IsNoString(t *testing.T) {
+	tab := table(value.VarcharType, value.Null, value.JSONNull, value.Varchar("NULL"), value.Varchar(""), value.Varchar(`\N`), value.Varchar("null"))
+	checkRender(t, "TSV", TSV, tab, "v\n"+`\N`+"\n"+`\N`+"\nNULL\n\n"+`\\N`+"\nnull\n", Report{})
+	checkRender(t, "JSON", JSON, tab, `[{"v":null},
+{"v":null},
+{"v":"NULL"},
+{"v":""},
+{"v":"\\N"},
+{"v":"null"}]
+`, Report{})
+}
+
+// A value that the query does not change is printed as the input wrote it (D-006
+// of docs/duckdb-differences.md). raw is the JSON of the input, and the value
+// what the loader makes of it.
+func TestAsTheInputWroteIt(t *testing.T) {
+	double := func(text string, f float64) value.Value { return value.Double(f).WithSource(text) }
+	meta := value.StructOf(value.Field{Name: "owner", Type: value.VarcharType}, value.Field{Name: "price", Type: value.DoubleType}, value.Field{Name: "日", Type: value.VarcharType})
+	object := func(raw string, owner, price, day value.Value) value.Value {
+		return value.Struct([]value.Value{owner, price, day}).WithSource(value.JSONText(raw))
+	}
+	inf := math.Inf(1)
+	cases := []struct {
+		name string
+		typ  value.Type
+		v    value.Value
+		// want is the cell in both formats, and tsv the one of TSV if it differs.
+		want, tsv string
+	}{
+		{name: "a last zero", typ: value.DoubleType, v: double("12.50", 12.5), want: "12.50"},
+		{name: "a whole number among decimals", typ: value.DoubleType, v: double("8", 8), want: "8"},
+		{name: "an exponent", typ: value.DoubleType, v: double("1e3", 1000), want: "1e3"},
+		{name: "minus zero", typ: value.BigIntType, v: value.BigInt(0).WithSource("-0"), want: "-0"},
+		{name: "NaN", typ: value.DoubleType, v: double("NaN", math.NaN()), want: `"NaN"`, tsv: "NaN"},
+		{name: "an infinity", typ: value.DoubleType, v: double("-inf", -inf), want: `"-Infinity"`, tsv: "-inf"},
+		{name: "a field that is missing", typ: meta, v: object(`{"owner": "ann"}`, value.Varchar("ann"), value.Null, value.Null), want: `{"owner":"ann"}`},
+		{name: "a field that is null", typ: meta, v: object(`{"owner": null}`, value.JSONNull, value.Null, value.Null), want: `{"owner":null}`},
+		{name: "an empty object", typ: meta, v: object(`{ }`, value.Null, value.Null, value.Null), want: `{}`},
+		{
+			name: "the order of the keys, and a number in it", typ: meta,
+			v:    object(`{"price": 1.50, "owner": "ann"}`, value.Varchar("ann"), double("1.50", 1.5), value.Null),
+			want: `{"price":1.50,"owner":"ann"}`,
+		},
+		{
+			name: "an escape is its character", typ: meta,
+			v:    object(`{"\u65e5": "\u65e5\/\"\n"}`, value.Null, value.Null, value.Varchar("日/\"\n")),
+			want: `{"日":"日/\"\n"}`,
+		},
+		{name: "NaN in a list", typ: value.ListOf(value.DoubleType), v: value.List([]value.Value{double("NaN", math.NaN()), double("-Infinity", -inf), double("1.0", 1)}).WithSource("[NaN,-Infinity,1.0]"), want: `["NaN","-Infinity",1.0]`},
+		{name: "a number of mixed types", typ: value.JSONType, v: value.JSON("1.50"), want: "1.50"},
+		{name: "NaN among mixed types", typ: value.JSONType, v: value.JSON(`{"NaN":[nan,"NaN",inf]}`), want: `{"NaN":["NaN","NaN","Infinity"]}`},
+		{name: "a computed list with an element of the input", typ: value.ListOf(value.DoubleType), v: value.List([]value.Value{double("12.50", 12.5), value.Double(1)}), want: "[12.50,1.0]"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			tab := table(c.typ, c.v)
+			if got, _ := render(t, JSON, tab); got != `[{"v":`+c.want+"}]\n" || !json.Valid([]byte(got)) {
+				t.Errorf("JSON = %q, want the cell %s", got, c.want)
+			}
+			if c.tsv == "" {
+				c.tsv = c.want
+			}
+			if got, _ := render(t, TSV, tab); got != "v\n"+c.tsv+"\n" {
+				t.Errorf("TSV = %q, want the cell %s", got, c.tsv)
+			}
+		})
+	}
 }
 
 func TestLayout(t *testing.T) {
@@ -183,7 +245,7 @@ func TestLayout(t *testing.T) {
 		{
 			name:  "rows keep their order, and a name is escaped like a value",
 			table: value.Table{Columns: two, Rows: [][]value.Value{{value.Varchar("b"), value.BigInt(2)}, {value.Varchar("a"), value.Null}}},
-			tsv:   "t\\tx\t件名\nb\t2\na\tNULL\n",
+			tsv:   "t\\tx\t件名\nb\t2\na\t\\N\n",
 			json:  "[{\"t\\tx\":\"b\",\"件名\":2},\n{\"t\\tx\":\"a\",\"件名\":null}]\n",
 		},
 		{name: "no rows", table: value.Table{Columns: two}, tsv: "t\\tx\t件名\n", json: "[]\n"},
@@ -214,7 +276,7 @@ func TestShort_CutsByCharacter(t *testing.T) {
 		{name: "Japanese, one more", typ: value.VarcharType, v: value.Varchar(strings.Repeat("石", w+1)), tsv: strings.Repeat("石", w) + "…", json: `"` + strings.Repeat("石", w) + `…"`, cut: true},
 		{name: "emoji, one more", typ: value.VarcharType, v: value.Varchar(strings.Repeat("🪨", w+1)), tsv: strings.Repeat("🪨", w) + "…", json: `"` + strings.Repeat("🪨", w) + `…"`, cut: true},
 		{name: "a line break counts once and is never split", typ: value.VarcharType, v: value.Varchar(strings.Repeat("\n", w+1)), tsv: strings.Repeat(`\n`, w) + "…", json: `"` + strings.Repeat(`\n`, w) + `…"`, cut: true},
-		{name: "null", typ: value.VarcharType, v: value.Null, tsv: "NULL", json: "null"},
+		{name: "null", typ: value.VarcharType, v: value.Null, tsv: `\N`, json: "null"},
 		{name: "a short list stays a list", typ: labels, v: value.List([]value.Value{value.Varchar("cli")}), tsv: `["cli"]`, json: `["cli"]`},
 		{name: "a long list becomes a string", typ: labels, v: value.List([]value.Value{value.Varchar(strings.Repeat("a", w))}), tsv: `["` + strings.Repeat("a", w-2) + "…", json: `"[\"` + strings.Repeat("a", w-2) + `…"`, cut: true},
 	}

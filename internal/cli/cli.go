@@ -52,7 +52,7 @@ another. The query calls it stdin, and each key is a column:
   furrow ls --json | quern "select id, lane from stdin"
 
 The result goes to stdout as tab-separated lines, the column names first. NULL
-is written NULL. An array or an object is JSON on one line. In any other value,
+is written \N. An array or an object is JSON on one line. In any other value,
 a tab, a newline or a backslash is written \t, \n or \\.
 
 Flags:

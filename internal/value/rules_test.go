@@ -61,9 +61,8 @@ func TestMixType(t *testing.T) {
 		{val(t, "DATE", "2026-12-16"), val(t, "TIMESTAMPTZ", "2026-12-16 17:10:00Z"), "TIMESTAMP WITH TIME ZONE"},
 		{val(t, "TIMESTAMP", "2026-12-16 17:10:00"), val(t, "TIMESTAMPTZ", "2026-12-16 17:10:00Z"), "TIMESTAMP WITH TIME ZONE"},
 		{val(t, "DATE", "2026-12-16"), val(t, "TIME", "17:10:00"), "Binder Error"},
-		// JSON wins over everything.
+		// JSON wins over everything, in quern except over a string (TestJSON_types).
 		{val(t, "JSON", `{"a":1}`), n("1"), "JSON"},
-		{val(t, "JSON", `{"a":1}`), str("x"), "JSON"},
 		{list(t, n("1")), val(t, "JSON", "[1]"), "JSON"},
 		// Nested types join entry by entry and field by field. The fields of
 		// two STRUCTs pair up by name, and the result has the fields of both.

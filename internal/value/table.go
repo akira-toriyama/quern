@@ -14,8 +14,8 @@ type Table struct {
 	// TIMESTAMPTZ in the input was written with. A string without an offset is
 	// read in it, and a TIMESTAMPTZ that the query computed is printed in it.
 	// It is nil when the input has no such value or several offsets. The zone
-	// is then UTC, and a calculation that depends on it warns with
-	// diag.TimeZoneAssumed. An input written only with Z has time.UTC, which is
-	// one offset and no reason to warn. The zone of the machine is never used.
+	// is then UTC, and a calculation that depends on it warns. An input written
+	// only with Z has time.UTC, which is one offset and no reason to warn. The
+	// zone of the machine is never used.
 	Zone *time.Location
 }

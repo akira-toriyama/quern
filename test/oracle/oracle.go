@@ -42,6 +42,23 @@ import (
 	"time"
 )
 
+// Zone is the time zone of every query. A test that compares quern with DuckDB
+// runs quern with TZ set to it. It has a name, because an offset such as
+// GMT+09:00 is not a TZ, and it is not UTC, so that a time read in the wrong
+// zone shows.
+const Zone = "Asia/Tokyo"
+
+// The options of read_json. DuckDB always reads the whole input before it
+// decides a type.
+const (
+	// defaultReader leaves the rest to DuckDB.
+	defaultReader = "sample_size=-1"
+	// quernReader reads the input as quern does, where that is a decision about
+	// the input as a whole: an object always has fields and is never a MAP
+	// (D-012 in docs/duckdb-differences.md), and one object may be large (D-028).
+	quernReader = defaultReader + ", field_appearance_threshold=0, map_inference_threshold=-1, maximum_object_size=1073741824"
+)
+
 // DuckDB is the pinned DuckDB command line.
 type DuckDB struct {
 	// Root is the root of the repository. A relative Query.Input starts there.
@@ -96,6 +113,9 @@ type Query struct {
 	// JSON is the input itself.
 	JSON string
 	SQL  string
+	// DefaultReader reads the input with the settings that DuckDB has by itself,
+	// to show what quern does otherwise.
+	DefaultReader bool
 }
 
 // Result is what DuckDB answered.
@@ -154,8 +174,7 @@ func (d *DuckDB) Run(ctx context.Context, q Query) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("oracle: write the input: %w", err)
 	}
-	input, err := os.ReadFile(d.abs(path))
-	if err != nil {
+	if _, err := os.Stat(d.abs(path)); err != nil {
 		return nil, fmt.Errorf("oracle: read the input: %w", err)
 	}
 
@@ -163,7 +182,7 @@ func (d *DuckDB) Run(ctx context.Context, q Query) (*Result, error) {
 	defer cancel()
 	// The types come from a DESCRIBE after the query. JSON does not show them,
 	// and a result without rows does not even show the names.
-	args := append(arguments(path, Zone(input), q.SQL), "-c", "describe "+q.SQL)
+	args := append(q.arguments(path), "-c", "describe "+q.SQL)
 	cmd := exec.CommandContext(ctx, d.bin, args...)
 	cmd.Dir = d.Root
 	var stdout, stderr bytes.Buffer
@@ -191,13 +210,17 @@ func (d *DuckDB) abs(path string) string {
 
 // arguments are the ones that the header of scripts/duckdb.sh asks for, and the
 // view that gives the input its name.
-func arguments(path, zone, sql string) []string {
+func (q Query) arguments(path string) []string {
+	reader := quernReader
+	if q.DefaultReader {
+		reader = defaultReader
+	}
 	return []string{
 		"-no-init", "-json",
 		"-cmd", "set autoinstall_known_extensions=false",
-		"-cmd", "set TimeZone='" + zone + "'",
-		"-cmd", "create view stdin as select * from read_json('" + strings.ReplaceAll(path, "'", "''") + "', sample_size=-1)",
-		"-c", sql,
+		"-cmd", "set TimeZone='" + Zone + "'",
+		"-cmd", "create view stdin as select * from read_json('" + strings.ReplaceAll(path, "'", "''") + "', " + reader + ")",
+		"-c", q.SQL,
 	}
 }
 
@@ -205,16 +228,13 @@ func arguments(path, zone, sql string) []string {
 // the root of the repository.
 func (d *DuckDB) Command(q Query) string {
 	var b strings.Builder
-	path, input := q.Input, []byte(q.JSON)
+	path := q.Input
 	if path == "" {
 		path = q.savedPath()
 		fmt.Fprintf(&b, "mkdir -p %s && printf '%%s' %s > %s\n", quote(filepath.Dir(path)), quote(q.JSON), quote(path))
-	} else {
-		// A file that cannot be read has already failed in Run.
-		input, _ = os.ReadFile(d.abs(path))
 	}
 	b.WriteString(`"$(sh scripts/duckdb.sh)"`)
-	for _, arg := range arguments(path, Zone(input), q.SQL) {
+	for _, arg := range q.arguments(path) {
 		b.WriteByte(' ')
 		if strings.HasPrefix(arg, "-") {
 			b.WriteString(arg)

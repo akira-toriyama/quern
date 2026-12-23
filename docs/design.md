@@ -354,11 +354,14 @@ Decided on 2026-12-18, except where a date is given.
   Local runs and CI use the same script.
 - It always runs with `-json`, and with `sample_size=-1` in `read_json`. The header of the script gives the other
   options, and the reason for each.
-- Three settings follow from decisions of 2026-12-22 and 2026-12-23, and the tests do not use them yet:
-  - `TimeZone` and the `TZ` of quern name the same time zone. Today the tests set `TimeZone` to the offset of the data.
+- Three settings follow from decisions of 2026-12-22 and 2026-12-23. [`oracle.go`](../test/oracle/oracle.go) holds them:
+  - `TimeZone` and the `TZ` of quern name the same time zone, `Asia/Tokyo`.
   - `field_appearance_threshold=0, map_inference_threshold=-1` in `read_json`, so that DuckDB reads
-    objects as quern does.
-  - a large `maximum_object_size` in `read_json`, so that DuckDB reads large objects.
+    objects as quern does. The cases of
+    [D-012](duckdb-differences.md#d-012-an-object-always-has-fields) leave this out, because it is their difference.
+  - `maximum_object_size` in `read_json` is 1 GiB, so that DuckDB reads large objects.
+- A case of a listed difference can give other SQL for DuckDB, which has the result of quern: `v->>'$' = '10'` for
+  `v = '10'` (2026-12-23). The package comment of [`parity_test.go`](../test/parity/parity_test.go) describes the cases.
 - A comparison test fails when DuckDB is missing. It does not skip.
 - Tests taken from the DuckDB repository (tag `v2.0.1`, MIT) keep their license notice, and only those in use are
   copied (2026-12-22).

@@ -42,6 +42,10 @@ func TestReport_Imprecise(t *testing.T) {
 		{name: "1/3 in JSON", typ: value.JSONType, v: value.JSON(`{"ratio":0.3333333333333333}`)},
 		{name: "0.1 written with 17 digits", typ: value.JSONType, v: value.JSON("0.10000000000000001")},
 		{name: "0.1 written with 20 decimals", typ: value.JSONType, v: value.JSON("0.10000000000000000555")},
+		{name: "a DOUBLE of the input with more digits", typ: value.DoubleType, v: value.Double(most).WithSource("9007199254740993"), imprecise: true, float: "9007199254740992"},
+		{name: "a DOUBLE of the input past the largest float", typ: value.DoubleType, v: value.Double(math.Inf(1)).WithSource("1e400"), imprecise: true, float: "Infinity"},
+		{name: "a DOUBLE of the input", typ: value.DoubleType, v: value.Double(12.5).WithSource("12.50")},
+		{name: "in a list of the input", typ: value.ListOf(value.DoubleType), v: value.List([]value.Value{value.Double(most)}).WithSource("[9007199254740993]"), imprecise: true, float: "9007199254740992"},
 		{name: "a string of digits", typ: value.VarcharType, v: value.Varchar("9007199254740993")},
 		{name: "in JSON", typ: value.JSONType, v: value.JSON(`{"9007199254740993":["9007199254740993",9007199254740993]}`), imprecise: true, float: "9007199254740992"},
 		{name: "JSON without one", typ: value.JSONType, v: value.JSON(`{"9007199254740993":["9007199254740993",1e22,-0.0e5]}`)},
@@ -68,15 +72,19 @@ func TestReport_Imprecise(t *testing.T) {
 					t.Errorf("Rounded = %+v, want column v, a number in %s and the float %s", r, text, c.float)
 				}
 			}
-			if _, got := render(t, TSV, tab); got.Imprecise.Count != 0 || got.Rounded != nil {
-				t.Errorf("TSV reports %+v, want nothing", got)
+			// TSV has numbers only in the cells that hold JSON.
+			want := Report{}
+			if isJSON(c.v) {
+				want = got
 			}
+			_, inTSV := render(t, TSV, tab)
+			checkReport(t, "TSV", inTSV, want)
 		})
 	}
 }
 
 // Each part counts cells, not values, and names its columns in the order of the
-// table. TSV has no numbers, so it reports only what was cut.
+// table. TSV counts the cells that hold JSON.
 func TestReport(t *testing.T) {
 	inf, big := value.Double(math.Inf(1)), value.BigInt(1<<53+1)
 	doubles, ints := value.ListOf(value.DoubleType), value.ListOf(value.BigIntType)
@@ -93,6 +101,7 @@ func TestReport(t *testing.T) {
 		},
 	}
 	nonFinite := Cells{Count: 3, Columns: []string{"ratio", "ratios"}}
+	inLists := Cells{Count: 1, Columns: []string{"ratios"}}
 	cut := Cells{Count: 1, Columns: []string{"ids"}}
 	rounded := &Rounded{Column: "ids", Written: "9007199254740993", Float: "9007199254740992"}
 	for _, c := range []struct {
@@ -100,8 +109,8 @@ func TestReport(t *testing.T) {
 		write writer
 		want  Report
 	}{
-		{name: "TSV", write: TSV},
-		{name: "ShortTSV", write: ShortTSV, want: Report{Clipped: cut}},
+		{name: "TSV", write: TSV, want: Report{NonFinite: inLists, Imprecise: Cells{Count: 2, Columns: []string{"ids"}}, Rounded: rounded}},
+		{name: "ShortTSV", write: ShortTSV, want: Report{Clipped: cut, NonFinite: inLists, Imprecise: cut, Rounded: rounded}},
 		{name: "JSON", write: JSON, want: Report{NonFinite: nonFinite, Imprecise: Cells{Count: 3, Columns: []string{"id", "ids"}}, Rounded: rounded}},
 		{name: "ShortJSON, where a cut cell is a string", write: ShortJSON, want: Report{Clipped: cut, NonFinite: nonFinite, Imprecise: Cells{Count: 2, Columns: []string{"id", "ids"}}, Rounded: rounded}},
 	} {

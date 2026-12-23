@@ -13,7 +13,13 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/akira-toriyama/quern/test/oracle"
 )
+
+// null is a NULL as a cell of quern's TSV. No string is printed like it: a
+// backslash in a string is printed twice.
+const null = `\N`
 
 // output is what quern did with a query.
 type output struct {
@@ -43,6 +49,7 @@ func runQuern(ctx context.Context, bin, inputFile, schemaFile, sql string) (*out
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Stdin = input
+	cmd.Env = append(os.Environ(), "TZ="+oracle.Zone)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err = cmd.Run()
@@ -120,7 +127,7 @@ func (o *output) text() string { return tableText(o.columns, o.rows) }
 func (t *table) text() string {
 	rows := make([][]string, len(t.Rows))
 	for i, row := range t.Rows {
-		rows[i] = cells(row)
+		rows[i] = cells(row, nil)
 	}
 	return tableText(t.Columns, rows)
 }
@@ -134,25 +141,30 @@ func tableText(columns []string, rows [][]string) string {
 	return b.String()
 }
 
-// cells returns the values as quern prints them in TSV: only a string has the
-// escapes of TSV, because JSON has its own.
-func cells(row []jsontext.Value) []string {
+// cells returns the values of a row as quern prints them in TSV: a string has
+// the escapes of TSV, and JSON has its own. columns are those of DuckDB, or nil
+// for a row of "returns". In a column of the type JSON a string is JSON as well.
+func cells(row []jsontext.Value, columns []oracle.Column) []string {
 	out := make([]string, len(row))
 	for i, v := range row {
-		out[i] = cellText(v)
-		if v.Kind() == jsontext.KindString {
-			out[i] = escape.Replace(out[i])
+		switch {
+		case v.Kind() != jsontext.KindString:
+			out[i] = cellText(v)
+		case columns != nil && columns[i].Type == "JSON":
+			out[i] = string(v)
+		default:
+			out[i] = escape.Replace(cellText(v))
 		}
 	}
 	return out
 }
 
-// cellText returns v as a cell: NULL for null, a string without its quotes, and
-// the JSON of anything else.
+// cellText returns v as a cell before the escapes: a string without its quotes,
+// and the JSON of anything else.
 func cellText(v jsontext.Value) string {
 	switch v.Kind() {
 	case jsontext.KindNull:
-		return "NULL"
+		return null
 	case jsontext.KindString:
 		var s string
 		// v came from a JSON decoder, so it is a valid string.

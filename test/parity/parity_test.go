@@ -32,10 +32,17 @@
 //     as quern does anything else, so whoever adds the feature changes it to
 //     "same". "error" is there already if DuckDB refuses the query.
 //   - "differs: D-005": quern does what that entry of
-//     docs/duckdb-differences.md says. The case gives it as "error" or as
-//     "returns": {"columns": ["id"], "rows": [["a"]]}, which is compared as
-//     text and in order. It fails if DuckDB does the same. For D-007, which is
-//     about order alone, it fails if DuckDB has other rows.
+//     docs/duckdb-differences.md says. It fails if DuckDB does the same. For
+//     D-007, which is about order alone, it fails if DuckDB has other rows. The
+//     case gives the result of quern in one of three ways:
+//     "error" is a kind.
+//     "duckdb" is other SQL that has the result in DuckDB, such as
+//     "select id from stdin where v->>'$' = '10'" for a "sql" with v = '10'.
+//     The two results are compared as in a "same" case.
+//     "returns" is {"columns": ["id"], "rows": [["a"]]}, for a result that no
+//     SQL has in DuckDB. It is compared as text and in order, so a string of a
+//     column that mixes types is written with the quotes that quern prints:
+//     "\"10\"".
 //
 // A listed difference that quern cannot show yet is "unsupported" with
 // "then": "differs: D-005". Every entry of the list needs a case, by either key,
@@ -51,8 +58,13 @@
 // DuckDB prints it in the form of its type. So in a "same" case the type that
 // DuckDB gives the column decides: numbers are compared as numbers, dates and
 // times as points in time, lists and structs member by member, and everything
-// else as text. A string in quern's output that looks like a time does not pass
-// for one where DuckDB has a VARCHAR.
+// else as text. A key that DuckDB adds to a struct as null may be missing, and
+// the keys may be in another order. A string in quern's output that looks like a
+// time does not pass for one where DuckDB has a VARCHAR.
+//
+// DuckDB reads objects with the settings of the oracle, as quern does. Only the
+// cases of D-012, which is that difference, run with those of DuckDB itself.
+// Both programs run in the time zone oracle.Zone.
 package parity
 
 import (
@@ -138,6 +150,12 @@ func (h *harness) check(ctx context.Context, c *parityCase) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	var right *oracle.Result
+	if c.DuckDB != "" {
+		if right, err = h.db.Run(ctx, c.translated()); err != nil {
+			return "", err
+		}
+	}
 	file, err := query.File()
 	if err != nil {
 		return "", err
@@ -156,15 +174,16 @@ func (h *harness) check(ctx context.Context, c *parityCase) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if problem := judge(c, duck, got); problem != "" {
-		return h.report(c, duck, got, problem), nil
+	if problem := judge(c, duck, right, got); problem != "" {
+		return h.report(c, duck, right, got, problem), nil
 	}
 	return "", nil
 }
 
-// judge returns what is wrong with the two results of c, or "".
-func judge(c *parityCase, duck *oracle.Result, got *output) string {
-	if problem := judgeDuckDB(c, duck); problem != "" {
+// judge returns what is wrong with the results of c, or "". right is what DuckDB
+// gives for the SQL in "duckdb", or nil.
+func judge(c *parityCase, duck, right *oracle.Result, got *output) string {
+	if problem := judgeDuckDB(c, duck, right); problem != "" {
 		return problem
 	}
 	if got.broken != "" {
@@ -188,6 +207,8 @@ func judge(c *parityCase, duck *oracle.Result, got *output) string {
 		return ""
 	case got.kind != "":
 		return "quern " + got.did() + ", and DuckDB runs the query"
+	case right != nil:
+		return compare(right, got, endsInOrderBy(c.SQL))
 	case c.Returns != nil:
 		if want := c.Returns.text(); got.text() != want {
 			return "quern does not return what the case says it returns:\n" + indent(want)
@@ -206,8 +227,17 @@ const fixedOrder = "D-007"
 // judgeDuckDB checks what the case says about DuckDB, which holds whatever quern
 // supports. It finds a mistake in the SQL of a case while quern cannot run it,
 // and a listed difference that is none.
-func judgeDuckDB(c *parityCase, duck *oracle.Result) string {
+func judgeDuckDB(c *parityCase, duck, right *oracle.Result) string {
 	refused := duck.Err != ""
+	if right != nil {
+		switch {
+		case right.Err != "":
+			return `DuckDB refuses the SQL in "duckdb": ` + right.Err
+		case !refused && sameResult(duck, right, endsInOrderBy(c.SQL)):
+			return `DuckDB gives the same result for "sql" and "duckdb", so this case does not show ` + c.difference()
+		}
+		return ""
+	}
 	switch c.difference() {
 	case "":
 		switch {
@@ -229,21 +259,27 @@ func judgeDuckDB(c *parityCase, duck *oracle.Result) string {
 	return ""
 }
 
+// sameResult reports whether two results of DuckDB have the same text. The order
+// of the rows counts only if ordered is set.
+func sameResult(a, b *oracle.Result, ordered bool) bool {
+	x, y := resultText(a), resultText(b)
+	return x == y || !ordered && slices.Equal(sortedLines(x), sortedLines(y))
+}
+
 func sortedLines(text string) []string { return slices.Sorted(strings.Lines(text)) }
 
-func (h *harness) report(c *parityCase, duck *oracle.Result, got *output, problem string) string {
+func (h *harness) report(c *parityCase, duck, right *oracle.Result, got *output, problem string) string {
 	query := c.query()
 	// check has already found the file.
 	file, _ := query.File()
-	duckText := duck.Err
-	if duckText == "" {
-		duckText = typedText(duck)
-	}
 	var b strings.Builder
 	b.WriteString(problem + "\n")
 	b.WriteString("sql:\n" + indent(c.SQL))
 	b.WriteString("input: " + file + "\n")
-	b.WriteString("DuckDB:\n" + indent(duckText))
+	b.WriteString("DuckDB:\n" + indent(typedText(duck)))
+	if right != nil {
+		b.WriteString("DuckDB for " + strings.TrimSpace(c.DuckDB) + ":\n" + indent(typedText(right)))
+	}
 	b.WriteString("quern:\n" + indent(got.stdout+got.stderr))
 	b.WriteString("DuckDB alone, from the root of the repository:\n" + indent(h.db.Command(query)))
 	return strings.TrimRight(b.String(), "\n")

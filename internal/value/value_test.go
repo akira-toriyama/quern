@@ -22,6 +22,22 @@ func TestValue_ZeroIsNull(t *testing.T) {
 	}
 }
 
+// The NULL of a null and that of a missing key are one value to a query.
+func TestValue_TwoNulls(t *testing.T) {
+	if !Null.IsMissing() || JSONNull.IsMissing() || BigInt(0).IsMissing() {
+		t.Errorf("IsMissing = %v for no key, %v for null, %v for 0", Null.IsMissing(), JSONNull.IsMissing(), BigInt(0).IsMissing())
+	}
+	if !JSONNull.IsNull() || JSONNull.Text() != "NULL" || !NotDistinct(Null, JSONNull).Bool() || Order(JSONNull, BigInt(1), false, false) <= 0 {
+		t.Errorf("a null of the input is not NULL")
+	}
+	if string(Null.AppendKey(nil)) != string(JSONNull.AppendKey(nil)) {
+		t.Errorf("the two NULLs are two groups")
+	}
+	if v, err := Cast(JSONNull, NullType, BigIntType, nil); err != nil || !v.IsNull() || v.IsMissing() {
+		t.Errorf("Cast of a null = %v, %v, want the same NULL", v, err)
+	}
+}
+
 func TestValue_Text(t *testing.T) {
 	minusFive := uint64(math.MaxUint64 - 4) // -5 as the low word of a 128-bit number
 	cases := []struct {

@@ -46,7 +46,7 @@ func TestRun(t *testing.T) {
 			sql:  "select n, sum(n) over () as total, updated from stdin where n = 1",
 			want: "n BIGINT;total HUGEINT;updated TIMESTAMP WITH TIME ZONE;\n1;\"1\";\"2026-12-16 17:10:00+09\";",
 		},
-		{name: "a literal is read in the zone of the data", sql: "select n from stdin where updated >= '2026-12-14'", want: "n BIGINT;\n1;\n2;"},
+		{name: "a literal is read in Zone", sql: "select n from stdin where updated >= '2026-12-14'", want: "n BIGINT;\n1;\n2;"},
 		{name: "no rows", sql: "select id from stdin where n = 9", want: "id VARCHAR;"},
 		{name: "two columns of one name", sql: "select n, id as n from stdin limit 1", want: "n BIGINT;n VARCHAR;\n1;\"it's\";"},
 	}
@@ -58,6 +58,38 @@ func TestRun(t *testing.T) {
 			}
 			if got := show(res); got != c.want {
 				t.Errorf("result = %s\nwant     %s", got, c.want)
+			}
+		})
+	}
+}
+
+// Without the options, one row in a hundred that has a key turns its object into
+// a MAP, and an object of 16 MiB is refused.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestRun_ReadsObjectsAsQuernDoes(t *testing.T) {
+	db := Open(t)
+	rare := "[" + strings.Repeat(`{"meta":{}},`, 99) + `{"meta":{"env":"prod"}}]`
+	large := `{"n":1,"text":"` + strings.Repeat("x", 17<<20) + `"}`
+	cases := []struct {
+		name string
+		q    Query
+		want string
+		// byDefault is a part of the result or of the refusal with DefaultReader.
+		byDefault string
+	}{
+		{name: "a rare key", q: Query{JSON: rare, SQL: "select meta from stdin limit 1"}, want: "meta STRUCT(env VARCHAR);\n{\"env\":null};", byDefault: "meta MAP(VARCHAR, VARCHAR);"},
+		{name: "a large object", q: Query{JSON: large, SQL: "select n from stdin"}, want: "n BIGINT;\n1;", byDefault: "maximum_object_size"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("TMPDIR", t.TempDir()) // the input is removed after the test, so no other run may share it
+			if res := run(t, db, c.q); res.Err != "" || show(res) != c.want {
+				t.Errorf("result = %s%s\nwant     %s", show(res), res.Err, c.want)
+			}
+			c.q.DefaultReader = true
+			if res := run(t, db, c.q); !strings.Contains(show(res)+res.Err, c.byDefault) {
+				t.Errorf("with DefaultReader = %s%s\nwant a part  %s", show(res), res.Err, c.byDefault)
 			}
 		})
 	}

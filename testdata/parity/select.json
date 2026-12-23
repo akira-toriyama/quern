@@ -131,5 +131,21 @@
     "input": "parity/inputs/tasks.json",
     "sql": "select id, value > 3 as large, lane is null as unset from stdin",
     "expect": "unsupported"
+  },
+  {
+    "name": "null-beside-the-string-null",
+    "input": [{"id": 1, "t": null}, {"id": 2, "t": "NULL"}, {"id": 3, "t": ""}, {"id": 4, "t": "\\N"}, {"id": 5}],
+    "sql": "select id, t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "nested-values-with-other-keys",
+    "input": [
+      {"id": 1, "meta": {"price": 1.50, "owner": "ann"}},
+      {"id": 2, "meta": {"owner": null, "tags": [{"b": 1e3}, {"a": "\u65e5\/"}]}},
+      {"id": 3, "meta": {}}
+    ],
+    "sql": "select id, meta from stdin",
+    "expect": "same"
   }
 ]
