@@ -779,8 +779,8 @@ func (p *parser) name() (ast.Expr, error) {
 	case ownSyntax[word] != "" && after.isOp("("):
 		return nil, diag.Unsupported(t.span, ownSyntax[word])
 	}
-	if err := p.typedString(); err != nil {
-		return nil, err
+	if x, err := p.typedString(); x != nil || err != nil {
+		return x, err
 	}
 	switch {
 	case after.isOp("(") && (t.kind == tokQuoted || keyword.IsFunction(word)):
@@ -896,12 +896,12 @@ func (p *parser) typeName() (ast.TypeName, error) {
 	case !known:
 		return ast.TypeName{}, p.expected(first, "a type")
 	}
-	var words []string
+	words := p.words(n)
 	for range n {
-		words = append(words, strings.ToLower(p.next().text))
+		p.next()
 	}
 	at := p.since(first.span.Offset)
-	if kind, ok := castTypes[strings.Join(words, " ")]; ok {
+	if kind, ok := castTypes[words]; ok {
 		return ast.TypeName{Span: at, Kind: kind}, nil
 	}
 	name := strings.Join(strings.Fields(p.sql[at.Offset:at.End()]), " ")
@@ -910,25 +910,50 @@ func (p *parser) typeName() (ast.TypeName, error) {
 	return ast.TypeName{}, err
 }
 
-// typedString is the error for a string with a type in front of it, such as
-// `date '2026-12-16'` or `decimal(3, 1) '2.5'`. It is nil if none is next.
-func (p *parser) typedString() error {
+// typedString reads a string with a type in front of it, such as
+// `date '2026-12-16'`, which is another way to write a cast. It returns nil if
+// none is next. Of the types that a cast can name, only those of a time are read:
+// the others have no use here, because a string in quotes is a text already.
+func (p *parser) typedString() (ast.Expr, error) {
 	n, ok := p.typeAhead(0)
-	if text := p.peekAt(n); ok && text.kind == tokString {
-		at := p.peek().span.Cover(p.peekAt(n - 1).span)
-		err := diag.Unsupported(at.Cover(text.span), "a string with a type in front of it")
-		word := strings.ToLower(p.peek().text)
-		if p.at > 0 && comparisons[p.tokens[p.at-1].text] != 0 && (strings.HasPrefix(word, "date") || strings.HasPrefix(word, "time")) {
-			err.Message += "; without the type, the string gets the type of what it is compared with"
-			// Next to a DATE, a string loses its time of day and a TIMESTAMP does not,
-			// so only a string without one gets a hint.
-			if _, bad := time.Parse(time.DateOnly, text.text); bad == nil {
-				err.Hint = p.rewrite(diag.Span{Offset: at.Offset, Length: text.span.Offset - at.Offset}, "")
-			}
-		}
-		return err
+	text := p.peekAt(n)
+	if !ok || text.kind != tokString {
+		return nil, nil
 	}
-	return nil
+	first, at := p.peek(), p.peek().span.Cover(p.peekAt(n-1).span)
+	kind := castTypes[p.words(n)]
+	if first.kind == tokQuoted && n > 1 {
+		kind = 0 // WITH TIME ZONE belongs to the keyword
+	}
+	switch kind {
+	case ast.TypeDate, ast.TypeTimestamp, ast.TypeTimestampTZ:
+		p.at += n
+		x, err := p.str()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.Cast{Span: p.since(first.span.Offset), X: x, Type: ast.TypeName{Span: at, Kind: kind}}, nil
+	}
+	err := diag.Unsupported(at.Cover(text.span), "a string with a type in front of it")
+	word := strings.ToLower(first.text)
+	if p.at > 0 && comparisons[p.tokens[p.at-1].text] != 0 && (strings.HasPrefix(word, "date") || strings.HasPrefix(word, "time")) {
+		err.Message += "; without the type, the string gets the type of what it is compared with"
+		// Next to a DATE, a string loses its time of day and a TIMESTAMP does not,
+		// so only a string without one gets a hint.
+		if _, bad := time.Parse(time.DateOnly, text.text); bad == nil {
+			err.Hint = p.rewrite(diag.Span{Offset: at.Offset, Length: text.span.Offset - at.Offset}, "")
+		}
+	}
+	return nil, err
+}
+
+// words returns the next n tokens in lower case, with a space between two.
+func (p *parser) words(n int) string {
+	texts := make([]string, n)
+	for i := range texts {
+		texts[i] = strings.ToLower(p.peekAt(i).text)
+	}
+	return strings.Join(texts, " ")
 }
 
 // typeAhead returns how many tokens, from the one n ahead, make up a type, and

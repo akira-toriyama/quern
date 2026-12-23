@@ -20,6 +20,7 @@
 package parse
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -348,8 +349,7 @@ func (p *parser) from(q *ast.Query) error {
 	after := p.peekAt(1)
 	switch {
 	case name.kind == tokString:
-		return diag.Unsupported(name.span, "a file as the table (quern reads the JSON from standard input)").
-			WithHint(p.rewrite(name.span, input))
+		return p.file(name.span, name.text)
 	case name.isOp("("):
 		if p.queryAhead(1) {
 			return diag.Unsupported(name.span, "a subquery in FROM")
@@ -383,6 +383,9 @@ func (p *parser) from(q *ast.Query) error {
 	if table.Place != nil && p.peek().isOp("(") {
 		return diag.Unsupported(p.since(name.span.Offset), "a function in FROM")
 	}
+	if name, ok := fileName(table); ok {
+		return p.file(p.since(table.Name.Span.Offset), name)
+	}
 
 	as := p.accept("as")
 	switch t := p.peek(); {
@@ -412,6 +415,52 @@ func (p *parser) from(q *ast.Query) error {
 		return diag.Unsupported(p.peek().span, "a second table in FROM")
 	}
 	return nil
+}
+
+// fileName returns the name of a table that DuckDB opens as a file of JSON:
+// "tasks.json", or tasks.json without the quotes. In stdin.json, json is a place
+// in the input.
+func fileName(table *ast.TableRef) (name string, ok bool) {
+	name = table.Name.Name
+	if strings.EqualFold(name, input) {
+		return "", false
+	}
+	for _, part := range table.Place {
+		name += "." + part.Name
+	}
+	dot := strings.LastIndexByte(name, '.')
+	return name, dot >= 0 && slices.Contains([]string{".json", ".jsonl", ".ndjson"}, strings.ToLower(name[dot:]))
+}
+
+// file is the error for a file as the table. The hint is a command, because the
+// shell opens the file and not quern. It cannot open a URL or several files.
+func (p *parser) file(at diag.Span, name string) error {
+	err := diag.Unsupported(at, "a file as the table (quern reads the JSON from standard input)")
+	if strings.Contains(name, "://") || strings.ContainsAny(name, "*?[") {
+		return err
+	}
+	return err.WithHint("quern " + shellQuote(p.rewrite(at, input)) + " < " + shellWord(name))
+}
+
+// shellWord returns s as one word of a POSIX shell, in quotes only if it needs
+// them.
+func shellWord(s string) string {
+	special := func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && !strings.ContainsRune("./_-~", r)
+	}
+	if s == "" || strings.ContainsFunc(s, special) {
+		return shellQuote(s)
+	}
+	return s
+}
+
+// shellQuote returns s in the quotes of a POSIX shell: in double ones, as the
+// help of quern writes a query, unless s has a character that they do not keep.
+func shellQuote(s string) string {
+	if !strings.ContainsAny(s, "\"$`\\!") {
+		return `"` + s + `"`
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // clauses reads what follows the select list and FROM.
@@ -492,6 +541,14 @@ func (p *parser) clause(q *ast.Query, word string) (err error) {
 		return p.from(q)
 	}
 	start := p.next().span.Offset
+	if word == "limit" || word == "offset" {
+		defer func() {
+			if q.Paging.Length == 0 {
+				q.Paging = p.since(start)
+			}
+			q.Paging = q.Paging.Cover(p.since(start))
+		}()
+	}
 	switch word {
 	case "where":
 		q.Where, err = p.expr()

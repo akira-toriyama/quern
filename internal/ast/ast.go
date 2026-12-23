@@ -31,6 +31,9 @@ type Query struct {
 	// Limit and Offset are the expressions after LIMIT and OFFSET, or nil.
 	Limit  Expr
 	Offset Expr
+	// Paging is the span of the LIMIT and OFFSET clauses together, from the first
+	// keyword on. Its Length is 0 if the query has neither.
+	Paging diag.Span
 }
 
 // SelectItem is one entry of the select list: an expression, or a Star, with

@@ -11,6 +11,7 @@ package quern
 import (
 	"io"
 
+	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/bind"
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/exec"
@@ -59,11 +60,14 @@ func Run(input io.Reader, sql string, _ Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	in, err := load.Read(input, load.Options{})
+	in, err := load.Read(input, load.Options{Place: place(query), Columns: bind.Reads(query, Input)})
 	if err != nil {
 		return nil, err
 	}
-	src := bind.Source{Name: Input, Columns: in.Table.Columns, Open: in.Open, Zone: in.Table.Zone}
+	if in.NoPlace != nil {
+		return nil, bind.PlaceNotFound(query, in.NoPlace.Depth, in.NoPlace.Keys)
+	}
+	src := bind.Source{Name: Input, Columns: in.Table.Columns, Names: in.Names, Open: in.Open, Zone: in.Table.Zone}
 	bound, warnings, err := bind.Bind(query, src, fn.Builtins())
 	if err != nil {
 		return nil, err
@@ -73,4 +77,17 @@ func Run(input io.Reader, sql string, _ Options) (*Result, error) {
 		return nil, err
 	}
 	return &Result{Warnings: append(warnings, more...), table: table}, nil
+}
+
+// place is the way to the rows in `from stdin.data.items`. Names after another
+// table are none of the input's keys, and bind refuses that table.
+func place(query *ast.Query) []string {
+	if query.From == nil || !value.EqualName(query.From.Name.Name, Input) {
+		return nil
+	}
+	var keys []string
+	for _, name := range query.From.Place {
+		keys = append(keys, name.Name)
+	}
+	return keys
 }

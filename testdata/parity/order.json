@@ -88,6 +88,12 @@
     "expect": "unsupported"
   },
   {
+    "name": "alias-word-beside-a-column-called-alias",
+    "input": [{"id": 1, "n": 2, "alias": {"x": 8}}, {"id": 2, "n": 1, "alias": {"x": 9}}],
+    "sql": "select id, n as x from stdin order by alias.x",
+    "expect": "unsupported"
+  },
+  {
     "name": "limit-zero",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin limit 0",
