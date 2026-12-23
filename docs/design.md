@@ -129,12 +129,14 @@ stage 3 is v0.3.0. The order follows how often past `jq` expressions needed each
 |---|---|
 | 1. Filter and print | `SELECT` (columns, `*`, `* exclude (…)`, aliases, a condition as a column), `FROM stdin` and `FROM stdin.<place>`, `WHERE` (comparisons, `AND`, `OR`, `NOT`, `IN`, `IS NULL`, `IS [NOT] TRUE`, `IS [NOT] FALSE`, `IS DISTINCT FROM`, `LIKE`, `ILIKE`), `ORDER BY`, `LIMIT`, `coalesce`. `.field` and `[1]` reach into nested values, and a nested value can be printed as it is. For lists: `= any(list)`, `list_contains`, `len`. For types: `cast`, `::` and `try_cast` to `date`, `timestamp`, `timestamptz` and `varchar`, and `strptime` and `try_strptime`. |
 | 2. Count and group | `count`, `sum`, `min`, `max`, `avg`, `list`, `string_agg`, `filter (where …)`, `GROUP BY`, `GROUP BY ALL`, `HAVING`, `DISTINCT`, `ORDER BY ALL` |
-| 3. Unnest and reach inside | `unnest`, `left join unnest(…) on true`, `from (select …)`, `WITH`, `exists` and scalar subqueries that read an `unnest`, list comprehensions, `list_filter` and `list_transform` with `lambda x: …`, `list_sum`, `list_min`, `list_max`, `json_each`, `->`, `->>`, `to_json` |
+| 3. Unnest and reach inside | `unnest`, `left join unnest(…) on true`, `from (select …)`, `WITH`, `exists` and scalar subqueries that read an `unnest`, list comprehensions, `list_filter` and `list_transform` with `lambda x: …`, `list_sum`, `list_min`, `list_max`, `list_sort`, `array_to_string`, `json_each`, `json_keys`, `json_type`, `json_extract_string`, `->`, `->>`, `to_json` |
 | 4. Strings and conditions | `CASE`, string functions, regular expressions, date and time arithmetic |
 | 5. Combine rows | `JOIN`, `in (select …)`, `distinct on`, `row_number() over` |
 
 - The notices and errors for the [silent traps](#silent-traps) are part of the stage that adds the SQL they are about.
 - The other way to write a lambda, `x -> …`, stops with a hint that shows `lambda x: …`.
+- A path such as `$.a[*].b` can have a `*`, and the result is then a list, as in DuckDB (2026-12-23). One that looks at
+  every depth, `$..b`, stops with `unsupported-syntax`: searching JSON of an unknown shape stays with `jq`.
 - **Added when someone asks**: map functions, reading files, a second input.
 - **Never added**: `INSERT`, `UPDATE`.
 

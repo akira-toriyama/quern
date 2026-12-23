@@ -11,12 +11,15 @@ import (
 func TestReplacements_run(t *testing.T) {
 	for word, text := range map[string]string{
 		"text": "abc", "part": "b", "prefix": "a", "suffix": "c", "pattern": "b", "separator": ",", "new": "x",
+		"value": "a", "path": "$.a",
 	} {
 		callColumns[word] = callColumn{value.VarcharType, value.Varchar(text)}
 		defer delete(callColumns, word)
 	}
 	callColumns["list"] = callColumns["tags"]
+	callColumns["json"] = callColumns["o"]
 	defer delete(callColumns, "list")
+	defer delete(callColumns, "json")
 	for _, word := range []string{"start", "length"} {
 		callColumns[word] = callColumn{value.BigIntType, value.BigInt(1)}
 		defer delete(callColumns, word)
