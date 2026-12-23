@@ -260,6 +260,12 @@
     "expect": "same"
   },
   {
+    "name": "alias-of-a-text-beside-a-number",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, '7' as least from stdin where priority > least",
+    "expect": "same"
+  },
+  {
     "name": "unicode",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where title = '特設ページを作る'",

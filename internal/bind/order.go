@@ -32,9 +32,9 @@ func (b *binder) sorted(q *ast.Query, rows plan.Node, items []plan.Item) (plan.N
 func (b *binder) sortKey(e ast.Expr, items []plan.Item) (plan.Expr, error) {
 	if ref, ok := e.(*ast.ColumnRef); ok {
 		if x, err := b.output(ref.Path); x != nil || err != nil {
-			return x, err
+			return settled(x), err
 		}
-		return b.ref(ref)
+		return b.expr(ref)
 	}
 	c, ok := constant(e)
 	if !ok {

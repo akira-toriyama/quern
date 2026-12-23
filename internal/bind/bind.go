@@ -211,21 +211,25 @@ type binder struct {
 type output struct {
 	name    string
 	isAlias bool
-	expr    plan.Expr
+	// expr is what operand returns. DuckDB puts the expression in the place of
+	// the alias, so a quoted string takes its type there: `a < n` is a comparison
+	// of numbers after `select '1' as a`.
+	expr plan.Expr
 }
 
 func (b *binder) selectItem(item ast.SelectItem) ([]plan.Item, error) {
 	if star, ok := item.Expr.(*ast.Star); ok {
 		return b.star(item, star)
 	}
-	x, err := b.expr(item.Expr)
+	open, err := b.operand(item.Expr)
 	if err != nil {
 		return nil, err
 	}
+	x := settled(open)
 	name := label(b.sql, item.Expr)
 	if item.Alias != nil {
 		name = item.Alias.Name
-		b.outputs = append(b.outputs, output{name: name, isAlias: true, expr: x})
+		b.outputs = append(b.outputs, output{name: name, isAlias: true, expr: open})
 	} else if col, ok := x.(*plan.Column); ok && col.Span == item.Expr.Pos() {
 		// Behind an alias, the column has the span of the place where the alias
 		// was given, and the name is the alias as written.
