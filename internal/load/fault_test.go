@@ -170,7 +170,7 @@ func TestRead_Depth(t *testing.T) {
 	}
 
 	_, err := Read(strings.NewReader("[{\"id\":1},\n{\"id\":2,\"a\":"+arrays(127, "1")+"}]"), Options{Columns: []string{"id"}})
-	checkError(t, err, inputTooLarge,
+	checkError(t, err, diag.InputTooLarge,
 		"quern cannot read arrays and objects nested more than 126 levels deep in a row, as DuckDB cannot: row 2, at a is deeper, at line 2, column 140",
 		"flatten the input first, for example with jq")
 

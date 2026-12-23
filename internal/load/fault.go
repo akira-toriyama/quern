@@ -102,7 +102,7 @@ func (s *scanner) notUTF8(c byte) error {
 func (s *scanner) tooDeep() error {
 	// The whole path would be more than a hundred steps.
 	s.level = s.origin + 1
-	return diag.Errorf(inputTooLarge, "quern cannot read arrays and objects nested more than %d levels deep in a row, as DuckDB cannot: %s is deeper, at line %d, column %d",
+	return diag.Errorf(diag.InputTooLarge, "quern cannot read arrays and objects nested more than %d levels deep in a row, as DuckDB cannot: %s is deeper, at line %d, column %d",
 		maxLevels-2, s.where(), s.line, s.offset()-s.lineStart+1).
 		WithHint("flatten the input first, for example with jq")
 }

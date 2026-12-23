@@ -41,17 +41,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
 // maxKept is how many bytes the text of the kept values can have in total:
 // 1 GB, until it is set from a measurement of the memory that a query takes.
 const maxKept = 1_000_000_000
-
-// inputTooLarge is the kind of the error for an input that passes a limit.
-// Package diag does not have it yet.
-const inputTooLarge diag.Kind = "input-too-large"
 
 // Options say which part of the input a query uses. The zero value is all of
 // it.

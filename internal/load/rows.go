@@ -325,7 +325,7 @@ func (rd *reader) tooLarge(err error) error {
 		largest = rd.kept.size
 	}
 	name = sqlName(name)
-	return diag.Errorf(inputTooLarge, "quern cannot keep more than %s of values, and the columns that the query uses hold more: it stopped at row %d, and %d%% of that is %s",
+	return diag.Errorf(diag.InputTooLarge, "quern cannot keep more than %s of values, and the columns that the query uses hold more: it stopped at row %d, and %d%% of that is %s",
 		sizeText(rd.kept.limit), len(sh.rows)+1, largest*100/rd.kept.size, name).
 		WithHint(fmt.Sprintf("leave out %s, filter the input before the pipe, or use DuckDB", name))
 }

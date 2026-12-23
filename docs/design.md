@@ -272,7 +272,7 @@ Set on 2026-12-22. An error is one line of JSON on stderr, in the form that furr
 `position`, `candidates` and `hint` are left out when there is nothing to put in them. Candidates for a column
 name are chosen as DuckDB chooses them (2026-12-16).
 
-The list of kinds is closed. No code raises `duplicate-column` and `input-too-large` yet. A new kind is added here in
+The list of kinds is closed. No code raises `duplicate-column` yet. A new kind is added here in
 the same pull request as its constant in `internal/diag/diag.go`.
 
 | `kind` | Exit code | Meaning |

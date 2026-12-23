@@ -372,14 +372,14 @@ func TestRead_Limit(t *testing.T) {
 				}
 				return
 			}
-			checkError(t, err, inputTooLarge, c.want, c.hint)
+			checkError(t, err, diag.InputTooLarge, c.want, c.hint)
 		})
 	}
 
 	// It stops inside a value, before all of it is in memory.
 	endless := io.MultiReader(strings.NewReader(`[{"a":"`), &repeat{text: "x"})
 	_, err := read(endless, Options{}, 1_000_000)
-	checkError(t, err, inputTooLarge,
+	checkError(t, err, diag.InputTooLarge,
 		"quern cannot keep more than 1000000 bytes of values, and the columns that the query uses hold more: it stopped at row 1, and 100% of that is a",
 		"leave out a, filter the input before the pipe, or use DuckDB")
 }
