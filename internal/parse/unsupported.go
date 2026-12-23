@@ -60,7 +60,6 @@ var operators = map[string]string{
 	"+": "arithmetic (+)", "-": "arithmetic (-)", "*": "arithmetic (*)", "/": "arithmetic (/)",
 	"//": "arithmetic (//)", "%": "arithmetic (%)", "^": "arithmetic (^)", "**": "arithmetic (**)",
 	"||": "joining strings (||)",
-	"::": "a cast (::)",
 	"->": "the operator ->", "->>": "the operator ->>",
 	"&&": "the operator && (whether two lists overlap)",
 	"@>": "the operator @>", "<@": "the operator <@", "^@": "the operator ^@",
@@ -77,7 +76,7 @@ var operators = map[string]string{
 // ownSyntax names the constructs that look like a call and take more than
 // arguments between their parentheses.
 var ownSyntax = map[string]string{
-	"cast": "CAST", "try_cast": "TRY_CAST", "exists": "a subquery (EXISTS)", "extract": "EXTRACT", "position": "POSITION",
+	"exists": "a subquery (EXISTS)", "extract": "EXTRACT", "position": "POSITION",
 	"overlay": "OVERLAY", "row": "ROW", "grouping": "GROUPING", "grouping_id": "GROUPING_ID", "columns": "COLUMNS",
 	"interval": "INTERVAL", "struct": "the type STRUCT", "tuple": "the type TUPLE", "union": "the type UNION",
 	"operator": "OPERATOR", "array": "ARRAY", "unpack": "UNPACK",

@@ -15,12 +15,13 @@ import (
 //
 //	logical     OR, then AND
 //	not         NOT
-//	predicate   IS NULL, and what may follow it (IsExpression)
+//	predicate   IS NULL, IS TRUE and IS FALSE, and what may follow them (IsExpression)
 //	distinct    IS DISTINCT FROM
 //	comparison  = != < <= > >=
-//	membership  IN and LIKE (BetweenInLikeExpression)
+//	membership  IN, LIKE and ILIKE (BetweenInLikeExpression)
+//	quantified  = ANY (OtherOperatorExpression)
 //	operand     the sign
-//	primary     a value, a name, a call, parentheses, then .field and [index]
+//	primary     a value, a name, a call, parentheses, then .field, [index] and ::type
 //
 // Each starts its node at the first token it reads. A parenthesis in front of
 // an operand is thereby in the span of the operator and not in the span of the
@@ -76,8 +77,11 @@ func (p *parser) logical(op ast.BinaryOp, word string, operand func() (ast.Expr,
 	}
 }
 
-func (p *parser) not() (ast.Expr, error) {
-	return p.prefixed(ast.OpNot, func(t token) bool { return t.is("not") }, p.predicate)
+func (p *parser) not() (ast.Expr, error) { return p.negated(p.predicate) }
+
+// negated reads any number of NOT and the operand after them.
+func (p *parser) negated(operand func() (ast.Expr, error)) (ast.Expr, error) {
+	return p.prefixed(ast.OpNot, func(t token) bool { return t.is("not") }, operand)
 }
 
 // prefixed reads any number of prefix operators and what they stand in front
@@ -104,17 +108,35 @@ func (p *parser) prefixed(op ast.UnaryOp, isPrefix func(token) bool, operand fun
 
 func (p *parser) predicate() (ast.Expr, error) {
 	start := p.peek().span.Offset
+	x, err := p.tested()
+	if err != nil || !p.quantifierAhead() {
+		return x, err
+	}
+	// The operand in front of `= any` has taken every one that it can, so this
+	// one follows an IN. DuckDB reads it only after a test.
+	left := p.since(start)
+	return nil, diag.Errorf(diag.SQLSyntax, "%s %s cannot follow IN: put what is in front of it in parentheses", p.peek().text, strings.ToUpper(p.peekAt(1).text)).
+		At(left).
+		WithHint(p.rewrite(left, "("+p.sql[left.Offset:left.End()]+")"))
+}
+
+// tested reads an operand, the tests after it, and what may follow a test. It
+// leaves a `= any` that follows an IN, and no test, to the caller.
+func (p *parser) tested() (ast.Expr, error) {
+	start := p.peek().span.Offset
 	x, err := p.distinct()
 	if err != nil {
 		return nil, err
 	}
-	// Once a test for NULL has been read, comparisons may follow it in any
-	// number, as long as two of a kind do not meet: `a is null = b is null`.
+	// Once a test such as IS NULL has been read, comparisons may follow it in any
+	// number, as long as two of a kind do not meet: `a is null = b is null`. A
+	// cast after the test converts its result: `a is null::varchar`.
 	const (
 		nothing = iota
-		nullTest
+		test
 		comparison
 		distinct
+		other
 	)
 	for last, links := nothing, 0; ; links++ {
 		t := p.peek()
@@ -122,14 +144,20 @@ func (p *parser) predicate() (ast.Expr, error) {
 			return nil, err
 		}
 		p.depth -= links
-		if isNot, ok := p.nullTest(); ok {
-			x, last = &ast.IsNull{Span: p.since(start), X: x, Not: isNot}, nullTest
+		if tested := p.test(start, x); tested != nil {
+			x, last = tested, test
 			continue
 		}
 		_, ok := comparisons[t.text]
 		switch {
 		case last == nothing:
-			return x, p.badTest(start, x)
+			return x, p.badTest()
+		case t.isOp("::"):
+			x, err = p.castTo(start, x)
+			last = other
+		case p.quantifierAhead():
+			x, err = p.equalsAny(start, x)
+			last = other
 		case t.kind == tokOp && ok:
 			if last == comparison {
 				return nil, p.chained(t)
@@ -143,12 +171,32 @@ func (p *parser) predicate() (ast.Expr, error) {
 			x, err = p.distinctFrom(start, x)
 			last = distinct
 		default:
-			return x, p.badTest(start, x)
+			return x, p.badTest()
 		}
 		if err != nil {
 			return nil, err
 		}
 	}
+}
+
+// test reads IS [NOT] TRUE, FALSE or NULL after x, which started at start. It
+// is nil if none is next.
+func (p *parser) test(start int, x ast.Expr) ast.Expr {
+	if isNot, ok := p.nullTest(); ok {
+		return &ast.IsNull{Span: p.since(start), X: x, Not: isNot}
+	}
+	word, length := p.peekAt(1), 2
+	isNot := word.is("not")
+	if isNot {
+		word, length = p.peekAt(2), 3
+	}
+	if !p.peek().is("is") || !word.is("true") && !word.is("false") {
+		return nil
+	}
+	for range length {
+		p.next()
+	}
+	return &ast.IsBool{Span: p.since(start), X: x, Value: word.is("true"), Not: isNot}
 }
 
 // nullTest reads IS [NOT] NULL in any of its spellings, if it is next.
@@ -176,35 +224,20 @@ func (p *parser) nullTest() (isNot, ok bool) {
 // isNull reports what IS NULL ends with. DuckDB reads UNKNOWN as NULL.
 func isNull(t token) bool { return t.is("null") || t.is("unknown") }
 
-// badTest is the error for an IS that is followed by neither NULL nor DISTINCT
-// FROM. It is nil if the next token is no IS. x is the value in front of it,
-// which started at start.
-func (p *parser) badTest(start int, x ast.Expr) error {
+// badTest is the error for an IS that no test follows. It is nil if the next
+// token is no IS.
+func (p *parser) badTest() error {
 	is := p.peek()
 	if !is.is("is") {
 		return nil
 	}
 	word, equal := is.span, "="
-	distinct := "is not distinct from "
 	t, n := p.peekAt(1), 1
 	if t.is("not") {
-		word, equal, distinct = is.span.Cover(t.span), "is distinct from", "is distinct from "
+		word, equal = is.span.Cover(t.span), "is distinct from"
 		t, n = p.peekAt(2), 2
 	}
-	switch {
-	case t.is("true"), t.is("false"):
-		all := is.span.Cover(t.span)
-		err := diag.Unsupported(all, strings.ToUpper(strings.Join(strings.Fields(p.sql[all.Offset:all.End()]), " ")))
-		// DuckDB also takes a number here, and then the hint is another condition.
-		fixed := distinct + strings.ToLower(t.text)
-		err.Message += "; for a boolean, write " + strings.ToUpper(fixed)
-		// IS TRUE binds tighter than IS DISTINCT FROM, so the hint needs parentheses.
-		left := p.sql[start:p.end]
-		if b, ok := x.(*ast.Binary); ok && b.Span == p.since(start) && (b.Op == ast.OpDistinct || b.Op == ast.OpNotDistinct) {
-			left = "(" + left + ")"
-		}
-		return err.WithHint(p.rewrite(diag.Span{Offset: start, Length: t.span.End() - start}, "("+left+" "+fixed+")"))
-	case t.is("distinct"):
+	if t.is("distinct") {
 		return p.expected(p.peekAt(n+1), "FROM after IS DISTINCT")
 	}
 	err := diag.Errorf(diag.SQLSyntax, "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM").At(word)
@@ -262,19 +295,19 @@ func (p *parser) comparison() (ast.Expr, error) {
 		return nil, err
 	}
 	first := p.peek()
-	if _, ok := comparisons[first.text]; first.kind != tokOp || !ok {
+	if _, ok := comparisons[first.text]; first.kind != tokOp || !ok || p.quantifierAhead() {
 		return x, nil
 	}
 	if x, err = p.compare(start, x); err != nil {
 		return nil, err
 	}
 	second := p.peek()
-	if _, ok := comparisons[second.text]; second.kind != tokOp || !ok {
+	if _, ok := comparisons[second.text]; second.kind != tokOp || !ok || p.quantifierAhead() {
 		return x, nil
 	}
 	chained := p.chained(second)
 	isOrder := func(t token) bool { return t.text[0] == '<' || t.text[0] == '>' }
-	if chained.Kind == diag.SQLSyntax && isOrder(first) && isOrder(second) {
+	if isOrder(first) && isOrder(second) {
 		chained.Hint = p.splitChain(start, first)
 	}
 	return nil, chained
@@ -299,9 +332,6 @@ func (p *parser) splitChain(start int, first token) string {
 // chained is the error for the comparison operator t, which is next, after a
 // comparison.
 func (p *parser) chained(t token) *diag.Error {
-	if after := p.peekAt(1); isQuantifier(after) {
-		return withQuantifier(t, after)
-	}
 	return diag.Errorf(diag.SQLSyntax, "comparisons cannot be chained: join them with AND, or put one in parentheses").At(t.span)
 }
 
@@ -310,14 +340,12 @@ func (p *parser) chained(t token) *diag.Error {
 func (p *parser) compare(start int, left ast.Expr) (ast.Expr, error) {
 	op := p.next()
 	operand := p.membership
-	t := p.peek()
-	switch {
-	case isQuantifier(t):
-		return nil, withQuantifier(op, t)
-	case t.is("not"):
+	if p.peek().is("not") {
 		// NOT is looser than the comparison, so it takes all that follows it:
-		// `a = not b = c` is `a = (not (b = c))`.
-		operand = p.not
+		// `a = not b = c` is `a = (not (b = c))`. Only a `= any` after an IN is
+		// left. It belongs to a test in front of all this, if there is one:
+		// `a is null = not b in (1) = any(c)`.
+		operand = func() (ast.Expr, error) { return p.negated(p.tested) }
 	}
 	right, err := operand()
 	if err != nil {
@@ -326,17 +354,54 @@ func (p *parser) compare(start int, left ast.Expr) (ast.Expr, error) {
 	return &ast.Binary{Span: p.since(start), OpSpan: op.span, Op: comparisons[op.text], Left: left, Right: right}, nil
 }
 
-// isQuantifier reports a word that DuckDB reads after a comparison operator:
-// `'x' = any(repos)`.
-func isQuantifier(t token) bool { return t.is("any") || t.is("some") || t.is("all") }
+// quantifierAhead reports that a comparison operator and ANY, SOME or ALL are
+// next: `'x' = any(repos)`.
+func (p *parser) quantifierAhead() bool {
+	op, word := p.peek(), p.peekAt(1)
+	return op.kind == tokOp && comparisons[op.text] != 0 && (word.is("any") || word.is("some") || word.is("all"))
+}
 
-func withQuantifier(op, word token) *diag.Error {
-	return diag.Unsupported(op.span.Cover(word.span), "a comparison with "+strings.ToUpper(word.text))
+// quantified reads an operand and the `= any(list)` after it. DuckDB counts
+// that among the operators, which bind tighter than a comparison:
+// `n < 2 = any(flags)` is `n < (2 = any(flags))`.
+//
+// A second one right after it is an error. DuckDB reads `a = any(b) = any(c)`
+// and silently drops the `= any(c)`.
+func (p *parser) quantified() (ast.Expr, error) {
+	start := p.peek().span.Offset
+	x, err := p.operand()
+	if err != nil || !p.quantifierAhead() {
+		return x, err
+	}
+	if x, err = p.equalsAny(start, x); err != nil || !p.quantifierAhead() {
+		return x, err
+	}
+	first := p.since(start)
+	return nil, diag.Unsupported(p.peek().span.Cover(p.peekAt(1).span), "a comparison with "+strings.ToUpper(p.peekAt(1).text)+" right after = ANY").
+		WithHint(p.rewrite(first, "("+p.sql[first.Offset:first.End()]+")"))
+}
+
+// equalsAny reads `= any` and the list. x started at start. Any other operator
+// or quantifier is an error.
+func (p *parser) equalsAny(start int, x ast.Expr) (ast.Expr, error) {
+	op, word := p.next(), p.next()
+	if comparisons[op.text] != ast.OpEq || !word.is("any") {
+		err := diag.Unsupported(op.span.Cover(word.span), "a comparison with "+strings.ToUpper(word.text))
+		if comparisons[op.text] == ast.OpEq && word.is("some") {
+			err.Hint = p.rewrite(word.span, "any")
+		}
+		return nil, err
+	}
+	list, err := p.operand()
+	if err != nil {
+		return nil, err
+	}
+	return &ast.EqualsAny{Span: p.since(start), X: x, List: list}, nil
 }
 
 func (p *parser) membership() (ast.Expr, error) {
 	start := p.peek().span.Offset
-	x, err := p.operand()
+	x, err := p.quantified()
 	if err != nil {
 		return nil, err
 	}
@@ -355,22 +420,25 @@ func (p *parser) membership() (ast.Expr, error) {
 			if isNot {
 				p.next()
 			}
-			list, err := p.inList()
-			if err != nil {
+			if x, err = p.in(start, x, isNot); err != nil {
 				return nil, err
 			}
-			x = &ast.In{Span: p.since(start), X: x, List: list, Not: isNot}
-		case t.is("like"):
+		case !isNot && t.isOp("::"):
+			// Only an IN leaves a cast here, and the cast converts its result.
+			if x, err = p.castTo(start, x); err != nil {
+				return nil, err
+			}
+		case t.is("like"), t.is("ilike"):
 			if isNot {
 				p.next()
 			}
 			p.next()
-			like := &ast.Like{X: x, Not: isNot}
-			if like.Pattern, err = p.operand(); err != nil {
+			like := &ast.Like{X: x, Not: isNot, IgnoreCase: t.is("ilike")}
+			if like.Pattern, err = p.quantified(); err != nil {
 				return nil, err
 			}
 			if p.accept("escape") {
-				if like.Escape, err = p.operand(); err != nil {
+				if like.Escape, err = p.quantified(); err != nil {
 					return nil, err
 				}
 			}
@@ -378,7 +446,7 @@ func (p *parser) membership() (ast.Expr, error) {
 			return like, nil
 		case t.is("between"):
 			return nil, p.between(start, isNot)
-		case t.is("ilike"), t.is("glob"), t.is("similar"):
+		case t.is("glob"), t.is("similar"):
 			return nil, diag.Unsupported(t.span, strings.ToUpper(t.text))
 		case isNot && operators[t.text] != "":
 			return nil, p.operatorError(t)
@@ -390,23 +458,39 @@ func (p *parser) membership() (ast.Expr, error) {
 	}
 }
 
-// inList reads IN and the list in parentheses after it.
-func (p *parser) inList() ([]ast.Expr, error) {
+// in reads IN and the list in parentheses or the string after it. x started at
+// start, and NOT is read already if isNot is set.
+func (p *parser) in(start int, x ast.Expr, isNot bool) (ast.Expr, error) {
+	left := p.sql[start:p.end]
+	switch x.(type) {
+	case *ast.Literal, *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Call:
+	default:
+		left = "(" + left + ")"
+	}
 	in, open := p.next(), p.peek()
 	switch {
 	case !open.isOp("("):
-		// DuckDB also takes a list or a string here: `'x' in tags`.
-		x, err := p.operand()
+		right, err := p.quantified()
 		if err != nil {
 			return nil, err
 		}
+		if text, ok := right.(*ast.Literal); ok && text.Kind == ast.LiteralString {
+			return &ast.InText{Span: p.since(start), X: x, Text: text, Not: isNot}, nil
+		}
+		// DuckDB also takes a list or a column of strings here: `'x' in tags`.
 		unsupported := diag.Unsupported(in.span, "IN without a list in parentheses")
-		if _, ok := x.(*ast.Literal); ok {
-			// DuckDB looks for a part of the string here, so the hint is another
-			// condition, and the message says when it is the right one.
+		at := p.since(open.span.Offset)
+		text := p.sql[at.Offset:at.End()]
+		switch right.(type) {
+		case *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Call:
+			if !isNot {
+				unsupported.Message += "; to look for a value in a list, write = ANY(…)"
+				unsupported.Hint = p.rewrite(p.since(start), left+" = any("+text+")")
+			}
+		default:
+			// No other expression of this package is a list.
 			unsupported.Message += "; to compare with one value, put it in parentheses"
-			at := p.since(open.span.Offset)
-			unsupported.Hint = p.rewrite(at, "("+p.sql[at.Offset:at.End()]+")")
+			unsupported.Hint = p.rewrite(at, "("+text+")")
 		}
 		return nil, unsupported
 	case p.queryAhead(1):
@@ -415,7 +499,11 @@ func (p *parser) inList() ([]ast.Expr, error) {
 		return nil, diag.Unsupported(open.span, "IN with an empty list")
 	}
 	p.next()
-	return p.list(open, "")
+	list, err := p.list(open, "")
+	if err != nil {
+		return nil, err
+	}
+	return &ast.In{Span: p.since(start), X: x, List: list, Not: isNot}, nil
 }
 
 // between is the error for BETWEEN. Its hint says the same with >= and <=. The
@@ -535,6 +623,10 @@ func (p *parser) primary() (ast.Expr, error) {
 				return nil, err
 			}
 			x = &ast.Index{Span: p.since(start), X: x, Index: index}
+		case t.isOp("::"):
+			if x, err = p.castTo(start, x); err != nil {
+				return nil, err
+			}
 		case t.kind == tokNumber && t.text[0] == '.' && t.span.Offset == p.end:
 			// `repos.0` of jq.
 			err := diag.Errorf(diag.SQLSyntax, "a list element is read with [n], and the first one is [1]").At(t.span)
@@ -682,6 +774,8 @@ func (p *parser) name() (ast.Expr, error) {
 		return nil, diag.Unsupported(t.span, "a list (ARRAY […])")
 	case word == "interval" && (after.kind == tokString || after.kind == tokNumber || needsAs(after)):
 		return nil, diag.Unsupported(t.span, "INTERVAL")
+	case (word == "cast" || word == "try_cast") && after.isOp("("):
+		return p.cast()
 	case ownSyntax[word] != "" && after.isOp("("):
 		return nil, diag.Unsupported(t.span, ownSyntax[word])
 	}
@@ -745,6 +839,75 @@ func (p *parser) call() (ast.Expr, error) {
 		return nil, diag.Unsupported(after.span, afterCall[strings.ToLower(after.text)])
 	}
 	return call, nil
+}
+
+// castTo reads `::type`. x started at start.
+func (p *parser) castTo(start int, x ast.Expr) (ast.Expr, error) {
+	p.next()
+	to, err := p.typeName()
+	if err != nil {
+		return nil, err
+	}
+	return &ast.Cast{Span: p.since(start), X: x, Type: to}, nil
+}
+
+// cast reads CAST(x AS type) and TRY_CAST(x AS type).
+func (p *parser) cast() (ast.Expr, error) {
+	t, open := p.next(), p.next()
+	x, err := p.expr()
+	if err != nil {
+		return nil, err
+	}
+	if after := p.peek(); !p.accept("as") {
+		return nil, p.unclosed(open, after, "AS and a type")
+	}
+	to, err := p.typeName()
+	if err != nil {
+		return nil, err
+	}
+	if after := p.peek(); !p.acceptOp(")") {
+		return nil, p.unclosed(open, after, ")")
+	}
+	return &ast.Cast{Span: p.since(t.span.Offset), X: x, Type: to, Try: t.is("try_cast")}, nil
+}
+
+// castTypes are the types that a cast can name.
+var castTypes = map[string]ast.TypeKind{
+	"varchar": ast.TypeVarchar, "text": ast.TypeVarchar, "string": ast.TypeVarchar,
+	"date":      ast.TypeDate,
+	"timestamp": ast.TypeTimestamp, "timestamp without time zone": ast.TypeTimestamp,
+	"timestamptz": ast.TypeTimestampTZ, "timestamp with time zone": ast.TypeTimestampTZ,
+}
+
+// typeName reads the type of a cast.
+func (p *parser) typeName() (ast.TypeName, error) {
+	first := p.peek()
+	n, known := p.typeAhead(0)
+	switch {
+	case (first.is("varchar") || first.is("timestamp")) && p.peekAt(1).isOp("."):
+		// These two are keywords, which no schema can stand in front of, so the
+		// dot is a call on the result: `n::varchar.length()`.
+		n = 1
+	case first.kind == tokQuoted && !p.peekAt(1).isOp("."):
+		// A quoted name is the whole name, and WITH TIME ZONE belongs to the keyword.
+		n = p.skipBrackets(p.skipBrackets(1, "("), "[")
+	case !known && first.isName() && (isColumn(first) || keyword.IsFunction(first.text)):
+		n = p.skipBrackets(n+1, "(")
+	case !known:
+		return ast.TypeName{}, p.expected(first, "a type")
+	}
+	var words []string
+	for range n {
+		words = append(words, strings.ToLower(p.next().text))
+	}
+	at := p.since(first.span.Offset)
+	if kind, ok := castTypes[strings.Join(words, " ")]; ok {
+		return ast.TypeName{Span: at, Kind: kind}, nil
+	}
+	name := strings.Join(strings.Fields(p.sql[at.Offset:at.End()]), " ")
+	err := diag.Unsupported(at, "a cast to "+name)
+	err.Message += "; quern converts to varchar, date, timestamp and timestamptz"
+	return ast.TypeName{}, err
 }
 
 // typedString is the error for a string with a type in front of it, such as

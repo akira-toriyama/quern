@@ -19,7 +19,7 @@ func dump(q *ast.Query) string {
 	}
 	out := []string{"select " + strings.Join(items, ", ")}
 	if q.From != nil {
-		out = append(out, "from "+dumpIdent(q.From.Name)+dumpAlias(q.From.Alias))
+		out = append(out, "from "+dumpPath(append([]ast.Ident{q.From.Name}, q.From.Place...))+dumpAlias(q.From.Alias))
 	}
 	if q.Where != nil {
 		out = append(out, "where "+dumpExpr(q.Where))
@@ -58,6 +58,18 @@ func dumpIdent(name ast.Ident) string {
 	return name.Name
 }
 
+func dumpPath(path []ast.Ident) string {
+	var parts []string
+	for _, part := range path {
+		parts = append(parts, dumpIdent(part))
+	}
+	return strings.Join(parts, ".")
+}
+
+var typeNamesOf = map[ast.TypeKind]string{
+	ast.TypeVarchar: "varchar", ast.TypeDate: "date", ast.TypeTimestamp: "timestamp", ast.TypeTimestampTZ: "timestamptz",
+}
+
 var opNames = map[ast.BinaryOp]string{
 	ast.OpEq: "=", ast.OpNe: "!=", ast.OpLt: "<", ast.OpLe: "<=", ast.OpGt: ">", ast.OpGe: ">=",
 	ast.OpDistinct: "distinct", ast.OpNotDistinct: "same", ast.OpAnd: "and", ast.OpOr: "or",
@@ -75,16 +87,20 @@ func dumpExpr(x ast.Expr) string {
 	}
 	switch n := x.(type) {
 	case *ast.Star:
+		star := "*"
 		if n.Table != nil {
-			return dumpIdent(*n.Table) + ".*"
+			star = dumpIdent(*n.Table) + ".*"
 		}
-		return "*"
+		if n.Exclude == nil {
+			return star
+		}
+		var names []string
+		for _, column := range n.Exclude {
+			names = append(names, dumpExpr(column))
+		}
+		return "(" + star + " without " + strings.Join(names, " ") + ")"
 	case *ast.ColumnRef:
-		var parts []string
-		for _, part := range n.Path {
-			parts = append(parts, dumpIdent(part))
-		}
-		return strings.Join(parts, ".")
+		return dumpPath(n.Path)
 	case *ast.Field:
 		return "(field " + dumpExpr(n.X) + " " + dumpIdent(n.Name) + ")"
 	case *ast.Index:
@@ -103,13 +119,29 @@ func dumpExpr(x ast.Expr) string {
 		return list(opNames[n.Op], false, n.Left, n.Right)
 	case *ast.IsNull:
 		return list("null?", n.Not, n.X)
+	case *ast.IsBool:
+		return list(fmt.Sprintf("%t?", n.Value), n.Not, n.X)
 	case *ast.In:
 		return list("in", n.Not, append([]ast.Expr{n.X}, n.List...)...)
+	case *ast.InText:
+		return list("in-text", n.Not, n.X, n.Text)
+	case *ast.EqualsAny:
+		return list("=any", false, n.X, n.List)
 	case *ast.Like:
-		if n.Escape != nil {
-			return list("like", n.Not, n.X, n.Pattern, n.Escape)
+		name := "like"
+		if n.IgnoreCase {
+			name = "ilike"
 		}
-		return list("like", n.Not, n.X, n.Pattern)
+		if n.Escape != nil {
+			return list(name, n.Not, n.X, n.Pattern, n.Escape)
+		}
+		return list(name, n.Not, n.X, n.Pattern)
+	case *ast.Cast:
+		name := "cast"
+		if n.Try {
+			name = "try-cast"
+		}
+		return list(name+" "+typeNamesOf[n.Type.Kind], false, n.X)
 	case *ast.Call:
 		return list("call "+dumpIdent(n.Name), false, n.Args...)
 	}
@@ -123,6 +155,9 @@ func children(x ast.Expr) (exprs []ast.Expr, spans []diag.Span) {
 	case *ast.Star:
 		if n.Table != nil {
 			spans = append(spans, n.Table.Span)
+		}
+		for _, column := range n.Exclude {
+			exprs = append(exprs, column)
 		}
 	case *ast.ColumnRef:
 		for _, part := range n.Path {
@@ -138,8 +173,16 @@ func children(x ast.Expr) (exprs []ast.Expr, spans []diag.Span) {
 		exprs, spans = []ast.Expr{n.Left, n.Right}, []diag.Span{n.OpSpan}
 	case *ast.IsNull:
 		exprs = []ast.Expr{n.X}
+	case *ast.IsBool:
+		exprs = []ast.Expr{n.X}
 	case *ast.In:
 		exprs = append([]ast.Expr{n.X}, n.List...)
+	case *ast.InText:
+		exprs = []ast.Expr{n.X, n.Text}
+	case *ast.EqualsAny:
+		exprs = []ast.Expr{n.X, n.List}
+	case *ast.Cast:
+		exprs, spans = []ast.Expr{n.X}, []diag.Span{n.Type.Span}
 	case *ast.Like:
 		exprs = []ast.Expr{n.X, n.Pattern}
 		if n.Escape != nil {

@@ -42,6 +42,16 @@ func selectFrom(t *testing.T, sql, table string, columns ...string) *ast.Query {
 	return q
 }
 
+// selectFromPlace is the tree of `select id from <table>.<place>…`.
+func selectFromPlace(t *testing.T, sql, table string, place ...string) *ast.Query {
+	t.Helper()
+	q := selectFrom(t, sql, table, "id")
+	for _, part := range place {
+		q.From.Place = append(q.From.Place, name(t, sql, part))
+	}
+	return q
+}
+
 func stdin(open bool, cols ...value.Field) Source {
 	return Source{Name: "stdin", Columns: cols, Open: open}
 }
@@ -141,6 +151,30 @@ func TestBind_StarIsEveryColumnInInputOrder(t *testing.T) {
 	}
 }
 
+// A later error points at the entry of the select list, which is more than the
+// expression when there are parentheses.
+func TestBind_ItemsKeepTheSpanOfTheirEntry(t *testing.T) {
+	sql := "select (id), * from stdin"
+	q := selectFrom(t, sql, "stdin", "id")
+	entry, star := spanOf(t, sql, "(id)"), spanOf(t, sql, "*")
+	q.Select[0].Span = entry
+	q.Select = append(q.Select, ast.SelectItem{Span: star, Expr: &ast.Star{Span: star}})
+
+	bound, _, err := Bind(q, stdin(false, board...), fn.Builtins())
+	if err != nil {
+		t.Fatalf("Bind: %v", err)
+	}
+	for i, it := range bound.Root.(*plan.Project).Items {
+		want := star
+		if i == 0 {
+			want = entry
+		}
+		if it.Span != want {
+			t.Errorf("item %d has the span %+v, want %+v", i, it.Span, want)
+		}
+	}
+}
+
 // An input without rows says nothing about its columns: the names bind, and
 // the caller is told that nothing checked them.
 func TestBind_OpenSourceTakesNamesOnTrust(t *testing.T) {
@@ -188,6 +222,37 @@ func TestBind_Errors(t *testing.T) {
 			query:    func(sql string) *ast.Query { return selectFrom(t, sql, "tasks", "id") },
 			wantKind: diag.TableNotFound, wantAt: "tasks", wantMsg: `table "tasks" not found`,
 			wantHint: "select id from stdin", wantCand: []string{"stdin"},
+		},
+		{
+			name:     "a place in a table that is not the input",
+			sql:      "select id from tasks.items",
+			query:    func(sql string) *ast.Query { return selectFromPlace(t, sql, "tasks", "items") },
+			wantKind: diag.TableNotFound, wantAt: "tasks", wantMsg: `table "tasks" not found`,
+			wantHint: "select id from stdin.items", wantCand: []string{"stdin"},
+		},
+		{
+			name:     "a place in the input",
+			sql:      "select id from STDIN.data.items",
+			query:    func(sql string) *ast.Query { return selectFromPlace(t, sql, "STDIN", "data", "items") },
+			wantKind: diag.UnsupportedSyntax, wantAt: "STDIN.data.items", wantMsg: "a place in the input (STDIN.data.items) is not supported yet",
+		},
+		{
+			name:     "the input with the schema of DuckDB",
+			sql:      "select id from memory.main.stdin",
+			query:    func(sql string) *ast.Query { return selectFromPlace(t, sql, "memory", "main", "stdin") },
+			wantKind: diag.UnsupportedSyntax, wantAt: "memory.main.stdin", wantMsg: "a schema in front of the table is not supported yet",
+			wantHint: "select id from stdin",
+		},
+		{
+			name: "star without a column",
+			sql:  "select * exclude id from stdin",
+			query: func(sql string) *ast.Query {
+				q := selectFrom(t, sql, "stdin", "id")
+				span := spanOf(t, sql, "* exclude id")
+				q.Select = []ast.SelectItem{{Span: span, Expr: &ast.Star{Span: span, Exclude: []*ast.ColumnRef{q.Select[0].Expr.(*ast.ColumnRef)}}}}
+				return q
+			},
+			wantKind: diag.UnsupportedSyntax, wantAt: "* exclude id", wantMsg: "* EXCLUDE is not supported yet",
 		},
 		{
 			name: "no FROM",
