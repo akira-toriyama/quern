@@ -1,0 +1,669 @@
+package gen
+
+import (
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"time"
+)
+
+// rule is one way to make a T. A stage of docs/design.md adds its syntax as rules
+// of its own; nothing else has to change.
+type rule[T any] struct {
+	stage  int
+	weight int
+	name   string
+	// make returns false if nothing in scope fits.
+	make func(g *maker) (T, bool)
+}
+
+// choose tries the rules of the stage, by weight, until one fits.
+func choose[T any](g *maker, rules []rule[T]) (T, bool) {
+	rest := slices.DeleteFunc(slices.Clone(rules), func(r rule[T]) bool { return r.stage > g.stage })
+	for len(rest) > 0 {
+		total := 0
+		for _, r := range rest {
+			total += r.weight
+		}
+		n, at := g.r.IntN(total), 0
+		for n >= rest[at].weight {
+			n -= rest[at].weight
+			at++
+		}
+		if made, ok := rest[at].make(g); ok {
+			return made, true
+		}
+		rest = slices.Delete(rest, at, at+1)
+	}
+	var none T
+	return none, false
+}
+
+// operand is a value that a condition can test, with values that it may have.
+type operand struct {
+	node   *node
+	values []value
+	// column is the key that it reads, or the alias, or "" for a calculated value.
+	column string
+}
+
+func (o operand) kind() kind { return o.node.typ.kind }
+
+// maker makes the SQL of one case.
+type maker struct {
+	r     *rand.Rand
+	in    *input
+	cols  []column
+	stage int
+	depth int
+	// table is the name in front of a qualified column.
+	table string
+	// scope is every place in a row that an expression can read, and the aliases.
+	scope []operand
+	// hidden are the columns whose names ORDER BY reads as an alias.
+	hidden []string
+}
+
+// places returns the columns and everything inside them.
+func (g *maker) places() []operand {
+	var out []operand
+	both := twins(g.cols)
+	for _, c := range g.cols {
+		values := make([]value, 0, len(g.in.rows))
+		for _, row := range g.in.rows {
+			values = append(values, row.get(c.name))
+		}
+		form := name(c.name)
+		switch {
+		case both:
+			// DuckDB takes the first of two such keys for both spellings.
+		case word.MatchString(c.name) && chance(g.r, 0.05) && form == c.name:
+			form = strings.ToUpper(form)
+		case chance(g.r, 0.08):
+			form = g.table + "." + form
+		}
+		n := leaf(c.typ, form)
+		n.reads = c.name
+		if both {
+			n.inDuckDB("D-015", g.table+"."+quoted(c.duck))
+		}
+		g.expand(operand{node: n, values: values, column: c.name}, 2, &out)
+	}
+	return out
+}
+
+func nothing(value) value { return null }
+
+// noNull is the form for a value inside a JSON. There DuckDB keeps the null of
+// JSON apart from NULL.
+func noNull(form string) string { return "nullif({0}" + form + ", 'null'::json)" }
+
+// expand adds o and the places inside it.
+func (g *maker) expand(o operand, depth int, out *[]operand) {
+	*out = append(*out, o)
+	if depth == 0 {
+		return
+	}
+	inside := func(form, duck, diff string, t *typ, get func(value) value) {
+		n := op(primaryLevel, t, "{0}"+form, []int{primaryLevel}, o.node)
+		if diff != "" {
+			n.inDuckDB(diff, duck)
+		}
+		var values []value
+		for _, v := range o.values {
+			values = append(values, get(v))
+		}
+		g.expand(operand{node: n, values: values, column: o.column}, depth-1, out)
+	}
+	index := func(n int) func(value) value { return func(v value) value { return v.at(n) } }
+	t := o.node.typ
+	switch t.kind {
+	case kNull:
+		if o.node.duck == "null" {
+			return
+		}
+		inside(".owner", "", "", t, nothing)
+		// An element of a NULL is a NULL::VARCHAR.
+		inside("[1]", "", "", scalar(kText), nothing)
+	case kList:
+		for _, n := range []int{1, 2, -1, 9} {
+			if t.elem.kind == kNull {
+				inside("["+itoa(n)+"]", "null", "D-009", t.elem, index(n))
+				return
+			}
+			inside("["+itoa(n)+"]", "", "", t.elem, index(n))
+		}
+	case kStruct:
+		if len(t.fields) == 0 {
+			inside(".owner", "null", "D-009", scalar(kNull), nothing)
+		}
+		for _, f := range t.fields {
+			inside("."+name(f.name), "", "", f.typ, func(v value) value { return v.get(f.name) })
+		}
+	case kMixed:
+		for _, f := range t.fields {
+			form := "." + name(f.name)
+			inside(form, noNull(form), "D-013", f.typ, func(v value) value { return v.get(f.name) })
+		}
+		if t.deep && len(t.fields) == 0 {
+			var firsts []value
+			for _, v := range o.values {
+				firsts = append(firsts, v.at(1))
+			}
+			inside("[1]", noNull("[0]"), "D-013", inferMixed(slices.DeleteFunc(firsts, value.isNull)), index(1))
+			inside("[-1]", noNull("[-1]"), "D-013", &typ{kind: kMixed, deep: true}, index(-1))
+		}
+	}
+}
+
+// find picks a place that fits: a column first, so that one with many places
+// inside is not picked more often than another.
+func (g *maker) find(fits func(operand) bool) (operand, bool) {
+	var columns []string
+	found := map[string][]operand{}
+	for _, o := range g.scope {
+		if !fits(o) {
+			continue
+		}
+		if found[o.column] == nil {
+			columns = append(columns, o.column)
+		}
+		found[o.column] = append(found[o.column], o)
+	}
+	if len(columns) == 0 {
+		return operand{}, false
+	}
+	o := oneOf(g.r, found[oneOf(g.r, columns)])
+	if o.kind() == kNull && chance(g.r, 0.7) {
+		// A condition on it keeps no row, so another column is worth more.
+		o = oneOf(g.r, found[oneOf(g.r, columns)])
+	}
+	return o, true
+}
+
+func (g *maker) ofKind(kinds ...kind) (operand, bool) {
+	return g.find(func(o operand) bool { return slices.Contains(kinds, o.kind()) })
+}
+
+func isWhole(k kind) bool { return k == kInt || k == kHuge }
+
+func isScalar(k kind) bool { return k != kList && k != kStruct && k != kMixed }
+
+// alike are the kinds whose values DuckDB compares without a cast in the query.
+var alike = [][]kind{{kInt, kHuge, kDouble}, {kDate, kStamp, kStampTZ}, {kBool}, {kText}, {kTime}, {kUUID}}
+
+func sameFamily(a, b kind) bool {
+	return slices.ContainsFunc(alike, func(f []kind) bool { return slices.Contains(f, a) && slices.Contains(f, b) })
+}
+
+// asText is a value of a column that mixes types beside a text.
+func asText(n *node) *node {
+	return op(n.level, scalar(kText), "{0}", nil, n).inDuckDB("D-013", "({0}->>'$')")
+}
+
+// asNumber is one beside a number. Every string in the column is a number.
+func asNumber(n *node) *node {
+	return op(n.level, scalar(kDouble), "{0}", nil, n).inDuckDB("D-013",
+		"(case when json_type({0}) = 'BOOLEAN' then ({0}->>'$')::boolean::integer::double else ({0}->>'$')::double end)")
+}
+
+// contents are the texts inside the values of a column that mixes types.
+func contents(values []value) []value {
+	var out []value
+	for _, v := range values {
+		switch {
+		case v.isNull():
+		case v.kind == stringValue:
+			out = append(out, v)
+		default:
+			out = append(out, text(v.json()))
+		}
+	}
+	return out
+}
+
+// The literals that a value of each kind is compared with, besides the values of
+// the input.
+var near = map[kind][]string{
+	kBool:    {"true", "false", "'true'"},
+	kInt:     {"0", "1", "3", "10", "41", "-1", "2.5", "1e1", "'10'", "'2.5'", "9007199254740992"},
+	kDouble:  {"0", "1", "1.5", "-2.5", "0.3", "1000", "1e3", "'2.5'"},
+	kText:    {"'done'", "'m'", "''", "'Z'", "'2026-12-15'", "'é'"},
+	kDate:    {"'2026-12-15'", "'2026-12-16'", "'2026-12-16 10:00:00'", "'2026-12-16T10:00:00Z'"},
+	kTime:    {"'12:00'", "'17:10:00'", "'08:59:59.5'"},
+	kStamp:   {"'2026-12-16'", "'2026-12-16 17:10'", "'2026-12-16T17:10:00'", "'2026-12-16T00:00:00Z'"},
+	kStampTZ: {"'2026-12-14'", "'2026-12-16'", "'2026-12-16 17:10:00'", "'2026-12-16T00:00:00Z'", "'2026-12-13T15:00:00+00:00'"},
+	kUUID:    {"'550e8400-e29b-41d4-a716-446655440001'"},
+}
+
+// literal is a literal to compare a value of kind k with.
+func (g *maker) literal(k kind, values []value) *node {
+	if k == kHuge {
+		k = kInt
+	}
+	values = slices.DeleteFunc(slices.Clone(values), func(v value) bool { return v.isNull() || v.nested() })
+	if len(values) > 0 && chance(g.r, 0.85) {
+		v := oneOf(g.r, values)
+		if v.kind == stringValue {
+			return leaf(scalar(k), literalText(v.text))
+		}
+		return leaf(scalar(k), v.text)
+	}
+	return leaf(scalar(k), oneOf(g.r, near[k]))
+}
+
+func (g *maker) nullLiteral() *node { return leaf(scalar(kNull), "null") }
+
+// sides makes the two sides of a comparison, and more for the right side if n is
+// above 1. ordering is for < and the like, which DuckDB allows for fewer types.
+func (g *maker) sides(ordering bool, n int) (*node, []*node, bool) {
+	o, ok := choose(g, operands)
+	if !ok {
+		return nil, nil, false
+	}
+	left, k, values := o.node, o.kind(), o.values
+	if k == kNull {
+		// All the literals have one type.
+		k = oneOf(g.r, []kind{kInt, kDouble, kText, kBool, kDate})
+	}
+	switch {
+	case k == kMixed && o.node.typ.numeric && !o.node.typ.deep && chance(g.r, 0.5):
+		left, k = asNumber(left), kDouble
+		// Without a value in quotes: a text compares as a text.
+		values = slices.DeleteFunc(slices.Clone(values), func(v value) bool { return v.kind != numberValue })
+	case k == kMixed:
+		left, k, values = asText(left), kText, contents(values)
+	case k == kList || k == kStruct:
+		if !o.node.typ.plain() {
+			return nil, nil, false
+		}
+		other, _ := g.find(func(p operand) bool { return p.node.typ.equal(o.node.typ) })
+		if other.node == nil || n > 1 || chance(g.r, 0.2) {
+			return left, []*node{g.nullLiteral()}, true
+		}
+		return left, []*node{other.node}, true
+	case k == kText && o.node.typ.numeric && !ordering && chance(g.r, 0.3):
+		// DuckDB converts the column to the type of the number.
+		k = kInt
+		values = nil
+		var right []*node
+		for range n {
+			right = append(right, leaf(scalar(kInt), oneOf(g.r, []string{"10", "9", "7", "2", "0"})))
+		}
+		return left, right, true
+	}
+	var right []*node
+	for range n {
+		other, found := g.find(func(p operand) bool { return p.column != o.column && sameFamily(k, p.kind()) })
+		switch {
+		case chance(g.r, 0.05):
+			right = append(right, g.nullLiteral())
+		case found && chance(g.r, 0.15):
+			right = append(right, other.node)
+		case k == kDouble && o.kind() == kMixed:
+			right = append(right, g.unquoted(values))
+		case k == kBool && n == 1 && chance(g.r, 0.1):
+			right = append(right, leaf(scalar(kInt), oneOf(g.r, []string{"0", "1"})))
+		default:
+			right = append(right, g.literal(k, values))
+		}
+	}
+	return left, right, true
+}
+
+// unquoted is a number that is not in quotes.
+func (g *maker) unquoted(values []value) *node {
+	n := g.literal(kDouble, values)
+	if strings.HasPrefix(n.form, "'") {
+		return leaf(n.typ, "10")
+	}
+	return n
+}
+
+// operands are the values that a condition tests, an ORDER BY sorts by and a
+// select list prints.
+var operands = []rule[operand]{
+	{1, 70, "place", func(g *maker) (operand, bool) {
+		return g.find(func(operand) bool { return true })
+	}},
+	{1, 5, "len", func(g *maker) (operand, bool) {
+		o, ok := g.ofKind(kList, kText, kNull)
+		return operand{node: call(scalar(kInt), "len({0})", o.node), values: []value{number("0"), number("1"), number("2"), number("4")}}, ok
+	}},
+	{1, 3, "sign", func(g *maker) (operand, bool) {
+		o, ok := g.ofKind(kInt, kHuge, kDouble)
+		if !ok {
+			return o, false
+		}
+		// The sign can change whether the numbers are a BIGINT.
+		return operand{node: op(signLevel, o.node.typ, "-{0}", []int{primaryLevel}, o.node), values: o.values}, true
+	}},
+	{1, 14, "coalesce", (*maker).coalesce},
+	{1, 5, "cast to varchar", func(g *maker) (operand, bool) {
+		o, ok := g.find(func(o operand) bool {
+			// A list or a struct is rare, because quern has no such cast yet.
+			return isScalar(o.kind()) || o.node.typ.plain() && chance(g.r, 0.1)
+		})
+		return g.cast(o, kText, "varchar", "text", "string"), ok
+	}},
+	{1, 8, "cast to a time", func(g *maker) (operand, bool) {
+		o, ok := g.ofKind(kDate, kStamp, kStampTZ, kNull)
+		switch g.r.IntN(3) {
+		case 0:
+			return g.cast(o, kDate, "date"), ok
+		case 1:
+			return g.cast(o, kStamp, "timestamp"), ok
+		}
+		return g.cast(o, kStampTZ, "timestamptz", "timestamp with time zone"), ok
+	}},
+	{1, 4, "try_cast", func(g *maker) (operand, bool) {
+		o, ok := g.ofKind(kText)
+		if !ok {
+			return o, false
+		}
+		k := oneOf(g.r, []kind{kDate, kStamp, kStampTZ})
+		to := map[kind]string{kDate: "date", kStamp: "timestamp", kStampTZ: "timestamptz"}[k]
+		return operand{node: call(scalar(k), "try_cast({0} as "+to+")", o.node)}, true
+	}},
+	{1, 1, "literal cast", func(g *maker) (operand, bool) {
+		return g.cast(operand{node: leaf(scalar(kText), oneOf(g.r, []string{"'2026-12-16'", "'2026-12-16 17:10:00'"}))}, kDate, "date"), true
+	}},
+	{1, 4, "strptime", func(g *maker) (operand, bool) {
+		o, ok := g.find(func(o operand) bool { return o.kind() == kText && !o.node.typ.numeric })
+		if !ok {
+			return o, false
+		}
+		format := oneOf(g.r, []string{"'%d/%m/%Y'", "'%Y-%m-%d'", "'%Y-%m-%d %H:%M:%S'"})
+		f := "try_strptime"
+		if texts := contents(o.values); len(texts) > 0 && !slices.ContainsFunc(texts, func(v value) bool { return !dayFirst(v.text) }) {
+			f, format = "strptime", "'%d/%m/%Y'"
+		}
+		return operand{node: call(scalar(kStamp), f+"({0}, "+format+")", o.node)}, true
+	}},
+}
+
+func dayFirst(s string) bool {
+	_, err := time.Parse("02/01/2006", s)
+	return err == nil
+}
+
+// cast writes a cast in one of its forms.
+func (g *maker) cast(o operand, to kind, names ...string) operand {
+	if o.node == nil {
+		return o
+	}
+	as := oneOf(g.r, names)
+	switch g.r.IntN(4) {
+	case 0:
+		return operand{node: call(scalar(to), "cast({0} as "+as+")", o.node)}
+	case 1:
+		return operand{node: call(scalar(to), "try_cast({0} as "+as+")", o.node)}
+	}
+	return operand{node: op(primaryLevel, scalar(to), "{0}::"+as, []int{primaryLevel}, o.node)}
+}
+
+func (g *maker) coalesce() (operand, bool) {
+	o, ok := g.find(func(o operand) bool { return o.kind() == kMixed || o.kind() == kNull || o.node.typ.plain() })
+	if !ok {
+		return o, false
+	}
+	t, k := o.node.typ, o.kind()
+	args := []*node{o.node}
+	values := o.values
+	switch {
+	case k == kMixed:
+		args[0], t, values = asText(o.node), scalar(kText), contents(values)
+		args = append(args, g.quotedLiteral(values))
+	case k == kDate && chance(g.r, 0.3):
+		// Only this type is printed by DuckDB as every input writes it.
+		n := call(scalar(kText), "coalesce({0+})", o.node, leaf(scalar(kText), oneOf(g.r, []string{"'-'", "''", "'none'"})))
+		return operand{node: n.inDuckDB("D-022", "coalesce({0}::varchar, {1+})"), values: values}, true
+	case !isScalar(k):
+		other, _ := g.find(func(p operand) bool { return p.node.typ.equal(t) })
+		args = append(args, other.node, g.nullLiteral())[:2+g.r.IntN(2)]
+	case k == kText:
+		args = append(args, g.quotedLiteral(values))
+		t = scalar(kText)
+	case k == kNull:
+		k = oneOf(g.r, []kind{kInt, kText, kBool})
+		n := map[kind]string{kInt: "0", kText: "'-'", kBool: "false"}[k]
+		args, t = append(args, leaf(scalar(k), n)), scalar(k)
+	default:
+		last := g.literal(k, values)
+		if k == kBool {
+			// With a number, the result is a number.
+			last = leaf(scalar(k), oneOf(g.r, []string{"true", "false"}))
+		}
+		if other, found := g.find(func(p operand) bool { return p.kind() == k }); found && chance(g.r, 0.3) {
+			args = append(args, other.node)
+		}
+		args = append(args, last)
+		if isWhole(k) && strings.ContainsAny(last.form, ".e") && !strings.HasPrefix(last.form, "'") {
+			t = scalar(kDouble)
+		}
+	}
+	if chance(g.r, 0.1) {
+		args = append([]*node{g.nullLiteral()}, args...)
+	}
+	return operand{node: call(t, "coalesce({0+})", args...), values: values}, true
+}
+
+func (g *maker) quotedLiteral(values []value) *node {
+	n := g.literal(kText, values)
+	if !strings.HasPrefix(n.form, "'") {
+		return leaf(scalar(kText), "'-'")
+	}
+	return n
+}
+
+// words is a value that is a text to a function or to LIKE.
+func (g *maker) words() (operand, bool) {
+	o, ok := g.find(func(o operand) bool { return o.kind() == kText || o.kind() == kMixed || o.kind() == kNull })
+	if ok && o.kind() == kMixed {
+		return operand{node: asText(o.node), values: contents(o.values)}, true
+	}
+	return o, ok
+}
+
+var comparisons = []string{"=", "=", "=", "!=", "!=", "<>", "==", "<", "<=", ">", ">="}
+
+// conditions are the expressions that are true, false or NULL.
+var conditions []rule[*node]
+
+func init() {
+	truth := scalar(kBool)
+	// These refer to the function that chooses among them.
+	conditions = []rule[*node]{
+		{1, 30, "comparison", func(g *maker) (*node, bool) {
+			sign := oneOf(g.r, comparisons)
+			left, right, ok := g.sides(sign[0] == '<' && sign != "<>" || sign[0] == '>', 1)
+			if !ok {
+				return nil, false
+			}
+			if chance(g.r, 0.1) {
+				left, right[0] = right[0], left
+			}
+			return op(comparisonLevel, truth, "{0} "+sign+" {1}", []int{memberLevel}, left, right[0]), true
+		}},
+		{1, 10, "in", func(g *maker) (*node, bool) {
+			left, right, ok := g.sides(false, 1+g.r.IntN(4))
+			form := oneOf(g.r, []string{"{0} in ({1+})", "{0} not in ({1+})"})
+			return op(memberLevel, truth, form, []int{anyOfLevel, anyLevel}, append([]*node{left}, right...)...), ok
+		}},
+		{1, 7, "distinct", func(g *maker) (*node, bool) {
+			left, right, ok := g.sides(false, 1)
+			if !ok {
+				return nil, false
+			}
+			form := oneOf(g.r, []string{"{0} is distinct from {1}", "{0} is not distinct from {1}"})
+			return op(distinctLevel, truth, form, []int{comparisonLevel}, left, right[0]), true
+		}},
+		{1, 10, "is null", func(g *maker) (*node, bool) {
+			o, ok := choose(g, operands)
+			if !ok {
+				return nil, false
+			}
+			return op(testLevel, truth, "{0} "+oneOf(g.r, []string{"is null", "is not null", "is null", "is not null", "isnull", "notnull"}), []int{testLevel}, o.node), true
+		}},
+		{1, 7, "is true", func(g *maker) (*node, bool) {
+			x, ok := g.condition()
+			form := "{0} " + oneOf(g.r, []string{"is true", "is not true", "is false", "is not false"})
+			return op(testLevel, truth, form, []int{testLevel}, x), ok
+		}},
+		{1, 10, "like", func(g *maker) (*node, bool) {
+			o, ok := g.words()
+			if !ok {
+				return nil, false
+			}
+			form := "{0} " + oneOf(g.r, []string{"like", "not like", "ilike", "not ilike"}) + " {1}"
+			pattern, escape := g.pattern(contents(o.values))
+			if escape {
+				form += " escape '!'"
+			}
+			return op(memberLevel, truth, form, []int{anyOfLevel}, o.node, leaf(scalar(kText), literalText(pattern))), true
+		}},
+		{1, 3, "in a text", func(g *maker) (*node, bool) {
+			o, ok := g.words()
+			if !ok {
+				return nil, false
+			}
+			form := oneOf(g.r, []string{"{0} in {1}", "{0} not in {1}"})
+			n := op(memberLevel, truth, form, []int{anyOfLevel}, o.node, leaf(scalar(kText), oneOf(g.r, []string{"'ready or done'", "'10'", "'webweb'", "''"})))
+			if o.kind() == kNull {
+				n.inDuckDB("D-010", "null")
+			}
+			return n, true
+		}},
+		{1, 9, "= any", func(g *maker) (*node, bool) { return g.contains("{0} = any({1})", anyOfLevel) }},
+		{1, 7, "list_contains", func(g *maker) (*node, bool) { return g.contains("list_contains({1}, {0})", primaryLevel) }},
+		{1, 12, "flag", func(g *maker) (*node, bool) {
+			o, ok := g.ofKind(kBool, kNull)
+			return o.node, ok
+		}},
+		{1, 4, "coalesce to a flag", func(g *maker) (*node, bool) {
+			x, ok := g.condition()
+			return call(truth, "coalesce({0+})", x, leaf(truth, oneOf(g.r, []string{"true", "false"}))), ok
+		}},
+		{1, 9, "not", func(g *maker) (*node, bool) {
+			x, ok := g.condition()
+			return op(notLevel, truth, "not {0}", []int{notLevel}, x), ok
+		}},
+		{1, 11, "and", func(g *maker) (*node, bool) { return g.both("{0} and {1}", andLevel) }},
+		{1, 15, "or", func(g *maker) (*node, bool) { return g.both("{0} or {1}", orLevel) }},
+	}
+}
+
+// condition makes a condition. At the depth limit it is one that has no condition
+// inside.
+func (g *maker) condition() (*node, bool) {
+	g.depth++
+	defer func() { g.depth-- }()
+	rules := conditions
+	if g.depth > 3 {
+		rules = conditions[:4]
+	}
+	n, ok := choose(g, rules)
+	if ok && chance(g.r, 0.04) {
+		wrapped := *n
+		wrapped.extra = true
+		n = &wrapped
+	}
+	return n, ok
+}
+
+func (g *maker) both(form string, level int) (*node, bool) {
+	a, ok := g.condition()
+	b, too := g.condition()
+	return op(level, scalar(kBool), form, []int{level, level + 1}, a, b), ok && too
+}
+
+// contains makes a test for a value in a list. {1} in form is the list.
+func (g *maker) contains(form string, level int) (*node, bool) {
+	l, ok := g.find(func(o operand) bool {
+		return o.kind() == kNull || o.kind() == kList && isScalar(o.node.typ.elem.kind) || o.kind() == kList && o.node.typ.elem.kind == kMixed
+	})
+	if !ok {
+		return nil, false
+	}
+	listed, elem := l.node, scalar(kNull)
+	var values []value
+	if l.kind() == kList {
+		elem = l.node.typ.elem
+		for _, v := range l.values {
+			values = append(values, v.list...)
+		}
+	}
+	var x *node
+	k := elem.kind
+	switch {
+	case k == kMixed && elem.numeric && !elem.deep && chance(g.r, 0.4):
+		x = g.unquoted(slices.DeleteFunc(values, func(v value) bool { return v.kind != numberValue }))
+		inner := asNumber(leaf(nil, "x"))
+		listed = call(listed.typ, "{0}", listed).inDuckDB("D-013", "list_transform({0}, lambda x: "+strings.ReplaceAll(inner.duck, "{0}", "x")+")")
+	case k == kMixed:
+		x = g.quotedLiteral(contents(values))
+		listed = call(listed.typ, "{0}", listed).inDuckDB("D-013", "list_transform({0}, lambda x: x->>'$')")
+	case k == kNull && l.kind() == kList:
+		x = leaf(scalar(kText), "'web'")
+		listed = call(listed.typ, "{0}", listed).inDuckDB("D-009", "{0}::varchar[]")
+	case k == kNull:
+		x = leaf(scalar(kText), oneOf(g.r, []string{"'web'", "3"}))
+	default:
+		x = g.literal(k, values)
+		if o, found := g.find(func(o operand) bool { return o.kind() == k }); found && chance(g.r, 0.3) {
+			x = o.node
+		}
+	}
+	if chance(g.r, 0.04) {
+		x = g.nullLiteral()
+	}
+	n := op(level, scalar(kBool), form, []int{signLevel, anyLevel}, x, listed)
+	if n.asks() {
+		n.kids[1] = listed.change(g.qualifyUser)
+	}
+	return n, true
+}
+
+// qualifyUser names the table of a column user. DuckDB reads `user` in
+// `= any(user)` as the user of the session, although there is such a column.
+func (g *maker) qualifyUser(n *node) *node {
+	if n.reads != "user" || n.duck != "" || strings.Contains(n.form, ".") {
+		return n
+	}
+	changed := *n
+	return changed.inDuckDB("D-021", g.table+"."+n.form)
+}
+
+// pattern makes a pattern that has a chance to match one of the values, and says
+// whether it needs an ESCAPE.
+func (g *maker) pattern(values []value) (string, bool) {
+	s := oneOf(g.r, []string{"web", "a%b", "done"})
+	if len(values) > 0 {
+		s = oneOf(g.r, values).text
+	}
+	runes := []rune(s)
+	escape := chance(g.r, 0.15)
+	var b strings.Builder
+	part := runes
+	if len(runes) > 1 {
+		from := g.r.IntN(len(runes))
+		part = runes[from : from+1+g.r.IntN(len(runes)-from)]
+		if from > 0 || chance(g.r, 0.2) {
+			b.WriteString("%")
+		}
+	}
+	for _, c := range part {
+		switch {
+		case escape && (c == '%' || c == '_' || c == '!'):
+			b.WriteString("!" + string(c))
+		case chance(g.r, 0.1):
+			b.WriteByte('_')
+		default:
+			b.WriteRune(c)
+		}
+	}
+	if chance(g.r, 0.6) {
+		b.WriteString("%")
+	}
+	return b.String(), escape
+}

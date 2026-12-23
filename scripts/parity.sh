@@ -1,8 +1,9 @@
 #!/bin/sh
 # parity.sh — run the tests that need the pinned DuckDB: every case of
-# testdata/parity on quern and on DuckDB (test/parity), and the helper that runs
-# DuckDB (test/oracle). scripts/check.sh and build.yml's parity job both call
-# it. On success it prints one line per package and the number of cases.
+# testdata/parity on quern and on DuckDB (test/parity), the helper that runs
+# DuckDB (test/oracle), and the tests of the SQL generator (test/gen).
+# scripts/check.sh and build.yml's parity job both call it. On success it prints
+# one line per package and the number of cases.
 set -eu
 cd "$(dirname "$0")/.."
 

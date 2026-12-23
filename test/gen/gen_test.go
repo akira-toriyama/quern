@@ -1,0 +1,302 @@
+package gen
+
+import (
+	"encoding/json/jsontext"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/akira-toriyama/quern"
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/parse"
+	"github.com/akira-toriyama/quern/test/compare"
+	"github.com/akira-toriyama/quern/test/oracle"
+)
+
+// quern reads every query, so none of them is `sql-syntax`. DuckDB says the same
+// of them in the runs of the program.
+func TestNew_QuernReadsTheSQL(t *testing.T) {
+	for i := range 5000 {
+		c := New(1, i)
+		if _, err := parse.Parse(c.SQL()); err != nil {
+			t.Fatalf("case %d: %v\n%s", i, err, c.SQL())
+		}
+	}
+}
+
+func TestNew_TheNumberGivesTheCase(t *testing.T) {
+	for _, i := range []int{0, 7, 21, 4000} {
+		a, b := New(3, i), New(3, i)
+		if a.Input() != b.Input() || a.SQL() != b.SQL() || a.DuckDB() != b.DuckDB() {
+			t.Errorf("case %d is not the same twice:\n%s\n%s", i, a.SQL(), b.SQL())
+		}
+	}
+	if New(3, 1).SQL() == New(4, 1).SQL() {
+		t.Error("another seed gives the same query")
+	}
+}
+
+// A rule that nothing fits any more would go missing without a sign.
+func TestNew_MakesEveryForm(t *testing.T) {
+	const n = 8000
+	made := map[string]int{}
+	for i := range n {
+		c := New(1, i)
+		sql := strings.ToLower(c.SQL())
+		for _, form := range forms {
+			if strings.Contains(sql, form) {
+				made[form]++
+			}
+		}
+		for _, id := range c.Differences() {
+			made[id]++
+		}
+		made[c.Error]++
+		made[fmt.Sprint("shape ", c.input.shape)]++
+		for _, col := range c.input.columns() {
+			made[fmt.Sprint("kind ", col.typ.kind)]++
+		}
+	}
+	want := slices.Concat(forms, []string{
+		"D-005", "D-009", "D-010", "D-013", "D-015", "D-020", "D-021", "D-022", "D-023",
+		"column-not-found", "function-not-found", "type-mismatch", "zero-index",
+		"shape 0", "shape 1", "shape 2",
+	})
+	for k := kNull; k <= kMixed; k++ {
+		want = append(want, fmt.Sprint("kind ", k))
+	}
+	for _, form := range want {
+		if made[form] == 0 {
+			t.Errorf("%q is in none of %d cases", form, n)
+		}
+	}
+}
+
+// forms is the SQL of stage 1.
+var forms = []string{
+	"select *", "* exclude (", "from stdin select", "from stdin as t", "from stdin.", ", from stdin",
+	" = ", " == ", " != ", " <> ", " < ", " <= ", " > ", " >= ", " and ", " or ", "not ", " in (", " not in (", " in '",
+	" is null", " is not null", " isnull", " notnull", " is true", " is not true", " is false", " is not false",
+	" is distinct from ", " is not distinct from ", " like ", " not like ", " ilike ", " not ilike ", " escape '",
+	" = any(", "list_contains(", "len(", "coalesce(", "[1]", "[-1]", ".owner",
+	"::date", "::timestamp", "::timestamptz", "::varchar", "cast(", "try_cast(", " strptime(", "try_strptime(",
+	" order by ", " desc", " nulls first", " nulls last", " limit ", " offset ",
+}
+
+func TestInfer(t *testing.T) {
+	mixed := func(numeric, deep bool) *typ { return &typ{kind: kMixed, numeric: numeric, deep: deep} }
+	cases := []struct {
+		name   string
+		values []value
+		want   *typ
+	}{
+		{"only null", []value{null, null}, scalar(kNull)},
+		{"whole numbers", []value{number("1"), null}, scalar(kInt)},
+		{"both signs", []value{number("1"), number("-1")}, scalar(kHuge)},
+		{"2^63", []value{number("9223372036854775808")}, scalar(kHuge)},
+		{"a fraction", []value{number("1"), number("1.5")}, scalar(kDouble)},
+		{"numbers in strings", []value{text("10"), text("007")}, &typ{kind: kText, numeric: true}},
+		{"dates", []value{text("2026-12-14"), null}, scalar(kDate)},
+		{"no such day", []value{text("2026-02-30")}, scalar(kText)},
+		{"a date and a text", []value{text("2026-12-14"), text("soon")}, scalar(kText)},
+		{"offsets", []value{text("2026-12-14T00:00:00Z"), text("2026-12-14T00:00:00+09:00")}, scalar(kStampTZ)},
+		{"an offset in one row", []value{text("2026-12-14T00:00:00Z"), text("2026-12-14T00:00:00")}, scalar(kText)},
+		{"empty lists", []value{list(), null}, &typ{kind: kList, elem: scalar(kNull)}},
+		{"a mix", []value{number("1"), text("x")}, mixed(false, false)},
+		{"a mix of numbers", []value{number("1"), text("10")}, mixed(true, false)},
+		{"a mix with a list", []value{text("x"), list(text("y"))}, mixed(false, true)},
+	}
+	for _, c := range cases {
+		if got := infer(c.values); !got.equal(c.want) {
+			t.Errorf("%s: infer gives %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}
+
+func result(rows ...string) *compare.Output {
+	return compare.Read("id\n"+strings.Join(append(rows, ""), "\n"), "", 0)
+}
+
+func stop(kind string) *compare.Output {
+	return &compare.Output{Kind: kind, Stderr: "why\n"}
+}
+
+// caseOf is a case with one column id, and the condition if there is one.
+func caseOf(where *node) *Case {
+	in := &input{rows: []value{
+		object(member{"id", number("1")}, member{"n", number("5")}),
+		object(member{"id", number("2")}, member{"n", null}),
+		object(member{"id", number("3")}, member{"n", number("7")}),
+	}}
+	id := leaf(scalar(kInt), "id")
+	id.reads = "id"
+	return &Case{input: in, query: &query{items: []item{{expr: id}}, where: where}}
+}
+
+func TestJudge(t *testing.T) {
+	plain := caseOf(nil)
+	listed := caseOf(nil)
+	listed.input.shape, listed.input.place = nested, []string{"tasks"}
+	mistake := caseOf(nil)
+	mistake.Error = "column-not-found"
+	stopped := caseOf(nil)
+	stopped.Error, stopped.stops = "type-mismatch", "D-020"
+
+	right := &oracle.Result{Columns: []oracle.Column{{Name: "id", Type: "BIGINT"}}}
+	for _, n := range []string{"1", "2"} {
+		right.Rows = append(right.Rows, []jsontext.Value{jsontext.Value(n)})
+	}
+	refused := &oracle.Result{Err: "Binder Error: no"}
+
+	cases := []struct {
+		name  string
+		c     *Case
+		right *oracle.Result
+		got   *compare.Output
+		want  Class
+	}{
+		{"the same rows", plain, right, result("1", "2"), Same},
+		{"another order without ORDER BY", plain, right, result("2", "1"), Same},
+		{"a row less", plain, right, result("1"), ToFix},
+		{"a listed difference", listed, right, result("1", "2"), Listed},
+		{"a wrong row beside a listed difference", listed, right, result("1", "3"), ToFix},
+		{"not supported", plain, right, stop("unsupported-syntax"), Unsupported},
+		{"an error of quern alone", plain, right, stop("sql-syntax"), ToFix},
+		{"a panic", plain, right, &compare.Output{Broken: "it panics"}, ToFix},
+		{"SQL that DuckDB refuses", plain, refused, result("1", "2"), Mistake},
+		{"SQL that DuckDB refuses and quern does not support", plain, refused, stop("unsupported-syntax"), Mistake},
+		{"both refuse", mistake, refused, stop("column-not-found"), Same},
+		{"both refuse, for another reason", mistake, refused, stop("internal"), ToFix},
+		{"only DuckDB refuses", mistake, refused, result("1", "2"), ToFix},
+		{"a mistake that DuckDB does not see", mistake, right, stop("column-not-found"), Mistake},
+		{"a listed stop", stopped, right, stop("type-mismatch"), Listed},
+		{"a listed stop that is missing", stopped, right, result("1", "2"), ToFix},
+	}
+	for _, c := range cases {
+		v := judge(c.c, c.right, c.got)
+		if v.Class != c.want {
+			t.Errorf("%s: %s (%s), want %s", c.name, v.Class, v.Problem, c.want)
+		}
+		if (v.Problem != "") != (v.Class == ToFix || v.Class == Mistake) {
+			t.Errorf("%s: %s with the problem %q", c.name, v.Class, v.Problem)
+		}
+	}
+}
+
+// answers is an engine that knows the result of some queries.
+type answers map[string]*compare.Output
+
+func (a answers) run(_ io.Reader, sql string) (*compare.Output, []quern.Warning) {
+	if out := a[sql]; out != nil {
+		return out, nil
+	}
+	return stop("unsupported-syntax"), nil
+}
+
+func condition() *node {
+	n := leaf(scalar(kInt), "n")
+	n.reads = "n"
+	return op(comparisonLevel, scalar(kBool), "{0} > {1}", []int{memberLevel}, n, leaf(scalar(kInt), "6"))
+}
+
+func TestPartition(t *testing.T) {
+	c := caseOf(condition())
+	right := answers{
+		"select id from stdin":                         result("1", "2", "3"),
+		"select id from stdin where n > 6":             result("3"),
+		"select id from stdin where not n > 6":         result("1"),
+		"select id from stdin where (n > 6) is null":   result("2"),
+		"select id from stdin where n > 6 is null":     result("2"),
+		"select id from stdin where not (n > 6)":       result("1"),
+		"select id from stdin where not n > 6 limit 1": result("1"),
+	}
+	if problem, ran := Partition(right.run, c); problem != "" || !ran {
+		t.Errorf("the right results: %q, ran %v", problem, ran)
+	}
+	right["select id from stdin where not n > 6"] = result("1", "2")
+	if problem, _ := Partition(right.run, c); !strings.Contains(problem, "are not the whole") {
+		t.Errorf("NOT of a NULL keeps the row, and Partition says %q", problem)
+	}
+	delete(right, "select id from stdin where not n > 6")
+	if problem, ran := Partition(right.run, c); problem != "" || ran {
+		t.Errorf("a query that quern does not run: %q, ran %v", problem, ran)
+	}
+	if _, ran := Partition(right.run, caseOf(nil)); ran {
+		t.Error("a query without WHERE has no parts")
+	}
+}
+
+func TestDropped(t *testing.T) {
+	const sql = "select id from stdin where n > 6"
+	cases := []struct {
+		name    string
+		warning quern.Warning
+		want    string
+	}{
+		{"right", quern.Warning{Rows: 1, Hint: "coalesce(n, 9) > 6"}, ""},
+		{"a wrong number", quern.Warning{Rows: 2, Hint: "coalesce(n, 9) > 6"}, "counts 2 rows, and its query has 1 more"},
+		{"no hint", quern.Warning{Rows: 1}, "does not say what to change"},
+		{"a hint that does not run", quern.Warning{Rows: 1, Hint: "n >"}, "does not run"},
+	}
+	for _, c := range cases {
+		engine := func(in io.Reader, asked string) (*compare.Output, []quern.Warning) {
+			w := c.warning
+			w.Kind = diag.RowsDroppedByNull
+			w.Span = &diag.Span{Offset: strings.Index(sql, "n > 6"), Length: len("n > 6")}
+			known := answers{sql: result("3"), "select id from stdin where coalesce(n, 9) > 6": result("2", "3")}
+			out, _ := known.run(in, asked)
+			return out, []quern.Warning{{Kind: diag.NoRowsMatched}, w}
+		}
+		limited := caseOf(condition()).with(func(q *query) { q.limit = "1" })
+		problem, checked := Dropped(engine, limited)
+		if checked != 1 || (problem == "") != (c.want == "") || !strings.Contains(problem, c.want) {
+			t.Errorf("%s: %q after %d warnings, want %q", c.name, problem, checked, c.want)
+		}
+	}
+}
+
+// What is left after shrinking has the problem, a small input and nothing
+// besides it. The query still fits the types of its input.
+func TestShrink(t *testing.T) {
+	found := 0
+	for i := 0; found < 20; i++ {
+		c := New(1, i)
+		fails := func(c *Case) bool { return strings.Contains(c.SQL(), " like ") }
+		if !fails(c) || c.Error != "" {
+			continue
+		}
+		found++
+		small, err := shrink(c, func(cases []*Case) (int, error) { return slices.IndexFunc(cases, fails), nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !fails(small) || len(small.input.rows) > 2 || len(small.query.items) != 1 || len(small.SQL()) > 160 {
+			t.Errorf("case %d became\n%s\n%s", i, small.Input(), small.SQL())
+		}
+		for _, col := range small.input.columns() {
+			at := slices.IndexFunc(c.input.columns(), func(d column) bool { return d.name == col.name })
+			if was := c.input.columns()[at]; !was.typ.equal(col.typ) {
+				t.Errorf("case %d: the type of %s changed", i, col.name)
+			}
+		}
+	}
+}
+
+// The mistake that quern has to stop at stays in the query.
+func TestShrink_KeepsTheMistake(t *testing.T) {
+	for i := range 1000 {
+		c := New(1, i)
+		if c.Error == "" {
+			continue
+		}
+		small, err := shrink(c, func([]*Case) (int, error) { return 0, nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !small.query.has(c.bad) {
+			t.Fatalf("case %d lost its mistake: %s", i, small.SQL())
+		}
+	}
+}
