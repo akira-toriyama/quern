@@ -2,10 +2,11 @@
 
 > Query JSON on standard input with SQL.
 
-**Status: a skeleton.** The binary prints its help and its version. Running a
-query is not implemented yet.
+**Status: early.** This build filters and prints: a select list, `WHERE`,
+`ORDER BY` and `LIMIT`. Counting, grouping and joining are not implemented yet.
+`quern --help` says what the build you have runs.
 
-quern will take one SQL query as its argument and run it over the JSON it reads
+quern takes one SQL query as its argument and runs it over the JSON it reads
 from standard input, which the query names `stdin`:
 
 ```text
