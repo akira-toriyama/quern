@@ -616,5 +616,19 @@
     "expect": "unsupported",
     "then": "differs: D-024",
     "returns": {"columns": ["id", "key", "value"], "rows": [["a", "x", 10], ["a", "y", 9], ["b", "x", 2]]}
+  },
+  {
+    "name": "and-drops-the-row-that-fails-in-the-other-side",
+    "input": [{"id": 1, "v": "2026-01-02", "tags": ["a"]}, {"id": 2, "v": "web", "tags": []}],
+    "sql": "select id from stdin where v::date > '2025-01-01' and 'a' = any(tags)",
+    "expect": "differs: D-029",
+    "duckdb": "select id from stdin where try_cast(v as date) > '2025-01-01' and 'a' = any(tags)"
+  },
+  {
+    "name": "and-drops-the-row-that-fails-in-the-other-side-in-either-order",
+    "input": [{"id": 1, "v": "2026-01-02", "tags": ["a"]}, {"id": 2, "v": "web", "tags": []}],
+    "sql": "select id from stdin where 'a' = any(tags) and v::date > '2025-01-01'",
+    "expect": "differs: D-029",
+    "duckdb": "select id from stdin where 'a' = any(tags) and try_cast(v as date) > '2025-01-01'"
   }
 ]

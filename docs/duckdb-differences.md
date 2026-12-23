@@ -41,6 +41,7 @@ A different result is a **change**. Look at those first.
 | [D-026](#d-026---json-stops-at-two-columns-of-one-name) | `--json` stops at two columns of one name | stop | you select `before.value, after.value` |
 | [D-027](#d-027-null-is-n-in-tsv) | NULL is `\N` in TSV | change | a result has a NULL |
 | [D-028](#d-028-one-object-may-be-larger-than-16-mib) | One object may be larger than 16 MiB, and the used values may take 1.5 GB of memory | add, stop | the input is large |
+| [D-029](#d-029-an-error-in-one-side-of-and-counts-only-if-the-other-side-keeps-the-row) | An error in one side of `AND` counts only if the other side keeps the row | add | one side of an `AND` in `WHERE` cannot be computed for a row that the other side drops |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -745,4 +746,27 @@ input   $ jq -cjn '{total: 1, tasks: [range(200000) | {id: ., title: ("x" * 80)}
 query   select total from stdin
 DuckDB  Invalid Input Error: "maximum_object_size" of 16777216 bytes exceeded while reading file
 quern   [{"total":1}]
+```
+
+## D-029 An error in one side of `AND` counts only if the other side keeps the row
+
+- Kind: add
+- Date: 2026-12-23
+- Reason: one side of an `AND` often says which rows the other side can read, as in
+  `kind = 'day' and v::date > '2026-01-01'`. DuckDB runs such a query for some forms of the other side and stops for
+  others, in either order of the two sides. With the input below it runs if the other side is `id = 1`,
+  `len(tags) > 0` or `list_contains(tags, 'a')`, and stops if it is `'a' = any(tags)`.
+- In `WHERE`, a conversion that fails in one side of an `AND` stops the query only for a row for which the other side is
+  true. A row for which the other side is false or NULL is dropped, in either order of the two sides.
+- It does not apply to an `AND` below `NOT` or in the select list, which stops as in DuckDB. An `OR` stops at the first
+  side that is true, as in DuckDB.
+
+```text
+input   [{"id":1,"v":"2026-01-02","tags":["a"]},{"id":2,"v":"web","tags":[]}]
+query   select id from stdin where v::date > '2025-01-01' and 'a' = any(tags)
+DuckDB  Conversion Error: invalid date field format: "web", expected format is (YYYY-MM-DD) when casting from source column v
+quern   [{"id":1}]
+query   select id from stdin where 'a' = any(tags) and v::date > '2025-01-01'
+DuckDB  Conversion Error: invalid date field format: "web", expected format is (YYYY-MM-DD) when casting from source column v
+quern   [{"id":1}]
 ```
