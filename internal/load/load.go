@@ -5,7 +5,8 @@
 //
 // The whole input is read before any type is decided, so a value in the last
 // row counts as much as one in the first. It is read once and never held as a
-// whole: only the values of the columns that are kept stay in memory.
+// whole: only the values of the columns that are kept stay in memory, and the
+// names of the keys inside the others.
 //
 // # Rows
 //
@@ -94,6 +95,19 @@ type Input struct {
 	// Names are the names of all columns, in the order in which their keys first
 	// appear, also of those that Table leaves out.
 	Names []string
+	// Inner are the keys inside the columns that Table leaves out, column by
+	// column. The keys of one place are in the order in which they first appear,
+	// each followed by those inside it. They tell where a name is that is no
+	// column: `lane` in the 300 objects of items[], or `phase` in status. The keys
+	// inside a column of Table are in its type instead. If the rows are not
+	// objects, their keys are inside the column json. With Options.Place, these are
+	// the keys below that place alone.
+	Inner []InnerKey
+	// InnerCut reports that Inner does not have every key, so a name that it does
+	// not have can still be in the input. inner.go has the limits. Two rare inputs
+	// lose keys too: several arrays that are one row each, and rows of which only
+	// some are objects, for the keys inside a column that the query names.
+	InnerCut bool
 	// Open reports that the input had no rows, so nothing says which columns
 	// it has: any name might be one. The binder then accepts every column
 	// name and warns that it could not check them.
@@ -168,12 +182,17 @@ func (rd *reader) input() (*Input, error) {
 		}
 		return &Input{Open: true, Empty: empty}, nil
 	}
-	used := opts.uses
+	in, used := &Input{}, opts.uses
 	if sheet.others > 0 || len(sheet.names) == 0 {
+		if !rd.all {
+			in.Inner, in.InnerCut = sheet.innerOfRows()
+		}
 		sheet = sheet.oneColumn(rd.all)
 		used = func(string) bool { return rd.all }
+	} else {
+		in.Inner, in.InnerCut = sheet.innerOfColumns()
 	}
-	in := &Input{Names: sheet.names}
+	in.Names = sheet.names
 	var err error
 	in.Table, err = rd.table(sheet, used)
 	if err != nil {
@@ -188,6 +207,10 @@ func (rd *reader) input() (*Input, error) {
 // table, it takes the rows out of sh, so that their memory is free again.
 func (sh *sheet) arraysAsRows(arrays []span, all bool) *sheet {
 	joined := &sheet{others: len(sh.rows)}
+	// The keys of an element are remembered as those of a row, so the path to them
+	// would be wrong now.
+	keys, cut := sh.innerOfRows()
+	joined.inner.cut = cut || len(keys) > 0
 	add := func(rows [][]cell) {
 		for i, row := range rows {
 			joined.add([]cell{{col: whole, text: sh.text(row, all)}})
