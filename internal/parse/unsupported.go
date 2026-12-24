@@ -289,8 +289,8 @@ func (p *parser) misspelled(at int) (word token, meant []string, fixed string) {
 		if i < 0 || i >= len(p.tokens) {
 			continue
 		}
-		if close, sql, reach := p.slipOf(p.tokens[i], spelled); len(close) > 0 && reach > furthest {
-			word, meant, fixed, furthest = p.tokens[i], close, sql, reach
+		if near, sql, reach := p.slipOf(p.tokens[i], spelled); len(near) > 0 && reach > furthest {
+			word, meant, fixed, furthest = p.tokens[i], near, sql, reach
 		}
 	}
 	return word, meant, fixed

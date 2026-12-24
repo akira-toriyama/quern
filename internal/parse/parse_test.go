@@ -515,11 +515,11 @@ func TestParse_WrongSQL(t *testing.T) {
 		// A word that is as close to one keyword as to another gets no hint: the two give other results.
 		{"select id from stdin order by id «dsc»", "expected a comma, ASC, DESC or the next clause after `by id`, found `dsc`. `dsc` is close to ASC and DESC", ""},
 		// One more mistake comes after the word, and the word is still named.
-		{"select id from stdin where n = 1 «adn» id = 'a' order by id dsc", "expected an operator, AND, OR or the next clause after `= 1`, found `adn`. `adn` is close to AND", ""},
+		{"select id from stdin where n = 1 «annd» id = 'a' order by id dsc", "expected an operator, AND, OR or the next clause after `= 1`, found `annd`. `annd` is close to AND", ""},
 		{"select id from stdin wher «n» = 1 order by id dsc", "expected WHERE, ORDER BY, LIMIT or the end of the query after `stdin wher`, found `n`. `wher` is close to WHERE", ""},
-		{"select id from stdin where done «is» nto null order by id dsc", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `nto` is close to NOT", ""},
+		{"select id from stdin where done «is» nott null order by id dsc", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `nott` is close to NOT", ""},
 		// Of two such words, it is the one with which the query is read further.
-		{"select id from stdin where note «adn» n = 1 order by id dsc", "expected an operator, AND, OR or the next clause after `where note`, found `adn`. `adn` is close to AND", ""},
+		{"select id from stdin where note «annd» n = 1 order by id dsc", "expected an operator, AND, OR or the next clause after `where note`, found `annd`. `annd` is close to AND", ""},
 		{"select id from stdin order by id «des»", "expected a comma, ASC, DESC or the next clause after `by id`, found `des`. `des` is close to DESC", "select id from stdin order by id desc"},
 		{"select id from stdin where lane «ilke» 'R%'", "expected an operator, AND, OR or the next clause after `where lane`, found `ilke`. `ilke` is close to LIKE and ILIKE", ""},
 		{"select id from stdin where done is true «true»", "expected an operator, AND, OR or the next clause after `is true`, found `true`", ""},
