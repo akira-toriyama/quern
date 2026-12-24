@@ -120,7 +120,7 @@ func TestDropped(t *testing.T) {
 		{"a column that mixes types", "x != 7", []string{"1: x != 7 => x is distinct from 7"}},
 		{"NOT IN beside a text that has the words", "x not in ('not in', 1)", []string{"1: x not in ('not in', 1) => (x in ('not in', 1)) is not true"}},
 		{"LIKE", "s like '%'", []string{"2: s like '%' => coalesce(s, '') like '%'"}},
-		{"a text in a text", "s in 'abc'", []string{"2: s in 'abc' => coalesce(s, '') in 'abc'"}},
+		{"a text in a text", "contains('abc', s)", []string{"2: contains('abc', s) => contains('abc', coalesce(s, ''))"}},
 		{"the empty value inside a call", "cast(n as varchar) = '0'", []string{"2: cast(n as varchar) = '0' => cast(coalesce(n, 0) as varchar) = '0'"}},
 		{"a number as a condition", "not n", []string{"2: not n => n is not true"}},
 		{"the text of a date", "cast(d as varchar) != '2026-12-16'", []string{"2: cast(d as varchar) != '2026-12-16' => cast(d as varchar) is distinct from '2026-12-16'"}},
