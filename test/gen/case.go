@@ -54,6 +54,53 @@ func (c *Case) DuckDB() string { return c.sql(true) }
 // Ordered says that the query settles the order of the rows.
 func (c *Case) Ordered() bool { return len(c.query.order) > 0 }
 
+// Failing is the form of the first conversion in the query that fails, or "".
+// With one, each of the two programs stops or not by the rows that it computes
+// the conversion for.
+func (c *Case) Failing() string {
+	if forms := c.failures(); len(forms) > 0 {
+		return forms[0]
+	}
+	return ""
+}
+
+// listedStop returns the difference of docs/duckdb-differences.md by which only
+// one of the two stops at a conversion that fails, or "".
+//
+//   - D-038, only quern: the value of an IN is a constant, and so is an element
+//     after the conversion. DuckDB takes the rest of the list out.
+//   - D-029, only DuckDB: the conversion is in one side of an AND of the WHERE.
+//     quern drops a row that the other side does not keep. An AND of the select
+//     list counts if the WHERE names its alias, so any AND in the query does here.
+func (c *Case) listedStop(quern bool) string {
+	switch q := c.query; {
+	case quern && slices.Contains(c.failures(), inTheListWithItsValue):
+		return "D-038"
+	case !quern && q.where != nil && strings.Contains(strings.ToLower(c.SQL()), " and "):
+		return "D-029"
+	}
+	return ""
+}
+
+// failures are the forms of all the conversions in the query that fail.
+func (c *Case) failures() []string {
+	var forms []string
+	note := func(n *node) bool {
+		if n.fails != "" {
+			forms = append(forms, n.fails)
+		}
+		return true
+	}
+	for _, it := range c.query.items {
+		it.expr.all(note)
+	}
+	c.query.where.all(note)
+	for _, o := range c.query.order {
+		o.expr.all(note)
+	}
+	return forms
+}
+
 // Differences are the ids of docs/duckdb-differences.md that make DuckDB another
 // query than SQL, or that make quern stop.
 func (c *Case) Differences() []string {

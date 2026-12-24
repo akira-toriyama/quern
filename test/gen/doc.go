@@ -10,16 +10,17 @@
 // change. The exit code is 1 if a case failed, and 2 if there was no answer. go run
 // makes 1 of both; the program of go build does not. The tests of this package check
 // the generator and not quern. Those with the build tag parity need DuckDB.
+// scripts/parity.sh runs 5,000 cases of the seed 1, and so does CI.
 //
 // # What it counts
 //
-// Every case is in one of five classes, which the constants of Class describe.
-// "to fix" is what this package is for. A "mistake of the generator" is SQL that
-// DuckDB refuses, and has to stay at 0: such a case tests nothing.
+// Every case is in one of the classes that the constants of Class describe. "to
+// fix" is what this package is for. A "mistake of the generator" is SQL that
+// DuckDB refuses, and has to stay at 0: such a case tests nothing. So does
+// "unsupported-syntax": the SQL is that of the stages that quern has.
 //
 // The program makes the first failures smaller and prints them in the form of
-// testdata/parity, so that one can be pasted there. Give it a name, and set expect
-// to "unsupported" if that is what quern should say for now.
+// testdata/parity, so that one can be pasted there. Give it a name.
 //
 // Two more checks need quern alone. Partition compares the three parts of a WHERE
 // with the whole, which is known as ternary logic partitioning. Dropped compares
@@ -49,6 +50,23 @@
 // D-006, D-008 and D-027 are about how a value is printed, and package compare
 // knows them.
 //
+// # A conversion that fails
+//
+// Some conditions hold a conversion that has no value: of a constant, as in
+// `cast('zz' as date) is null`, or of a column of texts. Which rows DuckDB converts
+// is up to its plan, so the generator does not say whether such a query stops. If
+// both stop to convert, or neither does, the case is as any other. If only one
+// stops, it is:
+//
+//   - a listed difference for D-029 (only DuckDB stops, and the query has an AND
+//     in its WHERE) and for D-038 (only quern stops, and the value of an IN is an
+//     element of its list after the conversion);
+//   - one of the two classes "stops in … alone" for any other form. They are no
+//     failures: neither program gave a wrong answer there. The report counts them
+//     by the form of the conversion.
+//
+// Partition and Dropped leave such a query out.
+//
 // # What it does not make
 //
 // A form is left out if DuckDB gives no answer to compare with:
@@ -66,9 +84,10 @@
 //     another such column; ordered by if it holds a list or an object; and numbers
 //     that DuckDB prints in another way than the input, such as 1.50. No other SQL
 //     has the result of quern there.
-//   - A cast that fails. Which rows DuckDB converts is up to its plan: it stops at
-//     `v::int > 3 and id = 1` where it runs `id = 1 and v::int > 3`. A cast without
-//     TRY is there only if every value of the column has the type.
+//   - A cast that fails, but for the conditions above. A cast without TRY is
+//     there only if every value of the column has the type.
+//   - A list or an object as a text (`tags::varchar`). No stage of docs/design.md
+//     has the text that DuckDB makes of one.
 //   - The order of rows that compare as equal. ORDER BY ends with the key id, which
 //     is different in every row. LIMIT without ORDER BY is there only if DuckDB
 //     keeps the order of the input.
@@ -80,6 +99,8 @@
 //
 // The SQL is that of stage 1 of docs/design.md. For the next one, add rules with
 // stage 2 to the lists operands, conditions, itemRules and the like, clauses to
-// query, and raise the constant stage. TestNew_MakesEveryForm lists the forms that
-// have to appear.
+// query, and raise the constant stage. A rule of a later stage is there already
+// where the form was written before its stage: a minus in front of a column is a
+// calculation of stage 4. TestNew_MakesEveryForm lists the forms that have to
+// appear.
 package gen

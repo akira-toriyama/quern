@@ -54,7 +54,7 @@ func shrink(c *Case, failed func([]*Case) (int, error)) (*Case, error) {
 }
 
 func sameProblem(a, b Verdict) bool {
-	return a.Class == b.Class && a.Kind == b.Kind && a.summary() == b.summary()
+	return a.Class == b.Class && a.Kind == b.Kind && a.Stop == b.Stop && a.summary() == b.summary()
 }
 
 // smaller returns the cases that are one step smaller than c, those with the

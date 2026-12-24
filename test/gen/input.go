@@ -103,8 +103,8 @@ func newInput(r *rand.Rand) *input {
 		null, absent float64
 	}
 	var sources []source
-	add := func(name string) {
-		s := source{name: name, next: pick(r, recipes).make(r)}
+	addOf := func(name string, recipe func(*rand.Rand) func() value) {
+		s := source{name: name, next: recipe(r)}
 		s.null = []float64{0, 0.2, 0.5}[r.IntN(3)]
 		s.absent = []float64{0, 0, 0.3}[r.IntN(3)]
 		if chance(r, 0.06) {
@@ -112,8 +112,15 @@ func newInput(r *rand.Rand) *input {
 		}
 		sources = append(sources, s)
 	}
+	add := func(name string) { addOf(name, pick(r, recipes).make) }
 	for _, i := range r.Perm(len(keyNames))[:1+r.IntN(6)] {
 		add(keyNames[i])
+	}
+	// A time beside a list that mixes types is where quern stops (D-047). Chance
+	// alone gives both to one input in 2,000. No key of keyNames has these names.
+	if chance(r, 0.08) {
+		addOf("day", pickOf([]recipe{{3, dates}, {1, clocks}, {2, stamps}, {2, instants}}))
+		addOf("marks", listOf(pickOf(mixes)))
 	}
 	// DuckDB reads no nested object with two such keys.
 	if in.shape != nested && chance(r, 0.05) {

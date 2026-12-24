@@ -366,7 +366,8 @@ var operands = []rule[operand]{
 		o, ok := g.ofKind(kList, kText, kNull)
 		return operand{node: call(scalar(kInt), "len({0})", o.node), values: []value{number("0"), number("1"), number("2"), number("4")}}, ok
 	}},
-	{1, 3, "sign", func(g *maker) (operand, bool) {
+	// A minus in front of a column is a calculation, which stage 4 has.
+	{4, 3, "sign", func(g *maker) (operand, bool) {
 		o, ok := g.ofKind(kInt, kHuge, kDouble, kDecimal)
 		if !ok {
 			return o, false
@@ -376,10 +377,8 @@ var operands = []rule[operand]{
 	}},
 	{1, 14, "coalesce", (*maker).coalesce},
 	{1, 5, "cast to varchar", func(g *maker) (operand, bool) {
-		o, ok := g.find(func(o operand) bool {
-			// A list or a struct is rare, because quern has no such cast yet.
-			return isScalar(o.kind()) || o.node.typ.plain() && chance(g.r, 0.1)
-		})
+		// Not a list or an object: no stage has the text that DuckDB makes of one.
+		o, ok := g.find(func(o operand) bool { return isScalar(o.kind()) })
 		return g.cast(o, kText, "varchar", "text", "string"), ok
 	}},
 	{1, 8, "cast to a time", func(g *maker) (operand, bool) {
@@ -671,6 +670,17 @@ func init() {
 			}
 			return call(truth, "coalesce({0+})", x, leaf(truth, oneOf(g.r, []string{"true", "false"}))), ok
 		}},
+		{1, 5, "constant", func(g *maker) (*node, bool) {
+			switch form := oneOf(g.r, []string{"true", "false", "null", "cast(null as boolean)", "1 = 1", "1 = 2", "'a' = 'a'", "2 > 1"}); {
+			case form == "null":
+				return g.nullLiteral(), true
+			case strings.Contains(form, " "):
+				return op(comparisonLevel, truth, form, nil), true
+			default:
+				return leaf(truth, form), true
+			}
+		}},
+		{1, 4, "a conversion that fails", (*maker).failing},
 		{1, 9, "not", func(g *maker) (*node, bool) {
 			x, ok := g.condition()
 			return op(notLevel, truth, "not {0}", []int{notLevel}, x), ok
@@ -678,6 +688,64 @@ func init() {
 		{1, 11, "and", func(g *maker) (*node, bool) { return g.both("{0} and {1}", andLevel) }},
 		{1, 15, "or", func(g *maker) (*node, bool) { return g.both("{0} or {1}", orLevel) }},
 	}
+}
+
+// failing makes a condition with a conversion that has no value: of a constant,
+// which fails for every row, or of a column, which fails for the rows whose value
+// does not fit. Beside a column that is null in every row, DuckDB does not compute
+// the other side at all. Which of the two programs stops at such a condition is
+// not decided here: judge counts the cases in which only one does.
+const inTheListWithItsValue = "a constant in a list with the value"
+
+func (g *maker) failing() (*node, bool) {
+	truth := scalar(kBool)
+	day := leaf(scalar(kDate), oneOf(g.r, []string{"cast('zz' as date)", "'zz'::date", "cast('2026-02-30' as date)"}))
+	text := op(primaryLevel, scalar(kText), "{0}::varchar", []int{primaryLevel}, day)
+	number := leaf(scalar(kInt), oneOf(g.r, []string{"cast('zz' as bigint)", "'1.5.2'::double"}))
+	n, ok := choose(g, []rule[*node]{
+		{1, 3, "a constant", func(g *maker) (*node, bool) {
+			n := oneOf(g.r, []*node{
+				op(comparisonLevel, truth, "{0} = date '2026-12-16'", []int{memberLevel}, day),
+				op(testLevel, truth, "{0} is null", []int{testLevel}, day),
+				op(comparisonLevel, truth, "{0} > 1", []int{memberLevel}, number),
+				op(memberLevel, truth, "'a' in ({0}, 'a')", []int{anyLevel}, text),
+			})
+			n.fails = "a constant"
+			if strings.Contains(n.form, " in ") {
+				n.fails = inTheListWithItsValue
+			}
+			return n, true
+		}},
+		{1, 3, "beside a column of nulls", func(g *maker) (*node, bool) {
+			o, ok := g.find(func(o operand) bool { return o.kind() == kNull && o.node.place && o.node.duck == "" })
+			if !ok {
+				return nil, false
+			}
+			form := oneOf(g.r, []string{"{0} = {1}", "{0} <> {1}", "{1} = {0}", "{0} in ({1}, 'a')", "{0} not in ('a', {1})", "{0} like {1}"})
+			level, slots := comparisonLevel, []int{memberLevel}
+			if strings.Contains(form, " in ") || strings.Contains(form, " like ") {
+				level, slots = memberLevel, []int{anyOfLevel, anyLevel}
+			}
+			n := op(level, truth, form, slots, o.node, text)
+			n.fails = "beside a column of nulls"
+			if o.node.reads == "" {
+				n.fails = "beside a place in a column of nulls"
+			}
+			return n, true
+		}},
+		{1, 4, "of a column", func(g *maker) (*node, bool) {
+			o, ok := g.find(func(o operand) bool { return o.kind() == kText && o.node.place && len(contents(o.values)) > 0 })
+			if !ok {
+				return nil, false
+			}
+			to := oneOf(g.r, []string{"date", "bigint", "timestamp"})
+			cast := op(primaryLevel, scalar(kNull), "{0}::"+to, []int{primaryLevel}, o.node)
+			n := op(testLevel, truth, "{0} "+oneOf(g.r, []string{"is null", "is not null"}), []int{testLevel}, cast)
+			n.fails = "of a column"
+			return n, true
+		}},
+	})
+	return n, ok
 }
 
 // condition makes a condition. At the depth limit it is one that has no condition

@@ -98,6 +98,12 @@ func TestNew_MakesEveryForm(t *testing.T) {
 		for _, id := range c.Differences() {
 			made[id]++
 		}
+		for _, form := range c.failures() {
+			made["fails: "+form]++
+		}
+		if !c.query.where.all(func(n *node) bool { return !n.place || n.typ.kind != kNull }) {
+			made["a condition that reads a column of nulls"]++
+		}
 		made[c.Error]++
 		made[fmt.Sprint("shape ", c.input.shape)]++
 		for _, col := range c.input.columns() {
@@ -105,9 +111,12 @@ func TestNew_MakesEveryForm(t *testing.T) {
 		}
 	}
 	want := slices.Concat(forms, []string{
-		"D-005", "D-009", "D-010", "D-013", "D-015", "D-020", "D-021", "D-022", "D-023", "D-035", "D-044", "D-045", "D-046",
+		"D-005", "D-009", "D-010", "D-013", "D-015", "D-020", "D-021", "D-022", "D-023", "D-035", "D-044", "D-045", "D-046", "D-047",
 		"column-not-found", "function-not-found", "type-mismatch", "zero-index", "sql-syntax",
 		"shape 0", "shape 1", "shape 2",
+		"fails: a constant", "fails: " + inTheListWithItsValue, "fails: beside a column of nulls",
+		"fails: beside a place in a column of nulls", "fails: of a column",
+		"a condition that reads a column of nulls",
 	})
 	for k := kNull; k <= kMixed; k++ {
 		want = append(want, fmt.Sprint("kind ", k))
@@ -115,6 +124,11 @@ func TestNew_MakesEveryForm(t *testing.T) {
 	for _, form := range want {
 		if made[form] == 0 {
 			t.Errorf("%q is in none of %d cases", form, n)
+		}
+	}
+	if testing.Verbose() {
+		for _, form := range want {
+			t.Logf("%5d %s", made[form], form)
 		}
 	}
 }
@@ -130,6 +144,7 @@ var forms = []string{
 	"::boolean", "::time ", "::uuid", " as double)", " as int)", " as decimal(", " as bool)", " as time)", " as uuid)", " as datetime)",
 	"date '", "time '", "timestamp '", "cast(", "try_cast(", " strptime(", "try_strptime(",
 	" order by ", " desc", " nulls first", " nulls last", " limit ", " offset ",
+	"1 = 1", "1 = 2", "'a' = 'a'", "cast(null as boolean)",
 }
 
 func TestInfer(t *testing.T) {
@@ -216,6 +231,16 @@ func TestJudge(t *testing.T) {
 	stopped := caseOf(nil)
 	stopped.Error, stopped.stops = "type-mismatch", "D-020"
 
+	bad := func(form string) *node {
+		n := leaf(scalar(kBool), "cast('zz' as date) is null")
+		n.fails = form
+		return n
+	}
+	fails := caseOf(bad("a constant"))
+	failsInAnd := caseOf(op(andLevel, scalar(kBool), "{0} and {1}", []int{andLevel}, bad("a constant"), leaf(scalar(kBool), "id > 1")))
+	failsInIn := caseOf(bad(inTheListWithItsValue))
+	converts := &oracle.Result{Err: "Conversion Error: invalid date field format"}
+
 	right := &oracle.Result{Columns: []oracle.Column{{Name: "id", Type: "BIGINT"}}}
 	for _, n := range []string{"1", "2"} {
 		right.Rows = append(right.Rows, []jsontext.Value{jsontext.Value(n)})
@@ -245,13 +270,28 @@ func TestJudge(t *testing.T) {
 		{"a mistake that DuckDB does not see", mistake, right, stop("column-not-found"), Mistake},
 		{"a listed stop", stopped, right, stop("type-mismatch"), Listed},
 		{"a listed stop that is missing", stopped, right, result("1", "2"), ToFix},
+		{"both stop to convert", fails, converts, stop("conversion"), Same},
+		{"neither stops to convert", fails, right, result("1", "2"), Same},
+		{"neither stops to convert, with a wrong row", fails, right, result("1"), ToFix},
+		{"only DuckDB stops to convert", fails, converts, result("1", "2"), DuckDBStops},
+		{"only DuckDB stops to convert in a side of an AND", failsInAnd, converts, result("1", "2"), Listed},
+		{"only quern stops to convert", fails, right, stop("conversion"), QuernStops},
+		{"only quern stops to convert, in a side of an AND", failsInAnd, right, stop("conversion"), QuernStops},
+		{"only quern stops to convert in a list with its value", failsInIn, right, stop("conversion"), Listed},
+		{"only DuckDB stops to convert in a list with its value", failsInIn, converts, result("1", "2"), DuckDBStops},
+		{"quern stops for another reason than to convert", fails, right, stop("type-mismatch"), ToFix},
+		{"quern does not support a query with a conversion", fails, converts, stop("unsupported-syntax"), Unsupported},
+		{"quern stops for another reason, and DuckDB to convert", fails, converts, stop("type-mismatch"), Mistake},
+		{"DuckDB refuses a query with a conversion", fails, refused, stop("conversion"), Mistake},
+		{"a conversion that does not fail stops quern", plain, right, stop("conversion"), ToFix},
+		{"a conversion that does not fail stops DuckDB", plain, converts, stop("conversion"), Mistake},
 	}
 	for _, c := range cases {
 		v := judge(c.c, c.right, c.got)
 		if v.Class != c.want {
 			t.Errorf("%s: %s (%s), want %s", c.name, v.Class, v.Problem, c.want)
 		}
-		if (v.Problem != "") != (v.Class == ToFix || v.Class == Mistake) {
+		if (v.Problem != "") != (v.Class == ToFix || v.Class == Mistake || v.Class == Unsupported) {
 			t.Errorf("%s: %s with the problem %q", c.name, v.Class, v.Problem)
 		}
 	}
