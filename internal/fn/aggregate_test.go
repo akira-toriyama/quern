@@ -30,7 +30,8 @@ var aggTypes = map[string]value.Type{
 	"UHUGEINT": value.UHugeIntType, "BIGNUM": value.BigNumType, "DOUBLE": value.DoubleType, "VARCHAR": value.VarcharType,
 	"DATE": value.DateType, "TIME": value.TimeType, "TIMESTAMP": value.TimestampType, "TIMESTAMPTZ": value.TimestampTZType,
 	"UUID": value.UUIDType, "JSON": value.JSONType, `"NULL"`: value.NullType,
-	"DECIMAL(2,1)": value.DecimalOf(2, 1), "DECIMAL(4,2)": value.DecimalOf(4, 2), "DECIMAL(38,0)": value.DecimalOf(38, 0),
+	"DECIMAL(2,1)": value.DecimalOf(2, 1), "DECIMAL(4,2)": value.DecimalOf(4, 2), "DECIMAL(18,0)": value.DecimalOf(18, 0),
+	"DECIMAL(38,0)": value.DecimalOf(38, 0), "DECIMAL(38,2)": value.DecimalOf(38, 2),
 }
 
 // aggOf is a column of the type that DuckDB calls name. A cell is the string that
@@ -111,7 +112,10 @@ type aggCall struct {
 	name string
 	// star leaves out the argument: count(*).
 	star bool
-	// separator is the second argument, or nil for none.
+	// by is the second argument of arg_max and the like: a column with one cell
+	// for each row, or nil for none.
+	by *aggColumn
+	// separator is the last argument, or nil for none.
 	separator *aggSeparator
 }
 
@@ -125,14 +129,19 @@ func aggQuoted(s string) *aggSeparator {
 	return &aggSeparator{typ: value.StringLiteralType, v: value.Varchar(s), sql: "'" + s + "'"}
 }
 
+// String is the call as SQL, over a table with the columns x and y.
 func (c aggCall) String() string {
-	switch {
-	case c.star:
-		return c.name + "(*)"
-	case c.separator != nil:
-		return c.name + "(x, " + c.separator.sql + ")"
+	args := "x"
+	if c.star {
+		args = "*"
 	}
-	return c.name + "(x)"
+	if c.by != nil {
+		args += ", y"
+	}
+	if c.separator != nil {
+		args += ", " + c.separator.sql
+	}
+	return c.name + "(" + args + ")"
 }
 
 // aggRun binds the call and steps through the column as the binder and the
@@ -151,6 +160,9 @@ func aggRun(t *testing.T, c aggCall, col aggColumn) (value.Type, value.Value, er
 	if !c.star {
 		types = append(types, col.typ)
 	}
+	if c.by != nil {
+		types = append(types, c.by.typ)
+	}
 	if c.separator != nil {
 		types = append(types, c.separator.typ)
 	}
@@ -168,8 +180,11 @@ func aggRun(t *testing.T, c aggCall, col aggColumn) (value.Type, value.Value, er
 	}
 	state := impl.Aggregate()
 	args := make([]value.Value, len(types)) // one slice for all rows, as an executor may do
-	for _, v := range col.vals {
+	for i, v := range col.vals {
 		row := []value.Value{v}
+		if c.by != nil {
+			row = append(row, c.by.vals[i])
+		}
 		if c.separator != nil {
 			row = append(row, c.separator.v)
 		}
@@ -212,6 +227,8 @@ func aggCases(t *testing.T) []aggCase {
 		return vals
 	}
 	oneAndNull := []value.Value{value.BigInt(1), value.Null}
+	by := func(name string, order aggColumn) aggCall { return aggCall{name: name, by: &order} }
+	same := func(cell string, n int) []string { return slices.Repeat([]string{cell}, n) }
 	return []aggCase{
 		{aggCall{name: "count", star: true}, aggOf(t, "BIGINT", "1", "NULL"), "BIGINT", "2"},
 		{call("count"), aggOf(t, "BIGINT", "1", "NULL"), "BIGINT", "1"},
@@ -289,6 +306,100 @@ func aggCases(t *testing.T) []aggCase {
 		{joinedBy("-"), aggOf(t, "DOUBLE", "1.50", "2"), "VARCHAR", "1.5-2.0"},
 		{joinedBy("-"), aggOf(t, "TIMESTAMPTZ", "2026-01-01 00:00:00+09"), "VARCHAR", "2026-01-01 00:00:00+09"},
 		{aggCall{name: "string_agg", separator: &aggSeparator{sql: "NULL"}}, aggOf(t, "VARCHAR", "a", "b"), "VARCHAR", "NULL"},
+
+		{by("arg_max", aggOf(t, "DATE", "2026-01-02", "2026-01-03", "2026-01-01")), aggOf(t, "VARCHAR", "a", "b", "c"), "VARCHAR", "b"},
+		{by("arg_min", aggOf(t, "DATE", "2026-01-02", "2026-01-03", "2026-01-01")), aggOf(t, "VARCHAR", "a", "b", "c"), "VARCHAR", "c"},
+		// The value of the last row and that of the first are NULL.
+		{by("arg_max", aggOf(t, "BIGINT", "1", "2", "3", "4")), aggOf(t, "BOOLEAN", "NULL", "true", "false", "NULL"), "BOOLEAN", "false"},
+		{by("arg_min", aggOf(t, "BIGINT", "1", "2", "3", "4")), aggOf(t, "BOOLEAN", "NULL", "true", "false", "NULL"), "BOOLEAN", "true"},
+		{by("arg_max_null", aggOf(t, "BIGINT", "1", "2", "3", "4")), aggOf(t, "BOOLEAN", "NULL", "true", "false", "NULL"), "BOOLEAN", "NULL"},
+		{by("arg_min_null", aggOf(t, "BIGINT", "1", "2", "3", "4")), aggOf(t, "BOOLEAN", "NULL", "true", "false", "NULL"), "BOOLEAN", "NULL"},
+		// A later row replaces the NULL, also one that has a NULL itself.
+		{by("arg_max_null", aggOf(t, "BIGINT", "1", "2")), aggOf(t, "BIGINT", "NULL", "7"), "BIGINT", "7"},
+		{by("arg_max_null", aggOf(t, "BIGINT", "2", "1")), aggOf(t, "BIGINT", "NULL", "7"), "BIGINT", "NULL"},
+		// A row whose order is NULL is never taken.
+		{by("arg_max", aggOf(t, "BIGINT", "NULL", "1", "NULL")), aggOf(t, "BIGINT", "7", "8", "9"), "BIGINT", "8"},
+		{by("arg_min", aggOf(t, "BIGINT", "NULL", "1", "NULL")), aggOf(t, "BIGINT", "7", "8", "9"), "BIGINT", "8"},
+		{by("arg_max_null", aggOf(t, "BIGINT", "NULL", "1", "NULL")), aggOf(t, "BIGINT", "7", "8", "9"), "BIGINT", "8"},
+		{by("arg_min_null", aggOf(t, "BIGINT", "NULL", "1", "NULL")), aggOf(t, "BIGINT", "7", "8", "9"), "BIGINT", "8"},
+		{by("arg_max_null", aggOf(t, "BIGINT", "NULL", "NULL")), aggOf(t, "BIGINT", "7", "8"), "BIGINT", "NULL"},
+		{by("arg_max", aggOf(t, `"NULL"`, "NULL")), aggOf(t, "BIGINT", "7"), "BIGINT", "NULL"},
+		{by("arg_max", aggOf(t, "BIGINT", "7")), aggOf(t, `"NULL"`, "NULL"), `"NULL"`, "NULL"},
+		{by("arg_max", aggOf(t, "BIGINT")), aggOf(t, "BIGINT"), "BIGINT", "NULL"},
+		// Of rows with the same order the first is taken. With arg_max, it is the
+		// first that has a value.
+		{by("arg_max", aggOf(t, "BIGINT", "5", "5", "5")), aggOf(t, "BIGINT", "NULL", "8", "9"), "BIGINT", "8"},
+		{by("arg_min", aggOf(t, "BIGINT", "5", "5", "5")), aggOf(t, "BIGINT", "NULL", "8", "9"), "BIGINT", "8"},
+		{by("arg_max_null", aggOf(t, "BIGINT", "5", "5", "5")), aggOf(t, "BIGINT", "NULL", "8", "9"), "BIGINT", "NULL"},
+		{by("arg_min_null", aggOf(t, "BIGINT", "5", "5", "5")), aggOf(t, "BIGINT", "NULL", "8", "9"), "BIGINT", "NULL"},
+		{by("arg_max", aggOf(t, "DOUBLE", "0.0", "-0.0")), aggOf(t, "BIGINT", "7", "8"), "BIGINT", "7"},
+		{by("arg_max", aggOf(t, "DOUBLE", "inf", "nan", "nan")), aggOf(t, "BIGINT", "7", "8", "9"), "BIGINT", "8"},
+		{by("arg_max", aggLists(n(1, 2), oneAndNull, nil)), aggOf(t, "BIGINT", "7", "8", "9"), "BIGINT", "8"},
+
+		{call("any_value"), aggOf(t, "VARCHAR", "NULL", "b", "a"), "VARCHAR", "b"},
+		{call("any_value"), aggOf(t, "BIGINT", "NULL"), "BIGINT", "NULL"},
+		{call("any_value"), aggOf(t, "BIGINT"), "BIGINT", "NULL"},
+		{call("any_value"), aggOf(t, `"NULL"`, "NULL"), `"NULL"`, "NULL"},
+
+		{call("count_if"), aggOf(t, "BOOLEAN", "true", "false", "NULL", "true"), "HUGEINT", "2"},
+		{call("count_if"), aggOf(t, "BOOLEAN", "false", "NULL"), "HUGEINT", "0"},
+		{call("count_if"), aggOf(t, "BOOLEAN", "NULL"), "HUGEINT", "NULL"},
+		{call("count_if"), aggOf(t, "BOOLEAN"), "HUGEINT", "NULL"},
+		{call("count_if"), aggOf(t, `"NULL"`, "NULL"), "HUGEINT", "NULL"},
+
+		{call("bool_or"), aggOf(t, "BOOLEAN", "false", "true", "NULL", "false"), "BOOLEAN", "true"},
+		{call("bool_or"), aggOf(t, "BOOLEAN", "NULL", "false"), "BOOLEAN", "false"},
+		{call("bool_or"), aggOf(t, "BOOLEAN", "NULL"), "BOOLEAN", "NULL"},
+		{call("bool_or"), aggOf(t, "BOOLEAN"), "BOOLEAN", "NULL"},
+		{call("bool_or"), aggOf(t, `"NULL"`, "NULL"), "BOOLEAN", "NULL"},
+		{call("bool_and"), aggOf(t, "BOOLEAN", "true", "false", "NULL", "true"), "BOOLEAN", "false"},
+		{call("bool_and"), aggOf(t, "BOOLEAN", "NULL", "true"), "BOOLEAN", "true"},
+		{call("bool_and"), aggOf(t, "BOOLEAN", "NULL"), "BOOLEAN", "NULL"},
+		{call("bool_and"), aggOf(t, "BOOLEAN"), "BOOLEAN", "NULL"},
+
+		{call("median"), aggOf(t, "BIGINT", "9", "NULL", "1", "2"), "DOUBLE", "2.0"},
+		{call("median"), aggOf(t, "BIGINT", "9", "1", "2", "4"), "DOUBLE", "3.0"},
+		{call("median"), aggOf(t, "BIGINT", "NULL"), "DOUBLE", "NULL"},
+		{call("median"), aggOf(t, "BIGINT"), "DOUBLE", "NULL"},
+		{call("median"), aggOf(t, `"NULL"`, "NULL"), "DOUBLE", "NULL"},
+		{call("median"), aggOf(t, "BIGINT", "9007199254740993"), "DOUBLE", "9007199254740992.0"},
+		{call("median"), aggOf(t, "BIGINT", minBig, maxBig), "DOUBLE", "0.0"},
+		{call("median"), aggOf(t, "UHUGEINT", "340282366920938463463374607431768211455", "0"), "DOUBLE", "1.7014118346046923e+38"},
+		{call("median"), aggOf(t, "DOUBLE", "0.1", "0.2"), "DOUBLE", "0.15000000000000002"},
+		{call("median"), aggOf(t, "DOUBLE", "1.7e308", "1.7e308"), "DOUBLE", "1.7e+308"},
+		{call("median"), aggOf(t, "DOUBLE", "5e-324"), "DOUBLE", "5e-324"},
+		{call("median"), aggOf(t, "DOUBLE", "nan", "1", "2"), "DOUBLE", "2.0"},
+		{call("median"), aggOf(t, "DOUBLE", "inf", "1"), "DOUBLE", "inf"},
+		// Half a unit of the last digit is dropped: from the median, and with more
+		// than 18 digits from the distance between the two.
+		{call("median"), aggOf(t, "DECIMAL(4,2)", "0.01", "0.04"), "DECIMAL(4,2)", "0.02"},
+		{call("median"), aggOf(t, "DECIMAL(4,2)", "-0.01", "-0.02"), "DECIMAL(4,2)", "-0.01"},
+		{call("median"), aggOf(t, "DECIMAL(38,2)", "0.01", "0.04"), "DECIMAL(38,2)", "0.02"},
+		{call("median"), aggOf(t, "DECIMAL(38,2)", "-0.01", "-0.02"), "DECIMAL(38,2)", "-0.02"},
+		{call("median"), aggOf(t, "DECIMAL(38,2)", "-0.03", "0.00"), "DECIMAL(38,2)", "-0.02"},
+		{call("median"), aggOf(t, "DECIMAL(18,0)", same(strings.Repeat("9", 18), 2)...), "DECIMAL(18,0)", "1" + strings.Repeat("0", 18)},
+		{call("median"), aggOf(t, "DECIMAL(18,0)", same(strings.Repeat("9", 18), 3)...), "DECIMAL(18,0)", strings.Repeat("9", 18)},
+		{call("median"), aggOf(t, "DECIMAL(38,0)", same(strings.Repeat("9", 38), 2)...), "DECIMAL(38,0)", strings.Repeat("9", 38)},
+		{call("median"), aggOf(t, "DECIMAL(38,0)", "12345678901234567891", "12345678901234567893"), "DECIMAL(38,0)", "12345678901234567892"},
+		{call("median"), aggOf(t, "DECIMAL(38,0)", "0", strings.Repeat("9", 38)), "DECIMAL(38,0)", "49999999999999998874404911728017014784"},
+		// The distance between the two does not fit in 128 bits.
+		{call("median"), aggOf(t, "DECIMAL(38,0)", "-"+strings.Repeat("9", 38), "8"+strings.Repeat("0", 37)), "DECIMAL(38,0)", "-10000000000000000719354278919532445696"},
+		{call("median"), aggOf(t, "TIMESTAMP", "2026-01-01 00:00:00", "2026-01-01 00:00:00.000001"), "TIMESTAMP", "2026-01-01 00:00:00.000001"},
+		{call("median"), aggOf(t, "TIMESTAMP", "1960-01-01 00:00:00", "1960-01-01 00:00:00.000001"), "TIMESTAMP", "1960-01-01 00:00:00.000001"},
+		{call("median"), aggOf(t, "TIMESTAMP", "infinity", "2026-01-01 00:00:00"), "TIMESTAMP", "148136-07-06 14:00:27.387904"},
+		{call("median"), aggOf(t, "TIMESTAMP", "infinity", "-infinity"), "TIMESTAMP", "1970-01-01 00:00:00"},
+		{call("median"), aggOf(t, "TIMESTAMPTZ", "2026-01-01 00:00:00+09", "2026-01-02 00:00:00+09"), stamptz, "2026-01-01 12:00:00+09"},
+		{call("median"), aggOf(t, "TIME", "01:00:00", "02:00:01"), "TIME", "01:30:00.5"},
+		{call("median"), aggOf(t, "DATE", "2026-01-01", "2026-01-02"), "TIMESTAMP", "2026-01-01 12:00:00"},
+		{call("median"), aggOf(t, "DATE", "2026-01-01"), "TIMESTAMP", "2026-01-01 00:00:00"},
+		{call("median"), aggOf(t, "DATE"), "TIMESTAMP", "NULL"},
+		// The largest date is outside the range of a TIMESTAMP, and not in the middle.
+		{call("median"), aggOf(t, "DATE", "294248-01-01", "2026-01-01", "2025-01-01"), "TIMESTAMP", "2026-01-01 00:00:00"},
+		{call("median"), aggOf(t, "VARCHAR", "d", "a", "NULL", "b", "c"), "VARCHAR", "b"},
+		{call("median"), aggOf(t, "VARCHAR", "c", "a", "b"), "VARCHAR", "b"},
+		{call("median"), aggOf(t, "BOOLEAN", "true", "false"), "BOOLEAN", "false"},
+		{call("median"), aggOf(t, "BIGNUM", "1", "2", "3", "4"), "BIGNUM", "2"},
+		{call("median"), aggLists(n(1, 2), oneAndNull, n(1)), "BIGINT[]", "[1, 2]"},
 	}
 }
 
@@ -322,6 +433,7 @@ func aggRefusals(t *testing.T) []aggRefusal {
 	const maxHuge = "170141183460469231731687303715884105727"
 	nines := strings.Repeat("9", 38)
 	number := &aggSeparator{typ: value.IntegerType, v: value.Integer(2), sql: "2"}
+	one := aggOf(t, "BIGINT", "1")
 	return []aggRefusal{
 		{aggCall{name: "sum", star: true}, aggOf(t, "BIGINT", "1"), diag.TypeMismatch, "sum takes one argument, and this call has 0"},
 		{aggCall{name: "count", separator: number}, aggOf(t, "BIGINT", "1"), diag.TypeMismatch, "count takes one argument or *, and this call has 2"},
@@ -340,6 +452,19 @@ func aggRefusals(t *testing.T) []aggRefusal {
 		{aggCall{name: "sum"}, aggOf(t, "DECIMAL(38,0)", "-"+nines, "-1"), diag.Conversion, "outside the range of a DECIMAL(38,0)"},
 		{aggCall{name: "sum"}, aggOf(t, "DECIMAL(38,0)", nines, nines), diag.Conversion, "outside the range of a DECIMAL(38,0)"},
 
+		{aggCall{name: "arg_max"}, aggOf(t, "BIGINT", "1"), diag.TypeMismatch, "as in arg_max(id, day), and this call has 1"},
+		{aggCall{name: "arg_min_null", star: true}, aggOf(t, "BIGINT", "1"), diag.TypeMismatch, "as in arg_min_null(id, day), and this call has 0"},
+		{aggCall{name: "arg_max_null", by: &one, separator: number}, one, diag.TypeMismatch, "takes two arguments"},
+		{aggCall{name: "any_value", star: true}, one, diag.TypeMismatch, "any_value takes one argument, and this call has 0"},
+		{aggCall{name: "median", separator: number}, one, diag.TypeMismatch, "median takes one argument, and this call has 2"},
+		{aggCall{name: "count_if", star: true}, one, diag.TypeMismatch, "count_if takes one argument, and this call has 0"},
+		{aggCall{name: "count_if"}, one, diag.TypeMismatch, "count_if does not take BIGINT: it takes a condition, as in count_if(n > 0)"},
+		{aggCall{name: "bool_or"}, aggOf(t, "VARCHAR", "true"), diag.TypeMismatch, "bool_or does not take a text: it takes a condition, as in bool_or(v = 'x')"},
+		{aggCall{name: "bool_and"}, aggOf(t, "JSON", "true"), diag.TypeMismatch, "bool_and does not take a column that mixes types"},
+		{aggCall{name: "median"}, aggOf(t, "DATE", "294248-01-01"), diag.Conversion, "TIMESTAMP"},
+		{aggCall{name: "median"}, aggOf(t, "DATE", "2026-01-01", "294248-01-01"), diag.Conversion, "TIMESTAMP"},
+
+		{aggCall{name: "arg_max", by: &one, separator: number}, one, diag.UnsupportedSyntax, "arg_max with a number of values"},
 		{aggCall{name: "sum"}, aggOf(t, "BIGNUM", "1"), diag.UnsupportedSyntax, "sum of a BIGNUM"},
 		{aggCall{name: "avg"}, aggOf(t, "DATE", "2026-01-01"), diag.UnsupportedSyntax, "avg(d::timestamp)"},
 		{aggCall{name: "max", separator: number}, aggOf(t, "BIGINT", "1"), diag.UnsupportedSyntax, "max with a number of values"},
@@ -362,16 +487,18 @@ func TestAggregates_Refusals(t *testing.T) {
 	}
 }
 
-// A value that min, max or list returns is printed as the input wrote it, and of
+// A value that one of these returns is printed as the input wrote it, and of
 // equal values the first one is (D-006). DuckDB prints 1.0 for each.
 func TestAggregates_KeepTheTextOfTheInput(t *testing.T) {
 	numbers := aggColumn{typ: value.DoubleType, vals: []value.Value{
 		value.Double(1).WithSource("1"), value.Double(1).WithSource("1.00"), value.Double(1).WithSource("1e0"),
 	}}
-	for _, name := range []string{"min", "max"} {
-		_, v, err := aggRun(t, aggCall{name: name}, numbers)
+	for _, c := range []aggCall{
+		{name: "min"}, {name: "max"}, {name: "any_value"}, {name: "arg_max", by: &numbers}, {name: "arg_min_null", by: &numbers},
+	} {
+		_, v, err := aggRun(t, c, numbers)
 		if src, _ := v.Source(); err != nil || src != "1" {
-			t.Errorf("%s = %q, %v, want the first spelling, 1", name, src, err)
+			t.Errorf("%s = %q, %v, want the first spelling, 1", c, src, err)
 		}
 	}
 	_, v, err := aggRun(t, aggCall{name: "list"}, numbers)
@@ -386,9 +513,22 @@ func TestAggregates_KeepTheTextOfTheInput(t *testing.T) {
 	if want := []string{"1", "1.00", "1e0"}; !slices.Equal(got, want) {
 		t.Errorf("list has the spellings %q, want %q", got, want)
 	}
-	// A sum is computed, so it has the form of DuckDB.
-	if _, v, _ := aggRun(t, aggCall{name: "sum"}, aggColumn{typ: value.DoubleType, vals: numbers.vals[1:2]}); v.Text() != "1.0" {
-		t.Errorf("sum = %s, want 1.0", v.Text())
+	// A sum is computed, so it has the form of DuckDB, and so has the median of
+	// numbers and times, also if it is one of them.
+	for _, name := range []string{"sum", "median"} {
+		if _, v, _ := aggRun(t, aggCall{name: name}, aggColumn{typ: value.DoubleType, vals: numbers.vals[1:2]}); v.Text() != "1.0" {
+			t.Errorf("%s = %s, want 1.0", name, v.Text())
+		}
+	}
+	day := value.Date(0).WithSource("1970-01-01")
+	if _, v, _ := aggRun(t, aggCall{name: "median"}, aggColumn{typ: value.DateType, vals: []value.Value{day}}); v.Text() != "1970-01-01 00:00:00" {
+		t.Errorf("median = %s, want 1970-01-01 00:00:00", v.Text())
+	}
+	// The median of any other type is a value of the input.
+	spelled := func(s string) value.Value { return value.UUID(1, 0xa).WithSource(s) }
+	ids := aggColumn{typ: value.UUIDType, vals: []value.Value{value.UUID(9, 9), spelled("first"), spelled("second"), spelled("third"), value.UUID(0, 0)}}
+	if _, v, _ := aggRun(t, aggCall{name: "median"}, ids); v.Text() != "first" {
+		t.Errorf("median = %s, want the first spelling", v.Text())
 	}
 }
 
@@ -397,9 +537,11 @@ func TestAggregates_KeepTheTextOfTheInput(t *testing.T) {
 func TestAggregates_ExtremesKeepTheValuesOfTheSchema(t *testing.T) {
 	lane := value.VarcharType
 	lane.Allowed = []value.Value{value.Varchar("ready"), value.Varchar("done")}
-	typ, _, err := aggRun(t, aggCall{name: "min"}, aggColumn{typ: lane})
-	if err != nil || len(typ.Allowed) != 2 {
-		t.Errorf("min has the values %v, %v, want the two of its argument", typ.Allowed, err)
+	for _, c := range []aggCall{{name: "min"}, {name: "any_value"}, {name: "median"}, {name: "arg_max", by: &aggColumn{typ: value.BigIntType}}} {
+		typ, _, err := aggRun(t, c, aggColumn{typ: lane})
+		if err != nil || len(typ.Allowed) != 2 {
+			t.Errorf("%s has the values %v, %v, want the two of its argument", c, typ.Allowed, err)
+		}
 	}
 }
 
@@ -416,6 +558,10 @@ func TestAggregates_ColumnThatMixesTypes(t *testing.T) {
 		{aggCall{name: "count"}, "5"},
 		{aggCall{name: "list"}, `["http", 9, NULL, "10", 100, true]`},
 		{aggCall{name: "string_agg", separator: aggQuoted(" ")}, "http 9 10 100 true"},
+		{aggCall{name: "any_value"}, `"http"`},
+		{aggCall{name: "arg_min", by: &col}, "true"},
+		{aggCall{name: "arg_max", by: &col}, `"http"`},
+		{aggCall{name: "median"}, "100"},
 	}
 	for _, c := range cases {
 		typ, v, err := aggRun(t, c.call, col)
@@ -431,8 +577,8 @@ func TestAggregates_ColumnThatMixesTypes(t *testing.T) {
 
 // The processor chooses the sign of this NaN: the text is nan on arm64 and -nan
 // on amd64. That is why it is not a row of aggCases.
-func TestAggregates_SumOfBothInfinitiesIsNaN(t *testing.T) {
-	for _, name := range []string{"sum", "avg"} {
+func TestAggregates_BothInfinitiesGiveNaN(t *testing.T) {
+	for _, name := range []string{"sum", "avg", "median"} {
 		_, v, err := aggRun(t, aggCall{name: name}, aggOf(t, "DOUBLE", "inf", "-inf"))
 		if err != nil || v.IsNull() || !math.IsNaN(v.Float64()) {
 			t.Errorf("%s = %s, %v, want NaN", name, v.Text(), err)
@@ -440,19 +586,39 @@ func TestAggregates_SumOfBothInfinitiesIsNaN(t *testing.T) {
 	}
 }
 
+// DuckDB converts a quoted text to a BOOLEAN, and no other text.
+func TestAggregates_QuotedCondition(t *testing.T) {
+	quoted := aggColumn{typ: value.StringLiteralType, vals: []value.Value{value.Varchar("true")}}
+	for name, want := range map[string]string{"count_if": "1", "bool_or": "true", "bool_and": "true"} {
+		if _, v, err := aggRun(t, aggCall{name: name}, quoted); err != nil || v.Text() != want {
+			t.Errorf("%s('true') = %s, %v, want %s", name, v.Text(), err, want)
+		}
+	}
+}
+
 // Every group has a state of its own.
 func TestAggregates_GroupsShareNothing(t *testing.T) {
 	for _, f := range aggregates {
-		impl, err := f.Bind(operands(value.BigIntType))
+		arg, typ := value.BigInt(7), value.BigIntType
+		if strings.HasSuffix(f.Usage, "(condition)") {
+			arg, typ = value.Boolean(true), value.BooleanType
+		}
+		types := []value.Type{typ}
+		if strings.HasPrefix(f.Name, "arg_") {
+			types = append(types, typ)
+		}
+		impl, err := f.Bind(operands(types...))
 		if err != nil {
 			t.Fatalf("%s: %v", f.Name, err)
 		}
 		used, empty := impl.Aggregate(), impl.Aggregate()
-		arg, err := value.Cast(value.BigInt(7), value.BigIntType, impl.Params[0], nil)
-		if err != nil {
-			t.Fatalf("%s: %v", f.Name, err)
+		args := make([]value.Value, len(types))
+		for i := range args {
+			if args[i], err = value.Cast(arg, typ, impl.Params[i], nil); err != nil {
+				t.Fatalf("%s: %v", f.Name, err)
+			}
 		}
-		if err := used.Step([]value.Value{arg}); err != nil {
+		if err := used.Step(args); err != nil {
 			t.Fatalf("%s: %v", f.Name, err)
 		}
 		v, err := empty.Result()
