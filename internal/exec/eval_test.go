@@ -18,6 +18,8 @@ func TestEval(t *testing.T) {
 	letters := lit(value.Map([]value.Value{value.Varchar("a"), value.BigInt(1), value.Varchar("b"), value.BigInt(2)}), value.MapOf(value.VarcharType, value.BigIntType))
 	mixedList := lit(value.List([]value.Value{value.JSON("10"), value.JSON(`"9.5"`)}), value.ListOf(value.JSONType))
 	kinds := lit(value.List([]value.Value{value.JSON("1"), value.JSON("0.0"), value.JSON("true"), value.JSON(`"a"`)}), value.ListOf(value.JSONType))
+	ints := lit(value.List([]value.Value{value.BigInt(2), value.BigInt(10)}), value.ListOf(value.BigIntType))
+	intsAndNull := lit(value.List([]value.Value{value.BigInt(2), value.Null}), value.ListOf(value.BigIntType))
 	withNull := lit(value.List([]value.Value{value.JSON("1"), value.JSON(`"a"`), value.JSONNull}), value.ListOf(value.JSONType))
 	numbers := lit(value.List([]value.Value{value.Decimal(0, 10, 1), value.Decimal(0, 25, 1), value.Null}), value.ListOf(value.DecimalOf(2, 1)))
 	in := func(x plan.Expr, negated bool, list ...plan.Expr) plan.Expr {
@@ -139,6 +141,10 @@ func TestEval(t *testing.T) {
 		{sql: "n = any([1, 0.0, true, 'a'])", e: &plan.EqualsAny{X: col("n"), List: kinds, Mixed: true}, want: "true; false; NULL; true", duckdb: notInDuckDB},
 		{sql: "b = any([1, 0.0, true, 'a'])", e: &plan.EqualsAny{X: col("b"), List: kinds, Mixed: true}, want: "true; false; NULL; true", duckdb: notInDuckDB},
 		{sql: "n = any([1, 'a', null])", e: &plan.EqualsAny{X: col("n"), List: withNull, Mixed: true}, want: "true; NULL; NULL; NULL", duckdb: notInDuckDB},
+		// And a value of a column that mixes types equals only an element of its own
+		// type. DuckDB compares the JSON text of both.
+		{sql: "m = any([2, 10])", e: &plan.EqualsAny{X: col("m"), List: ints, Mixed: true}, want: "true; false; NULL; false", duckdb: notInDuckDB},
+		{sql: "m = any([2, null])", e: &plan.EqualsAny{X: col("m"), List: intsAndNull, Mixed: true}, want: "NULL; NULL; NULL; NULL", duckdb: notInDuckDB},
 
 		// Functions.
 		{sql: "coalesce(n, 9)", e: call("coalesce", col("n"), lit(9)), want: "1; 2; 9; 0"},

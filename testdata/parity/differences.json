@@ -438,6 +438,64 @@
     "expect": "same"
   },
   {
+    "name": "mixed-types-value-in-a-list-of-numbers",
+    "input": [
+      {"id": 1, "v": 10, "nums": [10], "flags": [true]},
+      {"id": 2, "v": "10", "nums": [10], "flags": [true]},
+      {"id": 3, "v": 10.0, "nums": [10], "flags": [true]},
+      {"id": 4, "v": "a", "nums": [10], "flags": [true]},
+      {"id": 5, "v": true, "nums": [1], "flags": [true]},
+      {"id": 6, "v": "a", "nums": [7, null], "flags": [null]},
+      {"id": 7, "v": null, "nums": [7], "flags": []},
+      {"id": 8, "v": 1, "nums": null, "flags": [true]}
+    ],
+    "sql": "select id, list_contains(nums, v) as hit from stdin",
+    "expect": "differs: D-035",
+    "returns": {"columns": ["id", "hit"], "rows": [[1, true], [2, false], [3, true], [4, false], [5, false], [6, false], [7, null], [8, null]]}
+  },
+  {
+    "name": "mixed-types-value-equals-any-number",
+    "input": [
+      {"id": 1, "v": 10, "nums": [10], "flags": [true]},
+      {"id": 2, "v": "10", "nums": [10], "flags": [true]},
+      {"id": 3, "v": 10.0, "nums": [10], "flags": [true]},
+      {"id": 4, "v": "a", "nums": [10], "flags": [true]},
+      {"id": 5, "v": true, "nums": [1], "flags": [true]},
+      {"id": 6, "v": "a", "nums": [7, null], "flags": [null]},
+      {"id": 7, "v": null, "nums": [7], "flags": []},
+      {"id": 8, "v": 1, "nums": null, "flags": [true]}
+    ],
+    "sql": "select id, v = any(nums) as hit from stdin",
+    "expect": "differs: D-035",
+    "returns": {"columns": ["id", "hit"], "rows": [[1, true], [2, false], [3, true], [4, false], [5, false], [6, null], [7, null], [8, false]]}
+  },
+  {
+    "name": "mixed-types-value-equals-any-boolean",
+    "input": [
+      {"id": 1, "v": 10, "nums": [10], "flags": [true]},
+      {"id": 2, "v": "10", "nums": [10], "flags": [true]},
+      {"id": 3, "v": 10.0, "nums": [10], "flags": [true]},
+      {"id": 4, "v": "a", "nums": [10], "flags": [true]},
+      {"id": 5, "v": true, "nums": [1], "flags": [true]},
+      {"id": 6, "v": "a", "nums": [7, null], "flags": [null]},
+      {"id": 7, "v": null, "nums": [7], "flags": []},
+      {"id": 8, "v": 1, "nums": null, "flags": [true]}
+    ],
+    "sql": "select id, v = any(flags) as hit from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "mixed-types-value-equals-any-text",
+    "input": [
+      {"id": 1, "v": "a", "names": ["a"]},
+      {"id": 2, "v": 1, "names": ["1"]},
+      {"id": 3, "v": "b", "names": ["a"]}
+    ],
+    "sql": "select id from stdin where v = any(names)",
+    "expect": "differs: D-013",
+    "returns": {"columns": ["id"], "rows": [[1], [2]]}
+  },
+  {
     "name": "mixed-types-in-a-field",
     "input": [{"id": 1, "o": {"p": "http"}}, {"id": 2, "o": {"p": 80}}, {"id": 3, "o": {"p": "80"}}],
     "sql": "select id from stdin where o.p = '80'",
@@ -479,6 +537,46 @@
     "sql": "select id from stdin where n[2] is null",
     "expect": "differs: D-013",
     "duckdb": "select id from stdin where n[1]->>'$' is null"
+  },
+  {
+    "name": "mixed-types-time-without-an-offset",
+    "input": [
+      {"id": 1, "seen": "2026-12-16 10:00:00"},
+      {"id": 2, "seen": 5},
+      {"id": 3, "seen": "2026-12-16T10:00:00Z"},
+      {"id": 4, "seen": "2026-12-16"}
+    ],
+    "sql": "select id, try_cast(seen as timestamptz) as t from stdin",
+    "expect": "differs: D-013",
+    "duckdb": "select id, try_cast((seen->>'$') as timestamptz) as t from stdin"
+  },
+  {
+    "name": "mixed-types-time-without-an-offset-compared",
+    "input": [
+      {"id": 1, "seen": "2026-12-16 10:00:00"},
+      {"id": 2, "seen": 5},
+      {"id": 3, "seen": "2026-12-16T10:00:00Z"},
+      {"id": 4, "seen": "2026-12-16"}
+    ],
+    "sql": "select id from stdin where try_cast(seen as timestamptz) > '2026-12-16 12:00:00'",
+    "expect": "differs: D-013",
+    "returns": {"columns": ["id"], "rows": [[3]]}
+  },
+  {
+    "name": "mixed-types-time-without-an-offset-beside-a-time",
+    "input": [
+      {"id": 1, "seen": "2026-12-16 10:00:00", "done_at": "2026-12-16T10:00:00+09:00"},
+      {"id": 2, "seen": 5, "done_at": null}
+    ],
+    "sql": "select id from stdin where id = 1 and seen = done_at",
+    "expect": "differs: D-013",
+    "returns": {"columns": ["id"], "rows": [[1]]}
+  },
+  {
+    "name": "time-without-an-offset-in-a-column-of-texts",
+    "input": [{"id": 1, "seen": "2026-12-16 10:00:00"}, {"id": 2, "seen": "soon"}],
+    "sql": "select id, try_cast(seen as timestamptz) as t from stdin",
+    "expect": "same"
   },
   {
     "name": "day-first-dates-are-text",

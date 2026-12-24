@@ -47,7 +47,7 @@ A different result is a **change**. Look at those first.
 | [D-032](#d-032-a-json-path-without--is-an-error) | A JSON path without `$` is an error | stop | you write `'owner.name'` for `'$.owner.name'` |
 | [D-033](#d-033-in-needs-a-list-in-parentheses) | `in` needs a list in parentheses | stop | you write `lane in 'ready'` |
 | [D-034](#d-034-a-format-that-mixes-up-the-month-and-the-minute-is-an-error) | A format that mixes up the month and the minute is an error | stop | you write `'%Y-%M-%d'` |
-| [D-035](#d-035-a-number-in-a-list-that-mixes-types-is-found-by-its-value) | A number or a boolean in a list that mixes types is found by its value, and never stops the query | change, add | you look for `10` in `["a",10.0]` |
+| [D-035](#d-035-where-types-are-mixed-a-number-in-a-list-is-found-by-its-value) | Where types are mixed, a number or a boolean in a list is found by its value, and never stops the query | change, add | you look for `10` in `["a",10.0]`, or for the values of a column that mixes types in `[10]` |
 | [D-036](#d-036-order-by-2-counts-only-the-columns-of-the-result) | `ORDER BY 2` counts only the columns of the result | stop | the number is larger than the number of columns |
 | [D-037](#d-037-the-time-zones-of-systemv-are-unknown) | The time zones of `SystemV/` are unknown | stop, change | you read `SystemV/EST5EDT` with `%Z` |
 | [D-038](#d-038-a-condition-is-not-simplified-before-it-runs) | A condition is not simplified before it runs | stop | a part of the condition cannot change the result, and a conversion fails in it |
@@ -388,14 +388,15 @@ quern   [{"a":"x"}]
 ## D-013 A column that mixes types compares by the other side
 
 - Kind: change, add, stop
-- Date: 2026-12-22, and 2026-12-23 for a null inside a value
+- Date: 2026-12-22, 2026-12-23 for a null inside a value, and 2026-12-24 for a time without an offset
 - Reason: one row of another type changes the result for all rows. DuckDB makes the column `JSON` and compares strings
   as JSON text, with their quotes. So `port = '10'` finds the string `"10"` until one row holds a number, and then
   silently does not.
 
 A value keeps its own type, and a comparison follows the type of the other side. The rule also covers a field and an
-element such as `v[1]`. A text that is looked for inside a list follows it too, and a number or a boolean
-[does not](#d-035-a-number-in-a-list-that-mixes-types-is-found-by-its-value):
+element such as `v[1]`. In a list, it covers a text that is looked for, and a value of the column that is looked for
+among texts. Numbers and booleans in a list have
+[a rule of their own](#d-035-where-types-are-mixed-a-number-in-a-list-is-found-by-its-value):
 
 | The other side | How quern compares |
 |---|---|
@@ -413,6 +414,10 @@ whole value is compared as it is: `{"o":null}` and `{}` are two values.
 ```text
 input   [{"id":1,"port":"10"},{"id":2,"port":9},{"id":3,"port":"http"},{"id":4,"port":100},{"id":5,"port":10},{"id":6,"port":2.5}]
 query   select id from stdin where port = '10'
+A time without an offset is in the time zone of the query when such a value becomes a `timestamptz`, as in a column of
+strings alone. That holds for a cast and for a comparison with a time. DuckDB takes it for UTC, so in `Asia/Tokyo` one
+number in the column moves every such time by nine hours.
+
 DuckDB  [{"id":5}]
 quern   [{"id":1},{"id":5}]
 query   select id from stdin where port = 'http'
@@ -459,6 +464,11 @@ quern   [{"m":"x"}]
 ```
 
 ## D-014 Only ISO dates are read as dates
+
+input   [{"id":1,"seen":"2026-12-16 10:00:00"},{"id":2,"seen":5}]
+query   select id, try_cast(seen as timestamptz) as t from stdin
+DuckDB  [{"id":1,"t":"2026-12-16 19:00:00+09"},{"id":2,"t":null}]
+quern   [{"id":1,"t":"2026-12-16T10:00:00+09:00"},{"id":2,"t":null}]
 
 - Kind: change
 - Date: 2026-12-22, and 2026-12-23 for a time with an offset
@@ -951,17 +961,19 @@ DuckDB  [{"t":"2026-05-16 09:00:00"}]
 quern   error sql-syntax
 ```
 
-## D-035 A number in a list that mixes types is found by its value
+## D-035 Where types are mixed, a number in a list is found by its value
 
 - Kind: change, add
 - Date: 2026-12-24
-- Reason: `10` should find `10.0`, and a text beside it is no reason to stop. DuckDB compares the elements of such a list
-  as JSON text, so it misses `10.0` and `1e1`.
-- A number is compared with the elements that are numbers, and a boolean with those that are booleans. An element of
-  another type does not match, and the string `"10"` is one. A null element counts as in any other list.
-- It covers `list_contains(tags, 10)` and `10 = any(tags)`. It is an exception to
-  [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side), under which a string that is no number stops
-  `v = 10`. A text that is looked for in the list follows D-013: `'10'` finds both `10` and `"10"`.
+- Reason: `10` should find `10.0`, and a text beside it is no reason to stop. DuckDB compares as JSON text here, so it
+  misses `10.0` and `1e1`.
+- It covers a list that mixes types, in `list_contains(tags, 10)` and `10 = any(tags)`, and a value of a column that
+  mixes types, in `list_contains(nums, v)` and `v = any(nums)`.
+- A number is compared with numbers, and a boolean with booleans. A value of another type does not match, and the string
+  `"10"` is one. A null counts as in any other list.
+- It is an exception to [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side), under which a string that
+  is no number stops `v = 10`. Where a text is looked for, or the list holds only texts, D-013 applies: `'10'` finds
+  both `10` and `"10"`.
 
 ```text
 input   [{"id":1,"tags":["a",10]},{"id":2,"tags":[1,10.0]},{"id":3,"tags":["10","b"]}]
@@ -993,6 +1005,11 @@ quern   error column-not-found
 - Date: 2026-12-23
 - Reason: the time zone database dropped these 13 names in 2020, such as `SystemV/EST5EDT`. DuckDB still has them, and
   quern would have to carry their rules itself.
+
+input   [{"id":1,"v":10,"nums":[10]},{"id":2,"v":"10","nums":[10]},{"id":3,"v":10.0,"nums":[10]}]
+query   select id from stdin where v = any(nums)
+DuckDB  [{"id":1}]
+quern   [{"id":1},{"id":3}]
 - With `%Z`, `strptime` stops at such a name, and `try_strptime` gives NULL. For `SystemV/EST5EDT`, write `EST5EDT`:
   quern reads it, and in DuckDB both names give the same time.
 
