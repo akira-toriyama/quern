@@ -323,7 +323,7 @@ func (p *parser) unreadOperator(t token, what string) *diag.Error {
 	case "||":
 		return cannot(t.span, what, "concat(a, b) joins texts, but leaves out a NULL where || gives NULL")
 	case "->", "->>":
-		if key := p.peekAt(1); t.isOp("->") && key.kind != tokString && key.kind != tokNumber {
+		if p.isLambda() {
 			return cannot(t.span, "run an expression for each element of a list (x -> …)", eachElement)
 		}
 		return cannot(t.span, what, "json_extract_string(meta, '$.owner') is another way to write meta->>'owner', and meta.owner reads the key of an object")
@@ -378,7 +378,13 @@ func (p *parser) operatorAfter(start int) error {
 		sql := p.asCall(p.since(start), false, "concat", parts...)
 		err.Message = p.orElse(err.Message, "With it", sql)
 	case "->", "->>":
-		return p.arrows(start, err)
+		if !p.isLambda() {
+			return p.arrows(start, err)
+		}
+		// The name in front of the arrow is a parameter, not a column.
+		if n := len(p.columns); n > 0 && p.columns[n-1].Span.End() == p.end {
+			p.columns = p.columns[:n-1]
+		}
 	case "-":
 		p.dashed(err)
 	case "~", "!~", "~*", "!~*", "^@":
@@ -401,6 +407,13 @@ func (p *parser) operatorAfter(start int) error {
 		}
 	}
 	return err
+}
+
+// isLambda tells whether the next token is the arrow of `x -> x.a`. After the
+// arrow of `meta -> 'owner'` stands a key.
+func (p *parser) isLambda() bool {
+	key := p.peekAt(1)
+	return p.peek().isOp("->") && key.kind != tokString && key.kind != tokNumber
 }
 
 // arrows is err with the hint for `a -> 'b' ->> 'c'` after the operand that starts

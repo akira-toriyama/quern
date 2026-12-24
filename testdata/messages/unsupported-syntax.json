@@ -158,6 +158,24 @@
       }
     },
     {
+      "name": "unnest-inside-unnest-with-columns-around-it",
+      "input": "envelope",
+      "sql": "select p.id, q.sku from stdin, unnest(items) as t(p), unnest(p.parts) as u(q)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list as rows (UNNEST) in this version: one run opens one list, and the next run opens the list inside it, but without what is around them, and this query also uses p.id. For both, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "unnest-and-lambda",
+      "input": "envelope",
+      "sql": "select p.id from stdin, unnest(items) as t(p) where len(list_filter(p.parts, x -> x.sku = 'a')) > 0",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.items reads the elements of items as rows. After that, quern cannot run an expression for each element of a list (x -> …) in this version: 'bug' = any(json_extract_string(labels, '$[*].name')) tells whether an object in the list labels has the name bug, and 'web' = any(tags) whether a list of texts has web. For anything else, use jq or DuckDB"
+      }
+    },
+    {
       "name": "unnest-and-group",
       "input": "envelope",
       "sql": "select p.lane, count(*) as n from (select unnest(items) as p from stdin) group by p.lane",

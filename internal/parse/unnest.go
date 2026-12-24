@@ -52,16 +52,19 @@ func (p *parser) opened(r rows, at diag.Span, what string, query func(table stri
 	if short := reader.withoutTable(r); short != "" {
 		fixed, reader, stop = p.mended(short)
 	}
+	const lead = "one run opens one list, and the next run opens the list inside it"
 	if outside := reader.outside(r); outside != "" {
-		return cannot(at, what, "from "+table+" reads the elements of "+last[1:]+" as rows, but without what is around them, and this query also uses "+outside+
-			". For both, "+elsewhere)
+		reads := "from " + table + " reads the elements of " + last[1:] + " as rows"
+		if len(r.lists) > 1 {
+			reads = lead
+		}
+		return cannot(at, what, reads+", but without what is around them, and this query also uses "+outside+". For both, "+elsewhere)
 	}
 	if len(r.lists) == 1 {
 		err := cannot(at, what, "from "+table+" reads the elements of "+last[1:]+" as rows"+afterThat(stop))
 		err.Hint = fixed
 		return err
 	}
-	const lead = "one run opens one list, and the next run opens the list inside it"
 	if fixed == "" || isCommand(fixed) {
 		return cannot(at, what, lead+afterThat(stop))
 	}
