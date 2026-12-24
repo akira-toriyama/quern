@@ -53,15 +53,17 @@ type tableName struct {
 var functionStages = stages(map[int]string{
 	1: `~~ !~~ ~~* !~~* like_escape not_like_escape ilike_escape not_ilike_escape
 	    list_contains len strptime try_strptime`,
-	2: `count count_star sum min max avg list string_agg`,
-	3: `unnest json_each list_filter list_transform list_sum list_min list_max to_json ->>`,
+	2: `count count_star sum min max avg list string_agg arg_max arg_min arg_max_null arg_min_null any_value
+	    count_if bool_or bool_and median`,
+	3: `unnest json_each list_filter list_transform list_sum list_min list_max list_sort list_distinct
+	    array_to_string json_keys json_type json_extract_string to_json -> ->>`,
 	// "String functions" and "regular expressions" are the functions that
 	// duckdb_functions() of DuckDB 2.0.1 puts in the categories string and regex,
 	// without those about files, hashes and encodings.
 	4: `|| ^@ array_extract ascii bar bin bit_length char_length character_length chr concat concat_ws
 	    contains ends_with format instr lcase left left_grapheme length length_grapheme lower lpad ltrim
 	    nfc_normalize ord position prefix printf repeat replace reverse right right_grapheme rpad rtrim
-	    split starts_with str_split string_split string_to_array strip_accents strlen strpos substr
+	    split split_part starts_with str_split string_split string_to_array strip_accents strlen strpos substr
 	    substring substring_grapheme suffix to_binary to_hex translate trim ucase unicode upper hex
 	    greatest least
 	    regexp_escape regexp_extract regexp_extract_all regexp_full_match regexp_matches regexp_replace

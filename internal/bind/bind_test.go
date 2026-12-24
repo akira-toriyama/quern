@@ -306,7 +306,14 @@ func TestBind(t *testing.T) {
 		{"order by one key while the other is in the result", both, "select id from stdin order by ID", "id=id#0:BIGINT | sort ID#1"},
 
 		{"limit", board, "select id from stdin limit 5", "id=id#0:VARCHAR | limit 5 offset 0"},
-		{"offset", board, "select id from stdin offset 5 rows", "id=id#0:VARCHAR | limit all offset 5"},
+		// DuckDB computes the select list for the rows that OFFSET skips, unless
+		// LIMIT is below 8192.
+		{"offset", board, "select id from stdin offset 5 rows", "limit all offset 5 | id=id#0:VARCHAR"},
+		{"offset and a limit of nothing", board, "select id from stdin limit null offset 5", "limit all offset 5 | id=id#0:VARCHAR"},
+		{"limit and offset", board, "select id from stdin limit 8191 offset 5", "id=id#0:VARCHAR | limit 8191 offset 5"},
+		{"offset and a large limit", board, "select id from stdin limit 8192 offset 5", "limit 8192 offset 5 | id=id#0:VARCHAR"},
+		{"a large limit", board, "select id from stdin limit 8192", "id=id#0:VARCHAR | limit 8192 offset 0"},
+		{"a large limit and an offset of 0", board, "select id from stdin limit 8192 offset 0", "id=id#0:VARCHAR | limit 8192 offset 0"},
 		{"order by, limit and offset", board, "select id from stdin order by 1 limit 0 offset 2", "limit 0 offset 2 | id=id#0:VARCHAR | sort id#0"},
 		{"limit of nothing", board, "select id from stdin limit null offset null", "id=id#0:VARCHAR"},
 		{"limit all", board, "select id from stdin limit all", "id=id#0:VARCHAR"},

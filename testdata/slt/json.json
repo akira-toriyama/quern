@@ -57,6 +57,10 @@
       [{"one":1}]
     ],
     "cases": [
+      {"line":50,"stage":3,"input":0,"sql":"select json_extract_string('{\"my_field\": {\"my_nested_field\": [\"goose\", \"duck\"]}}', '/my_field/my_nested_field/1') FROM stdin"},
+      {"line":75,"stage":3,"input":0,"sql":"select json_extract_string('{\"my_field\": {\"my_nested_field\": [\"goose\", \"duckduckduckduck\"]}}', '/my_field/my_nested_field/1') FROM stdin"},
+      {"line":90,"stage":3,"input":0,"sql":"select json_extract_string('[1, 2, 42]', 2) FROM stdin"},
+      {"line":141,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT json_extract_string('{\"s\":\"duck\",\"n\":42,\"z\":null,\"a\":[1,2]}',\n                           ['$.s', '$.n', '$.z', '$.a', '$.missing']) FROM stdin"},
       {"line":328,"stage":3,"input":0,"sql":"select '{\"\\\"duck\\\"\": 42}'->'$.\"\\\"duck\\\"\"' FROM stdin"},
       {"line":333,"stage":3,"input":0,"sql":"select '{\"\\\"du\\\\ck\\\"\": 42}'->'$.\"\\\"du\\\\ck\\\"\"' FROM stdin"},
       {"line":338,"stage":3,"input":0,"sql":"select '{\"\\\"du\\\\ck\\\"\": 42}'->'$.\"\\\"du\\ck\\\"\"' FROM stdin"},
@@ -65,6 +69,63 @@
       {"line":355,"stage":4,"input":0,"sql":"select '{\"\\\"du\\nck\\\"\": 42}'->('$.\"\\\"du' || chr(10) || 'ck\\\"\"') FROM stdin"},
       {"line":361,"stage":3,"input":0,"sql":"select '{\"duck\":null}'->'$.duck' FROM stdin"},
       {"line":367,"stage":3,"input":0,"sql":"select '{\"duck\":null}'->>'$.duck' FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/json/scalar/test_json_keys.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":8,"stage":3,"input":0,"sql":"select json_keys('{\"duck\": 42}') FROM stdin"},
+      {"line":13,"stage":3,"input":0,"sql":"select json_keys('{\"duck\": 42, \"goose\": 43}') FROM stdin"},
+      {"line":18,"stage":3,"input":0,"sql":"select json_keys('[\"duck\", \"goose\"]') FROM stdin"},
+      {"line":23,"stage":3,"input":0,"sql":"select json_keys(NULL) FROM stdin"},
+      {"line":28,"stage":4,"gaps":["list literal"],"input":0,"sql":"select json_keys('{\"duck\": {\"key1\": 42}, \"goose\": {\"key1\": 42, \"key2\": 43}}', ['duck', 'goose']) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/json/scalar/test_json_type.test",
+    "inputs": [
+      [{"one":1}],
+      [{"json":"{\"str\": \"quack\", \"int\": 4, \"double\": 0.42, \"bool\": true, \"arr\": [], \"nested\": {\"val\": 1}}","query":"/nested/val"},{"json":"{\"str\": \"woof\", \"int\": -4, \"double\": -0.42, \"bool\": false, \"arr\": [0, 1, 2], \"nested\": {\"val\": 42}}","query":"/arr/2"},{"json":"{\"str\": null, \"int\": null, \"double\": null, \"bool\": null, \"arr\": null, \"nested\": null}","query":"bool"}]
+    ],
+    "cases": [
+      {"line":9,"stage":3,"input":0,"sql":"select json_type('{\"str\": 42}') FROM stdin"},
+      {"line":14,"stage":3,"input":0,"sql":"select json_type('[1, 2, 3]') FROM stdin"},
+      {"line":20,"stage":3,"input":0,"sql":"select json_type('\"other\"') FROM stdin"},
+      {"line":25,"stage":3,"input":0,"sql":"select json_type('42') FROM stdin"},
+      {"line":30,"stage":3,"input":0,"sql":"select json_type('NaN') FROM stdin"},
+      {"line":35,"stage":3,"input":0,"sql":"select json_type('null') FROM stdin"},
+      {"line":40,"stage":3,"input":0,"sql":"select json_type(NULL) FROM stdin"},
+      {"line":47,"stage":3,"input":0,"sql":"select json_type('{\"str\": 42}', 'str') FROM stdin"},
+      {"line":52,"stage":3,"input":0,"sql":"select json_type('{\"str\": \"quack\"}', 'str') FROM stdin"},
+      {"line":57,"stage":3,"input":0,"sql":"select json_type('{\"str\": \"quack\"}', 'str2') FROM stdin"},
+      {"line":62,"stage":3,"input":0,"sql":"select json_type('{\"str\": \"quack\"}', NULL) FROM stdin"},
+      {"line":67,"stage":3,"input":0,"sql":"select json_type(NULL, 'str') FROM stdin"},
+      {"line":73,"stage":3,"input":0,"sql":"select json_type('{\"null\": NaN}', 'null') FROM stdin"},
+      {"line":78,"stage":3,"input":0,"sql":"select json_type('{\"null\": nan}', 'null') FROM stdin"},
+      {"line":83,"stage":3,"input":0,"sql":"select json_type('{\"null\": Infinity}', 'null') FROM stdin"},
+      {"line":88,"stage":3,"input":0,"sql":"select json_type('{\"null\": -Infinity}', 'null') FROM stdin"},
+      {"line":103,"stage":3,"input":1,"sql":"select json_type(json, 'str') from stdin"},
+      {"line":110,"stage":3,"input":1,"sql":"select json_type(json, 'int') from stdin"},
+      {"line":117,"stage":3,"input":1,"sql":"select json_type(json, 'double') from stdin"},
+      {"line":124,"stage":3,"input":1,"sql":"select json_type(json, 'bool') from stdin"},
+      {"line":131,"stage":3,"input":1,"sql":"select json_type(json, 'arr') from stdin"},
+      {"line":139,"stage":3,"input":1,"sql":"select json_type(json, '/arr/0') from stdin"},
+      {"line":146,"stage":3,"input":1,"sql":"select json_type(json, '/nested/val') from stdin"},
+      {"line":154,"stage":4,"gaps":["list literal"],"input":1,"sql":"select json_type(json, ['str', '/nested/val']) from stdin"},
+      {"line":162,"stage":3,"input":1,"sql":"select json_type(json, query) from stdin"},
+      {"line":170,"stage":3,"input":0,"sql":"SELECT json_type('{\"a\":[2,3.5,true,false,null,\"x\"]}') FROM stdin"},
+      {"line":175,"stage":3,"input":0,"sql":"SELECT json_type('{\"a\":[2,3.5,true,false,null,\"x\"]}','$') FROM stdin"},
+      {"line":180,"stage":3,"input":0,"sql":"SELECT json_type('{\"a\":[2,3.5,true,false,null,\"x\"]}','$.a') FROM stdin"},
+      {"line":185,"stage":3,"input":0,"sql":"SELECT json_type('{\"a\":[2,3.5,true,false,null,\"x\"]}','$.a[0]') FROM stdin"},
+      {"line":190,"stage":3,"input":0,"sql":"SELECT json_type('{\"a\":[2,3.5,true,false,null,\"x\"]}','$.a[1]') FROM stdin"},
+      {"line":195,"stage":3,"input":0,"sql":"SELECT json_type('{\"a\":[2,3.5,true,false,null,\"x\"]}','$.a[2]') FROM stdin"},
+      {"line":200,"stage":3,"input":0,"sql":"SELECT json_type('{\"a\":[2,3.5,true,false,null,\"x\"]}','$.a[3]') FROM stdin"},
+      {"line":205,"stage":3,"input":0,"sql":"SELECT json_type('{\"a\":[2,3.5,true,false,null,\"x\"]}','$.a[4]') FROM stdin"},
+      {"line":210,"stage":3,"input":0,"sql":"SELECT json_type('{\"a\":[2,3.5,true,false,null,\"x\"]}','$.a[5]') FROM stdin"},
+      {"line":215,"stage":3,"input":0,"sql":"SELECT json_type('{\"a\":[2,3.5,true,false,null,\"x\"]}','$.a[6]') FROM stdin"}
     ]
   },
   {
@@ -84,6 +145,15 @@
     ],
     "cases": [
       {"line":110,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT CAST('1.005' AS DECIMAL(4,2)) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/json/test_json_sqlite.test",
+    "inputs": [
+      [{"x":"true"},{"x":"false"},{"x":"null"},{"x":"123"},{"x":"-234"},{"x":"34.5e+6"},{"x":"\"\""},{"x":"\"\\\"\""},{"x":"\"\\\\\""},{"x":"\"abcdefghijlmnopqrstuvwxyz\""},{"x":"[]"},{"x":"{}"},{"x":"[true,false,null,123,-234,34.5e+6,{},[]]"},{"x":"{\"a\":true,\"b\":{\"c\":false}}"}]
+    ],
+    "cases": [
+      {"line":20,"stage":3,"input":0,"sql":"SELECT count(*) FROM stdin WHERE json_type(x) IN ('OBJECT','ARRAY')"}
     ]
   }
 ]

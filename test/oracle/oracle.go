@@ -38,6 +38,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -287,8 +288,16 @@ func quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
+// offsetWarning is what DuckDB 2.0.1 prints to stdout in front of the rows, for
+// an OFFSET without an ORDER BY, if a part of its plan does not keep the order of
+// the input. `= any(…)` is such a part, because DuckDB plans it as a join. The
+// rows after it are an answer like any other, but which rows the OFFSET skipped
+// is up to DuckDB. Each of the two lines can stand in the codes of a colour.
+var offsetWarning = regexp.MustCompile(`^(?:\x1b\[\d+m)*WARNING:\n(?:\x1b\[\d+m)*OFFSET is applied[^\n]*\n\n(?:\x1b\[\d+m)*`)
+
 // decode reads the rows of the query and then those of its DESCRIBE.
 func decode(output []byte) (*Result, error) {
+	output = offsetWarning.ReplaceAll(output, nil)
 	// A result can have two columns of the same name.
 	dec := jsontext.NewDecoder(bytes.NewReader(lowerNull(output)), jsontext.AllowDuplicateNames(true))
 	var rows []jsontext.Value

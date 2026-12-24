@@ -1,0 +1,150 @@
+[
+  {
+    "name": "offset-skips-a-row-that-the-select-list-cannot-convert",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id, b::date as d from stdin offset 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "offset-past-the-end-and-a-row-that-the-select-list-cannot-convert",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id, b::date as d from stdin offset 5",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "offset-and-a-constant-that-the-select-list-cannot-convert",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id, cast('zz' as date) as d from stdin offset 5",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "offset-below-a-limit-of-nothing",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id, b::date as d from stdin limit null offset 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "offset-and-a-small-limit-leave-the-row-out",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id, b::date as d from stdin limit 1 offset 1",
+    "expect": "same"
+  },
+  {
+    "name": "offset-and-a-limit-of-8191-leave-the-row-out",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id, b::date as d from stdin limit 8191 offset 1",
+    "expect": "same"
+  },
+  {
+    "name": "offset-and-a-limit-of-8192-compute-the-row",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id, b::date as d from stdin limit 8192 offset 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "offset-in-a-where-that-leaves-the-row-out",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id, b::date as d from stdin where id > 1 offset 1",
+    "expect": "same"
+  },
+  {
+    "name": "limit-0-and-a-where-that-cannot-convert-a-row",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id from stdin where b::date is null limit 0",
+    "expect": "same"
+  },
+  {
+    "name": "limit-0-as-a-text-and-a-where-that-cannot-convert-a-row",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id from stdin where b::date is null limit '0'",
+    "expect": "same"
+  },
+  {
+    "name": "limit-0-and-a-constant-that-does-not-convert",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id from stdin where cast('zz' as date) is null limit 0",
+    "expect": "same"
+  },
+  {
+    "name": "limit-0-and-an-order-by-over-a-select-list-that-cannot-convert-a-row",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id, b::date as d from stdin order by id limit 0",
+    "expect": "same"
+  },
+  {
+    "name": "limit-0-and-an-order-by-that-cannot-convert-a-row",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id from stdin order by b::date, id limit 0",
+    "expect": "same"
+  },
+  {
+    "name": "limit-0-with-an-offset-and-a-where-that-cannot-convert-a-row",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id from stdin where b::date is null limit 0 offset 1",
+    "expect": "same"
+  },
+  {
+    "name": "limit-0-and-an-escape-of-two-characters",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id from stdin where b like 'a%' escape 'ab' limit 0",
+    "expect": "same"
+  },
+  {
+    "name": "limit-1-and-a-where-that-cannot-convert-a-row",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id from stdin where b::date is null limit 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "limit-0-and-a-column-that-is-not-there",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id from stdin where c::date is null limit 0",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "a-constant-that-does-not-convert-beside-a-side-of-and-that-keeps-no-row",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id from stdin where cast('zz' as date) is null and id::numeric = -1.5",
+    "expect": "differs: D-029",
+    "returns": {"columns": ["id"], "rows": []}
+  },
+  {
+    "name": "a-constant-that-does-not-convert-beside-a-side-of-and-that-the-scan-filters-by",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id from stdin where cast('zz' as date) is null and id > 5",
+    "expect": "same"
+  },
+  {
+    "name": "limit-0-and-a-pattern-that-is-wrong",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id from stdin where regexp_matches(b, '(') limit 0",
+    "expect": "same"
+  },
+  {
+    "name": "a-constant-that-does-not-convert-in-a-condition-that-is-true-without-it",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id from stdin where 1 = 1 or cast('zz' as date) is null",
+    "expect": "same"
+  },
+  {
+    "name": "a-constant-that-does-not-convert-in-a-condition-that-needs-it",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select id from stdin where 1 = 2 or cast('zz' as date) is null",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-date-beside-a-list-that-mixes-types",
+    "input": [{"id": 1, "day": "2026-01-08", "marks": [1, "a"]}, {"id": 2, "day": "2026-01-09", "marks": ["2026-01-09", true]}],
+    "sql": "select id from stdin where list_contains(marks, day)",
+    "expect": "differs: D-047",
+    "error": "type-mismatch"
+  }
+]

@@ -29,22 +29,34 @@ const (
 	// Listed: quern did what docs/duckdb-differences.md says, where DuckDB does
 	// something else with the same SQL.
 	Listed
-	// Unsupported: quern stopped with unsupported-syntax.
+	// Unsupported: quern stopped with unsupported-syntax. The generator makes the
+	// SQL of the stages that quern has, so either a rule has the wrong stage or
+	// quern refuses what it should read. The run fails with it.
 	Unsupported
 	// ToFix: quern did anything else.
 	ToFix
 	// Mistake: this package made SQL that DuckDB refuses, or expected an error
 	// that DuckDB does not give. It says nothing about quern.
 	Mistake
+	// QuernStops: the query has a conversion that fails, DuckDB answers, quern stops
+	// at the conversion, and docs/duckdb-differences.md does not list the form
+	// (listedStop). quern gave no wrong answer: it does not follow every step of
+	// DuckDB's optimizer, which takes out a part that cannot change the result. The
+	// number shows how often such a form comes up, and a case of it is not a failure.
+	// The other way round is ToFix: an answer of quern where DuckDB stops has nothing
+	// to be compared with, and a quern that left a conversion out would give one.
+	QuernStops
 	classes
 )
 
 func (c Class) String() string {
-	return [...]string{"same", "listed difference", "unsupported-syntax", "to fix", "mistake of the generator"}[c]
+	return [...]string{
+		"same", "listed difference", "unsupported-syntax", "to fix", "mistake of the generator", "stops in quern alone",
+	}[c]
 }
 
-// Verdict is the class of a case. Problem says what is wrong in a case that is
-// ToFix or a Mistake.
+// Verdict is the class of a case. Problem says what is wrong in a case that
+// fails the run: one that is ToFix, Unsupported or a Mistake.
 type Verdict struct {
 	Class   Class
 	Problem string
@@ -52,6 +64,9 @@ type Verdict struct {
 	Kind string
 	// Empty says that the right result has no row.
 	Empty bool
+	// Stop is the listed difference by which only one of the two stopped at a
+	// conversion that fails, or "".
+	Stop string
 }
 
 var names = regexp.MustCompile(`"[^"]*"|'[^']*'|\d+`)
@@ -84,7 +99,25 @@ func Check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case)
 // judge compares what quern did with right, the result of DuckDB for c.DuckDB().
 func judge(c *Case, right *oracle.Result, got *compare.Output) Verdict {
 	v := Verdict{Class: ToFix, Kind: got.Kind, Empty: right.Err == "" && len(right.Rows) == 0}
+	// A conversion that fails may stop either of the two, and no other error may.
+	open := c.Error == "" && c.Failing() != "" && got.Broken == ""
+	converts := strings.HasPrefix(right.Err, "Conversion Error")
+	unsupported := "quern does not support the query\n" + got.Stderr
 	switch {
+	case open && converts && got.Kind == string(diag.UnsupportedSyntax):
+		v.Class, v.Problem = Unsupported, unsupported
+	case open && converts && got.Kind == string(diag.Conversion):
+		v.Class = Same
+	case open && converts && got.Kind == "":
+		if v.Stop = c.listedStop(false); v.Stop != "" {
+			v.Class = Listed
+		} else {
+			v.Problem = "quern runs the query, and DuckDB stops to convert\n" + right.Err
+		}
+	case open && right.Err == "" && got.Kind == string(diag.Conversion):
+		if v.Class, v.Stop = QuernStops, c.listedStop(true); v.Stop != "" {
+			v.Class = Listed
+		}
 	case right.Err != "" && c.Error == "":
 		v.Class, v.Problem = Mistake, "DuckDB refuses the query: "+right.Err
 	case right.Err == "" && c.Error != "" && c.stops == "":
@@ -92,7 +125,7 @@ func judge(c *Case, right *oracle.Result, got *compare.Output) Verdict {
 	case got.Broken != "":
 		v.Problem = "quern broke the contract of its output\n" + got.Broken
 	case got.Kind == string(diag.UnsupportedSyntax):
-		v.Class = Unsupported
+		v.Class, v.Problem = Unsupported, unsupported
 	case c.Error != "" && got.Kind != c.Error:
 		v.Problem = "quern " + got.Did() + ", and the right answer is the error " + c.Error
 	case c.Error != "":
@@ -176,7 +209,9 @@ func (c *Case) partition() []string {
 // warning at a time and leaves LIMIT and OFFSET out. warnings is how many it
 // checked, and 0 if quern does not run the query.
 func Dropped(engine Engine, c *Case) (problem string, warnings int) {
-	if c.query.where == nil || c.Error != "" {
+	// The query of a warning keeps more rows, so a conversion that fails in the
+	// select list can stop it.
+	if c.query.where == nil || c.Error != "" || c.Failing() != "" {
 		return "", 0
 	}
 	sql := c.with(func(q *query) { q.limit, q.offset = "", "" }).SQL()

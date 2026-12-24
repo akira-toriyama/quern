@@ -308,6 +308,9 @@ func (s *search) subjects(cond plan.Expr) []*subject {
 		case *plan.Like:
 			add(e.X, false, false)
 			add(e.Pattern, false, false)
+			if e.Escape != nil {
+				add(e.Escape, false, false)
+			}
 		case *plan.Call:
 			if e.Func.Name == "list_contains" {
 				add(e.Args[0], true, false, equal(e.Args[1], e, negated)...)

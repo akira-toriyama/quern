@@ -29,8 +29,10 @@ type Report struct {
 	// comparisons say little.
 	Empty int
 	// Kinds counts the errors of quern by their kind, and Problems the cases that
-	// failed by what is wrong.
-	Kinds, Problems map[string]int
+	// failed by what is wrong. Stops counts the cases at which only one of the two
+	// stopped to convert and that did not fail: by the listed difference, or by the
+	// form of the conversion where quern alone stopped.
+	Kinds, Problems, Stops map[string]int
 	// Partitions is how many cases Partition ran on, and Warnings how many warnings
 	// Dropped checked.
 	Partitions, Warnings int
@@ -42,7 +44,7 @@ type Report struct {
 
 // Failed reports that a case showed a mistake in quern or in this package.
 func (r *Report) Failed() bool {
-	return r.Classes[ToFix]+r.Classes[Mistake]+r.WrongPartitions+r.WrongWarnings > 0
+	return r.Classes[ToFix]+r.Classes[Mistake]+r.Classes[Unsupported]+r.WrongPartitions+r.WrongWarnings > 0
 }
 
 // Write writes the counts and the failures.
@@ -55,6 +57,9 @@ func (r *Report) Write(w io.Writer) {
 	fmt.Fprintf(w, "%-24s %7d, %d wrong\n", "warnings about NULL", r.Warnings, r.WrongWarnings)
 	for _, kind := range slices.Sorted(maps.Keys(r.Kinds)) {
 		fmt.Fprintf(w, "quern's error %-22s %7d\n", kind, r.Kinds[kind])
+	}
+	for _, form := range slices.Sorted(maps.Keys(r.Stops)) {
+		fmt.Fprintf(w, "%7d x %s\n", r.Stops[form], form)
 	}
 	for _, problem := range slices.SortedFunc(maps.Keys(r.Problems), func(a, b string) int { return r.Problems[b] - r.Problems[a] }) {
 		fmt.Fprintf(w, "%7d x %s\n", r.Problems[problem], problem)
@@ -79,7 +84,7 @@ func Run(ctx context.Context, db *oracle.DuckDB, engine Engine, plan Plan) (*Rep
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	report := &Report{Kinds: map[string]int{}, Problems: map[string]int{}}
+	report := &Report{Kinds: map[string]int{}, Problems: map[string]int{}, Stops: map[string]int{}}
 	var failures []failure
 	var failed error
 	var mu sync.Mutex
@@ -140,6 +145,9 @@ func (r *Report) add(other *Report) {
 	for problem, n := range other.Problems {
 		r.Problems[problem] += n
 	}
+	for form, n := range other.Stops {
+		r.Stops[form] += n
+	}
 	r.Empty += other.Empty
 	r.Partitions += other.Partitions
 	r.Warnings += other.Warnings
@@ -152,7 +160,7 @@ func check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case)
 	if err != nil {
 		return nil, nil, err
 	}
-	report := &Report{Kinds: map[string]int{}, Problems: map[string]int{}}
+	report := &Report{Kinds: map[string]int{}, Problems: map[string]int{}, Stops: map[string]int{}}
 	var failures []failure
 	for i, c := range cases {
 		v := verdicts[i]
@@ -163,12 +171,17 @@ func check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case)
 		if v.Kind != "" {
 			report.Kinds[v.Kind]++
 		}
-		if v.Class == ToFix || v.Class == Mistake {
+		if v.Class == ToFix || v.Class == Mistake || v.Class == Unsupported {
 			failures = append(failures, failure{c: c, verdict: v})
 			report.Problems[v.Class.String()+": "+v.summary()]++
 			continue
 		}
-		if v.Class == Unsupported {
+		if v.Class == QuernStops {
+			report.Stops[v.Class.String()+": "+c.Failing()]++
+			continue
+		}
+		if v.Stop != "" {
+			report.Stops["listed as "+v.Stop]++
 			continue
 		}
 		problem, ran := Partition(engine, c)

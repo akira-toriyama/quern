@@ -28,6 +28,15 @@
     ]
   },
   {
+    "source": "test/sql/logging/logging_call_functions.test",
+    "inputs": [
+      [{"name":"disabled_log_types","value":""},{"name":"enable_logging","value":"1"},{"name":"enabled_log_types","value":""},{"name":"logging_level","value":"WARNING"},{"name":"logging_mode","value":"LEVEL_ONLY"},{"name":"logging_sink","value":"shell_log_sink"}]
+    ],
+    "cases": [
+      {"line":100,"stage":4,"input":0,"sql":"SELECT name, list_sort(split(value, ',')) FROM stdin"}
+    ]
+  },
+  {
     "source": "test/sql/logging/logging_file_bind_replace.test",
     "inputs": [
       [{"one":1}]

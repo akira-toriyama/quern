@@ -170,6 +170,9 @@ func TestEmpty(t *testing.T) {
 		{"no column", "1 = 2", []warning{
 			{"1 = 2", "No row matches 1 = 2, which is false whatever the row is.", nil, ""},
 		}},
+		{"a column in the ESCAPE alone", "'a' like 'b' escape lane[1]", []warning{
+			{"'a' like 'b' escape lane[1]", "No row matches 'a' like 'b' escape lane[1]. lane[1] has 2 values: 'r' (2 rows), 'd' (1), and is NULL in 1 row.", nil, ""},
+		}},
 		// 'http' is no number. The other condition drops its row, so the query runs, and
 		// the notice must not fail on it.
 		{"a condition that fails for a row that another one dropped", "mix::integer > 9000 and id != 'a-2'", []warning{

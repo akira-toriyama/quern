@@ -51,7 +51,8 @@
     "cases": [
       {"line":41,"stage":5,"gaps":["subquery over a table"],"input":0,"sql":"SELECT list(marker ORDER BY id) FROM (SELECT id,v IN(SELECT c.v FROM stdin.candidates c WHERE c.g=p.g AND (SELECT k FROM stdin.lookup)=1) marker FROM stdin.probes p)"},
       {"line":46,"stage":5,"gaps":["subquery over a table"],"input":0,"sql":"SELECT list(marker ORDER BY id) FROM (SELECT id,v NOT IN(SELECT c.v FROM stdin.candidates c WHERE c.g=p.g AND (SELECT k FROM stdin.lookup)=1) marker FROM stdin.probes p)"},
-      {"line":52,"stage":5,"gaps":["subquery over a table"],"input":0,"sql":"SELECT list(marker ORDER BY id) FROM (SELECT id,v IN(SELECT c.v FROM stdin.candidates c WHERE c.g IS NOT DISTINCT FROM p.g AND (SELECT k FROM stdin.lookup)=1) marker FROM stdin.probes p)"}
+      {"line":52,"stage":5,"gaps":["subquery over a table"],"input":0,"sql":"SELECT list(marker ORDER BY id) FROM (SELECT id,v IN(SELECT c.v FROM stdin.candidates c WHERE c.g IS NOT DISTINCT FROM p.g AND (SELECT k FROM stdin.lookup)=1) marker FROM stdin.probes p)"},
+      {"line":76,"stage":5,"gaps":["subquery over a table"],"input":0,"sql":"WITH actual AS (SELECT id,v = ANY(SELECT c.v FROM stdin.candidates c WHERE c.g=p.g AND (SELECT k FROM stdin.lookup)=1) m FROM stdin.probes p), expected AS (SELECT id,(SELECT CASE WHEN bool_or(p.v = c.v) THEN true WHEN bool_or((p.v = c.v) IS NULL) THEN NULL ELSE false END FROM stdin.candidates c WHERE c.g=p.g) m FROM stdin.probes p) SELECT count(*) FROM actual a JOIN expected e USING(id) WHERE a.m IS DISTINCT FROM e.m"}
     ]
   },
   {

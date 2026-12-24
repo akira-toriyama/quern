@@ -10,6 +10,8 @@
 #     queries from DuckDB's own tests in testdata/slt (test/slt), the SQL that the
 #     errors suggest (test/messages), and the helper that runs DuckDB
 #     (test/oracle). The tests of the SQL generator (test/gen) run here too.
+#   - 5,000 queries of the SQL generator, which are the same in every run. A
+#     change to how SQL runs needs a longer run with other seeds (CLAUDE.md).
 #
 # scripts/check.sh and build.yml's parity job both call it. On success it prints
 # one line per package and the numbers of cases.
@@ -30,3 +32,10 @@ if [ "$rc" -ne 0 ]; then
   exit "$rc"
 fi
 printf '%s\n' "$out" | grep -E '^ok|parity: ran'
+
+# The program and not go run: its exit code says whether a case failed (1) or
+# DuckDB gave no answer (2).
+gen="${TMPDIR:-/tmp}/quern-gen-$$"
+trap 'rm -f "$gen"' EXIT
+go build -o "$gen" ./test/gen/run
+"$gen" -n 5000 -seed 1

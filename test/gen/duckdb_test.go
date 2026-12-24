@@ -66,11 +66,12 @@ func classesOf(t *testing.T, db *oracle.DuckDB, engine Engine, cases []*Case) ma
 	return count
 }
 
-// madeWith returns up to n cases that fit and that quern has to run.
+// madeWith returns up to n cases that fit and that quern has to run: without a
+// mistake, and without a conversion that fails, at which DuckDB may stop.
 func madeWith(n int, fits func(*Case) bool) []*Case {
 	var cases []*Case
 	for i := 0; len(cases) < n && i < 10000; i++ {
-		if c := New(1, i); c.Error == "" && fits(c) {
+		if c := New(1, i); c.Error == "" && c.Failing() == "" && fits(c) {
 			cases = append(cases, c)
 		}
 	}

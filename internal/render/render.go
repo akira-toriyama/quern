@@ -13,7 +13,8 @@
 //     the digits, and an object the keys, that the input gave it.
 //   - A computed TIMESTAMPTZ is RFC 3339 in the time zone of the table. A
 //     computed TIMESTAMP has no offset, so it is RFC 3339 without one:
-//     2026-12-16T17:10:00.
+//     2026-12-16T17:10:00. The two ends of the range are no instant, and are
+//     infinity and -infinity, as in DuckDB.
 //   - A LIST, a STRUCT, a MAP or a JSON is standard JSON on one line, with null
 //     for a NULL inside it. It is the same in both formats, so a DOUBLE that is
 //     not finite has two spellings in TSV: the "NaN", "Infinity" or "-Infinity"
@@ -295,6 +296,10 @@ func (p *printer) text(typ value.Type, v value.Value) string {
 }
 
 func (p *printer) rfc3339(v value.Value) string {
+	// DuckDB keeps infinity and -infinity at the two ends of the range.
+	if micros := v.Int64(); micros == math.MaxInt64 || micros == -math.MaxInt64 {
+		return v.Text()
+	}
 	at := time.UnixMicro(v.Int64()).UTC()
 	if v.Kind() == value.KindTimestamp {
 		return at.Format("2006-01-02T15:04:05.999999")

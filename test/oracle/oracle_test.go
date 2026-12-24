@@ -49,6 +49,8 @@ func TestRun(t *testing.T) {
 		{name: "a literal is read in Zone", sql: "select n from stdin where updated >= '2026-12-14'", want: "n BIGINT;\n1;\n2;"},
 		{name: "no rows", sql: "select id from stdin where n = 9", want: "id VARCHAR;"},
 		{name: "two columns of one name", sql: "select n, id as n from stdin limit 1", want: "n BIGINT;n VARCHAR;\n1;\"it's\";"},
+		// Both rows match, so the answer does not depend on which rows DuckDB skips.
+		{name: "an OFFSET that DuckDB warns about", sql: "select n from stdin where n = any([1, 2]) offset 2", want: "n BIGINT;"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -183,6 +185,7 @@ func TestRunAll(t *testing.T) {
 		{Input: "testdata/parity/inputs/rare-key.json", SQL: "select meta from stdin limit 1", DefaultReader: true},
 		{Input: "testdata/parity/inputs/rare-key.json", SQL: "select meta from stdin limit 1"},
 		{JSON: `[{"id":null,"size":{"tags":1e3}},{"id":14,"size":{"owner":true}}]`, SQL: "select size as x1 from stdin where size.owner"},
+		{JSON: board, SQL: "select n from stdin where n = any([1, 2]) offset 2"},
 		{JSON: `[{"v":["x",1,null,"NULL","a\"NULL"]}]`, SQL: "select v from stdin"},
 	}
 	got, err := db.RunAll(t.Context(), queries)

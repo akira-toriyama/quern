@@ -129,6 +129,11 @@ func TestCells(t *testing.T) {
 		{name: "computed timestamptz in the zone of the table", typ: value.TimestampTZType, v: value.TimestampTZ(noon), zone: tokyo, tsv: writtenAt, json: `"` + writtenAt + `"`},
 		{name: "computed timestamptz without a zone", typ: value.TimestampTZType, v: value.TimestampTZ(noon + 1), tsv: "2026-12-16T08:10:00.000001Z", json: `"2026-12-16T08:10:00.000001Z"`},
 		{name: "computed timestamptz in a zone RFC 3339 cannot write", typ: value.TimestampTZType, v: value.TimestampTZ(noon), zone: time.FixedZone("", 9*3600+30), tsv: "2026-12-16T08:10:00Z", json: `"2026-12-16T08:10:00Z"`},
+		{name: "computed timestamp at the end of the range", typ: value.TimestampType, v: value.Timestamp(math.MaxInt64), zone: tokyo, tsv: "infinity", json: `"infinity"`},
+		{name: "computed timestamp at the start of the range", typ: value.TimestampType, v: value.Timestamp(-math.MaxInt64), zone: tokyo, tsv: "-infinity", json: `"-infinity"`},
+		{name: "computed timestamptz at the end of the range", typ: value.TimestampTZType, v: value.TimestampTZ(math.MaxInt64), zone: tokyo, tsv: "infinity", json: `"infinity"`},
+		{name: "computed timestamptz at the start of the range", typ: value.TimestampTZType, v: value.TimestampTZ(-math.MaxInt64), zone: tokyo, tsv: "-infinity", json: `"-infinity"`},
+		{name: "computed timestamp one before the end of the range", typ: value.TimestampType, v: value.Timestamp(math.MaxInt64 - 1), zone: tokyo, tsv: "294247-01-10T04:00:54.775806", json: `"294247-01-10T04:00:54.775806"`},
 		{name: "timestamptz as it was written", typ: value.TimestampTZType, v: value.TimestampTZ(noon).WithSource(writtenAt), zone: time.UTC, tsv: writtenAt, json: `"` + writtenAt + `"`},
 		{name: "uuid", typ: value.UUIDType, v: value.UUID(0x0123456789abcdef, 0xfedcba9876543210), tsv: "01234567-89ab-cdef-fedc-ba9876543210", json: `"01234567-89ab-cdef-fedc-ba9876543210"`},
 		{name: "json", typ: value.JSONType, v: value.JSON(`{"a":[1,"x\n"]}`), tsv: `{"a":[1,"x\n"]}`, json: `{"a":[1,"x\n"]}`},
@@ -507,6 +512,7 @@ func TestZoneUsed(t *testing.T) {
 		{"computed, in a list", value.ListOf(value.TimestampTZType), value.List([]value.Value{computed}), true},
 		{"of the input", value.TimestampTZType, computed.WithSource(writtenAt), false},
 		{"without an offset", value.TimestampType, value.Timestamp(noon), false},
+		{"computed, and infinity", value.TimestampTZType, value.TimestampTZ(math.MaxInt64), false},
 		{"null", value.TimestampTZType, value.Null, false},
 	}
 	for _, c := range cases {

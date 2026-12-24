@@ -2005,12 +2005,14 @@
     "source": "test/sql/types/nested/array/array_simple.test",
     "inputs": [
       [{"c":[1,2]},{"c":[3,4]}],
-      [{"col0":[6,null]},{"col0":[1,2]},{"col0":[null,null]},{"col0":[null,3]}]
+      [{"col0":[6,null]},{"col0":[1,2]},{"col0":[null,null]},{"col0":[null,3]}],
+      [{"a":[1,2],"i":1},{"a":[3,4],"i":2}]
     ],
     "cases": [
       {"line":36,"stage":1,"input":0,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY c DESC"},
       {"line":46,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY 1 DESC"},
-      {"line":54,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY 1 ASC"}
+      {"line":54,"stage":1,"input":1,"ordered":true,"sql":"SELECT * FROM stdin ORDER BY 1 ASC"},
+      {"line":69,"stage":2,"input":2,"sql":"SELECT MAX(i), arg_max(a, i) FROM stdin"}
     ]
   },
   {
@@ -3047,6 +3049,12 @@
       {"line":96,"stage":5,"input":1,"ordered":true,"sql":"SELECT lhs.tstz, rhs.tstz,\n\tlhs.tstz < rhs.tstz, lhs.tstz <= rhs.tstz,\n\tlhs.tstz = rhs.tstz, lhs.tstz <> rhs.tstz,\n\tlhs.tstz >= rhs.tstz, lhs.tstz > rhs.tstz,\nFROM stdin lhs, stdin rhs\nORDER BY 1, 2"},
       {"line":115,"stage":5,"input":1,"ordered":true,"sql":"SELECT lhs.dt, rhs.dt,\n\tlhs.dt < rhs.dt, lhs.dt <= rhs.dt,\n\tlhs.dt = rhs.dt, lhs.dt <> rhs.dt,\n\tlhs.dt >= rhs.dt, lhs.dt > rhs.dt,\nFROM stdin lhs, stdin rhs\nORDER BY 1, 2"},
       {"line":136,"stage":2,"input":1,"sql":"SELECT MIN(ts), MAX(ts), MIN(tstz), MAX(tstz), MIN(dt), MAX(dt)\nFROM stdin"},
+      {"line":142,"stage":2,"input":1,"sql":"SELECT MEDIAN(ts), MEDIAN(tstz), MEDIAN(dt)\nFROM stdin"},
+      {"line":183,"stage":2,"input":1,"sql":"SELECT ARG_MIN(ts, ts), ARG_MAX(ts, ts) FROM stdin"},
+      {"line":183,"stage":2,"input":1,"sql":"SELECT ARG_MIN(ts, tstz), ARG_MAX(ts, tstz) FROM stdin"},
+      {"line":183,"stage":2,"input":1,"sql":"SELECT ARG_MIN(ts, dt), ARG_MAX(ts, dt) FROM stdin"},
+      {"line":183,"stage":2,"input":1,"sql":"SELECT ARG_MIN(tstz, ts), ARG_MAX(tstz, ts) FROM stdin"},
+      {"line":183,"stage":2,"input":1,"sql":"SELECT ARG_MIN(tstz, tstz), ARG_MAX(tstz, tstz) FROM stdin"},
       {"line":242,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 'infinity'::TIMESTAMP + INTERVAL (1) microsecond FROM stdin"},
       {"line":247,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT '-infinity'::TIMESTAMP + INTERVAL (1) microsecond FROM stdin"},
       {"line":252,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT 'infinity'::TIMESTAMP - INTERVAL (1) microsecond FROM stdin"},

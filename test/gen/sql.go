@@ -49,6 +49,11 @@ type node struct {
 	// one, or an alias of such a node. Its type is then the one that quern inferred
 	// from the values, which is where D-022 applies.
 	place bool
+	// fails names the form of a node that holds a conversion without a value for
+	// some row, or for every row, such as cast('zz' as date). It is "" for any other
+	// node. Whether a query stops at the conversion is up to which rows it is
+	// computed for.
+	fails string
 }
 
 var placeholder = regexp.MustCompile(`\{(\d)(\+?)\}`)
