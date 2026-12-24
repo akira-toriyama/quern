@@ -23,10 +23,12 @@ var aggregateFuncs = Group{Family: FamilyAggregate}
 //     argument, so sum(*) is an error.
 //   - calls Step for every row of the group in the order of the input, also
 //     where the argument is NULL. The order decides the last digits of a sum of
-//     DOUBLE, the order of a list, and which of two equal values min returns.
+//     DOUBLE, the order of a list, which of two equal values min returns, which
+//     of two rows arg_max takes if they are equal in what it orders by, and what
+//     any_value returns.
 //   - applies DISTINCT and FILTER itself, by leaving out the call of Step.
 //   - calls Result for a group without rows too. It is 0 for count and NULL for
-//     the others, also for list.
+//     the others, also for list and count_if.
 var aggregates = []*Func{
 	{
 		Name:    "count",
@@ -69,6 +71,60 @@ var aggregates = []*Func{
 		Usage:   "string_agg(value, separator)",
 		Summary: "the values as one text; without a separator, a comma is between them",
 		Bind:    byType(bindStringAgg),
+	},
+	{
+		Name:    "arg_max",
+		Usage:   "arg_max(value, order)",
+		Summary: "the value in the row with the largest order; skips the rows where one of them is NULL",
+		Bind:    byType(func(args []value.Type) (*Impl, error) { return bindArgExtreme("arg_max", 1, false, args) }),
+	},
+	{
+		Name:    "arg_min",
+		Usage:   "arg_min(value, order)",
+		Summary: "the value in the row with the smallest order; skips the rows where one of them is NULL",
+		Bind:    byType(func(args []value.Type) (*Impl, error) { return bindArgExtreme("arg_min", -1, false, args) }),
+	},
+	{
+		Name:    "arg_max_null",
+		Usage:   "arg_max_null(value, order)",
+		Summary: "the value in the row with the largest order, also if that value is NULL",
+		Bind:    byType(func(args []value.Type) (*Impl, error) { return bindArgExtreme("arg_max_null", 1, true, args) }),
+	},
+	{
+		Name:    "arg_min_null",
+		Usage:   "arg_min_null(value, order)",
+		Summary: "the value in the row with the smallest order, also if that value is NULL",
+		Bind:    byType(func(args []value.Type) (*Impl, error) { return bindArgExtreme("arg_min_null", -1, true, args) }),
+	},
+	{
+		Name:    "any_value",
+		Usage:   "any_value(value)",
+		Summary: "the first value that is not NULL",
+		Bind:    byType(bindAnyValue),
+	},
+	{
+		Name:    "count_if",
+		Usage:   "count_if(condition)",
+		Summary: "the number of rows where the condition is true; NULL if it is NULL in all of them",
+		Bind:    byType(bindCountIf),
+	},
+	{
+		Name:    "bool_or",
+		Usage:   "bool_or(condition)",
+		Summary: "whether the condition is true in a row; skips the rows where it is NULL",
+		Bind:    byType(func(args []value.Type) (*Impl, error) { return bindBool("bool_or", true, args) }),
+	},
+	{
+		Name:    "bool_and",
+		Usage:   "bool_and(condition)",
+		Summary: "whether the condition is true in every row; skips the rows where it is NULL",
+		Bind:    byType(func(args []value.Type) (*Impl, error) { return bindBool("bool_and", false, args) }),
+	},
+	{
+		Name:    "median",
+		Usage:   "median(value)",
+		Summary: "the value in the middle; halfway between the two if there are two numbers or times",
+		Bind:    byType(bindMedian),
 	},
 }
 
@@ -452,3 +508,138 @@ func (j *joined) Result() (value.Value, error) {
 	}
 	return value.Varchar(j.text.String()), nil
 }
+
+// bindArgExtreme binds arg_min, for which sign is -1, and arg_max, for which it
+// is 1. withNull is that of argExtreme.
+func bindArgExtreme(name string, sign int, withNull bool, args []value.Type) (*Impl, error) {
+	switch {
+	case len(args) == 3 && !withNull: // DuckDB has no such form of arg_max_null
+		return nil, diag.Errorf(diag.UnsupportedSyntax, "%s with a number of values is not supported yet", name)
+	case len(args) != 2:
+		return nil, diag.Errorf(diag.TypeMismatch, "%s takes two arguments, a value and what to order by, as in %s(id, day), and this call has %d", name, name, len(args))
+	}
+	of, by := plainType(args[0]), plainType(args[1])
+	return &Impl{Params: []value.Type{of, by}, Result: of, Aggregate: func() Accumulator {
+		return &argExtreme{sign: sign, withNull: withNull}
+	}}, nil
+}
+
+// argExtreme keeps the value of the first of the rows with the smallest or the
+// largest order. A row whose order is NULL never counts. One whose value is NULL
+// counts only if withNull is set: without it, arg_max(ok, day) is the last ok
+// that is there, and not that of the last day.
+type argExtreme struct {
+	sign     int
+	withNull bool
+	best     value.Value
+	order    value.Value // of best, and NULL before the first row that counts
+}
+
+func (e *argExtreme) Step(args []value.Value) error {
+	v, order := args[0], args[1]
+	if order.IsNull() || v.IsNull() && !e.withNull {
+		return nil
+	}
+	if e.order.IsNull() || e.sign*value.Compare(order, e.order) > 0 {
+		e.best, e.order = v, order
+	}
+	return nil
+}
+
+func (e *argExtreme) Result() (value.Value, error) { return e.best, nil }
+
+func bindAnyValue(args []value.Type) (*Impl, error) {
+	t, err := oneArgument("any_value", args)
+	if err != nil {
+		return nil, err
+	}
+	return &Impl{Params: []value.Type{t}, Result: t, Aggregate: func() Accumulator { return &firstValue{} }}, nil
+}
+
+type firstValue struct{ v value.Value }
+
+func (f *firstValue) Step(args []value.Value) error {
+	if f.v.IsNull() {
+		f.v = args[0]
+	}
+	return nil
+}
+
+func (f *firstValue) Result() (value.Value, error) { return f.v, nil }
+
+// oneCondition checks the only argument of the aggregate name, which has to be a
+// BOOLEAN. DuckDB converts a quoted text to one, and nothing else.
+func oneCondition(name string, args []value.Type) error {
+	t, err := oneArgument(name, args)
+	if err != nil {
+		return err
+	}
+	what, example := t.String(), "v = 'x'"
+	switch {
+	case t.Kind == value.KindBoolean, t.Kind == value.KindNull, args[0].Kind == value.KindStringLiteral:
+		return nil
+	case t.Kind == value.KindJSON:
+		what = "a column that mixes types"
+	case t.Kind == value.KindVarchar:
+		what = "a text"
+	case sumOf(name, t) != nil:
+		example = "n > 0"
+	}
+	return diag.Errorf(diag.TypeMismatch, "%s does not take %s: it takes a condition, as in %s(%s)", name, what, name, example)
+}
+
+func bindCountIf(args []value.Type) (*Impl, error) {
+	if err := oneCondition("count_if", args); err != nil {
+		return nil, err
+	}
+	return &Impl{Params: []value.Type{value.BooleanType}, Result: value.HugeIntType, Aggregate: func() Accumulator { return &trueCount{} }}, nil
+}
+
+// trueCount is a sum of ones and zeros, so it is NULL where a sum is and count
+// is 0.
+type trueCount struct {
+	n   uint64
+	any bool
+}
+
+func (c *trueCount) Step(args []value.Value) error {
+	if !args[0].IsNull() {
+		c.any = true
+		if args[0].Bool() {
+			c.n++
+		}
+	}
+	return nil
+}
+
+func (c *trueCount) Result() (value.Value, error) {
+	if !c.any {
+		return value.Null, nil
+	}
+	return value.HugeInt(0, c.n), nil
+}
+
+// bindBool binds bool_or, which one true value decides, and bool_and, which one
+// false value decides.
+func bindBool(name string, decides bool, args []value.Type) (*Impl, error) {
+	if err := oneCondition(name, args); err != nil {
+		return nil, err
+	}
+	return &Impl{Params: []value.Type{value.BooleanType}, Result: value.BooleanType, Aggregate: func() Accumulator {
+		return &decision{decides: decides}
+	}}, nil
+}
+
+type decision struct {
+	decides bool
+	v       value.Value
+}
+
+func (d *decision) Step(args []value.Value) error {
+	if v := args[0]; !v.IsNull() && (d.v.IsNull() || v.Bool() == d.decides) {
+		d.v = v
+	}
+	return nil
+}
+
+func (d *decision) Result() (value.Value, error) { return d.v, nil }
