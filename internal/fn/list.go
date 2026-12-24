@@ -233,7 +233,7 @@ func foldList(name string, aggregate func(elem value.Type) (*Impl, error)) func(
 func bindElementSum(elem value.Type) (*Impl, error) {
 	sum := sumOf("list_sum", elem)
 	if sum == nil {
-		return nil, diag.Errorf(diag.TypeMismatch, "list_sum adds numbers and booleans, and the elements of this list have the type %s: for another list, %s", elem, diag.Elsewhere)
+		return nil, diag.Errorf(diag.TypeMismatch, "list_sum adds numbers and booleans, and the elements of this list have the type %s. quern cannot convert the elements of a list in this version: %s", elem, diag.Elsewhere)
 	}
 	return sum, nil
 }

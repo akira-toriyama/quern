@@ -464,11 +464,11 @@ func aggRefusals(t *testing.T) []aggRefusal {
 		{aggCall{name: "median"}, aggOf(t, "DATE", "294248-01-01"), diag.Conversion, "TIMESTAMP"},
 		{aggCall{name: "median"}, aggOf(t, "DATE", "2026-01-01", "294248-01-01"), diag.Conversion, "TIMESTAMP"},
 
-		{aggCall{name: "arg_max", by: &one, separator: number}, one, diag.UnsupportedSyntax, "arg_max with a number of values"},
-		{aggCall{name: "sum"}, aggOf(t, "BIGNUM", "1"), diag.UnsupportedSyntax, "sum of a BIGNUM"},
+		{aggCall{name: "arg_max", by: &one, separator: number}, one, diag.UnsupportedSyntax, "quern cannot keep more than one value with arg_max in this version: use jq or DuckDB"},
+		{aggCall{name: "sum"}, aggOf(t, "BIGNUM", "1"), diag.UnsupportedSyntax, "quern cannot add up values of the type BIGNUM in this version: use jq or DuckDB"},
 		{aggCall{name: "avg"}, aggOf(t, "DATE", "2026-01-01"), diag.UnsupportedSyntax, "avg(d::timestamp)"},
-		{aggCall{name: "max", separator: number}, aggOf(t, "BIGINT", "1"), diag.UnsupportedSyntax, "max with a number of values"},
-		{aggCall{name: "string_agg", separator: &aggSeparator{typ: value.VarcharType, v: value.Varchar("ab"), sql: "'a' || 'b'"}}, aggOf(t, "VARCHAR", "a"), diag.UnsupportedSyntax, "not a quoted text"},
+		{aggCall{name: "max", separator: number}, aggOf(t, "BIGINT", "1"), diag.UnsupportedSyntax, "quern cannot keep more than one value with max in this version: use jq or DuckDB"},
+		{aggCall{name: "string_agg", separator: &aggSeparator{typ: value.VarcharType, v: value.Varchar("ab"), sql: "'a' || 'b'"}}, aggOf(t, "VARCHAR", "a"), diag.UnsupportedSyntax, "quern cannot calculate the separator of string_agg in this version: write it as a text in quotes, as in string_agg(v, ', ')"},
 	}
 }
 

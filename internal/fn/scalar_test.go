@@ -73,7 +73,7 @@ func TestBind(t *testing.T) {
 		{"NULL", "len", []Operand{null()}, `"NULL" -> BIGINT`},
 		{"a date", "len", []Operand{column(value.DateType)}, "len does not take (DATE): it counts the elements of one list or the characters of one text"},
 		{"an object", "len", []Operand{column(one)}, "len does not take (STRUCT(k BIGINT)): it counts the elements of one list or the characters of one text"},
-		{"a column that mixes types", "len", []Operand{column(value.JSONType)}, "len does not take a column that mixes types: it counts the elements of one list or the characters of one text"},
+		{"a column that mixes types", "len", []Operand{column(value.JSONType)}, "len does not take a column that mixes types: it counts the elements of one list or the characters of one text. json_type tells what a value of the column is"},
 		{"two arguments", "len", []Operand{column(texts), whole(1)}, "len does not take (VARCHAR[], INTEGER): it counts the elements of one list or the characters of one text"},
 
 		{"a list and a quoted string", "list_contains", []Operand{column(texts), text("a")}, "VARCHAR[], VARCHAR -> BOOLEAN"},
@@ -83,7 +83,7 @@ func TestBind(t *testing.T) {
 		// D-013: the elements compare by the type of the value.
 		{"elements that mix types and a text", "list_contains", []Operand{column(mixedList), text("a")}, "VARCHAR[], VARCHAR -> BOOLEAN"},
 		{"elements that mix types and a number", "list_contains", []Operand{column(mixedList), whole(1)}, "JSON[], INTEGER -> BOOLEAN"},
-		{"texts and a number", "list_contains", []Operand{column(texts), whole(5)}, "list_contains cannot look for the type INTEGER in a list of VARCHAR"},
+		{"texts and a number", "list_contains", []Operand{column(texts), whole(5)}, "list_contains cannot look for the type INTEGER in a list of VARCHAR: look for a value of the type of the elements"},
 		{"a text and not a list", "list_contains", []Operand{column(value.VarcharType), text("a")}, "list_contains looks in a list, and this is a text: write text like '%part%'"},
 		{"a number and not a list", "list_contains", []Operand{column(value.BigIntType), text("a")}, "list_contains does not take (BIGINT, VARCHAR): write list_contains(list, value)"},
 
@@ -145,12 +145,12 @@ func TestParseFormat_Errors(t *testing.T) {
 	}{
 		{"", diag.SQLSyntax, "the format is empty: strptime needs one such as '%Y-%m-%d'"},
 		{"%Y-%", diag.SQLSyntax, "the format '%Y-%' ends with a %: write %% for the character itself"},
-		{"%Q", diag.SQLSyntax, "strptime does not know %Q in the format '%Q'"},
-		{"%Y%年", diag.SQLSyntax, "strptime does not know %年 in the format '%Y%年'"},
-		{"%-年", diag.SQLSyntax, "strptime does not know %-年 in the format '%-年'"},
-		{"%-Y", diag.SQLSyntax, "strptime does not know %-Y in the format '%-Y'"},
+		{"%Q", diag.SQLSyntax, "strptime does not know %Q in the format '%Q': '%Y-%m-%d %H:%M:%S' has the parts of most dates"},
+		{"%Y%年", diag.SQLSyntax, "strptime does not know %年 in the format '%Y%年': '%Y-%m-%d %H:%M:%S' has the parts of most dates"},
+		{"%-年", diag.SQLSyntax, "strptime does not know %-年 in the format '%-年': '%Y-%m-%d %H:%M:%S' has the parts of most dates"},
+		{"%-Y", diag.SQLSyntax, "strptime does not know %-Y in the format '%-Y': '%Y-%m-%d %H:%M:%S' has the parts of most dates"},
 		{"%F", diag.SQLSyntax, "strptime does not know %F in the format '%F': write %Y-%m-%d"},
-		{"%H:%M:%S.%n", diag.UnsupportedSyntax, "nanoseconds, the %n in the format '%H:%M:%S.%n', are not supported yet: quern keeps a time to the microsecond, which is %f"},
+		{"%H:%M:%S.%n", diag.UnsupportedSyntax, "quern does not read nanoseconds, the %n in the format '%H:%M:%S.%n': it keeps a time to the microsecond, which is %f"},
 	}
 	for _, c := range cases {
 		t.Run(c.format, func(t *testing.T) {

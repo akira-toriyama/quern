@@ -191,15 +191,15 @@ func TestListFunctions(t *testing.T) { runLoadedCases(t, slices.Concat(listCases
 
 func TestListFunctions_messages(t *testing.T) {
 	for sql, want := range map[string]string{
-		"list_sum(tags)":              "list_sum adds numbers and booleans, and the elements of this list have the type VARCHAR",
+		"list_sum(tags)":              "list_sum adds numbers and booleans, and the elements of this list have the type VARCHAR. quern cannot convert the elements of a list in this version: use jq or DuckDB",
 		"list_max(s)":                 "list_max does not take (VARCHAR): write list_max(list)",
 		"list_sort(nums, 'up')":       "the order in list_sort is 'asc' or 'desc', and not 'up'",
 		"list_sort(nums, s)":          "the order in list_sort cannot be a column: it has to be a string in the query, as in list_sort(list, 'desc', 'nulls first')",
 		"list_sort(nums, '', '')":     "the order in list_sort is 'asc' or 'desc', and not ''",
 		"array_to_string(tags, s)":    "the separator in array_to_string cannot be a column: it has to be a string in the query, as in array_to_string(list, ', ')",
 		"array_to_string(tags)":       "array_to_string does not take (VARCHAR[]): write array_to_string(list, ', ')",
-		"array_to_string(s, ',')":     "array_to_string joins the elements of a list, and a text in place of one is not supported yet",
-		"array_to_string(mixed, ',')": "array_to_string joins the elements of a list, and a column that mixes types in place of one is not supported yet",
+		"array_to_string(s, ',')":     "quern cannot read a text as a list in this version: array_to_string joins the elements of a list, as in array_to_string(tags, ', ')",
+		"array_to_string(mixed, ',')": "quern cannot read a column that mixes types as a list in this version: array_to_string joins the elements of a list, as in array_to_string(tags, ', ')",
 	} {
 		_, _, err := runCall(t, sql)
 		if err == nil || err.Error() != want {
@@ -207,7 +207,7 @@ func TestListFunctions_messages(t *testing.T) {
 		}
 	}
 	_, err := bind(t, "array_to_string", []Operand{column(value.ListOf(value.VarcharType)), computed(value.VarcharType)})
-	const want = "the separator in array_to_string has to be one string in the query, as in array_to_string(list, ', '): a calculated one is not supported yet"
+	const want = "quern cannot calculate the separator in array_to_string in this version: write it as one string in the query, as in array_to_string(list, ', ')"
 	if err == nil || err.Error() != want || asDiag(t, err).Kind != diag.UnsupportedSyntax {
 		t.Errorf("a calculated separator: the error is %v, want %s", err, want)
 	}
