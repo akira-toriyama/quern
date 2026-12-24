@@ -32,6 +32,9 @@ type Format struct {
 // because %-d and %d read alike, and %h is b.
 type directive struct {
 	letter byte
+	// at is the place of the letter in the format, or -1 for a part of a
+	// shorthand.
+	at int
 	// digits is the most digits that a number has, and 0 for a directive that
 	// reads something else.
 	digits int
@@ -62,16 +65,16 @@ func ParseFormat(text string) (*Format, error) {
 	}
 	f := &Format{text: text}
 	literal := ""
-	if err := f.read(text, &literal); err != nil {
+	if err := f.read(text, &literal, false); err != nil {
 		return nil, err
 	}
 	f.literals = append(f.literals, literal)
 	return f, nil
 }
 
-// read adds the directives of text. literal holds the characters since the last
-// directive.
-func (f *Format) read(text string, literal *string) error {
+// read adds the directives of text: the format, or what a shorthand in it stands
+// for. literal holds the characters since the last directive.
+func (f *Format) read(text string, literal *string, shorthand bool) error {
 	for i := 0; i < len(text); i++ {
 		if text[i] != '%' {
 			*literal += text[i : i+1]
@@ -103,7 +106,7 @@ func (f *Format) read(text string, literal *string) error {
 		case letter == 'n':
 			return diag.Errorf(diag.UnsupportedSyntax, "nanoseconds, the %%n in the format '%s', are not supported yet: quern keeps a time to the microsecond, which is %%f", f.text)
 		case sub != "":
-			if err := f.read(sub, literal); err != nil {
+			if err := f.read(sub, literal, true); err != nil {
 				return err
 			}
 			continue
@@ -116,11 +119,51 @@ func (f *Format) read(text string, literal *string) error {
 		case 'Z':
 			f.zone = true
 		}
+		at := i
+		if shorthand {
+			at = -1
+		}
 		f.literals = append(f.literals, *literal)
-		f.directives = append(f.directives, directive{letter: letter, digits: numberDigits[letter]})
+		f.directives = append(f.directives, directive{letter: letter, at: at, digits: numberDigits[letter]})
 		*literal = ""
 	}
 	return nil
+}
+
+// monthForMinute stops at a format of the query in which %M, the minute, stands
+// for the month, or %m for the minute (D-034 in docs/duckdb-differences.md): one
+// with a year and minutes but no month, and one with an hour and two months but no
+// minutes. DuckDB reads January from the first, and a wrong month from the second.
+// arg is the number of the argument.
+func (f *Format) monthForMinute(arg int) error {
+	count := map[byte]int{}
+	for _, d := range f.directives {
+		count[d.letter]++
+	}
+	has := func(letters string) bool {
+		return strings.ContainsFunc(letters, func(r rune) bool { return count[byte(r)] > 0 })
+	}
+	switch {
+	case has("YyG") && has("M") && !has("mbBjUWV"):
+		return f.confused(arg, 'M', 'm', "%%M in the format %s is the minute, and the format has no month: %%m is the month")
+	case has("HI") && !has("M") && count['m'] > 1:
+		return f.confused(arg, 'm', 'M', "%%m in the format %s is the month, and the format has it twice and no minute: %%M is the minute")
+	}
+	return nil
+}
+
+// confused is the error for a format that has the directive is in the place of
+// the directive meant. After an hour that is a minute, and anywhere else a month.
+func (f *Format) confused(arg int, is, meant byte, message string) error {
+	m := &Mistake{Arg: arg, Err: diag.Errorf(diag.SQLSyntax, message, quoted(f.text))}
+	for i, d := range f.directives {
+		afterHour := i > 0 && strings.IndexByte("HI", f.directives[i-1].letter) >= 0
+		if d.letter == is && d.at >= 0 && afterHour == (meant == 'M') {
+			m.Instead = map[int]string{arg: quoted(f.text[:d.at] + string(rune(meant)) + f.text[d.at+1:])}
+			break
+		}
+	}
+	return m
 }
 
 // String returns the format as it was written.

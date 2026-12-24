@@ -53,16 +53,20 @@ var replacements = byName(
 	Replacement{"toupper", "upper(text)", false},
 
 	// Lists, under the other names that DuckDB has, and the place of an element.
+	Replacement{"array_distinct", "list_distinct(list)", true},
 	Replacement{"array_contains", "list_contains(list, value)", true},
 	Replacement{"array_has", "list_contains(list, value)", true},
 	Replacement{"array_indexof", "list_contains(list, value)", true},
 	Replacement{"array_position", "list_contains(list, value)", true},
 	Replacement{"array_reverse_sort", "list_sort(list, 'desc')", true},
 	Replacement{"array_sort", "list_sort(list)", true},
+	Replacement{"array_unique", "len(list_distinct(list))", true},
 	Replacement{"list_has", "list_contains(list, value)", true},
 	Replacement{"list_indexof", "list_contains(list, value)", true},
 	Replacement{"list_position", "list_contains(list, value)", true},
 	Replacement{"list_reverse_sort", "list_sort(list, 'desc')", true},
+	Replacement{"list_unique", "len(list_distinct(list))", true},
+	Replacement{"unique", "list_distinct(list)", false},
 
 	// JSON, under another name in DuckDB, in jq and in PostgreSQL.
 	Replacement{"json_extract_path_text", "json_extract_string(json, path)", true},

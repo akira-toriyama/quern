@@ -2,6 +2,7 @@ package fn
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"testing"
 	"time"
 
@@ -25,7 +26,7 @@ type callCase struct {
 
 // callRow is the input that the columns of a callCase come from. callColumns
 // has the same row, with the types that DuckDB infers.
-const callRow = `[{"s":"abc","n":5,"x":2.5,"b":true,"day":"2026-01-02","tags":["a","b"],"nums":[1,null,2],"lists":[["a"]],"o":{"a":1},"none":null,"mixed":"V-1"}]`
+const callRow = `[{"s":"abc","n":5,"zero":0,"x":2.5,"b":true,"day":"2026-01-02","tags":["a","b"],"nums":[1,null,2],"lists":[["a"]],"o":{"a":1},"none":null,"mixed":"V-1"}]`
 
 type callColumn struct {
 	typ value.Type
@@ -38,6 +39,7 @@ type callColumn struct {
 var callColumns = map[string]callColumn{
 	"s":     {value.VarcharType, value.Varchar("abc")},
 	"n":     {value.BigIntType, value.BigInt(5)},
+	"zero":  {value.BigIntType, value.BigInt(0)},
 	"x":     {value.DoubleType, value.Double(2.5)},
 	"b":     {value.BooleanType, value.Boolean(true)},
 	"day":   {value.DateType, value.Date(20455)},
@@ -75,7 +77,7 @@ func runCallCases(t *testing.T, cases []callCase) {
 
 func asDiag(t *testing.T, err error) *diag.Error {
 	t.Helper()
-	de, ok := err.(*diag.Error)
+	de, ok := errors.AsType[*diag.Error](err)
 	if !ok {
 		t.Fatalf("the error is a %T and not a *diag.Error: %v", err, err)
 	}
@@ -104,6 +106,14 @@ var callZone = &value.Zone{Loc: time.FixedZone("Asia/Tokyo", 9*60*60)}
 // it.
 func evalCall(t *testing.T, sql string, columns map[string]callColumn) (value.Value, value.Type, error) {
 	t.Helper()
+	f, args, vals := parsedCall(t, sql, columns)
+	return evalOperands(t, f, args, vals)
+}
+
+// parsedCall returns the function of a call, and the type and the value of each
+// argument.
+func parsedCall(t *testing.T, sql string, columns map[string]callColumn) (*Func, []Operand, []value.Value) {
+	t.Helper()
 	q, err := parse.Parse("select " + sql + " from stdin")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -112,12 +122,25 @@ func evalCall(t *testing.T, sql string, columns map[string]callColumn) (value.Va
 	if !ok {
 		t.Fatalf("%s is a %T and not a call", sql, q.Select[0].Expr)
 	}
+	return operandsOf(t, call, columns)
+}
+
+func operandsOf(t *testing.T, call *ast.Call, columns map[string]callColumn) (*Func, []Operand, []value.Value) {
+	t.Helper()
 	f, ok := Builtins().Lookup(call.Name.Name)
 	if !ok {
 		t.Fatalf("no function %s", call.Name.Name)
 	}
 	args, vals := make([]Operand, len(call.Args)), make([]value.Value, len(call.Args))
 	for i, arg := range call.Args {
+		if call, ok := arg.(*ast.Call); ok {
+			var err error
+			f, inner, innerVals := operandsOf(t, call, columns)
+			if vals[i], args[i].Type, err = evalOperands(t, f, inner, innerVals); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
 		args[i].Type, vals[i] = callArgument(t, arg, columns)
 		if _, ok := arg.(*ast.ColumnRef); ok {
 			args[i].Inferred = true
@@ -125,6 +148,11 @@ func evalCall(t *testing.T, sql string, columns map[string]callColumn) (value.Va
 			args[i].Const = &vals[i]
 		}
 	}
+	return f, args, vals
+}
+
+func evalOperands(t *testing.T, f *Func, args []Operand, vals []value.Value) (value.Value, value.Type, error) {
+	t.Helper()
 	impl, err := f.Bind(args)
 	if err != nil {
 		return value.Null, value.Type{}, err
