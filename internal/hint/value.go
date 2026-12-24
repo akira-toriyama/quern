@@ -31,18 +31,18 @@ func Values(values []string, written string) []string {
 		score float64
 	}
 	want := []rune(looks(written))
-	var close []scored
+	var likely []scored
 	for _, v := range values {
 		if v == written {
 			continue
 		}
 		if score := similarity([]rune(looks(v)), want); score >= minLikeness {
-			close = append(close, scored{v, score})
+			likely = append(likely, scored{v, score})
 		}
 	}
-	slices.SortStableFunc(close, func(a, b scored) int { return cmp.Compare(b.score, a.score) })
+	slices.SortStableFunc(likely, func(a, b scored) int { return cmp.Compare(b.score, a.score) })
 	var best []string
-	for _, s := range close[:min(len(close), maxValues)] {
+	for _, s := range likely[:min(len(likely), maxValues)] {
 		best = append(best, s.value)
 	}
 	return best
