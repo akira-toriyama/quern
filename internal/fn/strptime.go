@@ -136,12 +136,12 @@ func (f *Format) read(text string, literal *string, shorthand bool) error {
 // minutes. DuckDB reads January from the first, and a wrong month from the second.
 // arg is the number of the argument.
 func (f *Format) monthForMinute(arg int) error {
-	count := map[byte]int{}
+	count := map[rune]int{}
 	for _, d := range f.directives {
-		count[d.letter]++
+		count[rune(d.letter)]++
 	}
 	has := func(letters string) bool {
-		return strings.ContainsFunc(letters, func(r rune) bool { return count[byte(r)] > 0 })
+		return strings.ContainsFunc(letters, func(r rune) bool { return count[r] > 0 })
 	}
 	switch {
 	case has("YyG") && has("M") && !has("mbBjUWV"):

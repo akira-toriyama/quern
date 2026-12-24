@@ -861,8 +861,8 @@ quern   [{"id":1,"t":null},{"id":2,"t":"NULL"}]
 
 - Kind: stop
 - Date: 2026-12-23
-- Reason: DuckDB reads `'owner.name'` and jq's `'.owner.name'` as one key with a dot in its name, finds none, and gives
-  NULL for every row.
+- Reason: DuckDB reads `'owner.name'` as one key with a dot in its name, finds none, and gives NULL for every row. It
+  does the same with `'.owner.name'`, the form of `jq`.
 - It covers a path in the query that starts with neither `$` nor `/` and has a `.` or a `[` in it. `'owner'` is a key,
   as in DuckDB, and so is any path from the input. For a key with a dot in its name, write `'$."k.x"'`.
 
