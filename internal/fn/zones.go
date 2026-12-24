@@ -20,16 +20,20 @@ import (
 //go:embed zones.txt
 var zoneNames string
 
-// knownZones has the name that Go loads for each name in lower case, because
-// DuckDB takes a name in any case.
-var knownZones = sync.OnceValue(func() map[string]string {
-	known := map[string]string{}
+// knownZone is a time zone by the name that DuckDB has for it, and by the one that
+// Go loads.
+type knownZone struct{ name, target string }
+
+// knownZones has each zone under its name in lower case, because DuckDB takes a
+// name in any case.
+var knownZones = sync.OnceValue(func() map[string]knownZone {
+	known := map[string]knownZone{}
 	for line := range strings.Lines(zoneNames) {
 		name, target, aliased := strings.Cut(strings.TrimSpace(line), " ")
 		if !aliased {
 			target = name
 		}
-		known[strings.ToLower(name)] = target
+		known[strings.ToLower(name)] = knownZone{name: name, target: target}
 	}
 	return known
 })
@@ -37,6 +41,22 @@ var knownZones = sync.OnceValue(func() map[string]string {
 // loadedZones keeps each *time.Location by the name in a text: a query looks the
 // same few names up in every row.
 var loadedZones sync.Map
+
+// aliasedZones has the name of each *time.Location whose own one is that of
+// another zone: the name JST, of the zone that Go loads as Asia/Tokyo.
+var aliasedZones sync.Map
+
+// nameOfZone returns the name of the zone as DuckDB has it in its setting
+// TimeZone.
+func nameOfZone(zone *value.Zone) string {
+	if zone == nil {
+		return time.UTC.String()
+	}
+	if name, ok := aliasedZones.Load(zone.Loc); ok {
+		return name.(string)
+	}
+	return zone.Loc.String()
+}
 
 // Zone returns the time zone that DuckDB takes name for. The command line reads
 // the name of the time zone of a query with it.
@@ -56,17 +76,23 @@ func zoneNamed(name string) (*time.Location, bool) {
 }
 
 func findZone(name string) (*time.Location, bool) {
-	target, ok := knownZones()[strings.ToLower(name)]
+	known, ok := knownZones()[strings.ToLower(name)]
 	if !ok {
 		if seconds, ok := offsetFromGMT(name); ok {
 			return time.FixedZone(name, seconds), true
 		}
-		if target, ok = zoneOfUTC(name); !ok {
+		if known, ok = zoneOfUTC(name); !ok {
 			return nil, false
 		}
 	}
-	loc, err := time.LoadLocation(target)
-	return loc, err == nil
+	loc, err := time.LoadLocation(known.target)
+	if err != nil {
+		return nil, false
+	}
+	if known.name != known.target {
+		aliasedZones.Store(loc, known.name)
+	}
+	return loc, true
 }
 
 // offsetFromGMT reads GMT+9, GMT-0930 and GMT+09:30:15, which the ICU library in
@@ -114,10 +140,10 @@ func offsetFromGMT(name string) (seconds int, ok bool) {
 // zoneOfUTC reads UTC+9, UTC+0930 and UTC+09:30 as DuckDB does: only in upper
 // case, only whole hours, and without a word about minutes that it drops. The
 // sign in the name of the zone is the other way round.
-func zoneOfUTC(name string) (string, bool) {
+func zoneOfUTC(name string) (knownZone, bool) {
 	rest, ok := strings.CutPrefix(name, "UTC")
 	if !ok || len(rest) < 2 || rest[0] != '+' && rest[0] != '-' {
-		return "", false
+		return knownZone{}, false
 	}
 	sign := "-"
 	if rest[0] == '-' {
@@ -132,8 +158,8 @@ func zoneOfUTC(name string) (string, bool) {
 	if hours == "" {
 		sign, hours = "+", "0"
 	}
-	target, ok := knownZones()[strings.ToLower("Etc/GMT"+sign+hours)]
-	return target, ok
+	known, ok := knownZones()[strings.ToLower("Etc/GMT"+sign+hours)]
+	return known, ok
 }
 
 // number reads the digits at the start of s, and returns how many there are.

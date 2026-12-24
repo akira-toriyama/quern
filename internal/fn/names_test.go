@@ -21,6 +21,10 @@ func TestReplacements_run(t *testing.T) {
 	callColumns["json"] = callColumns["o"]
 	defer delete(callColumns, "list")
 	defer delete(callColumns, "json")
+	for _, word := range []string{"since", "until"} {
+		callColumns[word] = callColumns["day"]
+		defer delete(callColumns, word)
+	}
 	for _, word := range []string{"start", "length"} {
 		callColumns[word] = callColumn{value.BigIntType, value.BigInt(1)}
 		defer delete(callColumns, word)
@@ -87,14 +91,14 @@ func TestLack_For(t *testing.T) {
 			t.Errorf("the advice for %s keeps a brace: %s", name, text)
 		}
 	}
-	month, _ := Lacking("month")
-	if got, want := month.For("meta.at"), "substring(meta.at::varchar, 6, 2) is the month of a date as a text, and meta.at >= '2026-01-01' compares"; !strings.HasPrefix(got, want) {
+	add, _ := Lacking("date_add")
+	if got, want := add.For("meta.at"), "date_diff('day', meta.at, '2026-12-31') counts"; !strings.HasPrefix(got, want) {
 		t.Errorf("For(meta.at) = %s, want it to start with %s", got, want)
 	}
-	if got, want := month.For(""), "substring(due::varchar, 6, 2) is the month"; !strings.HasPrefix(got, want) {
+	if got, want := add.For(""), "date_diff('day', due, '2026-12-31') counts"; !strings.HasPrefix(got, want) {
 		t.Errorf("For() = %s, want it to start with %s", got, want)
 	}
-	for name, want := range map[string]int{"year": 0, "DATE_TRUNC": 1, "arg_max": 1, "max": 0} {
+	for name, want := range map[string]int{"age": 0, "ARG_MIN": 1, "arg_max": 1, "max": 0} {
 		if got := LackingArg(name); got != want {
 			t.Errorf("LackingArg(%s) = %d, want %d", name, got, want)
 		}

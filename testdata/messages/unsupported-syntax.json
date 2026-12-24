@@ -1276,24 +1276,6 @@
       }
     },
     {
-      "name": "function-year",
-      "input": "tasks",
-      "sql": "select id from stdin where year(due) = 2026",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot take a part out of a date (year) in this version: left(due::varchar, 4) is the year of a date as a text, and due >= '2026-01-01' compares without taking it apart. For the rest, use jq or DuckDB"
-      }
-    },
-    {
-      "name": "function-month",
-      "input": "tasks",
-      "sql": "select id from stdin where month(due) = 12",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot take a part out of a date (month) in this version: substring(due::varchar, 6, 2) is the month of a date as a text, and due >= '2026-01-01' compares without taking it apart. For the rest, use jq or DuckDB"
-      }
-    },
-    {
       "name": "extract",
       "input": "tasks",
       "sql": "select id, extract(year from meta.size) from stdin",
@@ -1303,30 +1285,51 @@
       }
     },
     {
-      "name": "function-date-part",
+      "name": "function-epoch-ms-of-a-literal",
       "input": "tasks",
-      "sql": "select date_part('month', due) from stdin",
+      "sql": "select epoch_ms(1767225600123) from stdin",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot take a part out of a date (date_part) in this version: left(due::varchar, 4) is the year of a date as a text, and due >= '2026-01-01' compares without taking it apart. For the rest, use jq or DuckDB"
+        "message": "quern cannot make a time from milliseconds (epoch_ms of a number) in this version: to_timestamp takes the seconds, as in to_timestamp(1767225600.123)"
       }
     },
     {
-      "name": "function-date-trunc",
+      "name": "function-epoch-ms-of-a-column",
       "input": "tasks",
-      "sql": "select date_trunc('month', due) from stdin",
+      "sql": "select epoch_ms(n) from stdin",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot cut a time to a unit (date_trunc) in this version: due::date cuts it to the day. For any other unit, use jq or DuckDB"
+        "message": "quern cannot make a time from milliseconds (epoch_ms of a number) in this version: to_timestamp takes the seconds, as in to_timestamp(1767225600.123). To divide a column by 1000, use jq or DuckDB"
       }
     },
     {
-      "name": "function-strftime",
+      "name": "function-date-add",
       "input": "tasks",
-      "sql": "select strftime(due, '%Y-%m') from stdin",
+      "sql": "select date_add(due, 5) from stdin",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot write a time in a format (strftime) in this version: left(due::varchar, 10) is its day as a text. For any other format, use jq or DuckDB"
+        "message": "quern cannot calculate with dates (date_add) in this version: date_diff('day', due, '2026-12-31') counts the days between two dates. To move a date by some days, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "function-date-sub",
+      "input": "tasks",
+      "sql": "select date_sub('day', due, '2026-12-31') from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern does not have the function date_sub in this version: date_diff('day', since, until) counts how many days start between the two, and date_sub counts the full days",
+        "candidates": [
+          "date_diff"
+        ]
+      }
+    },
+    {
+      "name": "function-timezone-of-a-name",
+      "input": "tasks",
+      "sql": "select timezone('Asia/Tokyo', due) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot move a time to another time zone (timezone with two arguments) in this version: set the environment variable TZ for the whole query, or use jq or DuckDB"
       }
     },
     {

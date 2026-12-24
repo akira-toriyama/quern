@@ -153,8 +153,7 @@
     "name": "function-of-an-all-null-column",
     "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
     "sql": "select id, date_trunc('day', closed) as d from stdin",
-    "expect": "unsupported",
-    "then": "differs: D-010",
+    "expect": "differs: D-010",
     "returns": {"columns": ["id", "d"], "rows": [["a", null], ["b", null]]}
   },
   {

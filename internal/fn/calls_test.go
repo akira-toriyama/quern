@@ -1,6 +1,7 @@
 package fn
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"testing"
@@ -26,7 +27,7 @@ type callCase struct {
 
 // callRow is the input that the columns of a callCase come from. callColumns
 // has the same row, with the types that DuckDB infers.
-const callRow = `[{"s":"abc","n":5,"zero":0,"x":2.5,"b":true,"day":"2026-01-02","tags":["a","b"],"nums":[1,null,2],"lists":[["a"]],"o":{"a":1},"none":null,"mixed":"V-1"}]`
+const callRow = `[{"s":"abc","n":5,"zero":0,"x":2.5,"b":true,"day":"2026-01-02","tags":["a","b"],"nums":[1,null,2],"lists":[["a"]],"o":{"a":1},"none":null,"mixed":"V-1","seen":"2026-03-04T05:06:07.123456Z","local":"2026-03-04T05:06:07","clock":"05:06:07","unit":"month"}]`
 
 type callColumn struct {
 	typ value.Type
@@ -49,6 +50,10 @@ var callColumns = map[string]callColumn{
 	"o":     {value.StructOf(value.Field{Name: "a", Type: value.BigIntType}), value.Struct([]value.Value{value.BigInt(1)})},
 	"none":  {value.NullType, value.Null},
 	"mixed": {value.JSONType, value.JSON(`"V-1"`)},
+	"seen":  {value.TimestampTZType, value.TimestampTZ(1772600767_123456)},
+	"local": {value.TimestampType, value.Timestamp(1772600767_000000)},
+	"clock": {value.TimeType, value.Time(18367_000000)},
+	"unit":  {value.VarcharType, value.Varchar("month")},
 }
 
 func runCallCases(t *testing.T, cases []callCase) {
@@ -100,6 +105,14 @@ func runCall(t *testing.T, sql string) (string, value.Type, error) {
 
 // callZone is the time zone of the calls, the one of oracle.Zone.
 var callZone = &value.Zone{Loc: time.FixedZone("Asia/Tokyo", 9*60*60)}
+
+// inZone are Values of a query that runs in the zone.
+type inZone struct {
+	Values
+	zone *value.Zone
+}
+
+func (v inZone) Zone() *value.Zone { return v.zone }
 
 // evalCall runs a call as the binder and the executor do: it types the
 // arguments, binds the function, casts the arguments to its Params and computes
@@ -173,7 +186,7 @@ func evalOperands(t *testing.T, f *Func, args []Operand, vals []value.Value) (va
 			return value.Null, value.Type{}, err
 		}
 	}
-	v, err := impl.Scalar(cast)
+	v, err := impl.Scalar(inZone{cast, callZone})
 	return v, impl.Result, err
 }
 
@@ -222,8 +235,10 @@ func callResult(t *testing.T, v value.Value) any {
 		return v.Int64()
 	case value.KindVarchar:
 		return v.Str()
-	case value.KindTimestamp:
-		return v.Text()
+	case value.KindDouble:
+		return jsontext.Value(v.Text())
+	case value.KindDate, value.KindTimestamp, value.KindTimestampTZ:
+		return textIn(callZone, v)
 	case value.KindList:
 		out := make([]any, len(v.Elems()))
 		for i, e := range v.Elems() {
@@ -233,6 +248,16 @@ func callResult(t *testing.T, v value.Value) any {
 	}
 	t.Fatalf("no function here returns a value of the kind %d", v.Kind())
 	return nil
+}
+
+// textIn returns what a cast of v to VARCHAR gives in the zone.
+func textIn(zone *value.Zone, v value.Value) string {
+	from := map[value.Kind]value.Type{value.KindDate: value.DateType, value.KindTimestamp: value.TimestampType, value.KindTimestampTZ: value.TimestampTZType}
+	text, err := value.Cast(v, from[v.Kind()], value.VarcharType, zone)
+	if err != nil {
+		return err.Error()
+	}
+	return text.Str()
 }
 
 // argTypes returns the types of the arguments of a call.

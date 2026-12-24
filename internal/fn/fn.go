@@ -44,7 +44,9 @@ type Func struct {
 	// Name is how the function is called, in lower case. A call matches it
 	// without regard to case.
 	Name string
-	// Usage is the call as the help text shows it: "coalesce(value, ...)".
+	// Usage is the call as the help text shows it: "coalesce(value, ...)". It is
+	// empty for a function that has no line of its own: another name of one that
+	// has, or one that the Summary of another names.
 	Usage string
 	// Summary is one line saying what the function returns.
 	Summary string
@@ -107,9 +109,13 @@ type Impl struct {
 type Args interface {
 	Len() int
 	Arg(i int) (value.Value, error)
+	// Zone is the time zone of the query. A function whose result depends on it
+	// takes it into value.Cast, which marks it as used: the reader is then told
+	// which zone it was. A result that is the same in every zone leaves it alone.
+	Zone() *value.Zone
 }
 
-// Values is an Args whose arguments are already computed.
+// Values is an Args whose arguments are already computed, in the time zone UTC.
 type Values []value.Value
 
 // Len returns the number of arguments.
@@ -117,6 +123,9 @@ func (v Values) Len() int { return len(v) }
 
 // Arg returns argument i.
 func (v Values) Arg(i int) (value.Value, error) { return v[i], nil }
+
+// Zone returns nil, which is UTC.
+func (v Values) Zone() *value.Zone { return nil }
 
 // Eager adapts a function that takes all its arguments computed. The first
 // argument that fails ends the call with its error.

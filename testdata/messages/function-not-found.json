@@ -227,7 +227,7 @@
           "len",
           "left",
           "right",
-          "ends_with"
+          "century"
         ],
         "hint": "select length(lane) from stdin"
       }
@@ -244,7 +244,7 @@
           "concat_ws",
           "right",
           "json_type",
-          "replace"
+          "monthname"
         ]
       }
     },
@@ -258,9 +258,9 @@
         "candidates": [
           "len",
           "length",
+          "millennium",
           "left",
-          "coalesce",
-          "contains"
+          "julian"
         ]
       }
     }
