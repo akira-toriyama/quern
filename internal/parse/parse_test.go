@@ -633,6 +633,7 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		{"select updated «at» time zone 'UTC' from stdin", "quern cannot convert a time to a time zone in the query (AT TIME ZONE)", ""},
 		{"select n «+» 1 from stdin", "quern cannot calculate (+)", ""},
 		{"select «+»n from stdin", "quern cannot read a + in front of a value", "select n from stdin"},
+		{"select -«+»-n from stdin", "quern cannot read a + in front of a value", "select - -n from stdin"},
 		{"select n «->» 'a' from stdin", "quern cannot read a value with ->", ""},
 		{"select «@»n from stdin", "quern cannot calculate (@)", ""},
 		{"select n::«float» from stdin", "quern cannot convert to float", ""},
@@ -658,7 +659,8 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		{`select «e'a\nb'» from stdin`, "quern cannot read a string with escapes (e'…')", "select 'a\nb' from stdin"},
 		{"select «x'41'» from stdin", "quern cannot read a string of bytes (x'…')", ""},
 		{"select «'a'\n 'b'» from stdin", "quern cannot join the two parts of a string that has a line break between them", "select 'ab' from stdin"},
-		{"select lane «collate» nocase from stdin", "quern cannot compare texts by the rules of a language (COLLATE)", "select lower(lane) from stdin"},
+		{"select lane «collate» nocase from stdin", "quern cannot compare texts by the rules of a language (COLLATE)", ""},
+		{"select a from stdin order by lane «collate» nocase desc", "quern cannot compare texts by the rules of a language (COLLATE)", "select a from stdin order by lower(lane) desc"},
 		{"select «#»1 from stdin", "quern cannot name a column by its number (#1)", ""},
 		{"select * exclude (id) «replace» (1 as n) from stdin", "quern cannot change a column inside * (REPLACE)", ""},
 		{"select «* exclude (id) x» from stdin", "quern cannot give one alias to all the columns of *", ""},
@@ -816,6 +818,7 @@ func FuzzParse(f *testing.F) {
 		"", ";", "select", "select 1.5.2", "select 'a", `select "a`, "select $a$b", "select /* a", "select \xff",
 		"select a['b'].c.0", "from stdin where a!=-1", "from stdin where 1 < n < 3 and n between 1 and",
 		"from stdin limit 1, 2", "from stdin limit 1 where n = 1 order by 1", "select date(1)[2] '3'", "select 件名\u3000from stdin",
+		"select a from stdin where count(*) > 1", "select a, count(*) from stdin where 'a' not in b and 'a' not in c group by 1",
 	} {
 		f.Add(sql)
 	}

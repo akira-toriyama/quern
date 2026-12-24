@@ -21,8 +21,14 @@ import (
 //
 // Either is a whole query that this package reads (mended).
 
-// maxFixes is how many parts of a query one hint corrects at most.
-const maxFixes = 20
+const (
+	// maxFixes is how many parts of a query one hint corrects at most.
+	maxFixes = 20
+	// maxNested is how deep suggestions go into one another. The error of a
+	// suggestion can have a suggestion of its own, which is read in turn: without an
+	// end, the time doubles with each part that stops.
+	maxNested = 2
+)
 
 // elsewhere ends the message where no SQL of this package comes near.
 const elsewhere = "use jq or DuckDB"
@@ -53,9 +59,15 @@ func (p *parser) settled(err error) error {
 // file. It is "" if a part has no correction or calls a function that does not
 // run, and stop is the error of that part.
 func (p *parser) mended(sql string) (fixed string, reader *parser, stop *diag.Error) {
+	if p.nested >= maxNested {
+		return "", &parser{}, nil
+	}
+	// BETWEEN in a BETWEEN writes its operand twice each time. Other corrections of
+	// the parts of a query stay far below this.
+	longest := 4*len(p.sql) + 1000
 	for range maxFixes {
 		var err error
-		if reader, _, err = read(sql, p.refuse); err == nil {
+		if reader, _, err = read(sql, p.refuse, p.nested+1); err == nil {
 			if stop = reader.refusedCall(); stop != nil {
 				return "", reader, stop
 			}
@@ -67,6 +79,9 @@ func (p *parser) mended(sql string) (fixed string, reader *parser, stop *diag.Er
 		}
 		if sql = stop.Hint; isCommand(sql) {
 			return sql, reader, nil
+		}
+		if len(sql) > longest {
+			break
 		}
 	}
 	return "", reader, stop
@@ -169,14 +184,95 @@ func joined(parts ...string) string {
 // grouping is the error for a query that groups its rows, at any part of it.
 func (p *parser) grouping(at diag.Span, what string) *diag.Error {
 	parts := p.parts(0, len(p.tokens)-1)
-	group, ok := parts["group"]
 	instead := elsewhere
-	if ok && group[1] > group[0]+2 {
-		by := p.text(group[0]+2, group[1])
+	if by := p.groupedBy(parts); by != "" {
 		sql := joined("select", by, p.clauseText(parts, "from"), p.clauseText(parts, "where"), "order by", by)
 		instead = p.orElse(instead, "Without the groups, this puts the rows of each one next to each other", sql)
 	}
 	return cannot(at, what, instead)
+}
+
+// groupedBy returns what GROUP BY groups by, with the item of the select list in
+// place of its position, its alias or ALL. It is "" if one of them is no column or
+// expression that this package reads.
+func (p *parser) groupedBy(parts map[string][2]int) string {
+	group := parts["group"]
+	if group[1] <= group[0]+2 {
+		return ""
+	}
+	items := p.entries(parts["select"][0]+1, parts["select"][1])
+	aliases := make([]token, len(items))
+	for i, item := range items {
+		if n := item[1] - item[0]; n > 1 {
+			last, before := p.tokens[item[1]-1], p.tokens[item[1]-2]
+			switch {
+			case before.is("as"):
+				aliases[i], items[i][1] = last, item[1]-2
+			case isColumn(last) && (before.kind != tokOp || before.isOp(")") || before.isOp("]")):
+				aliases[i], items[i][1] = last, item[1]-1
+			}
+		}
+	}
+	// A column goes before an alias of the same name.
+	hides := func(i int, name string) bool {
+		for at := items[i][0]; at < items[i][1]; at++ {
+			if t := p.tokens[at]; t.isName() && strings.EqualFold(t.text, name) && !p.tokens[max(at-1, 0)].isOp(".") {
+				return true
+			}
+		}
+		return false
+	}
+	var by []string
+	for _, entry := range p.entries(group[0]+2, group[1]) {
+		text, only := p.text(entry[0], entry[1]), p.tokens[entry[0]]
+		switch {
+		case entry[1] != entry[0]+1:
+		case only.is("all"):
+			for _, item := range items {
+				// What does not run here is an aggregate, and ALL is what is none.
+				if one, _, err := read(joined("select", p.text(item[0], item[1])), p.refuse, maxNested); err == nil && one.refusedCall() == nil {
+					by = append(by, p.text(item[0], item[1]))
+				}
+			}
+			continue
+		case only.kind == tokNumber:
+			n, err := strconv.Atoi(only.text)
+			if err != nil || n < 1 || n > len(items) {
+				return ""
+			}
+			text = p.text(items[n-1][0], items[n-1][1])
+		case only.isName():
+			for i, alias := range aliases {
+				if alias.isName() && strings.EqualFold(alias.text, only.text) && !hides(i, only.text) {
+					text = p.text(items[i][0], items[i][1])
+				}
+			}
+		}
+		by = append(by, text)
+	}
+	return strings.Join(by, ", ")
+}
+
+// entries cuts the tokens from one index to another at the commas that are in no
+// brackets. Each entry is the indexes of its first token and of the one after its
+// last.
+func (p *parser) entries(from, to int) [][2]int {
+	var found [][2]int
+	depth, start := 0, from
+	for i := from; i < to; i++ {
+		switch t := p.tokens[i]; {
+		case t.isOp("("), t.isOp("["):
+			depth++
+		case t.isOp(")"), t.isOp("]"):
+			depth--
+		case depth == 0 && t.isOp(","):
+			found, start = append(found, [2]int{start, i}), i+1
+		}
+	}
+	if start < to {
+		found = append(found, [2]int{start, to})
+	}
+	return found
 }
 
 // counting is the error for count(*). The line on stderr with the number of rows
@@ -188,6 +284,10 @@ func (p *parser) counting(at diag.Span) *diag.Error {
 		return p.grouping(at, what)
 	}
 	const instead = `the line "rows:" on stderr has the number of rows that a query finds, as "rows: 1 of 5, cut by limit 1"`
+	if where, ok := parts["where"]; ok && p.tokens[where[0]].span.Offset < at.Offset && at.Offset < p.tokens[where[1]].span.Offset {
+		// It counts the rows that its own condition finds, which DuckDB refuses too.
+		return cannot(at, what, instead)
+	}
 	sql := joined("select 1", p.clauseText(parts, "from"), p.clauseText(parts, "where"), "limit 1")
 	fixed, _, stop := p.mended(sql)
 	if fixed == "" || isCommand(fixed) {
@@ -207,23 +307,32 @@ func (p *parser) distinctRows(word token) *diag.Error {
 	if _, ok := parts["group"]; ok {
 		return p.grouping(word.span, what)
 	}
-	sql := p.rewrite(word.span, "")
-	if _, ok := parts["order"]; !ok && parts["select"][1] > 0 {
-		// The values as they are written, without their aliases.
-		if _, q, err := read(joined("select", p.text(p.at+1, parts["select"][1])), nil); err == nil {
-			var by []string
-			for i, item := range q.Select {
-				if _, ok := item.Expr.(*ast.ColumnRef); ok {
-					at := item.Expr.Pos()
-					by = append(by, q.Text[at.Offset:at.End()])
-				} else {
-					by = append(by, strconv.Itoa(i+1))
-				}
-			}
-			sql = joined("select", p.text(p.at+1, parts["select"][1]), p.clauseText(parts, "from"), p.clauseText(parts, "where"),
-				"order by", strings.Join(by, ", "))
+	all := diag.Span{Offset: word.span.Offset, Length: p.peekAt(1).span.Offset - word.span.Offset}
+	leftIn := func() *diag.Error {
+		return cannot(word.span, what, p.orElse(elsewhere, "This leaves them in", p.rewrite(all, "")))
+	}
+	if _, ok := parts["order"]; ok || parts["select"][1] == 0 {
+		return leftIn()
+	}
+	_, q, err := read(joined("select", p.text(p.at+1, parts["select"][1])), nil, p.nested+1)
+	if err != nil {
+		return leftIn()
+	}
+	// The values as they are written, without their aliases.
+	var by []string
+	for i, item := range q.Select {
+		switch item.Expr.(type) {
+		case *ast.Star:
+			return leftIn()
+		case *ast.ColumnRef:
+			at := item.Expr.Pos()
+			by = append(by, q.Text[at.Offset:at.End()])
+		default:
+			by = append(by, strconv.Itoa(i+1))
 		}
 	}
+	sql := joined("select", p.text(p.at+1, parts["select"][1]), p.clauseText(parts, "from"), p.clauseText(parts, "where"),
+		"order by", strings.Join(by, ", "))
 	return cannot(word.span, what, p.orElse(elsewhere, "This leaves them in, next to each other", sql))
 }
 
@@ -247,14 +356,15 @@ func (p *parser) combined(word token) *diag.Error {
 	condition := func(parts map[string][2]int) string {
 		return "(" + p.text(parts["where"][0]+1, parts["where"][1]) + ")"
 	}
-	join, lead := " or ", "Both read the same table, so this finds the rows of either, each of them once"
+	join, end, lead := " or ", "", "Both read the same table, so this finds the rows of either, each of them once"
 	switch {
 	case word.is("except"):
-		join, lead = " and not ", "Both read the same table, so this finds the rows of the first that are not in the second"
+		// NOT alone would drop the rows for which the second condition is NULL.
+		join, end, lead = " and ", " is not true", "Both read the same table, so this finds the rows of the first that are not in the second"
 	case word.is("intersect"):
 		join, lead = " and ", "Both read the same table, so this finds the rows that are in both"
 	}
-	sql := joined(p.clauseText(left, "select"), p.clauseText(left, "from"), "where", condition(left)+join+condition(right))
+	sql := joined(p.clauseText(left, "select"), p.clauseText(left, "from"), "where", condition(left)+join+condition(right)+end)
 	return cannot(word.span, what, p.orElse(instead, lead, sql))
 }
 
@@ -435,15 +545,31 @@ func (p *parser) inList(start int, in token, left, list string, isNot bool) *dia
 // filters reports that the condition at span is all of a WHERE, or joined with
 // others by nothing but AND and OR. There, NULL and false are the same.
 func (p *parser) filters(at diag.Span) bool {
-	where := false
-	for _, t := range p.tokens {
+	where := p.parts(0, len(p.tokens)-1)["where"]
+	for _, t := range p.tokens[where[0]:where[1]] {
 		switch {
-		case t.is("where"):
-			where = true
-		case where && t.span.Offset < at.Offset && (t.is("not") || t.isOp("(")):
-			return false
 		case t.span.Offset >= at.Offset:
-			return where
+			return true
+		case t.is("not"), t.isOp("("):
+			return false
+		}
+	}
+	return false
+}
+
+// sortKey reports that the text at span is all of an entry of ORDER BY, but for
+// its direction.
+func (p *parser) sortKey(at diag.Span) bool {
+	order := p.parts(0, len(p.tokens)-1)["order"]
+	if order[1] <= order[0]+2 {
+		return false
+	}
+	for _, entry := range p.entries(order[0]+2, order[1]) {
+		if first, last := entry[0], entry[1]-1; first <= last && p.tokens[first].span.Offset == at.Offset {
+			for last > first && (p.tokens[last].is("asc") || p.tokens[last].is("desc") || p.tokens[last].is("nulls") || p.tokens[last].is("first") || p.tokens[last].is("last")) {
+				last--
+			}
+			return p.tokens[last].span.End() == at.End()
 		}
 	}
 	return false

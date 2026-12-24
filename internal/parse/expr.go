@@ -573,9 +573,10 @@ func (p *parser) operand() (ast.Expr, error) {
 	t := p.peek()
 	switch {
 	case t.is("collate"):
-		err := cannot(t.span, "compare texts by the rules of a language (COLLATE)", "lower(a) ignores upper and lower case")
-		if p.peekAt(1).is("nocase") {
-			err.Hint = p.rewrite(diag.Span{Offset: start, Length: p.peekAt(1).span.End() - start}, "lower("+p.after(start)+")")
+		err := cannot(t.span, "compare texts by the rules of a language (COLLATE)", "lower(a) = lower(b) and order by lower(a) ignore upper and lower case")
+		// Anywhere else, lower would change the value, or one side of a comparison.
+		if at := (diag.Span{Offset: start, Length: p.peekAt(1).span.End() - start}); p.peekAt(1).is("nocase") && p.sortKey(at) {
+			err.Hint = p.rewrite(at, "lower("+p.after(start)+")")
 		}
 		return nil, err
 	case t.is("at") && p.peekAt(1).is("time"):
@@ -750,7 +751,11 @@ func (p *parser) punctuation() (ast.Expr, error) {
 		}
 		return nil, err
 	case "+":
-		return nil, cannot(t.span, "read a + in front of a value", "leave it out").WithHint(p.rewrite(t.span, ""))
+		without := ""
+		if strings.HasSuffix(p.sql[:t.span.Offset], "-") {
+			without = " " // two dashes would start a comment
+		}
+		return nil, cannot(t.span, "read a + in front of a value", "leave it out").WithHint(p.rewrite(t.span, without))
 	case "@", "~":
 		return nil, p.operatorError(t)
 	default:

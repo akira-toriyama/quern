@@ -1,9 +1,8 @@
 package bind
 
 import (
-	"strings"
-
 	"errors"
+	"strings"
 
 	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/diag"

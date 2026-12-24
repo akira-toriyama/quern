@@ -55,6 +55,9 @@ func (p *parser) opened(r rows, at diag.Span, what string, query func(table stri
 	const lead = "one run opens one list, and the next run opens the list inside it"
 	if outside := reader.outside(r); outside != "" {
 		reads := "from " + table + " reads the elements of " + last[1:] + " as rows"
+		if sql := reader.elements(r); sql != "" && len(r.lists) == 1 {
+			return cannot(at, what, p.orElse(reads, "Elements that are no objects are in the column json", sql))
+		}
 		if len(r.lists) > 1 {
 			reads = lead
 		}
@@ -248,6 +251,27 @@ func (p *parser) outside(r rows) string {
 		return p.sql[ref.Span.Offset:ref.Span.End()]
 	}
 	return ""
+}
+
+// elements returns the query of p with the column json in place of a whole row of r.
+// That is the name of an element that is no object. It is "" if the query uses
+// anything else that is not a part of a row.
+func (p *parser) elements(r rows) string {
+	row := strings.Trim(r.row, `"`)
+	inside := *p
+	inside.columns = nil
+	sql := p.sql
+	for _, ref := range slices.Backward(p.columns) {
+		if len(ref.Path) == 1 && strings.EqualFold(ref.Path[0].Name, row) {
+			sql = sql[:ref.Span.Offset] + "json" + sql[ref.Span.End():]
+		} else {
+			inside.columns = append(inside.columns, ref)
+		}
+	}
+	if sql == p.sql || inside.outside(r) != "" {
+		return ""
+	}
+	return sql
 }
 
 // withoutTable returns the query of p with the row of r in place of a table and

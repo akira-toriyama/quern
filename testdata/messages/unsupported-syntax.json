@@ -194,6 +194,27 @@
       }
     },
     {
+      "name": "unnest-of-texts",
+      "input": "tasks",
+      "sql": "select t, id from (select unnest(tags) as t from stdin)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query inside a query in this version: from stdin.tags reads the elements of tags as rows, but without what is around them, and this query also uses t. For both, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "unnest-of-texts-alone",
+      "input": "tasks",
+      "sql": "select t as tag from stdin, unnest(tags) as u(t) where t <> 'x' order by t",
+      "try": [
+        "select json as tag from stdin.tags as t where json <> 'x' order by json"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.tags reads the elements of tags as rows. Elements that are no objects are in the column json: select json as tag from stdin.tags as t where json <> 'x' order by json"
+      }
+    },
+    {
       "name": "query-in-from",
       "input": "tasks",
       "sql": "select id from (select id, lane from stdin where n > 1) where lane = 'ready'",
@@ -237,6 +258,15 @@
       }
     },
     {
+      "name": "count-in-where",
+      "input": "tasks",
+      "sql": "select id from stdin where count(*) > 1",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot count rows (count(*)) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 1 of 5, cut by limit 1\""
+      }
+    },
+    {
       "name": "count-by-group",
       "input": "tasks",
       "sql": "select lane, count(*) as n from stdin group by lane order by n desc",
@@ -270,6 +300,54 @@
       }
     },
     {
+      "name": "group-by-position",
+      "input": "tasks",
+      "sql": "select n > 1 as big, lane, count(*) from stdin group by 1, 2",
+      "try": [
+        "select n > 1, lane from stdin order by n > 1, lane"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot count rows (count(*)) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select n > 1, lane from stdin order by n > 1, lane"
+      }
+    },
+    {
+      "name": "group-by-alias",
+      "input": "tasks",
+      "sql": "select meta.owner as owner, count(*) as c from stdin group by owner order by c",
+      "try": [
+        "select meta.owner from stdin order by meta.owner"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot count rows (count(*)) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select meta.owner from stdin order by meta.owner"
+      }
+    },
+    {
+      "name": "group-by-a-column-with-the-name-of-an-alias",
+      "input": "tasks",
+      "sql": "select upper(lane) as lane, count(*) from stdin group by lane",
+      "try": [
+        "select lane from stdin order by lane"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot count rows (count(*)) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select lane from stdin order by lane"
+      }
+    },
+    {
+      "name": "group-by-all",
+      "input": "tasks",
+      "sql": "select lane, count(*) from stdin group by all",
+      "try": [
+        "select lane from stdin order by lane"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot count rows (count(*)) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select lane from stdin order by lane"
+      }
+    },
+    {
       "name": "distinct",
       "input": "tasks",
       "sql": "select distinct lane from stdin",
@@ -279,6 +357,30 @@
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern cannot leave out the rows that repeat (DISTINCT) in this version: use jq or DuckDB. This leaves them in, next to each other: select lane from stdin order by lane"
+      }
+    },
+    {
+      "name": "distinct-in-an-order",
+      "input": "tasks",
+      "sql": "select distinct lane, n from stdin order by n",
+      "try": [
+        "select lane, n from stdin order by n"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot leave out the rows that repeat (DISTINCT) in this version: use jq or DuckDB. This leaves them in: select lane, n from stdin order by n"
+      }
+    },
+    {
+      "name": "distinct-star",
+      "input": "tasks",
+      "sql": "select distinct * from stdin",
+      "try": [
+        "select * from stdin"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot leave out the rows that repeat (DISTINCT) in this version: use jq or DuckDB. This leaves them in: select * from stdin"
       }
     },
     {
@@ -465,6 +567,16 @@
       }
     },
     {
+      "name": "in-a-list-as-the-order",
+      "input": "tasks",
+      "sql": "select id from stdin where id <> 'x' order by 'web' in tags, id",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read IN without parentheses in this version: list_contains(tags, 'a') tells whether a list has a value",
+        "hint": "select id from stdin where id <> 'x' order by list_contains(tags, 'web'), id"
+      }
+    },
+    {
       "name": "in-a-list-as-a-column",
       "input": "tasks",
       "sql": "select 'web' in tags as web from stdin",
@@ -639,6 +751,18 @@
       }
     },
     {
+      "name": "except-of-one-table",
+      "input": "tasks",
+      "sql": "select id from stdin where n is null or n > 1 except select id from stdin where lane = 'ready'",
+      "try": [
+        "select id from stdin where (n is null or n > 1) and (lane = 'ready') is not true"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot combine two queries (EXCEPT) in this version: run each query by itself. Both read the same table, so this finds the rows of the first that are not in the second: select id from stdin where (n is null or n > 1) and (lane = 'ready') is not true"
+      }
+    },
+    {
       "name": "union",
       "input": "tasks",
       "sql": "select id from stdin union all select lane from stdin",
@@ -730,8 +854,17 @@
       "sql": "select id from stdin order by title collate nocase, id",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot compare texts by the rules of a language (COLLATE) in this version: lower(a) ignores upper and lower case",
+        "message": "quern cannot compare texts by the rules of a language (COLLATE) in this version: lower(a) = lower(b) and order by lower(a) ignore upper and lower case",
         "hint": "select id from stdin order by lower(title), id"
+      }
+    },
+    {
+      "name": "collate-in-a-comparison",
+      "input": "tasks",
+      "sql": "select id from stdin where title collate nocase = 'FIX'",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot compare texts by the rules of a language (COLLATE) in this version: lower(a) = lower(b) and order by lower(a) ignore upper and lower case"
       }
     },
     {

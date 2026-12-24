@@ -37,7 +37,7 @@ func Parse(sql string) (*ast.Query, error) { return WithFunctions(sql, nil) }
 // the error for the name of one that does not, or nil. The errors of this package
 // then suggest no SQL that calls it. A call in sql itself is left to the caller.
 func WithFunctions(sql string, refuse func(name ast.Ident) *diag.Error) (*ast.Query, error) {
-	p, q, err := read(sql, refuse)
+	p, q, err := read(sql, refuse, 0)
 	if err != nil {
 		return nil, p.settled(err)
 	}
@@ -45,8 +45,9 @@ func WithFunctions(sql string, refuse func(name ast.Ident) *diag.Error) (*ast.Qu
 }
 
 // read is WithFunctions with the hint as it was first made, and with the parser.
-func read(sql string, refuse func(name ast.Ident) *diag.Error) (*parser, *ast.Query, error) {
-	p := &parser{sql: sql, sorts: map[*ast.ColumnRef]bool{}, refuse: refuse}
+// nested is the field of the parser.
+func read(sql string, refuse func(name ast.Ident) *diag.Error, nested int) (*parser, *ast.Query, error) {
+	p := &parser{sql: sql, sorts: map[*ast.ColumnRef]bool{}, refuse: refuse, nested: nested}
 	var err error
 	if p.tokens, err = lex(sql); err != nil {
 		return p, nil, err
@@ -74,6 +75,9 @@ type parser struct {
 	// calls are the names of the functions, and refuse is that of WithFunctions.
 	calls  []ast.Ident
 	refuse func(name ast.Ident) *diag.Error
+	// nested is 0 for the query that came in, and one more for each suggestion that
+	// this one is a part of.
+	nested int
 }
 
 func (p *parser) peek() token { return p.peekAt(0) }
