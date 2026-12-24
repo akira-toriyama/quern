@@ -162,7 +162,9 @@ func (b *binder) single(name ast.Ident) (plan.Expr, error) {
 			return col, nil
 		}
 	}
-	if b.isTable(name) {
+	// Over an open source, the last name of a place is a column: in a tree, the
+	// rows of stdin.children have a key children too.
+	if b.isTable(name) && (!b.src.Open || value.EqualName(name.Name, b.table)) {
 		return nil, b.wholeRow([]ast.Ident{name})
 	}
 	if x, err := b.alias(name); x != nil || err != nil {

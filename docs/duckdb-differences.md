@@ -499,8 +499,9 @@ quern   [{"id":"a"}]
   ignored, and the column keeps the spelling of the key.
 - The same order applies to fields, to the objects in a column that mixes types, and to the output names that `order by`
   looks at. The last one changes a result even when no keys collide, as the example with `order by` shows.
-- It also applies to an alias that `where` or a later item of the select list uses, so a name means the same everywhere
-  in a query. Of two aliases that a name fits equally well, the last one counts, as in DuckDB.
+- It also applies to an alias that `where` or a later item of the select list uses, so `a` finds the same alias there as
+  in `order by`. If several aliases differ from the name only in case, the last one counts there, as in DuckDB, and
+  `order by` stops.
 - `* exclude (id, ID)` leaves out both keys if the input has both (add). If it has only one of them, the second name is
   a duplicate, which is an error as in DuckDB.
 - If rows spell a key differently, `id` is NULL in the rows that have `ID`. quern then

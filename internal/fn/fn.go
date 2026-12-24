@@ -155,7 +155,7 @@ type Mistake struct {
 	// Arg is the argument at fault.
 	Arg int
 	// Instead is the SQL to write in place of some arguments. An empty text
-	// leaves out the argument, which is never the first. It is nil if there is
+	// leaves out the argument, which is the last of several. It is nil if there is
 	// nothing to suggest.
 	Instead map[int]string
 }

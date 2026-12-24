@@ -76,8 +76,11 @@ func (b *binder) mistake(e *ast.Call, err error) error {
 		}
 		at := arg.Pos()
 		if text == "" {
-			comma := strings.LastIndexByte(b.sql[:at.Offset], ',')
-			at = diag.Span{Offset: comma, Length: at.End() - comma}
+			// It goes with its comma, and with the parentheses around it, which its
+			// span leaves out.
+			before := e.Args[i-1].Pos().End()
+			comma := before + strings.IndexByte(b.sql[before:], ',')
+			at = diag.Span{Offset: comma, Length: e.Span.End() - len(")") - comma}
 		}
 		out.Hint = rewrite(out.Hint, at, text)
 	}

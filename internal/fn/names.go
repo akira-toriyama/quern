@@ -66,7 +66,6 @@ var replacements = byName(
 	Replacement{"list_position", "list_contains(list, value)", true},
 	Replacement{"list_reverse_sort", "list_sort(list, 'desc')", true},
 	Replacement{"list_unique", "len(list_distinct(list))", true},
-	Replacement{"unique", "list_distinct(list)", false},
 
 	// JSON, under another name in DuckDB, in jq and in PostgreSQL.
 	Replacement{"json_extract_path_text", "json_extract_string(json, path)", true},

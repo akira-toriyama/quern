@@ -381,6 +381,8 @@ func TestBind_OpenSourceTakesNamesOnTrust(t *testing.T) {
 		{"places in a column", "select facet.workspace, tags[1], nope.*, a.b.c from stdin", `workspace=null:"NULL", tags[1]=null:"NULL", c=null:"NULL"`},
 		{"aliases", "select b as a, a as b, alias.a from stdin order by a, n, 1", `a=b#0:"NULL", b=b#0:"NULL", a=b#0:"NULL" | sort b#0, n#1, b#0`},
 		{"user", "select user from stdin", `user=user#0:"NULL"`},
+		{"a key with the name of its place", "select tasks, tasks.id, stdin.tasks as a from stdin.tasks where tasks is null",
+			`tasks=tasks#0:"NULL", id=id#1:"NULL", a=tasks#0:"NULL" | where (tasks#0 is null)`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
