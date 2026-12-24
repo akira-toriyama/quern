@@ -105,15 +105,16 @@ func TestEval(t *testing.T) {
 		{sql: "map {'a': 1::bigint, 'b': 2}['b']", e: element(letters, lit("b")), want: "2; 2; 2; 2"},
 		{sql: "map {'a': 1::bigint, 'b': 2}['B']", e: element(letters, lit("B")), want: "NULL; NULL; NULL; NULL"},
 		{sql: "null[1]", e: element(lit(nil), lit(1)), want: "NULL; NULL; NULL; NULL", duckdb: "null"},
-		// In a column that mixes types. An element is counted from 1 (D-013), and a
-		// null inside the value is not NULL.
+		// In a column that mixes types. An element is counted from 1, and a null
+		// inside the value is NULL (D-013).
 		{sql: "j.k", e: &plan.Field{X: col("j"), Name: "k", Index: -1, Typ: value.JSONType}, want: "1; NULL; NULL; NULL"},
 		{sql: "j.K", e: &plan.Field{X: col("j"), Name: "K", Index: -1, Typ: value.JSONType}, want: "2; NULL; NULL; NULL"},
-		{sql: "j.z", e: &plan.Field{X: col("j"), Name: "z", Index: -1, Typ: value.JSONType}, want: "null; NULL; NULL; NULL"},
-		{sql: "j.z is null", e: &plan.IsNull{X: &plan.Field{X: col("j"), Name: "z", Index: -1, Typ: value.JSONType}}, want: "false; true; true; true"},
+		{sql: "j.z", e: &plan.Field{X: col("j"), Name: "z", Index: -1, Typ: value.JSONType}, want: "NULL; NULL; NULL; NULL", duckdb: "nullif(j.z, 'null'::json)"},
+		{sql: "j.z is null", e: &plan.IsNull{X: &plan.Field{X: col("j"), Name: "z", Index: -1, Typ: value.JSONType}}, want: "true; true; true; true", duckdb: "nullif(j.z, 'null'::json) is null"},
 		{sql: "j['k']", e: element(col("j"), lit("k")), want: "1; NULL; NULL; NULL"},
+		{sql: "j['z']", e: element(col("j"), lit("z")), want: "NULL; NULL; NULL; NULL", duckdb: "nullif(j['z'], 'null'::json)"},
 		{sql: "j[2]", e: element(col("j"), two), want: `NULL; "x"; NULL; NULL`, duckdb: "j[1]"},
-		{sql: "j[-1]", e: element(col("j"), lit(-1)), want: "NULL; null; NULL; NULL"},
+		{sql: "j[-1]", e: element(col("j"), lit(-1)), want: "NULL; NULL; NULL; NULL", duckdb: "nullif(j[-1], 'null'::json)"},
 		{sql: "j[9]", e: element(col("j"), lit(9)), want: "NULL; NULL; NULL; NULL"},
 
 		// Casts.
@@ -345,6 +346,8 @@ func TestEval_Errors(t *testing.T) {
 func TestCondition(t *testing.T) {
 	bigX := func(op plan.CompareOp, n int) plan.Expr { return cmp(cast(col("x"), value.BigIntType), op, lit(n)) }
 	is := func(id string) plan.Expr { return cmp(col("id"), plan.Eq, lit(id)) }
+	in := func(x plan.Expr, list ...plan.Expr) plan.Expr { return &plan.In{X: x, List: list} }
+	xBig, noNumber := cast(col("x"), value.BigIntType), cast(cast(lit("no"), value.BigIntType), value.VarcharType)
 	const fails = "Conversion Error"
 	cases := []struct {
 		sql  string
@@ -368,6 +371,30 @@ func TestCondition(t *testing.T) {
 		{"id = 'r2' or x::bigint = 7", or(is("r2"), bigX(plan.Eq, 7)), "r1 r2"},
 		{"x::bigint = 7 or id = 'r2'", or(bigX(plan.Eq, 7), is("r2")), fails},
 		{"not (id = 'r1' and x::bigint > 1)", &plan.Not{X: and(is("r1"), bigX(plan.Gt, 1))}, fails},
+
+		// An IN stops at the entry that equals X, if it is the condition, a side of
+		// an AND at its top, or the first side of an AND or OR below that.
+		{"n in (2, x::bigint)", in(col("n"), lit(2), xBig), "r2"},
+		{"n in (x::bigint, 2)", in(col("n"), xBig, lit(2)), fails},
+		{"id <> 'r9' and n in (2, x::bigint)", and(cmp(col("id"), plan.Ne, lit("r9")), in(col("n"), lit(2), xBig)), "r2"},
+		{"n in (2, x::bigint) or id = 'r9'", or(in(col("n"), lit(2), xBig), is("r9")), "r2"},
+		{"id = 'r9' or n in (2, x::bigint)", or(is("r9"), in(col("n"), lit(2), xBig)), fails},
+		{"(n in (2, x::bigint) and id = 'r2') or b", or(and(in(col("n"), lit(2), xBig), is("r2")), col("b")), "r1 r2 r4"},
+		{"(id = 'r2' and n in (2, x::bigint)) or b", or(and(is("r2"), in(col("n"), lit(2), xBig)), col("b")), fails},
+		{"id <> 'r9' and (id = 'r9' or n in (2, x::bigint))", and(cmp(col("id"), plan.Ne, lit("r9")), or(is("r9"), in(col("n"), lit(2), xBig))), fails},
+		{"id <> 'r9' and (n in (2, x::bigint) or id = 'r9')", and(cmp(col("id"), plan.Ne, lit("r9")), or(in(col("n"), lit(2), xBig), is("r9"))), "r2"},
+		{"n not in (2, x::bigint)", &plan.In{X: col("n"), List: []plan.Expr{lit(2), xBig}, Negated: true}, fails},
+		{"not (n in (2, x::bigint))", &plan.Not{X: in(col("n"), lit(2), xBig)}, fails},
+		{"(n in (2, x::bigint)) is true", &plan.IsBool{X: in(col("n"), lit(2), xBig), Value: true}, fails},
+		// Five entries that all read no column are looked up, and all computed.
+		{"id <> 'r3' and x in ('7', 'zz', '2.5', 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), noNumber)), "r1 r2 r4"},
+		{"id <> 'r3' and x in ('7', 'zz', '2.5', '9', 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), lit("9"), noNumber)), fails},
+		{"id <> 'r3' and x in ('7', 'zz', '2.5', lower('Q'), 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), call("lower", lit("Q")), noNumber)), fails},
+		{"id <> 'r3' and x in ('7', 'zz', '2.5', '9', lower('no'::bigint::varchar))", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), lit("9"), call("lower", noNumber))), fails},
+		{"id <> 'r3' and x in ('7', 'zz', '2.5', '9', ('no'::bigint::varchar is null)::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), lit("9"), cast(&plan.IsNull{X: noNumber}, value.VarcharType))), fails},
+		{"id <> 'r3' and x in ('7', 'zz', '2.5', ('a' = any(['a']))::varchar, 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), cast(&plan.EqualsAny{X: lit("a"), List: lit(value.List([]value.Value{value.Varchar("a")}), value.ListOf(value.VarcharType))}, value.VarcharType), noNumber)), "r1 r2 r4"},
+		{"id <> 'r3' and x in ('7', 'zz', '2.5', lower(id), 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), call("lower", col("id")), noNumber)), "r1 r2 r4"},
+		{"id <> 'r3' and x in ('7', 'zz', '2.5', id, 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), col("id"), noNumber)), "r1 r2 r4"},
 	}
 	for _, c := range cases {
 		t.Run(c.sql, func(t *testing.T) {

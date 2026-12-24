@@ -83,7 +83,7 @@ func (g *maker) places() []operand {
 			form = g.table + "." + form
 		}
 		n := leaf(c.typ, form)
-		n.reads = c.name
+		n.reads, n.place = c.name, true
 		if both {
 			n.inDuckDB("D-015", g.table+"."+quoted(c.duck))
 		}
@@ -106,6 +106,7 @@ func (g *maker) expand(o operand, depth int, out *[]operand) {
 	}
 	inside := func(form, duck, diff string, t *typ, get func(value) value) {
 		n := op(primaryLevel, t, "{0}"+form, []int{primaryLevel}, o.node)
+		n.place = true
 		if diff != "" {
 			n.inDuckDB(diff, duck)
 		}
@@ -412,8 +413,9 @@ func (g *maker) coalesce() (operand, bool) {
 	case k == kMixed:
 		args[0], t, values = asText(o.node), scalar(kText), contents(values)
 		args = append(args, g.quotedLiteral(values))
-	case k == kDate && chance(g.r, 0.3):
-		// Only this type is printed by DuckDB as every input writes it.
+	case k == kDate && chance(g.r, 0.3) && o.node.place:
+		// Only this type is printed by DuckDB as every input writes it. A date that
+		// the query calculates stays a date beside a text.
 		n := call(scalar(kText), "coalesce({0+})", o.node, leaf(scalar(kText), oneOf(g.r, []string{"'-'", "''", "'none'"})))
 		return operand{node: n.inDuckDB("D-022", "coalesce({0}::varchar, {1+})"), values: values}, true
 	case !isScalar(k):

@@ -380,6 +380,42 @@
     "duckdb": "select id from stdin where o.p->>'$' = '80'"
   },
   {
+    "name": "mixed-types-null-inside-a-value",
+    "input": [{"id": 1, "v": {"o": null}}, {"id": 2, "v": "s"}, {"id": 3, "v": {"o": "x"}}],
+    "sql": "select id from stdin where v.o is null",
+    "expect": "differs: D-013",
+    "duckdb": "select id from stdin where v.o->>'$' is null"
+  },
+  {
+    "name": "mixed-types-null-inside-a-value-is-not-the-max",
+    "input": [{"id": 1, "v": {"o": null}}, {"id": 2, "v": "s"}, {"id": 3, "v": {"o": "x"}}],
+    "sql": "select max(v.o) as m from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-013",
+    "returns": {"columns": ["m"], "rows": [["\"x\""]]}
+  },
+  {
+    "name": "mixed-types-null-inside-a-value-sorts-as-null",
+    "input": [{"id": 1, "v": {"o": null}}, {"id": 2, "v": "s"}, {"id": 3, "v": {"o": "x"}}, {"id": 4, "v": {}}],
+    "sql": "select id from stdin order by v.o nulls first, id",
+    "expect": "differs: D-013",
+    "duckdb": "select id from stdin order by v.o->>'$' nulls first, id"
+  },
+  {
+    "name": "mixed-types-null-inside-a-value-takes-the-default",
+    "input": [{"id": 1, "v": {"o": null}}, {"id": 2, "v": "s"}, {"id": 3, "v": {"o": "x"}}, {"id": 4, "v": {}}],
+    "sql": "select id, coalesce(v.o, '-') as o from stdin",
+    "expect": "differs: D-013",
+    "duckdb": "select id, coalesce(v.o->>'$', '-') as o from stdin"
+  },
+  {
+    "name": "mixed-types-null-element",
+    "input": [{"id": 1, "n": ["y", null]}, {"id": 2, "n": "s"}, {"id": 3, "n": ["y", "x"]}, {"id": 4, "n": []}],
+    "sql": "select id from stdin where n[2] is null",
+    "expect": "differs: D-013",
+    "duckdb": "select id from stdin where n[1]->>'$' is null"
+  },
+  {
     "name": "day-first-dates-are-text",
     "input": [{"id": "a", "d": "22-12-2026"}, {"id": "b", "d": "05-01-2027"}, {"id": "c", "d": "31-12-1999"}],
     "sql": "select id from stdin where d > '2000-12-31'",
@@ -580,5 +616,19 @@
     "expect": "unsupported",
     "then": "differs: D-024",
     "returns": {"columns": ["id", "key", "value"], "rows": [["a", "x", 10], ["a", "y", 9], ["b", "x", 2]]}
+  },
+  {
+    "name": "and-drops-the-row-that-fails-in-the-other-side",
+    "input": [{"id": 1, "v": "2026-01-02", "tags": ["a"]}, {"id": 2, "v": "web", "tags": []}],
+    "sql": "select id from stdin where v::date > '2025-01-01' and 'a' = any(tags)",
+    "expect": "differs: D-029",
+    "duckdb": "select id from stdin where try_cast(v as date) > '2025-01-01' and 'a' = any(tags)"
+  },
+  {
+    "name": "and-drops-the-row-that-fails-in-the-other-side-in-either-order",
+    "input": [{"id": 1, "v": "2026-01-02", "tags": ["a"]}, {"id": 2, "v": "web", "tags": []}],
+    "sql": "select id from stdin where 'a' = any(tags) and v::date > '2025-01-01'",
+    "expect": "differs: D-029",
+    "duckdb": "select id from stdin where 'a' = any(tags) and try_cast(v as date) > '2025-01-01'"
   }
 ]

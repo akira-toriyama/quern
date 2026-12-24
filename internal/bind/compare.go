@@ -453,6 +453,9 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 		}
 		return diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list of %s: the two cannot be compared", xText, a(xt), listText, elem).At(e.Span)
 	}
+	if lit, ok := x.(*plan.Const); ok && isLiteral(x) && !shaped(lit.Value.Str(), common) {
+		return nil, refuse()
+	}
 	if out.X, err = b.convert(x, common, refuse); err != nil {
 		return nil, err
 	}
