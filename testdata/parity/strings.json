@@ -310,7 +310,7 @@
   {
     "name": "null-in-every-row-in-a-text",
     "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
-    "sql": "select id, closed in 'x' as found from stdin",
+    "sql": "select id, contains('x', closed) as found from stdin",
     "expect": "differs: D-010",
     "returns": {"columns": ["id", "found"], "rows": [["a", null], ["b", null]]}
   }
