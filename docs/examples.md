@@ -4,12 +4,13 @@ Queries over JSON that are easy to get wrong. Each section starts with its input
 command prints. As in a terminal, stderr comes first: the number of rows, and any warning or error. The rows on stdout
 follow.
 
-DuckDB 2.0.1 gives the same rows for these queries, or stops at them too, except in two cases:
+DuckDB 2.0.1 gives the same rows for these queries, or stops at them too, except in three cases:
 
 - The text of an example links to a difference, such as D-014, on [the list of differences](duckdb-differences.md).
+- The result has a time (D-006) or, in TSV, a NULL (D-027). DuckDB prints them in another form.
 - quern [cannot run the query yet](#sql-that-this-build-does-not-run), and DuckDB can.
 
-Surprises that have no line on stderr are in [limits.md](limits.md) as well. `go test ./test/examples` runs every command
+[limits.md](limits.md) has more surprises that have no line on stderr. `go test ./test/examples` runs every `$` command
 on this page and compares what it prints, and `sh scripts/parity.sh` runs the queries on DuckDB.
 
 ## Missing values
@@ -306,7 +307,7 @@ c	-
 
 ### Why are dates like `22/12/2026` in the wrong order?
 
-They are texts, and sort as texts. Only a form that begins with the year, such as `2026-12-22`, is read as a date.
+They are texts, and sort as texts. Only the form `2026-12-22` is read as a date.
 `strptime` reads any other with the format that the query names. DuckDB also reads some of the others as dates, such as
 `22-12-2026` ([D-014](duckdb-differences.md#d-014-only-iso-dates-are-read-as-dates)).
 
@@ -584,7 +585,7 @@ b	\N	\N
 
 ### What if the input has no rows?
 
-The result has none either, and the exit code is 0. Without a row no key is known, so a misspelled name is not found. An
+The result has none either, and the exit code is 0. Without a row no key is known, so a misspelled name is no error. An
 input without a single byte often means that the command before the pipe failed. DuckDB stops at all three inputs,
 because it finds no column ([D-001](duckdb-differences.md#d-001-empty-input-gives-zero-rows)).
 
