@@ -105,11 +105,11 @@ func TestExecute_Errors(t *testing.T) {
 	}{
 		{
 			name: "no argument", args: nil, wantCode: codeRejected,
-			want: errorBody{Kind: diag.Usage, Exit: codeRejected, Message: "a query is required (see quern --help)"},
+			want: errorBody{Kind: diag.Usage, Exit: codeRejected, Message: "quern needs a query, the one argument that it takes: quern --help has the SQL that it reads", Hint: `quern "select * from stdin limit 5"`},
 		},
 		{
 			name: "unknown flag", args: []string{"--yaml"}, wantCode: codeRejected,
-			want: errorBody{Kind: diag.Usage, Exit: codeRejected, Message: `unknown flag "--yaml" (see quern --help)`},
+			want: errorBody{Kind: diag.Usage, Exit: codeRejected, Message: "quern has no flag --yaml: it has --json, --short, --help and --version", Hint: "quern --help"},
 		},
 		{
 			name: "a query without quotes", args: []string{"select", "id", "from", "stdin", "where", "priority", "=", "-1"}, wantCode: codeRejected,
@@ -139,7 +139,7 @@ func TestExecute_Errors(t *testing.T) {
 		},
 		{
 			name: "SQL that is not SQL", args: []string{""}, stdin: board, wantCode: codeRejected,
-			want: errorBody{Kind: diag.SQLSyntax, Exit: codeRejected, Message: "the query is empty", Position: &diag.Span{}, Hint: "select * from stdin"},
+			want: errorBody{Kind: diag.SQLSyntax, Exit: codeRejected, Message: "the query is empty: a shell variable that is empty or not set leaves this", Position: &diag.Span{}, Hint: "select * from stdin"},
 		},
 		{
 			name: "a column the input does not have", args: []string{"select id, priorty from stdin"}, stdin: board, wantCode: codeRejected,
