@@ -530,8 +530,8 @@ func (p *parser) closes(open int) int {
 
 // listLiteral is the error for a list or a list comprehension, which starts at t.
 func (p *parser) listLiteral(t token) *diag.Error {
-	end := p.at
-	if end = p.closes(p.at); end == p.at {
+	end := p.closes(p.at)
+	if end == p.at {
 		return cannot(t.span, "make a list ([…])", makeList)
 	}
 	depth, loop := 0, -1

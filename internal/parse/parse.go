@@ -31,12 +31,12 @@ import (
 
 // Parse reads one query. The error, if any, is a *diag.Error. This package reads
 // the Hint of one that is unsupported-syntax, if it has one.
-func Parse(sql string) (*ast.Query, error) { return ParseFor(sql, nil) }
+func Parse(sql string) (*ast.Query, error) { return WithFunctions(sql, nil) }
 
-// ParseFor is Parse for a caller that knows which functions run. refuse returns
+// WithFunctions is Parse for a caller that knows which functions run. refuse returns
 // the error for the name of one that does not, or nil. The errors of this package
 // then suggest no SQL that calls it. A call in sql itself is left to the caller.
-func ParseFor(sql string, refuse func(name ast.Ident) *diag.Error) (*ast.Query, error) {
+func WithFunctions(sql string, refuse func(name ast.Ident) *diag.Error) (*ast.Query, error) {
 	p, q, err := read(sql, refuse)
 	if err != nil {
 		return nil, p.settled(err)
@@ -44,7 +44,7 @@ func ParseFor(sql string, refuse func(name ast.Ident) *diag.Error) (*ast.Query, 
 	return q, nil
 }
 
-// read is ParseFor with the hint as it was first made, and with the parser.
+// read is WithFunctions with the hint as it was first made, and with the parser.
 func read(sql string, refuse func(name ast.Ident) *diag.Error) (*parser, *ast.Query, error) {
 	p := &parser{sql: sql, sorts: map[*ast.ColumnRef]bool{}, refuse: refuse}
 	var err error
@@ -71,7 +71,7 @@ type parser struct {
 	stars   []*ast.Star
 	aliases []string
 	sorts   map[*ast.ColumnRef]bool
-	// calls are the names of the functions, and refuse is that of ParseFor.
+	// calls are the names of the functions, and refuse is that of WithFunctions.
 	calls  []ast.Ident
 	refuse func(name ast.Ident) *diag.Error
 }
