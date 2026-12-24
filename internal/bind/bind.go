@@ -38,10 +38,11 @@
 //
 // # The order of the operators
 //
-// From the input: Scan, Filter (WHERE), Sort (ORDER BY), Limit, Project. With an
-// ORDER BY the Project is below the Limit, because DuckDB then computes the
-// select list for every row before it cuts: a conversion error in a row that
-// LIMIT leaves out stops the query too.
+// From the input: Scan, Filter (WHERE), Sort (ORDER BY), Limit, Project. The
+// Project is below the Limit where DuckDB computes the select list for every row
+// before it cuts, so that a conversion error in a row that the result leaves out
+// stops the query too: with an ORDER BY, and with an OFFSET unless LIMIT is below
+// limitFirst.
 //
 // # What it does not bind
 //
@@ -127,14 +128,8 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(q.OrderBy) > 0 {
-		rows = &plan.Project{Input: rows, Items: items}
-	}
-	if rows, err = b.limited(q, rows); err != nil {
+	if rows, err = b.limited(q, rows, items); err != nil {
 		return nil, nil, err
-	}
-	if len(q.OrderBy) == 0 {
-		rows = &plan.Project{Input: rows, Items: items}
 	}
 	var warnings []diag.Warning
 	if src.Open {

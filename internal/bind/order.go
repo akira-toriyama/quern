@@ -51,8 +51,19 @@ func (b *binder) sortKey(e ast.Expr, items []plan.Item) (plan.Expr, error) {
 	return items[n-1].Expr, nil
 }
 
-// limited returns rows cut to what LIMIT and OFFSET leave of them.
-func (b *binder) limited(q *ast.Query, rows plan.Node) (plan.Node, error) {
+// limitFirst is the LIMIT from which DuckDB computes the select list before it
+// cuts (LimitPushdown in src/optimizer/limit_pushdown.cpp of DuckDB 2.0.1).
+const limitFirst = 8192
+
+// limited returns the result: the select list items of rows, cut to what LIMIT
+// and OFFSET leave.
+//
+// Without an OFFSET the Limit is always below the Project. From limitFirst on
+// DuckDB has it above, but it stops reading soon after the last row it needs, so
+// the rows it computes are still the first ones. With an OFFSET it computes the
+// rows that OFFSET skips too, and quern then computes every row. That is one more
+// than DuckDB only if the input goes on after a LIMIT of limitFirst or more.
+func (b *binder) limited(q *ast.Query, rows plan.Node, items []plan.Item) (plan.Node, error) {
 	count, hasCount, err := b.rowCount(q.Limit, "LIMIT")
 	if err != nil {
 		return nil, err
@@ -62,9 +73,14 @@ func (b *binder) limited(q *ast.Query, rows plan.Node) (plan.Node, error) {
 		return nil, err
 	}
 	if !hasCount && !hasOffset {
-		return rows, nil
+		return &plan.Project{Input: rows, Items: items}, nil
 	}
-	return &plan.Limit{Span: q.Paging, Input: rows, Count: count, HasCount: hasCount, Offset: offset}, nil
+	limit := &plan.Limit{Span: q.Paging, Input: rows, Count: count, HasCount: hasCount, Offset: offset}
+	if len(q.OrderBy) > 0 || offset > 0 && (!hasCount || count >= limitFirst) {
+		limit.Input = &plan.Project{Input: rows, Items: items}
+		return limit, nil
+	}
+	return &plan.Project{Input: limit, Items: items}, nil
 }
 
 // rowCount is the number of rows after LIMIT or OFFSET. As in DuckDB, NULL is as
