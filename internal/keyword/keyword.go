@@ -14,6 +14,7 @@
 package keyword
 
 import (
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -160,6 +161,15 @@ func Quote(name string) string {
 		return name
 	}
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+}
+
+// Shown returns name for a message, where it is not SQL: in quotes only if
+// something in it could be taken for a part of the message or breaks the line.
+func Shown(name string) string {
+	if plain(name) {
+		return name
+	}
+	return strconv.Quote(name)
 }
 
 func plain(name string) bool {

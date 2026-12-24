@@ -137,10 +137,12 @@ func TestCheck_RunsQuernInTheTimeZoneOfDuckDB(t *testing.T) {
 	if err := os.WriteFile(h.quern, []byte("#!/bin/sh\nprintf 'z\\n%s\\n' \"$TZ\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	c := &parityCase{Input: jsontext.Value(tasks), SQL: "select current_setting('TimeZone') as z from stdin limit 1", Expect: same}
-	got, err := h.check(t.Context(), c)
-	if err != nil || got != "" {
-		t.Errorf("%v\n%s", err, got)
+	for _, zone := range []string{"", "America/New_York"} {
+		c := &parityCase{Input: jsontext.Value(tasks), SQL: "select current_setting('TimeZone') as z from stdin limit 1", Zone: zone, Expect: same}
+		got, err := h.check(t.Context(), c)
+		if err != nil || got != "" {
+			t.Errorf("%v\n%s", err, got)
+		}
 	}
 }
 

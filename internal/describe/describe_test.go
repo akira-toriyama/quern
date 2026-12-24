@@ -60,7 +60,7 @@ func TestTable(t *testing.T) {
 				t.Fatal(err)
 			}
 			var got bytes.Buffer
-			if _, err := render.TSV(&got, Table(read(t, string(input)))); err != nil {
+			if err := render.Render(Table(read(t, string(input))), render.Format{}).Write(&got); err != nil {
 				t.Fatal(err)
 			}
 			golden := strings.TrimSuffix(file, ".json") + ".tsv"

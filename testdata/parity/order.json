@@ -153,5 +153,12 @@
     "sql": "select id, id from stdin order by alias.id",
     "expect": "same",
     "error": "column-not-found"
+  },
+  {
+    "name": "equal-keys-with-a-limit",
+    "input": [{"id": "a", "n": 1}, {"id": "b", "n": 1}, {"id": "c", "n": 1}, {"id": "d", "n": 0}, {"id": "e", "n": 1}],
+    "sql": "select id, n from stdin order by n limit 5",
+    "expect": "differs: D-007",
+    "returns": {"columns": ["id", "n"], "rows": [["d", 0], ["a", 1], ["b", 1], ["c", 1], ["e", 1]]}
   }
 ]

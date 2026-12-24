@@ -16,9 +16,11 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode"
 
 	"github.com/akira-toriyama/quern"
 	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/render"
 	"github.com/akira-toriyama/quern/internal/version"
 )
 
@@ -49,7 +51,7 @@ GROUP BY yet. Any other SQL that DuckDB runs stops with an unsupported-syntax
 error, and SQL that is wrong with a sql-syntax error.
 
 Usage:
-  quern "<query>"
+  quern [--json] [--short] "<query>"
   quern --help
   quern --version
 
@@ -63,8 +65,27 @@ is written \N. An array or an object is JSON on one line. In any other value,
 a tab, a newline or a backslash is written \t, \n or \\.
 
 Flags:
+  --json          Print one JSON array with an object per row, one row per line
+  --short         Cut each cell to its first %[4]d characters and end it with "…"
   -h, --help      Print this help
   -v, --version   Print the build identity on one line
+
+A flag can stand before or after the query. The query is one argument, so quote
+all of it.
+
+Notes:
+  These lines are on stderr, before the first line of the result:
+
+    rows: 5 of 232, cut by limit 5 (read 1391)
+        always: the rows of the result, and the rows that the input has
+    time zone: Asia/Tokyo, from this machine (set TZ to change it)
+        if another time zone could give another result. TZ takes a name.
+    output: 143 KB, 72%% of it in title; ...
+        if stdout is longer than %[5]d characters
+    {"warning":{"kind":"...","message":"..."}}
+        if something else about the result is easy to miss
+
+  quern answers when the input ends. If that takes more than %[6]v, a line says so.
 
 Errors:
   An error is one line of JSON on stderr, and stdout stays empty:
@@ -72,16 +93,15 @@ Errors:
     {"error":{"kind":"column-not-found","retryable":false,"exit":%[2]d,"message":"..."}}
 
   Branch on "kind". "position" (the byte offset and length in the query),
-  "candidates" and "hint" are present when quern knows them. A warning about
-  a result is one line of JSON on stderr too: {"warning":{"kind":...}}.
+  "candidates" and "hint" are present when quern knows them.
 
 Exit codes:
   %[1]d  ok
   %[2]d  the query, the input or the arguments are wrong
   %[3]d  internal or I/O error
-`, codeOK, codeRejected, codeInternal)
+`, codeOK, codeRejected, codeInternal, render.ShortWidth, shownWhole, patience)
 
-func usageErr(format string, a ...any) error {
+func usageErr(format string, a ...any) *diag.Error {
 	return diag.Errorf(diag.Usage, format, a...)
 }
 
@@ -117,59 +137,116 @@ func execute(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return code
 }
 
+// command is what the arguments ask for.
+type command struct {
+	help, version bool
+	format        quern.Format
+	sql           string
+}
+
+// parse reads the arguments. A flag can be anywhere, and --help wins, then
+// --version. An argument that begins with a dash and has white space in it is
+// the query: no flag has any, and SQL can begin with a comment (-- open tasks).
+func parse(args []string) (command, error) {
+	var c command
+	var queries []string
+	unknown := ""
+	for _, arg := range args {
+		switch {
+		case arg == "-h" || arg == "--help":
+			c.help = true
+		case arg == "-v" || arg == "--version":
+			c.version = true
+		case arg == "--json":
+			c.format.JSON = true
+		case arg == "--short":
+			c.format.Short = true
+		case strings.HasPrefix(arg, "-") && !strings.ContainsFunc(arg, unicode.IsSpace):
+			if unknown == "" {
+				unknown = arg
+			}
+		default:
+			queries = append(queries, arg)
+		}
+	}
+	switch {
+	case c.help || c.version:
+		return c, nil
+	case len(queries) > 1:
+		// It goes before an unknown flag, which can be a part of the query: n = -1.
+		return c, usageErr("quern takes one SQL argument and got %d: quote the whole query with double quotes", len(queries)).
+			WithHint(`quern "select id from stdin"`)
+	case unknown != "":
+		return c, usageErr("unknown flag %q (see quern --help)", unknown)
+	case len(queries) == 0:
+		return c, usageErr("a query is required (see quern --help)")
+	}
+	c.sql = queries[0]
+	return c, nil
+}
+
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	if len(args) == 0 {
-		return usageErr("a query is required (see quern --help)")
+	c, err := parse(args)
+	switch {
+	case err != nil:
+		return err
+	case c.help:
+		return written(io.WriteString(stdout, usage))
+	case c.version:
+		return written(io.WriteString(stdout, "quern "+version.Get().Human()+"\n"))
 	}
-	switch arg := args[0]; {
-	case arg == "-h" || arg == "--help":
-		return printAlone(args, stdout, usage)
-	case arg == "-v" || arg == "--version":
-		return printAlone(args, stdout, "quern "+version.Get().Human()+"\n")
-	case strings.HasPrefix(arg, "-"):
-		return usageErr("unknown flag %q (see quern --help)", arg)
-	case len(args) > 1:
-		return usageErr("unexpected argument %q after the query", args[1])
-	default:
-		return query(arg, stdin, stdout, stderr)
-	}
+	return query(c, stdin, stdout, stderr)
 }
 
-func printAlone(args []string, stdout io.Writer, payload string) error {
-	if len(args) > 1 {
-		return usageErr("unexpected argument %q after %s", args[1], args[0])
+// query runs the query over stdin. Everything that can fail but the writing
+// itself comes before the first byte on stdout, so that a query that fails
+// leaves it empty. The notes on stderr go before it too: a reader who gets only
+// the start of a long output has to see them.
+func query(c command, stdin io.Reader, stdout, stderr io.Writer) error {
+	if isDevice(stdin) {
+		return usageErr("no input: quern reads JSON from a pipe or a redirected file, and standard input is neither").
+			WithHint(`<command> | quern "select id from stdin"`)
 	}
-	return write(stdout, []byte(payload))
-}
-
-// query runs sql over stdin. The result is rendered in full before the first
-// byte reaches stdout, so a query that fails leaves stdout empty.
-func query(sql string, stdin io.Reader, stdout, stderr io.Writer) error {
-	result, err := quern.Run(stdin, sql, quern.Options{})
+	zone, err := findZone(os.Getenv("TZ"), localtime)
 	if err != nil {
 		return err
 	}
-	var out bytes.Buffer
-	if err := result.WriteTSV(&out); err != nil {
+	input := watch(stdin, stderr, patience)
+	result, err := quern.Run(input, c.sql, quern.Options{Zone: zone.loc})
+	input.stop()
+	if err != nil {
 		return err
 	}
-	for _, w := range result.Warnings {
-		writeLine(stderr, warningLine{Warning: warningBody{
-			Kind:       w.Kind,
-			Message:    w.Message,
-			Position:   w.Span,
-			Rows:       w.Rows,
-			Candidates: w.Candidates,
-			Hint:       w.Hint,
-		}})
+	out, err := result.Render(c.format)
+	if err != nil {
+		return err
 	}
-	return write(stdout, out.Bytes())
+	fmt.Fprint(stderr, rowsLine(result))
+	if out.ZoneUsed {
+		fmt.Fprint(stderr, zone.line())
+	}
+	fmt.Fprint(stderr, sizeLine(out.Size, c.format.Short))
+	for _, w := range append(result.Warnings, clipped(out.Report)...) {
+		writeWarning(stderr, w)
+	}
+	return written(0, out.Write(stdout))
 }
 
-// write sends the payload to stdout. Output that cannot be written is an I/O
-// failure, not a mistake in the query.
-func write(stdout io.Writer, payload []byte) error {
-	if _, err := stdout.Write(payload); err != nil {
+// isDevice reports whether r is a terminal or /dev/null, which a command that
+// has no pipe gets as its standard input. A pipe that is empty is neither.
+func isDevice(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+// written turns the outcome of a write to stdout into an error of quern. Output
+// that cannot be written is an I/O failure, not a mistake in the query.
+func written[N int | int64](_ N, err error) error {
+	if err != nil {
 		return diag.Errorf(diag.Internal, "write: %v", err)
 	}
 	return nil
@@ -192,21 +269,6 @@ type errorBody struct {
 	Position   *diag.Span `json:"position,omitempty"`
 	Candidates []string   `json:"candidates,omitempty"`
 	Hint       string     `json:"hint,omitempty"`
-}
-
-// warningLine is the one line of JSON a warning is on stderr, with the fields
-// of an error where they apply.
-type warningLine struct {
-	Warning warningBody `json:"warning"`
-}
-
-type warningBody struct {
-	Kind       diag.WarningKind `json:"kind"`
-	Message    string           `json:"message"`
-	Position   *diag.Span       `json:"position,omitempty"`
-	Rows       int              `json:"rows,omitempty"`
-	Candidates []string         `json:"candidates,omitempty"`
-	Hint       string           `json:"hint,omitempty"`
 }
 
 // writeLine prints v as one line of JSON. <, > and & stay as they are: the

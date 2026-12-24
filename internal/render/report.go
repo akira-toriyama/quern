@@ -8,11 +8,11 @@ import (
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
-// Report is what a writer did to the values that the text does not say. In TSV,
+// Report is what Render did to the values that the text does not say. In TSV,
 // NonFinite, Imprecise and Rounded are about the cells that hold JSON: those of a
 // LIST, a STRUCT, a MAP or a JSON. The other cells are text.
 type Report struct {
-	// Clipped are the cells that ShortTSV or ShortJSON cut. The fields below do
+	// Clipped are the cells that Format.Short cut. The fields below do
 	// not count them, because a cut cell is a string or no longer JSON.
 	Clipped Cells
 	// NonFinite are the cells in which JSON has a string in place of a DOUBLE,

@@ -15,7 +15,7 @@ import (
 	"github.com/akira-toriyama/quern/test/oracle"
 )
 
-func runQuern(ctx context.Context, bin, inputFile, schemaFile, sql string) (*compare.Output, error) {
+func runQuern(ctx context.Context, bin, inputFile, schemaFile, zone, sql string) (*compare.Output, error) {
 	input, err := os.Open(inputFile)
 	if err != nil {
 		return nil, err
@@ -30,7 +30,10 @@ func runQuern(ctx context.Context, bin, inputFile, schemaFile, sql string) (*com
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Stdin = input
-	cmd.Env = append(os.Environ(), "TZ="+oracle.Zone)
+	if zone == "" {
+		zone = oracle.Zone
+	}
+	cmd.Env = append(os.Environ(), "TZ="+zone)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err = cmd.Run()
