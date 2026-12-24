@@ -861,6 +861,8 @@ func (p *parser) name() (ast.Expr, error) {
 		return nil, cannot(t.span, ownSyntax["interval"][0], ownSyntax["interval"][1])
 	case (word == "cast" || word == "try_cast") && after.isOp("("):
 		return p.cast()
+	case word == "extract" && after.isOp("("):
+		return nil, p.extract(t)
 	case ownSyntax[word][0] != "" && after.isOp("("):
 		return nil, cannot(t.span, ownSyntax[word][0], ownSyntax[word][1])
 	}
@@ -876,6 +878,23 @@ func (p *parser) name() (ast.Expr, error) {
 		return nil, diag.Errorf(diag.SQLSyntax, "%s is a keyword and not a function: quern --help lists the functions", strings.ToUpper(t.text)).At(t.span)
 	}
 	return p.column()
+}
+
+// extract is the error for EXTRACT, the token t, which is next. Its advice is
+// about the column of the query where EXTRACT has one, as in extract(year from
+// updated), and else about an example.
+func (p *parser) extract(t token) *diag.Error {
+	instead := ownSyntax["extract"][1]
+	if p.peekAt(3).is("from") && isColumn(p.peekAt(4)) {
+		last := 4
+		for p.peekAt(last+1).isOp(".") && p.peekAt(last+2).isName() {
+			last += 2
+		}
+		if p.peekAt(last + 1).isOp(")") {
+			instead = strings.ReplaceAll(instead, "due", p.text(p.at+4, p.at+last+1))
+		}
+	}
+	return cannot(t.span, ownSyntax["extract"][0], instead)
 }
 
 // column reads a name and the names after its dots.

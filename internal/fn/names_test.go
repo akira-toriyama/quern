@@ -80,3 +80,23 @@ func TestLacking(t *testing.T) {
 		t.Errorf("Lacking(lower) = %v, want nothing", got)
 	}
 }
+
+func TestLack_For(t *testing.T) {
+	for name, l := range lacks {
+		if text := l.For(""); strings.ContainsAny(text, "{}") {
+			t.Errorf("the advice for %s keeps a brace: %s", name, text)
+		}
+	}
+	month, _ := Lacking("month")
+	if got, want := month.For("meta.at"), "substring(meta.at::varchar, 6, 2) is the month of a date as a text, and meta.at >= '2026-01-01' compares"; !strings.HasPrefix(got, want) {
+		t.Errorf("For(meta.at) = %s, want it to start with %s", got, want)
+	}
+	if got, want := month.For(""), "substring(due::varchar, 6, 2) is the month"; !strings.HasPrefix(got, want) {
+		t.Errorf("For() = %s, want it to start with %s", got, want)
+	}
+	for name, want := range map[string]int{"year": 0, "DATE_TRUNC": 1, "arg_max": 1, "max": 0} {
+		if got := LackingArg(name); got != want {
+			t.Errorf("LackingArg(%s) = %d, want %d", name, got, want)
+		}
+	}
+}

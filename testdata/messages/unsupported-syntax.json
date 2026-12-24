@@ -1285,6 +1285,24 @@
       }
     },
     {
+      "name": "function-month",
+      "input": "tasks",
+      "sql": "select id from stdin where month(due) = 12",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot take a part out of a date (month) in this version: substring(due::varchar, 6, 2) is the month of a date as a text, and due >= '2026-01-01' compares without taking it apart. For the rest, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "extract",
+      "input": "tasks",
+      "sql": "select id, extract(year from meta.size) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot take a part out of a date (EXTRACT) in this version: left(meta.size::varchar, 4) is the year of a date as a text, and meta.size >= '2026-01-01' compares without taking it apart. For the rest, use jq or DuckDB"
+      }
+    },
+    {
       "name": "function-date-part",
       "input": "tasks",
       "sql": "select date_part('month', due) from stdin",
@@ -1299,7 +1317,7 @@
       "sql": "select date_trunc('month', due) from stdin",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot cut a time to a unit (date_trunc) in this version: updated::date cuts it to the day. For any other unit, use jq or DuckDB"
+        "message": "quern cannot cut a time to a unit (date_trunc) in this version: due::date cuts it to the day. For any other unit, use jq or DuckDB"
       }
     },
     {
@@ -1308,7 +1326,7 @@
       "sql": "select strftime(due, '%Y-%m') from stdin",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot write a time in a format (strftime) in this version: left(updated::varchar, 10) is its day as a text. For any other format, use jq or DuckDB"
+        "message": "quern cannot write a time in a format (strftime) in this version: left(due::varchar, 10) is its day as a text. For any other format, use jq or DuckDB"
       }
     },
     {
@@ -1368,7 +1386,7 @@
       "sql": "select count(n) from stdin",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot compute one value from many rows (count) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 3 (read 10)\". where a is not null finds the rows that count(a) counts"
+        "message": "quern cannot compute one value from many rows (count) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 3 (read 10)\". where n is not null finds the rows that count(n) counts"
       }
     },
     {

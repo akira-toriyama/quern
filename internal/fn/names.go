@@ -162,7 +162,8 @@ func Instead(name string) (Replacement, bool) {
 type Lack struct {
 	// What completes "quern cannot": what the function does.
 	What string
-	// Instead says what to do.
+	// Instead says what to do. A name in braces, as in {due}::date, is an example
+	// that stands for an argument of the call: For puts the argument there.
 	Instead string
 	// DuckDB says that DuckDB has the function, as in Replacement.
 	DuckDB bool
@@ -172,11 +173,14 @@ type Lack struct {
 const (
 	noChoice  = "coalesce(a, b) puts b in place of a NULL. For any other choice, " + diag.Elsewhere
 	noClock   = "write the day itself, as in due < '2026-12-31'"
-	noPart    = "left(due::varchar, 4) is the year of a date as a text, and due >= '2026-01-01' compares without taking it apart. For the rest, " + diag.Elsewhere
+	noPart    = "left({due}::varchar, 4) is the year of a date as a text, and " + compared
+	noMonth   = "substring({due}::varchar, 6, 2) is the month of a date as a text, and " + compared
+	noDay     = "substring({due}::varchar, 9, 2) is the day of a date as a text, and " + compared
+	compared  = "{due} >= '2026-01-01' compares without taking it apart. For the rest, " + diag.Elsewhere
 	noJSON    = "print the values as columns, or use jq to build JSON"
 	oneValue  = "compute one value from many rows"
 	noCount   = `the line "rows:" on stderr has the number of rows that a query finds, as "rows: 3 (read 10)"`
-	noExtreme = "order by n limit 1 puts the row with the smallest n first, and order by n desc limit 1 the one with the largest. For the value alone, " + diag.Elsewhere
+	noExtreme = "order by {n} limit 1 puts the row with the smallest {n} first, and order by {n} desc limit 1 the one with the largest. For the value alone, " + diag.Elsewhere
 )
 
 // lacks has the functions that a query is most likely to call and that quern has
@@ -190,17 +194,17 @@ var lacks = map[string]Lack{
 	"current_localtimestamp": {"tell the time", noClock, true}, "get_current_time": {"tell the time", noClock, true},
 	"getdate": {"tell the time", noClock, false}, "sysdate": {"tell the time", noClock, false},
 
-	"year": {"take a part out of a date", noPart, true}, "month": {"take a part out of a date", noPart, true},
-	"day": {"take a part out of a date", noPart, true}, "hour": {"take a part out of a date", noPart, true},
+	"year": {"take a part out of a date", noPart, true}, "month": {"take a part out of a date", noMonth, true},
+	"day": {"take a part out of a date", noDay, true}, "hour": {"take a part out of a date", noPart, true},
 	"minute": {"take a part out of a date", noPart, true}, "second": {"take a part out of a date", noPart, true},
 	"date_part": {"take a part out of a date", noPart, true}, "datepart": {"take a part out of a date", noPart, true},
 	"dayofweek": {"take a part out of a date", noPart, true}, "weekday": {"take a part out of a date", noPart, true},
-	"dayofmonth": {"take a part out of a date", noPart, true}, "dayofyear": {"take a part out of a date", noPart, true},
+	"dayofmonth": {"take a part out of a date", noDay, true}, "dayofyear": {"take a part out of a date", noPart, true},
 	"week": {"take a part out of a date", noPart, true}, "quarter": {"take a part out of a date", noPart, true},
 	"epoch": {"take a part out of a date", noPart, true}, "epoch_ms": {"take a part out of a date", noPart, true},
-	"date_trunc": {"cut a time to a unit", "updated::date cuts it to the day. For any other unit, " + diag.Elsewhere, true},
-	"datetrunc":  {"cut a time to a unit", "updated::date cuts it to the day. For any other unit, " + diag.Elsewhere, true},
-	"strftime":   {"write a time in a format", "left(updated::varchar, 10) is its day as a text. For any other format, " + diag.Elsewhere, true},
+	"date_trunc": {"cut a time to a unit", "{updated}::date cuts it to the day. For any other unit, " + diag.Elsewhere, true},
+	"datetrunc":  {"cut a time to a unit", "{updated}::date cuts it to the day. For any other unit, " + diag.Elsewhere, true},
+	"strftime":   {"write a time in a format", "left({updated}::varchar, 10) is its day as a text. For any other format, " + diag.Elsewhere, true},
 	"date_diff":  {"calculate with dates", "compare with the day itself, as in due < '2026-12-31'. For a length of time, " + diag.Elsewhere, true},
 	"datediff":   {"calculate with dates", "compare with the day itself, as in due < '2026-12-31'. For a length of time, " + diag.Elsewhere, true},
 	"date_add":   {"calculate with dates", "compare with the day itself, as in due < '2026-12-31'. For a length of time, " + diag.Elsewhere, true},
@@ -211,7 +215,7 @@ var lacks = map[string]Lack{
 	"json_array": {"build JSON", noJSON, true}, "json_group_array": {"build JSON", noJSON, true}, "json_group_object": {"build JSON", noJSON, true},
 	"struct_pack": {"build JSON", noJSON, true}, "json_build_object": {"build JSON", noJSON, false},
 
-	"count":    {oneValue, noCount + ". where a is not null finds the rows that count(a) counts", true},
+	"count":    {oneValue, noCount + ". where {a} is not null finds the rows that count({a}) counts", true},
 	"count_if": {oneValue, noCount, true},
 	"min":      {oneValue, noExtreme, true}, "max": {oneValue, noExtreme, true},
 	"arg_min": {oneValue, noExtreme, true}, "arg_max": {oneValue, noExtreme, true}, "min_by": {oneValue, noExtreme, true}, "max_by": {oneValue, noExtreme, true},
@@ -234,4 +238,37 @@ var lacks = map[string]Lack{
 func Lacking(name string) (Lack, bool) {
 	l, ok := lacks[strings.ToLower(name)]
 	return l, ok
+}
+
+// For returns Instead with arg, an argument as the query has it, in the place of
+// each example. With "" the examples stay, without their braces.
+func (l Lack) For(arg string) string {
+	var b strings.Builder
+	rest := l.Instead
+	for {
+		before, after, found := strings.Cut(rest, "{")
+		example, tail, closed := strings.Cut(after, "}")
+		if !found || !closed {
+			b.WriteString(rest)
+			return b.String()
+		}
+		b.WriteString(before)
+		if arg == "" {
+			b.WriteString(example)
+		} else {
+			b.WriteString(arg)
+		}
+		rest = tail
+	}
+}
+
+// LackingArg returns the index of the argument that the advice for the function
+// name is about: the first one, or the second one where a unit or the value to
+// return goes first, as in date_trunc('day', updated) and arg_max(id, n).
+func LackingArg(name string) int {
+	switch strings.ToLower(name) {
+	case "date_part", "datepart", "date_trunc", "datetrunc", "arg_min", "arg_max", "min_by", "max_by":
+		return 1
+	}
+	return 0
 }
