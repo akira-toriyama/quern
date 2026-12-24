@@ -23,6 +23,13 @@ type compiler struct {
 	run *run
 	// width is the number of columns of a row.
 	width int
+	// notFirst says that the expression is in a side of an AND or OR that is not
+	// its first one, in an argument of COALESCE that is not its first one, or
+	// below one of these. DuckDB leaves an IN there as it is
+	// (InClauseRewriter::VisitExpression in src/optimizer/in_clause_rewriter.cpp).
+	// The sides of an AND at the top of a condition are each a filter of their
+	// own, and none of them is such a side.
+	notFirst bool
 }
 
 func (r *run) compiler(input plan.Node) compiler {
@@ -51,10 +58,7 @@ func (c compiler) compile(e plan.Expr) (evaluator, error) {
 	case *plan.Compare:
 		return c.compare(e)
 	case *plan.Logic:
-		if reduced := c.reduce(e); reduced != plan.Expr(e) {
-			return c.compile(reduced)
-		}
-		return c.logic(e)
+		return c.reduced(c.reduce(e))
 	case *plan.Not:
 		return c.map1(e.X, value.Not)
 	case *plan.IsNull:
@@ -239,20 +243,41 @@ func (c compiler) reduce(e plan.Expr) plan.Expr {
 	return &plan.Logic{Span: logic.Span, Op: logic.Op, Left: left, Right: right}
 }
 
-// fold returns the value of e, if e reads no column and has a value. Its error is
-// not one of the run: the query fails with it only if a row needs e.
+// folded is the value of an expression that reads no column, if it has one.
+type folded struct {
+	v  value.Value
+	ok bool
+}
+
+// fold returns the value of e, which reduce returned, if e reads no column and
+// has a value. Its error is not one of the run: the query fails with it only if a
+// row needs e.
+//
+// An IN in e computes every entry (notFirst), wherever e stands: DuckDB folds
+// before it writes any IN as comparisons.
+//
+// The run keeps the answer. An AND or an OR below another expression, as in
+// `null or not (null or not (…))`, is folded as a side and reduced again where
+// its value is wanted, and would take twice as long with each such level.
 func (c compiler) fold(e plan.Expr) (value.Value, bool) {
 	if !foldable(e) {
 		return value.Null, false
 	}
+	if was, ok := c.run.folds[e]; ok {
+		return was.v, was.ok
+	}
+	if c.run.folds == nil {
+		c.run.folds = map[plan.Expr]folded{}
+	}
 	scratch := *c.run
 	scratch.ofQuery = nil
-	eval, err := compiler{run: &scratch, width: c.width}.compile(e)
-	if err != nil {
-		return value.Null, false
+	var is folded
+	if eval, err := (compiler{run: &scratch, width: c.width, notFirst: true}).reduced(e); err == nil {
+		is.v, err = eval(nil)
+		is.ok = err == nil
 	}
-	v, err := eval(nil)
-	return v, err == nil
+	c.run.folds[e] = is
+	return is.v, is.ok
 }
 
 func (c compiler) field(e *plan.Field) (evaluator, error) {
@@ -583,17 +608,31 @@ func (c compiler) converted(e plan.Expr, eval evaluator, to value.Type) evaluato
 	return out
 }
 
-// logic is AND and OR where their value is wanted. condition has the other way
-// to compute them.
-func (c compiler) logic(e *plan.Logic) (evaluator, error) {
-	sides, err := c.compileAll(e.Left, e.Right)
+// reduced compiles what reduce returned, where the value of an AND or an OR is
+// wanted. condition has the other way to compute them.
+//
+// It does not call compile for an AND or an OR in a side: that would reduce the
+// side again, and fold calls this for each side that reads no column. A chain of
+// such sides that have no value, as in `a or (null or null or …)`, would then
+// take twice as long with each side more.
+func (c compiler) reduced(e plan.Expr) (evaluator, error) {
+	logic, ok := e.(*plan.Logic)
+	if !ok {
+		return c.compile(e)
+	}
+	left, err := c.reduced(logic.Left)
 	if err != nil {
 		return nil, err
 	}
-	if e.Op == plan.Or {
-		return map2(sides[0], sides[1], value.Or), nil
+	c.notFirst = true
+	right, err := c.reduced(logic.Right)
+	if err != nil {
+		return nil, err
 	}
-	return map2(sides[0], sides[1], value.And), nil
+	if logic.Op == plan.Or {
+		return map2(left, right, value.Or), nil
+	}
+	return map2(left, right, value.And), nil
 }
 
 // condition compiles the condition of a filter. It differs from compile in the
@@ -647,7 +686,8 @@ func lazyIn(e *plan.In, at place) bool {
 }
 
 // asComparisons reports whether DuckDB writes the IN as one comparison for each
-// entry. It does not for five entries or more that are all foldable.
+// entry, where it looks at the IN at all (compiler.notFirst): it does not for
+// five entries or more that are all foldable.
 func asComparisons(e *plan.In) bool {
 	const lookup = 5
 	return len(e.List) < lookup || slices.ContainsFunc(e.List, func(entry plan.Expr) bool { return !foldable(entry) })
@@ -655,6 +695,9 @@ func asComparisons(e *plan.In) bool {
 
 // part compiles a part of a condition that stands at a place in it.
 func (c compiler) part(e plan.Expr, at place) (evaluator, error) {
+	if at == later {
+		c.notFirst = true
+	}
 	var logic *plan.Logic
 	switch e := e.(type) {
 	case *plan.In:
@@ -735,9 +778,11 @@ func (c compiler) in(e *plan.In, lazy bool) (evaluator, error) {
 			}
 		}
 	}
-	if alwaysNull(e.X) && asComparisons(e) {
-		// Each comparison is NULL before its entry is computed. A table of the
-		// entries is built before X is looked up, so an entry of it can fail.
+	if alwaysNull(e.X) && asComparisons(e) && !c.notFirst {
+		// Each comparison is NULL before its entry is computed. An IN that DuckDB
+		// leaves as it is computes every entry, so an entry of it can fail: a
+		// table of the entries is built before X is looked up, and where DuckDB
+		// does not look at the IN, each entry is computed with X.
 		return null, nil
 	}
 	return func(row []value.Value) (value.Value, error) {
@@ -798,9 +843,18 @@ func (c compiler) call(e *plan.Call) (evaluator, error) {
 	if e.Impl.Scalar == nil {
 		return nil, diag.Cannot(e.Span, "compute one value from many rows ("+e.Func.Name+")", diag.Elsewhere)
 	}
-	args, err := c.compileAll(e.Args...)
-	if err != nil {
-		return nil, err
+	rest := c
+	rest.notFirst = c.notFirst || e.Func.Name == "coalesce"
+	args := make([]evaluator, len(e.Args))
+	for i, arg := range e.Args {
+		of := c
+		if i > 0 {
+			of = rest
+		}
+		var err error
+		if args[i], err = of.compile(arg); err != nil {
+			return nil, err
+		}
 	}
 	// Without a column among the arguments, no row is to blame for an error.
 	ofQuery, slot := !slices.ContainsFunc(e.Args, func(arg plan.Expr) bool { return !constant(arg) }), len(c.run.ofQuery)

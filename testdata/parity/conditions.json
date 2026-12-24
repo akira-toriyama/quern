@@ -237,6 +237,79 @@
     "expect": "same"
   },
   {
+    "name": "null-column-in-a-list-that-fails-in-the-first-side-of-an-or",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id from stdin where nc in (x::date::varchar, 'a') or id = 'r2'",
+    "expect": "same"
+  },
+  {
+    "name": "null-column-in-a-list-that-fails-in-the-second-side-of-an-or",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id from stdin where id = 'r2' or nc in (x::date::varchar, 'a')",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "null-column-not-in-a-list-that-fails-in-the-second-side-of-an-and",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id from stdin where id = 'r1' and (id = 'r9' or nc not in (x::date::varchar))",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "null-column-in-a-list-that-fails-in-the-second-side-as-a-value",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id, (id = 'r2' or nc in (x::date::varchar, 'a')) as r from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "null-column-in-a-list-that-fails-in-the-first-side-as-a-value",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id, (nc in (x::date::varchar, 'a') or id = 'r2') as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "null-column-in-a-list-that-fails-below-the-second-side-in-a-sort-key",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id from stdin order by id = 'r2' or coalesce(nc in (x::date::varchar, 'a'), false), id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "null-column-in-a-list-that-fails-in-the-first-argument-of-coalesce",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id from stdin where coalesce(nc in (x::date::varchar, 'a'), id = 'r2')",
+    "expect": "same"
+  },
+  {
+    "name": "null-column-in-a-list-that-fails-in-the-second-argument-of-coalesce",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id, coalesce(nc = 'zz', nc in (x::date::varchar, 'a')) as r from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "null-column-in-a-list-that-fails-beside-a-comparison",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id from stdin where (id = 'r9') = (nc in (x::date::varchar, 'a'))",
+    "expect": "same"
+  },
+  {
+    "name": "null-in-constants-of-which-one-fails-in-the-second-side-of-an-or",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id from stdin where id = 'r2' or (null in (cast('zz' as date)::varchar, 'a')) is null",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "null-in-constants-of-which-one-fails-before-an-in-that-does-not-stop",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id from stdin where (null in (cast('zz' as date)::varchar, 'a')) is not null or id in ('r1', x::date::varchar)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
     "name": "null-column-in-five-constants-of-which-one-fails",
     "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
     "sql": "select id from stdin where nc in (cast('zz' as date)::varchar, 'a', 'b', 'c', 'd')",

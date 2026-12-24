@@ -1083,9 +1083,9 @@ quern   [{"t":null}]
 - One such part is the `and` in `(a and b) or a`. Another is the rest of a list after `in`, if the value and one element
   are the same constant. If that `in` is the condition of `WHERE` and the constant stands before the conversion, quern
   runs the query too: `in` stops there at the first element that is equal, as in DuckDB.
-- A side of `and` or `or` that reads no column is not such a part: quern takes it out as DuckDB does. If it decides the
-  result, as in `x or true` and `x and false`, the other side is not computed, and a conversion in it does not stop the
-  query.
+- A side of `and` or `or` that reads no column and is TRUE or FALSE is not such a part: quern takes it out as DuckDB
+  does. If it decides the result, as in `x or true` and `x and false`, the other side is not computed, and a conversion
+  in it does not stop the query.
 
 ```text
 input   [{"id":"r1","x":"2026-01-08"},{"id":"r2","x":"no"}]
