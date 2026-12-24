@@ -4,7 +4,8 @@
 //
 // The text never depends on where it goes: no colour, no alignment, no row
 // left out, whether the writer is a terminal or a pipe. What a reader cannot
-// tell from the text alone is in the Report that each writer returns.
+// tell from the text alone is in the Output that Render returns, before any of
+// the text is written.
 //
 // Both formats print a value the same way:
 //
@@ -24,100 +25,204 @@
 package render
 
 import (
-	"bytes"
 	"encoding/json/jsontext"
 	"io"
 	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
-// ShortWidth is how many characters ShortTSV and ShortJSON keep of a cell that
-// has more. A character is a Unicode code point. 40 stands until it is measured
+// ShortWidth is how many characters Format.Short keeps of a cell that has more. A character is a Unicode code point. 40 stands until it is measured
 // on real output.
 const ShortWidth = 40
 
-// TSV writes t as tab-separated lines: the column names, then one line per
-// row. NULL is written \N, as in PostgreSQL's COPY. A line break always ends a
-// row and a tab always ends a cell: inside a name or a string, a tab, a newline,
-// a carriage return and a backslash are written \t, \n, \r and \\, the escapes
-// of jq's @tsv, so no string is written \N.
-// The JSON of a LIST, a STRUCT, a MAP or a JSON is written as it is, so that
-// `cut -f2 | jq .` reads it: JSON has those escapes itself, and value.JSON is
-// on one line. A table with no columns writes nothing.
+// Format says how a table is written. The zero value is TSV.
 //
-// The whole text reaches w in one Write, so a failure leaves w with all of the
-// result or none of it. The error is the writer's own, and the Report is then
-// empty.
-func TSV(w io.Writer, t value.Table) (Report, error) {
-	return writeTSV(w, t, 0)
+// TSV has a line with the column names, then one line per row. NULL is written
+// \N, as in PostgreSQL's COPY. A line break always ends a row and a tab always
+// ends a cell: inside a name or a string, a tab, a newline, a carriage return
+// and a backslash are written \t, \n, \r and \\, the escapes of jq's @tsv, so
+// no string is written \N. The JSON of a LIST, a STRUCT, a MAP or a JSON is
+// written as it is, so that `cut -f2 | jq .` reads it: JSON has those escapes
+// itself, and value.JSON is on one line. A table with no columns writes
+// nothing.
+type Format struct {
+	// JSON writes one JSON array with an object per row, one row per line. A
+	// table with two columns of one name gives objects that have a key twice, so
+	// the caller refuses such a table first.
+	//
+	// The output is always standard JSON (RFC 8259), so it differs from what
+	// DuckDB 2.0.1 prints with -json:
+	//
+	//   - A number of any type is a JSON number with all of its digits, and the
+	//     Report counts those that a reader may round. With -json, a column of
+	//     HUGEINT, UHUGEINT, BIGNUM or DECIMAL is strings, and sum(n) is a HUGEINT:
+	//     jq would compare it as text.
+	//   - A DOUBLE that is not finite is the string "NaN", "Infinity" or
+	//     "-Infinity", and the Report counts its cell. -json writes the bare word.
+	//     A number of the input that no DOUBLE holds, such as 1e400, stays a number.
+	//   - A NULL in a list of JSON is null. -json writes NULL.
+	JSON bool
+	// Short cuts each cell of more than ShortWidth characters to its first
+	// ShortWidth and ends it with "…". The characters are counted before the
+	// escapes of TSV, so a cut never splits one of those. In JSON a cut cell is a
+	// string whatever its type, so the output stays JSON: a long list becomes the
+	// first ShortWidth characters of its text and "…". The column names are not
+	// cut.
+	Short bool
 }
 
-// ShortTSV is TSV with each cell of more than ShortWidth characters cut to its
-// first ShortWidth and ended with "…". The characters are counted before the
-// escapes of TSV, so a cut never splits one of those. The column names are not
-// cut.
-func ShortTSV(w io.Writer, t value.Table) (Report, error) {
-	return writeTSV(w, t, ShortWidth)
+// chunkSize is how much text is put together before it is written. A row is
+// never split, so a chunk with a long row is larger.
+const chunkSize = 1 << 20
+
+// Output is a table as text that is not written yet.
+type Output struct {
+	Report Report
+	Size   Size
+	// ZoneUsed says that the text has a computed TIMESTAMPTZ, which is printed in
+	// the time zone of the table.
+	ZoneUsed bool
+
+	table  value.Table
+	format Format
+	// text is all of the text if it fits in one chunk, and otherwise nil.
+	text []byte
 }
 
-// JSON writes t as one JSON array with an object per row, one row per line.
-// Like TSV, it makes one Write and returns the writer's own error.
-//
-// The output is always standard JSON (RFC 8259), so it differs from what DuckDB
-// 2.0.1 prints with -json:
-//
-//   - A number of any type is a JSON number with all of its digits, and the
-//     Report counts those that a reader may round. With -json, a column of
-//     HUGEINT, UHUGEINT, BIGNUM or DECIMAL is strings, and sum(n) is a HUGEINT:
-//     jq would compare it as text.
-//   - A DOUBLE that is not finite is the string "NaN", "Infinity" or
-//     "-Infinity", and the Report counts its cell. -json writes the bare word.
-//     A number of the input that no DOUBLE holds, such as 1e400, stays a number.
-//   - A NULL in a list of JSON is null. -json writes NULL.
-func JSON(w io.Writer, t value.Table) (Report, error) {
-	return writeJSON(w, t, 0)
+// Size is how long the text is.
+type Size struct {
+	Bytes, Characters int64
+	// Column is the name of the column that takes the most of the text, and
+	// InColumn how many bytes that is, in JSON with the name in each row.
+	Column   string
+	InColumn int64
 }
 
-// ShortJSON is JSON with the cells cut that ShortTSV cuts. A cut cell is a
-// string whatever its type, so the output stays JSON: a long list becomes the
-// first ShortWidth characters of its text and "…".
-func ShortJSON(w io.Writer, t value.Table) (Report, error) {
-	return writeJSON(w, t, ShortWidth)
-}
-
-func writeTSV(w io.Writer, t value.Table, width int) (Report, error) {
-	if len(t.Columns) == 0 {
-		return Report{}, nil
+// Render makes the text of t and says what is in it. A text that is longer than
+// chunkSize is not kept, because it can take as much memory as the table: Write
+// then makes it a second time, piece by piece.
+func Render(t value.Table, f Format) *Output {
+	p := newPrinter(t, f)
+	var text []byte
+	kept := true
+	_ = p.table(t, func(chunk []byte, last bool) error {
+		p.size.Bytes += int64(len(chunk))
+		p.size.Characters += int64(utf8.RuneCount(chunk))
+		kept = kept && last
+		text = chunk
+		return nil
+	})
+	if !kept {
+		text = nil
 	}
-	p := newPrinter(t, width)
-	var out bytes.Buffer
-	for i, col := range t.Columns {
-		writeCell(&out, i, escapes.Replace(col.Name))
-	}
-	out.WriteByte('\n')
-	for _, row := range t.Rows {
-		for i, v := range row {
-			if v.IsNull() {
-				writeCell(&out, i, `\N`)
-				continue
-			}
-			text, cut := p.clip(i, p.text(t.Columns[i].Type, v))
-			if !isJSON(v) {
-				text = escapes.Replace(text)
-			} else if !cut {
-				p.inspect(i, v)
-			}
-			writeCell(&out, i, text)
+	for i, bytes := range p.inColumn {
+		if bytes > p.size.InColumn {
+			p.size.Column, p.size.InColumn = t.Columns[i].Name, bytes
 		}
-		out.WriteByte('\n')
 	}
-	if _, err := w.Write(out.Bytes()); err != nil {
-		return Report{}, err
+	return &Output{Report: p.report(), Size: p.size, ZoneUsed: p.zoneUsed, table: t, format: f, text: text}
+}
+
+// Write writes the text to w. The only thing that can fail is w, and the error
+// is its own. A text of up to chunkSize reaches w in one call, and a longer one
+// in several that each end with a row.
+func (o *Output) Write(w io.Writer) error {
+	write := func(chunk []byte, _ bool) error {
+		_, err := w.Write(chunk)
+		return err
 	}
-	return p.report(), nil
+	switch {
+	case o.Size.Bytes == 0:
+		return nil
+	case o.text != nil:
+		return write(o.text, true)
+	}
+	return newPrinter(o.table, o.format).table(o.table, write)
+}
+
+// table makes the text of t and passes it to flush in chunks, which are valid
+// until flush returns. last marks the end.
+func (p *printer) table(t value.Table, flush func(chunk []byte, last bool) error) error {
+	row, end := p.tsvRow, ""
+	var out []byte
+	if p.format.JSON {
+		row, end = p.jsonRow, "]\n"
+		out = append(out, '[')
+	} else {
+		if len(t.Columns) == 0 {
+			return nil
+		}
+		for i, col := range t.Columns {
+			out = append(tab(out, i), escapes.Replace(col.Name)...)
+		}
+		out = append(out, '\n')
+	}
+	for i, cells := range t.Rows {
+		out = row(out, i, cells)
+		if len(out) >= chunkSize && i < len(t.Rows)-1 {
+			if err := flush(out, false); err != nil {
+				return err
+			}
+			out = out[:0]
+		}
+	}
+	return flush(append(out, end...), true)
+}
+
+// tab begins the cell of column i.
+func tab(out []byte, i int) []byte {
+	if i > 0 {
+		out = append(out, '\t')
+	}
+	return out
+}
+
+func (p *printer) tsvRow(out []byte, _ int, row []value.Value) []byte {
+	for i, v := range row {
+		out = tab(out, i)
+		from := len(out)
+		out = p.tsvCell(out, i, v)
+		p.inColumn[i] += int64(len(out) - from)
+	}
+	return append(out, '\n')
+}
+
+func (p *printer) tsvCell(out []byte, col int, v value.Value) []byte {
+	typ := p.columns[col].Type
+	switch {
+	case v.IsNull():
+		return append(out, `\N`...)
+	case !isJSON(v):
+		text, _ := p.clip(col, p.text(typ, v))
+		return append(out, escapes.Replace(text)...)
+	case p.format.Short:
+		if text, cut := p.clip(col, p.text(typ, v)); cut {
+			return append(out, text...)
+		}
+	}
+	p.inspect(col, v)
+	return p.appendValue(out, typ, v)
+}
+
+func (p *printer) jsonRow(out []byte, r int, row []value.Value) []byte {
+	if r > 0 {
+		out = append(out, ",\n"...)
+	}
+	out = append(out, '{')
+	for i, v := range row {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		from := len(out)
+		out = append(appendString(out, p.columns[i].Name), ':')
+		out = p.jsonCell(out, i, v)
+		p.inColumn[i] += int64(len(out) - from)
+	}
+	return append(out, '}')
 }
 
 var escapes = strings.NewReplacer(`\`, `\\`, "\t", `\t`, "\n", `\n`, "\r", `\r`)
@@ -131,69 +236,41 @@ func isJSON(v value.Value) bool {
 	return false
 }
 
-func writeCell(out *bytes.Buffer, i int, text string) {
-	if i > 0 {
-		out.WriteByte('\t')
-	}
-	out.WriteString(text)
-}
-
-func writeJSON(w io.Writer, t value.Table, width int) (Report, error) {
-	p := newPrinter(t, width)
-	out := []byte{'['}
-	for r, row := range t.Rows {
-		if r > 0 {
-			out = append(out, ",\n"...)
-		}
-		out = append(out, '{')
-		for i, v := range row {
-			if i > 0 {
-				out = append(out, ',')
-			}
-			out = appendString(out, t.Columns[i].Name)
-			out = append(out, ':')
-			out = p.appendCell(out, i, v)
-		}
-		out = append(out, '}')
-	}
-	out = append(out, "]\n"...)
-	if _, err := w.Write(out); err != nil {
-		return Report{}, err
-	}
-	return p.report(), nil
-}
-
 // printer turns the values of one table into text.
 type printer struct {
 	columns []value.Field
 	zone    *time.Location
-	// width is the number of characters after which a cell is cut, or 0 to cut
-	// none.
-	width int
+	format  Format
+
+	size Size
+	// inColumn is how many bytes each column takes.
+	inColumn []int64
+	zoneUsed bool
 	// The parts of the Report.
 	clipped, nonFinite, imprecise tally
 	rounded                       *Rounded
 }
 
-func newPrinter(t value.Table, width int) *printer {
+func newPrinter(t value.Table, f Format) *printer {
 	zone := t.Zone
 	if zone == nil {
 		zone = time.UTC
 	}
 	return &printer{
-		columns: t.Columns, zone: zone, width: width,
-		clipped: make(tally, len(t.Columns)), nonFinite: make(tally, len(t.Columns)), imprecise: make(tally, len(t.Columns)),
+		columns: t.Columns, zone: zone, format: f,
+		inColumn: make([]int64, len(t.Columns)),
+		clipped:  make(tally, len(t.Columns)), nonFinite: make(tally, len(t.Columns)), imprecise: make(tally, len(t.Columns)),
 	}
 }
 
 // clip cuts the text of a cell in column col and reports whether it did.
 func (p *printer) clip(col int, text string) (string, bool) {
-	if p.width == 0 {
+	if !p.format.Short {
 		return text, false
 	}
 	n := 0
 	for at := range text {
-		if n == p.width {
+		if n == ShortWidth {
 			p.clipped[col]++
 			return text[:at] + "…", true
 		}
@@ -235,6 +312,7 @@ func (p *printer) rfc3339(v value.Value) string {
 	if v.Kind() == value.KindTimestamp {
 		return at.Format("2006-01-02T15:04:05.999999")
 	}
+	p.zoneUsed = true
 	// An offset in RFC 3339 has no seconds. DuckDB reads one that has them, so
 	// a table can have such a zone: in UTC the instant stays right.
 	if _, offset := at.In(p.zone).Zone(); offset%60 == 0 {
@@ -243,10 +321,9 @@ func (p *printer) rfc3339(v value.Value) string {
 	return at.Format(time.RFC3339Nano)
 }
 
-// appendCell appends a cell of JSON, and counts it for the Report.
-func (p *printer) appendCell(out []byte, col int, v value.Value) []byte {
+func (p *printer) jsonCell(out []byte, col int, v value.Value) []byte {
 	typ := p.columns[col].Type
-	if p.width > 0 {
+	if p.format.Short {
 		if text, cut := p.clip(col, p.text(typ, v)); cut {
 			return appendString(out, text)
 		}

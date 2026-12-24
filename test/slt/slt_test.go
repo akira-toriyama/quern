@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/akira-toriyama/quern"
 	"github.com/akira-toriyama/quern/internal/diag"
@@ -20,12 +22,13 @@ import (
 
 var onlyStage = flag.Int("stage", 0, "run the queries of this stage alone, and print each one that quern does not answer")
 
-// quern reads the time zone when it first needs one.
-func TestMain(m *testing.M) {
-	flag.Parse()
-	os.Setenv("TZ", oracle.Zone)
-	os.Exit(m.Run())
-}
+var zone = sync.OnceValue(func() *time.Location {
+	loc, err := time.LoadLocation(oracle.Zone)
+	if err != nil {
+		panic(err)
+	}
+	return loc
+})
 
 // The outcomes of a query. The last two are defects of quern.
 const (
@@ -163,7 +166,7 @@ func TestSLT(t *testing.T) {
 
 // ask runs c on quern and returns the outcome and the message of the error.
 func ask(input []byte, c Case) (outcome, message string) {
-	res, err := quern.Run(strings.NewReader(string(input)), c.SQL, quern.Options{})
+	res, err := quern.Run(strings.NewReader(string(input)), c.SQL, quern.Options{Zone: zone()})
 	if err != nil {
 		de, ok := err.(*quern.Error)
 		switch {
@@ -177,7 +180,7 @@ func ask(input []byte, c Case) (outcome, message string) {
 		return stopped, string(de.Kind) + ": " + de.Message
 	}
 	if c.Fails {
-		return ranAnyway, fmt.Sprintf("%d rows", res.Rows())
+		return ranAnyway, fmt.Sprintf("%d rows", res.Rows)
 	}
 	return answered, ""
 }

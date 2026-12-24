@@ -4,7 +4,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/plan"
@@ -52,7 +51,7 @@ func text(t value.Table) string {
 	return strings.Join(lines, "\n")
 }
 
-func TestRun_Project(t *testing.T) {
+func TestExecute_Project(t *testing.T) {
 	cases := []struct {
 		name string
 		root plan.Node
@@ -80,15 +79,15 @@ func TestRun_Project(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, warnings, err := Run(&plan.Query{Root: c.root}, c.in)
+			got, err := Execute(&plan.Query{Root: c.root}, c.in, nil)
 			if err != nil {
-				t.Fatalf("Run: %v", err)
+				t.Fatalf("Execute: %v", err)
 			}
-			if len(warnings) != 0 {
-				t.Errorf("warnings = %+v, want none", warnings)
+			if len(got.Warnings) != 0 {
+				t.Errorf("warnings = %+v, want none", got.Warnings)
 			}
-			if text(got) != c.want {
-				t.Errorf("result:\n%s\nwant:\n%s", text(got), c.want)
+			if text(got.Table) != c.want {
+				t.Errorf("result:\n%s\nwant:\n%s", text(got.Table), c.want)
 			}
 		})
 	}
@@ -118,6 +117,13 @@ func TestExecute_FilterSortLimit(t *testing.T) {
 			}
 			if text(got.Table) != c.want || got.Matched != c.wantMatched {
 				t.Errorf("result:\n%s\nmatched %d, want:\n%s\nmatched %d", text(got.Table), got.Matched, c.want, c.wantMatched)
+			}
+			var limit *plan.Limit
+			if l, ok := c.root.(*plan.Project).Input.(*plan.Limit); ok {
+				limit = l
+			}
+			if got.Limit != limit {
+				t.Errorf("Limit = %+v, want %+v", got.Limit, limit)
 			}
 		})
 	}
@@ -220,29 +226,16 @@ func TestExecute_ZoneUsed(t *testing.T) {
 	}
 }
 
-// The renderer prints a computed TIMESTAMPTZ in the zone of the input.
-func TestRun_KeepsTheZoneOfTheInput(t *testing.T) {
-	in := board
-	in.Zone = time.FixedZone("", 9*60*60)
-	got, _, err := Run(&plan.Query{Root: project(scan(), 0)}, in)
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if got.Zone != in.Zone {
-		t.Errorf("Zone = %v, want the zone of the input", got.Zone)
-	}
-}
-
-func TestRun_LeavesTheInputRowsAlone(t *testing.T) {
-	if _, _, err := Run(&plan.Query{Root: project(scan(), 1)}, board); err != nil {
-		t.Fatalf("Run: %v", err)
+func TestExecute_LeavesTheInputRowsAlone(t *testing.T) {
+	if _, err := Execute(&plan.Query{Root: project(scan(), 1)}, board, nil); err != nil {
+		t.Fatalf("Execute: %v", err)
 	}
 	if got := board.Rows[0][0].Text() + " " + board.Rows[0][1].Text(); got != "t-2 20" {
 		t.Errorf("the first input row is now %q", got)
 	}
 }
 
-func TestRun_Errors(t *testing.T) {
+func TestExecute_Errors(t *testing.T) {
 	at := diag.Span{Offset: 21, Length: 9}
 	cases := []struct {
 		name     string
@@ -270,9 +263,9 @@ func TestRun_Errors(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, _, err := Run(&plan.Query{Root: c.root}, board)
+			got, err := Execute(&plan.Query{Root: c.root}, board, nil)
 			if err == nil {
-				t.Fatalf("Run = %q, want an error", text(got))
+				t.Fatalf("Execute = %q, want an error", text(got.Table))
 			}
 			de, ok := errors.AsType[*diag.Error](err)
 			if !ok {

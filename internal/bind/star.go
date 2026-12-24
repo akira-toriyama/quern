@@ -19,13 +19,17 @@ func (b *binder) star(item ast.SelectItem, s *ast.Star) ([]plan.Item, error) {
 		}
 		members = parent.Typ.Fields
 	}
-	left, err := b.exclude(s, members, parent)
+	names := fieldNames(members)
+	if parent == nil && !b.src.Open {
+		names = b.names()
+	}
+	left, err := b.exclude(s, names, parent)
 	if err != nil {
 		return nil, err
 	}
 	var items []plan.Item
 	for i, m := range members {
-		if left[i] {
+		if left[m.Name] {
 			continue
 		}
 		var x plan.Expr = &plan.Column{Span: s.Span, Index: i, Name: m.Name, Typ: m.Type}
@@ -56,10 +60,12 @@ func (b *binder) starColumn(name ast.Ident) (*plan.Column, error) {
 	return col, nil
 }
 
-// exclude returns which of the members of a star EXCLUDE names. parent is the
-// column in front of the star, or nil for the table.
-func (b *binder) exclude(s *ast.Star, members []value.Field, parent *plan.Column) (map[int]bool, error) {
-	left, names := map[int]bool{}, fieldNames(members)
+// exclude returns which of names, the columns or fields of a star, EXCLUDE
+// leaves out. They are those of the input, because a column that is left out may
+// not be loaded (Unread). parent is the column in front of the star, or nil for
+// the table.
+func (b *binder) exclude(s *ast.Star, names []string, parent *plan.Column) (map[string]bool, error) {
+	left := map[string]bool{}
 	for _, ref := range s.Exclude {
 		path := ref.Path
 		name := path[len(path)-1]
@@ -81,10 +87,10 @@ func (b *binder) exclude(s *ast.Star, members []value.Field, parent *plan.Column
 		case at < 0 && b.src.Open:
 		case at < 0:
 			return nil, b.notInStar(ref, names)
-		case left[at]:
+		case left[names[at]]:
 			return nil, diag.Errorf(diag.SQLSyntax, "EXCLUDE names the column %s twice", names[at]).At(ref.Span)
 		default:
-			left[at] = true
+			left[names[at]] = true
 		}
 	}
 	return left, nil

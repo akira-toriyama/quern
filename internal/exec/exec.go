@@ -29,20 +29,13 @@ type Result struct {
 	// Matched is the number of rows before LIMIT and OFFSET cut the result, and
 	// so the number of rows of Table when the query has neither.
 	Matched int
+	// Limit is the LIMIT and OFFSET of the query, or nil when it has neither.
+	Limit *plan.Limit
 	// ZoneUsed says that a time was read or converted in the time zone, so the
 	// result can be another one in another zone. It does not cover how a
 	// TIMESTAMPTZ of the result is printed.
 	ZoneUsed bool
 	Warnings []diag.Warning
-}
-
-// Run is Execute in the zone of the input.
-func Run(q *plan.Query, in value.Table) (value.Table, []diag.Warning, error) {
-	res, err := Execute(q, in, in.Zone)
-	if err != nil {
-		return value.Table{}, nil, err
-	}
-	return res.Table, res.Warnings, nil
 }
 
 // Execute runs q over the rows of in, whose columns are the ones q's Scan was
@@ -75,6 +68,7 @@ func execute(q *plan.Query, in value.Table, zone *time.Location) (*Result, *run,
 	return &Result{
 		Table:    value.Table{Columns: q.Root.Columns(), Rows: out.vals, Zone: zone},
 		Matched:  r.matched,
+		Limit:    r.limited,
 		ZoneUsed: r.zone.Used,
 	}, r, nil
 }
@@ -110,6 +104,7 @@ type run struct {
 	zone  *value.Zone
 	// matched is the number of rows before the outermost LIMIT, or -1.
 	matched int
+	limited *plan.Limit
 	where   *plan.Filter
 	kept    []int
 	null    []int
@@ -232,7 +227,7 @@ func (r *run) limit(n *plan.Limit) (rows, error) {
 	if err != nil {
 		return rows{}, err
 	}
-	r.matched = len(in.vals)
+	r.matched, r.limited = len(in.vals), n
 	start := int(min(n.Offset, int64(len(in.vals))))
 	end := len(in.vals)
 	if n.HasCount {
