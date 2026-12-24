@@ -9,7 +9,6 @@ import (
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/keyword"
 	"github.com/akira-toriyama/quern/internal/plan"
-	"github.com/akira-toriyama/quern/internal/value"
 )
 
 // DuplicateColumn returns the error for a result that has two columns with the
@@ -59,18 +58,24 @@ func selected(q *ast.Query, item plan.Item) ast.SelectItem {
 func renamed(q *ast.Query, items []plan.Item) string {
 	count := map[string]int{}
 	// The names of q count too: a new alias would change what one of them means.
-	taken := newReads(q, q.From.Name.Name).names
+	// A name is taken in any case, as value.EqualName compares.
+	taken := map[string]bool{}
+	for _, name := range newReads(q, q.From.Name.Name).names {
+		taken[lower(name)] = true
+	}
 	for _, item := range items {
 		count[item.Name]++
-		taken = append(taken, item.Name)
+		taken[lower(item.Name)] = true
 	}
-	// free returns name, or the first of name_2, name_3 that is not taken.
+	// free returns name, or the first of name_2, name_3 that is not taken. next is
+	// where to go on for a name: a result can have a thousand columns of one name.
+	next := map[string]int{}
 	free := func(name string) string {
-		is := func(other string) bool { return value.EqualName(other, name) }
-		for base, n := name, 2; slices.ContainsFunc(taken, is); n++ {
-			name = base + "_" + strconv.Itoa(n)
+		base := name
+		for n := max(next[base], 2); taken[lower(name)]; n++ {
+			name, next[base] = base+"_"+strconv.Itoa(n), n+1
 		}
-		taken = append(taken, name)
+		taken[lower(name)] = true
 		return name
 	}
 	// keeps has the names that a column of the result keeps, and last the entry
