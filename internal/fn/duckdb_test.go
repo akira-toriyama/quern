@@ -261,7 +261,7 @@ func TestRegexpSyntax_DuckDB(t *testing.T) {
 // bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestReplacements_DuckDB(t *testing.T) {
 	// These are syntax to DuckDB, and not in its list of functions.
-	has := map[string]bool{"position": true, "!~": true, "~*": true, "!~*": true}
+	has := map[string]bool{"ifnull": true, "position": true, "!~": true, "~*": true, "!~*": true}
 	for _, row := range askDuckDB(t, oracle.Open(t), "select distinct function_name as f from duckdb_functions()") {
 		has[row[0]] = true
 	}
