@@ -24,6 +24,9 @@ import (
 //   - with a number or a BOOLEAN as numbers: Cast to the type of KindNumber.
 //   - with each other by kind first: Compare, Order and AppendKey.
 //
+// A cast that the query asks for follows DuckDB instead (castJSON), but for the
+// one to VARCHAR.
+//
 // JSONField and JSONElement look inside one.
 
 // JSONText returns JSON as a nested value keeps it (Value.WithSource) and as
@@ -367,6 +370,111 @@ func castJSONText(text string) Value {
 		return Varchar(JSONText(text))
 	}
 	return Varchar(text)
+}
+
+// castJSON converts the text of a JSON to another type than JSON. It does what
+// DuckDB does, but for a comparison (castJSONNumber) and for VARCHAR
+// (castJSONText).
+//
+// A number is an integer or a DOUBLE, so 2.5 is 2 as a BIGINT. Only a DECIMAL is
+// read from the digits as the input wrote them. true and false are BOOLEANs. A
+// string is read as a VARCHAR is, with two exceptions: strictInJSON, and a time
+// without an offset, which is in UTC and not in the time zone of the query. The
+// types of dates and times and UUID are read from nothing but a string.
+func castJSON(text string, to Type) (Value, outcome) {
+	switch to.Kind {
+	case KindVarchar:
+		return castJSONText(text), converted
+	case KindNumber:
+		n, ok := castJSONNumber(text, to.Elem != nil && to.Elem.Kind == KindBoolean)
+		if !ok {
+			return Null, malformed
+		}
+		return n, converted
+	}
+	text = strings.TrimFunc(text, isJSONSpace)
+	rank := rankJSON(text)
+	switch rank {
+	case jsonNull:
+		return Null, converted
+	case jsonArray, jsonObject:
+		return Null, malformed
+	case jsonText:
+		s := jsonString(text)
+		if !strictInJSON(s, to.Kind) {
+			return Null, malformed
+		}
+		v, how := castString(s, to, nil)
+		if how == notYet {
+			// The name of a time zone. DuckDB knows none here but UTC.
+			how = malformed
+		}
+		return v, how
+	}
+	switch to.Kind {
+	case KindDate, KindTime, KindTimestamp, KindTimestampTZ, KindUUID:
+		return Null, malformed
+	}
+	from, v := BooleanType, Boolean(rank == jsonTrue)
+	if rank == jsonNumber {
+		if to.Kind == KindDecimal {
+			return parseDecimal(text, to.Width, to.Scale)
+		}
+		var ok bool
+		if from, v, ok = typedJSONNumber(text, to.Kind); !ok {
+			return Null, malformed
+		}
+	}
+	out, err := Cast(v, from, to, nil)
+	if err != nil {
+		return Null, malformed // the only error left: a number out of range
+	}
+	return out, converted
+}
+
+// typedJSONNumber returns a number of JSON as DuckDB types it to convert it to
+// the kind to: a whole number is an integer, and any other a DOUBLE. It reports
+// false where there is no such conversion. DuckDB keeps some numbers as text and
+// reads that as a string: a whole one past 64 bits, which is then no BOOLEAN,
+// and 1e400 and NaN, which are only DOUBLEs.
+func typedJSONNumber(text string, to Kind) (Type, Value, bool) {
+	whole := allDigits(strings.TrimPrefix(text, "-"))
+	if whole {
+		n, _ := new(big.Int).SetString(text, 10)
+		if v, ok := integerOf(KindHugeInt, n); ok && (to != KindBoolean || n.IsInt64() || n.IsUint64()) {
+			return HugeIntType, v, true
+		}
+	}
+	f, named := JSONNonFinite(text)
+	if !named {
+		f, _ = strconv.ParseFloat(text, 64) // out of range is an infinity or 0
+	}
+	return DoubleType, Double(f), to == KindDouble || !whole && !math.IsNaN(f) && !math.IsInf(f, 0)
+}
+
+// strictInJSON reports whether DuckDB reads s, a string inside a JSON, as a value
+// of kind k where castString does. For a number, it refuses there a plus sign
+// and a zero in front, an underscore, and spaces after a DOUBLE, and it reads a
+// fraction and an exponent only for a DOUBLE. For a BOOLEAN it refuses 1, 0, y
+// and n.
+func strictInJSON(s string, k Kind) bool {
+	switch k {
+	case KindBoolean:
+		return !strings.EqualFold(s, "y") && !strings.EqualFold(s, "n") && s != "1" && s != "0"
+	case KindInteger, KindBigInt, KindHugeInt, KindDouble:
+	default:
+		return true
+	}
+	s = s[skipSpaces(s, 0):]
+	switch {
+	case s == "" || s[0] == '+' || len(s) > 1 && s[0] == '0' && isDigit(s[1]):
+		return false
+	case k == KindDouble:
+		return !strings.Contains(s, "_") && !isSpace(s[len(s)-1])
+	case len(s) > 1 && s[0] == '0' && strings.IndexByte("xXbB", s[1]) >= 0:
+		return true
+	}
+	return !strings.ContainsAny(s, "._eE")
 }
 
 // castJSONNumber is the number of a JSON value in a comparison, and false when

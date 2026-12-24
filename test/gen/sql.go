@@ -292,11 +292,13 @@ func (q *query) keys(forDuckDB bool) []string {
 }
 
 // mixedKeys are the keys that order a column that mixes types as quern does
-// (D-013): false, true, numbers, strings. Lists and objects have no such keys.
+// (D-013): false, true, numbers, strings. Two whole numbers that are the same
+// DOUBLE have a key of their own. Lists and objects have no such keys.
 func mixedKeys(v string) []string {
 	return []string{
 		"case when " + v + " is null then null when json_type(" + v + ") = 'BOOLEAN' then 0 when json_type(" + v + ") = 'VARCHAR' then 2 else 1 end",
 		"case json_type(" + v + ") when 'BOOLEAN' then (" + v + "->>'$')::boolean::integer::double when 'VARCHAR' then null else (" + v + "->>'$')::double end",
+		"case when json_type(" + v + ") not in ('BOOLEAN', 'VARCHAR') then try_cast(" + v + "->>'$' as hugeint) end",
 		"case json_type(" + v + ") when 'VARCHAR' then " + v + "->>'$' end",
 	}
 }

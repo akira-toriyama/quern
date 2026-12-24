@@ -149,6 +149,40 @@ func TestRead_Empty(t *testing.T) {
 	}
 }
 
+// An empty array is an answer, so it is the one empty input without a warning.
+func TestInput_Warnings(t *testing.T) {
+	const empty = "the input is empty, not even an empty JSON array: the command before the pipe found nothing or failed"
+	cases := []struct {
+		input string
+		place []string
+		kind  diag.WarningKind
+		want  string
+	}{
+		{"", nil, diag.InputEmpty, empty},
+		{"\n", []string{"tasks"}, diag.InputEmpty, empty},
+		{"null", nil, diag.InputNull, "the input is null, which quern reads as no rows"},
+		{`{"data":{"open items":null}}`, []string{"data", "open items"}, diag.InputNull, `data."open items" in the input is null, which quern reads as no rows`},
+		{"[]", nil, "", ""},
+		{"[null]", nil, "", ""},
+		{`{"tasks":[]}`, []string{"tasks"}, "", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.input, func(t *testing.T) {
+			in, err := Read(strings.NewReader(c.input), Options{Place: c.place})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := in.Warnings(c.place)
+			switch {
+			case c.want == "" && len(got) != 0:
+				t.Errorf("Warnings = %+v, want none", got)
+			case c.want != "" && (len(got) != 1 || got[0].Kind != c.kind || got[0].Message != c.want):
+				t.Errorf("Warnings = %+v, want %s: %s", got, c.kind, c.want)
+			}
+		})
+	}
+}
+
 // The rows at a place are those of an input that has only the value there.
 func TestRead_Place(t *testing.T) {
 	cases := []struct {
