@@ -3,6 +3,7 @@ package quern
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -207,5 +208,67 @@ func TestRender_ZoneUsed(t *testing.T) {
 				t.Errorf("ZoneUsed = %v, want %v for\n%s", out.ZoneUsed, c.want, text(t, result, Format{}))
 			}
 		})
+	}
+}
+
+// The hint for two columns of one name gives one of them another, and that can
+// change what a name in ORDER BY means. Such a hint is not shown: the rows of the
+// hint are those of the query, in the same order, or there is no hint.
+func TestRender_HintForTwoColumnsKeepsTheOrder(t *testing.T) {
+	const (
+		rows   = `[{"id":"c","n":1,"b":{"id":"x","n":9}},{"id":"a","n":3,"b":{"id":"z","n":7}},{"id":"b","n":2,"b":{"id":"y","n":8}}]`
+		inside = `{"t":[{"id":"c","n":1},{"id":"a","n":3},{"id":"b","n":0}]}`
+		words  = ". Give all but one of them another name with AS"
+	)
+	cases := []struct {
+		input, sql, hint string
+	}{
+		{rows, "select id, b.* from stdin order by id", "select id as id_2, b.* from stdin order by id"},
+		{rows, "select id, b.id from stdin order by alias.id", "select id, b.id as b_id from stdin order by alias.id"},
+		{rows, "select n as id, b.id from stdin order by id desc", "select n as id, b.id as b_id from stdin order by id desc"},
+		{rows, "select *, b.n as n from stdin order by n, 1", "select id, n as n_2, b, b.n as n from stdin order by n, 1"},
+		// With id as id_2, alias.id is no column of the result.
+		{rows, "select id, b.* from stdin order by alias.id", ""},
+		// With an alias for both, id is the alias "ID".
+		{inside, `select stdin.id, stdin.t.id, n > 1 as "ID" from stdin.t order by id`, ""},
+		// With one id left, alias.id is that column and no longer the alias "ID".
+		{rows, `select id, id, n as "ID" from stdin order by alias.id`, ""},
+	}
+	run := func(input, sql string) *Result {
+		t.Helper()
+		res, err := Run(strings.NewReader(input), sql, Options{})
+		if err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+		return res
+	}
+	for _, c := range cases {
+		res := run(c.input, c.sql)
+		_, err := res.Render(Format{JSON: true})
+		e, ok := errors.AsType[*Error](err)
+		if !ok || e.Kind != "duplicate-column" {
+			t.Errorf("%s: error = %v, want duplicate-column", c.sql, err)
+			continue
+		}
+		if e.Hint != c.hint || strings.HasSuffix(e.Message, words) != (c.hint == "") {
+			t.Errorf("%s:\n hint = %q, want %q\n message = %s", c.sql, e.Hint, c.hint, e.Message)
+		}
+		if c.hint == "" {
+			continue
+		}
+		// The values of the rows, without the names, which the hint changes. The
+		// hint may move a column of a `*` to the end, so each row is sorted.
+		values := func(res *Result) []string {
+			var lines []string
+			for _, line := range strings.Split(strings.TrimSpace(text(t, res, Format{})), "\n")[1:] {
+				cells := strings.Split(line, "\t")
+				slices.Sort(cells)
+				lines = append(lines, strings.Join(cells, "\t"))
+			}
+			return lines
+		}
+		if got, want := values(run(c.input, c.hint)), values(res); !slices.Equal(got, want) {
+			t.Errorf("%s: the hint %s has the rows\n%s\nwant\n%s", c.sql, c.hint, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
 	}
 }
