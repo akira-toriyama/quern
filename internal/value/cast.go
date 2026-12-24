@@ -38,9 +38,26 @@ func CheckCast(from, to Type) error {
 	case castOK:
 		return nil
 	case castNone, castRefused:
-		return diag.Errorf(diag.TypeMismatch, "a %s cannot be converted to %s", from, to)
+		next := ""
+		if castable(from, VarcharType) == castOK && to.Kind != KindVarchar {
+			next = ", and ::varchar gives the value as a text"
+		}
+		return diag.Errorf(diag.TypeMismatch, "%s cannot be converted to %s: DuckDB has no such conversion either%s", withArticle(from), to, next)
 	}
-	return diag.Errorf(diag.UnsupportedSyntax, "converting a %s to %s is not supported yet", from, to)
+	instead := diag.Elsewhere
+	if from.Kind == KindList && to.Kind == KindVarchar {
+		instead = "concat_ws(', ', list) joins the texts of a list. For the list as one text, " + diag.Elsewhere
+	}
+	return diag.Errorf(diag.UnsupportedSyntax, "quern cannot convert %s to %s in this version: %s", withArticle(from), to, instead)
+}
+
+// withArticle is the name of the type t with its article: "an INTEGER".
+func withArticle(t Type) string {
+	name := t.String()
+	if name != "" && strings.ContainsRune("AEIO", rune(name[0])) {
+		return "an " + name
+	}
+	return "a " + name
 }
 
 func castable(from, to Type) castStatus {
@@ -264,7 +281,7 @@ func Cast(v Value, from, to Type, z *Zone) (Value, error) {
 		case malformed:
 			return fail()
 		case notYet:
-			return Null, diag.Errorf(diag.UnsupportedSyntax, "converting %s to %s is not supported yet", describe(v, from, z), to)
+			return Null, diag.Errorf(diag.UnsupportedSyntax, "quern cannot convert %s to %s in this version: %s", describe(v, from, z), to, diag.Elsewhere)
 		}
 		return out, nil
 	case KindList:
@@ -687,9 +704,9 @@ func jsonNonFinite(s string, pos int) int {
 func describe(v Value, t Type, z *Zone) string {
 	switch t.Kind {
 	case KindVarchar, KindStringLiteral:
-		return "the string '" + strings.ReplaceAll(v.text, "'", "''") + "'"
+		return "the string " + Shown(v.text)
 	case KindList, KindStruct, KindMap:
-		return "a " + t.String() + " value"
+		return withArticle(t) + " value"
 	case KindJSON:
 		switch rankJSON(strings.TrimFunc(v.text, isJSONSpace)) {
 		case jsonText:
@@ -702,6 +719,20 @@ func describe(v Value, t Type, z *Zone) string {
 		return "the value " + v.text
 	}
 	return "the " + t.String() + " value " + castText(v, t, z)
+}
+
+// shownRunes is how much of a text a message shows.
+const shownRunes = 60
+
+// Shown is text in quotes for a message, as a query writes it. Of a long text it
+// is the start, with the length: a value of the input can be a whole document,
+// and the reader needs only enough of it to find the value.
+func Shown(text string) string {
+	runes := []rune(text)
+	if len(runes) <= shownRunes {
+		return "'" + strings.ReplaceAll(text, "'", "''") + "'"
+	}
+	return "'" + strings.ReplaceAll(string(runes[:shownRunes]), "'", "''") + "…' (" + strconv.Itoa(len(runes)) + " characters)"
 }
 
 // castText is CAST(v AS VARCHAR) for a scalar: the canonical form of the

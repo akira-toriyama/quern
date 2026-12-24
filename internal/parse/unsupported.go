@@ -6,6 +6,7 @@ import (
 
 	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/hint"
 	"github.com/akira-toriyama/quern/internal/keyword"
 )
 
@@ -150,6 +151,11 @@ func (p *parser) notASelect(first token) error {
 		if isColumn(first) && (after.isOp(",") || after.is("from")) || first.isOp("*") {
 			return err.WithHint(p.rewrite(diag.Span{Offset: first.span.Offset}, "select "))
 		}
+		if first.kind == tokWord && hint.OneSlip(strings.ToLower(first.text), "select") {
+			if fixed, _, _ := p.mended(p.rewrite(first.span, "select")); fixed != "" && !isCommand(fixed) {
+				return err.WithHint(fixed)
+			}
+		}
 		return err
 	}
 }
@@ -209,11 +215,117 @@ func (p *parser) unexpected(t token, want string) error {
 	return p.expected(t, want)
 }
 
+// expected is the error for the token t where want should stand. The message has
+// the part of the query in front of t, as it arrived: a shell can have changed it
+// on the way.
 func (p *parser) expected(t token, want string) error {
-	if t.kind == tokEOF {
-		return diag.Errorf(diag.SQLSyntax, "the query ends too early: expected %s", want).At(t.span)
+	at, after := p.indexOf(t), ""
+	if at > 0 && !strings.Contains(want, " after ") {
+		after = " after " + p.arrived(at)
 	}
-	return diag.Errorf(diag.SQLSyntax, "expected %s, found %s", want, p.quote(t)).At(t.span)
+	if t.isOp(`\`) {
+		return p.backslash(t, at)
+	}
+	var err *diag.Error
+	if t.kind == tokEOF {
+		err = diag.Errorf(diag.SQLSyntax, "the query ends%s: expected %s", after, want).At(t.span)
+	} else {
+		err = diag.Errorf(diag.SQLSyntax, "expected %s%s, found %s", want, after, p.quote(t)).At(t.span)
+	}
+	if word, meant, fixed := p.misspelled(at); fixed != "" {
+		err.Message += ". " + p.quote(word) + " is close to " + strings.ToUpper(meant)
+		return err.WithHint(fixed)
+	}
+	if want == operand && at > 0 && (t.kind == tokEOF || t.kind == tokSemicolon || t.isOp(")") || t.kind == tokWord && endsOperand[strings.ToLower(t.text)]) {
+		err.Message += ". A shell variable that is empty or not set leaves a query like this"
+	}
+	return err
+}
+
+// operand is what an expression starts with, in a message.
+const operand = "a column or a value"
+
+// endsOperand are the words that stand after a value, and never where one starts.
+var endsOperand = words("and or order limit offset group having from where as")
+
+// indexOf returns the place of the token t among the tokens, or -1.
+func (p *parser) indexOf(t token) int {
+	for i := min(p.at, len(p.tokens)-1); i >= 0 && i < len(p.tokens); i++ {
+		if p.tokens[i].span == t.span && p.tokens[i].kind == t.kind {
+			return i
+		}
+	}
+	return -1
+}
+
+// arrived returns the two tokens in front of the token at at as the query has
+// them, in a form that a message can hold.
+func (p *parser) arrived(at int) string {
+	const most = 40
+	text := p.sql[p.tokens[max(at-2, 0)].span.Offset:p.tokens[at-1].span.End()]
+	if runes := []rune(text); len(runes) > most {
+		text = "…" + string(runes[len(runes)-most:])
+	}
+	return "`" + text + "`"
+}
+
+// spelled are the words that a query is made of. A name that is one slip of the
+// keyboard away from one of them, where the query stops, was probably meant to
+// be it.
+var spelled = []string{"select", "from", "where", "order", "limit", "offset", "and", "not", "like", "ilike", "between", "asc", "desc", "exclude", "null"}
+
+// misspelled looks for a word of the query that is close to a keyword: the token
+// in front of the one at at, which the parser has read as a name, and then the
+// one at at, where the query stops. It returns the word, the keyword and the
+// query with the keyword, if this package reads that query. A word of one or two
+// letters is close to too many others.
+func (p *parser) misspelled(at int) (word token, meant, fixed string) {
+	for _, i := range []int{at - 1, at} {
+		if i < 0 || i >= len(p.tokens) || p.tokens[i].kind != tokWord || len(p.tokens[i].text) < 3 {
+			continue
+		}
+		word = p.tokens[i]
+		text := strings.ToLower(word.text)
+		if keyword.Lookup(text) != 0 {
+			continue
+		}
+		for _, meant = range spelled {
+			if !hint.OneSlip(text, meant) {
+				continue
+			}
+			if fixed, _, _ = p.mended(p.rewrite(word.span, meant)); fixed != "" && !isCommand(fixed) {
+				return word, meant, fixed
+			}
+		}
+	}
+	return token{}, "", ""
+}
+
+// backslash is the error for a \ outside a string, the token t at at. SQL has
+// none there. bash puts one in front of a ! inside double quotes, and leaves the
+// one that a query in single quotes has in front of a quote.
+func (p *parser) backslash(t token, at int) error {
+	next := p.tokens[min(at+1, len(p.tokens)-1)]
+	adjacent := at >= 0 && next.span.Offset == t.span.End()
+	switch {
+	case adjacent && next.isOp("!="):
+		return diag.Errorf(diag.SQLSyntax, "the query arrived with a \\ in front of !=, which bash puts there when the query is in double quotes: write <>, which means the same").
+			At(t.span.Cover(next.span)).
+			WithHint(p.rewrite(t.span.Cover(next.span), "<>"))
+	case adjacent && next.kind == tokOp && strings.HasPrefix(next.text, "!"):
+		return diag.Errorf(diag.SQLSyntax, "the query arrived with a \\ in front of %s, which bash puts there when the query is in double quotes: put the query in single quotes, or write NOT", next.text).
+			At(t.span.Cover(next.span))
+	}
+	return diag.Errorf(diag.SQLSyntax, "the query arrived with a \\ %s, and SQL has none outside a text: the shell left it there, so write the query without it",
+		strings.TrimPrefix(p.around(at), " ")).At(t.span)
+}
+
+// around says where the token at at stands: after the two tokens in front of it.
+func (p *parser) around(at int) string {
+	if at <= 0 {
+		return "at its start"
+	}
+	return "after " + p.arrived(at)
 }
 
 // operatorError is the error for an operator that DuckDB has and this package
@@ -262,14 +374,15 @@ func knownOperator(op string) string {
 func (p *parser) usedAsName() bool {
 	after := p.peekAt(1)
 	if after.kind == tokOp {
-		return after.isOp(",") || after.isOp(")") || after.isOp(".") || comparisons[after.text] != 0
+		return after.isOp(",") || after.isOp(")") || after.isOp(".") || after.isOp("::") || after.isOp("||") || after.isOp("[") || comparisons[after.text] != 0
 	}
-	return after.is("from") || after.is("as") || after.is("is") || after.is("like") || after.is("in") || after.is("desc") || after.is("asc")
+	return after.is("from") || after.is("as") || after.is("is") || after.is("like") || after.is("in") || after.is("desc") || after.is("asc") ||
+		after.is("between") || after.is("ilike") || after.is("and") || after.is("or")
 }
 
 // noOperand is the error for a token that no expression starts with.
 func (p *parser) noOperand(t token) error {
-	const want = "a column or a value"
+	const want = operand
 	switch after := p.peekAt(1); {
 	case t.isOp("!"):
 		return diag.Errorf(diag.SQLSyntax, "there is no operator ! in front of a value: write NOT").
@@ -386,7 +499,9 @@ func (p *parser) operatorAfter(start int) error {
 			p.columns = p.columns[:n-1]
 		}
 	case "-":
-		p.dashed(err)
+		if !p.unquotedDate(err) {
+			p.dashed(err)
+		}
 	case "~", "!~", "~*", "!~*", "^@":
 		left, right, at, ok := p.operands(start)
 		if !ok {
@@ -444,6 +559,33 @@ func (p *parser) arrows(start int, err *diag.Error) error {
 		err.Hint = p.asCall(p.since(start), false, "json_extract_string", left, quoteString(path))
 	}
 	return err
+}
+
+// unquotedDate makes err, the error for the - that is next, one about a date
+// without its quotes, as in `due < 2026-12-31`, and reports whether it is one.
+// DuckDB computes 2026 minus 12 minus 31 there, which nobody means, so the
+// message says nothing of a calculation that another tool could do.
+func (p *parser) unquotedDate(err *diag.Error) bool {
+	part := func(i, most int) bool {
+		if i < 1 || i >= len(p.tokens) || p.tokens[i-1].span.End() != p.tokens[i].span.Offset {
+			return false
+		}
+		t := p.tokens[i]
+		if most == 0 {
+			return t.isOp("-")
+		}
+		return t.kind == tokNumber && len(t.text) <= most && strings.Trim(t.text, "0123456789") == ""
+	}
+	year, day := p.at-1, p.at+3
+	if year < 0 || p.tokens[year].kind != tokNumber || len(p.tokens[year].text) != 4 || strings.Trim(p.tokens[year].text, "0123456789") != "" ||
+		!part(p.at, 0) || !part(p.at+1, 2) || !part(p.at+2, 0) || !part(day, 2) {
+		return false
+	}
+	at := p.tokens[year].span.Cover(p.tokens[day].span)
+	date := p.sql[at.Offset:at.End()]
+	err.Message = p.orElse(cannot(p.peek().span, operators["-"], date+" without quotes is "+p.tokens[year].text+" minus "+p.tokens[p.at+1].text+" minus "+p.tokens[day].text+
+		". A date is in single quotes").Message, "With them", p.rewrite(at, quoteString(date)))
+	return true
 }
 
 // dashed adds to err, the error for the - that is next, that it can be a part of a

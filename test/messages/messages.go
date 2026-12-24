@@ -78,9 +78,10 @@ func load() (map[string]*File, error) {
 // suggested is the query in a hint, which can be a command that has it as the
 // argument of quern.
 func suggested(hint string) (string, error) {
-	command, isCommand := strings.CutPrefix(hint, "gzip -dc ")
-	if isCommand {
-		_, command, _ = strings.Cut(command, " | ")
+	command := hint
+	if _, after, piped := strings.Cut(hint, " -dc "); piped && strings.Contains(after, " | quern ") {
+		// A command that unpacks a file in front of quern.
+		_, command, _ = strings.Cut(after, " | ")
 	} else if !strings.HasPrefix(hint, "quern ") {
 		return hint, nil
 	}

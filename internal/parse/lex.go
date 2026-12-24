@@ -53,7 +53,7 @@ func (t token) ident() ast.Ident {
 func lex(sql string) ([]token, error) {
 	for at, r := range sql {
 		if _, size := utf8.DecodeRuneInString(sql[at:]); r == utf8.RuneError && size == 1 {
-			return nil, diag.Errorf(diag.SQLSyntax, "the query is not valid UTF-8").At(diag.Span{Offset: at, Length: 1})
+			return nil, diag.Errorf(diag.SQLSyntax, "the query is not valid UTF-8 at byte %d: check the encoding of the terminal or of the file that the query comes from", at+1).At(diag.Span{Offset: at, Length: 1})
 		}
 	}
 	l := &lexer{sql: sql}
@@ -156,7 +156,13 @@ func (l *lexer) quoted(kind tokenKind, open int) error {
 			i++
 		default:
 			if kind == tokQuoted && b.Len() == 0 {
-				return diag.Errorf(diag.SQLSyntax, "a name cannot be empty").At(diag.Span{Offset: open, Length: 2})
+				// Two quotes of the shell around nothing arrive as nothing, so these two
+				// are in the query.
+				err := diag.Errorf(diag.SQLSyntax, "%c%c is a name, and a name cannot be empty: an empty text is ''", quote, quote).At(diag.Span{Offset: open, Length: 2})
+				if quote == '"' {
+					err.Hint = l.sql[:open] + "''" + l.sql[open+2:]
+				}
+				return err
 			}
 			var prefix byte
 			if open > l.at {
@@ -169,9 +175,20 @@ func (l *lexer) quoted(kind tokenKind, open int) error {
 	}
 	at := diag.Span{Offset: l.at, Length: len(l.sql) - l.at}
 	if kind == tokQuoted {
-		return diag.Errorf(diag.SQLSyntax, "the quoted name that starts here has no closing %c", quote).At(at)
+		return diag.Errorf(diag.SQLSyntax, "the quoted name that starts at %s has no closing %c: close it, and write %c%c for a %c inside a name", l.start(), quote, quote, quote, quote).At(at)
 	}
-	return diag.Errorf(diag.SQLSyntax, "the string that starts here has no closing ' (a ' inside a string is written '')").At(at)
+	return diag.Errorf(diag.SQLSyntax, "the text that starts at %s has no closing ': close it, and write '' for a ' inside a text", l.start()).At(at)
+}
+
+// start returns the query from l.at on as a message can hold it: enough to find
+// the place in what was typed.
+func (l *lexer) start() string {
+	const most = 20
+	text := l.sql[l.at:]
+	if runes := []rune(text); len(runes) > most {
+		text = string(runes[:most]) + "…"
+	}
+	return "`" + text + "`"
 }
 
 // dollar reads a string between dollar signs, `$$it's$$` or `$tag$it's$tag$`,
@@ -190,7 +207,7 @@ func (l *lexer) dollar() error {
 	mark := l.sql[l.at : end+1]
 	length := strings.Index(l.sql[end+1:], mark)
 	if length < 0 {
-		return diag.Errorf(diag.SQLSyntax, "the string that starts here has no closing %s", mark).
+		return diag.Errorf(diag.SQLSyntax, "the text that starts at %s has no closing %s: close it, or write the text in single quotes", l.start(), mark).
 			At(diag.Span{Offset: l.at, Length: len(l.sql) - l.at})
 	}
 	l.push(tokString, end+1+length+len(mark), l.sql[end+1:end+1+length])
@@ -213,7 +230,7 @@ func (l *lexer) blockComment() error {
 			}
 		}
 	}
-	return diag.Errorf(diag.SQLSyntax, "the comment that starts here has no closing */").
+	return diag.Errorf(diag.SQLSyntax, "the comment that starts at %s has no closing */: close it, or take the /* out", l.start()).
 		At(diag.Span{Offset: l.at, Length: len(l.sql) - l.at})
 }
 

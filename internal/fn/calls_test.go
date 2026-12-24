@@ -222,6 +222,8 @@ func callResult(t *testing.T, v value.Value) any {
 		return v.Int64()
 	case value.KindVarchar:
 		return v.Str()
+	case value.KindTimestamp:
+		return v.Text()
 	case value.KindList:
 		out := make([]any, len(v.Elems()))
 		for i, e := range v.Elems() {

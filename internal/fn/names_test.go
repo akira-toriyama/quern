@@ -10,8 +10,9 @@ import (
 // Each Use has to be SQL that quern runs, with its words as the columns.
 func TestReplacements_run(t *testing.T) {
 	for word, text := range map[string]string{
-		"text": "abc", "part": "b", "prefix": "a", "suffix": "c", "pattern": "b", "separator": ",", "new": "x",
-		"value": "a", "path": "$.a",
+		// The text is one that strptime reads with the format of its Use.
+		"text": "20/12/2026", "part": "b", "prefix": "a", "suffix": "c", "pattern": "b", "separator": ",", "new": "x",
+		"value": "a", "other": "b", "path": "$.a",
 	} {
 		callColumns[word] = callColumn{value.VarcharType, value.Varchar(text)}
 		defer delete(callColumns, word)
@@ -32,6 +33,9 @@ func TestReplacements_run(t *testing.T) {
 		if _, ok := Builtins().Lookup(name); ok {
 			t.Errorf("quern has the function %s, so it needs no replacement", name)
 		}
+		if r.Use == "list[n]" {
+			continue // no call
+		}
 		if _, _, err := runCall(t, strings.TrimPrefix(r.Use, "not ")); err != nil {
 			t.Errorf("%s: %s does not run: %v", name, r.Use, err)
 		}
@@ -40,10 +44,11 @@ func TestReplacements_run(t *testing.T) {
 
 func TestInstead(t *testing.T) {
 	for name, want := range map[string]Replacement{
-		"startswith": {"startswith", "starts_with(text, prefix)", false},
-		"StartsWith": {"startswith", "starts_with(text, prefix)", false},
-		"LCASE":      {"lcase", "lower(text)", true},
-		"!~*":        {"!~*", "not regexp_matches(text, pattern, 'i')", true},
+		"startswith": {Name: "startswith", Use: "starts_with(text, prefix)", Call: "starts_with($*)"},
+		"StartsWith": {Name: "startswith", Use: "starts_with(text, prefix)", Call: "starts_with($*)"},
+		"LCASE":      {Name: "lcase", Use: "lower(text)", DuckDB: true, Call: "lower($*)"},
+		"!~*":        {Name: "!~*", Use: "not regexp_matches(text, pattern, 'i')", DuckDB: true},
+		"instr":      {Name: "instr", Use: "contains(text, part)", DuckDB: true, But: "tells whether the part is there, and not where"},
 	} {
 		if got, ok := Instead(name); !ok || got != want {
 			t.Errorf("Instead(%q) = %v, %v, want %v", name, got, ok, want)
@@ -53,5 +58,25 @@ func TestInstead(t *testing.T) {
 		if got, ok := Instead(name); ok {
 			t.Errorf("Instead(%q) = %v, want nothing", name, got)
 		}
+	}
+}
+
+func TestLacking(t *testing.T) {
+	if got, ok := Lacking("NOW"); !ok || !got.DuckDB || got.What != "tell the time" {
+		t.Errorf("Lacking(NOW) = %v, %v", got, ok)
+	}
+	for name := range lacks {
+		if name != strings.ToLower(name) {
+			t.Errorf("%q is not in lower case, so Lacking does not find it", name)
+		}
+		if _, ok := Builtins().Lookup(name); ok {
+			t.Errorf("quern has the function %s", name)
+		}
+		if _, ok := Instead(name); ok {
+			t.Errorf("%s has a replacement too", name)
+		}
+	}
+	if got, ok := Lacking("lower"); ok {
+		t.Errorf("Lacking(lower) = %v, want nothing", got)
 	}
 }

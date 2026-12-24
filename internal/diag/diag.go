@@ -80,12 +80,24 @@ func Errorf(kind Kind, format string, args ...any) *Error {
 	return &Error{Kind: kind, Message: fmt.Sprintf(format, args...)}
 }
 
-// Unsupported returns the error for a construct that DuckDB accepts and this
-// layer cannot handle yet. what names the construct ("GROUP BY", "a JOIN").
-// Each layer refuses what it cannot handle this way, never with Internal and
-// never by guessing, so a query quern only partly understands still stops.
-func Unsupported(at Span, what string) *Error {
-	return Errorf(UnsupportedSyntax, "%s is not supported yet", what).At(at)
+// Elsewhere ends a message where nothing that quern runs comes near what the
+// query asks for.
+const Elsewhere = "use jq or DuckDB"
+
+// Cannot returns the error for SQL that DuckDB runs and this build does not. what
+// completes "quern cannot" and names the construct in parentheses where it has a
+// name ("group rows (GROUP BY)"), and instead says what to do: another way to
+// write it, or Elsewhere. Each layer refuses what it cannot handle this way, never
+// with Internal and never by guessing, so a query quern only partly understands
+// still stops.
+func Cannot(at Span, what, instead string) *Error {
+	return Errorf(UnsupportedSyntax, "quern cannot %s in this version: %s", what, instead).At(at)
+}
+
+// Never is Cannot for SQL that no version of quern is going to run
+// (docs/design.md, "Never added"). what completes "quern does not".
+func Never(at Span, what, instead string) *Error {
+	return Errorf(UnsupportedSyntax, "quern does not %s: %s", what, instead).At(at)
 }
 
 // At sets where in the SQL the error is.

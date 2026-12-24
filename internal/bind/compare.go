@@ -95,8 +95,8 @@ func (b *binder) agree(c comparison) (left, right plan.Expr, mixed bool, err err
 	if !ok {
 		// DuckDB refuses the pair too, whatever the rows hold.
 		left, right := aEach(lt, rt)
-		return nil, nil, false, diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is %s: %s does not order two values of these types",
-			b.text(c.left), left, b.text(c.right), right, c.op).At(c.span)
+		return nil, nil, false, diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is %s: %s does not order two values of these types%s",
+			b.text(c.left), left, b.text(c.right), right, c.op, b.apart(c)).At(c.span)
 	}
 	if common.Kind == value.KindNumber {
 		// No type of a plan holds both sides without rounding one of them.
@@ -177,7 +177,11 @@ func (b *binder) incomparable(c comparison, by, bad side, common value.Type) err
 			because = " because every value of it looks like one"
 		}
 		e = diag.Errorf(diag.TypeMismatch, "%s is %s%s, and %s %s", byText, a(byType), because, badText, misfit(bad.x, common))
-		if _, constant := by.x.(*plan.Const); !constant {
+		if example := literalOf(byType); example != "" {
+			// As texts, the two would compare letter by letter, which orders no date
+			// that is written another way.
+			e.Message += ": write it in the form of " + example
+		} else if _, constant := by.x.(*plan.Const); !constant {
 			e.Hint = b.asVarchar(by)
 		}
 	default:
@@ -191,13 +195,76 @@ func (b *binder) incomparable(c comparison, by, bad side, common value.Type) err
 		if byType.Kind == value.KindStruct {
 			what = "a field that both have"
 		}
-		e = diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is %s: %s cannot be compared",
-			b.text(first), firstType, b.text(second), secondType, what)
+		e = diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is %s: %s cannot be compared%s",
+			b.text(first), firstType, b.text(second), secondType, what, b.apart(c))
 		if byType.Kind == value.KindList {
 			e.Hint = b.listHint(c, by, bad)
 		}
 	}
 	return e.At(c.span)
+}
+
+// literalOf is how a query writes a value of the type t that has a date or a time,
+// and "" for any other type.
+func literalOf(t value.Type) string {
+	switch t.Kind {
+	case value.KindDate:
+		return "'2026-12-31'"
+	case value.KindTime:
+		return "'12:30:00'"
+	case value.KindTimestamp, value.KindTimestampTZ:
+		return "'2026-12-31 12:30:00'"
+	}
+	return ""
+}
+
+// apart says what to write for the two sides of c, which have no type in common:
+// the date that a bare number was meant to be, the number that a text holds, or
+// the texts of both.
+func (b *binder) apart(c comparison) string {
+	for _, s := range [2][2]side{{c.left, c.right}, {c.right, c.left}} {
+		one, other := s[0], s[1]
+		_, constant := other.x.(*plan.Const)
+		switch ot := other.x.Type(); {
+		case literalOf(one.x.Type()) != "" && constant && value.CheckCast(ot, value.DoubleType) == nil && ot.Kind != value.KindVarchar:
+			return ". " + strings.ToUpper(valueOf(one.x.Type())[:1]) + valueOf(one.x.Type())[1:] + " is in single quotes, as in " + literalOf(one.x.Type())
+		case one.x.Type().Kind == value.KindVarchar && valueOf(ot) == aNumber:
+			return ". try_cast(" + b.text(one) + " as double) is the number that a text holds, and NULL for any other text"
+		}
+	}
+	for _, s := range [2][2]side{{c.left, c.right}, {c.right, c.left}} {
+		switch one, other := s[0], s[1]; {
+		case one.x.Type().Kind == value.KindList && other.x.Type().Kind != value.KindList:
+			return ". len(" + b.text(one) + ") counts the elements of the list, and list_contains(" + b.text(one) + ", value) looks for one"
+		case one.x.Type().Kind == value.KindStruct && other.x.Type().Kind != value.KindStruct:
+			if fields := one.x.Type().Fields; len(fields) > 0 {
+				return ". Compare a field of the object, such as " + b.text(one) + "." + written(fields[0].Name)
+			}
+			return ". Compare a field of the object"
+		}
+	}
+	if value.CheckCast(c.left.x.Type(), value.VarcharType) == nil && value.CheckCast(c.right.x.Type(), value.VarcharType) == nil {
+		return ". ::varchar after each compares them as texts"
+	}
+	return ""
+}
+
+// asElement says how to give x, a value of the type t, the type elem of the
+// elements that it is compared with, or "" if no cast does that.
+func (b *binder) asElement(x ast.Expr, t, elem value.Type) string {
+	if !named(elem) || value.CheckCast(t, elem) != nil {
+		return ""
+	}
+	return ". " + b.operandText(x) + "::" + strings.ToLower(elem.String()) + " has the type of the elements"
+}
+
+// named reports whether a query can name the type t in a cast.
+func named(t value.Type) bool {
+	switch t.Kind {
+	case value.KindNumber, value.KindStringLiteral, value.KindNull, value.KindJSON, value.KindList, value.KindStruct, value.KindMap:
+		return false
+	}
+	return true
 }
 
 // fromText reports whether a value of the type t is a string in JSON, which the
@@ -465,13 +532,13 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 	case value.KindVarchar:
 		return nil, diag.Errorf(diag.TypeMismatch, "= ANY looks for a value in a list, and %s is a text: contains(%s, part) looks for a part of it", listText, listText).At(e.List.Pos())
 	default:
-		return nil, diag.Errorf(diag.TypeMismatch, "= ANY looks for a value in a list, and %s is %s", listText, a(lt)).At(e.List.Pos())
+		return nil, diag.Errorf(diag.TypeMismatch, "= ANY looks for a value in a list, and %s is %s: = compares with one value", listText, a(lt)).At(e.List.Pos())
 	}
 	elem, xt := *lt.Elem, x.Type()
 	common, ok := value.CompareType(xt, elem, true)
 	if !ok {
-		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list of %s: = ANY does not compare values of these types",
-			textOf(b.sql, e.X.Pos()), a(xt), listText, elem).At(e.Span)
+		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list of %s: = ANY does not compare values of these types%s",
+			textOf(b.sql, e.X.Pos()), a(xt), listText, elem, b.asElement(e.X, xt, elem)).At(e.Span)
 	}
 	if common.Kind == value.KindNumber {
 		out.Mixed = true
@@ -480,9 +547,9 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 	refuse := func() error {
 		xText := textOf(b.sql, e.X.Pos())
 		if isLiteral(x) {
-			return diag.Errorf(diag.TypeMismatch, "%s is a list of %s, and %s %s", listText, elem, xText, misfit(x, common)).At(e.Span)
+			return diag.Errorf(diag.TypeMismatch, "%s is a list of %s, and %s %s: look for %s", listText, elem, xText, misfit(x, common), valueOf(common)).At(e.Span)
 		}
-		return diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list of %s: the two cannot be compared", xText, a(xt), listText, elem).At(e.Span)
+		return diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list of %s: the two cannot be compared%s", xText, a(xt), listText, elem, b.asElement(e.X, xt, elem)).At(e.Span)
 	}
 	if out.X, err = b.quoted(x, e.X, common, listText+" is a list of "+elem.String(), refuse); err != nil {
 		return nil, err

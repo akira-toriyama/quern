@@ -101,10 +101,12 @@ func (f *Format) read(text string, literal *string, shorthand bool) error {
 			err := diag.Errorf(diag.SQLSyntax, "strptime does not know %s in the format '%s'", name[:len(name)-1]+text[i:i+size], f.text)
 			if instead, ok := foreign[name]; ok {
 				err.Message += ": write " + instead
+			} else {
+				err.Message += ": '%Y-%m-%d %H:%M:%S' has the parts of most dates"
 			}
 			return err
 		case letter == 'n':
-			return diag.Errorf(diag.UnsupportedSyntax, "nanoseconds, the %%n in the format '%s', are not supported yet: quern keeps a time to the microsecond, which is %%f", f.text)
+			return diag.Errorf(diag.UnsupportedSyntax, "quern does not read nanoseconds, the %%n in the format '%s': it keeps a time to the microsecond, which is %%f", f.text)
 		case sub != "":
 			if err := f.read(sub, literal, true); err != nil {
 				return err
@@ -192,7 +194,11 @@ func (f *Format) Parse(text string) (value.Value, error) {
 	case miss.at >= 0:
 		where = "at its end, "
 	}
-	return value.Null, diag.Errorf(diag.Conversion, "the string '%s' does not fit the format '%s': %s%s", text, f.text, where, miss.why)
+	why := where + miss.why
+	if !strings.Contains(f.text, "%") {
+		why = "the format names no part of a date. A part is % and a letter, as in '%d/%m/%Y'"
+	}
+	return value.Null, diag.Errorf(diag.Conversion, "the string %s does not fit the format '%s': %s", value.Shown(text), f.text, why)
 }
 
 // TryParse is Parse for a caller that needs no reason, such as one that tries

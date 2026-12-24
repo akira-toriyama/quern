@@ -1,0 +1,181 @@
+package quern
+
+import (
+	"errors"
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/akira-toriyama/quern/internal/ast"
+	"github.com/akira-toriyama/quern/internal/bind"
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/fn"
+	"github.com/akira-toriyama/quern/internal/load"
+	"github.com/akira-toriyama/quern/internal/parse"
+	"github.com/akira-toriyama/quern/internal/value"
+)
+
+// This file sees to it that the query in the hint of an error gets as far as the
+// query that came in did not: through the parser and the binder. A hint that
+// stops is worse than none. Each stage writes the hint for its own error and
+// cannot ask the stages after it, so the check is here, where they meet.
+//
+// It runs nothing. A value of a row can still stop the query of a hint, as it can
+// stop any query.
+
+// maxHints is how many corrections one hint takes in. A query with more mistakes
+// of one kind than this gets no hint.
+const maxHints = 20
+
+// loaded is the input as one query needs it.
+type loaded struct {
+	src   bind.Source
+	place []string
+	// columns are the names that were asked for, and nil for all of them.
+	columns []string
+	exclude []string
+}
+
+func (l *loaded) read(input io.Reader, query *ast.Query, opts Options) (*load.Input, error) {
+	l.place, l.columns, l.exclude = place(query), bind.Reads(query, Input), bind.Unread(query, Input)
+	in, err := load.Read(input, load.Options{Place: l.place, Columns: l.columns, Exclude: l.exclude, Limit: opts.limit})
+	if err != nil {
+		return nil, err
+	}
+	l.src = bind.Source{
+		Name: Input, Columns: in.Table.Columns, Names: in.Names, Open: in.Open, Zone: opts.Zone,
+		Rows: len(in.Table.Rows), Inner: innerKeys(in.Inner), InnerCut: in.InnerCut,
+	}
+	return in, nil
+}
+
+// has reports whether what was read is all that query needs.
+func (l *loaded) has(query *ast.Query) bool {
+	if !slices.Equal(place(query), l.place) {
+		return false
+	}
+	if l.columns == nil {
+		// Every column but the excluded ones, which query must not name.
+		names := bind.Reads(query, Input)
+		return !slices.ContainsFunc(l.exclude, func(left string) bool {
+			return names == nil || slices.ContainsFunc(names, func(name string) bool { return value.EqualName(name, left) })
+		})
+	}
+	names := bind.Reads(query, Input)
+	return names != nil && !slices.ContainsFunc(names, func(name string) bool {
+		return !slices.ContainsFunc(l.columns, func(read string) bool { return value.EqualName(read, name) })
+	})
+}
+
+// isCommand reports that a hint is a command for the shell, and no query.
+func isCommand(hint string) bool {
+	return strings.HasPrefix(hint, "quern ") || strings.Contains(hint, " | quern ")
+}
+
+// suggestion returns first, the error of a query, with a hint that the parser
+// and the binder take. bound binds a query and reports false if it cannot tell,
+// which leaves the hint as it is.
+//
+// The hint of another error of the same kind corrects the hint, so that a query
+// with the same mistake twice gets both corrections at once. If the hint stops
+// for any other reason, there is no hint, and the message goes on with that
+// reason: the reader has two things to correct, and the query that corrects only
+// the first would stop again.
+func suggestion(first *diag.Error, bound func(sql string) (stop *diag.Error, known bool)) *diag.Error {
+	if first.Hint == "" || isCommand(first.Hint) {
+		return first
+	}
+	out := *first
+	seen := []string{first.Hint}
+	for range maxHints {
+		stop, known := bound(out.Hint)
+		switch {
+		case !known || stop == nil:
+			return &out
+		case stop.Kind == first.Kind && stop.Hint != "" && !isCommand(stop.Hint) && !slices.Contains(seen, stop.Hint):
+			out.Hint = stop.Hint
+			seen = append(seen, stop.Hint)
+			continue
+		}
+		out.Hint = ""
+		if stop.Kind != diag.Internal && !strings.Contains(out.Message, stop.Message) {
+			out.Message += ". After that, " + stop.Message
+		}
+		return &out
+	}
+	out.Hint = ""
+	return &out
+}
+
+// afterParse is suggestion for the error of the parser, which stops before the
+// input is read. The input is read for the hint, once: if the hint goes on to
+// another one that needs more of the input, that one is not checked.
+func afterParse(err error, input io.Reader, opts Options, funcs *fn.Table) error {
+	first, ok := errors.AsType[*diag.Error](err)
+	if !ok {
+		return err
+	}
+	var in *loaded
+	return suggestion(first, func(sql string) (*diag.Error, bool) {
+		query, stop := parsed(sql, funcs)
+		if stop != nil {
+			return stop, true
+		}
+		if in == nil {
+			in = &loaded{}
+			got, err := in.read(input, query, opts)
+			if err != nil {
+				// The error of the query comes first. The input gets its turn when the
+				// query is right.
+				return nil, false
+			}
+			if got.NoPlace != nil {
+				return asError(bind.PlaceNotFound(query, got.NoPlace.Depth, got.NoPlace.Keys)), true
+			}
+		} else if !in.has(query) {
+			return nil, false
+		}
+		_, _, bindErr := bind.Bind(query, in.src, funcs)
+		return asError(bindErr), true
+	})
+}
+
+// afterBind is suggestion for the error of the binder. The input is read
+// already, for the query that came in, so a hint that needs more of it is not
+// checked. The binder makes such a hint from what load found in the input.
+func afterBind(err error, in *loaded, funcs *fn.Table) error {
+	first, ok := errors.AsType[*diag.Error](err)
+	if !ok {
+		return err
+	}
+	return suggestion(first, func(sql string) (*diag.Error, bool) {
+		query, stop := parsed(sql, funcs)
+		if stop != nil {
+			return stop, true
+		}
+		if !in.has(query) {
+			return nil, false
+		}
+		_, _, bindErr := bind.Bind(query, in.src, funcs)
+		return asError(bindErr), true
+	})
+}
+
+func parsed(sql string, funcs *fn.Table) (*ast.Query, *diag.Error) {
+	query, err := parse.WithFunctions(sql, func(name ast.Ident) *diag.Error { return bind.UnknownFunction(funcs, name) })
+	if err != nil {
+		return nil, asError(err)
+	}
+	return query, nil
+}
+
+// asError returns err as a *diag.Error, or nil for no error.
+func asError(err error) *diag.Error {
+	if err == nil {
+		return nil
+	}
+	if de, ok := errors.AsType[*diag.Error](err); ok {
+		return de
+	}
+	return diag.Errorf(diag.Internal, "%v", err)
+}

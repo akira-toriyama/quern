@@ -44,7 +44,7 @@ var comparisons = map[string]ast.BinaryOp{
 func (p *parser) enter(t token, levels int) error {
 	p.depth += levels
 	if p.depth > maxDepth {
-		return diag.Errorf(diag.SQLSyntax, "the expression is nested more than %d levels deep", maxDepth).At(t.span)
+		return diag.Errorf(diag.SQLSyntax, "the expression is nested more than %d levels deep, where quern stops reading: write it with fewer parentheses", maxDepth).At(t.span)
 	}
 	return nil
 }
@@ -555,11 +555,23 @@ func (p *parser) list(open token, call string) ([]ast.Expr, error) {
 // inCall are the words that DuckDB allows after an argument.
 var inCall = words("order ignore respect from for placing")
 
+// startingAt returns the query from the token t on as a message can hold it:
+// enough to find the place in what was typed.
+func (p *parser) startingAt(t token) string {
+	const most = 20
+	text := p.sql[t.span.Offset:]
+	if runes := []rune(text); len(runes) > most {
+		text = string(runes[:most]) + "…"
+	}
+	return "`" + text + "`"
+}
+
 // unclosed is the error for a token that stands where want, the way to go on
 // inside the parentheses or brackets that start at open, should.
 func (p *parser) unclosed(open, t token, want string) error {
 	if t.kind == tokEOF || t.kind == tokSemicolon {
-		return diag.Errorf(diag.SQLSyntax, "the %s that opens here is never closed", open.text).At(open.span)
+		closing := map[string]string{"(": ")", "[": "]", "{": "}"}[open.text]
+		return diag.Errorf(diag.SQLSyntax, "the %s that opens at %s is never closed: add the %s that closes it", open.text, p.startingAt(open), closing).At(open.span)
 	}
 	return p.unexpected(t, want)
 }
@@ -693,7 +705,7 @@ func (p *parser) value() (ast.Expr, error) {
 	switch t.kind {
 	case tokNumber:
 		if !validNumber(t.text) {
-			return nil, diag.Errorf(diag.SQLSyntax, "%s is not a number", t.text).At(t.span)
+			return nil, diag.Errorf(diag.SQLSyntax, "%s is not a number: write it as 12, 1.5 or 1e3, and a text in single quotes", t.text).At(t.span)
 		}
 		p.next()
 		return &ast.Literal{Span: t.span, Kind: ast.LiteralNumber, Text: t.text}, nil
@@ -819,7 +831,7 @@ func (p *parser) name() (ast.Expr, error) {
 	case !isColumn(t):
 		return nil, p.noOperand(t)
 	case after.isOp("("):
-		return nil, diag.Errorf(diag.SQLSyntax, "%s is not a function", t.text).At(t.span)
+		return nil, diag.Errorf(diag.SQLSyntax, "%s is a keyword and not a function: quern --help lists the functions", strings.ToUpper(t.text)).At(t.span)
 	}
 	return p.column()
 }
@@ -860,9 +872,15 @@ func (p *parser) call() (ast.Expr, error) {
 			return nil, p.counting(at)
 		}
 		return nil, cannot(at, "read a function of * ("+t.text+"(*))", columnByColumn)
+	case t.is("count") && arg.isOp(")"):
+		// DuckDB counts the rows for count() too.
+		return nil, p.counting(t.span.Cover(arg.span))
+	case t.is("count") && arg.kind == tokNumber && p.peekAt(1).isOp(")"):
+		// A number is never NULL, so count(1) counts the rows.
+		return nil, p.counting(t.span.Cover(p.peekAt(1).span))
 	case p.acceptOp(")"):
 		if t.is("coalesce") || t.is("nullif") {
-			return nil, diag.Errorf(diag.SQLSyntax, "%s needs an argument", t.text).At(p.since(t.span.Offset))
+			return nil, diag.Errorf(diag.SQLSyntax, "%s needs an argument: write the values in the parentheses, as in %s(a, b)", t.text, strings.ToLower(t.text)).At(p.since(t.span.Offset))
 		}
 	default:
 		var err error

@@ -158,6 +158,9 @@ type Mistake struct {
 	// leaves out the argument, which is the last of several. It is nil if there is
 	// nothing to suggest.
 	Instead map[int]string
+	// Name is the function that takes the arguments as they are, and "" if this
+	// one is the right one.
+	Name string
 }
 
 func (m *Mistake) Error() string { return m.Err.Message }

@@ -48,6 +48,54 @@ func Names(names []string, name string) []string {
 	return best
 }
 
+// Misspelled returns the one of names that name is a slip of the keyboard away
+// from: a letter that is missing, too many, another one, or two that changed
+// places. It reports false if no name or more than one is that close, because
+// then nothing says which was meant.
+func Misspelled(names []string, name string) (string, bool) {
+	found := ""
+	for _, n := range names {
+		if n == name || min(len(n), len(name)) < 4 || !OneSlip(n, name) {
+			continue
+		}
+		if found != "" {
+			return "", false
+		}
+		found = n
+	}
+	return found, found != ""
+}
+
+// OneSlip reports whether one becomes other by one insertion, one deletion, one
+// other letter or one exchange of two neighbours. Misspelled does not ask it about
+// a name of fewer than four letters, which is too short to tell a slip from
+// another word. A caller that knows which words can stand at a place may.
+func OneSlip(one, other string) bool {
+	a, b := []rune(one), []rune(other)
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	if len(a) == 0 || len(b)-len(a) > 1 {
+		return false
+	}
+	start := 0
+	for start < len(a) && a[start] == b[start] {
+		start++
+	}
+	end := 0
+	for end < len(a)-start && a[len(a)-1-end] == b[len(b)-1-end] {
+		end++
+	}
+	restA, restB := a[start:len(a)-end], b[start:len(b)-end]
+	switch {
+	case len(restA) == 0:
+		return len(restB) == 1
+	case len(restA) == 1:
+		return len(restB) == 1
+	}
+	return len(restA) == 2 && len(restB) == 2 && restA[0] == restB[1] && restA[1] == restB[0]
+}
+
 // Lower lowers ASCII letters only, as DuckDB does for a name.
 func Lower(s string) string {
 	return strings.Map(func(r rune) rune {

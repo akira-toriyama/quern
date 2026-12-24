@@ -31,13 +31,10 @@ const (
 )
 
 // elsewhere ends the message where no SQL of this package comes near.
-const elsewhere = "use jq or DuckDB"
+const elsewhere = diag.Elsewhere
 
 // cannot is the error for SQL that DuckDB runs and this package does not read.
-// what completes "quern cannot", and instead says what to do.
-func cannot(at diag.Span, what, instead string) *diag.Error {
-	return diag.Errorf(diag.UnsupportedSyntax, "quern cannot %s in this version: %s", what, instead).At(at)
-}
+func cannot(at diag.Span, what, instead string) *diag.Error { return diag.Cannot(at, what, instead) }
 
 // settled returns the error of Parse with a hint that this package reads. If
 // more parts of the hint stop, the errors of those parts correct it. If one of
@@ -112,7 +109,7 @@ func afterThat(stop *diag.Error) string {
 
 // isCommand reports that a hint is a command for the shell, and no query.
 func isCommand(hint string) bool {
-	return strings.HasPrefix(hint, "quern ") || strings.HasPrefix(hint, "gzip ")
+	return strings.HasPrefix(hint, "quern ") || strings.Contains(hint, " -dc ") && strings.Contains(hint, " | quern ")
 }
 
 // orElse ends a message with a query whose answer is another one, if this
@@ -275,10 +272,11 @@ func (p *parser) entries(from, to int) [][2]int {
 	return found
 }
 
-// counting is the error for count(*). The line on stderr with the number of rows
-// has the answer, if the query has no groups.
+// counting is the error for count(*), and for the count() and count(1) at at that
+// count the rows too. The line on stderr with the number of rows has the answer,
+// if the query has no groups.
 func (p *parser) counting(at diag.Span) *diag.Error {
-	const what = "count rows (count(*))"
+	what := "count rows (" + strings.ToLower(strings.Join(strings.Fields(p.sql[at.Offset:at.End()]), "")) + ")"
 	parts := p.parts(0, len(p.tokens)-1)
 	if _, ok := parts["group"]; ok {
 		return p.grouping(at, what)

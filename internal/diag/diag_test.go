@@ -57,16 +57,26 @@ func TestErrorf_HasNoSpanUntilAt(t *testing.T) {
 	}
 }
 
-func TestUnsupported(t *testing.T) {
-	err := Unsupported(Span{Offset: 21, Length: 5}, "WHERE")
+func TestCannot(t *testing.T) {
+	err := Cannot(Span{Offset: 21, Length: 5}, "group rows (GROUP BY)", Elsewhere)
 	if err.Kind != UnsupportedSyntax {
 		t.Errorf("Kind = %q, want %q", err.Kind, UnsupportedSyntax)
 	}
-	if got, want := err.Message, "WHERE is not supported yet"; got != want {
+	if got, want := err.Message, "quern cannot group rows (GROUP BY) in this version: use jq or DuckDB"; got != want {
 		t.Errorf("Message = %q, want %q", got, want)
 	}
 	if err.Span == nil || *err.Span != (Span{Offset: 21, Length: 5}) {
 		t.Errorf("Span = %+v, want {21 5}", err.Span)
+	}
+}
+
+func TestNever(t *testing.T) {
+	err := Never(Span{Offset: 21, Length: 5}, "read FETCH", "limit 5 is another way to write fetch first 5 rows only")
+	if err.Kind != UnsupportedSyntax {
+		t.Errorf("Kind = %q, want %q", err.Kind, UnsupportedSyntax)
+	}
+	if got, want := err.Message, "quern does not read FETCH: limit 5 is another way to write fetch first 5 rows only"; got != want {
+		t.Errorf("Message = %q, want %q", got, want)
 	}
 }
 

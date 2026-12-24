@@ -3,6 +3,8 @@ package bind
 import (
 	_ "embed" // for duckdb_functions.txt
 	"errors"
+	"fmt"
+	"math/bits"
 	"slices"
 	"strings"
 	"sync"
@@ -10,6 +12,7 @@ import (
 	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/fn"
+	"github.com/akira-toriyama/quern/internal/hint"
 	"github.com/akira-toriyama/quern/internal/plan"
 	"github.com/akira-toriyama/quern/internal/value"
 )
@@ -20,7 +23,7 @@ import (
 func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 	f, ok := b.funcs.Lookup(e.Name.Name)
 	if !ok {
-		return nil, b.unknownFunction(e.Name)
+		return nil, b.unknownFunction(e)
 	}
 	args := make([]plan.Expr, len(e.Args))
 	operands := make([]fn.Operand, len(e.Args))
@@ -36,7 +39,7 @@ func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 	}
 	impl, err := f.Bind(operands)
 	if err != nil {
-		return nil, b.mistake(e, err)
+		return nil, b.mistake(e, f, operands, err)
 	}
 	if impl.Scalar == nil {
 		return nil, cannot(e.Span, "group rows ("+f.Name+")", elsewhere)
@@ -52,21 +55,30 @@ func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 		if cast, ok := x.(*plan.Cast); ok && cast.Implicit && impl.AsWritten && to.Kind == value.KindVarchar {
 			cast.AsWritten = true
 		}
+		if cast, ok := x.(*plan.Cast); ok && cast.Implicit && isLiteral(args[i]) {
+			// The string is no value of the type that the other arguments ask for.
+			cast.Hint = b.asTexts(e, f, operands)
+		}
 		args[i] = x
 	}
 	return &plan.Call{Span: e.Span, Func: f, Impl: impl, Args: args}, nil
 }
 
-// mistake is the error of fn.Func.Bind for the call e: at the argument at fault,
-// with the query as it should be, if the function says so (fn.Mistake), and else
-// at the call.
-func (b *binder) mistake(e *ast.Call, err error) error {
+// mistake is the error of fn.Func.Bind for the call e of f: at the argument at
+// fault, with the query as it should be, if the function says so (fn.Mistake),
+// and else at the call, with ::varchar after the arguments that are no text, if f
+// takes them so.
+func (b *binder) mistake(e *ast.Call, f *fn.Func, operands []fn.Operand, err error) error {
 	m, ok := errors.AsType[*fn.Mistake](err)
 	if !ok {
-		return located(err, e.Span)
+		out := located(err, e.Span)
+		if de, ok := errors.AsType[*diag.Error](out); ok && de.Kind == diag.TypeMismatch && de.Hint == "" {
+			de.Hint = b.asTexts(e, f, operands)
+		}
+		return out
 	}
 	out := *m.Err
-	if m.Instead != nil {
+	if m.Instead != nil || m.Name != "" {
 		out.Hint = b.sql
 	}
 	for i, arg := range slices.Backward(e.Args) {
@@ -84,10 +96,117 @@ func (b *binder) mistake(e *ast.Call, err error) error {
 		}
 		out.Hint = rewrite(out.Hint, at, text)
 	}
+	if m.Name != "" {
+		out.Hint = rewrite(out.Hint, e.Name.Span, m.Name)
+	}
 	return out.At(e.Args[m.Arg].Pos())
 }
 
-func (b *binder) unknownFunction(name ast.Ident) error { return UnknownFunction(b.funcs, name) }
+// asTexts returns the query with ::varchar after the fewest arguments of the call
+// e that make f take them, or "" if no such choice does. Only a number, a date, a
+// time, a UUID or a BOOLEAN becomes a text this way: the text of a list or of an
+// object is rarely what a query is after.
+func (b *binder) asTexts(e *ast.Call, f *fn.Func, operands []fn.Operand) string {
+	var scalars []int
+	for i, o := range operands {
+		switch o.Type.Kind {
+		case value.KindVarchar, value.KindStringLiteral, value.KindNull, value.KindJSON, value.KindList, value.KindStruct, value.KindMap:
+		default:
+			if o.Const == nil {
+				scalars = append(scalars, i)
+			}
+		}
+	}
+	if len(scalars) == 0 || len(scalars) > 4 {
+		return ""
+	}
+	best := 0
+	for set := 1; set < 1<<len(scalars); set++ {
+		if best != 0 && bits.OnesCount(uint(set)) >= bits.OnesCount(uint(best)) {
+			continue
+		}
+		as := slices.Clone(operands)
+		for n, i := range scalars {
+			if set&(1<<n) != 0 {
+				as[i] = fn.Operand{Type: value.VarcharType}
+			}
+		}
+		if _, err := f.Bind(as); err == nil {
+			best = set
+		}
+	}
+	if best == 0 {
+		return ""
+	}
+	sql := b.sql
+	for n, i := range slices.Backward(scalars) {
+		if best&(1<<n) != 0 {
+			sql = rewrite(sql, e.Args[i].Pos(), b.operandText(e.Args[i])+"::varchar")
+		}
+	}
+	return sql
+}
+
+// unknownFunction is UnknownFunction for the call e, with the query as it should
+// be where the arguments stay what they are.
+func (b *binder) unknownFunction(e *ast.Call) error {
+	err := UnknownFunction(b.funcs, e.Name)
+	if r, ok := fn.Instead(e.Name.Name); ok {
+		if call, ok := b.callAs(r.Call, e); ok {
+			err.Hint = rewrite(b.sql, e.Span, call)
+		}
+	} else if name, ok := b.misspelled(e.Name); ok {
+		err.Hint = rewrite(b.sql, e.Name.Span, name)
+	}
+	return err
+}
+
+// callAs returns the call e as the template of a fn.Replacement writes it: $* is
+// all the arguments as they are, and $1 the first one. It reports false if the
+// template is "" or has not as many arguments as e.
+func (b *binder) callAs(template string, e *ast.Call) (string, bool) {
+	if template == "" {
+		return "", false
+	}
+	if strings.Contains(template, "$*") {
+		open := e.Name.Span.End() + strings.IndexByte(b.sql[e.Name.Span.End():e.Span.End()], '(')
+		return strings.ReplaceAll(template, "$*", b.sql[open+1:e.Span.End()-1]), true
+	}
+	used := 0
+	var out strings.Builder
+	for i := 0; i < len(template); i++ {
+		if n := int(template[min(i+1, len(template)-1)] - '0'); template[i] == '$' && n >= 1 && n <= 9 {
+			if n > len(e.Args) {
+				return "", false
+			}
+			out.WriteString(b.operandText(e.Args[n-1]))
+			used = max(used, n)
+			i++
+			continue
+		}
+		out.WriteByte(template[i])
+	}
+	return out.String(), used == len(e.Args)
+}
+
+// misspelled returns the function that name is one or two letters away from, if
+// there is exactly one.
+func (b *binder) misspelled(name ast.Ident) (string, bool) {
+	if _, known := fn.Lacking(name.Name); known || duckDBFunctions()[lower(name.Name)] {
+		return "", false
+	}
+	return hint.Misspelled(functionNames(b.funcs), lower(name.Name))
+}
+
+func functionNames(funcs *fn.Table) []string {
+	var names []string
+	for _, group := range funcs.Groups() {
+		for _, f := range group.Funcs {
+			names = append(names, f.Name)
+		}
+	}
+	return names
+}
 
 // UnknownFunction is the error for a call of name, or nil if funcs has it. A
 // function of DuckDB is unsupported-syntax, because the query is not wrong. Any
@@ -96,27 +215,45 @@ func UnknownFunction(funcs *fn.Table, name ast.Ident) *diag.Error {
 	if _, ok := funcs.Lookup(name.Name); ok {
 		return nil
 	}
-	if r, ok := fn.Instead(name.Name); ok {
-		kind, what := diag.FunctionNotFound, "there is no function %s: write %s"
+	word := lower(name.Name)
+	if r, ok := fn.Instead(word); ok {
+		use := "write " + r.Use
+		if r.But != "" {
+			use = r.Use + " " + r.But
+		}
+		called := strings.TrimPrefix(r.Use, "not ")
+		called, _, _ = strings.Cut(called, "(")
+		if strings.ContainsAny(called, "[ ") {
+			called = ""
+		}
+		var err *diag.Error
 		if r.DuckDB {
-			kind, what = diag.UnsupportedSyntax, "quern does not have the function %s in this version: write %s"
+			err = diag.Errorf(diag.UnsupportedSyntax, "quern does not have the function %s in this version: %s", word, use)
+		} else {
+			err = diag.Errorf(diag.FunctionNotFound, "there is no function %s: %s", word, use)
 		}
-		use := strings.TrimPrefix(r.Use, "not ")
-		use, _, _ = strings.Cut(use, "(")
-		return diag.Errorf(kind, what, name.Name, r.Use).At(name.Span).WithCandidates(use)
-	}
-	if duckDBFunctions()[lower(name.Name)] {
-		return diag.Errorf(diag.UnsupportedSyntax, "quern does not have the function %s in this version: %s", lower(name.Name), elsewhere).At(name.Span)
-	}
-	var names []string
-	for _, group := range funcs.Groups() {
-		for _, f := range group.Funcs {
-			names = append(names, f.Name)
+		if called != "" {
+			err.Candidates = []string{called}
 		}
+		return err.At(name.Span)
 	}
-	return diag.Errorf(diag.FunctionNotFound, "function %q not found", name.Name).
+	if l, ok := fn.Lacking(word); ok {
+		if l.DuckDB {
+			return cannot(name.Span, l.What+" ("+word+")", l.Instead)
+		}
+		return diag.Errorf(diag.FunctionNotFound, "there is no function %s, and quern cannot %s in this version: %s", word, l.What, l.Instead).At(name.Span)
+	}
+	if duckDBFunctions()[word] {
+		return diag.Errorf(diag.UnsupportedSyntax, "quern does not have the function %s in this version: %s", word, elsewhere).At(name.Span)
+	}
+	names := functionNames(funcs)
+	err := diag.Errorf(diag.FunctionNotFound, "there is no function %s: quern --help lists the functions", word).
 		At(name.Span).
-		WithCandidates(similar(names, lower(name.Name))...)
+		WithCandidates(similar(names, word)...)
+	if close, ok := hint.Misspelled(names, word); ok {
+		err.Message = fmt.Sprintf("there is no function %s: the closest name is %s", word, close)
+	}
+	return err
 }
 
 // duckdb_functions.txt has the name of every function, macro and operator of

@@ -252,7 +252,7 @@ func bindLength(args []value.Type) (*Impl, error) {
 	case args[0].Kind == value.KindJSON:
 		// DuckDB counts the characters of the JSON text (D-013 in
 		// docs/duckdb-differences.md).
-		return nil, diag.Errorf(diag.TypeMismatch, "length does not take a column that mixes types: it counts the characters of a text or the elements of a list")
+		return nil, diag.Errorf(diag.TypeMismatch, "length does not take a column that mixes types: it counts the characters of a text or the elements of a list. json_type tells what a value of the column is")
 	case !textParam.takes(args[0]):
 		return nil, sig.mismatch("length(text)", args)
 	}
@@ -405,8 +405,11 @@ func bindStringSplit(args []value.Type) (*Impl, error) {
 
 func bindContains(args []value.Type) (*Impl, error) {
 	if len(args) == 2 && (args[0].Kind == value.KindList || args[0].Kind == value.KindMap) {
-		return nil, diag.Errorf(diag.UnsupportedSyntax, "contains does not look in a %s yet, only in a text", describe(args[0])).
-			WithHint("list_contains(list, value)")
+		if args[0].Kind == value.KindMap {
+			return nil, diag.Errorf(diag.UnsupportedSyntax, "quern cannot look in a %s with contains in this version: %s", describe(args[0]), diag.Elsewhere)
+		}
+		return nil, &Mistake{Name: "list_contains", Err: diag.Errorf(diag.UnsupportedSyntax,
+			"quern cannot look in a list with contains in this version: list_contains(list, value) is another way to write it")}
 	}
 	sig := params(textParam, textParam)
 	types, ok := sig.types(args)
@@ -435,7 +438,7 @@ func bindConcat(args []value.Type) (*Impl, error) {
 		}
 		mixed, ok := value.MixType(elem, *t.Elem)
 		if !ok {
-			return nil, diag.Errorf(diag.TypeMismatch, "concat does not join a list of %s and a list of %s", describe(elem), describe(*t.Elem))
+			return nil, diag.Errorf(diag.TypeMismatch, "concat does not join a list of %s and a list of %s: give it lists of one type", describe(elem), describe(*t.Elem))
 		}
 		elem = mixed
 	}
@@ -477,7 +480,7 @@ func bindConcatWS(args []value.Type) (*Impl, error) {
 			continue
 		}
 		if t.Elem.Kind == value.KindList {
-			return nil, diag.Errorf(diag.TypeMismatch, "concat_ws does not take a list of lists (%s)", describe(t))
+			return nil, diag.Errorf(diag.TypeMismatch, "concat_ws does not take a list of lists (%s): give it texts and lists of texts", describe(t))
 		}
 		impl.Params[i] = value.ListOf(value.VarcharType)
 	}

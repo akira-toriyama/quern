@@ -97,8 +97,7 @@ func bindRegexpExtract(args []Operand) (*Impl, error) {
 	case len(args) < 3 || args[2].Type.Kind == value.KindStringLiteral:
 		return bindRegexp(regexpExtract, usage, args)
 	case args[2].Type.Kind == value.KindList:
-		return nil, diag.Errorf(diag.UnsupportedSyntax, "regexp_extract with a list of names is not supported yet: write one call for each group").
-			WithHint("regexp_extract(text, pattern, 1)")
+		return nil, diag.Errorf(diag.UnsupportedSyntax, "quern cannot give the groups of regexp_extract names in this version: write one call for each group, as in regexp_extract(text, pattern, 1)")
 	}
 	return bindRegexp(regexpExtractGroup, usage, args)
 }
@@ -248,9 +247,9 @@ func (c *compiler) checkGroup(args []Operand) error {
 	case 0:
 		m.Err = diag.Errorf(diag.SQLSyntax, "the pattern has no group, and regexp_extract asks for group %d: write 0 for the whole match, or put the part to extract in ( )", group)
 	case 1:
-		m.Err = diag.Errorf(diag.SQLSyntax, "the pattern has 1 group, and regexp_extract asks for group %d", group)
+		m.Err = diag.Errorf(diag.SQLSyntax, "the pattern has 1 group, and regexp_extract asks for group %d: write 1 for it, or 0 for the whole match", group)
 	default:
-		m.Err = diag.Errorf(diag.SQLSyntax, "the pattern has %d groups, and regexp_extract asks for group %d", has, group)
+		m.Err = diag.Errorf(diag.SQLSyntax, "the pattern has %d groups, and regexp_extract asks for group %d: write a group from 1 to %d, or 0 for the whole match", has, group, has)
 	}
 	return m
 }
@@ -324,7 +323,7 @@ func checkPattern(pattern string) *diag.Error {
 			}
 			i += end + 1
 		case strings.HasPrefix(rest, `\C`) && !class:
-			return diag.Errorf(diag.UnsupportedSyntax, `\C in the regular expression '%s' is not supported: it matches one byte, and quern matches whole characters`, pattern)
+			return diag.Errorf(diag.UnsupportedSyntax, `quern does not match one byte, the \C in the regular expression '%s': write . for one whole character`, pattern)
 		case strings.HasPrefix(rest, `\p`) || strings.HasPrefix(rest, `\P`):
 			if name, ok := className(rest[2:]); ok && !isRE2Class(name) {
 				return diag.Errorf(diag.SQLSyntax, `the regular expression '%s' is not valid: there is no class of characters '%s'; there are the categories such as \p{L} and \p{Lu}, and the scripts such as \p{Greek}`, pattern, name)
@@ -356,7 +355,7 @@ func checkPattern(pattern string) *diag.Error {
 		case strings.HasPrefix(rest, "(?P<"):
 			name, _, ok := strings.Cut(rest[4:], ">")
 			if ok && strings.ContainsFunc(name, func(r rune) bool { return r > unicode.MaxASCII }) {
-				return diag.Errorf(diag.UnsupportedSyntax, "the name '%s' of a group in the regular expression '%s' is not supported: write it in ASCII letters", name, pattern)
+				return diag.Errorf(diag.UnsupportedSyntax, "quern cannot read the name '%s' of a group in the regular expression '%s' in this version: write it in ASCII letters", name, pattern)
 			}
 		}
 	}
@@ -448,7 +447,7 @@ func (p *program) checkNew(repl string) error {
 		case i == len(repl) || !asciiDigit(repl[i]):
 			return diag.Errorf(diag.SQLSyntax, `the new text '%s' of regexp_replace has a \ without a digit: \1 is group 1, \0 the whole match, and \\ a backslash`, repl)
 		case int(repl[i]-'0') > p.re.NumSubexp():
-			return diag.Errorf(diag.SQLSyntax, `the new text '%s' of regexp_replace has \%c, and the pattern has %d groups`, repl, repl[i], p.re.NumSubexp())
+			return diag.Errorf(diag.SQLSyntax, `the new text '%s' of regexp_replace has \%c, and the pattern has %d groups: write a group that it has, or \\ for a backslash`, repl, repl[i], p.re.NumSubexp())
 		}
 	}
 	return nil

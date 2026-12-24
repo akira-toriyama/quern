@@ -954,7 +954,7 @@
       "sql": "select round(n) from stdin",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern does not have the function round in this version: use jq or DuckDB"
+        "message": "quern cannot calculate (round) in this version: use jq or DuckDB"
       }
     },
     {

@@ -3,9 +3,10 @@
 // with SQL calls Run and writes the Result where it likes.
 //
 // It joins the stages (parse the SQL, load the input, bind names and types,
-// execute, render) and holds no logic of its own. It knows nothing of a
-// process: no arguments, no standard streams, no exit codes. Those belong to
-// the command-line adapter in internal/cli.
+// execute, render). The one thing it does itself is to pass the hint of an error
+// to the stages after the one that wrote it (suggest.go), which no stage can do.
+// It knows nothing of a process: no arguments, no standard streams, no exit
+// codes. Those belong to the command-line adapter in internal/cli.
 package quern
 
 import (
@@ -93,30 +94,22 @@ func Run(input io.Reader, sql string, opts Options) (*Result, error) {
 	funcs := fn.Builtins()
 	query, err := parse.WithFunctions(sql, func(name ast.Ident) *diag.Error { return bind.UnknownFunction(funcs, name) })
 	if err != nil {
-		return nil, err
+		return nil, afterParse(err, input, opts, funcs)
 	}
 	rows := place(query)
-	in, err := load.Read(input, load.Options{
-		Place:   rows,
-		Columns: bind.Reads(query, Input),
-		Exclude: bind.Unread(query, Input),
-		Limit:   opts.limit,
-	})
+	var read loaded
+	in, err := read.read(input, query, opts)
 	if err != nil {
 		return nil, err
 	}
 	if in.NoPlace != nil {
 		return nil, bind.PlaceNotFound(query, in.NoPlace.Depth, in.NoPlace.Keys)
 	}
-	src := bind.Source{
-		Name: Input, Columns: in.Table.Columns, Names: in.Names, Open: in.Open, Zone: opts.Zone,
-		Rows: len(in.Table.Rows), Inner: innerKeys(in.Inner), InnerCut: in.InnerCut,
-	}
-	bound, unchecked, err := bind.Bind(query, src, funcs)
+	bound, unchecked, err := bind.Bind(query, read.src, funcs)
 	if err != nil {
-		return nil, err
+		return nil, afterBind(err, &read, funcs)
 	}
-	read := len(in.Table.Rows)
+	rowsRead := len(in.Table.Rows)
 	res, err := exec.Execute(bound, in.Table, opts.Zone)
 	if err != nil {
 		return nil, err
@@ -125,7 +118,7 @@ func Run(input io.Reader, sql string, opts Options) (*Result, error) {
 		Warnings: slices.Concat(in.Warnings(rows), unchecked, res.Warnings),
 		Rows:     len(res.Table.Rows),
 		Matched:  res.Matched,
-		Read:     read,
+		Read:     rowsRead,
 		zoneUsed: res.ZoneUsed,
 		table:    res.Table,
 		query:    query,

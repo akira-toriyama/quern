@@ -35,8 +35,13 @@ func (s *scanner) fault(at int64, what string) *diag.Error {
 		where = " (" + in + ")"
 	}
 	return diag.Errorf(diag.InputParse, "the input is not valid JSON at line %d, column %d%s: %s; the text there is: %s",
-		s.line, at-s.lineStart+1, where, what, s.around(at))
+		s.line, at-s.lineStart+1, where, what, s.around(at)).
+		WithHint(notJSON)
 }
+
+// notJSON is the next step for an input that some command wrote wrongly: quern
+// does not repair it.
+const notJSON = "run the command before the pipe alone and look at what it prints there: quern reads only valid JSON"
 
 // unexpected returns the error for the byte at the position, or for the end of
 // the input if that is what is there.

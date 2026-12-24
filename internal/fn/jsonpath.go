@@ -75,7 +75,7 @@ func ParsePath(text string) (Path, error) {
 	for rest := text[1:]; rest != ""; {
 		step, size, problem := readStep(rest)
 		if problem == recursive {
-			return Path{}, diag.Errorf(diag.UnsupportedSyntax, "the path '%s' looks at every depth from '%s' on, which is not supported: name each key, or write * for every one", text, rest)
+			return Path{}, diag.Errorf(diag.UnsupportedSyntax, "quern cannot look at every depth of a JSON in this version, as the path '%s' does from '%s' on: name each key, or write * for every one", text, rest)
 		}
 		if problem != "" {
 			return Path{}, diag.Errorf(diag.SQLSyntax, "the path '%s' cannot be read from '%s' on: %s", text, rest, problem)

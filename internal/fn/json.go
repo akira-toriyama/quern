@@ -116,7 +116,7 @@ func documentType(name, want string, args []Operand) (value.Type, error) {
 	}
 	t, ok := timesAsText(t)
 	if !ok {
-		return t, diag.Errorf(diag.UnsupportedSyntax, "%s of a %s is not supported yet", name, args[0].Type)
+		return t, diag.Errorf(diag.UnsupportedSyntax, "quern cannot read a %s with %s in this version: %s", args[0].Type, name, diag.Elsewhere)
 	}
 	return t, nil
 }
@@ -160,7 +160,7 @@ func bindPath(name, want string, takesIndex bool, args []Operand) (boundPath, er
 	case takesIndex && (a.Type.Kind == value.KindInteger || a.Type.Kind == value.KindBigInt):
 		return boundPath{param: value.BigIntType}, nil
 	case a.Type.Kind == value.KindList:
-		return boundPath{}, diag.Errorf(diag.UnsupportedSyntax, "%s with a list of paths is not supported yet: call it once for each path", name)
+		return boundPath{}, diag.Errorf(diag.UnsupportedSyntax, "quern cannot read a list of paths with %s in this version: call it once for each path", name)
 	case !isText(a.Type):
 		return boundPath{}, refuse(name, want, args)
 	case a.Type.Kind != value.KindStringLiteral || a.Const == nil:

@@ -1,6 +1,7 @@
 package bind
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -259,7 +260,7 @@ func (b *binder) alias(name ast.Ident) (plan.Expr, error) {
 func (b *binder) lastAlias(name ast.Ident, is func(alias string) bool) (plan.Expr, error) {
 	for _, item := range b.later {
 		if !b.src.Open && item.Alias != nil && is(item.Alias.Name) {
-			return nil, diag.Errorf(diag.ColumnNotFound, "%q means the last alias of that name, which only the items after it can use, and there is no column of that name", name.Name).
+			return nil, diag.Errorf(diag.ColumnNotFound, "%q means the last alias of that name, which only the items after it can use, and there is no column of that name: give that alias another name", name.Name).
 				At(name.Span).
 				WithCandidates(similar(b.names(), name.Name)...)
 		}
@@ -365,7 +366,7 @@ func (b *binder) field(x plan.Expr, name ast.Ident, span diag.Span) (plan.Expr, 
 	case value.KindList:
 		return nil, diag.Errorf(diag.TypeMismatch, "%s is a list, and a list has no fields: %s[1] is its first element", parent, parent).At(name.Span)
 	}
-	return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and only an object has fields", parent, t).At(name.Span)
+	return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and only an object has fields: write %s by itself", parent, a(t), parent).At(name.Span)
 }
 
 func null(span diag.Span, t value.Type) *plan.Const {
@@ -388,7 +389,11 @@ func (b *binder) element(x plan.Expr, e *ast.Index) (plan.Expr, error) {
 			return nil, err.WithHint(b.sql[:bracket] + "." + keyword.Quote(key.Text) + b.sql[e.Span.End():])
 		}
 		if t.Kind == value.KindStruct {
-			return nil, diag.Errorf(diag.TypeMismatch, "%s is an object, and only a list has a position [n]", parent).At(at)
+			key := "name"
+			if len(t.Fields) > 0 {
+				key = written(t.Fields[0].Name)
+			}
+			return nil, diag.Errorf(diag.TypeMismatch, "%s is an object, and only a list has a position [n]: a key of the object is after a dot, as in %s.%s", parent, parent, key).At(at)
 		}
 		if t.Kind == value.KindJSON {
 			if elem = value.JSONType; t.Elem != nil {
@@ -400,7 +405,7 @@ func (b *binder) element(x plan.Expr, e *ast.Index) (plan.Expr, error) {
 	case value.KindVarchar:
 		elem = value.VarcharType
 	default:
-		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and only a list has a position [n]", parent, t).At(at)
+		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and only a list has a position [n]: write %s by itself", parent, a(t), parent).At(at)
 	}
 	index, ok := constant(e.Index)
 	if !ok {
@@ -414,6 +419,9 @@ func (b *binder) element(x plan.Expr, e *ast.Index) (plan.Expr, error) {
 	n, err := toBigInt(index)
 	switch {
 	case err != nil:
+		if de, ok := errors.AsType[*diag.Error](err); ok && de.Kind == diag.Conversion {
+			de.Message = textOf(b.sql, at) + " is no position in a list: [n] takes a whole number, and the first element is [1]"
+		}
 		return nil, err
 	case n.IsNull() && t.Kind == value.KindList:
 		// As in DuckDB, where the type is that of the element for a text and for a

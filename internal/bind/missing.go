@@ -40,14 +40,11 @@ const (
 	maxPlaces = 3
 )
 
-// cannot is the error for SQL that DuckDB runs and this package does not. what
-// completes "quern cannot", and instead says what to do.
-func cannot(at diag.Span, what, instead string) *diag.Error {
-	return diag.Errorf(diag.UnsupportedSyntax, "quern cannot %s in this version: %s", what, instead).At(at)
-}
+// cannot is the error for SQL that DuckDB runs and this package does not.
+func cannot(at diag.Span, what, instead string) *diag.Error { return diag.Cannot(at, what, instead) }
 
 // elsewhere ends the message where nothing that quern runs comes near.
-const elsewhere = "use jq or DuckDB"
+const elsewhere = diag.Elsewhere
 
 // written returns name as a query has to spell it.
 func written(name string) string {
