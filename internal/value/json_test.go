@@ -401,6 +401,7 @@ func TestJSONWords(t *testing.T) {
 	}
 }
 
+// A null inside the value is NULL, and in DuckDB a JSON (D-013).
 func TestJSONField(t *testing.T) {
 	cases := []struct{ text, name, want string }{
 		{`{"a":1,"b":[1,{"a":2}]}`, "b", `[1,{"a":2}]`},
@@ -410,7 +411,10 @@ func TestJSONField(t *testing.T) {
 		{`{"\u0061\"":1}`, `a"`, "1"},
 		{`{"":0}`, "", "0"},
 		{`{"$.a":1,"a":2}`, "$.a", "1"},
-		{`{"a":null}`, "a", "null"},
+		{`{"a":null}`, "a", "NULL"},
+		{`{ "a" : null , "b" : [null] }`, "a", "NULL"},
+		{`{"a":[null]}`, "a", "[null]"},
+		{`{"a":"null"}`, "a", `"null"`},
 		{`{ "a" : [ ] , "b" : 1 }`, "b", "1"},
 		{`{}`, "a", "NULL"},
 		{`[{"a":1}]`, "a", "NULL"},
@@ -429,12 +433,13 @@ func TestJSONField(t *testing.T) {
 				// DuckDB cannot write the path to such a key, and stops.
 				return
 			}
-			reference(t, "", "", "select (("+quote(c.text)+"::json)["+quote(c.name)+"])::varchar", c.want)
+			reference(t, "", "", "select nullif(("+quote(c.text)+"::json)["+quote(c.name)+"], 'null'::json)::varchar", c.want)
 		})
 	}
 }
 
-// DuckDB counts the elements from 0, and from the end as quern does (D-013).
+// DuckDB counts the elements from 0, and from the end as quern does. An element
+// that is null is NULL, and in DuckDB a JSON (D-013).
 func TestJSONElement(t *testing.T) {
 	cases := []struct {
 		text string
@@ -443,9 +448,12 @@ func TestJSONElement(t *testing.T) {
 	}{
 		{`[1,"x",[2,3],null]`, 1, "1"},
 		{`[1,"x",[2,3],null]`, 3, "[2,3]"},
-		{`[1,"x",[2,3],null]`, 4, "null"},
+		{`[1,"x",[2,3],null]`, 4, "NULL"},
 		{`[1,"x",[2,3],null]`, 5, "NULL"},
-		{`[1,"x",[2,3],null]`, -1, "null"},
+		{`[1,"x",[2,3],null]`, -1, "NULL"},
+		{`[ null , [null], "null" ]`, 1, "NULL"},
+		{`[ null , [null], "null" ]`, 2, "[null]"},
+		{`[ null , [null], "null" ]`, 3, `"null"`},
 		{`[1,"x",[2,3],null]`, -4, "1"},
 		{`[1,"x",[2,3],null]`, -5, "NULL"},
 		{`[ 1 , "a,b" ]`, 2, `"a,b"`},
@@ -463,7 +471,7 @@ func TestJSONElement(t *testing.T) {
 			if at > 0 {
 				at--
 			}
-			reference(t, "", "", "select (("+quote(c.text)+"::json)["+strconv.FormatInt(at, 10)+"])::varchar", c.want)
+			reference(t, "", "", "select nullif(("+quote(c.text)+"::json)["+strconv.FormatInt(at, 10)+"], 'null'::json)::varchar", c.want)
 		})
 	}
 	// No element has the number 0, which the binder refuses when it is written.

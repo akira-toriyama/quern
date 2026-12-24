@@ -146,7 +146,9 @@ func (g *maker) items() []item {
 				g.hidden = append(g.hidden, c.name)
 			} else if !it.expr.asks() {
 				// DuckDB does not let another item use an alias of a subquery.
-				g.scope = append(g.scope, operand{node: leaf(it.expr.typ, name(it.alias)), column: it.alias})
+				alias := leaf(it.expr.typ, name(it.alias))
+				alias.place = it.expr.place
+				g.scope = append(g.scope, operand{node: alias, column: it.alias})
 			}
 			it.bare = chance(g.r, 0.1)
 		}

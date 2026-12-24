@@ -41,6 +41,7 @@ A different result is a **change**. Look at those first.
 | [D-026](#d-026---json-stops-at-two-columns-of-one-name) | `--json` stops at two columns of one name | stop | you select `before.value, after.value` |
 | [D-027](#d-027-null-is-n-in-tsv) | NULL is `\N` in TSV | change | a result has a NULL |
 | [D-028](#d-028-one-object-may-be-larger-than-16-mib) | One object may be larger than 16 MiB, and the used values may take 1.5 GB of memory | add, stop | the input is large |
+| [D-029](#d-029-an-error-in-one-side-of-and-counts-only-if-the-other-side-keeps-the-row) | An error in one side of `AND` counts only if the other side keeps the row | add | one side of an `AND` in `WHERE` cannot be computed for a row that the other side drops |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -341,7 +342,7 @@ quern   [{"a":"x"}]
 ## D-013 A column that mixes types compares by the other side
 
 - Kind: change, add, stop
-- Date: 2026-12-22
+- Date: 2026-12-22, and 2026-12-23 for a null inside a value
 - Reason: one row of another type changes the result for all rows. DuckDB makes the column `JSON` and compares strings
   as JSON text, with their quotes. So `port = '10'` finds the string `"10"` until one row holds a number, and then
   silently does not.
@@ -357,6 +358,10 @@ element that mixes types:
 
 `v[1]` is the first element, as in a list. `len` and `length` are the error `type-mismatch`: DuckDB counts the
 characters of the JSON text.
+
+A null inside such a value is NULL, as it is in a column that does not mix types. In DuckDB, `v.o` of `{"o":null}` is a
+JSON value that is not NULL, so `v.o is null` finds the row only as long as no row of the column has another type. A
+whole value is compared as it is: `{"o":null}` and `{}` are two values.
 
 ```text
 input   [{"id":1,"port":"10"},{"id":2,"port":9},{"id":3,"port":"http"},{"id":4,"port":100},{"id":5,"port":10},{"id":6,"port":2.5}]
@@ -396,6 +401,14 @@ quern   [{"id":1,"n":"x"},{"id":2,"n":null}]
 query   select id, len(needs) as n from stdin
 DuckDB  [{"id":1,"n":9},{"id":2,"n":3}]
 quern   error type-mismatch
+
+input   [{"id":1,"v":{"o":null}},{"id":2,"v":"s"},{"id":3,"v":{"o":"x"}}]
+query   select id from stdin where v.o is null
+DuckDB  [{"id":2}]
+quern   [{"id":1},{"id":2}]
+query   select max(v.o) as m from stdin
+DuckDB  [{"m":null}]
+quern   [{"m":"x"}]
 ```
 
 ## D-014 Only ISO dates are read as dates
@@ -733,4 +746,27 @@ input   $ jq -cjn '{total: 1, tasks: [range(200000) | {id: ., title: ("x" * 80)}
 query   select total from stdin
 DuckDB  Invalid Input Error: "maximum_object_size" of 16777216 bytes exceeded while reading file
 quern   [{"total":1}]
+```
+
+## D-029 An error in one side of `AND` counts only if the other side keeps the row
+
+- Kind: add
+- Date: 2026-12-23
+- Reason: one side of an `AND` often says which rows the other side can read, as in
+  `kind = 'day' and v::date > '2026-01-01'`. DuckDB runs such a query for some forms of the other side and stops for
+  others, in either order of the two sides. With the input below it runs if the other side is `id = 1`,
+  `len(tags) > 0` or `list_contains(tags, 'a')`, and stops if it is `'a' = any(tags)`.
+- In `WHERE`, a conversion that fails in one side of an `AND` stops the query only for a row for which the other side is
+  true. A row for which the other side is false or NULL is dropped, in either order of the two sides.
+- It does not apply to an `AND` below `NOT` or in the select list, which stops as in DuckDB. An `OR` stops at the first
+  side that is true, as in DuckDB.
+
+```text
+input   [{"id":1,"v":"2026-01-02","tags":["a"]},{"id":2,"v":"web","tags":[]}]
+query   select id from stdin where v::date > '2025-01-01' and 'a' = any(tags)
+DuckDB  Conversion Error: invalid date field format: "web", expected format is (YYYY-MM-DD) when casting from source column v
+quern   [{"id":1}]
+query   select id from stdin where 'a' = any(tags) and v::date > '2025-01-01'
+DuckDB  Conversion Error: invalid date field format: "web", expected format is (YYYY-MM-DD) when casting from source column v
+quern   [{"id":1}]
 ```

@@ -28,6 +28,49 @@ func TestNew_QuernReadsTheSQL(t *testing.T) {
 	}
 }
 
+// quern stops with type-mismatch only at a mistake that the generator made on
+// purpose. It stopped at `coalesce(d, '-') = 'Z'` when the generator took the
+// coalesce for a text and d was the alias of a date that the query calculates,
+// which stays a date (D-022 in docs/duckdb-differences.md).
+func TestNew_OnlyAMistakeIsATypeMismatch(t *testing.T) {
+	for i := range 6000 {
+		c := New(7, i)
+		if c.Error != "" {
+			continue
+		}
+		if out, _ := compare.QuernWarnings(strings.NewReader(c.Input()), c.SQL()); out.Kind == string(diag.TypeMismatch) {
+			t.Fatalf("case %d: %s\n%s\n%s", i, out.Stderr, c.Input(), c.SQL())
+		}
+	}
+}
+
+// An operand that only the form for DuckDB names apart stays: without the text,
+// `coalesce({0}::varchar, {1+})` is no SQL.
+func TestSmaller_KeepsTheOperandsOfTheFormForDuckDB(t *testing.T) {
+	date, text, empty := leaf(scalar(kDate), "d"), leaf(scalar(kText), "'-'"), leaf(scalar(kText), "''")
+	forDuckDB := func(n *node) []string {
+		var out []string
+		for _, less := range n.smaller() {
+			out = append(out, less.sql(anyLevel, true))
+		}
+		return out
+	}
+	cases := []struct {
+		n    *node
+		want []string
+	}{
+		{call(scalar(kText), "coalesce({0+})", date, text).inDuckDB("D-022", "coalesce({0}::varchar, {1+})"), []string{"'-'"}},
+		{call(scalar(kText), "coalesce({0+})", date, text, empty).inDuckDB("D-022", "coalesce({0}::varchar, {1+})"),
+			[]string{"'-'", "''", "coalesce(d::varchar, '')", "coalesce(d::varchar, '-')"}},
+		{call(scalar(kText), "coalesce({0+})", text, empty), []string{"'-'", "''", "coalesce('')", "coalesce('-')"}},
+	}
+	for _, c := range cases {
+		if got := forDuckDB(c.n); !slices.Equal(got, c.want) {
+			t.Errorf("the smaller forms of %s are %q, want %q", c.n.sql(anyLevel, false), got, c.want)
+		}
+	}
+}
+
 func TestNew_TheNumberGivesTheCase(t *testing.T) {
 	for _, i := range []int{0, 7, 21, 4000} {
 		a, b := New(3, i), New(3, i)

@@ -146,5 +146,17 @@
     "input": "jq/facet/inputs/windows.json",
     "sql": "select id, facet.tags[1] as tag from stdin",
     "expect": "same"
+  },
+  {
+    "name": "null-inside-a-value-of-mixed-types-is-printed-as-null",
+    "input": [{"id": 1, "v": {"o": null}}, {"id": 2, "v": "s"}, {"id": 3, "v": {"o": "x"}}, {"id": 4, "v": {}}],
+    "sql": "select id, v.o from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "element-at-a-null-index-fits-any-type",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, coalesce(labels[null], 5) as label from stdin",
+    "expect": "same"
   }
 ]

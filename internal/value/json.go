@@ -228,8 +228,11 @@ func walkJSON(text string) iter.Seq[jsonEntry] {
 
 // JSONField returns what an object of a column that mixes types has under name,
 // as a JSON. The name has to match in upper and lower case. It returns NULL when
-// the object does not have the key and when text is no object. A null in the
-// object is not NULL, as in DuckDB: it is a JSON, which only a cast makes NULL.
+// the object does not have the key and when text is no object.
+//
+// A null in the object is NULL too, as it is in an object of a column that does
+// not mix types (D-013 in docs/duckdb-differences.md). In DuckDB it is a JSON
+// that is not NULL, so that `v.o is null` would depend on the other rows.
 func JSONField(text, name string) Value {
 	text = strings.TrimFunc(text, isJSONSpace)
 	if rankJSON(text) != jsonObject {
@@ -237,16 +240,26 @@ func JSONField(text, name string) Value {
 	}
 	for e := range walkJSON(text) {
 		if e.key == name {
-			return JSON(e.text)
+			return inside(e.text)
 		}
 	}
 	return Null
 }
 
+// inside is what JSONField and JSONElement return for the text of a value that
+// they found.
+func inside(text string) Value {
+	if text == "null" {
+		return Null
+	}
+	return JSON(text)
+}
+
 // JSONElement returns element n of an array of a column that mixes types, as a
 // JSON. It counts from 1, and from the end when n is negative, as in a LIST
 // (D-013 in docs/duckdb-differences.md); DuckDB counts from 0 here. It returns
-// NULL when there is no such element and when text is no array.
+// NULL when there is no such element, when text is no array, and for an element
+// that is null, as JSONField does.
 func JSONElement(text string, n int64) Value {
 	text = strings.TrimFunc(text, isJSONSpace)
 	if rankJSON(text) != jsonArray || n == 0 {
@@ -262,7 +275,7 @@ func JSONElement(text string, n int64) Value {
 	}
 	for e := range walkJSON(text) {
 		if n--; n == 0 {
-			return JSON(e.text)
+			return inside(e.text)
 		}
 	}
 	return Null

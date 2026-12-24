@@ -145,5 +145,12 @@
     "sql": "select id from stdin where title >= timestamptz '2026-12-14 00:00:00+09'",
     "expect": "same",
     "error": "type-mismatch"
+  },
+  {
+    "name": "any-of-a-text-in-a-list-of-objects",
+    "input": [{"id": 1, "ps": [{"k": "x"}]}, {"id": 2, "ps": []}],
+    "sql": "select id from stdin where 'x' = any(ps)",
+    "expect": "same",
+    "error": "type-mismatch"
   }
 ]

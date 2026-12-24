@@ -45,6 +45,10 @@ type node struct {
 	extra bool
 	// reads is the key of the input that the node names, or "".
 	reads string
+	// place says that the node is a column of the input, a field or an element of
+	// one, or an alias of such a node. Its type is then the one that quern inferred
+	// from the values, which is where D-022 applies.
+	place bool
 }
 
 var placeholder = regexp.MustCompile(`\{(\d)(\+?)\}`)
@@ -141,8 +145,8 @@ func (n *node) smaller() []*node {
 		plain.extra = false
 		out = append(out, &plain)
 	}
-	if at := strings.Index(n.form, "+}"); at > 0 {
-		for i := int(n.form[at-1] - '0'); i < len(n.kids) && len(n.kids) > int(n.form[at-1]-'0')+1; i++ {
+	if first := n.firstOfMany(); first >= 0 {
+		for i := first; i < len(n.kids) && len(n.kids) > first+1; i++ {
 			fewer := *n
 			fewer.kids = slices.Delete(slices.Clone(n.kids), i, i+1)
 			out = append(out, &fewer)
@@ -157,6 +161,19 @@ func (n *node) smaller() []*node {
 		}
 	}
 	return out
+}
+
+// firstOfMany returns the number of the first operand that the node can lose:
+// the one that `{n+}` names in the form, or in the form for DuckDB if that one
+// comes later. It is -1 if the node has no such operand.
+func (n *node) firstOfMany() int {
+	first := -1
+	for _, form := range []string{n.form, n.duck} {
+		if at := strings.Index(form, "+}"); at > 0 {
+			first = max(first, int(form[at-1]-'0'))
+		}
+	}
+	return first
 }
 
 // item is an entry of the select list: an expression, or * without some columns.
