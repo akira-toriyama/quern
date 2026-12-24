@@ -153,8 +153,7 @@
       "sql": "select strptime(day, 'DD/MM/YYYY') from stdin",
       "error": {
         "kind": "conversion",
-        "message": "row 1 of the input: in day, the string '20/12/2026' does not fit the format 'DD/MM/YYYY': the format names no part of a date. A part is % and a letter, as in '%d/%m/%Y'",
-        "hint": "select try_strptime(day, 'DD/MM/YYYY') from stdin"
+        "message": "row 1 of the input: in day, the string '20/12/2026' does not fit the format 'DD/MM/YYYY': the format names no part of a date. A part is % and a letter, as in '%d/%m/%Y'"
       }
     },
     {

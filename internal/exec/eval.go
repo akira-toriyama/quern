@@ -729,7 +729,11 @@ func (c compiler) call(e *plan.Call) (evaluator, error) {
 		if err != nil {
 			de := located(err, e.Span)
 			if e.Func.Name == "strptime" && de.Kind == diag.Conversion && de.Hint == "" && *de.Span == e.Span {
-				de.Hint = c.instead(e.Span, func(call string) string { return "try_" + call })
+				// A format without a % fits no text, so try_strptime would run and give
+				// NULL for every row. The message says what a format is made of.
+				if format, ok := constantText(e.Args[len(e.Args)-1]); !ok || strings.Contains(format, "%") {
+					de.Hint = c.instead(e.Span, func(call string) string { return "try_" + call })
+				}
 				if of := c.text(e.Args[0].Pos()); of != "" && !constant(e.Args[0]) {
 					de.Message = "in " + of + ", " + de.Message
 				}
@@ -741,6 +745,24 @@ func (c compiler) call(e *plan.Call) (evaluator, error) {
 		}
 		return v, nil
 	}, nil
+}
+
+// constantText returns the text that e is for every row, and false if it is no
+// such text.
+func constantText(e plan.Expr) (string, bool) {
+	for {
+		switch x := e.(type) {
+		case *plan.Cast:
+			e = x.X
+		case *plan.Const:
+			if x.Value.IsNull() || x.Value.Kind() != value.KindVarchar {
+				return "", false
+			}
+			return x.Value.Str(), true
+		default:
+			return "", false
+		}
+	}
 }
 
 // arguments computes an argument of a call when the function asks for it.
