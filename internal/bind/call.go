@@ -2,6 +2,8 @@ package bind
 
 import (
 	_ "embed" // for duckdb_functions.txt
+	"errors"
+	"slices"
 	"strings"
 	"sync"
 
@@ -34,7 +36,7 @@ func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 	}
 	impl, err := f.Bind(operands)
 	if err != nil {
-		return nil, located(err, e.Span)
+		return nil, b.mistake(e, err)
 	}
 	if impl.Scalar == nil {
 		return nil, diag.Unsupported(e.Span, "an aggregate such as "+f.Name)
@@ -53,6 +55,33 @@ func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 		args[i] = x
 	}
 	return &plan.Call{Span: e.Span, Func: f, Impl: impl, Args: args}, nil
+}
+
+// mistake is the error of fn.Func.Bind for the call e: at the argument at fault,
+// with the query as it should be, if the function says so (fn.Mistake), and else
+// at the call.
+func (b *binder) mistake(e *ast.Call, err error) error {
+	m, ok := errors.AsType[*fn.Mistake](err)
+	if !ok {
+		return located(err, e.Span)
+	}
+	out := *m.Err
+	if m.Instead != nil {
+		out.Hint = b.sql
+	}
+	for i, arg := range slices.Backward(e.Args) {
+		text, ok := m.Instead[i]
+		if !ok {
+			continue
+		}
+		at := arg.Pos()
+		if text == "" {
+			comma := strings.LastIndexByte(b.sql[:at.Offset], ',')
+			at = diag.Span{Offset: comma, Length: at.End() - comma}
+		}
+		out.Hint = rewrite(out.Hint, at, text)
+	}
+	return out.At(e.Args[m.Arg].Pos())
 }
 
 // unknownFunction is the error for a name that the table of functions does not

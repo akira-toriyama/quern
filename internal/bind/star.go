@@ -47,7 +47,7 @@ func (b *binder) starColumn(name ast.Ident) (*plan.Column, error) {
 	case err != nil:
 		return nil, err
 	case col == nil:
-		return nil, b.unknownParent(name)
+		return nil, b.unknownParent([]ast.Ident{name})
 	case col.Typ.Kind == value.KindJSON:
 		return nil, diag.Unsupported(name.Span, ".* after "+col.Name+", which is not an object in every row,")
 	case col.Typ.Kind != value.KindStruct && !b.src.Open:
@@ -71,7 +71,7 @@ func (b *binder) exclude(s *ast.Star, members []value.Field, parent *plan.Column
 				WithHint(rewrite(b.sql, ref.Span, textOf(b.sql, name.Span)))
 		case n > 0 && len(path) == n+2:
 			return nil, schemaInFront(b.sql, path[0].Span, path[n])
-		case len(path) != 2 || !b.isTable(path[0]):
+		case !b.isTable(path[:len(path)-1]...):
 			return nil, b.notInStar(ref, names)
 		}
 		at, several := find(names, name.Name)

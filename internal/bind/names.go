@@ -55,9 +55,11 @@ func (b *binder) ref(ref *ast.ColumnRef) (plan.Expr, error) {
 			return nil, schemaInFront(b.sql, path[0].Span, path[schema])
 		}
 	}
-	if b.isTable(path[0]) {
-		if col, err := b.column(path[1], ref.Path[0].Span); col != nil || err != nil {
-			return b.fields(col, err, path, 2)
+	for _, table := range b.tables {
+		if n := len(table); table.starts(path) && n < len(path) {
+			if col, err := b.column(path[n], path[0].Span); col != nil || err != nil {
+				return b.fields(col, err, path, n+1)
+			}
 		}
 	}
 	// Over an open source any name can be a column, so what else the first one
@@ -78,10 +80,45 @@ func (b *binder) ref(ref *ast.ColumnRef) (plan.Expr, error) {
 	if b.src.Open {
 		return b.fields(b.trust(path[0], path[0].Span), nil, path, 1)
 	}
-	if b.isTable(path[0]) {
-		return nil, b.unknownColumn(path[1])
+	if b.isTable(path...) {
+		return nil, b.wholeRow(path)
 	}
-	return nil, b.unknownParent(path[0])
+	for _, table := range b.tables {
+		if table.starts(path) {
+			return nil, b.unknownColumn(path[len(table)])
+		}
+	}
+	return nil, b.unknownParent(path)
+}
+
+// A tableName is a name of the table in front of a column, which can have dots.
+type tableName []string
+
+// tableNames returns the names of the table of from, the longest first. With an
+// alias it is that alone, as in DuckDB, and hidden are the other names. Without
+// one it is the name of the input, and for a place in it, such as
+// `stdin.data.items`, also the whole of that and its last name (D-023 in
+// docs/duckdb-differences.md).
+func tableNames(from *ast.TableRef, input string) (names, hidden []tableName) {
+	names = []tableName{{input}}
+	if n := len(from.Place); n > 0 {
+		whole := tableName{input}
+		for _, name := range from.Place {
+			whole = append(whole, name.Name)
+		}
+		names = []tableName{whole, whole[n:], {input}}
+	}
+	if from.Alias != nil {
+		return []tableName{{from.Alias.Name}}, names
+	}
+	return names, nil
+}
+
+// starts reports whether path begins with the name.
+func (t tableName) starts(path []ast.Ident) bool {
+	return len(t) <= len(path) && slices.EqualFunc(t, path[:len(t)], func(name string, part ast.Ident) bool {
+		return value.EqualName(name, part.Name)
+	})
 }
 
 // aliasName returns the part of path that can be an alias: x of `x`, and also of
@@ -126,7 +163,7 @@ func (b *binder) single(name ast.Ident) (plan.Expr, error) {
 		}
 	}
 	if b.isTable(name) {
-		return nil, diag.Unsupported(name.Span, "a whole row as a value ("+name.Name+")")
+		return nil, b.wholeRow([]ast.Ident{name})
 	}
 	if x, err := b.alias(name); x != nil || err != nil {
 		return x, err
@@ -140,8 +177,16 @@ func (b *binder) single(name ast.Ident) (plan.Expr, error) {
 	return nil, b.unknownColumn(name)
 }
 
-// isTable reports whether the query calls the table name.
-func (b *binder) isTable(name ast.Ident) bool { return value.EqualName(name.Name, b.table) }
+// isTable reports whether path is a name of the table and no more.
+func (b *binder) isTable(path ...ast.Ident) bool {
+	return slices.ContainsFunc(b.tables, func(t tableName) bool { return len(t) == len(path) && t.starts(path) })
+}
+
+// wholeRow is the error for the table in the place of a value.
+func (b *binder) wholeRow(table []ast.Ident) error {
+	at := table[0].Span.Cover(table[len(table)-1].Span)
+	return diag.Unsupported(at, "a whole row as a value ("+textOf(b.sql, at)+")")
+}
 
 // schema returns the index in path of the table, if the names in front of it are
 // the ones that DuckDB gives to the database and the schema of a table, and
@@ -194,22 +239,31 @@ func (b *binder) trust(name ast.Ident, start diag.Span) *plan.Column {
 }
 
 // alias returns the expression that an earlier item of the select list, or in
-// another clause any item, gives the alias name to. Without one it is nil. As in
-// DuckDB, case does not count, and only the last item with the alias does: if
-// that is this one or a later one, it is an error, even if an earlier one has the
-// alias too. Over an open source it is none, because a column can have the name.
+// another clause any item, gives the alias name to. Without one it is nil. An
+// alias with the same spelling goes before one in another case (D-015 in
+// docs/duckdb-differences.md). Of several, only the last counts, as in DuckDB: if
+// that is this item or a later one, it is an error, even if an earlier one has
+// the alias too. Over an open source it is none, because a column can have the
+// name.
 //
 // A column of the same name goes first, so the caller asks for that before.
 func (b *binder) alias(name ast.Ident) (plan.Expr, error) {
+	if x, err := b.lastAlias(name, func(alias string) bool { return alias == name.Name }); x != nil || err != nil {
+		return x, err
+	}
+	return b.lastAlias(name, func(alias string) bool { return value.EqualName(alias, name.Name) })
+}
+
+func (b *binder) lastAlias(name ast.Ident, is func(alias string) bool) (plan.Expr, error) {
 	for _, item := range b.later {
-		if !b.src.Open && item.Alias != nil && value.EqualName(item.Alias.Name, name.Name) {
+		if !b.src.Open && item.Alias != nil && is(item.Alias.Name) {
 			return nil, diag.Errorf(diag.ColumnNotFound, "%q means the last alias of that name, which only the items after it can use, and there is no column of that name", name.Name).
 				At(name.Span).
 				WithCandidates(similar(b.names(), name.Name)...)
 		}
 	}
 	for _, o := range slices.Backward(b.outputs) {
-		if o.isAlias && value.EqualName(o.name, name.Name) {
+		if o.isAlias && is(o.name) {
 			return o.expr, nil
 		}
 	}
@@ -362,8 +416,12 @@ func (b *binder) element(x plan.Expr, e *ast.Index) (plan.Expr, error) {
 		return null(e.Span, value.NullType), nil
 	case n.IsNull() || t.Kind == value.KindNull && n.Int64() != 0:
 		return null(e.Span, elem), nil
-	case n.Int64() == 0 && t.Kind != value.KindVarchar:
-		return nil, diag.Errorf(diag.ZeroIndex, "%s[0] is no element: a list starts at [1], and [-1] is the last element", parent).
+	case n.Int64() == 0:
+		part, whole := "element", "list"
+		if t.Kind == value.KindVarchar {
+			part, whole = "character", "text"
+		}
+		return nil, diag.Errorf(diag.ZeroIndex, "%s[0] is no %s: a %s starts at [1], and [-1] is the last %s", parent, part, whole, part).
 			At(at).
 			WithHint(rewrite(b.sql, at, "1"))
 	}
@@ -384,16 +442,25 @@ func (b *binder) unknownColumn(name ast.Ident) error {
 		WithCandidates(similar(b.names(), name.Name)...)
 }
 
-// unknownParent is the error for a name in front of a dot that is neither a
-// column nor the table.
-func (b *binder) unknownParent(name ast.Ident) error {
-	if value.EqualName(name.Name, b.src.Name) {
-		return diag.Errorf(diag.TableNotFound, "table %q not found: this query calls it %s", name.Name, b.from).
-			At(name.Span).
-			WithCandidates(b.table).
-			WithHint(rewrite(b.sql, name.Span, b.from))
+// unknownParent is the error for a path whose first name is neither a column nor
+// the table.
+func (b *binder) unknownParent(path []ast.Ident) error {
+	for _, table := range b.hidden {
+		if table.starts(path) {
+			at := path[0].Span.Cover(path[len(table)-1].Span)
+			return diag.Errorf(diag.TableNotFound, "table %q not found: this query calls it %s", strings.Join(table, "."), b.from).
+				At(at).
+				WithCandidates(b.table).
+				WithHint(rewrite(b.sql, at, b.from))
+		}
 	}
-	return diag.Errorf(diag.ColumnNotFound, "%q is neither a column nor the table %s", name.Name, b.table).
-		At(name.Span).
-		WithCandidates(similar(append(slices.Clone(b.names()), b.table), name.Name)...)
+	known := slices.Clone(b.names())
+	for _, table := range b.tables {
+		if len(table) == 1 {
+			known = append(known, table[0])
+		}
+	}
+	return diag.Errorf(diag.ColumnNotFound, "%q is neither a column nor the table %s", path[0].Name, b.from).
+		At(path[0].Span).
+		WithCandidates(similar(known, path[0].Name)...)
 }
