@@ -250,8 +250,8 @@ func UnknownFunction(funcs *fn.Table, name ast.Ident) *diag.Error {
 	err := diag.Errorf(diag.FunctionNotFound, "there is no function %s: quern --help lists the functions", word).
 		At(name.Span).
 		WithCandidates(similar(names, word)...)
-	if close, ok := hint.Misspelled(names, word); ok {
-		err.Message = fmt.Sprintf("there is no function %s: the closest name is %s", word, close)
+	if nearest, ok := hint.Misspelled(names, word); ok {
+		err.Message = fmt.Sprintf("there is no function %s: the closest name is %s", word, nearest)
 	}
 	return err
 }
