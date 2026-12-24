@@ -3,11 +3,12 @@
 What quern is designed to do, and why. `quern --help` says what this build does.
 
 The date beside a decision is the day it was made. The user made every decision here except the
-[error format](#errors), which the planning session set. Four pages hold the rest:
+[error format](#errors), which the planning session set. Five pages hold the rest:
 
 - [duckdb-differences.md](duckdb-differences.md) lists every place where quern gives a different result from DuckDB.
 - [CLAUDE.md](../CLAUDE.md) holds the rule for adding one.
 - [limits.md](limits.md) lists what quern cannot do, what it says when that happens, and what to do instead.
+- [examples.md](examples.md) shows the queries that are easy to get wrong, each with all that it prints.
 - [duckdb-2.0.1.md](duckdb-2.0.1.md) holds what DuckDB returns for the queries that the decisions rest on, with the
   commands that measure it again.
 
@@ -162,8 +163,8 @@ Decided on 2026-12-18.
 
 ## The range of SQL
 
-Decided on 2026-12-18, and widened on 2026-12-23. Each stage is a release: stage 1 is v0.1.0, stage 2 is v0.2.0 and
-stage 3 is v0.3.0. The order follows how often past `jq` expressions needed each feature.
+Decided on 2026-12-18, and widened on 2026-12-23 and 2026-12-24. Each stage is a release: stage 1 is v0.1.0, stage 2 is
+v0.2.0 and stage 3 is v0.3.0. The order follows how often past `jq` expressions needed each feature.
 
 | Stage | What it adds |
 |---|---|
@@ -171,7 +172,7 @@ stage 3 is v0.3.0. The order follows how often past `jq` expressions needed each
 | 2. Count and group | `count`, `sum`, `min`, `max`, `avg`, `list`, `string_agg`, the last two also with `order by` inside, `arg_max`, `arg_min`, `arg_max_null`, `arg_min_null`, `any_value`, `count_if`, `bool_or`, `bool_and`, `median`, `filter (where …)`, `GROUP BY`, `GROUP BY ALL`, `HAVING`, `DISTINCT`, `ORDER BY ALL` |
 | 3. Unnest and reach inside | `unnest`, also as `lateral unnest(…)` and `unnest(…) as t(a)`, `left join unnest(…) on true`, `from (select …)`, `WITH`, `exists` and scalar subqueries that read an `unnest`, slices (`tags[1:3]`), list comprehensions, `list_filter` and `list_transform` with `lambda x: …`, `list_sum`, `list_min`, `list_max`, `list_sort`, `list_distinct`, `array_to_string`, `json_each`, `json_keys`, `json_type`, `json_extract_string`, `->`, `->>`, `to_json` |
 | 4. Strings and conditions | `CASE`, `+`, `-`, `*`, `/`, `//` and `%`, `\|\|`, a list written as `[1, 2]`, `between`, `~`, `round`, `abs`, `floor`, `ceil`, the other forms of `T '…'`, string functions, regular expressions, date and time arithmetic |
-| 5. Combine rows | `JOIN`, `in (select …)`, scalar subqueries that use no column of the outer query, `union` and `union all`, `distinct on`, `row_number() over` |
+| 5. Combine rows | `JOIN`, `in (select …)`, scalar subqueries that use no column of the outer query, `union` and `union all`, `distinct on`, `row_number() over`, `qualify` |
 
 - A function can come before its stage. Many of those in stages 3 and 4, such as `list_sort`, `json_keys` and
   `split_part`, are already there. `quern --help` lists the functions of a build, and is made from the code.
