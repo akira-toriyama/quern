@@ -67,7 +67,9 @@ func dumpPath(path []ast.Ident) string {
 }
 
 var typeNamesOf = map[ast.TypeKind]string{
-	ast.TypeVarchar: "varchar", ast.TypeDate: "date", ast.TypeTimestamp: "timestamp", ast.TypeTimestampTZ: "timestamptz",
+	ast.TypeVarchar: "varchar", ast.TypeBoolean: "boolean", ast.TypeInteger: "integer", ast.TypeBigInt: "bigint",
+	ast.TypeHugeInt: "hugeint", ast.TypeDouble: "double", ast.TypeDecimal: "decimal", ast.TypeDate: "date", ast.TypeTime: "time",
+	ast.TypeTimestamp: "timestamp", ast.TypeTimestampTZ: "timestamptz", ast.TypeUUID: "uuid",
 }
 
 var opNames = map[ast.BinaryOp]string{
@@ -141,7 +143,11 @@ func dumpExpr(x ast.Expr) string {
 		if n.Try {
 			name = "try-cast"
 		}
-		return list(name+" "+typeNamesOf[n.Type.Kind], false, n.X)
+		typ := typeNamesOf[n.Type.Kind]
+		if n.Type.Kind == ast.TypeDecimal {
+			typ += fmt.Sprintf("(%d,%d)", n.Type.Width, n.Type.Scale)
+		}
+		return list(name+" "+typ, false, n.X)
 	case *ast.Call:
 		return list("call "+dumpIdent(n.Name), false, n.Args...)
 	}

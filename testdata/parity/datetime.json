@@ -3,7 +3,7 @@
     "name": "cast-to-a-date",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, updated::date as d from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "date-trunc",

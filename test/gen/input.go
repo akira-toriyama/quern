@@ -226,6 +226,7 @@ var simpleMixes = []recipe{
 	{3, mixOf(from(number, "10", "9", "2.5", "-1"), words)},
 	{1, mixOf(from(number, "1", "0", "10"), numerals, flags)},
 	{1, mixOf(flags, words)},
+	{1, mixOf(from(number, "10", "2.5"), pickOf([]recipe{{3, somedays}, {1, clocks}, {1, uuids}}))},
 	{2, mixOf(words, listOf(words))},
 }
 

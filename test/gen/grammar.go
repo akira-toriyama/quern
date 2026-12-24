@@ -1,8 +1,10 @@
 package gen
 
 import (
+	"math"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -191,7 +193,7 @@ func isWhole(k kind) bool { return k == kInt || k == kHuge }
 func isScalar(k kind) bool { return k != kList && k != kStruct && k != kMixed }
 
 // alike are the kinds whose values DuckDB compares without a cast in the query.
-var alike = [][]kind{{kInt, kHuge, kDouble}, {kDate, kStamp, kStampTZ}, {kBool}, {kText}, {kTime}, {kUUID}}
+var alike = [][]kind{{kInt, kHuge, kDouble, kDecimal}, {kDate, kStamp, kStampTZ}, {kBool}, {kText}, {kTime}, {kUUID}}
 
 func sameFamily(a, b kind) bool {
 	return slices.ContainsFunc(alike, func(f []kind) bool { return slices.Contains(f, a) && slices.Contains(f, b) })
@@ -229,6 +231,7 @@ var near = map[kind][]string{
 	kBool:    {"true", "false", "'true'"},
 	kInt:     {"0", "1", "3", "10", "41", "-1", "2.5", "1e1", "'10'", "'2.5'", "9007199254740992"},
 	kDouble:  {"0", "1", "1.5", "-2.5", "0.3", "1000", "1e3", "'2.5'"},
+	kDecimal: {"0", "1", "2.5", "-1.5", "0.25", "10", "'2.5'", "'10'"},
 	kText:    {"'done'", "'m'", "''", "'Z'", "'2026-12-15'", "'é'"},
 	kDate:    {"'2026-12-15'", "'2026-12-16'", "'2026-12-16 10:00:00'", "'2026-12-16T10:00:00Z'"},
 	kTime:    {"'12:00'", "'17:10:00'", "'08:59:59.5'"},
@@ -330,7 +333,7 @@ var operands = []rule[operand]{
 		return operand{node: call(scalar(kInt), "len({0})", o.node), values: []value{number("0"), number("1"), number("2"), number("4")}}, ok
 	}},
 	{1, 3, "sign", func(g *maker) (operand, bool) {
-		o, ok := g.ofKind(kInt, kHuge, kDouble)
+		o, ok := g.ofKind(kInt, kHuge, kDouble, kDecimal)
 		if !ok {
 			return o, false
 		}
@@ -355,17 +358,45 @@ var operands = []rule[operand]{
 		}
 		return g.cast(o, kStampTZ, "timestamptz", "timestamp with time zone"), ok
 	}},
-	{1, 4, "try_cast", func(g *maker) (operand, bool) {
-		o, ok := g.ofKind(kText)
+	{1, 6, "try_cast to a time", func(g *maker) (operand, bool) {
+		o, ok := g.ofKind(kText, kMixed)
 		if !ok {
 			return o, false
 		}
-		k := oneOf(g.r, []kind{kDate, kStamp, kStampTZ})
-		to := map[kind]string{kDate: "date", kStamp: "timestamp", kStampTZ: "timestamptz"}[k]
-		return operand{node: call(scalar(k), "try_cast({0} as "+to+")", o.node)}, true
+		return tryCast(o, oneOf(g.r, timeTypes)), true
 	}},
-	{1, 1, "literal cast", func(g *maker) (operand, bool) {
-		return g.cast(operand{node: leaf(scalar(kText), oneOf(g.r, []string{"'2026-12-16'", "'2026-12-16 17:10:00'"}))}, kDate, "date"), true
+	{1, 14, "cast to a number", func(g *maker) (operand, bool) {
+		to := oneOf(g.r, numberTypes)
+		o, ok := g.ofKind(kText, kMixed, kText, kMixed, kBool, kInt, kHuge, kDouble, kDecimal, kNull)
+		switch {
+		case !ok:
+			return o, false
+		case o.kind() == kNull || fits(o, to):
+			return g.cast(o, to.kind, to.name), true
+		}
+		return tryCast(o, to), true
+	}},
+	{1, 2, "cast to a time of day", func(g *maker) (operand, bool) {
+		o, ok := g.ofKind(kTime, kStamp, kNull)
+		return g.cast(o, kTime, "time", "time without time zone"), ok
+	}},
+	{1, 1, "cast to a uuid", func(g *maker) (operand, bool) {
+		o, ok := g.ofKind(kUUID, kNull)
+		return g.cast(o, kUUID, "uuid", "guid"), ok
+	}},
+	{1, 2, "literal cast", func(g *maker) (operand, bool) {
+		l := oneOf(g.r, []struct{ to, text string }{
+			{"date", "2026-12-16"}, {"date", "2026-12-16 17:10:00"}, {"timestamp", "2026-12-16 17:10"}, {"time", "17:10"},
+			{"bigint", "2.5"}, {"double", "1e1"}, {"decimal(5, 2)", "9.995"}, {"bool", "t"},
+		})
+		k := map[string]kind{"date": kDate, "timestamp": kStamp, "time": kTime, "bigint": kInt, "double": kDouble, "bool": kBool}[l.to]
+		if k == kNull {
+			k = kDecimal
+		}
+		if slices.Contains([]kind{kDate, kStamp, kTime}, k) && chance(g.r, 0.5) {
+			return operand{node: leaf(scalar(k), l.to+" "+literalText(l.text))}, true
+		}
+		return g.cast(operand{node: leaf(scalar(kText), literalText(l.text))}, k, l.to), true
 	}},
 	{1, 4, "strptime", func(g *maker) (operand, bool) {
 		o, ok := g.find(func(o operand) bool { return o.kind() == kText && !o.node.typ.numeric })
@@ -384,6 +415,55 @@ var operands = []rule[operand]{
 func dayFirst(s string) bool {
 	_, err := time.Parse("02/01/2006", s)
 	return err == nil
+}
+
+// castType is a type that a cast names. Every number below limit, and above
+// -limit, fits in it.
+type castType struct {
+	kind  kind
+	name  string
+	limit float64
+}
+
+var numberTypes = []castType{
+	{kDouble, "double", math.Inf(1)}, {kDouble, "float8", math.Inf(1)}, {kDouble, "double precision", math.Inf(1)},
+	{kInt, "bigint", 1 << 63}, {kInt, "int8", 1 << 63}, {kInt, "integer", 1<<31 - 1}, {kInt, "int", 1<<31 - 1},
+	{kHuge, "hugeint", 1 << 126},
+	{kBool, "boolean", math.Inf(1)}, {kBool, "bool", math.Inf(1)},
+	{kDecimal, "decimal(5, 2)", 999}, {kDecimal, "decimal(9)", 1e8}, {kDecimal, "numeric", 1e14}, {kDecimal, "decimal(38, 10)", 1e27},
+}
+
+var timeTypes = []castType{
+	{kind: kDate, name: "date"}, {kind: kStamp, name: "timestamp"}, {kind: kStamp, name: "datetime"}, {kind: kStampTZ, name: "timestamptz"},
+	{kind: kTime, name: "time"}, {kind: kUUID, name: "uuid"},
+}
+
+// fits reports that a cast of o to a type of numberTypes has a value for every
+// row. Without TRY, another one stops the query. It says no where it is not sure,
+// as of an alias, whose values it does not know.
+func fits(o operand, to castType) bool {
+	if o.values == nil {
+		return o.kind() == kBool || o.kind() != kText && o.kind() != kMixed && math.IsInf(to.limit, 1)
+	}
+	return !slices.ContainsFunc(o.values, func(v value) bool {
+		switch v.kind {
+		case nullValue, boolValue:
+			return false
+		case stringValue:
+			if !digits.MatchString(v.text) || len(v.text) > 1 && v.text[0] == '0' || to.kind == kBool {
+				return true
+			}
+		case numberValue:
+		default:
+			return true
+		}
+		n, err := strconv.ParseFloat(v.text, 64)
+		return err != nil || !math.IsInf(to.limit, 1) && math.Abs(n) >= to.limit
+	})
+}
+
+func tryCast(o operand, to castType) operand {
+	return operand{node: call(scalar(to.kind), "try_cast({0} as "+to.name+")", o.node)}
 }
 
 // cast writes a cast in one of its forms.
@@ -539,8 +619,16 @@ func init() {
 			o, ok := g.ofKind(kBool, kNull)
 			return o.node, ok
 		}},
+		{1, 1, "a number as a flag", func(g *maker) (*node, bool) {
+			o, ok := g.ofKind(kInt, kHuge, kDouble, kDecimal)
+			return o.node, ok
+		}},
 		{1, 4, "coalesce to a flag", func(g *maker) (*node, bool) {
 			x, ok := g.condition()
+			if ok && x.typ.kind != kBool && x.typ.kind != kNull {
+				// The result would be a number.
+				return nil, false
+			}
 			return call(truth, "coalesce({0+})", x, leaf(truth, oneOf(g.r, []string{"true", "false"}))), ok
 		}},
 		{1, 9, "not", func(g *maker) (*node, bool) {

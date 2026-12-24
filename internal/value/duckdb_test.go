@@ -24,8 +24,8 @@ import (
 //
 // With the tag, reference also runs each query on the DuckDB that
 // scripts/duckdb.sh pins, and fails where its answer is no longer the expected
-// one. That is about 2,400 queries and three minutes, so scripts/parity.sh
-// leaves this package out.
+// one. That is about 2,900 queries, a process for each, and takes minutes, so
+// scripts/parity.sh leaves this package out.
 
 // duckdb returns the path of the pinned DuckDB, which scripts/duckdb.sh
 // downloads if it is not there yet.
