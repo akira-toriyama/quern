@@ -59,7 +59,7 @@ quern stops with an error at each of these.
 | NaN and infinity are strings in `--json` | A result has one. JSON has no number for them, and `jq` sorts every string after every number. | Nothing | Filter them out, for example with `x <> 'NaN'::double` |
 | `n = '1.5'` is an error | A text with a fraction is compared with a column of whole numbers, whose type cannot hold it. DuckDB [rounds it](duckdb-differences.md#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) and finds the rows with 2. | Error `type-mismatch`, with the query without the quotes | `n = 1.5` |
 | `try_cast(x as decimal(5, 1)) = '1.54'` finds 1.5 | A number in quotes has more digits than the `DECIMAL` keeps. It is rounded first, as in DuckDB. | Nothing | Write the number without quotes: `= 1.54` finds nothing |
-| `"9"` is larger than `"100"` | Numbers arrive as strings, so they are compared as text | Warning `compared-as-text`, with the conversion, for `<` and the like, and for `order by` if every text is a number. One `"n/a"` in the column, and `order by` says nothing. | `try_cast(s as double) > 50`, and `order by try_cast(s as double)` |
+| `"9"` is larger than `"100"` | Numbers arrive as strings, so they are compared as text | Warning `compared-as-text`, for `<` and the like if the conversion changes the answer, and for `order by` if every text is a number. It has the conversion, or the reason why the query stops with it. One `"n/a"` in the column, and `order by` says nothing. | `try_cast(s as double) > 50`, and `order by try_cast(s as double)` |
 
 ## Dates and times
 
