@@ -68,7 +68,7 @@ func machineZone(localtime string) zone {
 // zoneFile reads a file of the time zone database. The file does not say which
 // zone it is, so without a link to a named one the path has to do as the name.
 func zoneFile(path string) (zone, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- the user names the file in TZ, and it is only read as a time zone
 	if err != nil {
 		return zone{}, err
 	}
