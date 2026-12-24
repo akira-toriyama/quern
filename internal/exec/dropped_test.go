@@ -123,6 +123,9 @@ func TestDropped(t *testing.T) {
 		{"a text in a text", "s in 'abc'", []string{"2: s in 'abc' => coalesce(s, '') in 'abc'"}},
 		{"the empty value inside a call", "cast(n as varchar) = '0'", []string{"2: cast(n as varchar) = '0' => cast(coalesce(n, 0) as varchar) = '0'"}},
 		{"a number as a condition", "not n", []string{"2: not n => n is not true"}},
+		{"the text of a date", "cast(d as varchar) != '2026-12-16'", []string{"2: cast(d as varchar) != '2026-12-16' => cast(d as varchar) is distinct from '2026-12-16'"}},
+		{"a date that is NULL is not before another", "cast(d as varchar) < '2027' and id > 1", nil},
+		{"a column that mixes types is not empty", "x = '' or x < 'z' and id = 2", nil},
 		{"a field of an object that is NULL", "o.k != 'v'", []string{"2: o.k != 'v' => o.k is distinct from 'v'"}},
 
 		{"tests that answer for NULL", "s is not null and coalesce(b, false) and b is true and n is distinct from null", nil},
@@ -137,6 +140,52 @@ func TestDropped(t *testing.T) {
 		}
 		if !slices.Equal(got, tt.want) {
 			t.Errorf("%s: %s\n    got  %q\n    want %q", tt.name, tt.where, got, tt.want)
+		}
+	}
+}
+
+// An error in a side of the condition does not stop the query if another side
+// decides the row, or is NULL in it. The query of a hint has to run too.
+func TestDropped_FailingSide(t *testing.T) {
+	const mixed = `[
+{"id":1,"s":"a","s2":"a","x":1,"n":1},
+{"id":2,"s":null,"s2":"b","x":"abc","n":null},
+{"id":3,"s":null,"s2":null,"x":8,"n":2},
+{"id":4,"s":"b","s2":null,"x":"abc","n":5}
+]`
+	for _, tt := range []struct {
+		where string
+		rows  int // of the warning, or 0 without one
+	}{
+		// With the hint for s, the text in row 2 would be compared with a number.
+		{"s != 'q' and x > 1 and id < 4", 0},
+		{"(x > 100 or id = 2) and s != 'q' and id = 2", 0},
+		// Row 2 is there because of its id, and x would be read first.
+		{"s != 'a' and s != 'b' and x > 1 or id = 2", 0},
+		// With an empty n the first side is true, and nothing reads x in row 2.
+		{"(n < 1 or x > 1) and s != 'q' and s2 != 'q' and id < 4", 2},
+		// Row 2 is false whatever x is.
+		{"s != 'q' and x > 1 and id = 3", 1},
+	} {
+		_, got := lost(t, mixed, "from stdin where "+tt.where)
+		rows := 0
+		for _, w := range got {
+			rows += w.Rows
+		}
+		if rows != tt.rows {
+			t.Errorf("%s: %+v, want %d rows", tt.where, got, tt.rows)
+		}
+	}
+}
+
+// Two warnings can be about the same text. Their order is that of the query, in
+// every run.
+func TestDropped_SameText(t *testing.T) {
+	const input = `[{"id":1,"a":"x","b":"x","c":"x","d":"x"},{"id":2,"a":null,"b":"x","c":null,"d":"x"},{"id":3,"a":"x","b":null,"c":"x","d":null}]`
+	for range 20 {
+		_, got := lost(t, input, "from stdin where a != 'q' and b != 'q' and c != 'q' and d != 'q'")
+		if len(got) != 2 || !slices.Equal(got[0].Columns, []string{"a", "c"}) || !slices.Equal(got[1].Columns, []string{"b", "d"}) {
+			t.Fatalf("%+v, want a warning about a and c and then one about b and d", got)
 		}
 	}
 }
@@ -176,6 +225,11 @@ func TestDropped_Message(t *testing.T) {
 			"id = 2 and not ('x' = any(facet.tags))",
 			"WHERE dropped 1 row because of a NULL in facet.tags, which makes the condition NULL and not true. It is row 2 of the input.",
 			[]string{"facet.tags"},
+		},
+		{
+			"id = 5 and epic in (null, '')", // the query wrote the other NULL
+			"WHERE dropped 1 row because of a NULL in epic, which makes the condition NULL and not true. It is row 5 of the input.",
+			[]string{"epic"},
 		},
 		{
 			// The title is no date, and no NULL.

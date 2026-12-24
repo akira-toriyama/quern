@@ -41,7 +41,7 @@ func droppedByNull(r *run, clause string, filter *plan.Filter, rows [][]value.Va
 	quiet := *r // as in facts.eval
 	quiet.zone = &value.Zone{Loc: r.zone.Loc}
 	d := &drops{c: compiler{run: &quiet, width: len(filter.Input.Columns())}, groups: map[string]*lost{}}
-	root, err := d.part(filter.Cond, filter.Cond.Pos(), true)
+	root, err := d.part(filter.Cond, filter.Cond.Pos(), true, spot{place: split})
 	if err != nil {
 		return nil // a bug, because the filter has compiled; it costs only the notice
 	}
@@ -51,6 +51,11 @@ func droppedByNull(r *run, clause string, filter *plan.Filter, rows [][]value.Va
 	}
 	if len(d.groups) == 0 {
 		return nil
+	}
+	for at, row := range rows {
+		if slices.ContainsFunc(d.tests, func(t *test) bool { _, err := t.eval(row); return err != nil }) {
+			d.failed = append(d.failed, at)
+		}
 	}
 	for _, t := range d.tests {
 		if t.counts {
@@ -62,7 +67,7 @@ func droppedByNull(r *run, clause string, filter *plan.Filter, rows [][]value.Va
 			t.fixes = t.fixes[1:]
 		}
 	}
-	return d.warnings(clause)
+	return d.warnings(clause, rows)
 }
 
 // drops looks for the rows that one condition dropped.
@@ -73,6 +78,9 @@ type drops struct {
 	// groups are the rows that count, together where the same tests would keep
 	// them. The key names those tests.
 	groups map[string]*lost
+	// failed has the positions of the rows for which a test fails. The rest of the
+	// condition kept that error from the query, and a rewrite can bring it out.
+	failed []int
 	// found are the sets of tests of the last call of ways, one after the other, and
 	// ends is where each ends. key is that of the group. They are here to be used
 	// again for the next row.
@@ -96,7 +104,36 @@ type part struct {
 	// at is the text of the part in the query, without parentheses around it. It
 	// has no length if the plan does not say where that is.
 	at diag.Span
+	spot
 	is truth // for the row at hand
+}
+
+// A spot is where a part stands in the condition, which decides what an error in
+// it does to the row. asValue says that it is below a NOT, where the parts are
+// computed with compiler.compile. Elsewhere compiler.part computes them, at a
+// place.
+type spot struct {
+	place   place
+	asValue bool
+}
+
+// sides are the spots of the first side of a chain of op that is at s, and of the
+// others.
+func (s spot) sides(op plan.LogicOp) (leftmost, others spot) {
+	if s.asValue || s.place == split && op == plan.And {
+		return s, s
+	}
+	if s.place == split {
+		s.place = first
+	}
+	return s, spot{place: later}
+}
+
+func (d *drops) compile(e plan.Expr, at spot) (evaluator, error) {
+	if at.asValue {
+		return d.c.compile(e)
+	}
+	return d.c.part(e, at.place)
 }
 
 type partKind uint8
@@ -114,8 +151,7 @@ const (
 	isFalse truth = iota
 	isTrue
 	isNull
-	// fails is an error in a side of an AND that did not decide the row
-	// (compiler.condition).
+	// fails is an error that did not reach the query (compiler.condition).
 	fails
 )
 
@@ -164,15 +200,15 @@ type fix struct {
 // part returns the tree of e. at is its text, and own says that this is the text
 // of e, and not an alias that stands for it. Behind an alias, a condition is one
 // test: its text is in the select list, where other parts can use it too.
-func (d *drops) part(e plan.Expr, at diag.Span, own bool) (*part, error) {
-	p := &part{at: at}
+func (d *drops) part(e plan.Expr, at diag.Span, own bool, where spot) (*part, error) {
+	p := &part{at: at, spot: where}
 	var err error
 	switch e := e.(type) {
 	case *plan.Not:
 		if own {
 			p.kind = isNot
 			from := diag.Span{Offset: at.Offset + len("not"), Length: at.Length - len("not")}
-			err = d.side(p, e.X, at, func() diag.Span { return d.name(from, atStart) })
+			err = d.side(p, e.X, at, spot{asValue: true}, func() diag.Span { return d.name(from, atStart) })
 			return p, err
 		}
 	case *plan.Logic:
@@ -190,11 +226,12 @@ func (d *drops) part(e plan.Expr, at diag.Span, own bool) (*part, error) {
 				chain = append(chain, left)
 			}
 			slices.Reverse(chain)
-			if err = d.side(p, chain[0].Left, chain[0].Span, func() diag.Span { return d.name(chain[0].Span, atStart) }); err != nil {
+			left, right := where.sides(e.Op)
+			if err = d.side(p, chain[0].Left, chain[0].Span, left, func() diag.Span { return d.name(chain[0].Span, atStart) }); err != nil {
 				return nil, err
 			}
 			for _, link := range chain {
-				if err = d.side(p, link.Right, link.Span, func() diag.Span { return d.name(link.Span, atEnd) }); err != nil {
+				if err = d.side(p, link.Right, link.Span, right, func() diag.Span { return d.name(link.Span, atEnd) }); err != nil {
 					return nil, err
 				}
 			}
@@ -203,7 +240,7 @@ func (d *drops) part(e plan.Expr, at diag.Span, own bool) (*part, error) {
 	}
 	t := &test{index: len(d.tests), expr: e, part: p, own: own}
 	p.test, t.shares = t, t
-	if t.eval, err = d.c.part(e, split); err != nil {
+	if t.eval, err = d.compile(e, where); err != nil {
 		return nil, err
 	}
 	if t.empty, err = d.reading(e); err != nil {
@@ -215,12 +252,12 @@ func (d *drops) part(e plan.Expr, at diag.Span, own bool) (*part, error) {
 
 // side adds e to the parts of p. whole is the text that e is in, and alias finds
 // the name that stands for e there.
-func (d *drops) side(p *part, e plan.Expr, whole diag.Span, alias func() diag.Span) error {
+func (d *drops) side(p *part, e plan.Expr, whole diag.Span, where spot, alias func() diag.Span) error {
 	at, own := e.Pos(), true
 	if !within(at, whole) {
 		at, own = alias(), false
 	}
-	side, err := d.part(e, at, own)
+	side, err := d.part(e, at, own, where)
 	if err != nil {
 		return err
 	}
@@ -384,7 +421,7 @@ func isPlace(e plan.Expr) bool {
 // mark notes what is NULL in the row at hand, which a warning counts. It reports
 // whether the expression is.
 func (r *reading) mark() bool {
-	if !r.isNull {
+	if !r.isNull || r.constant {
 		return false
 	}
 	r.null = true
@@ -409,8 +446,9 @@ func (r *reading) each(f func(*reading) bool) {
 }
 
 // value returns the value for a row. It is NULL in two cases: unlike is set for
-// one of a type that has no empty value, which is equal to nothing, not even to
-// another one; otherwise the query wrote a NULL, and nothing is said about the row.
+// one of a type that has no empty value, and for what is computed from it. Such a
+// value is equal to nothing, not even to another one. Otherwise the query wrote a
+// NULL, and nothing is said about the row.
 func (r *reading) value(row []value.Value) (v value.Value, unlike bool, err error) {
 	v, err = r.eval(row)
 	if r.isNull = err == nil && v.IsNull(); !r.isNull {
@@ -424,12 +462,15 @@ func (r *reading) filled(row []value.Value) (v value.Value, unlike bool, err err
 	if r.isNull = true; r.constant {
 		return value.Null, false, nil
 	}
-	written := false
+	written, derived := false, false
 	for i, kid := range r.kids {
 		if r.vals[i], unlike, err = kid.value(row); err != nil {
 			return value.Null, false, err
 		}
 		written = written || r.vals[i].IsNull() && !unlike
+		// A column that is NULL in every row can be of any type, and the one that it is
+		// converted to says what is empty.
+		derived = derived || unlike && kid.expr.Type().Kind != value.KindNull
 	}
 	if r.again != nil {
 		if v, err = r.again(r.vals); err != nil || !v.IsNull() {
@@ -453,8 +494,15 @@ func (r *reading) filled(row []value.Value) (v value.Value, unlike bool, err err
 		return value.Boolean(e.Op == plan.Ne), false, nil
 	case *plan.In:
 		return value.Boolean(e.Negated), false, nil
+	case *plan.InText:
+		return value.Boolean(e.Negated), false, nil
+	case *plan.Like:
+		return value.Boolean(e.Negated), false, nil
 	case *plan.EqualsAny:
 		return value.Boolean(false), false, nil
+	}
+	if derived && r.nothing.Kind() != value.KindBoolean {
+		return value.Null, true, nil
 	}
 	return r.nothing, r.unlike, nil
 }
@@ -497,27 +545,44 @@ func filledList(v value.Value, t value.Type) value.Value {
 	return value.List(elems)
 }
 
-// look computes every part for a row, with the rules of compiler.condition, and
-// the empty reading of the tests that are NULL.
-func (p *part) look(row []value.Value) truth {
+// look computes the tests for a row, with the empty reading of the ones that are
+// NULL, and then the condition.
+func (d *drops) look(row []value.Value) {
+	for _, t := range d.tests {
+		t.look(row)
+	}
+	d.root.settle()
+}
+
+// settle computes a part from what its tests are, as the query does: with the
+// rules of compiler.condition, and below a NOT with those of compiler.compile.
+func (p *part) settle() truth {
 	switch p.kind {
 	case isTest:
-		p.test.look(row)
 		p.is = p.test.is
 	case isNot:
-		if p.is = p.parts[0].look(row); p.is == isTrue || p.is == isFalse {
+		if p.is = p.parts[0].settle(); p.is == isTrue || p.is == isFalse {
 			p.is = opposite(p.is)
 		}
 	default:
-		p.is = isTrue
+		ends := isFalse
 		if p.kind == isOr {
-			p.is = isFalse
+			ends = isTrue
 		}
-		ends := opposite(p.is)
+		p.is = opposite(ends)
 		for _, side := range p.parts {
-			switch is := side.look(row); {
-			case is == ends || p.is == ends:
-				p.is = ends
+			is := side.settle()
+			switch {
+			case p.asValue:
+				if p.is != fails && (is == fails || is == ends || is == isNull && p.is != ends) {
+					p.is = is
+				}
+			case p.kind == isOr: // the first side that is true or fails
+				if p.is != isTrue && p.is != fails && is != isFalse {
+					p.is = is
+				}
+			case is == isFalse || p.is == isFalse:
+				p.is = isFalse
 			case is == isNull || p.is == isNull:
 				p.is = isNull
 			case is == fails:
@@ -542,13 +607,14 @@ func (t *test) look(row []value.Value) {
 
 // ways adds to d.found the sets of tests that each make p, which look has just
 // computed, become want if they read their NULLs as empty values. It reports
-// whether there is one.
+// whether there is one. A part that fails can have one too: `n < 3 or x > 1` does
+// not read x if n is a small number.
 func (d *drops) ways(p *part, want truth) bool {
 	switch {
-	case p.is != isNull:
+	case p.is != isNull && (p.is != fails || p.asValue):
 		return false
 	case p.kind == isTest:
-		if p.test.read != want {
+		if p.is != isNull || p.test.read != want {
 			return false
 		}
 		d.found = append(d.found, p.test)
@@ -568,6 +634,9 @@ func (d *drops) ways(p *part, want truth) bool {
 			d.ends, d.found = d.ends[:start], d.found[:tests]
 			return false
 		}
+		if one && side.is == fails {
+			break // the query does not get past it
+		}
 	}
 	if !one && sides > 1 {
 		d.ends = append(d.ends[:start], len(d.found))
@@ -579,7 +648,7 @@ func (d *drops) ways(p *part, want truth) bool {
 // condition is NULL.
 func (d *drops) keepers(row []value.Value) iter.Seq[[]*test] {
 	d.found, d.ends = d.found[:0], d.ends[:0]
-	d.root.look(row)
+	d.look(row)
 	d.ways(d.root, isTrue)
 	return func(yield func([]*test) bool) {
 		from := 0
@@ -641,7 +710,7 @@ func (d *drops) rewrite(t *test) {
 		if text == "" || as == nil {
 			return
 		}
-		if eval, err := d.c.part(as, split); err == nil {
+		if eval, err := d.compile(as, t.part.spot); err == nil {
 			t.fixes = append(t.fixes, fix{at: at, text: text, eval: eval})
 		}
 	}
@@ -782,7 +851,7 @@ func (d *drops) operands(t *test) (diag.Span, string, plan.Expr) {
 	var edits []edit
 	i, ok := -1, true
 	as := rebuilt(t.expr, func(kid plan.Expr) plan.Expr {
-		if i++; !t.empty.kids[i].null || t.empty.kids[i].constant {
+		if i++; !t.empty.kids[i].null {
 			return kid
 		}
 		span := d.operand(t, i)
@@ -913,18 +982,21 @@ func (d *drops) spliced(at diag.Span, edits []edit) string {
 // droppedByNull. The test then has to give what the empty reading gives for each
 // row in which it was NULL, and else what it gave before. It may stay NULL in a row
 // that does not count because of the test. In a row that the condition decided
-// although the test was NULL, it does not matter.
+// although the test was NULL, it only must not fail.
 func (d *drops) right(t *test, rows [][]value.Value, null []int) bool {
 	for i, row := range rows {
 		dropped := len(null) > 0 && null[0] == i
 		if dropped {
 			null = null[1:]
 		}
-		is := truthOf(t.eval(row))
-		if is == fails || is == isNull && !dropped {
+		is, got := truthOf(t.eval(row)), truthOf(t.fixes[0].eval(row))
+		if is == isNull && !dropped {
+			if got == fails {
+				return false
+			}
 			continue
 		}
-		got, want := truthOf(t.fixes[0].eval(row)), is
+		want := is
 		if is == isNull {
 			t.look(row)
 			want = t.read
@@ -944,9 +1016,28 @@ func (d *drops) right(t *test, rows [][]value.Value, null []int) bool {
 	return true
 }
 
+// exact reports whether the first fixes of tests, which share a warning, keep its
+// promises in the rows where a test fails too. A fix can bring that error out, and
+// also hide it: `n < 3 or x > 1` stops at a side that is true. right looks at one
+// test at a time, which is enough for all other rows.
+func (d *drops) exact(tests []*test, rows [][]value.Value) bool {
+	return !slices.ContainsFunc(d.failed, func(at int) bool {
+		ways := d.keepers(rows[at])
+		stays := d.root.is == isTrue
+		for way := range ways {
+			stays = stays || way[0].top() == tests[0].top()
+		}
+		for _, t := range tests {
+			t.is = truthOf(t.fixes[0].eval(rows[at]))
+		}
+		is := d.root.settle()
+		return is == fails || (is == isTrue) != stays
+	})
+}
+
 // warnings makes a warning for each test that has its own, and for the ones that
 // share one.
-func (d *drops) warnings(clause string) []diag.Warning {
+func (d *drops) warnings(clause string, rows [][]value.Value) []diag.Warning {
 	shared := map[*test][]*test{}
 	for _, t := range d.tests {
 		if t.counts {
@@ -954,14 +1045,14 @@ func (d *drops) warnings(clause string) []diag.Warning {
 		}
 	}
 	var out []diag.Warning
-	for _, tests := range shared {
+	for _, top := range d.tests {
+		tests := shared[top]
+		if len(tests) == 0 || slices.ContainsFunc(tests, func(t *test) bool { return len(t.fixes) == 0 }) || !d.exact(tests, rows) {
+			continue
+		}
 		var edits []edit
 		var origins, columns []string
 		for _, t := range tests {
-			if len(t.fixes) == 0 {
-				edits = nil
-				break
-			}
 			edits = append(edits, edit{t.fixes[0].at, t.fixes[0].text})
 			t.empty.each(func(r *reading) bool {
 				if r.origin {
@@ -976,13 +1067,10 @@ func (d *drops) warnings(clause string) []diag.Warning {
 				return !r.place
 			})
 		}
-		if edits == nil {
-			continue
-		}
-		rows, first := 0, -1
+		count, first := 0, -1
 		for _, group := range d.groups {
-			if slices.ContainsFunc(group.keeps, func(t *test) bool { return t.top() == tests[0].top() }) {
-				rows += group.rows
+			if slices.ContainsFunc(group.keeps, func(t *test) bool { return t.top() == top }) {
+				count += group.rows
 				if first < 0 || group.first < first {
 					first = group.first
 				}
@@ -991,14 +1079,14 @@ func (d *drops) warnings(clause string) []diag.Warning {
 		at := d.root.around(edits)
 		out = append(out, diag.Warning{
 			Kind:    diag.RowsDroppedByNull,
-			Message: message(clause, rows, first, unique(origins)),
+			Message: message(clause, count, first, unique(origins)),
 			Span:    &at,
-			Rows:    rows,
+			Rows:    count,
 			Columns: unique(columns),
 			Hint:    d.spliced(at, edits),
 		})
 	}
-	slices.SortFunc(out, func(a, b diag.Warning) int {
+	slices.SortStableFunc(out, func(a, b diag.Warning) int {
 		if a.Span.Offset != b.Span.Offset {
 			return a.Span.Offset - b.Span.Offset
 		}
