@@ -262,6 +262,34 @@
       }
     },
     {
+      "name": "order-one-letter-off-two-ways",
+      "input": "keys",
+      "sql": "select id from stdin order by id dsc",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "expected a comma, ASC, DESC or the next clause after `by id`, found `dsc`. `dsc` is close to ASC and DESC"
+      }
+    },
+    {
+      "name": "like-one-letter-off-two-ways",
+      "input": "keys",
+      "sql": "select id from stdin where id ilke 'A%'",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "expected an operator, AND, OR or the next clause after `where id`, found `ilke`. `ilke` is close to LIKE and ILIKE"
+      }
+    },
+    {
+      "name": "not-one-letter-off-after-is",
+      "input": "keys",
+      "sql": "select id from stdin where \"by\" is nto null",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `nto` is close to NOT",
+        "hint": "select id from stdin where \"by\" is not null"
+      }
+    },
+    {
       "name": "select-one-letter-off",
       "input": "keys",
       "sql": "selct id from stdin",

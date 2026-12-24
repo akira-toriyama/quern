@@ -235,9 +235,10 @@ func (p *parser) expected(t token, want string) error {
 	} else {
 		err = diag.Errorf(diag.SQLSyntax, "expected %s%s, found %s", want, after, p.quote(t)).At(t.span)
 	}
-	if word, meant, fixed := p.misspelled(at); fixed != "" {
-		err.Message += ". " + p.quote(word) + " is close to " + strings.ToUpper(meant)
-		return err.WithHint(fixed)
+	if word, meant, fixed := p.misspelled(at); len(meant) > 0 {
+		err.Message += ". " + p.quote(word) + " is close to " + strings.Join(meant, " and ")
+		err.Hint = fixed
+		return err
 	}
 	if want == operand && at > 0 && (t.kind == tokEOF || t.kind == tokSemicolon || t.isOp(")") || t.kind == tokWord && endsOperand[strings.ToLower(t.text)]) {
 		err.Message += ". A shell variable that is empty or not set leaves a query like this"
@@ -279,29 +280,42 @@ var spelled = []string{"select", "from", "where", "order", "limit", "offset", "a
 
 // misspelled looks for a word of the query that is close to a keyword: the token
 // in front of the one at at, which the parser has read as a name, and then the
-// one at at, where the query stops. It returns the word, the keyword and the
-// query with the keyword, if this package reads that query. A word of one or two
-// letters is close to too many others.
-func (p *parser) misspelled(at int) (word token, meant, fixed string) {
+// one at at, where the query stops. It returns the word, and what slipOf says of
+// it.
+func (p *parser) misspelled(at int) (word token, meant []string, fixed string) {
 	for _, i := range []int{at - 1, at} {
-		if i < 0 || i >= len(p.tokens) || p.tokens[i].kind != tokWord || len(p.tokens[i].text) < 3 {
+		if i < 0 || i >= len(p.tokens) {
 			continue
 		}
-		word = p.tokens[i]
-		text := strings.ToLower(word.text)
-		if keyword.Lookup(text) != 0 {
-			continue
-		}
-		for _, meant = range spelled {
-			if !hint.OneSlip(text, meant) {
-				continue
-			}
-			if fixed, _, _ = p.mended(p.rewrite(word.span, meant)); fixed != "" && !isCommand(fixed) {
-				return word, meant, fixed
-			}
+		if meant, fixed = p.slipOf(p.tokens[i], spelled); len(meant) > 0 {
+			return p.tokens[i], meant, fixed
 		}
 	}
-	return token{}, "", ""
+	return token{}, nil, ""
+}
+
+// slipOf returns the keywords, in upper case, that the name word is one slip of
+// the keyboard away from, and with which this package reads the query. fixed is
+// the query with the keyword, and "" if there is more than one: `dsc` is as
+// close to ASC as to DESC, and the two give other results. A word of one or two
+// letters is close to too many others.
+func (p *parser) slipOf(word token, keywords []string) (meant []string, fixed string) {
+	text := strings.ToLower(word.text)
+	if word.kind != tokWord || len(text) < 3 || keyword.Lookup(text) != 0 {
+		return nil, ""
+	}
+	for _, k := range keywords {
+		if !hint.OneSlip(text, k) {
+			continue
+		}
+		if sql, _, _ := p.mended(p.rewrite(word.span, k)); sql != "" && !isCommand(sql) {
+			meant, fixed = append(meant, strings.ToUpper(k)), sql
+		}
+	}
+	if len(meant) != 1 {
+		fixed = ""
+	}
+	return meant, fixed
 }
 
 // backslash is the error for a \ outside a string, the token t at at. SQL has

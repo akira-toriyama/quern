@@ -242,10 +242,39 @@ func (p *parser) badTest() error {
 		return p.expected(p.peekAt(n+1), "FROM after IS DISTINCT")
 	}
 	err := diag.Errorf(diag.SQLSyntax, "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM").At(word)
-	if t.kind == tokString || t.kind == tokNumber || isColumn(t) {
-		err.Hint = p.rewrite(word, equal)
+	if t.kind != tokString && t.kind != tokNumber && !isColumn(t) {
+		return err
 	}
+	asEqual := p.rewrite(word, equal)
+	// With = for IS, the word after it is a column. Where the query then stops at
+	// the next word, as `done is nott true` does, the word is no column, and the
+	// correction of `done = nott true` would be `done = not true`, which leaves
+	// out the rows where done is NULL. So the word is corrected, and IS stays.
+	if t.kind == tokWord && p.stopsAt(asEqual, p.peekAt(n+1).span.Offset+len(equal)-word.Length) {
+		if meant, fixed := p.slipOf(t, afterIs); len(meant) > 0 {
+			err.Message += ". " + p.quote(t) + " is close to " + strings.Join(meant, " and ")
+			err.Hint = fixed
+			return err
+		}
+	}
+	err.Hint = asEqual
 	return err
+}
+
+// afterIs are the words that can follow IS.
+var afterIs = []string{"not", "null", "true", "false", "distinct"}
+
+// stopsAt reports that the query sql, read as it is, stops at offset. It reads
+// the query once: the reader corrects nothing, and a reader that corrects
+// nothing does not ask, or a query with an IS in each condition would be read
+// once more for each of them.
+func (p *parser) stopsAt(sql string, offset int) bool {
+	if p.nested >= maxNested {
+		return false
+	}
+	_, _, err := read(sql, p.refuse, maxNested)
+	stop, _ := errors.AsType[*diag.Error](err)
+	return stop != nil && stop.Span != nil && stop.Span.Offset == offset
 }
 
 // distinctAhead reports that IS [NOT] DISTINCT FROM is next.

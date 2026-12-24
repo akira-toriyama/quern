@@ -506,6 +506,15 @@ func TestParse_WrongSQL(t *testing.T) {
 		{"select id from stdin where n «is» 1", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM", "select id from stdin where n = 1"},
 		{"select id from stdin where n «is not» 1", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM", "select id from stdin where n is distinct from 1"},
 		{"select id from stdin where n «is»", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM", ""},
+		// A word after IS that is no column is corrected, and IS stays: `done = not true` leaves out the NULLs.
+		{"select id from stdin where done «is» nott true", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `nott` is close to NOT", "select id from stdin where done is not true"},
+		{"select id from stdin where done «is» nott null and n = 1", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `nott` is close to NOT", "select id from stdin where done is not null and n = 1"},
+		{"select id from stdin where lane «is» distnct from 'ready'", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `distnct` is close to DISTINCT", "select id from stdin where lane is distinct from 'ready'"},
+		{"select id from stdin where done «is» fine", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM", "select id from stdin where done = fine"},
+		// A word that is as close to one keyword as to another gets no hint: the two give other results.
+		{"select id from stdin order by id «dsc»", "expected a comma, ASC, DESC or the next clause after `by id`, found `dsc`. `dsc` is close to ASC and DESC", ""},
+		{"select id from stdin order by id «des»", "expected a comma, ASC, DESC or the next clause after `by id`, found `des`. `des` is close to DESC", "select id from stdin order by id desc"},
+		{"select id from stdin where lane «ilke» 'R%'", "expected an operator, AND, OR or the next clause after `where lane`, found `ilke`. `ilke` is close to LIKE and ILIKE", ""},
 		{"select id from stdin where done is true «true»", "expected an operator, AND, OR or the next clause after `is true`, found `true`", ""},
 		{"select id from stdin where «n in (1)» = any(repos)", "= ANY cannot follow IN: put what is in front of it in parentheses", "select id from stdin where (n in (1)) = any(repos)"},
 		{"select id from stdin where «n is distinct from 1 in (2)» = any(repos)", "= ANY cannot follow IN: put what is in front of it in parentheses", "select id from stdin where (n is distinct from 1 in (2)) = any(repos)"},
