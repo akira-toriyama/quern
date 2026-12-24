@@ -24,8 +24,8 @@ import (
 	"github.com/akira-toriyama/quern/internal/version"
 )
 
-// quern's exit-code contract. `quern --help` prints it: usage is built from
-// these constants, so the help text cannot drift from the codes.
+// quern's exit-code contract. `quern --help` prints it: usage takes the codes
+// from these constants, so the help cannot drift from them.
 const (
 	codeOK = 0
 	// codeRejected: the query, the input or the arguments are wrong. Running
@@ -37,69 +37,118 @@ const (
 	codeInternal = 3
 )
 
-var usage = fmt.Sprintf(`quern reads JSON from standard input and queries it with SQL.
+// docs is where the pages are that the help names.
+const docs = "https://github.com/akira-toriyama/quern/blob/main/docs/"
 
-This build filters and prints. It runs a select list of columns, values inside
-them (meta.owner, tags[1]), *, conditions and function calls, with aliases and
-EXCLUDE, from stdin or a place in it (from stdin.tasks), and WHERE, ORDER BY,
-LIMIT and OFFSET. A condition compares with =, <, IN, LIKE, IS NULL or
-= ANY(list), and joins others with AND, OR and NOT. CAST, :: and TRY_CAST
-convert to varchar, date, timestamp and timestamptz. The functions are those of
-texts, lists and JSON, such as coalesce, lower, len, list_contains,
-regexp_matches and strptime. There is no arithmetic, CASE, aggregate or
-GROUP BY yet. Any other SQL that DuckDB runs stops with an unsupported-syntax
-error, and SQL that is wrong with a sql-syntax error.
+const usageHelp = `quern runs one SQL query over the JSON on standard input.
+
+  gh pr list --json number,title,author | quern "select number, title, author.login from stdin"
+  gh api repos/cli/cli/actions/runs | quern "select id, name from stdin.workflow_runs limit 5"
+  quern --json "select id, title from stdin where 'web' = any(tags) order by due" < tasks.json
 
 Usage:
   quern [--json] [--short] "<query>"
   quern --help
   quern --version
 
-The input is a JSON array of objects, one object, or objects one after
-another. The query calls it stdin, and each key is a column:
-
-  furrow ls --json | quern "select id, lane from stdin"
-
-The result goes to stdout as tab-separated lines, the column names first. NULL
-is written \N. An array or an object is JSON on one line. In any other value,
-a tab, a newline or a backslash is written \t, \n or \\.
+  The query is one argument, so quote all of it. A flag can stand before or after it.
 
 Flags:
   --json          Print one JSON array with an object per row, one row per line
-  --short         Cut each cell to its first %[4]d characters and end it with "…"
+  --short         Cut each cell to its first %d characters and end it with "…"
   -h, --help      Print this help
   -v, --version   Print the build identity on one line
 
-A flag can stand before or after the query. The query is one argument, so quote
-all of it.
+Input:
+  A JSON array of objects, one object, or objects one after another, as in newline-delimited JSON. The
+  query calls it stdin: each object is a row, and each key is a column. If the rows are in the array
+  tasks of an outer object, write from stdin.tasks.
+`
+
+const differenceHelp = `Differences from DuckDB:
+  The SQL above gives the result of DuckDB 2.0.1, and CI compares the two. Three things are not the same:
+
+  - The results on a list of more than 40 differences, each with its reason. For example, [] is no rows
+    and not an error, 22-12-2026 is a text and not a date, and tags[0] and lane in 'ready' are errors.
+    ` + docs + `duckdb-differences.md
+  - SQL that this build does not run yet. It stops with the error unsupported-syntax, and never gives
+    another result.
+  - What quern does not do because it is not a database. See Limits.
+`
+
+const limitHelp = `Limits:
+  quern is not a database. It reads the JSON on standard input once and answers one query.
+
+  - It opens no file. Write quern "select ..." < a.json, not from 'a.json'.
+  - It reads one input. cat a.json b.json | quern "..." reads two arrays of objects as one table.
+  - It answers when the input ends, also with limit. After tail -f it never does.
+  - The values of the columns that the query uses can take 1.5 GB of memory. Select fewer columns if they
+    take more. The size of the input does not count.
+  - Only YYYY-MM-DD is read as a date, alone or in front of a time. Any other form is a text, which
+    strptime(d, '%d/%m/%Y') reads.
+  - Whole numbers are exact below 2^127. In a column that also has a decimal number, those above 2^53 are
+    rounded before they are compared.
+  - JSON has no NaN and no infinity, so --json writes them as the strings "NaN" and "Infinity". It writes
+    every digit of a number, but JavaScript and others read only about 16: cast(id as varchar) gives them
+    a string.
+  All of them: ` + docs + `limits.md
+`
+
+const outputHelp = `Output:
+  The result goes to stdout as tab-separated lines, the column names first. NULL is written \N. An array
+  or an object is JSON on one line. In any other value, a tab, a newline or a backslash is written \t, \n
+  or \\. A value that the query does not change is printed as the input wrote it.
 
 Notes:
   These lines are on stderr, before the first line of the result:
 
     rows: 5 of 232, cut by limit 5 (read 1391)
-        always: the rows of the result, and the rows that the input has
+        always: the rows of the result, and the rows that arrived. Compare "read" with what you expect.
+        A producer may stop at a limit of its own, as gh pr list does at 30, and newline-delimited JSON
+        that is cut off between two lines looks complete.
     time zone: Asia/Tokyo, from this machine (set TZ to change it)
         if another time zone could give another result. TZ takes a name.
     output: 143 KB, 72%% of it in title; ...
-        if stdout is longer than %[5]d characters
-    {"warning":{"kind":"...","message":"..."}}
-        if something else about the result is easy to miss
-
-  quern answers when the input ends. If that takes more than %[6]v, a line says so.
+        if stdout is longer than %[1]d characters
+    still reading after %.0[2]f s: 12.0 MB so far; ...
+        if the input takes longer than that to end
+    {"warning":{"kind":"...","message":"...","hint":"..."}}
+        if something else about the result is easy to miss. The kinds:
+        rows-dropped-by-null  a NULL made a condition drop rows that were probably meant to stay
+        no-rows-matched       no row passed where; it names the values that the column does have
+        compared-as-text      numbers or dates in a text column were compared as text
+        columns-unchecked     the input has no rows, so nothing checked the column names
+        input-empty           the input has no bytes: the command before the pipe may have failed
+        input-null            the input is only null, which is read as no rows
+        clipped               --short cut cells
 
 Errors:
   An error is one line of JSON on stderr, and stdout stays empty:
 
-    {"error":{"kind":"column-not-found","retryable":false,"exit":%[2]d,"message":"..."}}
+    {"error":{"kind":"column-not-found","retryable":false,"exit":%[4]d,"message":"..."}}
 
-  Branch on "kind". "position" (the byte offset and length in the query),
-  "candidates" and "hint" are present when quern knows them.
+  Branch on "kind". "position" (the byte offset and length in the query), "candidates" and "hint" are
+  present when quern knows them. sql-syntax means that the SQL is wrong. unsupported-syntax means that it is
+  right and this build does not run it: write it another way, or use jq or DuckDB. All kinds:
+  ` + docs + `design.md#errors
 
 Exit codes:
-  %[1]d  ok
-  %[2]d  the query, the input or the arguments are wrong
-  %[3]d  internal or I/O error
-`, codeOK, codeRejected, codeInternal, render.ShortWidth, shownWhole, patience)
+  %[3]d  ok
+  %[4]d  the query, the input or the arguments are wrong
+  %[5]d  internal or I/O error
+`
+
+// usage is the help. It is put together only when somebody asks for it, so that
+// a query does not pay for it.
+func usage() string {
+	return strings.Join([]string{
+		fmt.Sprintf(usageHelp, render.ShortWidth),
+		sqlText(),
+		differenceHelp,
+		limitHelp,
+		fmt.Sprintf(outputHelp, shownWhole, patience.Seconds(), codeOK, codeRejected, codeInternal),
+	}, "\n")
+}
 
 func usageErr(format string, a ...any) *diag.Error {
 	return diag.Errorf(diag.Usage, format, a...)
@@ -144,10 +193,10 @@ type command struct {
 	sql           string
 }
 
-// parse reads the arguments. A flag can be anywhere, and --help wins, then
+// parseArgs reads the arguments. A flag can be anywhere, and --help wins, then
 // --version. An argument that begins with a dash and has white space in it is
 // the query: no flag has any, and SQL can begin with a comment (-- open tasks).
-func parse(args []string) (command, error) {
+func parseArgs(args []string) (command, error) {
 	var c command
 	var queries []string
 	unknown := ""
@@ -186,12 +235,12 @@ func parse(args []string) (command, error) {
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	c, err := parse(args)
+	c, err := parseArgs(args)
 	switch {
 	case err != nil:
 		return err
 	case c.help:
-		return written(io.WriteString(stdout, usage))
+		return written(io.WriteString(stdout, usage()))
 	case c.version:
 		return written(io.WriteString(stdout, "quern "+version.Get().Human()+"\n"))
 	}

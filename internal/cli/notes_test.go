@@ -229,10 +229,10 @@ func TestExecute_HelpDocumentsNotes(t *testing.T) {
 		"rows: 5 of 232, cut by limit 5 (read 1391)\n",
 		zone{name: "Asia/Tokyo"}.line(),
 		"longer than " + strconv.Itoa(shownWhole) + " characters",
-		"more than 10s",
+		"still reading after 10 s",
 		"first 40 characters",
 	} {
-		if !strings.Contains(usage, want) {
+		if !strings.Contains(usage(), want) {
 			t.Errorf("--help does not have %q", want)
 		}
 	}
