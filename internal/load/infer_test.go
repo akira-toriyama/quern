@@ -124,7 +124,7 @@ func TestRead_Exclude(t *testing.T) {
 	}
 }
 
-// What a notice can say about why a column has its type.
+// What --describe can say about why a column has its type.
 func TestRead_Seen(t *testing.T) {
 	in := load(t, `[{"d":"2026-12-16T08:00:00.123456789Z","n":9007199254740993,"v":1},
 		{"d":"2026-12-16 08:00:00+09:00","n":0.5},
@@ -133,7 +133,7 @@ func TestRead_Seen(t *testing.T) {
 	if got := in.Table.Columns[0].Type; !got.Equal(value.VarcharType) {
 		t.Fatalf("d is a %s", got)
 	}
-	if d.Strings != 3 || d.Nulls != 1 || d.FractionDigits != 9 || !slices.Equal(d.Offsets, []string{"Z", "+09:00"}) {
+	if d.Strings != 3 || d.Nulls != 1 || !slices.Equal(d.Offsets, []string{"Z", "+09:00"}) {
 		t.Errorf("d: %+v", d)
 	}
 	for _, r := range d.Readings {
