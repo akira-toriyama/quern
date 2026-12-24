@@ -211,6 +211,16 @@ func asNumber(n *node) *node {
 		"(case when json_type({0}) = 'BOOLEAN' then ({0}->>'$')::boolean::integer::double else ({0}->>'$')::double end)")
 }
 
+// exact reports that a DOUBLE tells each of the numbers from every other whole
+// number. DuckDB gets a DOUBLE for a value of a column that mixes types, and quern
+// does not round it.
+func exact(values []value) bool {
+	return !slices.ContainsFunc(values, func(v value) bool {
+		n, err := strconv.ParseFloat(v.text, 64)
+		return err == nil && math.Abs(n) >= 1<<53
+	})
+}
+
 // contents are the texts inside the values of a column that mixes types.
 func contents(values []value) []value {
 	var out []value
@@ -292,7 +302,7 @@ func (g *maker) sides(ordering, null bool, n int) (*node, []*node, bool) {
 		k = oneOf(g.r, []kind{kInt, kDouble, kText, kBool, kDate})
 	}
 	switch {
-	case k == kMixed && o.node.typ.numeric && !o.node.typ.deep && chance(g.r, 0.5):
+	case k == kMixed && o.node.typ.numeric && !o.node.typ.deep && exact(o.values) && chance(g.r, 0.5):
 		left, k = asNumber(left), kDouble
 		// Without a value in quotes: a text compares as a text.
 		values = slices.DeleteFunc(slices.Clone(values), func(v value) bool { return v.kind != numberValue })
@@ -736,7 +746,7 @@ func (g *maker) contains(form string, level int) (*node, bool) {
 		if o, found := g.find(func(o operand) bool { return o.kind() == k }); found && chance(g.r, 0.3) {
 			x = o.node
 		}
-		if o, found := g.ofKind(kMixed); found && chance(g.r, 0.5) && (k == kText || k == kBool || sameFamily(k, kInt)) {
+		if o, found := g.ofKind(kMixed); found && chance(g.r, 0.5) && (k == kText || k == kBool || sameFamily(k, kInt) && exact(o.values)) {
 			x, listed = mixedIn(o.node, l.node)
 		}
 	}
