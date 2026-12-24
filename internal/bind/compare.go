@@ -183,6 +183,8 @@ func (b *binder) incomparable(c comparison, by, bad side, common value.Type) err
 			e.Message += ": write it in the form of " + example
 		} else if _, constant := by.x.(*plan.Const); !constant {
 			e.Hint = b.asVarchar(by)
+		} else {
+			e.Message += ": write '" + byText + "', in quotes, to compare texts"
 		}
 	default:
 		// In the order of the query.

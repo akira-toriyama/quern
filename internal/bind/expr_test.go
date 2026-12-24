@@ -240,7 +240,7 @@ func TestBind_ExpressionErrors(t *testing.T) {
 			"n is a BIGINT, and due is a DATE: the two cannot be compared. ::varchar after each compares them as texts",
 			"", nil},
 		{"select id from stdin where «lane in ('ready', 1)»", "type-mismatch",
-			"1 is an INTEGER, and 'ready' is not a number",
+			"1 is an INTEGER, and 'ready' is not a number: write '1', in quotes, to compare texts",
 			"", nil},
 		{"select id from stdin where «tags in ('a', 'b')»", "type-mismatch",
 			"tags is a list, and 'a' is not: list_contains(tags, value) looks for a value in the list, and len(tags) counts its elements",
