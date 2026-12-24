@@ -32,12 +32,13 @@ var stringFuncs = Group{Family: FamilyString, Funcs: []*Func{
 		Summary: "the number of characters of a text, or of elements of a list",
 		Bind:    byType(bindLength),
 	},
-	textFunc(substringUsage, substringSummary, value.VarcharType, params(textParam, countParam).or(countParam), substringOf),
-	textFunc("substr"+strings.TrimPrefix(substringUsage, "substring"), "another name of substring", value.VarcharType, params(textParam, countParam).or(countParam), substringOf),
+	substringFunc("substring", "the characters from a place on, from 1; a negative start counts from the end"),
+	substringFunc("substr", "another name of substring"),
 	textFunc("left(text, count)", "the first characters; a negative count leaves out that many at the end", value.VarcharType, params(textParam, countParam), left),
 	textFunc("right(text, count)", "the last characters; a negative count leaves out that many at the start", value.VarcharType, params(textParam, countParam), right),
 	textFunc("replace(text, part, new)", "the text with every occurrence of a part replaced", value.VarcharType, params(textParam, textParam, textParam), replace),
-	textFunc("split_part(text, separator, n)", "the nth part of the text, from 1; a negative n counts from the end", value.VarcharType, params(textParam, textParam, countParam), splitPart),
+	noZero(textFunc("split_part(text, separator, n)", "the nth part of the text, from 1; a negative n counts from the end", value.VarcharType, params(textParam, textParam, countParam), splitPart),
+		2, 3, "split_part counts from 1, so there is no part 0: 1 is the first part, and -1 the last"),
 	{
 		Name:    "string_split",
 		Usage:   "string_split(text, separator)",
@@ -66,10 +67,40 @@ var stringFuncs = Group{Family: FamilyString, Funcs: []*Func{
 	},
 }}
 
-const (
-	substringUsage   = "substring(text, start [, length])"
-	substringSummary = "the characters from a place on, from 1; a negative start counts from the end"
-)
+func substringFunc(name, summary string) *Func {
+	f := textFunc(name+"(text, start [, length])", summary, value.VarcharType, params(textParam, countParam).or(countParam), substringOf)
+	// Without a length, a start of 0 gives the whole text, which is what it means
+	// to somebody who counts from 0.
+	return noZero(f, 1, 3, name+" counts from 1, so with a start of 0 the result has one character less than the length: 1 is the first character, and left(text, length) needs no start")
+}
+
+// noZero is f with an error for a 0 that the query writes as the argument at, a
+// place that counts from 1 (D-005 in docs/duckdb-differences.md). A call with
+// fewer than size arguments may have it. A 0 from the input is as in DuckDB.
+func noZero(f *Func, at, size int, why string) *Func {
+	bind := f.Bind
+	f.Bind = func(args []Operand) (*Impl, error) {
+		impl, err := bind(args)
+		if err == nil && len(args) >= size && args[at].isZero() {
+			return nil, &Mistake{Err: diag.Errorf(diag.ZeroIndex, "%s", why), Arg: at, Instead: map[int]string{at: "1"}}
+		}
+		return impl, err
+	}
+	return f
+}
+
+// isZero reports whether the query writes the number 0, also as '0'.
+func (a Operand) isZero() bool {
+	if a.Const == nil || a.Const.IsNull() {
+		return false
+	}
+	from := a.Type
+	if from.Kind == value.KindStringLiteral {
+		from = value.VarcharType
+	}
+	n, err := value.Cast(*a.Const, from, value.BigIntType, nil)
+	return err == nil && n.Int64() == 0
+}
 
 // param is what one parameter of a function of texts takes.
 type param uint8
@@ -149,8 +180,8 @@ func (s signature) at(i int) param {
 	return s.optional[i-len(s.required)]
 }
 
-// textFunc is a function that is NULL as soon as an argument is, so f sees no
-// NULL. Its name is the one in usage.
+// textFunc is a function that is NULL as soon as an argument is (strict). Its name
+// is the one in usage.
 func textFunc(usage, summary string, result value.Type, sig signature, f func(args []value.Value) (value.Value, error)) *Func {
 	name, _, _ := strings.Cut(usage, "(")
 	return &Func{Name: name, Usage: usage, Summary: summary, Bind: byType(func(args []value.Type) (*Impl, error) {
@@ -158,19 +189,8 @@ func textFunc(usage, summary string, result value.Type, sig signature, f func(ar
 		if !ok {
 			return nil, sig.mismatch(usage, args)
 		}
-		return &Impl{Params: types, Result: result, Scalar: skipNulls(f)}, nil
+		return &Impl{Params: types, Result: result, Scalar: strict(f)}, nil
 	})}
-}
-
-func skipNulls(f func(args []value.Value) (value.Value, error)) func(Args) (value.Value, error) {
-	return Eager(func(args []value.Value) (value.Value, error) {
-		for _, a := range args {
-			if a.IsNull() {
-				return value.Null, nil
-			}
-		}
-		return f(args)
-	})
 }
 
 // mismatch is the error for arguments that the function does not take.
@@ -181,21 +201,12 @@ func (s signature) mismatch(usage string, args []value.Type) error {
 	}
 	names, cast := make([]string, len(args)), ""
 	for i, t := range args {
-		names[i] = typeText(t)
+		names[i] = describe(t)
 		if cast == "" && i < len(s.required)+len(s.optional) && s.at(i) == textParam && !textParam.takes(t) && value.CheckCast(t, value.VarcharType) == nil {
 			cast = "; write ::varchar after a value that is not a text"
 		}
 	}
 	return diag.Errorf(diag.TypeMismatch, "%s does not take (%s): write %s%s", name, strings.Join(names, ", "), usage, cast)
-}
-
-// typeText is the name of a type in a message. The type of a quoted string has a
-// name only inside quern.
-func typeText(t value.Type) string {
-	if t.Kind == value.KindStringLiteral {
-		return value.VarcharType.String()
-	}
-	return t.String()
 }
 
 func textTest(f func(s, part string) bool) func([]value.Value) (value.Value, error) {
@@ -229,13 +240,13 @@ func bindLength(args []value.Type) (*Impl, error) {
 		return nil, sig.mismatch("length(text)", args)
 	}
 	impl := &Impl{Params: []value.Type{value.VarcharType}, Result: value.BigIntType}
-	impl.Scalar = skipNulls(func(args []value.Value) (value.Value, error) {
+	impl.Scalar = strict(func(args []value.Value) (value.Value, error) {
 		return value.BigInt(int64(utf8.RuneCountInString(args[0].Str()))), nil
 	})
 	switch {
 	case args[0].Kind == value.KindList:
 		impl.Params[0] = args[0]
-		impl.Scalar = skipNulls(func(args []value.Value) (value.Value, error) {
+		impl.Scalar = strict(func(args []value.Value) (value.Value, error) {
 			return value.BigInt(int64(len(args[0].Elems()))), nil
 		})
 	case args[0].Kind == value.KindJSON:
@@ -354,7 +365,8 @@ func replace(args []value.Value) (value.Value, error) {
 	return value.Varchar(strings.ReplaceAll(s, part, args[2].Str())), nil
 }
 
-// splitPart gives an empty text for a part that is not there, also for part 0.
+// splitPart gives an empty text for a part that is not there, also for a part 0
+// that comes from the input.
 func splitPart(args []value.Value) (value.Value, error) {
 	parts, n := strings.Split(args[0].Str(), args[1].Str()), args[2].Int64()
 	size := int64(len(parts))
@@ -393,7 +405,7 @@ func bindStringSplit(args []value.Type) (*Impl, error) {
 
 func bindContains(args []value.Type) (*Impl, error) {
 	if len(args) == 2 && (args[0].Kind == value.KindList || args[0].Kind == value.KindMap) {
-		return nil, diag.Errorf(diag.UnsupportedSyntax, "contains does not look in a %s yet, only in a text", typeText(args[0])).
+		return nil, diag.Errorf(diag.UnsupportedSyntax, "contains does not look in a %s yet, only in a text", describe(args[0])).
 			WithHint("list_contains(list, value)")
 	}
 	sig := params(textParam, textParam)
@@ -401,7 +413,7 @@ func bindContains(args []value.Type) (*Impl, error) {
 	if !ok {
 		return nil, sig.mismatch("contains(text, part)", args)
 	}
-	return &Impl{Params: types, Result: value.BooleanType, Scalar: skipNulls(textTest(strings.Contains))}, nil
+	return &Impl{Params: types, Result: value.BooleanType, Scalar: strict(textTest(strings.Contains))}, nil
 }
 
 // bindConcat takes values of any type, each as its text, or else only lists.
@@ -419,11 +431,11 @@ func bindConcat(args []value.Type) (*Impl, error) {
 			continue
 		}
 		if t.Kind != value.KindList {
-			return nil, diag.Errorf(diag.TypeMismatch, "concat does not join a list and a %s: give it only lists, or write concat_ws(separator, list, value) for a text", typeText(t))
+			return nil, diag.Errorf(diag.TypeMismatch, "concat does not join a list and a %s: give it only lists, or write concat_ws(separator, list, value) for a text", describe(t))
 		}
 		mixed, ok := value.MixType(elem, *t.Elem)
 		if !ok {
-			return nil, diag.Errorf(diag.TypeMismatch, "concat does not join a list of %s and a list of %s", typeText(elem), typeText(*t.Elem))
+			return nil, diag.Errorf(diag.TypeMismatch, "concat does not join a list of %s and a list of %s", describe(elem), describe(*t.Elem))
 		}
 		elem = mixed
 	}
@@ -465,7 +477,7 @@ func bindConcatWS(args []value.Type) (*Impl, error) {
 			continue
 		}
 		if t.Elem.Kind == value.KindList {
-			return nil, diag.Errorf(diag.TypeMismatch, "concat_ws does not take a list of lists (%s)", typeText(t))
+			return nil, diag.Errorf(diag.TypeMismatch, "concat_ws does not take a list of lists (%s)", describe(t))
 		}
 		impl.Params[i] = value.ListOf(value.VarcharType)
 	}

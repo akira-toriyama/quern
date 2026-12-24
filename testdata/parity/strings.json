@@ -165,7 +165,7 @@
   {
     "name": "places-outside-the-text",
     "input": "parity/inputs/tasks.json",
-    "sql": "select id, left(lane, 99) as a, left(lane, -99) as b, right(lane, 99) as c, right(lane, -99) as d, substring(lane, 99) as e, substring(lane, 0) as f, substring(lane, 0, 2) as g, substring(lane, -99, 3) as h, split_part(lane, 'a', 9) as i, split_part(lane, 'a', 0) as j from stdin",
+    "sql": "select id, left(lane, 99) as a, left(lane, -99) as b, right(lane, 99) as c, right(lane, -99) as d, substring(lane, 99) as e, substring(lane, 0) as f, substring(lane, 1, 0) as g, substring(lane, -99, 3) as h, split_part(lane, 'a', 9) as i, split_part(lane, 'a', -9) as j from stdin",
     "expect": "same"
   },
   {
@@ -238,13 +238,13 @@
   {
     "name": "regexp-groups",
     "input": "parity/inputs/tasks.json",
-    "sql": "select id, regexp_extract(title, '([a-z]+)( [a-z]+)?$') as a, regexp_extract(title, '([a-z]+)( [a-z]+)?$', 2) as b, regexp_extract(title, 'none') as c, regexp_extract(title, 'a', 5) as d, regexp_extract(title, 'none', 'k') as e from stdin",
+    "sql": "select id, regexp_extract(title, '([a-z]+)( [a-z]+)?$') as a, regexp_extract(title, '([a-z]+)( [a-z]+)?$', 2) as b, regexp_extract(title, 'none') as c, regexp_extract(title, title, 5) as d, regexp_extract(title, 'none', 'k') as e from stdin",
     "expect": "same"
   },
   {
     "name": "regexp-options",
     "input": "parity/inputs/tasks.json",
-    "sql": "select id, regexp_matches(title, 'PAINT', 'i') as a, regexp_matches(title, 'PAINT', 'ic') as b, regexp_matches(title, '.', 'l') as c, regexp_matches('a\nb', 'a.b') as d, regexp_matches('a\nb', 'a.b', 's') as e, regexp_matches('a\nb', '^b', 'm') as f from stdin",
+    "sql": "select id, regexp_matches(title, 'PAINT', 'i') as a, regexp_matches(title, 'PAINT', 'ic') as b, regexp_matches(title, '.', 'l') as c, regexp_matches('a\nb', 'a.b') as d, regexp_matches('a\nb', 'a.b', 's') as e, regexp_matches('a\nb', '^b', 'p') as f, regexp_matches('a\nb', '(?m)^b') as g from stdin",
     "expect": "same"
   },
   {

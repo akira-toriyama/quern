@@ -602,13 +602,12 @@ func init() {
 			}
 			return op(memberLevel, truth, form, []int{anyOfLevel}, o.node, leaf(scalar(kText), literalText(pattern))), true
 		}},
-		{1, 3, "in a text", func(g *maker) (*node, bool) {
+		{1, 3, "part of a text", func(g *maker) (*node, bool) {
 			o, ok := g.words()
 			if !ok {
 				return nil, false
 			}
-			form := oneOf(g.r, []string{"{0} in {1}", "{0} not in {1}"})
-			n := op(memberLevel, truth, form, []int{anyOfLevel}, o.node, leaf(scalar(kText), oneOf(g.r, []string{"'ready or done'", "'10'", "'webweb'", "''"})))
+			n := call(truth, "contains({1}, {0})", o.node, leaf(scalar(kText), oneOf(g.r, []string{"'ready or done'", "'10'", "'webweb'", "''"})))
 			if o.kind() == kNull {
 				n.inDuckDB("D-010", "null")
 			}
@@ -684,10 +683,16 @@ func (g *maker) contains(form string, level int) (*node, bool) {
 	var x *node
 	k := elem.kind
 	switch {
-	case k == kMixed && elem.numeric && !elem.deep && chance(g.r, 0.4):
-		x = g.unquoted(slices.DeleteFunc(values, func(v value) bool { return v.kind != numberValue }))
-		inner := asNumber(leaf(nil, "x"))
-		listed = call(listed.typ, "{0}", listed).inDuckDB("D-013", "list_transform({0}, lambda x: "+strings.ReplaceAll(inner.duck, "{0}", "x")+")")
+	case k == kMixed && chance(g.r, 0.5):
+		// Only the elements of the type of x, and the NULLs, count.
+		types, to := "'UBIGINT', 'BIGINT', 'DOUBLE'", "double"
+		if chance(g.r, 0.2) {
+			x, types, to = leaf(scalar(kBool), oneOf(g.r, []string{"true", "false"})), "'BOOLEAN'", "boolean"
+		} else {
+			x = g.unquoted(slices.DeleteFunc(values, func(v value) bool { return v.kind != numberValue }))
+		}
+		listed = call(listed.typ, "{0}", listed).inDuckDB("D-035",
+			"list_transform(list_filter({0}, lambda x: x is null or json_type(x) in ("+types+")), lambda x: (x->>'$')::"+to+")")
 	case k == kMixed:
 		x = g.quotedLiteral(contents(values))
 		listed = call(listed.typ, "{0}", listed).inDuckDB("D-013", "list_transform({0}, lambda x: x->>'$')")

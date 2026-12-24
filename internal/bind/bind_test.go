@@ -48,6 +48,14 @@ var both = stdin(
 	field("m", mixed(field("k", value.JSONType), field("K", value.JSONType))),
 )
 
+// nested is an input whose rows have a key with the name of the place that they
+// are at.
+var nested = stdin(
+	field("id", value.BigIntType),
+	field("tasks", value.StructOf(field("id", value.VarcharType), field("x", value.DateType))),
+	field("n", value.BigIntType),
+)
+
 func bindSQL(t *testing.T, sql string, src Source) (*plan.Query, []diag.Warning, error) {
 	t.Helper()
 	q, err := parse.Parse(sql)
@@ -179,8 +187,6 @@ func dumpExpr(e plan.Expr) string {
 		return fmt.Sprintf("(%s is %s%t)", dumpExpr(e.X), not(e.Negated), e.Value)
 	case *plan.In:
 		return "(" + dumpExpr(e.X) + " " + not(e.Negated) + "in (" + list(e.List) + ")" + mixed(e.Mixed) + ")"
-	case *plan.InText:
-		return "(" + dumpExpr(e.X) + " " + not(e.Negated) + "in text " + dumpExpr(e.Text) + ")"
 	case *plan.EqualsAny:
 		return "(" + dumpExpr(e.X) + " = any(" + dumpExpr(e.List) + ")" + mixed(e.Mixed) + ")"
 	case *plan.Like:
@@ -224,6 +230,14 @@ func TestBind(t *testing.T) {
 			"id=id#1:BIGINT, x=stdin#0.x#1:DATE, id=stdin#0.id#0:DATE, stdin=stdin#0:STRUCT(id DATE, x DATE)"},
 		{"an alias gives the name of the table back to a column", stdin(field("stdin", value.StructOf(field("id", value.DateType))), field("id", value.BigIntType)),
 			"select stdin.id, s.id from stdin as s", "id=stdin#0.id#0:DATE, id=id#1:BIGINT"},
+		{"the names of a place", board, "select tasks.id, stdin.tasks.id, stdin.id, TASKS.facet.workspace from stdin.tasks where Tasks.n > 1 order by stdin.tasks.lane",
+			"id=id#0:VARCHAR, id=id#0:VARCHAR, id=id#0:VARCHAR, workspace=facet#4.workspace#0:VARCHAR | sort lane#1 | where (n#2 > 1:BIGINT)"},
+		{"the names of a deep place", board, "select items.id, stdin.data.items.id, stdin.id from stdin.data.items", "id=id#0:VARCHAR, id=id#0:VARCHAR, id=id#0:VARCHAR"},
+		{"a column of a place goes before a field of a key with its name", nested, "select tasks.id, stdin.tasks.id, tasks.x, stdin.tasks.x, tasks.tasks.id as a, stdin.tasks.tasks.id as b from stdin.tasks",
+			"id=id#0:BIGINT, id=id#0:BIGINT, x=tasks#1.x#1:DATE, x=tasks#1.x#1:DATE, a=tasks#1.id#0:VARCHAR, b=tasks#1.id#0:VARCHAR"},
+		{"a key with the name of a place", nested, "select tasks, stdin.tasks as a from stdin", "tasks=tasks#1:STRUCT(id VARCHAR, x DATE), a=tasks#1:STRUCT(id VARCHAR, x DATE)"},
+		{"the star of a place", nested, "select tasks.* exclude (tasks.id, stdin.tasks.tasks) from stdin.tasks", "n=n#2:BIGINT"},
+		{"an alias of a place", nested, "select t.id, tasks.id from stdin.tasks as t", "id=id#0:BIGINT, id=tasks#1.id#0:VARCHAR"},
 		{"an alias of the table that is a column", board, "select lane, lane.id from stdin as lane", "lane=lane#1:VARCHAR, id=id#0:VARCHAR"},
 
 		{"a field has the spelling of the query", board, "select facet.workspace, Facet.WORKSPACE, facet.frame.w from stdin",
@@ -239,7 +253,6 @@ func TestBind(t *testing.T) {
 			"tags[1]=tags#3[1]:VARCHAR, facet.tags[-2]=facet#4.tags#1[-2]:VARCHAR, lane[1]=lane#1[1]:VARCHAR, meta[2]=meta#7[2]:JSON, tags['3']=tags#3[3]:VARCHAR, tags[1][1]=tags#3[1][1]:VARCHAR"},
 		{"an element of a mixed list", stdin(field("m", value.Type{Kind: value.KindJSON, Elem: new(mixed(field("Key", value.JSONType)))})),
 			"select m[1].key from stdin", "(m[1]).\"key\"=m#0[1].Key:JSON"},
-		{"no first character of a text", board, "select lane[0] from stdin", "lane[0]=lane#1[0]:VARCHAR"},
 		{"a NULL index", board, "select tags[null], meta[null], lane[null] from stdin", `tags[NULL]=null:"NULL", meta[NULL]=null:JSON, lane[NULL]=null:VARCHAR`},
 
 		{"the star of the table", both, "select stdin.* exclude (o, m) from stdin", "id=id#0:BIGINT, ID=ID#1:BIGINT, x=x#2:BIGINT"},
@@ -252,7 +265,15 @@ func TestBind(t *testing.T) {
 		{"an alias", board, `select id as key, facet.workspace "Work Space", tags[1] t from stdin`, "key=id#0:VARCHAR, Work Space=facet#4.workspace#0:VARCHAR, t=tags#3[1]:VARCHAR"},
 		{"an alias of an earlier item", board, "select id as a, A, a as c, alias.a as d, tags as e, e[1] from stdin",
 			"a=id#0:VARCHAR, A=id#0:VARCHAR, c=id#0:VARCHAR, d=id#0:VARCHAR, e=tags#3:VARCHAR[], e[1]=tags#3[1]:VARCHAR"},
-		{"the last alias of a name", board, "select id as a, lane as A, a as c from stdin", "a=id#0:VARCHAR, A=lane#1:VARCHAR, c=lane#1:VARCHAR"},
+		{"an alias by its spelling", board, "select id as a, lane as A, a as c, A as d from stdin", "a=id#0:VARCHAR, A=lane#1:VARCHAR, c=id#0:VARCHAR, d=lane#1:VARCHAR"},
+		{"the last alias of a name", board, "select id as a, lane as a, n as A, a as c, alias.a as d from stdin",
+			"a=id#0:VARCHAR, a=lane#1:VARCHAR, A=n#2:BIGINT, c=lane#1:VARCHAR, d=lane#1:VARCHAR"},
+		{"the last alias in another case", board, "select id as Ab, lane as aB, ab as c from stdin", "Ab=id#0:VARCHAR, aB=lane#1:VARCHAR, c=lane#1:VARCHAR"},
+		{"an earlier alias and a later one in another case", board, "select id as a, a as c, n as A from stdin", "a=id#0:VARCHAR, c=id#0:VARCHAR, A=n#2:BIGINT"},
+		{"an alias by its spelling in where", board, "select lane as a, id as A from stdin where a = 'x' and A = 'y'",
+			"a=lane#1:VARCHAR, A=id#0:VARCHAR | where ((lane#1 = 'x') and (id#0 = 'y'))"},
+		{"an alias by its spelling inside an expression of order by", board, "select lane as a, id as A from stdin order by lower(a), lower(A)",
+			"a=lane#1:VARCHAR, A=id#0:VARCHAR | sort lower(lane#1), lower(id#0)"},
 		{"a column goes before an alias", board, "select id as n, N as x from stdin", "n=id#0:VARCHAR, x=n#2:BIGINT"},
 		{"a column called alias goes before the word", stdin(field("alias", value.StructOf(field("a", value.DateType))), field("n", value.BigIntType)),
 			"select n as a, alias.a as b from stdin order by alias.a, (alias).a", "a=n#1:BIGINT, b=alias#0.a#0:DATE | sort n#1, alias#0.a#0"},
@@ -360,6 +381,8 @@ func TestBind_OpenSourceTakesNamesOnTrust(t *testing.T) {
 		{"places in a column", "select facet.workspace, tags[1], nope.*, a.b.c from stdin", `workspace=null:"NULL", tags[1]=null:"NULL", c=null:"NULL"`},
 		{"aliases", "select b as a, a as b, alias.a from stdin order by a, n, 1", `a=b#0:"NULL", b=b#0:"NULL", a=b#0:"NULL" | sort b#0, n#1, b#0`},
 		{"user", "select user from stdin", `user=user#0:"NULL"`},
+		{"a key with the name of its place", "select tasks, tasks.id, stdin.tasks as a from stdin.tasks where tasks is null",
+			`tasks=tasks#0:"NULL", id=id#1:"NULL", a=tasks#0:"NULL" | where (tasks#0 is null)`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -444,12 +467,21 @@ func TestBind_Errors(t *testing.T) {
 		{board, "select «facte».workspace from stdin", diag.ColumnNotFound, `"facte" is neither a column nor the table stdin`, "", names("facet", "lane", "closed")},
 		{board, "select «stdn».id from stdin", diag.ColumnNotFound, `"stdn" is neither a column nor the table stdin`, "", names("stdin", "steps", "id", "lane", "meta")},
 		{board, "select «stdin».id from stdin as \"a b\"", diag.TableNotFound, `table "stdin" not found: this query calls it "a b"`, `select "a b".id from stdin as "a b"`, names("a b")},
+		{board, "select «tasks».id from stdin.tasks as t", diag.TableNotFound, `table "tasks" not found: this query calls it t`, "select t.id from stdin.tasks as t", names("t")},
+		{board, "select «stdin.data.items».id from stdin.data.items t", diag.TableNotFound, `table "stdin.data.items" not found: this query calls it t`, "select t.id from stdin.data.items t", names("t")},
+		{board, "select «stdin».id from stdin.tasks t", diag.TableNotFound, `table "stdin" not found: this query calls it t`, "select t.id from stdin.tasks t", names("t")},
+		{board, "select «tasks».* from stdin.tasks t", diag.TableNotFound, `table "tasks" not found: this query calls it t`, "select t.* from stdin.tasks t", names("t")},
+		{board, "select stdin.tasks.«idd» from stdin.tasks", diag.ColumnNotFound, `column "idd" not found in stdin.tasks`, "", names("id")},
+		{board, "select «task».id from stdin.tasks", diag.ColumnNotFound, `"task" is neither a column nor the table stdin.tasks`, "", names("tasks", "tags", "lane")},
+		{board, "select «data».items.id from stdin.data.items", diag.ColumnNotFound, `"data" is neither a column nor the table stdin.data.items`, "", names("meta", "id", "lane", "tags")},
+		{board, "select «stdin.tasks» from stdin.tasks", diag.UnsupportedSyntax, "a whole row as a value (stdin.tasks) is not supported yet", "", nil},
+		{board, "select «Tasks» from stdin.tasks", diag.UnsupportedSyntax, "a whole row as a value (Tasks) is not supported yet", "", nil},
 		{board, "select «main».t.id from stdin as t", diag.ColumnNotFound, `"main" is neither a column nor the table t`, "", names("lane", "meta", "tags")},
 		{board, "select facet.«wrkspace» from stdin", diag.ColumnNotFound, `facet has no field "wrkspace"`, "", names("workspace", "frame")},
 		{board, "select steps[1].«txet» from stdin", diag.ColumnNotFound, `steps[1] has no field "txet"`, "", names("text", "done")},
 		{board, "select «y» as x, id as y from stdin", diag.ColumnNotFound, `"y" means the last alias of that name, which only the items after it can use, and there is no column of that name`, "", names("closed")},
 		{board, "select «y» as y from stdin", diag.ColumnNotFound, `"y" means the last alias of that name, which only the items after it can use, and there is no column of that name`, "", names("closed")},
-		{board, "select id as y, «y» as z, n as Y from stdin", diag.ColumnNotFound, `"y" means the last alias of that name, which only the items after it can use, and there is no column of that name`, "", names("closed")},
+		{board, "select id as y, «y» as z, n as y from stdin", diag.ColumnNotFound, `"y" means the last alias of that name, which only the items after it can use, and there is no column of that name`, "", names("closed")},
 		{board, "select id as y, «y» as y from stdin", diag.ColumnNotFound, `"y" means the last alias of that name, which only the items after it can use, and there is no column of that name`, "", names("closed")},
 		{board, "select alias.«y», id as y from stdin", diag.ColumnNotFound, `"y" means the last alias of that name, which only the items after it can use, and there is no column of that name`, "", names("closed")},
 		{board, "select facet.workspace from stdin order by «workspace»", diag.ColumnNotFound, `column "workspace" not found in stdin`, "", names("closed")},
@@ -489,6 +521,7 @@ func TestBind_Errors(t *testing.T) {
 		{board, "select meta[«'Owner'»] from stdin", diag.UnsupportedSyntax, "a key in brackets is not supported yet", `select meta."Owner" from stdin`, nil},
 		{board, "select facet.tags[«0»] from stdin", diag.ZeroIndex, "facet.tags[0] is no element: a list starts at [1], and [-1] is the last element", "select facet.tags[1] from stdin", nil},
 		{board, "select meta[«-0»] from stdin", diag.ZeroIndex, "meta[0] is no element: a list starts at [1], and [-1] is the last element", "select meta[1] from stdin", nil},
+		{board, "select lane[«0»] from stdin", diag.ZeroIndex, "lane[0] is no character: a text starts at [1], and [-1] is the last character", "select lane[1] from stdin", nil},
 		{board, "select closed[«0»] from stdin", diag.ZeroIndex, "closed[0] is no element: a list starts at [1], and [-1] is the last element", "select closed[1] from stdin", nil},
 
 		{board, "select id, n from stdin order by «3»", diag.ColumnNotFound, "ORDER BY 3 names no column: the result has 2, counted from 1", "", nil},
@@ -563,6 +596,13 @@ func TestReads(t *testing.T) {
 		{"select id as x from stdin where a = b or not c is null order by x, d.e.f desc limit g", []string{"id", "x", "d", "e", "a", "b", "c", "g"}},
 		{"select a in (b, 1), c in 'x', d = any(e), f like g escape h, i is true, -j::date, coalesce(k, l) from stdin offset m",
 			[]string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"}},
+		{"select tasks.id, stdin.tasks.n.m, stdin.x from stdin.tasks", []string{"tasks", "id", "stdin", "tasks", "n", "stdin", "x"}},
+		{"select items.id, stdin.data.items.n from stdin.data.items", []string{"items", "id", "stdin", "data", "n"}},
+		{"select stdin.tasks.id from stdin", []string{"stdin", "tasks"}},
+		{"select tasks.id from stdin.tasks t", []string{"tasks", "id"}},
+		{"select id, Tasks.* from stdin.tasks", all},
+		{"select stdin.tasks from stdin.tasks", all},
+		{"select tasks.* from stdin.tasks t", []string{"tasks"}},
 		{"select f like 'x' from stdin", []string{"f"}},
 		{"select 1, 'a' from stdin", []string{}},
 		{"select facet.* exclude (tags) from stdin", []string{"facet"}},

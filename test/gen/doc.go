@@ -32,15 +32,16 @@
 // expression has a second form for DuckDB, which has the result of quern there.
 // The id of the difference stands beside it:
 //
-//   - D-005, D-020: quern has to stop, and DuckDB may run the query.
-//   - D-009, D-010: a value below an empty list or object, and `z in 'text'` of a
-//     column of nulls, are the word null.
+//   - D-005, D-020, D-033: quern has to stop, and DuckDB may run the query.
+//   - D-009, D-010: a value below an empty list or object, and
+//     `contains('text', z)` of a column of nulls, are the word null.
 //   - D-013: a column that mixes types is read as text or as numbers with ->>, and
 //     ORDER BY gets four keys. A null inside such a value becomes NULL.
 //   - D-015: the second of two keys that differ only in case has the name of DuckDB.
 //   - D-021: `= any(user)` names the table of the column.
 //   - D-022: coalesce of a date and a text converts the date.
 //   - D-023: `from stdin.tasks` is a subquery with unnest.
+//   - D-035: a number or a boolean is looked for among the elements of its own type.
 //
 // D-006, D-008 and D-027 are about how a value is printed, and package compare
 // knows them.

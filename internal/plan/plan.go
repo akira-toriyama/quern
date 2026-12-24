@@ -300,8 +300,9 @@ type InText struct {
 // Otherwise it is IN over the elements: true if one equals X, NULL if none does
 // and X or an element is NULL, and else false.
 //
-// X and the elements have one type, unless Mixed is set: then X compares with
-// each element as the sides of a Compare that is marked Mixed.
+// X and the elements have one type, unless Mixed is set. Then a number or a
+// boolean equals only elements of its own type (fn.OfOneType), and any other X
+// compares with each element as the sides of a Compare that is marked Mixed.
 type EqualsAny struct {
 	Span  diag.Span
 	X     Expr

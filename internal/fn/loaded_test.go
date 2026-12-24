@@ -13,11 +13,11 @@ import (
 // result and then a JSON array of the result of each row.
 const loadedRows = `[
 {"id":1,"s":"abc","js":"{\"a\":[1,2.50,{\"b\":null}],\"a\":2,\"A\":3}","n":5,"neg":-3,"x":2.5,"b":true,"day":"2026-01-02","ts":"2026-01-02T03:04:05Z","t":"03:04:05","u":"550E8400-E29B-41D4-A716-446655440000",
- "tags":["b","a"],"nums":[2,null,1],"xs":[1.5,2],"bs":[true,false],"days":["2026-01-02","2025-01-01"],"lists":[["b"],[]],"objs":[{"k":2},{"k":1}],"nn":[null,null],"e":[],"mx":[1,"a",null,{"z":1.50}],
- "o":{"a":1,"b":{"c":"x"},"d":"2026-01-02","ts":"2026-01-02T03:04:05Z","p":12.50,"q":"it's \"q\""},"eo":{},"none":null,"mixed":"V-1","mo":{"a":1.50,"b":[1]}},
+ "tags":["b","a"],"nums":[2,null,1],"xs":[1.5,2],"bs":[true,false],"days":["2026-01-02","2025-01-01"],"lists":[["b"],[]],"objs":[{"k":2},{"k":1}],"nn":[null,null],"e":[],"mx":[1,"a",null,{"z":1.50}],"two":[true,1,1.0,"1",null,true],"same":[1.0,null,1e0],
+ "o":{"a":1,"b":{"c":"x"},"d":"2026-01-02","ts":"2026-01-02T03:04:05Z","p":12.50,"q":"it's \"q\"","z":null},"gap":{"a":1,"b":{"c":null,"d":2}},"eo":{},"none":null,"mixed":"V-1","mo":{"a":1.50,"b":[1]}},
 {"id":2,"s":null,"js":"[-1]","n":null,"neg":4,"x":null,"b":null,"day":null,"ts":null,"t":null,"u":null,
- "tags":[],"nums":[],"xs":[],"bs":[],"days":[],"lists":[],"objs":[],"nn":[],"e":[],"mx":[],
- "o":{"b":{},"z":[1]},"eo":{},"none":null,"mixed":7.50,"mo":"text"},
+ "tags":[],"nums":[],"xs":[],"bs":[],"days":[],"lists":[],"objs":[],"nn":[],"e":[],"mx":[],"two":["x"],"same":[],
+ "o":{"a":null,"b":{"c":null},"d":null,"ts":null,"p":null,"q":null,"z":[1]},"gap":{"z":[{"x":1},{"y":null}],"b":{}},"eo":{},"none":null,"mixed":7.50,"mo":"text"},
 {"id":3,"o":null,"mo":null}
 ]`
 

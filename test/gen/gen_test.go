@@ -122,7 +122,7 @@ func TestNew_MakesEveryForm(t *testing.T) {
 // forms is the SQL of stage 1.
 var forms = []string{
 	"select *", "* exclude (", "from stdin select", "from stdin as t", "from stdin.", ", from stdin",
-	" = ", " == ", " != ", " <> ", " < ", " <= ", " > ", " >= ", " and ", " or ", "not ", " in (", " not in (", " in '",
+	" = ", " == ", " != ", " <> ", " < ", " <= ", " > ", " >= ", " and ", " or ", "not ", " in (", " not in (", "contains('",
 	" is null", " is not null", " isnull", " notnull", " is true", " is not true", " is false", " is not false",
 	" is distinct from ", " is not distinct from ", " like ", " not like ", " ilike ", " not ilike ", " escape '",
 	" = any(", "list_contains(", "len(", "coalesce(", "[1]", "[-1]", ".owner",

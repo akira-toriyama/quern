@@ -82,7 +82,6 @@ var jsonCases = []callCase{
 	{"json_extract_string(o, '$.b.c')", `VARCHAR ["x",null,null]`, ""},
 	{"json_extract_string(o, '/b/c')", `VARCHAR ["x",null,null]`, ""},
 	{"json_extract_string(o, '/b/c/d')", "VARCHAR [null,null,null]", ""},
-	{"json_extract_string(o, 'b.c')", "VARCHAR [null,null,null]", ""},
 	{`json_extract_string(o, '$."b"."c"')`, `VARCHAR ["x",null,null]`, ""},
 	{"json_extract_string(o, '$.b')", `VARCHAR ["{\"c\":\"x\"}","{\"c\":null}",null]`, ""},
 	{"json_extract_string(o, '$.d')", `VARCHAR ["2026-01-02",null,null]`, ""},
@@ -154,6 +153,28 @@ var jsonCases = []callCase{
 	{"json_type(340282366920938463463374607431768211456)", "", diag.UnsupportedSyntax},
 }
 
+// quernJSONCases are calls that differ in DuckDB on purpose: an object has only
+// the keys that its row has (D-031 in docs/duckdb-differences.md), and a path in
+// the query that would name one key with dots in it stops (D-032).
+var quernJSONCases = []callCase{
+	{"json_keys(gap)", `VARCHAR[] [["a","b"],["b","z"],null]`, ""},
+	{"json_keys(gap, '$.b')", `VARCHAR[] [["c","d"],[],null]`, ""},
+	{"json_keys(gap, '$.*')", `VARCHAR[][] [[[],["c","d"]],[[],[]],null]`, ""},
+	{"json_keys(gap, '$.z[*]')", `VARCHAR[][] [[],[["x"],["y"]],null]`, ""},
+	{"json_type(gap, '$.a')", `VARCHAR ["UBIGINT",null,null]`, ""},
+	{"json_type(gap, '$.b.c')", `VARCHAR ["NULL",null,null]`, ""},
+	{"json_type(gap, '$.*')", `VARCHAR[] [["UBIGINT","OBJECT"],["OBJECT","ARRAY"],null]`, ""},
+	{"json_extract_string(gap, '$')", `VARCHAR ["{\"a\":1,\"b\":{\"c\":null,\"d\":2}}","{\"b\":{},\"z\":[{\"x\":1},{\"y\":null}]}",null]`, ""},
+	{"json_extract_string(gap, '$.*')", `VARCHAR[] [["1","{\"c\":null,\"d\":2}"],["{}","[{\"x\":1},{\"y\":null}]"],null]`, ""},
+	{"json_extract_string(gap, '$.z[0].x')", `VARCHAR [null,"1",null]`, ""},
+
+	{"json_extract_string(o, 'b.c')", "", diag.SQLSyntax},
+	{"json_extract_string(o, '.a')", "", diag.SQLSyntax},
+	{"json_type(tags, 'a[0]')", "", diag.SQLSyntax},
+	{"json_keys(none, '[0]')", "", diag.SQLSyntax},
+	{"json_extract_string(o, 'a b')", "VARCHAR [null,null,null]", ""},
+}
+
 // mixedListCases look into a list that mixes types and has a null. DuckDB 2.0.1
 // has a bug there: it puts the four letters NULL into the JSON, and cannot read
 // that.
@@ -166,7 +187,9 @@ var mixedListCases = []callCase{
 	{"json_keys(mx, '$[-1]')", `VARCHAR[] [["z"],null,null]`, ""},
 }
 
-func TestJSONFunctions(t *testing.T) { runLoadedCases(t, slices.Concat(jsonCases, mixedListCases)) }
+func TestJSONFunctions(t *testing.T) {
+	runLoadedCases(t, slices.Concat(jsonCases, quernJSONCases, mixedListCases))
+}
 
 func TestJSONFunctions_messages(t *testing.T) {
 	columns := map[string]callColumn{
@@ -185,6 +208,12 @@ func TestJSONFunctions_messages(t *testing.T) {
 		"json_type(o, 0)": {diag.TypeMismatch, "json_type does not take (STRUCT(a BIGINT), INTEGER): write json_type(json), or json_type(json, '$.a[0]')"},
 		"json_extract_string(o)": {diag.TypeMismatch,
 			"json_extract_string does not take (STRUCT(a BIGINT)): write json_extract_string(json, '$.a[0]')"},
+		"json_extract_string(o, 'a.b')": {diag.SQLSyntax,
+			`the path 'a.b' does not start with $: write '$.a.b', or '$."a.b"' for the key with this whole name`},
+		"json_extract_string(o, '[0]')": {diag.SQLSyntax,
+			`the path '[0]' does not start with $: write '$[0]', or '$."[0]"' for the key with this whole name`},
+		`json_extract_string(o, 'it''s "a..b"')`: {diag.SQLSyntax,
+			`the path 'it''s "a..b"' does not start with $: a path is written as '$.a.b[0]', and '$."it''s \"a..b\""' is the key with this whole name`},
 		"json_extract_string(o, '$a')": {diag.SQLSyntax,
 			"the path '$a' cannot be read from 'a' on: write .key or [index]"},
 		"json_extract_string(o, '$.a.')": {diag.SQLSyntax,

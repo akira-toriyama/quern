@@ -1,8 +1,9 @@
 package bind
 
 import (
+	"slices"
+
 	"github.com/akira-toriyama/quern/internal/ast"
-	"github.com/akira-toriyama/quern/internal/value"
 )
 
 // Reads returns the names that q may read a column by, over the table that it
@@ -15,9 +16,9 @@ import (
 // have. A part of the tree that this function does not know makes it nil, so
 // that a column cannot go missing without a word.
 func Reads(q *ast.Query, table string) []string {
-	r := reads{names: []string{}, table: table}
-	if q.From != nil && q.From.Alias != nil {
-		r.table = q.From.Alias.Name
+	r := reads{names: []string{}, tables: []tableName{{table}}}
+	if q.From != nil {
+		r.tables, _ = tableNames(q.From, table)
 	}
 	for _, item := range q.Select {
 		r.expr(item.Expr)
@@ -37,27 +38,37 @@ func Reads(q *ast.Query, table string) []string {
 }
 
 type reads struct {
-	table string
-	names []string
-	all   bool
+	tables []tableName
+	names  []string
+	all    bool
+}
+
+// table reports whether path is a name of the table and no more.
+func (r *reads) table(path ...ast.Ident) bool {
+	return slices.ContainsFunc(r.tables, func(t tableName) bool { return len(t) == len(path) && t.starts(path) })
 }
 
 func (r *reads) expr(e ast.Expr) {
 	switch e := e.(type) {
 	case *ast.Star:
-		if e.Table == nil || value.EqualName(e.Table.Name, r.table) {
+		if e.Table == nil || r.table(*e.Table) {
 			r.all = true
 			return
 		}
 		r.names = append(r.names, e.Table.Name)
 	case *ast.ColumnRef:
-		if len(e.Path) == 1 && value.EqualName(e.Path[0].Name, r.table) {
+		if r.table(e.Path...) {
 			r.all = true
 			return
 		}
 		// The first name is a column, or else it is a table and the second one is.
 		for _, name := range e.Path[:min(len(e.Path), 2)] {
 			r.names = append(r.names, name.Name)
+		}
+		for _, table := range r.tables {
+			if n := len(table); n > 1 && n < len(e.Path) && table.starts(e.Path) {
+				r.names = append(r.names, e.Path[n].Name)
+			}
 		}
 	case *ast.Literal:
 	case *ast.Field:

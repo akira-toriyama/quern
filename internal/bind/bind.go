@@ -14,6 +14,8 @@
 // have a name, the order is that of DuckDB 2.0.1:
 //
 //   - `a.b` is the column b of the table a, or else the field b of the column a.
+//     The table has up to three names (tableNames), and the longest that fits
+//     goes first.
 //   - In the select list, a column goes before the alias of an earlier item.
 //   - In ORDER BY, `x` and `alias.x` go to the columns of the result first
 //     (output). Inside a larger expression they mean what they mean in the select
@@ -84,6 +86,7 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 		return nil, nil, err
 	}
 	b := &binder{sql: q.Text, src: src, funcs: funcs, table: src.Name, from: src.Name, scan: &plan.Scan{Table: src.Name, Cols: src.Columns}}
+	b.tables, b.hidden = tableNames(q.From, src.Name)
 	if alias := q.From.Alias; alias != nil {
 		b.table, b.from = alias.Name, textOf(q.Text, alias.Span)
 	} else if place := q.From.Place; len(place) > 0 {
@@ -190,9 +193,12 @@ type binder struct {
 	sql   string
 	src   Source
 	funcs *fn.Table
-	// table is what the query calls the table. Its own name no longer counts if
-	// it has an alias, as in DuckDB.
+	// table is what the query calls the table: its alias, or else the name of the
+	// input.
 	table string
+	// tables are the names that the table goes by in front of a column, and hidden
+	// those that it no longer has because of its alias.
+	tables, hidden []tableName
 	// from is the table for a message: its alias, or what FROM says.
 	from string
 	// scan is the leaf of the plan. Over an Open source it gains a column for
