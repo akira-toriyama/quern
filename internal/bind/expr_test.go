@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/fn"
 	"github.com/akira-toriyama/quern/internal/plan"
 	"github.com/akira-toriyama/quern/internal/value"
 )
@@ -389,6 +390,20 @@ func TestBind_ExpressionErrors(t *testing.T) {
 			}
 			checkError(t, err, c.sql, c.kind, c.message, c.hint, c.candidates)
 		})
+	}
+}
+
+// A function of DuckDB is no mistake of the query, whatever quern says to write in
+// its place: strlen was function-not-found once, with a hint that counts
+// characters where DuckDB counts bytes.
+func TestUnknownFunction_FunctionsOfDuckDB(t *testing.T) {
+	for name := range duckDBFunctions() {
+		if r, ok := fn.Instead(name); ok && !r.DuckDB {
+			t.Errorf("fn.Instead(%q) says that DuckDB has no such function, and duckdb_functions.txt has it", name)
+		}
+		if l, ok := fn.Lacking(name); ok && !l.DuckDB {
+			t.Errorf("fn.Lacking(%q) says that DuckDB has no such function, and duckdb_functions.txt has it", name)
+		}
 	}
 }
 

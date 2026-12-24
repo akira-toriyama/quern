@@ -203,19 +203,6 @@
       }
     },
     {
-      "name": "strlen",
-      "input": "tasks",
-      "sql": "select id from stdin where strlen(lane) > 4",
-      "error": {
-        "kind": "function-not-found",
-        "message": "there is no function strlen: write length(text)",
-        "candidates": [
-          "length"
-        ],
-        "hint": "select id from stdin where length(lane) > 4"
-      }
-    },
-    {
       "name": "two-names",
       "input": "tasks",
       "sql": "select nvl(n, 0) from stdin where startswith(lane, 're')",

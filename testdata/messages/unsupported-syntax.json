@@ -1142,6 +1142,18 @@
       }
     },
     {
+      "name": "function-strlen",
+      "input": "tasks",
+      "sql": "select id from stdin where strlen(title) > 3",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern does not have the function strlen in this version: length(text) counts the characters, and strlen counts the bytes",
+        "candidates": [
+          "length"
+        ]
+      }
+    },
+    {
       "name": "function-if",
       "input": "tasks",
       "sql": "select if(n > 2, 'big', 'small') from stdin",

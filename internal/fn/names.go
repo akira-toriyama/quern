@@ -47,10 +47,11 @@ var replacements = byName(
 	renamed("ucase", "upper(text)", true),
 	renamed("^@", "starts_with(text, prefix)", true),
 
-	// Texts, in DuckDB with another result: the place of the part.
+	// Texts, in DuckDB with another result: the place of the part, and the bytes.
 	other("instr", "contains(text, part)", true, "tells whether the part is there, and not where"),
 	other("position", "contains(text, part)", true, "tells whether the part is there, and not where"),
 	other("strpos", "contains(text, part)", true, "tells whether the part is there, and not where"),
+	other("strlen", "length(text)", true, "counts the characters, and strlen counts the bytes"),
 
 	// Texts, in jq and in other dialects.
 	renamed("ascii_downcase", "lower(text)", false),
@@ -67,7 +68,6 @@ var replacements = byName(
 	renamed("to_upper", "upper(text)", false),
 	renamed("tolower", "lower(text)", false),
 	renamed("toupper", "upper(text)", false),
-	renamed("strlen", "length(text)", false),
 
 	// Lists, under the other names that DuckDB has, and the place of an element.
 	renamed("array_distinct", "list_distinct(list)", true),
