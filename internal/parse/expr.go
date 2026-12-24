@@ -910,38 +910,42 @@ func (p *parser) castType(n int) (t ast.TypeName, ok bool, err error) {
 		// These are words of the grammar. In quotes, no type has such a name.
 		return t, false, nil
 	case t.Kind == ast.TypeDecimal:
-		t.Width, t.Scale, err = p.decimalDigits(n)
+		err = p.decimalDigits(n, &t)
 		return t, true, err
 	}
 	return t, ok && name == n, nil
 }
 
-// decimalDigits reads the brackets after the name of a DECIMAL, which is the
+// decimalDigits reads the brackets after the name of the DECIMAL t, which is the
 // first of the next n tokens. As in DuckDB, it has 18 digits without them, 3 of
 // them after the point, and none after the point with only a width.
-func (p *parser) decimalDigits(n int) (width, scale uint8, err error) {
+func (p *parser) decimalDigits(n int, t *ast.TypeName) error {
 	at := p.peek().span.Cover(p.peekAt(n - 1).span)
 	var digits []uint8
+	var written []string
 	for i := 2; i < n-1; i += 2 {
 		number, bad := strconv.ParseUint(strings.ReplaceAll(p.peekAt(i).text, "_", ""), 10, 8) // 255 past the range
 		comma := i == n-2 || p.peekAt(i+1).isOp(",")
 		if p.peekAt(i).kind != tokNumber || errors.Is(bad, strconv.ErrSyntax) || !comma || len(digits) == 2 {
-			return 0, 0, diag.Errorf(diag.SQLSyntax, "a DECIMAL takes a width and a scale, two whole numbers: decimal(18, 3)").At(at)
+			return diag.Errorf(diag.SQLSyntax, "a DECIMAL takes a width and a scale, two whole numbers: decimal(18, 3)").At(at)
 		}
 		digits = append(digits, uint8(number)) // #nosec G115 -- parsed as 8 bits
+		written = append(written, p.peekAt(i).text)
 	}
 	switch len(digits) {
 	case 0:
-		width, scale = 18, 3
+		t.Width, t.Scale = 18, 3
+		return nil
 	case 1:
-		width = digits[0]
+		t.Width = digits[0]
 	default:
-		width, scale = digits[0], digits[1]
+		t.Width, t.Scale = digits[0], digits[1]
 	}
-	if width < 1 || width > 38 || scale > width {
-		return 0, 0, diag.Errorf(diag.SQLSyntax, "a DECIMAL has a width from 1 to 38 and a scale of at most the width: decimal(18, 3)").At(at)
+	t.Digits = "(" + strings.Join(written, ", ") + ")"
+	if t.Width < 1 || t.Width > 38 || t.Scale > t.Width {
+		return diag.Errorf(diag.SQLSyntax, "a DECIMAL has a width from 1 to 38 and a scale of at most the width: decimal(18, 3)").At(at)
 	}
-	return width, scale, nil
+	return nil
 }
 
 // typeName reads the type of a cast.

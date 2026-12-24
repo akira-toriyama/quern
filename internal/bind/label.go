@@ -186,20 +186,14 @@ func callText(name ast.Ident) string {
 // typeText is the type of a cast as DuckDB prints it. It writes the names that
 // are keywords in capitals, one for each type, and keeps any other as written.
 func typeText(sql string, t ast.TypeName) string {
-	text, digits := sql[t.Span.Offset:t.Span.End()], ""
-	if name, list, ok := strings.Cut(text, "("); ok {
-		text = strings.TrimSpace(name)
-		numbers := strings.FieldsFunc(list, func(r rune) bool { return strings.ContainsRune(", \t\r\n)", r) })
-		if len(numbers) > 0 {
-			digits = "(" + strings.Join(numbers, ", ") + ")"
-		}
-	}
+	text := sql[t.Span.Offset:t.Span.End()]
 	if quoted, ok := strings.CutPrefix(text, `"`); ok {
-		return strings.TrimSuffix(quoted, `"`) + digits
+		name, _, _ := strings.Cut(quoted, `"`)
+		return name + t.Digits
 	}
 	switch word := lower(text); {
 	case t.Kind == ast.TypeDecimal:
-		return "DECIMAL" + digits
+		return "DECIMAL" + t.Digits
 	case t.Kind == ast.TypeTime:
 		return "TIME"
 	case t.Kind == ast.TypeTimestamp && word != "datetime" && word != "timestamp_us":

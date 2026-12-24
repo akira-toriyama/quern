@@ -86,6 +86,8 @@ func TestLabel(t *testing.T) {
 		{"n::decimal()", "CAST(n AS DECIMAL)"},
 		{"n::dec ( 05 ,2 )", "CAST(n AS DECIMAL(05, 2))"},
 		{`n::"Decimal"(5,2)`, "CAST(n AS Decimal(5, 2))"},
+		{"n::decimal /* a ( */ (5 /* b */, 2)", "CAST(n AS DECIMAL(5, 2))"},
+		{`n::"dec" /* a */ (5,)`, "CAST(n AS dec(5))"},
 		{"id::time without time zone", "CAST(id AS TIME)"},
 		{`id::"time"`, "CAST(id AS time)"},
 		{"id::Uuid", "CAST(id AS Uuid)"},

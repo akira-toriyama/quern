@@ -268,8 +268,9 @@ type TypeName struct {
 	Span diag.Span
 	Kind TypeKind
 	// Width and Scale are those of a TypeDecimal, also where the query leaves
-	// them out.
+	// them out. Digits is how it writes them: "(05, 2)", or "" without any.
 	Width, Scale uint8
+	Digits       string
 }
 
 // Cast is `CAST(x AS type)` or `x::type`, or `TRY_CAST(x AS type)` when Try is
