@@ -227,9 +227,11 @@ func parseArgs(args []string) (command, error) {
 		return c, usageErr("quern takes one SQL argument and got %d: quote the whole query with double quotes", len(queries)).
 			WithHint(`quern "select id from stdin"`)
 	case unknown != "":
-		return c, usageErr("unknown flag %q (see quern --help)", unknown)
+		return c, usageErr("quern has no flag %s: it has --json, --short, --help and --version", unknown).
+			WithHint("quern --help")
 	case len(queries) == 0:
-		return c, usageErr("a query is required (see quern --help)")
+		return c, usageErr("quern needs a query, the one argument that it takes: quern --help has the SQL that it reads").
+			WithHint(`quern "select * from stdin limit 5"`)
 	}
 	c.sql = queries[0]
 	return c, nil

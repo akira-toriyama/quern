@@ -41,11 +41,11 @@ func (c compiler) like(e *plan.Like) (evaluator, error) {
 			return value.Null, nil
 		}
 		if len(escape.Str()) > 1 {
-			return value.Null, diag.Errorf(diag.SQLSyntax, "the text after ESCAPE is one ASCII character, or empty: '%s' is not", escape.Str()).At(e.Escape.Pos())
+			return value.Null, diag.Errorf(diag.SQLSyntax, "the text after ESCAPE is one ASCII character, or empty, and '%s' is neither: write one character, as in escape '\\'", escape.Str()).At(e.Escape.Pos())
 		}
 		found, ok := like(x.Str(), pattern.Str(), escape.Str())
 		if !ok {
-			return value.Null, diag.Errorf(diag.SQLSyntax, "the pattern ends with its escape character %s, which needs a character after it", escape.Str()).At(e.Pattern.Pos())
+			return value.Null, diag.Errorf(diag.SQLSyntax, "the pattern ends with its escape character %s, which needs a character after it: write %s%s for the character itself", escape.Str(), escape.Str(), escape.Str()).At(e.Pattern.Pos())
 		}
 		return value.Boolean(found != e.Negated), nil
 	}, nil

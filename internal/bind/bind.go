@@ -111,7 +111,7 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 	}
 	b.later = nil
 	if len(items) == 0 && !src.Open {
-		return nil, nil, diag.Errorf(diag.SQLSyntax, "the result has no columns: EXCLUDE leaves out every one").At(q.Select[0].Span)
+		return nil, nil, diag.Errorf(diag.SQLSyntax, "the result has no columns, because EXCLUDE leaves out every one: take a column out of EXCLUDE").At(q.Select[0].Span)
 	}
 	var rows plan.Node = b.scan
 	if q.Where != nil {

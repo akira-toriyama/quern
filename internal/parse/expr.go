@@ -2,6 +2,7 @@ package parse
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,7 +45,7 @@ var comparisons = map[string]ast.BinaryOp{
 func (p *parser) enter(t token, levels int) error {
 	p.depth += levels
 	if p.depth > maxDepth {
-		return diag.Errorf(diag.SQLSyntax, "the expression is nested more than %d levels deep", maxDepth).At(t.span)
+		return diag.Errorf(diag.SQLSyntax, "the expression is nested more than %d levels deep, where quern stops reading: write it with fewer parentheses", maxDepth).At(t.span)
 	}
 	return nil
 }
@@ -242,10 +243,40 @@ func (p *parser) badTest() error {
 		return p.expected(p.peekAt(n+1), "FROM after IS DISTINCT")
 	}
 	err := diag.Errorf(diag.SQLSyntax, "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM").At(word)
-	if t.kind == tokString || t.kind == tokNumber || isColumn(t) {
-		err.Hint = p.rewrite(word, equal)
+	if t.kind != tokString && t.kind != tokNumber && !isColumn(t) {
+		return err
 	}
+	asEqual := p.rewrite(word, equal)
+	// With = for IS, the word after it is a column. Where the query then stops at
+	// the next word, as `done is nott true` does, the word is no column, and the
+	// correction of `done = nott true` would be `done = not true`, which leaves
+	// out the rows where done is NULL. So the word is corrected, and IS stays.
+	// In a select list the next word can read as an alias: then the one after it stops.
+	if shift := len(equal) - word.Length; t.kind == tokWord && p.stopsAt(asEqual, p.peekAt(n+1).span.Offset+shift, p.peekAt(n+2).span.Offset+shift) {
+		if meant, fixed := p.slipOf(t, afterIs); len(meant) > 0 {
+			err.Message += ". " + p.quote(t) + " is close to " + strings.Join(meant, " and ")
+			err.Hint = fixed
+			return err
+		}
+	}
+	err.Hint = asEqual
 	return err
+}
+
+// afterIs are the words that can follow IS.
+var afterIs = []string{"not", "null", "true", "false", "distinct"}
+
+// stopsAt reports that the query sql, read as it is, stops at offset. It reads
+// the query once: the reader corrects nothing, and a reader that corrects
+// nothing does not ask, or a query with an IS in each condition would be read
+// once more for each of them.
+func (p *parser) stopsAt(sql string, offset ...int) bool {
+	if p.nested >= maxNested {
+		return false
+	}
+	_, _, err := read(sql, p.refuse, maxNested)
+	stop, _ := errors.AsType[*diag.Error](err)
+	return stop != nil && stop.Span != nil && slices.Contains(offset, stop.Span.Offset)
 }
 
 // distinctAhead reports that IS [NOT] DISTINCT FROM is next.
@@ -555,11 +586,23 @@ func (p *parser) list(open token, call string) ([]ast.Expr, error) {
 // inCall are the words that DuckDB allows after an argument.
 var inCall = words("order ignore respect from for placing")
 
+// startingAt returns the query from the token t on as a message can hold it:
+// enough to find the place in what was typed.
+func (p *parser) startingAt(t token) string {
+	const most = 20
+	text := p.sql[t.span.Offset:]
+	if runes := []rune(text); len(runes) > most {
+		text = string(runes[:most]) + "…"
+	}
+	return "`" + text + "`"
+}
+
 // unclosed is the error for a token that stands where want, the way to go on
 // inside the parentheses or brackets that start at open, should.
 func (p *parser) unclosed(open, t token, want string) error {
 	if t.kind == tokEOF || t.kind == tokSemicolon {
-		return diag.Errorf(diag.SQLSyntax, "the %s that opens here is never closed", open.text).At(open.span)
+		closing := map[string]string{"(": ")", "[": "]", "{": "}"}[open.text]
+		return diag.Errorf(diag.SQLSyntax, "the %s that opens at %s is never closed: add the %s that closes it", open.text, p.startingAt(open), closing).At(open.span)
 	}
 	return p.unexpected(t, want)
 }
@@ -693,7 +736,7 @@ func (p *parser) value() (ast.Expr, error) {
 	switch t.kind {
 	case tokNumber:
 		if !validNumber(t.text) {
-			return nil, diag.Errorf(diag.SQLSyntax, "%s is not a number", t.text).At(t.span)
+			return nil, diag.Errorf(diag.SQLSyntax, "%s is not a number: write it as 12, 1.5 or 1e3, and a text in single quotes", t.text).At(t.span)
 		}
 		p.next()
 		return &ast.Literal{Span: t.span, Kind: ast.LiteralNumber, Text: t.text}, nil
@@ -819,7 +862,7 @@ func (p *parser) name() (ast.Expr, error) {
 	case !isColumn(t):
 		return nil, p.noOperand(t)
 	case after.isOp("("):
-		return nil, diag.Errorf(diag.SQLSyntax, "%s is not a function", t.text).At(t.span)
+		return nil, diag.Errorf(diag.SQLSyntax, "%s is a keyword and not a function: quern --help lists the functions", strings.ToUpper(t.text)).At(t.span)
 	}
 	return p.column()
 }
@@ -860,9 +903,15 @@ func (p *parser) call() (ast.Expr, error) {
 			return nil, p.counting(at)
 		}
 		return nil, cannot(at, "read a function of * ("+t.text+"(*))", columnByColumn)
+	case t.is("count") && arg.isOp(")"):
+		// DuckDB counts the rows for count() too.
+		return nil, p.counting(t.span.Cover(arg.span))
+	case t.is("count") && arg.kind == tokNumber && p.peekAt(1).isOp(")"):
+		// A number is never NULL, so count(1) counts the rows.
+		return nil, p.counting(t.span.Cover(p.peekAt(1).span))
 	case p.acceptOp(")"):
 		if t.is("coalesce") || t.is("nullif") {
-			return nil, diag.Errorf(diag.SQLSyntax, "%s needs an argument", t.text).At(p.since(t.span.Offset))
+			return nil, diag.Errorf(diag.SQLSyntax, "%s needs an argument: write the values in the parentheses, as in %s(a, b)", t.text, strings.ToLower(t.text)).At(p.since(t.span.Offset))
 		}
 	default:
 		var err error

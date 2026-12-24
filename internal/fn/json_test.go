@@ -225,16 +225,16 @@ func TestJSONFunctions_messages(t *testing.T) {
 		`json_extract_string(o, 'a\')`: {diag.SQLSyntax,
 			`the path 'a\' cannot be read: write \\ for a backslash at the end of a key`},
 		"json_extract_string(o, '$.b..a')": {diag.UnsupportedSyntax,
-			"the path '$.b..a' looks at every depth from '..a' on, which is not supported: name each key, or write * for every one"},
+			"quern cannot look at every depth of a JSON in this version, as the path '$.b..a' does from '..a' on: name each key, or write * for every one"},
 		"json_extract_string(o, tags)": {diag.UnsupportedSyntax,
-			"json_extract_string with a list of paths is not supported yet: call it once for each path"},
+			"quern cannot read a list of paths with json_extract_string in this version: call it once for each path"},
 		"json_type(title)": {diag.Conversion, "the string 'Paint the sign' cannot be converted to JSON"},
 		"json_type(o, wrong)": {diag.Conversion,
 			"the path '$.a[' cannot be read from '[' on: an index is a number as in [0], [-1] for the last element, or [*]"},
 		"json_type(o, star)": {diag.Conversion,
 			"the path '$.*' finds several values, so it has to be a string in the query: the type of the result depends on it"},
 		"json_type(o, deep)": {diag.UnsupportedSyntax,
-			"the path '$..a' looks at every depth from '..a' on, which is not supported: name each key, or write * for every one"},
+			"quern cannot look at every depth of a JSON in this version, as the path '$..a' does from '..a' on: name each key, or write * for every one"},
 	} {
 		_, _, err := evalCall(t, sql, columns)
 		if err == nil {

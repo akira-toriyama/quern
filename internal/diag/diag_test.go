@@ -57,12 +57,12 @@ func TestErrorf_HasNoSpanUntilAt(t *testing.T) {
 	}
 }
 
-func TestUnsupported(t *testing.T) {
-	err := Unsupported(Span{Offset: 21, Length: 5}, "WHERE")
+func TestCannot(t *testing.T) {
+	err := Cannot(Span{Offset: 21, Length: 5}, "group rows (GROUP BY)", Elsewhere)
 	if err.Kind != UnsupportedSyntax {
 		t.Errorf("Kind = %q, want %q", err.Kind, UnsupportedSyntax)
 	}
-	if got, want := err.Message, "WHERE is not supported yet"; got != want {
+	if got, want := err.Message, "quern cannot group rows (GROUP BY) in this version: use jq or DuckDB"; got != want {
 		t.Errorf("Message = %q, want %q", got, want)
 	}
 	if err.Span == nil || *err.Span != (Span{Offset: 21, Length: 5}) {

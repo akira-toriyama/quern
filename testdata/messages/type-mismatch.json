@@ -1,0 +1,336 @@
+{
+  "inputs": {
+    "tasks": [
+      {
+        "id": "a",
+        "lane": "ready",
+        "due": "2026-12-20",
+        "updated": "2026-12-20T10:15:00Z",
+        "n": 2,
+        "price": "12.5",
+        "tags": [
+          "web"
+        ],
+        "day": "20/12/2026",
+        "meta": {
+          "owner": "kim",
+          "size": 3
+        },
+        "done": true
+      },
+      {
+        "id": "b",
+        "lane": "done",
+        "due": "2026-12-28",
+        "updated": "2026-12-21T08:00:00Z",
+        "n": 5,
+        "price": "n/a",
+        "tags": [
+          "api",
+          "cli"
+        ],
+        "day": "28/12/2026",
+        "meta": {
+          "owner": "lee",
+          "size": 1
+        },
+        "done": false
+      },
+      {
+        "id": "c",
+        "lane": "ready",
+        "due": null,
+        "updated": "2026-12-22T23:59:59Z",
+        "n": null,
+        "price": "7",
+        "tags": [],
+        "day": "none",
+        "meta": {
+          "owner": "kim",
+          "size": 2
+        },
+        "done": null
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "text-function-of-a-time",
+      "input": "tasks",
+      "sql": "select left(updated, 10) from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "left does not take (TIMESTAMP WITH TIME ZONE, INTEGER): write left(text, count); write ::varchar after a value that is not a text",
+        "hint": "select left(updated::varchar, 10) from stdin"
+      }
+    },
+    {
+      "name": "text-function-of-a-date",
+      "input": "tasks",
+      "sql": "select id from stdin where starts_with(due, '2026-12')",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "starts_with does not take (DATE, VARCHAR): write starts_with(text, prefix); write ::varchar after a value that is not a text",
+        "hint": "select id from stdin where starts_with(due::varchar, '2026-12')"
+      }
+    },
+    {
+      "name": "text-function-of-a-number",
+      "input": "tasks",
+      "sql": "select upper(n) from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "upper does not take (BIGINT): write upper(text); write ::varchar after a value that is not a text",
+        "hint": "select upper(n::varchar) from stdin"
+      }
+    },
+    {
+      "name": "length-of-a-number",
+      "input": "tasks",
+      "sql": "select len(n) from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "len does not take (BIGINT): it counts the elements of one list or the characters of one text",
+        "hint": "select len(n::varchar) from stdin"
+      }
+    },
+    {
+      "name": "like-of-a-time",
+      "input": "tasks",
+      "sql": "select id from stdin where updated like '2026-12-20%'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "LIKE compares texts, and updated is a TIMESTAMP WITH TIME ZONE",
+        "hint": "select id from stdin where updated::varchar like '2026-12-20%'"
+      }
+    },
+    {
+      "name": "like-of-a-list",
+      "input": "tasks",
+      "sql": "select id from stdin where tags like '%web%'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "LIKE compares texts, and tags is a list: concat_ws(' ', tags) is the texts of the list as one text, and list_contains(tags, value) looks for a whole element"
+      }
+    },
+    {
+      "name": "like-of-an-object",
+      "input": "tasks",
+      "sql": "select id from stdin where meta like '%kim%'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "LIKE compares texts, and meta is an object: compare a field of the object, such as meta.owner"
+      }
+    },
+    {
+      "name": "date-and-a-number",
+      "input": "tasks",
+      "sql": "select id from stdin where due > 20261225",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "due is a DATE, and 20261225 is an INTEGER: > does not order two values of these types. A date is in single quotes, as in '2026-12-31'"
+      }
+    },
+    {
+      "name": "number-and-a-date",
+      "input": "tasks",
+      "sql": "select id from stdin where n = due",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "n is a BIGINT, and due is a DATE: the two cannot be compared. ::varchar after each compares them as texts"
+      }
+    },
+    {
+      "name": "number-and-a-text",
+      "input": "tasks",
+      "sql": "select id from stdin where n = 'two'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "n is a BIGINT, and 'two' is not a number",
+        "hint": "select id from stdin where n::varchar = 'two'"
+      }
+    },
+    {
+      "name": "text-and-a-number-in-order",
+      "input": "tasks",
+      "sql": "select id from stdin where price > 10",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "price is a text, and 10 is an INTEGER: > does not order two values of these types. try_cast(price as double) is the number that a text holds, and NULL for any other text"
+      }
+    },
+    {
+      "name": "texts-and-a-number-in-a-list",
+      "input": "tasks",
+      "sql": "select id from stdin where lane in ('ready', 1)",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "1 is an INTEGER, and 'ready' is not a number: write '1', in quotes, to compare texts"
+      }
+    },
+    {
+      "name": "coalesce-of-a-text-and-a-number",
+      "input": "tasks",
+      "sql": "select coalesce(price, 0) from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "coalesce cannot mix VARCHAR and INTEGER: convert one of them, for example with ::varchar"
+      }
+    },
+    {
+      "name": "list-and-a-value",
+      "input": "tasks",
+      "sql": "select id from stdin where tags = 'web'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "tags is a list, and 'web' is not: list_contains(tags, value) looks for a value in the list, and len(tags) counts its elements",
+        "hint": "select id from stdin where list_contains(tags, 'web')"
+      }
+    },
+    {
+      "name": "list-and-values",
+      "input": "tasks",
+      "sql": "select id from stdin where tags in ('web', 'api')",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "tags is a list, and 'web' is not: list_contains(tags, value) looks for a value in the list, and len(tags) counts its elements"
+      }
+    },
+    {
+      "name": "list-and-a-number-in-order",
+      "input": "tasks",
+      "sql": "select id from stdin where tags > 1",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "tags is a list, and 1 is an INTEGER: > does not order two values of these types. len(tags) counts the elements of the list, and list_contains(tags, value) looks for one"
+      }
+    },
+    {
+      "name": "object-and-a-value",
+      "input": "tasks",
+      "sql": "select id from stdin where meta = 'kim'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "meta is an object, and 'kim' is not: compare a field of the object, such as meta.owner"
+      }
+    },
+    {
+      "name": "any-of-a-text",
+      "input": "tasks",
+      "sql": "select id from stdin where 'web' = any(lane)",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "= ANY looks for a value in a list, and lane is a text: contains(lane, part) looks for a part of it"
+      }
+    },
+    {
+      "name": "any-of-another-type",
+      "input": "tasks",
+      "sql": "select id from stdin where 1 = any(tags)",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "1 is an INTEGER, and tags is a list of VARCHAR: = ANY does not compare values of these types. 1::varchar has the type of the elements"
+      }
+    },
+    {
+      "name": "date-in-another-form",
+      "input": "tasks",
+      "sql": "select id from stdin where due > '12/25/2026'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "due is a DATE because every value of it looks like one, and '12/25/2026' is not a date: write it in the form of '2026-12-31', or compare texts with due::varchar"
+      }
+    },
+    {
+      "name": "date-in-words",
+      "input": "tasks",
+      "sql": "select id from stdin where due >= 'Dec 25 2026'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "due is a DATE because every value of it looks like one, and 'Dec 25 2026' is not a date: write it in the form of '2026-12-31', or compare texts with due::varchar"
+      }
+    },
+    {
+      "name": "date-and-a-placeholder",
+      "input": "tasks",
+      "sql": "select id from stdin where due = '-'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "due is a DATE because every value of it looks like one, and '-' is not a date: write it in the form of '2026-12-31', or compare texts with due::varchar"
+      }
+    },
+    {
+      "name": "date-with-a-time",
+      "input": "tasks",
+      "sql": "select id from stdin where due = '2026-12-20T00:00:00Z'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "due is a DATE, and a DATE cannot hold the time of '2026-12-20T00:00:00Z', which would be left out: write the date alone",
+        "hint": "select id from stdin where due = '2026-12-20'"
+      }
+    },
+    {
+      "name": "time-in-words",
+      "input": "tasks",
+      "sql": "select id from stdin where updated > 'yesterday'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "updated is a TIMESTAMP WITH TIME ZONE because every value of it looks like one, and 'yesterday' is not a date with a time: write it in the form of '2026-12-31 12:30:00', or compare texts with updated::varchar"
+      }
+    },
+    {
+      "name": "field-of-a-text",
+      "input": "tasks",
+      "sql": "select lane.name from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "lane is a text, and only an object has fields: write lane by itself"
+      }
+    },
+    {
+      "name": "position-in-a-number",
+      "input": "tasks",
+      "sql": "select n[1] from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "n is a BIGINT, and only a list has a position [n]: write n by itself"
+      }
+    },
+    {
+      "name": "position-in-an-object",
+      "input": "tasks",
+      "sql": "select meta[1] from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "meta is an object, and only a list has a position [n]: a key of the object is after a dot, as in meta.owner"
+      }
+    },
+    {
+      "name": "star-of-a-text",
+      "input": "tasks",
+      "sql": "select lane.* from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "lane is a text, and only an object has fields that .* can list: write lane by itself"
+      }
+    },
+    {
+      "name": "cast-that-does-not-exist",
+      "input": "tasks",
+      "sql": "select done::date from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "row 1 of the input: a BOOLEAN cannot be converted to DATE: DuckDB has no such conversion either, and ::varchar gives the value as a text"
+      }
+    },
+    {
+      "name": "list-of-texts-added-up",
+      "input": "tasks",
+      "sql": "select list_sum(tags) from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "list_sum adds numbers and booleans, and the elements of this list have the type VARCHAR. quern cannot convert the elements of a list in this version: use jq or DuckDB"
+      }
+    }
+  ]
+}

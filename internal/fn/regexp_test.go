@@ -122,10 +122,10 @@ func TestRegexpFunctions_beforeAnyRow(t *testing.T) {
 		"regexp_matches(s, 'b', 'z')":    "regexp_matches has no option 'z': there are 'i' (ignore case), 'c' (do not), 's' (. matches a newline), 'l' (no special characters), 'g' in regexp_replace and 'k' in regexp_extract",
 		"regexp_extract(s, s, 12)":       "regexp_extract has no group 12: write 0 for the whole match, or a group from 1 to 9",
 		"regexp_extract(s, 'b', 1)":      "the pattern has no group, and regexp_extract asks for group 1: write 0 for the whole match, or put the part to extract in ( )",
-		"regexp_extract(s, 'b(.)', 2)":   "the pattern has 1 group, and regexp_extract asks for group 2",
+		"regexp_extract(s, 'b(.)', 2)":   "the pattern has 1 group, and regexp_extract asks for group 2: write 1 for it, or 0 for the whole match",
 		"regexp_extract(s, '(b(', 2)":    "",
 		"regexp_matches(s, '^b', 'n')":   "the option 'n' of regexp_matches does not make ^ and $ match at every line, but only keeps . from matching a newline, as it does without the option: start the pattern with (?m) for every line",
-		"regexp_extract(s, '(a)(b)', 3)": "the pattern has 2 groups, and regexp_extract asks for group 3",
+		"regexp_extract(s, '(a)(b)', 3)": "the pattern has 2 groups, and regexp_extract asks for group 3: write a group from 1 to 2, or 0 for the whole match",
 	} {
 		f, args, _ := parsedCall(t, sql, callColumns)
 		got := ""
@@ -149,7 +149,7 @@ func TestRegexpFunctions_messages(t *testing.T) {
 		"regexp_matches(s, 'b', 'g')":     "regexp_matches has no option 'g': only regexp_replace has it",
 		"regexp_matches(s, 'b', s)":       "the options of regexp_matches are letters in quotes in the query, such as 'i': write regexp_matches(text, pattern [, 'options'])",
 		"regexp_extract(s, 'b(.)', 10)":   "regexp_extract has no group 10: write 0 for the whole match, or a group from 1 to 9",
-		`regexp_replace(s, 'b', '\1')`:    `the new text '\1' of regexp_replace has \1, and the pattern has 0 groups`,
+		`regexp_replace(s, 'b', '\1')`:    `the new text '\1' of regexp_replace has \1, and the pattern has 0 groups: write a group that it has, or \\ for a backslash`,
 		`regexp_replace(s, 'b', '\n')`:    `the new text '\n' of regexp_replace has a \ without a digit: \1 is group 1, \0 the whole match, and \\ a backslash`,
 	} {
 		_, _, err := runCall(t, sql)

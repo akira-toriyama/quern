@@ -240,7 +240,7 @@ func TestEval_Errors(t *testing.T) {
 			e: func(sql spans) plan.Expr {
 				return &plan.Cast{Span: sql.at("x::bigint"), X: &plan.Column{Span: sql.at("x"), Index: 8, Name: "x", Typ: value.VarcharType}, To: value.BigIntType}
 			},
-			kind: diag.Conversion, msg: "row 2 of the input: the string 'zz' cannot be converted to BIGINT",
+			kind: diag.Conversion, msg: "row 2 of the input: in x, the string 'zz' cannot be converted to BIGINT",
 			at: "x::bigint", hint: "select try_cast(x as bigint) from stdin", duckdb: "Conversion Error",
 		},
 		{
@@ -258,7 +258,7 @@ func TestEval_Errors(t *testing.T) {
 			e: func(sql spans) plan.Expr {
 				return &plan.Cast{Span: sql.at("b::date"), X: col("b"), To: value.DateType}
 			},
-			kind: diag.TypeMismatch, msg: "row 1 of the input: a BOOLEAN cannot be converted to DATE",
+			kind: diag.TypeMismatch, msg: "row 1 of the input: a BOOLEAN cannot be converted to DATE: DuckDB has no such conversion either, and ::varchar gives the value as a text",
 			at: "b::date", duckdb: "Conversion Error",
 		},
 		{
@@ -284,7 +284,7 @@ func TestEval_Errors(t *testing.T) {
 			e: func(sql spans) plan.Expr {
 				return mixed(&plan.Column{Span: sql.at("p"), Index: 10, Name: "p", Typ: value.JSONType}, plan.Gt, lit(1))
 			},
-			kind: diag.Conversion, msg: "row 2 of the input: the string 'http' cannot be converted to a number",
+			kind: diag.Conversion, msg: "row 2 of the input: in p, the string 'http' cannot be converted to a number: try_cast(p as double) is NULL where the value is no number",
 			at: "p", duckdb: "Conversion Error",
 		},
 		{
@@ -292,7 +292,7 @@ func TestEval_Errors(t *testing.T) {
 			e: func(sql spans) plan.Expr {
 				return &plan.Like{X: col("s"), Pattern: &plan.Const{Span: sql.at("'abc$'"), Value: value.Varchar("abc$"), Typ: value.VarcharType}, Escape: lit("$")}
 			},
-			kind: diag.SQLSyntax, msg: "the pattern ends with its escape character $, which needs a character after it",
+			kind: diag.SQLSyntax, msg: "the pattern ends with its escape character $, which needs a character after it: write $$ for the character itself",
 			at: "'abc$'", duckdb: "Syntax Error",
 		},
 		{
@@ -300,7 +300,7 @@ func TestEval_Errors(t *testing.T) {
 			e: func(sql spans) plan.Expr {
 				return &plan.Like{X: col("s"), Pattern: lit("a"), Escape: &plan.Const{Span: sql.at("'xy'"), Value: value.Varchar("xy"), Typ: value.VarcharType}}
 			},
-			kind: diag.SQLSyntax, msg: "the text after ESCAPE is one ASCII character, or empty: 'xy' is not",
+			kind: diag.SQLSyntax, msg: "the text after ESCAPE is one ASCII character, or empty, and 'xy' is neither: write one character, as in escape '\\'",
 			at: "'xy'", duckdb: "Syntax Error",
 		},
 		{
@@ -321,7 +321,7 @@ func TestEval_Errors(t *testing.T) {
 				c.Span = sql.at("strptime(x::bigint::varchar, '%H')")
 				return c
 			},
-			kind: diag.Conversion, msg: "row 2 of the input: the string 'zz' cannot be converted to BIGINT",
+			kind: diag.Conversion, msg: "row 2 of the input: in x, the string 'zz' cannot be converted to BIGINT",
 			at: "x::bigint", hint: "select strptime(try_cast(x as bigint)::varchar, '%H') from stdin", duckdb: "Conversion Error",
 		},
 	}

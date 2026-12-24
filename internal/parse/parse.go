@@ -129,7 +129,7 @@ func (p *parser) query() (*ast.Query, error) {
 	var err error
 	switch {
 	case first.kind == tokEOF:
-		return nil, diag.Errorf(diag.SQLSyntax, "the query is empty").
+		return nil, diag.Errorf(diag.SQLSyntax, "the query is empty: a shell variable that is empty or not set leaves this").
 			At(diag.Span{Length: len(p.sql)}).
 			WithHint("select * from " + input)
 	case first.is("select"):
@@ -192,9 +192,23 @@ func (p *parser) selectList(q *ast.Query) error {
 		return diag.Errorf(diag.SQLSyntax, "%s needs AS in front of it to be a column alias", t.text).
 			At(t.span).
 			WithHint(p.rewrite(diag.Span{Offset: t.span.Offset}, "as "))
+	case t.kind == tokNumber && len(q.Select) == 1 && isTop(q.Select[0]):
+		// SQL Server and others.
+		err := diag.Errorf(diag.SQLSyntax, "TOP is not SQL that DuckDB reads: LIMIT at the end of the query keeps the first rows, as in limit %s", t.text).At(p.since(q.Select[0].Span.Offset).Cover(t.span))
+		top := q.Select[0].Span.Cover(t.span)
+		if fixed, _, _ := p.mended(strings.TrimRight(p.sql[:top.Offset]+strings.TrimLeft(p.sql[top.End():], " \t\r\n"), " \t\r\n;") + " limit " + t.text); fixed != "" && !isCommand(fixed) {
+			err.Hint = fixed
+		}
+		return err
 	default:
 		return p.unexpected(t, "a comma or FROM")
 	}
+}
+
+// isTop reports whether item is the name top alone.
+func isTop(item ast.SelectItem) bool {
+	ref, ok := item.Expr.(*ast.ColumnRef)
+	return ok && item.Alias == nil && len(ref.Path) == 1 && !ref.Path[0].Quoted && strings.EqualFold(ref.Path[0].Name, "top")
 }
 
 func (p *parser) selectItems() ([]ast.SelectItem, error) {
@@ -316,7 +330,7 @@ func (p *parser) exclude(star *ast.Star) error {
 			name.WriteString(strconv.Quote(part.Name))
 		}
 		if seen[name.String()] {
-			return diag.Errorf(diag.SQLSyntax, "EXCLUDE names %s twice", p.sql[column.Span.Offset:column.Span.End()]).At(column.Span)
+			return diag.Errorf(diag.SQLSyntax, "EXCLUDE names %s twice: name it once", p.sql[column.Span.Offset:column.Span.End()]).At(column.Span)
 		}
 		seen[name.String()] = true
 		star.Exclude = append(star.Exclude, column)
@@ -523,6 +537,15 @@ func fileName(table *ast.TableRef) (name string, ok bool) {
 	return name, dot >= 0 && slices.Contains([]string{".json", ".jsonl", ".ndjson"}, strings.ToLower(name[dot:]))
 }
 
+// decompressors are the commands that write a compressed file to standard
+// output, by the end of its name. quern reads none of these forms itself.
+var decompressors = map[string]string{
+	".gz": "gzip -dc", ".zst": "zstd -dc", ".zstd": "zstd -dc", ".bz2": "bzip2 -dc", ".xz": "xz -dc",
+}
+
+// notJSON are the ends of the names of files that hold something else than JSON.
+var notJSON = []string{".csv", ".tsv", ".parquet", ".xlsx", ".xls", ".duckdb", ".db", ".sqlite", ".avro", ".orc", ".arrow"}
+
 // file is the error for a file as the table. The hint is a command, because the
 // shell opens the file and not quern. It cannot open a URL or several files.
 func (p *parser) file(at diag.Span, name string) *diag.Error {
@@ -532,25 +555,31 @@ func (p *parser) file(at diag.Span, name string) *diag.Error {
 		err.Message += ", as in curl " + shellWord(name) + " | quern \"…\""
 		return err
 	}
+	lowered := strings.ToLower(name)
+	unpack := decompressors[lowered[max(strings.LastIndexByte(lowered, '.'), 0):]]
+	if unpack != "" {
+		lowered = lowered[:strings.LastIndexByte(lowered, '.')]
+	}
+	if dot := strings.LastIndexByte(lowered, '.'); dot >= 0 && slices.Contains(notJSON, lowered[dot:]) {
+		err.Message = "quern cannot read " + name + ": it reads JSON, and only on standard input. For a file of another kind, use DuckDB"
+		return err
+	}
 	sql, _, stop := p.mended(p.rewrite(at, input))
-	from := " < " + shellWord(name)
-	compressed := strings.HasSuffix(strings.ToLower(name), ".gz")
+	run := func(query string) string {
+		if unpack != "" {
+			return unpack + " " + shellWord(name) + " | quern " + query
+		}
+		return "quern " + query + " < " + shellWord(name)
+	}
 	switch {
 	case strings.ContainsAny(name, "*?["):
 		err.Message += ". cat puts several files into one input: cat a.json b.json | quern \"…\""
 		return err
 	case sql == "" || isCommand(sql):
-		if compressed {
-			err.Message += ", as in gzip -dc " + shellWord(name) + " | quern \"…\""
-		} else {
-			err.Message += ", as in quern \"…\"" + from
-		}
-		err.Message += afterThat(stop)
+		err.Message += ", as in " + run("\"…\"") + afterThat(stop)
 		return err
-	case compressed:
-		return err.WithHint("gzip -dc " + shellWord(name) + " | quern " + shellQuote(sql))
 	}
-	return err.WithHint("quern " + shellQuote(sql) + from)
+	return err.WithHint(run(shellQuote(sql)))
 }
 
 // shellWord returns s as one word of a POSIX shell, in quotes only if it needs

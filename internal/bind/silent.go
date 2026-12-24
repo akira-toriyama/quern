@@ -1,6 +1,7 @@
 package bind
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -49,8 +50,17 @@ func (b *binder) changed(lit *plan.Const, at ast.Expr, x plan.Expr, common value
 		instead = quotedText(instead)
 	}
 	span := at.Pos()
-	if before := b.sql[:span.Offset]; instead[0] == '-' && strings.ContainsAny(before[len(before)-1:], "=<>") {
+	before, after := b.sql[:span.Offset], b.sql[span.End():]
+	if instead[0] == '-' && strings.ContainsAny(before[len(before)-1:], "=<>") {
 		instead = " " + instead // =- is one operator
+	}
+	// Quotes end the word in front of them and start the one after them, and a
+	// number does neither: from'2.5'and.
+	if instead[0] != '\'' && isWordByte(before[len(before)-1]) {
+		instead = " " + instead
+	}
+	if instead[len(instead)-1] != '\'' && after != "" && isWordByte(after[0]) {
+		instead += " "
 	}
 	return diag.Errorf(diag.TypeMismatch, "%s, and %s", other, message).At(span).WithHint(rewrite(b.sql, span, instead))
 }
@@ -169,10 +179,26 @@ func (b *binder) backslash(e *ast.Like, word, pattern string) error {
 		other = "or " + other
 	}
 	end := e.Span.End()
-	return diag.Errorf(diag.SQLSyntax, `%s has no escape character without ESCAPE, so \%s in the pattern is a backslash and then %s: add escape '\' to look for %s itself, %s`,
-		word, wildcard, means, wildcard, other).
+	run := 1
+	for at-run >= 0 && pattern[at-run] == '\\' {
+		run++
+	}
+	message := fmt.Sprintf(`%s has no escape character without ESCAPE, so \%s in the pattern is a backslash and then %s: add escape '\' to look for %s itself, %s`,
+		word, wildcard, means, wildcard, other)
+	if run%2 == 0 {
+		// With ESCAPE, each pair is one backslash, and the wildcard stays one.
+		other = strings.Replace(strings.TrimPrefix(other, `and write \\ for a backslash`), "the backslash", "all of them", 1)
+		message = fmt.Sprintf(`%s has no escape character without ESCAPE, so %s in the pattern is %d backslashes and then %s: add escape '\' to make each \\ one backslash%s`,
+			word, strings.Repeat(`\`, run)+wildcard, run, means, strings.Replace(other, "or ", ", or ", 1))
+	}
+	return diag.Errorf(diag.SQLSyntax, "%s", message).
 		At(e.Pattern.Pos()).
 		WithHint(b.sql[:end] + ` escape '\'` + b.sql[end:])
+}
+
+// isWordByte reports whether c can be part of a name, a keyword or a number.
+func isWordByte(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
 }
 
 // operandText is e as the query wrote it, in parentheses if an operator after it

@@ -289,10 +289,27 @@ func (c compiler) cast(e *plan.Cast) (evaluator, error) {
 			return out, nil
 		}
 		de := located(err, e.Span)
-		if de.Kind == diag.Conversion && !e.Implicit {
-			de.Hint = c.instead(e.Span, func(string) string {
-				return "try_cast(" + c.text(e.X.Pos()) + " as " + strings.ToLower(e.To.String()) + ")"
-			})
+		if de.Kind != diag.Conversion {
+			return value.Null, de
+		}
+		of, tried := c.text(e.X.Pos()), "try_cast("+c.text(e.X.Pos())+" as "+strings.ToLower(e.To.String())+")"
+		switch {
+		case of == "":
+		case !e.Implicit:
+			if !constant(e.X) {
+				de.Message = "in " + of + ", " + de.Message
+			}
+			de.Message += otherForm(from, e.To, of)
+			de.Hint = c.instead(e.Span, func(string) string { return tried })
+		case constant(e.X):
+			// The query has a text where the values beside it ask for another type.
+			de.Message += ", the type that the query needs there"
+			de.Hint = e.Hint
+		default:
+			de.Message = "in " + of + ", " + de.Message + ", the type that the query needs there"
+			if named(e.To) {
+				de.Hint = c.instead(e.Span, func(string) string { return tried })
+			}
 		}
 		return value.Null, de
 	}
@@ -300,6 +317,31 @@ func (c compiler) cast(e *plan.Cast) (evaluator, error) {
 		eval = c.once(eval)
 	}
 	return eval, nil
+}
+
+// otherForm says how to read a text as a date or a time that is not in the form
+// of a cast, and "" for any other conversion. of is the text as the query has it.
+func otherForm(from, to value.Type, of string) string {
+	if from.Kind != value.KindVarchar {
+		return ""
+	}
+	switch to.Kind {
+	case value.KindDate:
+		return ". A cast reads YYYY-MM-DD, and strptime reads any other form, as in strptime(" + of + ", '%d/%m/%Y')"
+	case value.KindTimestamp, value.KindTimestampTZ:
+		return ". A cast reads YYYY-MM-DD hh:mm:ss, and strptime reads any other form, as in strptime(" + of + ", '%d/%m/%Y %H:%M')"
+	}
+	return ""
+}
+
+// named reports whether a query can name the type t in a cast. A type that only a
+// comparison makes has no name.
+func named(t value.Type) bool {
+	switch t.Kind {
+	case value.KindNumber, value.KindStringLiteral, value.KindNull, value.KindJSON, value.KindList, value.KindStruct, value.KindMap:
+		return false
+	}
+	return true
 }
 
 // failsForTheValue reports whether a cast failed because of the value, which
@@ -386,7 +428,7 @@ func (c compiler) mixed(left plan.Expr, l evaluator, right plan.Expr, r evaluato
 func mixedType(a, b value.Type, ordering bool, at diag.Span) (value.Type, error) {
 	common, ok := value.CompareType(a, b, ordering)
 	if !ok {
-		return common, diag.Errorf(diag.TypeMismatch, "a %s cannot be compared with a %s", a, b).At(at)
+		return common, diag.Errorf(diag.TypeMismatch, "a value of the type %s cannot be compared with one of the type %s: convert one side, for example with ::varchar", a, b).At(at)
 	}
 	return common, nil
 }
@@ -401,7 +443,14 @@ func (c compiler) converted(e plan.Expr, eval evaluator, to value.Type) evaluato
 			return value.Null, err
 		}
 		if v, err = value.Cast(v, from, to, zone); err != nil {
-			return value.Null, located(err, e.Pos())
+			de := located(err, e.Pos())
+			if of := c.text(e.Pos()); de.Kind == diag.Conversion && of != "" && !constant(e) {
+				de.Message = "in " + of + ", " + de.Message
+				if to.Kind == value.KindNumber {
+					de.Message += ": try_cast(" + of + " as double) is NULL where the value is no number"
+				}
+			}
+			return value.Null, de
 		}
 		return v, nil
 	}
@@ -629,7 +678,7 @@ func equalsAny(x, list value.Value) value.Value {
 
 func (c compiler) call(e *plan.Call) (evaluator, error) {
 	if e.Impl.Scalar == nil {
-		return nil, diag.Unsupported(e.Span, "an aggregate such as "+e.Func.Name)
+		return nil, diag.Cannot(e.Span, "compute one value from many rows ("+e.Func.Name+")", diag.Elsewhere)
 	}
 	args, err := c.compileAll(e.Args...)
 	if err != nil {
@@ -647,6 +696,9 @@ func (c compiler) call(e *plan.Call) (evaluator, error) {
 			de := located(err, e.Span)
 			if e.Func.Name == "strptime" && de.Kind == diag.Conversion && de.Hint == "" && *de.Span == e.Span {
 				de.Hint = c.instead(e.Span, func(call string) string { return "try_" + call })
+				if of := c.text(e.Args[0].Pos()); of != "" && !constant(e.Args[0]) {
+					de.Message = "in " + of + ", " + de.Message
+				}
 			}
 			if ofQuery {
 				c.run.ofQuery[slot] = de

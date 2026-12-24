@@ -77,7 +77,7 @@ func (b *binder) rowCount(e ast.Expr, clause string) (n int64, given bool, err e
 	c, ok := constant(e)
 	if !ok {
 		if _, isName := e.(*ast.ColumnRef); isName {
-			return 0, false, diag.Errorf(diag.SQLSyntax, "%s takes a number of rows and cannot read a column", clause).At(e.Pos())
+			return 0, false, diag.Errorf(diag.SQLSyntax, "%s takes a number of rows and cannot read a column: write the number itself, as in %s 10", clause, strings.ToLower(clause)).At(e.Pos())
 		}
 		return 0, false, cannot(e.Pos(), "calculate a number for "+clause, "write the number itself, as in "+strings.ToLower(clause)+" 10")
 	}
@@ -86,7 +86,7 @@ func (b *binder) rowCount(e ast.Expr, clause string) (n int64, given bool, err e
 		return 0, false, err
 	}
 	if v.Int64() < 0 {
-		return 0, false, diag.Errorf(diag.SQLSyntax, "%s cannot be negative", clause).At(c.Span)
+		return 0, false, diag.Errorf(diag.SQLSyntax, "%s cannot be negative: write 0 or more", clause).At(c.Span)
 	}
 	return v.Int64(), true, nil
 }

@@ -1,0 +1,180 @@
+{
+  "inputs": {
+    "texts": [
+      {
+        "id": "1",
+        "price": "12.5",
+        "day": "20/12/2026",
+        "flag": "true",
+        "count": 2,
+        "tags": [
+          "web"
+        ],
+        "mixed": 1,
+        "note": "ok"
+      },
+      {
+        "id": "two",
+        "price": "n/a",
+        "day": "none",
+        "flag": "maybe",
+        "count": null,
+        "tags": [],
+        "mixed": "http",
+        "note": "The build of the second release candidate stopped at the step that signs the archives"
+      },
+      {
+        "id": "3",
+        "price": "7",
+        "day": "22/12/2026",
+        "flag": "false",
+        "count": 4,
+        "tags": [
+          "api"
+        ],
+        "mixed": 2,
+        "note": "ok"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "cast-of-a-text",
+      "input": "texts",
+      "sql": "select id, price::double from stdin",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of the input: in price, the string 'n/a' cannot be converted to DOUBLE",
+        "hint": "select id, try_cast(price as double) from stdin"
+      }
+    },
+    {
+      "name": "cast-in-a-condition",
+      "input": "texts",
+      "sql": "select id from stdin where cast(price as double) > 10",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of the input: in price, the string 'n/a' cannot be converted to DOUBLE",
+        "hint": "select id from stdin where try_cast(price as double) > 10"
+      }
+    },
+    {
+      "name": "cast-in-an-order",
+      "input": "texts",
+      "sql": "select id from stdin order by price::double",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of the input: in price, the string 'n/a' cannot be converted to DOUBLE",
+        "hint": "select id from stdin order by try_cast(price as double)"
+      }
+    },
+    {
+      "name": "cast-to-a-date",
+      "input": "texts",
+      "sql": "select day::date from stdin",
+      "error": {
+        "kind": "conversion",
+        "message": "row 1 of the input: in day, the string '20/12/2026' cannot be converted to DATE. A cast reads YYYY-MM-DD, and strptime reads any other form, as in strptime(day, '%d/%m/%Y')",
+        "hint": "select try_cast(day as date) from stdin"
+      }
+    },
+    {
+      "name": "cast-to-a-boolean",
+      "input": "texts",
+      "sql": "select id from stdin where flag::boolean",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of the input: in flag, the string 'maybe' cannot be converted to BOOLEAN",
+        "hint": "select id from stdin where try_cast(flag as boolean)"
+      }
+    },
+    {
+      "name": "text-beside-a-number",
+      "input": "texts",
+      "sql": "select id from stdin where id = 3",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of the input: in id, the string 'two' cannot be converted to INTEGER, the type that the query needs there",
+        "hint": "select id from stdin where try_cast(id as integer) = 3"
+      }
+    },
+    {
+      "name": "text-in-a-list-of-numbers",
+      "input": "texts",
+      "sql": "select id from stdin where id in (1, 3)",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of the input: in id, the string 'two' cannot be converted to INTEGER, the type that the query needs there",
+        "hint": "select id from stdin where try_cast(id as integer) in (1, 3)"
+      }
+    },
+    {
+      "name": "number-beside-a-text",
+      "input": "texts",
+      "sql": "select id, coalesce(count, '-') from stdin",
+      "error": {
+        "kind": "conversion",
+        "message": "the string '-' cannot be converted to BIGINT, the type that the query needs there",
+        "hint": "select id, coalesce(count::varchar, '-') from stdin"
+      }
+    },
+    {
+      "name": "mixed-column-beside-a-number",
+      "input": "texts",
+      "sql": "select id from stdin where mixed > 1",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of the input: in mixed, the string 'http' cannot be converted to a number: try_cast(mixed as double) is NULL where the value is no number"
+      }
+    },
+    {
+      "name": "format-that-a-value-does-not-fit",
+      "input": "texts",
+      "sql": "select strptime(day, '%d/%m/%Y') from stdin",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of the input: in day, the string 'none' does not fit the format '%d/%m/%Y': at 'none', there is no number for %d",
+        "hint": "select try_strptime(day, '%d/%m/%Y') from stdin"
+      }
+    },
+    {
+      "name": "format-without-percent",
+      "input": "texts",
+      "sql": "select strptime(day, 'DD/MM/YYYY') from stdin",
+      "error": {
+        "kind": "conversion",
+        "message": "row 1 of the input: in day, the string '20/12/2026' does not fit the format 'DD/MM/YYYY': the format names no part of a date. A part is % and a letter, as in '%d/%m/%Y'",
+        "hint": "select try_strptime(day, 'DD/MM/YYYY') from stdin"
+      }
+    },
+    {
+      "name": "long-value",
+      "input": "texts",
+      "sql": "select note::integer from stdin where id = 'two'",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of the input: in note, the string 'The build of the second release candidate stopped at the ste…' (85 characters) cannot be converted to INTEGER",
+        "hint": "select try_cast(note as integer) from stdin where id = 'two'"
+      }
+    },
+    {
+      "name": "text-of-the-query",
+      "input": "texts",
+      "sql": "select id, '2026-13-45'::date from stdin",
+      "error": {
+        "kind": "conversion",
+        "message": "the string '2026-13-45' cannot be converted to DATE. A cast reads YYYY-MM-DD, and strptime reads any other form, as in strptime('2026-13-45', '%d/%m/%Y')",
+        "hint": "select id, try_cast('2026-13-45' as date) from stdin"
+      }
+    },
+    {
+      "name": "position-that-is-a-text",
+      "input": "texts",
+      "sql": "select tags['first'] from stdin",
+      "error": {
+        "kind": "conversion",
+        "message": "'first' is no position in a list: [n] takes a whole number, and the first element is [1]"
+      }
+    }
+  ]
+}

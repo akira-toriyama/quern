@@ -334,6 +334,17 @@ Set on 2026-12-22. An error is one line of JSON on stderr, in the form that furr
 `position`, `candidates` and `hint` are left out when there is nothing to put in them. Candidates for a column
 name are chosen as DuckDB chooses them (2026-12-16).
 
+A `hint` for an error in the SQL is something to type as it is, and it runs in this version: the whole query,
+or the whole command line where the correction is outside the query (`quern "…" < tasks.json`). Where the parser
+or the binder stops a query, quern puts the query of the hint through both before it prints it (`suggest.go`).
+Where that query stops with an error of the same kind that has a hint of its own, that hint takes its place,
+so that a mistake made twice is corrected at once. Where it stops for another reason, quern leaves the hint out
+and `message` goes on with that reason, after `After that,`. A value of a row can still stop the query of a
+hint, and the hint of an error that a value raised (`conversion`) is not put through them. Where there is more
+than one way to correct the query, `message` names them and there is no `hint`. For `unsupported-syntax`, the
+query of a hint gives the rows that DuckDB gives for the query that was typed. A hint for the input or the
+command line is a command or a sentence (2026-12-24).
+
 The list of kinds is closed. A new kind is added here in the same pull request as its constant in
 `internal/diag/diag.go`. `value-not-in-schema` and `schema-parse` come with [`--schema`](#schema).
 
@@ -355,8 +366,10 @@ The list of kinds is closed. A new kind is added here in the same pull request a
 | `usage` | 2 | The command line is wrong |
 | `internal` | 3 | A defect in quern, or a failed read or write |
 
-`unsupported-syntax` and `sql-syntax` are separate because the next step differs: use `jq` for the first, and
-correct the SQL for the second (2026-12-18). A query that matches no row is not an error and exits 0.
+`unsupported-syntax` and `sql-syntax` are separate because the next step differs. For the first, the SQL is
+right and quern does not run it: the error gives another way to write it where quern has one, and names `jq` or
+DuckDB where it has none. For the second, the SQL is to be corrected (2026-12-18, the other way to write it
+2026-12-24). A query that matches no row is not an error and exits 0.
 
 ### Warnings
 

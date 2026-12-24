@@ -181,6 +181,9 @@ type Element struct {
 // AsWritten is only for a cast to VARCHAR that a function asked for
 // (fn.Impl.AsWritten). A date, a time or a UUID of the input then becomes the
 // string that the input has, and not DuckDB's form of the value.
+//
+// Hint is the query as it should be if the conversion fails, where only the
+// binder can tell: it knows why the query converts X.
 type Cast struct {
 	Span      diag.Span
 	X         Expr
@@ -188,6 +191,7 @@ type Cast struct {
 	Implicit  bool
 	Try       bool
 	AsWritten bool
+	Hint      string
 }
 
 // CompareOp is a comparison operator.

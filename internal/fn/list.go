@@ -80,7 +80,7 @@ func bindLen(args []Operand) (*Impl, error) {
 	case value.KindJSON:
 		// DuckDB counts the characters of the JSON text (D-013 in
 		// docs/duckdb-differences.md).
-		return nil, diag.Errorf(diag.TypeMismatch, "len does not take a column that mixes types: "+want)
+		return nil, diag.Errorf(diag.TypeMismatch, "len does not take a column that mixes types: "+want+". json_type tells what a value of the column is")
 	default:
 		return nil, refuse("len", want, args)
 	}
@@ -114,7 +114,7 @@ func bindListContains(args []Operand) (*Impl, error) {
 	}
 	common, ok := value.MixType(*list.Elem, elem)
 	if !ok {
-		return nil, diag.Errorf(diag.TypeMismatch, "list_contains cannot look for the type %s in a list of %s", describe(elem), list.Elem)
+		return nil, diag.Errorf(diag.TypeMismatch, "list_contains cannot look for the type %s in a list of %s: look for a value of the type of the elements", describe(elem), list.Elem)
 	}
 	if list.Elem.Kind == value.KindJSON || elem.Kind == value.KindJSON {
 		if common, ok = value.CompareType(*list.Elem, elem, false); !ok {
@@ -233,7 +233,7 @@ func foldList(name string, aggregate func(elem value.Type) (*Impl, error)) func(
 func bindElementSum(elem value.Type) (*Impl, error) {
 	sum := sumOf("list_sum", elem)
 	if sum == nil {
-		return nil, diag.Errorf(diag.TypeMismatch, "list_sum adds numbers and booleans, and the elements of this list have the type %s", elem)
+		return nil, diag.Errorf(diag.TypeMismatch, "list_sum adds numbers and booleans, and the elements of this list have the type %s. quern cannot convert the elements of a list in this version: %s", elem, diag.Elsewhere)
 	}
 	return sum, nil
 }
@@ -314,7 +314,7 @@ func constantText(name, what, example string, a Operand) (value.Value, error) {
 	case a.Inferred:
 		return value.Null, diag.Errorf(diag.TypeMismatch, "the %s in %s cannot be a column: it has to be a string in the query, as in %s", what, name, example)
 	}
-	return value.Null, diag.Errorf(diag.UnsupportedSyntax, "the %s in %s has to be one string in the query, as in %s: a calculated one is not supported yet", what, name, example)
+	return value.Null, diag.Errorf(diag.UnsupportedSyntax, "quern cannot calculate the %s in %s in this version: write it as one string in the query, as in %s", what, name, example)
 }
 
 // bindArrayToString casts the elements to texts, as DuckDB does with
@@ -342,7 +342,7 @@ func bindArrayToString(args []Operand) (*Impl, error) {
 		if t.Kind == value.KindJSON {
 			what = "a column that mixes types"
 		}
-		return nil, diag.Errorf(diag.UnsupportedSyntax, "array_to_string joins the elements of a list, and %s in place of one is not supported yet", what)
+		return nil, diag.Errorf(diag.UnsupportedSyntax, "quern cannot read %s as a list in this version: array_to_string joins the elements of a list, as in array_to_string(tags, ', ')", what)
 	default:
 		// DuckDB fails only for a value that is not NULL.
 		impl.Params[0] = t

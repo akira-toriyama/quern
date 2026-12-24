@@ -55,7 +55,7 @@ func (b *binder) starColumn(name ast.Ident) (*plan.Column, error) {
 	case col.Typ.Kind == value.KindJSON:
 		return nil, cannot(name.Span, "list the keys of "+col.Name+" with .*, because it is not an object in every row,", "write the keys one by one, as in "+written(col.Name)+".id")
 	case col.Typ.Kind != value.KindStruct && !b.src.Open:
-		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and only an object has fields that .* can list", col.Name, col.Typ).At(name.Span)
+		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and only an object has fields that .* can list: write %s by itself", col.Name, a(col.Typ), written(col.Name)).At(name.Span)
 	}
 	return col, nil
 }
@@ -88,7 +88,7 @@ func (b *binder) exclude(s *ast.Star, names []string, parent *plan.Column) (map[
 		case at < 0:
 			return nil, b.notInStar(ref, names)
 		case left[names[at]]:
-			return nil, diag.Errorf(diag.SQLSyntax, "EXCLUDE names the column %s twice", names[at]).At(ref.Span)
+			return nil, diag.Errorf(diag.SQLSyntax, "EXCLUDE names the column %s twice: name it once", names[at]).At(ref.Span)
 		default:
 			left[names[at]] = true
 		}
@@ -97,7 +97,7 @@ func (b *binder) exclude(s *ast.Star, names []string, parent *plan.Column) (map[
 }
 
 func (b *binder) notInStar(ref *ast.ColumnRef, names []string) error {
-	return diag.Errorf(diag.ColumnNotFound, "EXCLUDE names %s, which is not in the *", textOf(b.sql, ref.Span)).
+	return diag.Errorf(diag.ColumnNotFound, "EXCLUDE names %s, which is not in the *%s", textOf(b.sql, ref.Span), keysText("Its columns are", "Its only column is", names)).
 		At(ref.Span).
 		WithCandidates(similar(names, lower(ref.Path[len(ref.Path)-1].Name))...)
 }

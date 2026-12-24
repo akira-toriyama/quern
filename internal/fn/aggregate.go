@@ -185,7 +185,7 @@ func bindSum(args []value.Type) (*Impl, error) {
 		return nil, err
 	}
 	if t.Kind == value.KindBigNum {
-		return nil, diag.Errorf(diag.UnsupportedSyntax, "sum of a %s is not supported yet", t)
+		return nil, diag.Errorf(diag.UnsupportedSyntax, "quern cannot add up values of the type %s in this version: %s", t, diag.Elsewhere)
 	}
 	if impl := sumOf("sum", t); impl != nil {
 		return impl, nil
@@ -302,7 +302,7 @@ func bindAvg(args []value.Type) (*Impl, error) {
 	case value.KindBoolean:
 		return nil, diag.Errorf(diag.TypeMismatch, "avg does not take BOOLEAN: count the true ones with count(*) filter (where …)")
 	case value.KindDate:
-		return nil, diag.Errorf(diag.UnsupportedSyntax, "avg of a DATE is not supported yet: write avg(d::timestamp)")
+		return nil, diag.Errorf(diag.UnsupportedSyntax, "quern cannot average a DATE in this version: write avg(d::timestamp)")
 	case value.KindTime, value.KindTimestamp, value.KindTimestampTZ:
 		return &Impl{Params: []value.Type{t}, Result: t, Aggregate: func() Accumulator { return &timeAverage{kind: t.Kind} }}, nil
 	case value.KindBigNum:
@@ -404,7 +404,7 @@ func (a *timeAverage) Result() (value.Value, error) {
 // bindExtreme binds min, for which sign is -1, and max, for which it is 1.
 func bindExtreme(name string, sign int, args []value.Type) (*Impl, error) {
 	if len(args) == 2 {
-		return nil, diag.Errorf(diag.UnsupportedSyntax, "%s with a number of values is not supported yet", name)
+		return nil, diag.Errorf(diag.UnsupportedSyntax, "quern cannot keep more than one value with %s in this version: %s", name, diag.Elsewhere)
 	}
 	t, err := oneArgument(name, args)
 	if err != nil {
@@ -468,7 +468,7 @@ func bindStringAgg(args []value.Type) (*Impl, error) {
 	switch args[1].Kind {
 	case value.KindStringLiteral, value.KindNull:
 	case value.KindVarchar:
-		return nil, diag.Errorf(diag.UnsupportedSyntax, "a separator of string_agg that is not a quoted text is not supported yet: write string_agg(v, ', ')")
+		return nil, diag.Errorf(diag.UnsupportedSyntax, "quern cannot calculate the separator of string_agg in this version: write it as a text in quotes, as in string_agg(v, ', ')")
 	default:
 		return nil, diag.Errorf(diag.TypeMismatch, "the separator of string_agg has to be a text, not %s: write string_agg(v, ', ')", args[1])
 	}
@@ -515,7 +515,7 @@ func (j *joined) Result() (value.Value, error) {
 func bindArgExtreme(name string, sign int, withNull bool, args []value.Type) (*Impl, error) {
 	switch {
 	case len(args) == 3 && !withNull: // DuckDB has no such form of arg_max_null
-		return nil, diag.Errorf(diag.UnsupportedSyntax, "%s with a number of values is not supported yet", name)
+		return nil, diag.Errorf(diag.UnsupportedSyntax, "quern cannot keep more than one value with %s in this version: %s", name, diag.Elsewhere)
 	case len(args) != 2:
 		return nil, diag.Errorf(diag.TypeMismatch, "%s takes two arguments, a value and what to order by, as in %s(id, day), and this call has %d", name, name, len(args))
 	}
