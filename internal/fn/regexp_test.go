@@ -1,6 +1,7 @@
 package fn
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/akira-toriyama/quern/internal/diag"
@@ -21,8 +22,8 @@ var regexpCases = []callCase{
 	{sql: "regexp_matches('A.C', '.c', 'li')", want: `true`},
 	{sql: "regexp_matches('a\nb', 'a.b')", want: `false`},
 	{sql: "regexp_matches('a\nb', 'a.b', 's')", want: `true`},
-	{sql: "regexp_matches('a\nb', 'a.b', 'sn')", want: `false`},
-	{sql: "regexp_matches('a\nb', '^b', 'm')", want: `false`},
+	{sql: "regexp_matches('a\nb', 'a.b', 'sp')", want: `false`},
+	{sql: "regexp_matches('a\nb', '^b', 'p')", want: `false`},
 	{sql: "regexp_matches('a\nb', '(?m)^b')", want: `true`},
 	{sql: "regexp_matches('é', '^.$')", want: `true`},
 	{sql: "regexp_matches('É', 'é', 'i')", want: `true`},
@@ -48,11 +49,12 @@ var regexpCases = []callCase{
 
 	{sql: "regexp_extract(s, 'b(.)')", want: `"bc"`},
 	{sql: "regexp_extract(s, 'b(.)', 1)", want: `"c"`},
-	{sql: "regexp_extract(s, 'b(.)', 2)", want: `""`},
 	{sql: "regexp_extract(s, 'a(z)?b', 1)", want: `""`},
+	{sql: "regexp_extract(s, s, 1)", want: `""`},
+	{sql: "regexp_extract(s, 'b(')", fails: diag.SQLSyntax},
+	{sql: "regexp_extract(s, 'b(', 1)", fails: diag.SQLSyntax},
 	{sql: "regexp_extract(s, 'z')", want: `""`},
 	{sql: "regexp_extract(s, 'z', 'k')", want: `"abc"`},
-	{sql: "regexp_extract(s, 'b', 5, 'k')", want: `"abc"`},
 	{sql: "regexp_extract(s, 'B', 'i')", want: `"b"`},
 	{sql: "regexp_extract(s, 'B(.)', 1, 'i')", want: `"c"`},
 	{sql: "regexp_extract(s, 'b(.)', null)", want: `""`},
@@ -96,7 +98,45 @@ var regexpCases = []callCase{
 	{sql: "regexp_replace(s, 'b')", fails: diag.TypeMismatch},
 }
 
-func TestRegexpFunctions(t *testing.T) { runCallCases(t, regexpCases) }
+// quernRegexpCases are calls that DuckDB answers and quern stops at on purpose
+// (D-030 in docs/duckdb-differences.md): the options m and n, and a group that the
+// pattern does not have.
+var quernRegexpCases = []callCase{
+	{sql: "regexp_matches(s, '^b', 'm')", fails: diag.SQLSyntax},
+	{sql: "regexp_matches(s, '^b', 'n')", fails: diag.SQLSyntax},
+	{sql: "regexp_matches(s, '^b', 'ms')", fails: diag.SQLSyntax},
+	{sql: "regexp_extract(none, '^b', 'im')", fails: diag.SQLSyntax},
+	{sql: "regexp_replace(s, '^b', '', 'gm')", fails: diag.SQLSyntax},
+	{sql: "regexp_extract(s, 'b(.)', 2)", fails: diag.SQLSyntax},
+	{sql: "regexp_extract(none, 'b', 1)", fails: diag.SQLSyntax},
+	{sql: "regexp_extract(s, 'b', 5, 'k')", fails: diag.SQLSyntax},
+	{sql: "regexp_extract(s, '(b)', 1, 'l')", fails: diag.SQLSyntax},
+}
+
+func TestRegexpFunctions(t *testing.T) { runCallCases(t, slices.Concat(regexpCases, quernRegexpCases)) }
+
+// DuckDB reads the options and the number of the group before any row, and so do
+// the checks of quern. It reads the pattern with the first row.
+func TestRegexpFunctions_beforeAnyRow(t *testing.T) {
+	for sql, want := range map[string]string{
+		"regexp_matches(s, 'b', 'z')":    "regexp_matches has no option 'z': there are 'i' (ignore case), 'c' (do not), 's' (. matches a newline), 'l' (no special characters), 'g' in regexp_replace and 'k' in regexp_extract",
+		"regexp_extract(s, s, 12)":       "regexp_extract has no group 12: write 0 for the whole match, or a group from 1 to 9",
+		"regexp_extract(s, 'b', 1)":      "the pattern has no group, and regexp_extract asks for group 1: write 0 for the whole match, or put the part to extract in ( )",
+		"regexp_extract(s, 'b(.)', 2)":   "the pattern has 1 group, and regexp_extract asks for group 2",
+		"regexp_extract(s, '(b(', 2)":    "",
+		"regexp_matches(s, '^b', 'n')":   "the option 'n' of regexp_matches does not make ^ and $ match at every line, but only keeps . from matching a newline, as it does without the option: start the pattern with (?m) for every line",
+		"regexp_extract(s, '(a)(b)', 3)": "the pattern has 2 groups, and regexp_extract asks for group 3",
+	} {
+		f, args, _ := parsedCall(t, sql, callColumns)
+		got := ""
+		if _, err := f.Bind(args); err != nil {
+			got = err.Error()
+		}
+		if got != want {
+			t.Errorf("Bind of %s:\n got %s\nwant %s", sql, got, want)
+		}
+	}
+}
 
 func TestRegexpFunctions_messages(t *testing.T) {
 	for sql, want := range map[string]string{

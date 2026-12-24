@@ -48,6 +48,12 @@ var listFuncs = Group{Family: FamilyList, Funcs: []*Func{
 		Bind:    bindListSort,
 	},
 	{
+		Name:    "list_distinct",
+		Usage:   "list_distinct(list)",
+		Summary: "the list without its NULLs, and with each value once, where it is first",
+		Bind:    bindListDistinct,
+	},
+	{
 		Name:    "array_to_string",
 		Usage:   "array_to_string(list, separator)",
 		Summary: "the elements as one text with a separator, without the NULLs; NULL for a NULL list",
@@ -82,8 +88,9 @@ func bindLen(args []Operand) (*Impl, error) {
 }
 
 // bindListContains brings the elements and the value to one type as DuckDB does:
-// to the type that a list of both would have. Where the elements mix types, each
-// compares by the type of the value (D-013 in docs/duckdb-differences.md).
+// to the type that a list of both would have. Where the elements mix types, a text
+// finds an element by its text (D-013 in docs/duckdb-differences.md), and a number
+// or a boolean only one of its own type (D-035).
 func bindListContains(args []Operand) (*Impl, error) {
 	const want = "write list_contains(list, value)"
 	if len(args) != 2 {
@@ -123,17 +130,47 @@ func bindListContains(args []Operand) (*Impl, error) {
 	// binder.
 	impl.Params = []value.Type{list, elem}
 	impl.Scalar = Eager(func(args []value.Value) (value.Value, error) {
-		elems, err := value.Cast(args[0], list, value.ListOf(common), nil)
+		v, err := value.Cast(args[1], elem, common, nil)
 		if err != nil {
 			return value.Null, err
 		}
-		v, err := value.Cast(args[1], elem, common, nil)
+		if list.Elem.Kind == value.KindJSON && elem.Kind != value.KindJSON {
+			return contains(OfOneType(args[0], args[1], common), v), nil
+		}
+		elems, err := value.Cast(args[0], list, value.ListOf(common), nil)
 		if err != nil {
 			return value.Null, err
 		}
 		return contains(elems, v), nil
 	})
 	return impl, nil
+}
+
+// OfOneType returns the elements of a list that mixes types which x, a number or
+// a BOOLEAN, is compared with, as values of the type common: those of the type of
+// x, and the NULLs. No other element can be equal to x (D-035 in
+// docs/duckdb-differences.md). Nothing is compared with an x that is NULL, so every
+// element is NULL then.
+func OfOneType(list, x value.Value, common value.Type) value.Value {
+	if list.IsNull() {
+		return list
+	}
+	shape := shapeNumber
+	if x.Kind() == value.KindBoolean {
+		shape = shapeBoolean
+	}
+	var out []value.Value
+	for _, e := range list.Elems() {
+		switch {
+		case e.IsNull() || x.IsNull():
+			out = append(out, value.Null)
+		case shapeOf(e.Str()) == shape:
+			if n, err := value.Cast(e, value.JSONType, common, nil); err == nil {
+				out = append(out, n)
+			}
+		}
+	}
+	return value.List(out)
 }
 
 // contains is list_contains over values of one type. A NULL element equals
@@ -154,18 +191,6 @@ func contains(list, v value.Value) value.Value {
 		}
 	}
 	return value.Boolean(false)
-}
-
-// strict is Eager for a function that is NULL as soon as an argument is.
-func strict(f func(args []value.Value) (value.Value, error)) func(Args) (value.Value, error) {
-	return Eager(func(args []value.Value) (value.Value, error) {
-		for _, a := range args {
-			if a.IsNull() {
-				return value.Null, nil
-			}
-		}
-		return f(args)
-	})
 }
 
 // alwaysNull is a function of a list whose argument has the type "NULL". That is
@@ -249,6 +274,29 @@ func bindListSort(args []Operand) (*Impl, error) {
 		return value.List(elems), nil
 	})
 	return impl, nil
+}
+
+// bindListDistinct keeps the first of the elements that are the same value, as
+// `select distinct` does. The order that DuckDB gives them is that of a hash
+// table.
+func bindListDistinct(args []Operand) (*Impl, error) {
+	switch {
+	case len(args) == 1 && args[0].Type.Kind == value.KindNull:
+		return &Impl{Params: []value.Type{value.NullType}, Result: value.NullType, Scalar: alwaysNull}, nil
+	case len(args) != 1 || args[0].Type.Kind != value.KindList:
+		return nil, refuse("list_distinct", "write list_distinct(list)", args)
+	}
+	return &Impl{Params: []value.Type{args[0].Type}, Result: args[0].Type, Scalar: strict(func(args []value.Value) (value.Value, error) {
+		seen := map[string]bool{}
+		var out []value.Value
+		for _, e := range args[0].Elems() {
+			if key := string(e.AppendKey(nil)); !e.IsNull() && !seen[key] {
+				seen[key] = true
+				out = append(out, e)
+			}
+		}
+		return value.List(out), nil
+	})}, nil
 }
 
 // constantText returns the value of an argument that DuckDB needs as a constant:
