@@ -996,6 +996,16 @@
       }
     },
     {
+      "name": "keys-in-brackets",
+      "input": "tasks",
+      "sql": "select meta['owner'] as owner, meta['size'] as size from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read a key in brackets in this version: write it after a dot, as in meta.owner",
+        "hint": "select meta.\"owner\" as owner, meta.size as size from stdin"
+      }
+    },
+    {
       "name": "function-ifnull",
       "input": "tasks",
       "sql": "select id, ifnull(n, 0) as n from stdin",

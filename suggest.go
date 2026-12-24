@@ -63,7 +63,10 @@ func (l *loaded) has(query *ast.Query) bool {
 	}
 	names := bind.Reads(query, Input)
 	return names != nil && !slices.ContainsFunc(names, func(name string) bool {
-		return !slices.ContainsFunc(l.columns, func(read string) bool { return value.EqualName(read, name) })
+		is := func(other string) bool { return value.EqualName(other, name) }
+		// A name that no column of the input has asks for nothing: it is a table, an
+		// alias, or one more mistake, which the binder then finds.
+		return !slices.ContainsFunc(l.columns, is) && slices.ContainsFunc(l.src.Names, is)
 	})
 }
 

@@ -189,10 +189,41 @@ func (b *binder) missing(name ast.Ident) *diag.Error {
 	if !inLists(path) {
 		text := pathText(path, false)
 		err.Message += ". It is inside: " + text
-		return err.WithHint(rewrite(b.sql, name.Span, text))
+		return err.WithHint(b.everywhere(name, text))
 	}
 	err.Message += fmt.Sprintf(". It is in a list, %s: %s is that of the first element", pathText(path, true), pathText(path, false))
 	return err
+}
+
+// everywhere returns the query with text in place of name, a key that no row
+// has, at every place where the query reads a column of that spelling. The same
+// name twice is the same mistake twice, and a query with only the first one
+// corrected stops at the second. Where the select list gives the name to an
+// alias, another place can mean the alias, so only name itself is corrected.
+func (b *binder) everywhere(name ast.Ident, text string) string {
+	at := []diag.Span{name.Span}
+	isAlias := slices.ContainsFunc(b.query.Select, func(item ast.SelectItem) bool {
+		return item.Alias != nil && value.EqualName(item.Alias.Name, name.Name)
+	})
+	for _, ref := range newReads(b.query, b.src.Name).refs {
+		column := ref.Path[0]
+		for _, table := range b.tables {
+			if n := len(table); table.starts(ref.Path) && n < len(ref.Path) {
+				column = ref.Path[n]
+				break
+			}
+		}
+		if !isAlias && column.Name == name.Name && !slices.Contains(at, column.Span) {
+			at = append(at, column.Span)
+		}
+	}
+	// The last one first, so that the places of the others stay right.
+	slices.SortFunc(at, func(a, b diag.Span) int { return b.Offset - a.Offset })
+	sql := b.sql
+	for _, span := range at {
+		sql = rewrite(sql, span, text)
+	}
+	return sql
 }
 
 // keysText lists names for a message, or is "" if there are too many. many and

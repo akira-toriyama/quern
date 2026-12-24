@@ -155,6 +155,16 @@
       }
     },
     {
+      "name": "inside-an-object-twice",
+      "input": "tasks",
+      "sql": "select id, owner from stdin where owner = 'kim' order by owner",
+      "error": {
+        "kind": "column-not-found",
+        "message": "none of the 3 rows of stdin has the key \"owner\". It is inside: meta.owner",
+        "hint": "select id, meta.owner from stdin where meta.owner = 'kim' order by meta.owner"
+      }
+    },
+    {
       "name": "inside-a-list",
       "input": "tasks",
       "sql": "select name from stdin",
@@ -242,6 +252,19 @@
           "stdin"
         ],
         "hint": "select stdin.id from stdin"
+      }
+    },
+    {
+      "name": "a-table-alias-that-from-lacks-twice",
+      "input": "tasks",
+      "sql": "select t.id, t.lane from stdin where t.n > 1",
+      "error": {
+        "kind": "column-not-found",
+        "message": "\"t\" is neither a column nor the table: this query calls it stdin",
+        "candidates": [
+          "stdin"
+        ],
+        "hint": "select stdin.id, stdin.lane from stdin where stdin.n > 1"
       }
     },
     {

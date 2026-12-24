@@ -99,6 +99,16 @@
       }
     },
     {
+      "name": "text-beside-a-number-twice",
+      "input": "texts",
+      "sql": "select id from stdin where id = 1 or id = 3",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of the input: in id, the string 'two' cannot be converted to INTEGER, the type that the query needs there",
+        "hint": "select id from stdin where try_cast(id as integer) = 1 or try_cast(id as integer) = 3"
+      }
+    },
+    {
       "name": "text-in-a-list-of-numbers",
       "input": "texts",
       "sql": "select id from stdin where id in (1, 3)",
