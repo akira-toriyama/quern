@@ -4,6 +4,7 @@ import (
 	"errors"
 	"regexp"
 	"regexp/syntax"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -23,23 +24,23 @@ var regexpFuncs = Group{Family: FamilyRegexp, Funcs: []*Func{
 		Name:    "regexp_matches",
 		Usage:   "regexp_matches(text, pattern [, options])",
 		Summary: "whether a part of the text matches; the option 'i' ignores case",
-		Bind: byType(func(args []value.Type) (*Impl, error) {
+		Bind: func(args []Operand) (*Impl, error) {
 			return bindRegexp(regexpMatches, "regexp_matches(text, pattern [, 'options'])", args)
-		}),
+		},
 	},
 	{
 		Name:    "regexp_extract",
 		Usage:   "regexp_extract(text, pattern [, group] [, options])",
 		Summary: "the part of the text that matches, or a group of it from 1 to 9; empty without a match",
-		Bind:    byType(bindRegexpExtract),
+		Bind:    bindRegexpExtract,
 	},
 	{
 		Name:    "regexp_replace",
 		Usage:   "regexp_replace(text, pattern, new [, options])",
 		Summary: "the text with the first match replaced, or with the option 'g' every match; \\1 in new is group 1",
-		Bind: byType(func(args []value.Type) (*Impl, error) {
+		Bind: func(args []Operand) (*Impl, error) {
 			return bindRegexp(regexpReplace, "regexp_replace(text, pattern, new [, 'options'])", args)
-		}),
+		},
 	},
 }}
 
@@ -52,8 +53,6 @@ type regexpFunc struct {
 	result value.Type
 	// option is the one that only this function has, or 0.
 	option rune
-	// check, which may be nil, stops at a constant that is wrong in every row.
-	check func(args []value.Value) error
 	// eval sees neither a text nor a pattern that is NULL.
 	eval func(p *program, args []value.Value) (value.Value, error)
 }
@@ -71,15 +70,12 @@ var (
 	}
 	regexpExtractGroup = regexpFunc{
 		name: "regexp_extract", params: []param{textParam, textParam, smallCountParam}, result: value.VarcharType, option: 'k',
-		check: func(args []value.Value) error {
-			if group := args[2]; !group.IsNull() && (group.Int64() < 0 || group.Int64() > 9) {
-				return diag.Errorf(diag.SQLSyntax, "regexp_extract has no group %d: write 0 for the whole match, or a group from 1 to 9", group.Int64())
-			}
-			return nil
-		},
 		eval: func(p *program, args []value.Value) (value.Value, error) {
-			if args[2].IsNull() {
+			switch group := args[2]; {
+			case group.IsNull():
 				return p.extract(args[0], -1)
+			case group.Int64() < 0 || group.Int64() > 9:
+				return value.Null, noGroup(group.Int64())
 			}
 			return p.extract(args[0], int(args[2].Int64()))
 		},
@@ -95,47 +91,53 @@ var (
 	}
 )
 
-func bindRegexpExtract(args []value.Type) (*Impl, error) {
+func bindRegexpExtract(args []Operand) (*Impl, error) {
 	const usage = "regexp_extract(text, pattern [, group] [, 'options'])"
 	switch {
-	case len(args) < 3 || args[2].Kind == value.KindStringLiteral:
+	case len(args) < 3 || args[2].Type.Kind == value.KindStringLiteral:
 		return bindRegexp(regexpExtract, usage, args)
-	case args[2].Kind == value.KindList:
+	case args[2].Type.Kind == value.KindList:
 		return nil, diag.Errorf(diag.UnsupportedSyntax, "regexp_extract with a list of names is not supported yet: write one call for each group").
 			WithHint("regexp_extract(text, pattern, 1)")
 	}
 	return bindRegexp(regexpExtractGroup, usage, args)
 }
 
-func bindRegexp(f regexpFunc, usage string, args []value.Type) (*Impl, error) {
+// bindRegexp stops at a mistake in the options and in the number of the group
+// before any row is read, as DuckDB does, and at two that DuckDB takes without a
+// word (D-030 in docs/duckdb-differences.md). A pattern that is not valid is left
+// to the rows, also as in DuckDB.
+func bindRegexp(f regexpFunc, usage string, args []Operand) (*Impl, error) {
 	n, sig := len(f.params), params(f.params...)
-	types, ok := sig.types(args[:min(n, len(args))])
-	if !ok || len(args) > n+1 {
-		return nil, sig.mismatch(usage, args)
+	given := make([]value.Type, len(args))
+	for i, a := range args {
+		given[i] = a.Type
 	}
-	c := &compiler{f: f, literal: args[1].Kind == value.KindStringLiteral}
+	types, ok := sig.types(given[:min(n, len(args))])
+	if !ok || len(args) > n+1 {
+		return nil, sig.mismatch(usage, given)
+	}
+	c := &compiler{literal: given[1].Kind == value.KindStringLiteral}
 	if len(args) == n+1 {
-		if args[n].Kind != value.KindStringLiteral {
+		if given[n].Kind != value.KindStringLiteral {
 			return nil, diag.Errorf(diag.TypeMismatch, "the options of %s are letters in quotes in the query, such as 'i': write %s", f.name, usage)
 		}
 		types = append(types, value.VarcharType)
+		var err error
+		if c.options, err = f.readOptions(args[n].Const.Str()); err != nil {
+			return nil, err
+		}
+		if err := f.everyLine(args); err != nil {
+			return nil, err
+		}
 	}
-	literals := c.literal && args[n-1].Kind == value.KindStringLiteral
+	if n == 3 && f.params[2] == smallCountParam {
+		if err := c.checkGroup(args); err != nil {
+			return nil, err
+		}
+	}
+	literals := c.literal && given[n-1].Kind == value.KindStringLiteral
 	return &Impl{Params: types, Result: f.result, Scalar: Eager(func(args []value.Value) (value.Value, error) {
-		written := ""
-		if len(args) > n {
-			written = args[n].Str()
-		}
-		// DuckDB looks at the constants before the first row, so a mistake in one
-		// is an error also where the text is NULL.
-		if err := c.readOptions(written); err != nil {
-			return value.Null, err
-		}
-		if f.check != nil {
-			if err := f.check(args); err != nil {
-				return value.Null, err
-			}
-		}
 		if args[1].IsNull() || args[0].IsNull() && !c.literal {
 			return value.Null, nil
 		}
@@ -154,11 +156,10 @@ func bindRegexp(f regexpFunc, usage string, args []value.Type) (*Impl, error) {
 // compiler compiles the pattern of one call. It keeps the last one, because
 // nearly every call has the same pattern for all rows.
 type compiler struct {
-	f regexpFunc
 	// literal says that the query wrote the pattern, and that it does not come
 	// from the input.
 	literal bool
-	options *options
+	options options
 
 	pattern string
 	last    *program
@@ -176,12 +177,8 @@ type program struct {
 
 // readOptions reads the options as DuckDB does: the later one of two that
 // disagree counts. m, n and p say that . does not match a newline, which is so
-// without them, and not that ^ matches at every line. The options are a literal,
-// so one reading is for all rows.
-func (c *compiler) readOptions(written string) error {
-	if c.options != nil {
-		return nil
-	}
+// without them, and not that ^ matches at every line (everyLine).
+func (f regexpFunc) readOptions(written string) (options, error) {
 	var opts options
 	for _, o := range written {
 		switch {
@@ -191,35 +188,89 @@ func (c *compiler) readOptions(written string) error {
 			opts.literal = true
 		case o == 'm' || o == 'n' || o == 'p' || o == 's':
 			opts.newline = o == 's'
-		case o == 'g' && c.f.option == o:
+		case o == 'g' && f.option == o:
 			opts.all = true
-		case o == 'k' && c.f.option == o:
+		case o == 'k' && f.option == o:
 			opts.keep = true
 		case o == ' ' || o == '\t' || o == '\n':
 		case o == 'g':
-			return diag.Errorf(diag.SQLSyntax, "%s has no option 'g': only regexp_replace has it", c.f.name)
+			return opts, diag.Errorf(diag.SQLSyntax, "%s has no option 'g': only regexp_replace has it", f.name)
 		case o == 'k':
-			return diag.Errorf(diag.SQLSyntax, "%s has no option 'k': only regexp_extract has it", c.f.name)
+			return opts, diag.Errorf(diag.SQLSyntax, "%s has no option 'k': only regexp_extract has it", f.name)
 		default:
-			return diag.Errorf(diag.SQLSyntax, "%s has no option '%c': there are 'i' (ignore case), 'c' (do not), 's' (. matches a newline), 'l' (no special characters), 'g' in regexp_replace and 'k' in regexp_extract", c.f.name, o)
+			return opts, diag.Errorf(diag.SQLSyntax, "%s has no option '%c': there are 'i' (ignore case), 'c' (do not), 's' (. matches a newline), 'l' (no special characters), 'g' in regexp_replace and 'k' in regexp_extract", f.name, o)
 		}
 	}
-	c.options = &opts
-	return nil
+	return opts, nil
+}
+
+// everyLine stops at the options m and n, with which ^ and $ match at every line
+// in other tools and not in DuckDB. The option p means that nowhere.
+func (f regexpFunc) everyLine(args []Operand) error {
+	at := len(args) - 1
+	written := args[at].Const.Str()
+	i := strings.IndexAny(written, "mn")
+	if i < 0 {
+		return nil
+	}
+	m := &Mistake{Arg: at, Err: diag.Errorf(diag.SQLSyntax,
+		"the option '%c' of %s does not make ^ and $ match at every line, but only keeps . from matching a newline, as it does without the option: start the pattern with (?m) for every line", written[i], f.name)}
+	if pattern := args[1]; pattern.Type.Kind == value.KindStringLiteral && !strings.Contains(written, "l") {
+		m.Instead = map[int]string{1: quoted("(?m)" + strings.TrimPrefix(pattern.Const.Str(), "(?m)")), at: ""}
+		if rest := strings.NewReplacer("m", "", "n", "").Replace(written); strings.TrimSpace(rest) != "" {
+			m.Instead[at] = quoted(rest)
+		}
+	}
+	return m
+}
+
+// checkGroup stops at a group that the query writes and that the function or
+// the pattern does not have. With a number or a pattern from the input, a group
+// that is not there gives an empty text, as in DuckDB.
+func (c *compiler) checkGroup(args []Operand) error {
+	if args[2].Const == nil || args[2].Const.IsNull() {
+		return nil
+	}
+	group := args[2].Const.Int64()
+	if group < 0 || group > 9 {
+		return noGroup(group)
+	}
+	if !c.literal {
+		return nil
+	}
+	p, err := c.program(args[1].Const.Str())
+	if err != nil || group <= int64(p.re.NumSubexp()) {
+		return nil // a pattern that is not valid is left to the rows
+	}
+	has := p.re.NumSubexp()
+	m := &Mistake{Arg: 2, Instead: map[int]string{2: strconv.Itoa(has)}}
+	switch has {
+	case 0:
+		m.Err = diag.Errorf(diag.SQLSyntax, "the pattern has no group, and regexp_extract asks for group %d: write 0 for the whole match, or put the part to extract in ( )", group)
+	case 1:
+		m.Err = diag.Errorf(diag.SQLSyntax, "the pattern has 1 group, and regexp_extract asks for group %d", group)
+	default:
+		m.Err = diag.Errorf(diag.SQLSyntax, "the pattern has %d groups, and regexp_extract asks for group %d", has, group)
+	}
+	return m
+}
+
+func noGroup(group int64) *diag.Error {
+	return diag.Errorf(diag.SQLSyntax, "regexp_extract has no group %d: write 0 for the whole match, or a group from 1 to 9", group)
 }
 
 func (c *compiler) program(pattern string) (*program, error) {
 	if c.last != nil && c.pattern == pattern {
 		return c.last, nil
 	}
-	re, err := compile(pattern, *c.options)
+	re, err := compile(pattern, c.options)
 	if err != nil {
 		if !c.literal && err.Kind == diag.SQLSyntax {
 			err.Kind = diag.Conversion
 		}
 		return nil, err
 	}
-	c.pattern, c.last = pattern, &program{options: *c.options, re: re}
+	c.pattern, c.last = pattern, &program{options: c.options, re: re}
 	return c.last, nil
 }
 

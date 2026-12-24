@@ -228,3 +228,63 @@ func TestZones(t *testing.T) {
 		t.Errorf("%d zones, want 625", len(knownZones()))
 	}
 }
+
+// The rules are about a year without a month and an hour without a minute, so a
+// format of a time alone and the days and weeks of a year are left alone.
+func TestFormat_monthForMinute(t *testing.T) {
+	for format, instead := range map[string]string{
+		"%Y-%M-%d":       "%Y-%m-%d",
+		"%Y%M%d":         "%Y%m%d",
+		"%d/%M/%y":       "%d/%m/%y",
+		"%Y-%M-%d %H:%M": "%Y-%m-%d %H:%M",
+		"%H:%M %d.%M.%Y": "%H:%M %d.%m.%Y",
+		"%Y-%-M-%-d":     "%Y-%-m-%-d",
+		"%G-%M":          "%G-%m",
+		"%Y %H:%M":       "none",
+		"%Y %X":          "none",
+
+		"%Y-%m-%d %H:%m":    "%Y-%m-%d %H:%M",
+		"%H:%m %d.%m.%Y":    "%H:%M %d.%m.%Y",
+		"%m/%d %I:%-m %p":   "%m/%d %I:%-M %p",
+		"%Y-%m-%d %H %m":    "%Y-%m-%d %H %M",
+		"%m-%d %H Uhr %d%m": "none",
+
+		"%Y-%m-%d":       "",
+		"%Y-%m-%d %H:%M": "",
+		"%M:%S":          "",
+		"%H:%M":          "",
+		"%Y-%b-%d %H:%M": "",
+		"%Y-%j %H:%M":    "",
+		"%Y-%U-%w %H:%M": "",
+		"%G-%V-%u %H:%M": "",
+		"%c":             "",
+		"%x %X":          "",
+		"%m %m":          "",
+		"%Y %%M":         "",
+	} {
+		f, err := ParseFormat(format)
+		if err != nil {
+			t.Errorf("%s: %v", format, err)
+			continue
+		}
+		got := ""
+		if m, ok := errors.AsType[*Mistake](f.monthForMinute(1)); ok {
+			if got = "none"; m.Instead != nil {
+				got = strings.Trim(m.Instead[1], "'")
+			}
+		}
+		if got != instead {
+			t.Errorf("%s: the format to write instead is %q, want %q", format, got, instead)
+		}
+	}
+	for format, want := range map[string]string{
+		"%Y-%M-%d":       "%M in the format '%Y-%M-%d' is the minute, and the format has no month: %m is the month",
+		"%Y-%m-%d %H:%m": "%m in the format '%Y-%m-%d %H:%m' is the month, and the format has it twice and no minute: %M is the minute",
+	} {
+		_, err := bind(t, "try_strptime", []Operand{column(value.VarcharType), text(format)})
+		m, ok := errors.AsType[*Mistake](err)
+		if !ok || m.Err.Kind != diag.SQLSyntax || m.Err.Message != want || m.Arg != 1 {
+			t.Errorf("%s: the error is %v, want %s about the second argument", format, err, want)
+		}
+	}
+}

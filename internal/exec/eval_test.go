@@ -17,6 +17,8 @@ func TestEval(t *testing.T) {
 	two, half := lit(2), lit(value.Decimal(0, 95, 1), value.DecimalOf(2, 1))
 	letters := lit(value.Map([]value.Value{value.Varchar("a"), value.BigInt(1), value.Varchar("b"), value.BigInt(2)}), value.MapOf(value.VarcharType, value.BigIntType))
 	mixedList := lit(value.List([]value.Value{value.JSON("10"), value.JSON(`"9.5"`)}), value.ListOf(value.JSONType))
+	kinds := lit(value.List([]value.Value{value.JSON("1"), value.JSON("0.0"), value.JSON("true"), value.JSON(`"a"`)}), value.ListOf(value.JSONType))
+	withNull := lit(value.List([]value.Value{value.JSON("1"), value.JSON(`"a"`), value.JSONNull}), value.ListOf(value.JSONType))
 	numbers := lit(value.List([]value.Value{value.Decimal(0, 10, 1), value.Decimal(0, 25, 1), value.Null}), value.ListOf(value.DecimalOf(2, 1)))
 	in := func(x plan.Expr, negated bool, list ...plan.Expr) plan.Expr {
 		return &plan.In{X: x, List: list, Negated: negated}
@@ -132,7 +134,11 @@ func TestEval(t *testing.T) {
 		{sql: "m is distinct from 10", e: mixed(col("m"), plan.Distinct, lit(10)), want: "false; false; true; true", duckdb: "(m->>'$')::double is distinct from 10"},
 		{sql: "m in (9.5, 2)", e: &plan.In{X: col("m"), List: []plan.Expr{half, two}, Mixed: true}, want: "false; false; NULL; true", duckdb: "(m->>'$')::double in (9.5, 2)"},
 		{sql: "m not in (10, null)", e: &plan.In{X: col("m"), List: []plan.Expr{lit(10), lit(nil)}, Mixed: true, Negated: true}, want: "false; false; NULL; NULL", duckdb: "(m->>'$')::double not in (10, null)"},
-		{sql: "9.5 = any([10, '9.5'])", e: &plan.EqualsAny{X: half, List: mixedList, Mixed: true}, want: "true; true; true; true", duckdb: notInDuckDB},
+		// In a list that mixes types, a number equals only a number (D-035).
+		{sql: "9.5 = any([10, '9.5'])", e: &plan.EqualsAny{X: half, List: mixedList, Mixed: true}, want: "false; false; false; false", duckdb: notInDuckDB},
+		{sql: "n = any([1, 0.0, true, 'a'])", e: &plan.EqualsAny{X: col("n"), List: kinds, Mixed: true}, want: "true; false; NULL; true", duckdb: notInDuckDB},
+		{sql: "b = any([1, 0.0, true, 'a'])", e: &plan.EqualsAny{X: col("b"), List: kinds, Mixed: true}, want: "true; false; NULL; true", duckdb: notInDuckDB},
+		{sql: "n = any([1, 'a', null])", e: &plan.EqualsAny{X: col("n"), List: withNull, Mixed: true}, want: "true; NULL; NULL; NULL", duckdb: notInDuckDB},
 
 		// Functions.
 		{sql: "coalesce(n, 9)", e: call("coalesce", col("n"), lit(9)), want: "1; 2; 9; 0"},

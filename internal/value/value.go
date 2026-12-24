@@ -43,8 +43,12 @@ type Value struct {
 	elems []Value
 }
 
-// The two NULLs of the input. They are one value to every operation, and only
-// IsMissing tells them apart, for what quern says about the input.
+// The two NULLs of the input. They are one value to every operation but one: the
+// JSON functions skip a key that is not there (D-031 in
+// docs/duckdb-differences.md). Only IsMissing tells the two apart.
+//
+// A STRUCT that a query makes has every one of its keys, so a NULL in it has to be
+// JSONNull.
 var (
 	// Null is SQL NULL: the zero Value. In a row of the input or a STRUCT of it,
 	// it is the NULL of a key that is not there.

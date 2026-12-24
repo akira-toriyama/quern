@@ -49,7 +49,8 @@ type Func struct {
 	// Summary is one line saying what the function returns.
 	Summary string
 	// Bind checks the arguments of one call and returns how to run it. It fails
-	// with a *diag.Error that has no Span; the binder adds the span of the call.
+	// with a *diag.Error that has no Span, to which the binder adds the span of the
+	// call, or with a *Mistake.
 	Bind func(args []Operand) (*Impl, error)
 }
 
@@ -132,6 +133,40 @@ func Eager(f func(args []value.Value) (value.Value, error)) func(Args) (value.Va
 		return f(vals)
 	}
 }
+
+// strict is Eager for a function that is NULL as soon as an argument is, so f
+// sees no NULL.
+func strict(f func(args []value.Value) (value.Value, error)) func(Args) (value.Value, error) {
+	return Eager(func(args []value.Value) (value.Value, error) {
+		for _, a := range args {
+			if a.IsNull() {
+				return value.Null, nil
+			}
+		}
+		return f(args)
+	})
+}
+
+// Mistake is what Bind returns for a constant in the query that no row can make
+// right, if it knows what to write instead. The binder makes the hint and the
+// place of the error from it, because this package never sees the query.
+type Mistake struct {
+	Err *diag.Error
+	// Arg is the argument at fault.
+	Arg int
+	// Instead is the SQL to write in place of some arguments. An empty text
+	// leaves out the argument, which is the last of several. It is nil if there is
+	// nothing to suggest.
+	Instead map[int]string
+}
+
+func (m *Mistake) Error() string { return m.Err.Message }
+
+// Unwrap returns the *diag.Error, which has no Span.
+func (m *Mistake) Unwrap() error { return m.Err }
+
+// quoted is a text as a query writes it.
+func quoted(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
 // types returns the types of args, for a message: "DATE, VARCHAR".
 func types(args []Operand) string {

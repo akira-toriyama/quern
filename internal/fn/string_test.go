@@ -1,6 +1,7 @@
 package fn
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/akira-toriyama/quern/internal/diag"
@@ -76,7 +77,9 @@ var stringCases = []callCase{
 	{sql: "substring('日本語', 2)", want: `"本語"`},
 	{sql: "substring('日本語', 2, 1)", want: `"本"`},
 	{sql: "substr('日本語', 2, 1)", want: `"本"`},
-	{sql: "substring(s, 0, 2)", want: `"a"`},
+	{sql: "substring(s, 0)", want: `"abc"`},
+	{sql: "substring(s, 1, 0)", want: `""`},
+	{sql: "substring(s, zero, 2)", want: `"a"`},
 	{sql: "substring(s, -2, 1)", want: `"b"`},
 	{sql: "substring(s, -5, 3)", want: `"a"`},
 	{sql: "substring(s, 3, -2)", want: `"ab"`},
@@ -101,7 +104,7 @@ var stringCases = []callCase{
 	{sql: "split_part('a,b,c', ',', -3)", want: `"a"`},
 	{sql: "split_part('a,b,c', ',', -4)", want: `""`},
 	{sql: "split_part('a,b,c', ',', 4)", want: `""`},
-	{sql: "split_part('a,b,c', ',', 0)", want: `""`},
+	{sql: "split_part('a,b,c', ',', zero)", want: `""`},
 	{sql: "split_part('a,b,c', ',', -9223372036854775808)", want: `""`},
 	{sql: "split_part(s, '', 2)", want: `"b"`},
 	{sql: "split_part('', '', 1)", want: `""`},
@@ -160,7 +163,19 @@ var stringCases = []callCase{
 	{sql: "concat_ws(',')", fails: diag.TypeMismatch},
 }
 
-func TestStringFunctions(t *testing.T) { runCallCases(t, stringCases) }
+// quernStringCases are calls that DuckDB answers and quern stops at on purpose:
+// a 0 in the query as a place that counts from 1 (D-005 in
+// docs/duckdb-differences.md).
+var quernStringCases = []callCase{
+	{sql: "split_part(s, 'b', 0)", fails: diag.ZeroIndex},
+	{sql: "split_part(s, 'b', -0)", fails: diag.ZeroIndex},
+	{sql: "split_part(s, 'b', '0')", fails: diag.ZeroIndex},
+	{sql: "split_part(none, 'b', 0)", fails: diag.ZeroIndex},
+	{sql: "substring(s, 0, 2)", fails: diag.ZeroIndex},
+	{sql: "substr(s, 0, n)", fails: diag.ZeroIndex},
+}
+
+func TestStringFunctions(t *testing.T) { runCallCases(t, slices.Concat(stringCases, quernStringCases)) }
 
 // DuckDB counts the characters of the JSON text (D-013 in
 // docs/duckdb-differences.md).
@@ -181,6 +196,8 @@ func TestStringFunctions_messages(t *testing.T) {
 		"length(mixed)":             "length does not take a column that mixes types: it counts the characters of a text or the elements of a list",
 		"concat_ws(',', lists)":     "concat_ws does not take a list of lists (VARCHAR[][])",
 		"split_part(s, 'b', false)": "split_part does not take (VARCHAR, VARCHAR, BOOLEAN): write split_part(text, separator, n)",
+		"split_part(s, 'b', 0)":     "split_part counts from 1, so there is no part 0: 1 is the first part, and -1 the last",
+		"substr(s, 0, 2)":           "substr counts from 1, so with a start of 0 the result has one character less than the length: 1 is the first character, and left(text, length) needs no start",
 	} {
 		_, _, err := runCall(t, sql)
 		if err == nil || err.Error() != want {

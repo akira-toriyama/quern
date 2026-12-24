@@ -186,7 +186,15 @@ func TestPlaces_DuckDB(t *testing.T) {
 			fmt.Sprintf("right(%s, %s)", s, a), fmt.Sprintf("split_part(%s, 'b', %s)", s, a), fmt.Sprintf("split_part(%s, '', %s)", s, a),
 		} {
 			want, _ := json.Marshal(row[3+i])
-			if got, _, err := runCall(t, sql); err != nil || got != string(want) {
+			got, _, err := runCall(t, sql)
+			// The place 0 of these three is an error in quern (D-005).
+			if a == "0" && (i == 0 || i >= 4) {
+				if err == nil || asDiag(t, err).Kind != diag.ZeroIndex {
+					t.Errorf("%s: quern gives %s (%v), want the error %s", sql, got, err, diag.ZeroIndex)
+				}
+				continue
+			}
+			if err != nil || got != string(want) {
 				t.Errorf("%s: quern gives %s (%v), DuckDB %s", sql, got, err, want)
 			}
 		}
@@ -237,6 +245,10 @@ func TestRegexpSyntax_DuckDB(t *testing.T) {
 				if err == nil {
 					t.Errorf("%s: quern gives %s, and DuckDB refuses it", sql, got)
 				}
+			} else if err != nil && row[2+i] == "=" && strings.Contains(err.Error(), "asks for group 1") {
+				// A group that the pattern lacks is an error in quern (D-030). If the
+				// pattern has one, DuckDB gives its text for another of syntaxTexts.
+				continue
 			} else if err != nil || got != string(want) {
 				t.Errorf("%s: quern gives %s (%v), DuckDB %s", sql, got, err, want)
 			}

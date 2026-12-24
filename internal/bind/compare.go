@@ -432,7 +432,7 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 	case value.KindStruct:
 		return nil, diag.Unsupported(e.List.Pos(), "= ANY of an object")
 	case value.KindVarchar:
-		return nil, diag.Errorf(diag.TypeMismatch, "= ANY looks for a value in a list, and %s is a text: x in 'text' looks for a part of a text", listText).At(e.List.Pos())
+		return nil, diag.Errorf(diag.TypeMismatch, "= ANY looks for a value in a list, and %s is a text: contains(%s, part) looks for a part of it", listText, listText).At(e.List.Pos())
 	default:
 		return nil, diag.Errorf(diag.TypeMismatch, "= ANY looks for a value in a list, and %s is %s", listText, a(lt)).At(e.List.Pos())
 	}
@@ -465,26 +465,28 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 	return out, nil
 }
 
-// inText binds `x in 'text'`, which DuckDB reads as contains('text', x).
-func (b *binder) inText(e *ast.InText) (plan.Expr, error) {
+// inText is the error for `x in 'text'`. DuckDB reads it as contains('text', x),
+// and the parentheses of a list are missing far more often than such a search is
+// meant (D-033 in docs/duckdb-differences.md). It refuses an x that is no text.
+func (b *binder) inText(e *ast.InText) error {
 	x, err := b.operand(e.X)
 	if err != nil {
-		return nil, err
+		return err
 	}
+	xText, text := textOf(b.sql, e.X.Pos()), textOf(b.sql, e.Text.Span)
 	if !textual(x.Type()) {
-		// The parentheses of a list are missing more often than a search in a
-		// text is meant.
-		at := e.Text.Span
-		return nil, diag.Errorf(diag.TypeMismatch, "%s in %s looks for a text inside the text %s, and %s is %s: a list of values is in parentheses",
-			textOf(b.sql, e.X.Pos()), textOf(b.sql, at), textOf(b.sql, at), textOf(b.sql, e.X.Pos()), a(x.Type())).
-			At(e.Span).
-			WithHint(rewrite(b.sql, at, "("+textOf(b.sql, at)+")"))
+		err := diag.Errorf(diag.TypeMismatch, "%s in %s looks for a text inside the text %s, and %s is %s: a list of values is in parentheses",
+			xText, text, text, xText, a(x.Type()))
+		return err.At(e.Span).WithHint(rewrite(b.sql, e.Text.Span, "("+text+")"))
 	}
-	if x, err = b.convert(x, value.VarcharType, nil); err != nil {
-		return nil, err
+	not := ""
+	if e.Not {
+		not = "not "
 	}
-	text := &plan.Const{Span: e.Text.Span, Value: value.Varchar(e.Text.Text), Typ: value.VarcharType}
-	return &plan.InText{Span: e.Span, X: x, Text: text, Negated: e.Not}, nil
+	return diag.Errorf(diag.SQLSyntax, "%s %sin %s looks for %s inside the text %s, where a part of it and an empty text are found too: a list of values is in parentheses, and %scontains(%s, %s) is the search",
+		xText, not, text, xText, text, not, text, xText).
+		At(e.Span).
+		WithHint(rewrite(b.sql, e.Text.Span, "("+text+")"))
 }
 
 // textual reports whether DuckDB passes a value of the type t where a function
