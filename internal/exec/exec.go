@@ -65,6 +65,10 @@ func execute(q *plan.Query, in value.Table, zone *time.Location) (*Result, *run,
 	if r.matched < 0 {
 		r.matched = len(out.vals)
 	}
+	r.shown = make([]int, len(out.vals))
+	for i := range r.shown {
+		r.shown[i] = out.input(i)
+	}
 	return &Result{
 		Table:    value.Table{Columns: q.Root.Columns(), Rows: out.vals, Zone: zone},
 		Matched:  r.matched,
@@ -109,6 +113,7 @@ type run struct {
 	kept    []int
 	null    []int
 	order   *plan.Sort
+	shown   []int
 	// ofQuery are the errors of constants, which are not about a row.
 	ofQuery []error
 }
