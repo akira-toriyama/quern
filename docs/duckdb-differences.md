@@ -660,9 +660,9 @@ quern   error type-mismatch
 - Date: 2026-12-23
 - Reason: `user` is a common key, and quern has no session with a user. In DuckDB, a query for a `user` that no row has
   silently compares the name `duckdb`.
-- If the key is in the data, both read the key, except in `= any(user)`, in `from stdin, unnest(user)`, and in a
-  subquery whose own `FROM` does not have the key, such as `(select user)`. There DuckDB reads the session, even if the
-  name has double quotes, and quern reads the key. `stdin.user` is the key in both.
+- If the key is in the data, both read the key, except in `= any(user)`, in a function in `FROM`, such as `unnest(user)`
+  or `json_each(user)`, and in a subquery whose own `FROM` does not have the key, such as `(select user)`. There DuckDB
+  reads the session, even if the name has double quotes, and quern reads the key. `stdin.user` is the key in both.
 - The same holds for `session_user`, `current_user`, `current_role`, `current_schema` and `current_catalog`.
   `current_date`, `current_timestamp` and the like are not affected.
 
@@ -1015,8 +1015,8 @@ quern   [{"t":null}]
 - quern stops with `conversion` if a row fails there. With `try_cast`, as the hint shows, the query gives the result of
   DuckDB.
 - One such part is the `and` in `(a and b) or a`. Another is the rest of a list after `in`, if the value and one element
-  are the same constant. If that `in` is the condition of `WHERE` and the constant is the first element, quern runs the
-  query too: `in` stops there at the first element that is equal, as in DuckDB.
+  are the same constant. If that `in` is the condition of `WHERE` and the constant stands before the conversion, quern
+  runs the query too: `in` stops there at the first element that is equal, as in DuckDB.
 
 ```text
 input   [{"id":"r1","x":"2026-01-08"},{"id":"r2","x":"no"}]
