@@ -16,8 +16,8 @@ import (
 )
 
 // The tests of this file hold the aggregates against the pinned DuckDB. A query
-// cannot call them yet, so testdata/parity has no case for them, and
-// scripts/parity.sh does not run this package:
+// cannot call them yet, so testdata/parity has no case for them.
+// scripts/parity.sh runs this package with the others under internal/:
 //
 //	go test -tags parity ./internal/fn/
 
@@ -47,25 +47,27 @@ func aggSQL(c aggCall, col aggColumn) string {
 }
 
 // aggAnswers returns the type and the text that DuckDB gives for each query. One
-// process runs them all.
+// process runs them all, and reads them from its standard input: the 999 queries
+// of TestAggregates_EveryType are 163 KB together, and one argument of a command
+// is at most 128 KiB on Linux.
 func aggAnswers(t *testing.T, db *oracle.DuckDB, queries []string) [][2]string {
 	t.Helper()
-	numbered := make([]string, len(queries))
+	asked := make([]oracle.Query, len(queries))
 	for i, sql := range queries {
-		numbered[i] = fmt.Sprintf("select %d as i, t, v from (%s)", i, sql)
+		asked[i] = oracle.Query{JSON: `[{"a":1}]`, SQL: sql}
 	}
-	res, err := db.Run(t.Context(), oracle.Query{JSON: `[{"a":1}]`, SQL: "select t, v from (" + strings.Join(numbered, " union all ") + ") order by i"})
-	if err != nil || res.Err != "" {
-		t.Fatalf("DuckDB refused a query that quern runs: %v %s", err, res.Err)
-	}
-	if len(res.Rows) != len(queries) {
-		t.Fatalf("DuckDB gave %d rows for %d queries", len(res.Rows), len(queries))
+	results, err := db.RunAll(t.Context(), asked)
+	if err != nil {
+		t.Fatal(err)
 	}
 	answers := make([][2]string, len(queries))
-	for i, row := range res.Rows {
+	for i, res := range results {
+		if res.Err != "" || len(res.Rows) != 1 {
+			t.Fatalf("DuckDB refused a query that quern runs, or did not give one row for it (%d):\n%s\n%s", len(res.Rows), queries[i], res.Err)
+		}
 		for j := range answers[i] {
-			if err := json.Unmarshal(row[j], &answers[i][j]); err != nil {
-				t.Fatalf("%s: %v", row[j], err)
+			if err := json.Unmarshal(res.Rows[0][j], &answers[i][j]); err != nil {
+				t.Fatalf("%s: %v", res.Rows[0][j], err)
 			}
 		}
 	}
