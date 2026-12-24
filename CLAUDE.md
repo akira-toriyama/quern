@@ -19,6 +19,8 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。動く SQL の�
 - `cmd/quern/main.go` — `os.Exit(cli.Execute())` だけ。
 - `internal/cli` — 引数、stream、exit code の契約、help。exit code は定数で、`quern --help` がその定数から出す。
 - `quern.go` — library の入口。段をつなぐだけで、process のこと（引数、環境変数、exit code）を知らない。
+- `suggest.go` — エラーの `hint` の SQL を、出す前に `parse` と `bind` に通す。そこで止まる hint は出さず、止まった
+  理由を文に続ける。行は流さない。段どうしは import しないので、全部の段を呼べるここに置く。
 - 段: `parse` は SQL を構文木（`ast`）にする。`load` は JSON を読み、型を決める。`bind` は名前と型を解決して `plan` を
   作る。`exec` は `plan` を行に流し、知らせを出す。`render` は結果を TSV か JSON にする。
 - 部品: `fn` は関数の表、`value` は型と値、`diag` はエラーと知らせの種類、`hint` は近い名前と値の候補、`keyword` は
