@@ -3,7 +3,7 @@
 quern is not a database. It reads JSON from standard input once and answers one query. This page lists what follows from
 that, and from JSON itself: what happens, when, what quern says about it, and what to do.
 
-Beside lines of plain text, such as the number of rows, quern says one of three things:
+quern says one of three things:
 
 - An [error](design.md#errors) stops the query. It says what cannot be done, and usually what to type.
 - One of seven [warnings](design.md#warnings) comes with the result. They cover what most often leads to a wrong answer.

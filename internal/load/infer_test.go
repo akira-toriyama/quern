@@ -125,6 +125,7 @@ func TestRead_Exclude(t *testing.T) {
 }
 
 // What --describe can say about why a column has its type.
+// bite-exempt: pins the counts as they are; the change to it only drops one that nothing read
 func TestRead_Seen(t *testing.T) {
 	in := load(t, `[{"d":"2026-12-16T08:00:00.123456789Z","n":9007199254740993,"v":1},
 		{"d":"2026-12-16 08:00:00+09:00","n":0.5},
