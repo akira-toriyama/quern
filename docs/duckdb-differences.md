@@ -328,8 +328,8 @@ quern   [{"id":"a"}]
 - A column of whole numbers is a `BIGINT` in the same cases as in DuckDB, and otherwise a `HUGEINT`. A column with a
   number outside the range of `HUGEINT`, or with a decimal number, is a `DOUBLE`, as in DuckDB. When a query then uses a
   rounded number, quern [says so](limits.md#numbers).
-- A `HUGEINT` and a decimal number in the query are compared without rounding. DuckDB converts both to a `DECIMAL` of 38
-  digits, and stops if a value does not fit.
+- A `HUGEINT` and a `DECIMAL`, such as `0.5` in the query, are compared without rounding. DuckDB converts both to a
+  `DECIMAL` of 38 digits, and stops if a value does not fit.
 
 ```text
 input   [{"id":18446744073709551617,"x":1},{"id":18446744073709551616,"x":2},{"id":5,"x":3}]
@@ -470,9 +470,10 @@ quern   [{"m":"x"}]
   `TIMESTAMP` if every value has the same one of three forms: `YYYY-MM-DD HH:MM:SS`, that form with a fraction, or
   `YYYY-MM-DDTHH:MM:SS`. As in DuckDB, the other numbers can have one digit: `2026-1-6` is a date. Any other date is a
   string.
-- A time with an offset is a string if its year does not have four digits. Any other is read as in DuckDB, except one
-  with a space in front and a month of one digit. DuckDB drops the offset there: it reads
-  `" 2026-1-6T09:05:00+09:00"` as `00:05:00` without an offset. quern keeps the offset.
+- A time with an offset is a string if its year does not have four digits. Any other is read as in DuckDB, except in a
+  column where every value has a space in front and a month of one digit. quern keeps the offset there. DuckDB reads
+  `" 2026-1-6T09:05:00+09:00"` as `00:05:00` without an offset, and as a string if it has a space in place of the `T`
+  or no seconds.
 - Times without a date, and UUIDs, are read as in DuckDB.
 - quern decides the type and the format from all rows at once, and DuckDB from
   [2,048 rows at a time](duckdb-2.0.1.md#input-of-more-than-2048-rows).
@@ -659,8 +660,9 @@ quern   error type-mismatch
 - Date: 2026-12-23
 - Reason: `user` is a common key, and quern has no session with a user. In DuckDB, a query for a `user` that no row has
   silently compares the name `duckdb`.
-- If the key is in the data, both read the key, except inside a subquery and in `= any(user)`. There DuckDB reads the
-  session, even if the name has double quotes, and quern reads the key. `stdin.user` is the key in both.
+- If the key is in the data, both read the key, except in `= any(user)`, in `from stdin, unnest(user)`, and in a
+  subquery whose own `FROM` does not have the key, such as `(select user)`. There DuckDB reads the session, even if the
+  name has double quotes, and quern reads the key. `stdin.user` is the key in both.
 - The same holds for `session_user`, `current_user`, `current_role`, `current_schema` and `current_catalog`.
   `current_date`, `current_timestamp` and the like are not affected.
 
@@ -972,11 +974,11 @@ quern   [{"id":1},{"id":2}]
 
 - Kind: stop
 - Date: 2026-12-23
-- Reason: the number is meant for a column of the result. DuckDB also counts the columns that only `ORDER BY` uses. In
-  `select id from stdin order by lane, 2`, the `2` is `lane` once more, and with `order by 2 desc, lane` the rows
-  come in descending order of `lane`.
-- A number that is larger than the number of columns is an error. In DuckDB it is one too if `ORDER BY` uses no other
-  column than those of the result.
+- Reason: the number is meant for a column of the result. DuckDB also counts what only `ORDER BY` has, a column or a
+  calculation. In `select id from stdin order by lane, 2`, the `2` is `lane` once more, and with `order by 2 desc, lane`
+  the rows come in descending order of `lane`.
+- A number that is larger than the number of columns is an error. In DuckDB it is one too if everything else in
+  `ORDER BY` is a column of the result.
 
 ```text
 input   [{"id":1,"lane":"b"},{"id":2,"lane":"a"}]
@@ -991,8 +993,8 @@ quern   error column-not-found
 - Date: 2026-12-23
 - Reason: the time zone database dropped these 13 names in 2020, such as `SystemV/EST5EDT`. DuckDB still has them, and
   quern would have to carry their rules itself.
-- With `%Z`, `strptime` stops at such a name, and `try_strptime` gives NULL. Write `EST5EDT` instead: quern reads it,
-  and in DuckDB both names give the same time.
+- With `%Z`, `strptime` stops at such a name, and `try_strptime` gives NULL. For `SystemV/EST5EDT`, write `EST5EDT`:
+  quern reads it, and in DuckDB both names give the same time.
 
 ```text
 input   [{"d":"2026-07-06 09:05:00 SystemV/EST5EDT"}]
@@ -1012,9 +1014,9 @@ quern   [{"t":null}]
   is no reason to write such a part, so quern does not look for one.
 - quern stops with `conversion` if a row fails there. With `try_cast`, as the hint shows, the query gives the result of
   DuckDB.
-- One such part is the `and` in `(a and b) or a`. Another is the rest of a list after `in`, if the value and an element
-  before it are the same constant. In `WHERE` the second one runs in quern too, because `in` stops there at the first
-  element that is equal, as in DuckDB.
+- One such part is the `and` in `(a and b) or a`. Another is the rest of a list after `in`, if the value and one element
+  are the same constant. If that `in` is the condition of `WHERE` and the constant is the first element, quern runs the
+  query too: `in` stops there at the first element that is equal, as in DuckDB.
 
 ```text
 input   [{"id":"r1","x":"2026-01-08"},{"id":"r2","x":"no"}]
@@ -1077,7 +1079,7 @@ quern   [{"id":1,"m":false},{"id":2,"m":false}]
 - Kind: add
 - Date: 2026-12-23
 - Reason: DuckDB reads `= any(…)` as a subquery, and says that an alias of one is "not yet supported" in another item of
-  the select list. In `where` and `order by` it takes the alias.
+  the select list and in a calculation in `order by`. In `where`, and alone in `order by`, it takes the alias.
 - `list_contains(tags, 'x') as hit, not hit as miss` runs in both.
 
 ```text
@@ -1091,8 +1093,9 @@ quern   [{"id":1,"hit":true,"miss":false},{"id":2,"hit":false,"miss":true}]
 
 - Kind: change
 - Date: 2026-12-23
-- Reason: DuckDB calculates this average in one way with `GROUP BY` and in another without it, and the last digit can
-  differ. quern always gives the result without `GROUP BY`.
+- Reason: DuckDB has two ways to calculate this average, and the last digit can differ. One is for a plain `avg(x)`
+  without `GROUP BY`. The other is for `GROUP BY`, and for an `avg` with `distinct`, `order by`, `filter` or `over`.
+  quern always calculates in the first way.
 - A number with a decimal point in the query is a `DECIMAL`, and so is a calculation with it and whole numbers, such as
   `n * 0.1`. A column of the input is a `DOUBLE` if it has decimal numbers, and its average is that of DuckDB.
 

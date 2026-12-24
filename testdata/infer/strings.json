@@ -195,9 +195,9 @@
   },
   {
     "name": "a-time-with-an-offset-after-a-space-and-a-month-of-one-digit",
-    "input": [{"a": " 2026-1-6T09:05:00+09:00", "b": "2026-1-6T09:05:00+09:00", "c": " 2026-01-06T09:05:00+09:00"}],
-    "types": ["a TIMESTAMP WITH TIME ZONE", "b TIMESTAMP WITH TIME ZONE", "c TIMESTAMP WITH TIME ZONE"],
+    "input": [{"a": " 2026-1-6T09:05:00+09:00", "b": "2026-1-6T09:05:00+09:00", "c": " 2026-01-06T09:05:00+09:00", "d": " 2026-1-6 09:05:00+09:00"}],
+    "types": ["a TIMESTAMP WITH TIME ZONE", "b TIMESTAMP WITH TIME ZONE", "c TIMESTAMP WITH TIME ZONE", "d TIMESTAMP WITH TIME ZONE"],
     "differs": "D-014",
-    "duckdb": ["a TIMESTAMP", "b TIMESTAMP WITH TIME ZONE", "c TIMESTAMP WITH TIME ZONE"]
+    "duckdb": ["a TIMESTAMP", "b TIMESTAMP WITH TIME ZONE", "c TIMESTAMP WITH TIME ZONE", "d VARCHAR"]
   }
 ]

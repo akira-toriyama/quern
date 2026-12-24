@@ -686,6 +686,14 @@
     "duckdb": "select id from stdin where 'web' = any(stdin.user)"
   },
   {
+    "name": "user-that-is-a-list-inside-unnest",
+    "input": [{"id": 1, "user": ["web"]}, {"id": 2, "user": ["b"]}],
+    "sql": "select id, u from stdin, unnest(user) as t(u)",
+    "expect": "unsupported",
+    "then": "differs: D-021",
+    "duckdb": "select id, u from stdin, unnest(stdin.user) as t(u)"
+  },
+  {
     "name": "default-text-for-a-date",
     "input": [{"id": "a", "due": "2026-12-16"}, {"id": "b", "due": null}],
     "sql": "select id, coalesce(due, '-') as due from stdin",
@@ -1023,6 +1031,13 @@
     "expect": "same"
   },
   {
+    "name": "conversion-before-an-equal-constant-in-where",
+    "input": [{"id": "r1", "x": "2026-01-08"}, {"id": "r2", "x": "no"}],
+    "sql": "select id from stdin where '2026-01-01'::date in (x::date, '2026-01-01'::date)",
+    "expect": "differs: D-038",
+    "error": "conversion"
+  },
+  {
     "name": "key-with-a-quote-in-a-column-of-mixed-types",
     "input": [{"id": 1, "j": {"": 1, "a\"b": 2}}, {"id": 2, "j": "s"}],
     "sql": "select id, j.\"a\"\"b\" as v from stdin",
@@ -1113,9 +1128,24 @@
     "expect": "same"
   },
   {
+    "name": "alias-of-any-in-a-calculation-in-order-by",
+    "input": [{"id": 1, "tags": ["x", "y"]}, {"id": 2, "tags": ["z"]}],
+    "sql": "select id, 'x' = any(tags) as hit from stdin order by not hit desc",
+    "expect": "differs: D-041",
+    "duckdb": "select id, 'x' = any(tags) as hit from stdin order by hit"
+  },
+  {
     "name": "average-of-a-decimal-in-a-group",
     "input": [{"n": 1}, {"n": 2}, {"n": 4}],
     "sql": "select avg(n * 0.1) as a from stdin group by n > 0",
+    "expect": "unsupported",
+    "then": "differs: D-042",
+    "returns": {"columns": ["a"], "rows": [[0.2333333333333333]]}
+  },
+  {
+    "name": "average-of-a-decimal-with-a-filter",
+    "input": [{"n": 1}, {"n": 2}, {"n": 4}],
+    "sql": "select avg(n * 0.1) filter (where n > 0) as a from stdin",
     "expect": "unsupported",
     "then": "differs: D-042",
     "returns": {"columns": ["a"], "rows": [[0.2333333333333333]]}
