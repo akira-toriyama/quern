@@ -30,7 +30,8 @@ type Report struct {
 	Empty int
 	// Kinds counts the errors of quern by their kind, and Problems the cases that
 	// failed by what is wrong. Stops counts the cases at which only one of the two
-	// stopped to convert, by the form of the conversion.
+	// stopped to convert and that did not fail: by the listed difference, or by the
+	// form of the conversion where quern alone stopped.
 	Kinds, Problems, Stops map[string]int
 	// Partitions is how many cases Partition ran on, and Warnings how many warnings
 	// Dropped checked.
@@ -175,7 +176,7 @@ func check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case)
 			report.Problems[v.Class.String()+": "+v.summary()]++
 			continue
 		}
-		if v.Class == DuckDBStops || v.Class == QuernStops {
+		if v.Class == QuernStops {
 			report.Stops[v.Class.String()+": "+c.Failing()]++
 			continue
 		}

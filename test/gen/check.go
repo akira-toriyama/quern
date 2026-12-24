@@ -38,26 +38,25 @@ const (
 	// Mistake: this package made SQL that DuckDB refuses, or expected an error
 	// that DuckDB does not give. It says nothing about quern.
 	Mistake
-	// DuckDBStops and QuernStops: the query has a conversion that fails, only one of
-	// the two stops at it, and docs/duckdb-differences.md does not list the form
-	// (listedStop). Neither gave a wrong answer. DuckDB converts the rows that its
-	// plan gets to, and quern does not follow every step of its optimizer. The
-	// numbers show how often such a form comes up, and a case of them is not a
-	// failure.
-	DuckDBStops
+	// QuernStops: the query has a conversion that fails, DuckDB answers, quern stops
+	// at the conversion, and docs/duckdb-differences.md does not list the form
+	// (listedStop). quern gave no wrong answer: it does not follow every step of
+	// DuckDB's optimizer, which takes out a part that cannot change the result. The
+	// number shows how often such a form comes up, and a case of it is not a failure.
+	// The other way round is ToFix: an answer of quern where DuckDB stops has nothing
+	// to be compared with, and a quern that left a conversion out would give one.
 	QuernStops
 	classes
 )
 
 func (c Class) String() string {
 	return [...]string{
-		"same", "listed difference", "unsupported-syntax", "to fix", "mistake of the generator",
-		"stops in DuckDB alone", "stops in quern alone",
+		"same", "listed difference", "unsupported-syntax", "to fix", "mistake of the generator", "stops in quern alone",
 	}[c]
 }
 
-// Verdict is the class of a case. Problem says what is wrong in a case that is
-// ToFix or a Mistake.
+// Verdict is the class of a case. Problem says what is wrong in a case that
+// fails the run: one that is ToFix, Unsupported or a Mistake.
 type Verdict struct {
 	Class   Class
 	Problem string
@@ -110,8 +109,10 @@ func judge(c *Case, right *oracle.Result, got *compare.Output) Verdict {
 	case open && converts && got.Kind == string(diag.Conversion):
 		v.Class = Same
 	case open && converts && got.Kind == "":
-		if v.Class, v.Stop = DuckDBStops, c.listedStop(false); v.Stop != "" {
+		if v.Stop = c.listedStop(false); v.Stop != "" {
 			v.Class = Listed
+		} else {
+			v.Problem = "quern runs the query, and DuckDB stops to convert\n" + right.Err
 		}
 	case open && right.Err == "" && got.Kind == string(diag.Conversion):
 		if v.Class, v.Stop = QuernStops, c.listedStop(true); v.Stop != "" {

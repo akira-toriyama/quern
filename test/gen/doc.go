@@ -61,9 +61,12 @@
 //   - a listed difference for D-029 (only DuckDB stops, and the query has an AND
 //     in its WHERE) and for D-038 (only quern stops, and the value of an IN is an
 //     element of its list after the conversion);
-//   - one of the two classes "stops in … alone" for any other form. They are no
-//     failures: neither program gave a wrong answer there. The report counts them
-//     by the form of the conversion.
+//   - "to fix" if only DuckDB stops in any other form. Nothing says that the
+//     answer of quern is right there, and a quern that left a conversion out
+//     would give one;
+//   - "stops in quern alone" if only quern stops in any other form. That is no
+//     failure: quern gave no wrong answer. The report counts these cases by the
+//     form of the conversion.
 //
 // Partition and Dropped leave such a query out.
 //
