@@ -2,6 +2,7 @@ package parse
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -250,7 +251,8 @@ func (p *parser) badTest() error {
 	// the next word, as `done is nott true` does, the word is no column, and the
 	// correction of `done = nott true` would be `done = not true`, which leaves
 	// out the rows where done is NULL. So the word is corrected, and IS stays.
-	if t.kind == tokWord && p.stopsAt(asEqual, p.peekAt(n+1).span.Offset+len(equal)-word.Length) {
+	// In a select list the next word can read as an alias: then the one after it stops.
+	if shift := len(equal) - word.Length; t.kind == tokWord && p.stopsAt(asEqual, p.peekAt(n+1).span.Offset+shift, p.peekAt(n+2).span.Offset+shift) {
 		if meant, fixed := p.slipOf(t, afterIs); len(meant) > 0 {
 			err.Message += ". " + p.quote(t) + " is close to " + strings.Join(meant, " and ")
 			err.Hint = fixed
@@ -268,13 +270,13 @@ var afterIs = []string{"not", "null", "true", "false", "distinct"}
 // the query once: the reader corrects nothing, and a reader that corrects
 // nothing does not ask, or a query with an IS in each condition would be read
 // once more for each of them.
-func (p *parser) stopsAt(sql string, offset int) bool {
+func (p *parser) stopsAt(sql string, offset ...int) bool {
 	if p.nested >= maxNested {
 		return false
 	}
 	_, _, err := read(sql, p.refuse, maxNested)
 	stop, _ := errors.AsType[*diag.Error](err)
-	return stop != nil && stop.Span != nil && stop.Span.Offset == offset
+	return stop != nil && stop.Span != nil && slices.Contains(offset, stop.Span.Offset)
 }
 
 // distinctAhead reports that IS [NOT] DISTINCT FROM is next.

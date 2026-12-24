@@ -510,6 +510,7 @@ func TestParse_WrongSQL(t *testing.T) {
 		{"select id from stdin where done «is» nott true", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `nott` is close to NOT", "select id from stdin where done is not true"},
 		{"select id from stdin where done «is» nott null and n = 1", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `nott` is close to NOT", "select id from stdin where done is not null and n = 1"},
 		{"select id from stdin where lane «is» distnct from 'ready'", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `distnct` is close to DISTINCT", "select id from stdin where lane is distinct from 'ready'"},
+		{"select done «is» nott nulll as z from stdin", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `nott` is close to NOT", "select done is distinct from nulll as z from stdin"},
 		{"select id from stdin where done «is» fine", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM", "select id from stdin where done = fine"},
 		// A word that is as close to one keyword as to another gets no hint: the two give other results.
 		{"select id from stdin order by id «dsc»", "expected a comma, ASC, DESC or the next clause after `by id`, found `dsc`. `dsc` is close to ASC and DESC", ""},
