@@ -755,8 +755,6 @@ func operands(e plan.Expr) []plan.Expr {
 		return []plan.Expr{e.X}
 	case *plan.In:
 		return append([]plan.Expr{e.X}, e.List...)
-	case *plan.InText:
-		return []plan.Expr{e.X, e.Text}
 	case *plan.EqualsAny:
 		return []plan.Expr{e.X, e.List}
 	case *plan.Like:

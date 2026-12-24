@@ -252,8 +252,10 @@ func (p *parser) badTest() error {
 	// correction of `done = nott true` would be `done = not true`, which leaves
 	// out the rows where done is NULL. So the word is corrected, and IS stays.
 	// In a select list the next word can read as an alias: then the one after it stops.
-	if shift := len(equal) - word.Length; t.kind == tokWord && p.stopsAt(asEqual, p.peekAt(n+1).span.Offset+shift, p.peekAt(n+2).span.Offset+shift) {
-		if meant, fixed := p.slipOf(t, afterIs); len(meant) > 0 {
+	// A word that the caller knows to be no column is no column either.
+	absent := p.absent != nil && !p.peekAt(n+1).isOp(".") && p.absent(t.text)
+	if shift := len(equal) - word.Length; t.kind == tokWord && (absent || p.stopsAt(asEqual, p.peekAt(n+1).span.Offset+shift, p.peekAt(n+2).span.Offset+shift)) {
+		if meant, fixed, _ := p.slipOf(t, afterIs); len(meant) > 0 {
 			err.Message += ". " + p.quote(t) + " is close to " + strings.Join(meant, " and ")
 			err.Hint = fixed
 			return err
@@ -274,9 +276,27 @@ func (p *parser) stopsAt(sql string, offset ...int) bool {
 	if p.nested >= maxNested {
 		return false
 	}
-	_, _, err := read(sql, p.refuse, maxNested)
+	_, _, err := read(sql, p.known, maxNested)
 	stop, _ := errors.AsType[*diag.Error](err)
 	return stop != nil && stop.Span != nil && slices.Contains(offset, stop.Span.Offset)
+}
+
+// stops returns the offset where the query sql, read as it is, stops: its length
+// if it is read to the end, and -1 if nothing says where. Like stopsAt, it reads
+// the query once.
+func (p *parser) stops(sql string) int {
+	if p.nested >= maxNested {
+		return -1
+	}
+	_, _, err := read(sql, p.known, maxNested)
+	stop, isError := errors.AsType[*diag.Error](err)
+	switch {
+	case err == nil:
+		return len(sql)
+	case isError && stop.Span != nil:
+		return stop.Span.Offset
+	}
+	return -1
 }
 
 // distinctAhead reports that IS [NOT] DISTINCT FROM is next.
@@ -540,7 +560,7 @@ func (p *parser) between(start int, isNot bool) error {
 	p.accept("asymmetric")
 	at = p.peek().span.Offset
 	if _, bad := p.operand(); bad != nil {
-		return err
+		return p.dateOr(bad, err)
 	}
 	low := p.sql[at:p.end]
 	if !p.accept("and") {
@@ -548,13 +568,24 @@ func (p *parser) between(start int, isNot bool) error {
 	}
 	at = p.peek().span.Offset
 	if _, bad := p.operand(); bad != nil {
-		return err
+		return p.dateOr(bad, err)
 	}
 	high := p.sql[at:p.end]
 	if isNot {
 		return err.WithHint(p.rewrite(p.since(start), "("+left+" < "+low+" or "+left+" > "+high+")"))
 	}
 	return err.WithHint(p.rewrite(p.since(start), "("+left+" >= "+low+" and "+left+" <= "+high+")"))
+}
+
+// dateOr returns bad, the error of an operand of BETWEEN, if it is the one for a
+// date without its quotes, and else err, the error for BETWEEN. With the quotes
+// the query is read, and without them the other way to write BETWEEN is of no
+// use.
+func (p *parser) dateOr(bad error, err *diag.Error) error {
+	if de, ok := errors.AsType[*diag.Error](bad); ok && de == p.undated {
+		return bad
+	}
+	return err
 }
 
 // list reads the entries up to the closing parenthesis. open, the opening one,
@@ -850,6 +881,8 @@ func (p *parser) name() (ast.Expr, error) {
 		return nil, cannot(t.span, ownSyntax["interval"][0], ownSyntax["interval"][1])
 	case (word == "cast" || word == "try_cast") && after.isOp("("):
 		return p.cast()
+	case word == "extract" && after.isOp("("):
+		return nil, p.extract(t)
 	case ownSyntax[word][0] != "" && after.isOp("("):
 		return nil, cannot(t.span, ownSyntax[word][0], ownSyntax[word][1])
 	}
@@ -865,6 +898,23 @@ func (p *parser) name() (ast.Expr, error) {
 		return nil, diag.Errorf(diag.SQLSyntax, "%s is a keyword and not a function: quern --help lists the functions", strings.ToUpper(t.text)).At(t.span)
 	}
 	return p.column()
+}
+
+// extract is the error for EXTRACT, the token t, which is next. Its advice is
+// about the column of the query where EXTRACT has one, as in extract(year from
+// updated), and else about an example.
+func (p *parser) extract(t token) *diag.Error {
+	instead := ownSyntax["extract"][1]
+	if p.peekAt(3).is("from") && isColumn(p.peekAt(4)) {
+		last := 4
+		for p.peekAt(last+1).isOp(".") && p.peekAt(last+2).isName() {
+			last += 2
+		}
+		if p.peekAt(last + 1).isOp(")") {
+			instead = strings.ReplaceAll(instead, "due", p.text(p.at+4, p.at+last+1))
+		}
+	}
+	return cannot(t.span, ownSyntax["extract"][0], instead)
 }
 
 // column reads a name and the names after its dots.
@@ -900,15 +950,15 @@ func (p *parser) call() (ast.Expr, error) {
 	case arg.isOp("*") && p.peekAt(1).isOp(")"):
 		at := t.span.Cover(p.peekAt(1).span)
 		if t.is("count") {
-			return nil, p.counting(at)
+			return nil, p.counting(at, p.at+1)
 		}
 		return nil, cannot(at, "read a function of * ("+t.text+"(*))", columnByColumn)
 	case t.is("count") && arg.isOp(")"):
 		// DuckDB counts the rows for count() too.
-		return nil, p.counting(t.span.Cover(arg.span))
+		return nil, p.counting(t.span.Cover(arg.span), p.at)
 	case t.is("count") && arg.kind == tokNumber && p.peekAt(1).isOp(")"):
 		// A number is never NULL, so count(1) counts the rows.
-		return nil, p.counting(t.span.Cover(p.peekAt(1).span))
+		return nil, p.counting(t.span.Cover(p.peekAt(1).span), p.at+1)
 	case p.acceptOp(")"):
 		if t.is("coalesce") || t.is("nullif") {
 			return nil, diag.Errorf(diag.SQLSyntax, "%s needs an argument: write the values in the parentheses, as in %s(a, b)", t.text, strings.ToLower(t.text)).At(p.since(t.span.Offset))

@@ -62,8 +62,6 @@ func (c compiler) compile(e plan.Expr) (evaluator, error) {
 		})
 	case *plan.In:
 		return c.in(e, false)
-	case *plan.InText:
-		return c.inText(e)
 	case *plan.EqualsAny:
 		return c.equalsAny(e)
 	case *plan.Like:
@@ -159,8 +157,6 @@ func foldable(e plan.Expr) bool {
 		return all(e.X)
 	case *plan.In:
 		return all(e.X) && all(e.List...)
-	case *plan.InText:
-		return all(e.X, e.Text)
 	case *plan.Like:
 		return all(e.X, e.Pattern) && (e.Escape == nil || all(e.Escape))
 	case *plan.Call:
@@ -300,7 +296,7 @@ func (c compiler) cast(e *plan.Cast) (evaluator, error) {
 				de.Message = "in " + of + ", " + de.Message
 			}
 			de.Message += otherForm(from, e.To, of)
-			de.Hint = c.instead(e.Span, func(string) string { return tried })
+			de.Hint = c.everyCast(e, tried)
 		case constant(e.X):
 			// The query has a text where the values beside it ask for another type.
 			de.Message += ", the type that the query needs there"
@@ -308,7 +304,7 @@ func (c compiler) cast(e *plan.Cast) (evaluator, error) {
 		default:
 			de.Message = "in " + of + ", " + de.Message + ", the type that the query needs there"
 			if named(e.To) {
-				de.Hint = c.instead(e.Span, func(string) string { return tried })
+				de.Hint = c.everyCast(e, tried)
 			}
 		}
 		return value.Null, de
@@ -317,6 +313,57 @@ func (c compiler) cast(e *plan.Cast) (evaluator, error) {
 		eval = c.once(eval)
 	}
 	return eval, nil
+}
+
+// everyCast returns the query with tried in place of e, and of every other cast
+// that converts the same text to the same type in the same way, written or not.
+// The value that stops one of them stops the next, so a query with only the first
+// one corrected would stop again. It is "" when the query has no such text.
+func (c compiler) everyCast(e *plan.Cast, tried string) string {
+	text := c.text(e.Span)
+	if text == "" {
+		return ""
+	}
+	at := []diag.Span{e.Span}
+	var look func(x plan.Expr)
+	look = func(x plan.Expr) {
+		if cast, ok := x.(*plan.Cast); ok && cast.Implicit == e.Implicit && !cast.Try && !constant(cast.X) &&
+			cast.To.String() == e.To.String() && c.text(cast.Span) == text && c.text(cast.X.Pos()) == c.text(e.X.Pos()) &&
+			!slices.Contains(at, cast.Span) {
+			at = append(at, cast.Span)
+		}
+		for _, part := range operands(x) {
+			look(part)
+		}
+	}
+	for n := c.run.query.Root; n != nil; {
+		switch node := n.(type) {
+		case *plan.Filter:
+			look(node.Cond)
+			n = node.Input
+		case *plan.Sort:
+			for _, key := range node.Keys {
+				look(key.Expr)
+			}
+			n = node.Input
+		case *plan.Project:
+			for _, item := range node.Items {
+				look(item.Expr)
+			}
+			n = node.Input
+		case *plan.Limit:
+			n = node.Input
+		default:
+			n = nil
+		}
+	}
+	// The last one first, so that the places of the others stay right.
+	slices.SortFunc(at, func(a, b diag.Span) int { return b.Offset - a.Offset })
+	sql := c.run.query.SQL
+	for _, span := range at {
+		sql = sql[:span.Offset] + tried + sql[span.End():]
+	}
+	return sql
 }
 
 // otherForm says how to read a text as a date or a time that is not in the form
@@ -632,19 +679,6 @@ func (c compiler) in(e *plan.In, lazy bool) (evaluator, error) {
 	}, nil
 }
 
-func (c compiler) inText(e *plan.InText) (evaluator, error) {
-	args, err := c.compileAll(e.X, e.Text)
-	if err != nil {
-		return nil, err
-	}
-	return map2(args[0], args[1], func(x, text value.Value) value.Value {
-		if x.IsNull() || text.IsNull() {
-			return value.Null
-		}
-		return value.Boolean(strings.Contains(text.Str(), x.Str()) != e.Negated)
-	}), nil
-}
-
 func (c compiler) equalsAny(e *plan.EqualsAny) (evaluator, error) {
 	args, err := c.compileAll(e.X, e.List)
 	if err != nil {
@@ -695,7 +729,11 @@ func (c compiler) call(e *plan.Call) (evaluator, error) {
 		if err != nil {
 			de := located(err, e.Span)
 			if e.Func.Name == "strptime" && de.Kind == diag.Conversion && de.Hint == "" && *de.Span == e.Span {
-				de.Hint = c.instead(e.Span, func(call string) string { return "try_" + call })
+				// A format without a % fits no text, so try_strptime would run and give
+				// NULL for every row. The message says what a format is made of.
+				if format, ok := constantText(e.Args[len(e.Args)-1]); !ok || strings.Contains(format, "%") {
+					de.Hint = c.instead(e.Span, func(call string) string { return "try_" + call })
+				}
 				if of := c.text(e.Args[0].Pos()); of != "" && !constant(e.Args[0]) {
 					de.Message = "in " + of + ", " + de.Message
 				}
@@ -707,6 +745,24 @@ func (c compiler) call(e *plan.Call) (evaluator, error) {
 		}
 		return v, nil
 	}, nil
+}
+
+// constantText returns the text that e is for every row, and false if it is no
+// such text.
+func constantText(e plan.Expr) (string, bool) {
+	for {
+		switch x := e.(type) {
+		case *plan.Cast:
+			e = x.X
+		case *plan.Const:
+			if x.Value.IsNull() || x.Value.Kind() != value.KindVarchar {
+				return "", false
+			}
+			return x.Value.Str(), true
+		default:
+			return "", false
+		}
+	}
 }
 
 // arguments computes an argument of a call when the function asks for it.

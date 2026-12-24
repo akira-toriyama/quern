@@ -330,10 +330,6 @@ func rebuilt(e plan.Expr, change func(plan.Expr) plan.Expr) plan.Expr {
 			out.List[i] = change(entry)
 		}
 		return &out
-	case *plan.InText:
-		out := *e
-		out.X, out.Text = change(e.X), change(e.Text)
-		return &out
 	case *plan.EqualsAny:
 		out := *e
 		out.X, out.List = change(e.X), change(e.List)
@@ -494,8 +490,6 @@ func (r *reading) filled(row []value.Value) (v value.Value, unlike bool, err err
 	case *plan.Compare:
 		return value.Boolean(e.Op == plan.Ne), false, nil
 	case *plan.In:
-		return value.Boolean(e.Negated), false, nil
-	case *plan.InText:
 		return value.Boolean(e.Negated), false, nil
 	case *plan.Like:
 		return value.Boolean(e.Negated), false, nil
@@ -845,7 +839,7 @@ func (d *drops) listContains(t *test, e *plan.EqualsAny) string {
 func (d *drops) operands(t *test) (diag.Span, string, plan.Expr) {
 	at := t.part.at
 	switch t.expr.(type) {
-	case *plan.Compare, *plan.In, *plan.InText, *plan.Like, *plan.EqualsAny:
+	case *plan.Compare, *plan.In, *plan.Like, *plan.EqualsAny:
 	default:
 		return at, "", nil // a call can have another answer for coalesce than for NULL
 	}

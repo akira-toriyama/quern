@@ -364,7 +364,7 @@ func TestBind_ExpressionErrors(t *testing.T) {
 			"there is no function startswith: write starts_with(text, prefix)",
 			"select id, starts_with(lane, 'a') from stdin", []string{"starts_with"}},
 		{"select id, «count»(id) from stdin", "unsupported-syntax",
-			"quern cannot compute one value from many rows (count) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 3 (read 10)\". where a is not null finds the rows that count(a) counts",
+			"quern cannot compute one value from many rows (count) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 3 (read 10)\". where id is not null finds the rows that count(id) counts",
 			"", nil},
 		{"select id, «len(n)» from stdin", "type-mismatch",
 			"len does not take (BIGINT): it counts the elements of one list or the characters of one text",

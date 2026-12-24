@@ -64,7 +64,7 @@ func (p *parser) mended(sql string) (fixed string, reader *parser, stop *diag.Er
 	longest := 4*len(p.sql) + 1000
 	for range maxFixes {
 		var err error
-		if reader, _, err = read(sql, p.refuse, p.nested+1); err == nil {
+		if reader, _, err = read(sql, p.known, p.nested+1); err == nil {
 			if stop = reader.refusedCall(); stop != nil {
 				return "", reader, stop
 			}
@@ -227,7 +227,7 @@ func (p *parser) groupedBy(parts map[string][2]int) string {
 		case only.is("all"):
 			for _, item := range items {
 				// What does not run here is an aggregate, and ALL is what is none.
-				if one, _, err := read(joined("select", p.text(item[0], item[1])), p.refuse, maxNested); err == nil && one.refusedCall() == nil {
+				if one, _, err := read(joined("select", p.text(item[0], item[1])), p.known, maxNested); err == nil && one.refusedCall() == nil {
 					by = append(by, p.text(item[0], item[1]))
 				}
 			}
@@ -273,9 +273,11 @@ func (p *parser) entries(from, to int) [][2]int {
 }
 
 // counting is the error for count(*), and for the count() and count(1) at at that
-// count the rows too. The line on stderr with the number of rows has the answer,
-// if the query has no groups.
-func (p *parser) counting(at diag.Span) *diag.Error {
+// count the rows too. closing is the index of its closing parenthesis. The line
+// on stderr with the number of rows has the answer, if the query has no groups.
+// The condition of a FILTER after it goes into the WHERE of the query that the
+// message has: without it, that query would count other rows.
+func (p *parser) counting(at diag.Span, closing int) *diag.Error {
 	what := "count rows (" + strings.ToLower(strings.Join(strings.Fields(p.sql[at.Offset:at.End()]), "")) + ")"
 	parts := p.parts(0, len(p.tokens)-1)
 	if _, ok := parts["group"]; ok {
@@ -286,12 +288,39 @@ func (p *parser) counting(at diag.Span) *diag.Error {
 		// It counts the rows that its own condition finds, which DuckDB refuses too.
 		return cannot(at, what, instead)
 	}
-	sql := joined("select 1", p.clauseText(parts, "from"), p.clauseText(parts, "where"), "limit 1")
+	where, moved := p.clauseText(parts, "where"), ""
+	if filter := p.filterAfter(closing); filter != "" {
+		moved = ". The condition of FILTER is in its WHERE"
+		if strings.Count(strings.ToLower(p.sql), "filter") > 1 {
+			moved += ", and each FILTER needs a run of its own"
+		}
+		if where != "" {
+			where = "where (" + p.text(parts["where"][0]+1, parts["where"][1]) + ") and (" + filter + ")"
+		} else {
+			where = "where " + filter
+		}
+	}
+	sql := joined("select 1", p.clauseText(parts, "from"), where, "limit 1")
 	fixed, _, stop := p.mended(sql)
 	if fixed == "" || isCommand(fixed) {
 		return cannot(at, what, instead+afterThat(stop))
 	}
-	return cannot(at, what, instead+", after: "+fixed)
+	return cannot(at, what, instead+", after: "+fixed+moved)
+}
+
+// filterAfter returns the condition of the `filter (where …)` that follows the
+// token at index closing, or "".
+func (p *parser) filterAfter(closing int) string {
+	at := func(i int) token { return p.tokens[min(i, len(p.tokens)-1)] }
+	open := closing + 2
+	if !at(closing+1).is("filter") || !at(open).isOp("(") {
+		return ""
+	}
+	first := open + 1
+	if at(first).is("where") {
+		first++
+	}
+	return p.text(first, p.closes(open))
 }
 
 // distinctRows is the error for SELECT DISTINCT. word is the token DISTINCT.
@@ -312,7 +341,7 @@ func (p *parser) distinctRows(word token) *diag.Error {
 	if _, ok := parts["order"]; ok || parts["select"][1] == 0 {
 		return leftIn()
 	}
-	_, q, err := read(joined("select", p.text(p.at+1, parts["select"][1])), nil, p.nested+1)
+	_, q, err := read(joined("select", p.text(p.at+1, parts["select"][1])), known{}, p.nested+1)
 	if err != nil {
 		return leftIn()
 	}

@@ -99,6 +99,16 @@
       }
     },
     {
+      "name": "text-beside-a-number-twice",
+      "input": "texts",
+      "sql": "select id from stdin where id = 1 or id = 3",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of the input: in id, the string 'two' cannot be converted to INTEGER, the type that the query needs there",
+        "hint": "select id from stdin where try_cast(id as integer) = 1 or try_cast(id as integer) = 3"
+      }
+    },
+    {
       "name": "text-in-a-list-of-numbers",
       "input": "texts",
       "sql": "select id from stdin where id in (1, 3)",
@@ -143,8 +153,7 @@
       "sql": "select strptime(day, 'DD/MM/YYYY') from stdin",
       "error": {
         "kind": "conversion",
-        "message": "row 1 of the input: in day, the string '20/12/2026' does not fit the format 'DD/MM/YYYY': the format names no part of a date. A part is % and a letter, as in '%d/%m/%Y'",
-        "hint": "select try_strptime(day, 'DD/MM/YYYY') from stdin"
+        "message": "row 1 of the input: in day, the string '20/12/2026' does not fit the format 'DD/MM/YYYY': the format names no part of a date. A part is % and a letter, as in '%d/%m/%Y'"
       }
     },
     {

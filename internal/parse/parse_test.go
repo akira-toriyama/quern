@@ -514,6 +514,12 @@ func TestParse_WrongSQL(t *testing.T) {
 		{"select id from stdin where done «is» fine", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM", "select id from stdin where done = fine"},
 		// A word that is as close to one keyword as to another gets no hint: the two give other results.
 		{"select id from stdin order by id «dsc»", "expected a comma, ASC, DESC or the next clause after `by id`, found `dsc`. `dsc` is close to ASC and DESC", ""},
+		// One more mistake comes after the word, and the word is still named.
+		{"select id from stdin where n = 1 «annd» id = 'a' order by id dsc", "expected an operator, AND, OR or the next clause after `= 1`, found `annd`. `annd` is close to AND", ""},
+		{"select id from stdin wher «n» = 1 order by id dsc", "expected WHERE, ORDER BY, LIMIT or the end of the query after `stdin wher`, found `n`. `wher` is close to WHERE", ""},
+		{"select id from stdin where done «is» nott null order by id dsc", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `nott` is close to NOT", ""},
+		// Of two such words, it is the one with which the query is read further.
+		{"select id from stdin where note «annd» n = 1 order by id dsc", "expected an operator, AND, OR or the next clause after `where note`, found `annd`. `annd` is close to AND", ""},
 		{"select id from stdin order by id «des»", "expected a comma, ASC, DESC or the next clause after `by id`, found `des`. `des` is close to DESC", "select id from stdin order by id desc"},
 		{"select id from stdin where lane «ilke» 'R%'", "expected an operator, AND, OR or the next clause after `where lane`, found `ilke`. `ilke` is close to LIKE and ILIKE", ""},
 		{"select id from stdin where done is true «true»", "expected an operator, AND, OR or the next clause after `is true`, found `true`", ""},
@@ -581,6 +587,33 @@ func TestParse_WrongSQL(t *testing.T) {
 		{"select id from stdin; «id»", "expected the end of the query after `stdin;`, found `id`", ""},
 		{"select «\xff» from stdin", "the query is not valid UTF-8 at byte 8: check the encoding of the terminal or of the file that the query comes from", ""},
 	}, func(got, want string) bool { return got == want })
+}
+
+// After IS, a word that is no column was meant to be the keyword that it is
+// close to. Only the caller knows the columns.
+func TestWithColumns(t *testing.T) {
+	absent := func(name string) bool { return name != "lane" && name != "nil" }
+	cases := []struct{ sql, message, hint string }{
+		{"select id from stdin where lane is nul", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `nul` is close to NULL", "select id from stdin where lane is null"},
+		{"select id from stdin where lane is not ture or lane is fales", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `ture` is close to TRUE", "select id from stdin where lane is not true or lane is false"},
+		// nil is a column, and so is anything in front of a dot.
+		{"select id from stdin where lane is nil", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM", "select id from stdin where lane = nil"},
+		{"select id from stdin where lane is nul.x", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM", "select id from stdin where lane = nul.x"},
+		// A word that is close to none of them is not known to be anything else.
+		{"select id from stdin where lane is other", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM", "select id from stdin where lane = other"},
+	}
+	for _, c := range cases {
+		_, err := WithColumns(c.sql, nil, absent)
+		got, ok := errors.AsType[*diag.Error](err)
+		if !ok || got.Message != c.message || got.Hint != c.hint {
+			t.Errorf("%s:\n got %v, hint %q\nwant %s, hint %q", c.sql, err, got.Hint, c.message, c.hint)
+		}
+	}
+	// Without the columns, the word is one of them.
+	_, err := Parse(cases[0].sql)
+	if got, ok := errors.AsType[*diag.Error](err); !ok || got.Hint != "select id from stdin where lane = nul" {
+		t.Errorf("Parse(%s) = %v, want the hint with =", cases[0].sql, err)
+	}
 }
 
 // DuckDB 2.0.1 reads all of these queries. The message starts with what quern

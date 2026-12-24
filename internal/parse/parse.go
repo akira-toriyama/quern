@@ -37,17 +37,33 @@ func Parse(sql string) (*ast.Query, error) { return WithFunctions(sql, nil) }
 // the error for the name of one that does not, or nil. The errors of this package
 // then suggest no SQL that calls it. A call in sql itself is left to the caller.
 func WithFunctions(sql string, refuse func(name ast.Ident) *diag.Error) (*ast.Query, error) {
-	p, q, err := read(sql, refuse, 0)
+	return WithColumns(sql, refuse, nil)
+}
+
+// WithColumns is WithFunctions for a caller that has read the input since. absent
+// reports that no column has a name. A query is the same query with any columns,
+// but one error is not: after IS, a word that is no column and is close to NULL
+// was meant to be NULL, and the same word is a column to compare with if the
+// input has it.
+func WithColumns(sql string, refuse func(name ast.Ident) *diag.Error, absent func(name string) bool) (*ast.Query, error) {
+	p, q, err := read(sql, known{refuse: refuse, absent: absent}, 0)
 	if err != nil {
 		return nil, p.settled(err)
 	}
 	return q, nil
 }
 
-// read is WithFunctions with the hint as it was first made, and with the parser.
+// known is what the caller of this package has told it.
+type known struct {
+	// refuse is that of WithFunctions, and absent that of WithColumns.
+	refuse func(name ast.Ident) *diag.Error
+	absent func(name string) bool
+}
+
+// read is WithColumns with the hint as it was first made, and with the parser.
 // nested is the field of the parser.
-func read(sql string, refuse func(name ast.Ident) *diag.Error, nested int) (*parser, *ast.Query, error) {
-	p := &parser{sql: sql, sorts: map[*ast.ColumnRef]bool{}, refuse: refuse, nested: nested}
+func read(sql string, told known, nested int) (*parser, *ast.Query, error) {
+	p := &parser{sql: sql, sorts: map[*ast.ColumnRef]bool{}, known: told, nested: nested}
 	var err error
 	if p.tokens, err = lex(sql); err != nil {
 		return p, nil, err
@@ -72,12 +88,14 @@ type parser struct {
 	stars   []*ast.Star
 	aliases []string
 	sorts   map[*ast.ColumnRef]bool
-	// calls are the names of the functions, and refuse is that of WithFunctions.
-	calls  []ast.Ident
-	refuse func(name ast.Ident) *diag.Error
+	// calls are the names of the functions.
+	calls []ast.Ident
+	known
 	// nested is 0 for the query that came in, and one more for each suggestion that
 	// this one is a part of.
 	nested int
+	// undated is the error for a date without its quotes, once the query has one.
+	undated *diag.Error
 }
 
 func (p *parser) peek() token { return p.peekAt(0) }

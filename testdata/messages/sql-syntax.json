@@ -262,6 +262,15 @@
       }
     },
     {
+      "name": "and-one-letter-off-before-another-mistake",
+      "input": "keys",
+      "sql": "select id from stdin where id = 'a' adn \"order\" = 2 order by id dsc",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "expected an operator, AND, OR or the next clause after `= 'a'`, found `adn`. `adn` is close to AND"
+      }
+    },
+    {
       "name": "order-one-letter-off-two-ways",
       "input": "keys",
       "sql": "select id from stdin order by id dsc",
@@ -287,6 +296,54 @@
         "kind": "sql-syntax",
         "message": "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `nto` is close to NOT",
         "hint": "select id from stdin where \"by\" is not null"
+      }
+    },
+    {
+      "name": "not-one-letter-off-after-is-before-another-mistake",
+      "input": "keys",
+      "sql": "select id from stdin where \"by\" is nto null order by id dsc",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `nto` is close to NOT"
+      }
+    },
+    {
+      "name": "null-one-letter-off-after-is",
+      "input": "keys",
+      "sql": "select id from stdin where \"by\" is nul",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `nul` is close to NULL",
+        "hint": "select id from stdin where \"by\" is null"
+      }
+    },
+    {
+      "name": "null-one-letter-off-after-is-twice",
+      "input": "keys",
+      "sql": "select id from stdin where \"by\" is nul or \"at\" is not nul",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `nul` is close to NULL",
+        "hint": "select id from stdin where \"by\" is null or \"at\" is not null"
+      }
+    },
+    {
+      "name": "is-a-column",
+      "input": "keys",
+      "sql": "select id from stdin where \"by\" is id",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM",
+        "hint": "select id from stdin where \"by\" = id"
+      }
+    },
+    {
+      "name": "is-a-name-that-no-column-has",
+      "input": "keys",
+      "sql": "select id from stdin where \"by\" is owner",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. After that, none of the 2 rows of stdin has the key \"owner\". Its keys are: id, \"at\", \"order\", \"window\", \"by\""
       }
     },
     {

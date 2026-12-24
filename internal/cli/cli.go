@@ -81,7 +81,8 @@ const limitHelp = `Limits:
 
   - It opens no file. Write quern "select ..." < a.json, not from 'a.json'.
   - It reads one input. cat a.json b.json | quern "..." reads two arrays of objects as one table.
-  - It answers when the input ends, also with limit. After tail -f it never does.
+  - It answers when the input ends, also with limit. An error in the query can wait for that too. After
+    tail -f it never does.
   - The values of the columns that the query uses can take 1.5 GB of memory. Select fewer columns if they
     take more. The size of the input does not count.
   - Only YYYY-MM-DD is read as a date, alone or in front of a time. Any other form is a text, which

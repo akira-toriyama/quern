@@ -2,6 +2,7 @@ package parse
 
 import (
 	"errors"
+	"math"
 	"strings"
 
 	"github.com/akira-toriyama/quern/internal/ast"
@@ -281,41 +282,66 @@ var spelled = []string{"select", "from", "where", "order", "limit", "offset", "a
 // misspelled looks for a word of the query that is close to a keyword: the token
 // in front of the one at at, which the parser has read as a name, and then the
 // one at at, where the query stops. It returns the word, and what slipOf says of
-// it.
+// it. Of the two, it is the one with which the query is read further.
 func (p *parser) misspelled(at int) (word token, meant []string, fixed string) {
+	furthest := 0
 	for _, i := range []int{at - 1, at} {
 		if i < 0 || i >= len(p.tokens) {
 			continue
 		}
-		if meant, fixed = p.slipOf(p.tokens[i], spelled); len(meant) > 0 {
-			return p.tokens[i], meant, fixed
+		if near, sql, reach := p.slipOf(p.tokens[i], spelled); len(near) > 0 && reach > furthest {
+			word, meant, fixed, furthest = p.tokens[i], near, sql, reach
 		}
 	}
-	return token{}, nil, ""
+	return word, meant, fixed
 }
+
+// wholeQuery is the reach of a word with which the query is read to its end.
+const wholeQuery = math.MaxInt
 
 // slipOf returns the keywords, in upper case, that the name word is one slip of
 // the keyboard away from, and with which this package reads the query. fixed is
 // the query with the keyword, and "" if there is more than one: `dsc` is as
 // close to ASC as to DESC, and the two give other results. A word of one or two
 // letters is close to too many others.
-func (p *parser) slipOf(word token, keywords []string) (meant []string, fixed string) {
+//
+// reach is wholeQuery then. If the query is read with none of them, the query
+// has one more mistake after this one, and a reader who corrects the word finds
+// that one next: meant are the keywords with which the query gets furthest past
+// the word, reach is the offset in the query where it then stops, and fixed is
+// "".
+func (p *parser) slipOf(word token, keywords []string) (meant []string, fixed string, reach int) {
 	text := strings.ToLower(word.text)
 	if word.kind != tokWord || len(text) < 3 || keyword.Lookup(text) != 0 {
-		return nil, ""
+		return nil, "", 0
 	}
+	var further []string
 	for _, k := range keywords {
 		if !hint.OneSlip(text, k) {
 			continue
 		}
-		if sql, _, _ := p.mended(p.rewrite(word.span, k)); sql != "" && !isCommand(sql) {
+		with := p.rewrite(word.span, k)
+		if sql, _, _ := p.mended(with); sql != "" && !isCommand(sql) {
 			meant, fixed = append(meant, strings.ToUpper(k)), sql
+			continue
+		}
+		// The offset in with, as one in the query.
+		stops := p.stops(with) - len(k) + word.span.Length
+		switch {
+		case len(meant) > 0 || stops < word.span.End() || stops < reach:
+		case stops > reach:
+			further, reach = []string{strings.ToUpper(k)}, stops
+		default:
+			further = append(further, strings.ToUpper(k))
 		}
 	}
-	if len(meant) != 1 {
-		fixed = ""
+	switch len(meant) {
+	case 0:
+		return further, "", reach
+	case 1:
+		return meant, fixed, wholeQuery
 	}
-	return meant, fixed
+	return meant, "", wholeQuery
 }
 
 // backslash is the error for a \ outside a string, the token t at at. SQL has
@@ -603,8 +629,30 @@ func (p *parser) clock() string {
 // unquotedDate makes err, the error for the - that is next, one about a date
 // without its quotes, as in `due < 2026-12-31`, and reports whether it is one.
 // DuckDB computes 2026 minus 12 minus 31 there, which nobody means, so the
-// message says nothing of a calculation that another tool could do.
+// message says nothing of a calculation that another tool could do. The query
+// that it ends with has the quotes around every such date: the next one would
+// stop it again.
 func (p *parser) unquotedDate(err *diag.Error) bool {
+	year := p.at - 1
+	at, ok := p.bareDate(year)
+	if !ok {
+		return false
+	}
+	sql := p.sql
+	for i := len(p.tokens) - 1; i >= 0; i-- {
+		if date, ok := p.bareDate(i); ok {
+			sql = sql[:date.Offset] + quoteString(sql[date.Offset:date.End()]) + sql[date.End():]
+		}
+	}
+	err.Message = p.orElse(cannot(p.peek().span, operators["-"], p.sql[at.Offset:at.End()]+" without quotes is "+p.tokens[year].text+" minus "+p.tokens[year+2].text+" minus "+p.tokens[year+4].text+
+		". A date is in single quotes").Message, "With them", sql)
+	p.undated = err
+	return true
+}
+
+// bareDate returns the place of a date without quotes, as 2026-12-31, whose year
+// is the token at index year.
+func (p *parser) bareDate(year int) (at diag.Span, ok bool) {
 	part := func(i, most int) bool {
 		if i < 1 || i >= len(p.tokens) || p.tokens[i-1].span.End() != p.tokens[i].span.Offset {
 			return false
@@ -615,16 +663,11 @@ func (p *parser) unquotedDate(err *diag.Error) bool {
 		}
 		return t.kind == tokNumber && len(t.text) <= most && strings.Trim(t.text, "0123456789") == ""
 	}
-	year, day := p.at-1, p.at+3
-	if year < 0 || p.tokens[year].kind != tokNumber || len(p.tokens[year].text) != 4 || strings.Trim(p.tokens[year].text, "0123456789") != "" ||
-		!part(p.at, 0) || !part(p.at+1, 2) || !part(p.at+2, 0) || !part(day, 2) {
-		return false
+	if year < 0 || year >= len(p.tokens) || p.tokens[year].kind != tokNumber || len(p.tokens[year].text) != 4 || strings.Trim(p.tokens[year].text, "0123456789") != "" ||
+		!part(year+1, 0) || !part(year+2, 2) || !part(year+3, 0) || !part(year+4, 2) {
+		return at, false
 	}
-	at := p.tokens[year].span.Cover(p.tokens[day].span)
-	date := p.sql[at.Offset:at.End()]
-	err.Message = p.orElse(cannot(p.peek().span, operators["-"], date+" without quotes is "+p.tokens[year].text+" minus "+p.tokens[p.at+1].text+" minus "+p.tokens[day].text+
-		". A date is in single quotes").Message, "With them", p.rewrite(at, quoteString(date)))
-	return true
+	return p.tokens[year].span.Cover(p.tokens[year+4].span), true
 }
 
 // dashed adds to err, the error for the - that is next, that it can be a part of a

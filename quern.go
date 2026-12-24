@@ -65,6 +65,8 @@ type Result struct {
 	table    value.Table
 	query    *ast.Query
 	plan     *plan.Query
+	// again binds another query over the same input, for the hint of Render.
+	again binding
 }
 
 // Format says how a result is written. The zero value is tab-separated lines,
@@ -80,7 +82,7 @@ type Output = render.Output
 func (r *Result) Render(f Format) (*Output, error) {
 	if f.JSON {
 		if err := bind.DuplicateColumn(r.query, r.plan); err != nil {
-			return nil, err
+			return nil, afterRender(err, r)
 		}
 	}
 	out := render.Render(r.table, f)
@@ -92,9 +94,9 @@ func (r *Result) Render(f Format) (*Output, error) {
 // first, so a query that cannot be read fails without reading the input.
 func Run(input io.Reader, sql string, opts Options) (*Result, error) {
 	funcs := fn.Builtins()
-	query, err := parse.WithFunctions(sql, func(name ast.Ident) *diag.Error { return bind.UnknownFunction(funcs, name) })
+	query, err := parse.WithFunctions(sql, refusing(funcs))
 	if err != nil {
-		return nil, afterParse(err, input, opts, funcs)
+		return nil, afterParse(err, sql, input, opts, funcs)
 	}
 	rows := place(query)
 	var read loaded
@@ -123,6 +125,7 @@ func Run(input io.Reader, sql string, opts Options) (*Result, error) {
 		table:    res.Table,
 		query:    query,
 		plan:     bound,
+		again:    read.binding(funcs),
 	}
 	if l := res.Limit; l != nil {
 		out.Limit, out.HasLimit, out.Offset = l.Count, l.HasCount, l.Offset

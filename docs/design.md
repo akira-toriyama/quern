@@ -346,6 +346,11 @@ than one way to correct the query, `message` names them and there is no `hint`. 
 query of a hint gives the rows that DuckDB gives for the query that was typed. A hint for the input or the
 command line is a command or a sentence (2026-12-24).
 
+The hint for two columns of one name (`duplicate-column`) goes through the binder too, and is left out where its
+alias would change what ORDER BY sorts by. A hint of the parser can stop at a name that no column has, as `lane = nul`
+does for `lane is nul`. The parser then reads the query again as one without that column, and says that `nul` is close
+to NULL. A word one letter away from a keyword is named even if another mistake follows it, without a hint (2026-12-24).
+
 The list of kinds is closed. A new kind is added here in the same pull request as its constant in
 `internal/diag/diag.go`. `value-not-in-schema` and `schema-parse` come with [`--schema`](#schema).
 

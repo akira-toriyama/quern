@@ -37,7 +37,7 @@ quern stops with an error at each of these.
 | The query stops | A row holds arrays and objects nested more than 126 levels deep, as in DuckDB | Error `input-too-large` | Flatten the input with `jq` |
 | The query stops | Numbers, strings, arrays or nulls follow one another and are not one per line, as in `1 2`. Objects, and arrays of objects, can follow one another in any layout. DuckDB stops too. | Error `input-parse`: the line | Put `jq -c .` in front of quern |
 | The query stops | A row is `NaN` or `Infinity` itself, as in `[1,NaN]`, and not a value in an object. DuckDB stops too. | Error `input-parse`: the row and the line | Put `null` in its place |
-| Nothing is printed yet | The input is slow or never ends, as with `tail -f`. All of it is read before the first row is printed, also with `LIMIT`. | After 10 seconds, a line with the number of bytes that came | End the input, for example with `head` |
+| Nothing is printed yet | The input is slow or never ends, as with `tail -f`. All of it is read before the first row is printed, also with `LIMIT`. An error in the query can wait for the end of the input too: quern reads the input to check the query in the hint. | After 10 seconds, a line with the number of bytes that came | End the input, for example with `head` |
 | The query stops | Nothing is piped in: standard input is a terminal or `/dev/null` | Error `usage` | Pipe the JSON in |
 | Zero rows | The input has no bytes at all, often because the command before the pipe failed | Warning `input-empty`, which `[]` does not give | Run that command alone, or use `set -o pipefail` |
 | Zero rows | The input is only `null`, which some commands print for an empty list | Warning `input-null` | Run that command alone if you expected rows |

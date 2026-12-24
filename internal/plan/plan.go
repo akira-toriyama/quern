@@ -288,16 +288,6 @@ type In struct {
 	Mixed   bool
 }
 
-// InText is `X IN 'text'`, or `X NOT IN 'text'` when Negated is set: whether
-// Text holds X as a part of it, in the case it is written. Both are VARCHAR. An
-// empty X is a part of every text, and a NULL gives NULL.
-type InText struct {
-	Span    diag.Span
-	X       Expr
-	Text    Expr
-	Negated bool
-}
-
 // EqualsAny is `X = ANY(List)`: whether an element of List, which is a LIST,
 // equals X. It is the only comparison with a list that is false, and not NULL,
 // when List is NULL. An empty List gives false too, even if X is NULL.
@@ -373,9 +363,6 @@ func (*Like) Type() value.Type { return value.BooleanType }
 func (*IsBool) Type() value.Type { return value.BooleanType }
 
 // Type returns BOOLEAN.
-func (*InText) Type() value.Type { return value.BooleanType }
-
-// Type returns BOOLEAN.
 func (*EqualsAny) Type() value.Type { return value.BooleanType }
 
 // Type returns the type the bound function returns.
@@ -418,9 +405,6 @@ func (e *Like) Pos() diag.Span { return e.Span }
 func (e *IsBool) Pos() diag.Span { return e.Span }
 
 // Pos returns the expression's span.
-func (e *InText) Pos() diag.Span { return e.Span }
-
-// Pos returns the expression's span.
 func (e *EqualsAny) Pos() diag.Span { return e.Span }
 
 // Pos returns the expression's span.
@@ -438,6 +422,5 @@ func (*IsNull) expr()    {}
 func (*In) expr()        {}
 func (*Like) expr()      {}
 func (*IsBool) expr()    {}
-func (*InText) expr()    {}
 func (*EqualsAny) expr() {}
 func (*Call) expr()      {}

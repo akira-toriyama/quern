@@ -155,10 +155,34 @@ func (b *binder) unknownFunction(e *ast.Call) error {
 		if call, ok := b.callAs(r.Call, e); ok {
 			err.Hint = rewrite(b.sql, e.Span, call)
 		}
+	} else if l, ok := fn.Lacking(e.Name.Name); ok {
+		// The advice is about the column of this call, and not about an example.
+		if at := fn.LackingArg(e.Name.Name); at < len(e.Args) && isPlace(e.Args[at]) {
+			return lacking(e.Name, l, textOf(b.sql, e.Args[at].Pos()))
+		}
 	} else if name, ok := b.misspelled(e.Name); ok {
 		err.Hint = rewrite(b.sql, e.Name.Span, name)
 	}
 	return err
+}
+
+// isPlace reports whether e is a column or a place inside one.
+func isPlace(e ast.Expr) bool {
+	switch e.(type) {
+	case *ast.ColumnRef, *ast.Field, *ast.Index:
+		return true
+	}
+	return false
+}
+
+// lacking is the error for a call of name, a function that quern has nothing
+// for. arg is the argument that the advice is about, or "".
+func lacking(name ast.Ident, l fn.Lack, arg string) *diag.Error {
+	word := lower(name.Name)
+	if l.DuckDB {
+		return cannot(name.Span, l.What+" ("+word+")", l.For(arg))
+	}
+	return diag.Errorf(diag.FunctionNotFound, "there is no function %s, and quern cannot %s in this version: %s", word, l.What, l.For(arg)).At(name.Span)
 }
 
 // callAs returns the call e as the template of a fn.Replacement writes it: $* is
@@ -238,10 +262,7 @@ func UnknownFunction(funcs *fn.Table, name ast.Ident) *diag.Error {
 		return err.At(name.Span)
 	}
 	if l, ok := fn.Lacking(word); ok {
-		if l.DuckDB {
-			return cannot(name.Span, l.What+" ("+word+")", l.Instead)
-		}
-		return diag.Errorf(diag.FunctionNotFound, "there is no function %s, and quern cannot %s in this version: %s", word, l.What, l.Instead).At(name.Span)
+		return lacking(name, l, "")
 	}
 	if duckDBFunctions()[word] {
 		return diag.Errorf(diag.UnsupportedSyntax, "quern does not have the function %s in this version: %s", word, elsewhere).At(name.Span)
