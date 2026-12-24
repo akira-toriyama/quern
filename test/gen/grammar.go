@@ -766,8 +766,9 @@ func (g *maker) contains(form string, level int) (*node, bool) {
 }
 
 // mixedIn is x, a value of a column that mixes types, and the list that it is
-// looked for in, whose elements are texts, numbers or booleans. DuckDB gets a number for a value of
-// another type that no element is, because a NULL would make the result NULL.
+// looked for in, whose elements are texts, numbers or booleans. DuckDB gets a
+// number that no element is for a value of another type, because a NULL would make
+// the result NULL.
 func mixedIn(x, list *node) (sought, elems *node) {
 	const form = "(case when ({0}->>'$') is null then null when json_type({0}) "
 	switch list.typ.elem.kind {
