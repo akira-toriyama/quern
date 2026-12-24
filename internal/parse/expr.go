@@ -893,8 +893,9 @@ var castTypes = map[string]ast.TypeKind{
 	"uuid": ast.TypeUUID, "guid": ast.TypeUUID,
 }
 
-// castable names castTypes in an error, each by its first name.
-const castable = "varchar, boolean, integer, bigint, hugeint, double, decimal, date, time, timestamp, timestamptz and uuid"
+// CastTypes names castTypes for the reader of an error or of the help, each by
+// its first name.
+const CastTypes = "varchar, boolean, integer, bigint, hugeint, double, decimal, date, time, timestamp, timestamptz and uuid"
 
 // castType returns the type that the next n tokens name, without a Span, and
 // false if a cast cannot name it.
@@ -978,7 +979,7 @@ func (p *parser) typeName() (ast.TypeName, error) {
 	}
 	name := strings.Join(strings.Fields(p.sql[to.Span.Offset:to.Span.End()]), " ")
 	unsupported := diag.Unsupported(to.Span, "a cast to "+name)
-	unsupported.Message += "; quern converts to " + castable
+	unsupported.Message += "; quern converts to " + CastTypes
 	return ast.TypeName{}, unsupported
 }
 
