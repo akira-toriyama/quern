@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,22 +23,27 @@ import (
 
 // aggSQL returns the query that gives the type and the text of one call.
 func aggSQL(c aggCall, col aggColumn) string {
-	arg := "x"
-	if c.star {
-		arg = "*"
+	cells := func(col aggColumn) []string {
+		switch {
+		case len(col.vals) > 0:
+			return col.sqls
+		case col.typ.Kind == value.KindNull:
+			return []string{"NULL"}
+		}
+		return []string{"NULL::" + col.typ.String()}
 	}
-	if c.separator != nil {
-		arg += ", " + c.separator.sql
-	}
-	rows, where := col.sqls, ""
-	if len(rows) == 0 {
-		rows, where = []string{"NULL::" + col.typ.String()}, " where false"
-		if col.typ.Kind == value.KindNull {
-			rows[0] = "NULL"
+	rows, columns, where := slices.Clone(cells(col)), "x", ""
+	if c.by != nil {
+		columns = "x, y"
+		for i, cell := range cells(*c.by) {
+			rows[i] += ", " + cell
 		}
 	}
-	return fmt.Sprintf("select typeof(a) as t, coalesce(a::varchar, 'NULL') as v from (select %s(%s) as a from (values (%s)) as r(x)%s)",
-		c.name, arg, strings.Join(rows, "), ("), where)
+	if len(col.vals) == 0 {
+		where = " where false"
+	}
+	return fmt.Sprintf("select typeof(a) as t, coalesce(a::varchar, 'NULL') as v from (select %s as a from (values (%s)) as r(%s)%s)",
+		c, strings.Join(rows, "), ("), columns, where)
 }
 
 // aggAnswers returns the type and the text that DuckDB gives for each query. One
@@ -84,25 +90,40 @@ func TestAggregates_ResultsAreThoseOfDuckDB(t *testing.T) {
 }
 
 // TestAggregates_DuckDBRefusesToo runs the table of TestAggregates_Refusals on
-// DuckDB. It runs what quern only does not support.
+// DuckDB.
 //
 // bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestAggregates_DuckDBRefusesToo(t *testing.T) {
-	db := oracle.Open(t)
+	refused := map[string]diag.Kind{}
 	for _, c := range aggRefusals(t) {
-		sql := aggSQL(c.call, c.col)
-		res, err := db.Run(t.Context(), oracle.Query{JSON: `[{"a":1}]`, SQL: sql})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if runs := res.Err == ""; runs != (c.kind == diag.UnsupportedSyntax) {
-			t.Errorf("quern says %s, and DuckDB runs it: %v\n sql: %s\n%s", c.kind, runs, sql, res.Err)
+		refused[aggSQL(c.call, c.col)] = c.kind
+	}
+	aggRefused(t, oracle.Open(t), refused)
+}
+
+// aggRefused checks that DuckDB refuses the queries too, which have the kind of
+// the error of quern, and that it runs those that quern only does not support.
+func aggRefused(t *testing.T, db *oracle.DuckDB, refused map[string]diag.Kind) {
+	t.Helper()
+	var queries []oracle.Query
+	for sql := range refused {
+		queries = append(queries, oracle.Query{JSON: `[{"a":1}]`, SQL: sql})
+	}
+	results, err := db.RunAll(t.Context(), queries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, res := range results {
+		kind := refused[queries[i].SQL]
+		if runs := res.Err == ""; runs != (kind == diag.UnsupportedSyntax) {
+			t.Errorf("quern says %s, and DuckDB runs it: %v\n sql: %s\n%s", kind, runs, queries[i].SQL, res.Err)
 		}
 	}
 }
 
 // TestAggregates_EveryType calls every aggregate over every type: over values
-// with a NULL among them, over NULLs only, and over no rows.
+// with a NULL among them, over NULLs only, and over no rows. An aggregate with
+// two columns gets each type in either place, beside whole numbers.
 //
 // bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestAggregates_EveryType(t *testing.T) {
@@ -134,7 +155,12 @@ func TestAggregates_EveryType(t *testing.T) {
 		structs,
 	}
 	calls := []aggCall{{name: "count", star: true}}
+	var twoColumns []string
 	for _, f := range aggregates {
+		if strings.HasPrefix(f.Name, "arg_") {
+			twoColumns = append(twoColumns, f.Name)
+			continue
+		}
 		calls = append(calls, aggCall{name: f.Name})
 	}
 	calls = append(calls, aggCall{name: "string_agg", separator: aggQuoted("")}, aggCall{name: "string_agg", separator: &aggSeparator{sql: "NULL"}})
@@ -149,8 +175,21 @@ func TestAggregates_EveryType(t *testing.T) {
 			nulls.sqls[0] = "NULL"
 		}
 		for _, col := range []aggColumn{all, nulls, {typ: all.typ}} {
+			type run struct {
+				aggCall
+				col aggColumn
+			}
+			var runs []run
 			for _, c := range calls {
-				if all.typ.Kind == value.KindJSON && (c.name == "min" || c.name == "max" || c.name == "string_agg") {
+				runs = append(runs, run{c, col})
+			}
+			numbers := aggOf(t, "BIGINT", slices.Repeat([]string{"5", "6", "4", "NULL"}, 2)[:len(col.vals)]...)
+			for _, name := range twoColumns {
+				runs = append(runs, run{aggCall{name: name, by: &numbers}, col}, run{aggCall{name: name, by: &col}, numbers})
+			}
+			for _, r := range runs {
+				c, col := r.aggCall, r.col
+				if all.typ.Kind == value.KindJSON && (slices.Contains([]string{"min", "max", "string_agg", "median"}, c.name) || c.by != nil && c.by.typ.Kind == value.KindJSON) {
 					continue // D-013: TestAggregates_ColumnThatMixesTypes
 				}
 				typ, v, err := aggRun(t, c, col)
@@ -173,18 +212,6 @@ func TestAggregates_EveryType(t *testing.T) {
 			t.Errorf("%s\n quern: %s\nDuckDB: %s", queries[i], ours[i], want)
 		}
 	}
-	unsupported := 0
-	for sql, kind := range refused {
-		res, err := db.Run(t.Context(), oracle.Query{JSON: `[{"a":1}]`, SQL: sql})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if kind == diag.UnsupportedSyntax {
-			unsupported++
-		}
-		if runs := res.Err == ""; runs != (kind == diag.UnsupportedSyntax) {
-			t.Errorf("quern says %s, and DuckDB runs it: %v\n sql: %s\n%s", kind, runs, sql, res.Err)
-		}
-	}
-	t.Logf("%d calls gave a result, and %d pairs of a call and a type were refused, %d of them as unsupported", len(queries), len(refused), unsupported)
+	aggRefused(t, db, refused)
+	t.Logf("%d calls gave a result, and %d pairs of a call and a type were refused", len(queries), len(refused))
 }
