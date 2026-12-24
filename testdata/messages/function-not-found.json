@@ -1,0 +1,281 @@
+{
+  "inputs": {
+    "tasks": [
+      {
+        "id": "a",
+        "lane": "ready",
+        "due": "2026-12-20",
+        "updated": "2026-12-20T10:15:00Z",
+        "n": 2,
+        "price": "12.5",
+        "tags": [
+          "web"
+        ],
+        "day": "20/12/2026",
+        "meta": {
+          "owner": "kim",
+          "size": 3
+        },
+        "done": true
+      },
+      {
+        "id": "b",
+        "lane": "done",
+        "due": "2026-12-28",
+        "updated": "2026-12-21T08:00:00Z",
+        "n": 5,
+        "price": "n/a",
+        "tags": [
+          "api",
+          "cli"
+        ],
+        "day": "28/12/2026",
+        "meta": {
+          "owner": "lee",
+          "size": 1
+        },
+        "done": false
+      },
+      {
+        "id": "c",
+        "lane": "ready",
+        "due": null,
+        "updated": "2026-12-22T23:59:59Z",
+        "n": null,
+        "price": "7",
+        "tags": [],
+        "day": "none",
+        "meta": {
+          "owner": "kim",
+          "size": 2
+        },
+        "done": null
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "nvl",
+      "input": "tasks",
+      "sql": "select id, nvl(n, 0) from stdin",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function nvl: write coalesce(value, other)",
+        "candidates": [
+          "coalesce"
+        ],
+        "hint": "select id, coalesce(n, 0) from stdin"
+      }
+    },
+    {
+      "name": "iif",
+      "input": "tasks",
+      "sql": "select id, iif(n > 2, 'big', 'small') from stdin",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function iif, and quern cannot choose between values in this version: coalesce(a, b) puts b in place of a NULL. For any other choice, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "to-date",
+      "input": "tasks",
+      "sql": "select to_date(day, 'DD/MM/YYYY') from stdin",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function to_date: strptime(text, '%d/%m/%Y') reads a date by a format, and text::date reads YYYY-MM-DD",
+        "candidates": [
+          "strptime"
+        ]
+      }
+    },
+    {
+      "name": "parse-date",
+      "input": "tasks",
+      "sql": "select parse_date(day) from stdin",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function parse_date: strptime(text, '%d/%m/%Y') reads a date by a format, and text::date reads YYYY-MM-DD",
+        "candidates": [
+          "strptime"
+        ]
+      }
+    },
+    {
+      "name": "str-to-date",
+      "input": "tasks",
+      "sql": "select str_to_date(day, '%d/%m/%Y') from stdin",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function str_to_date: strptime(text, '%d/%m/%Y') reads a date by a format, and text::date reads YYYY-MM-DD",
+        "candidates": [
+          "strptime"
+        ]
+      }
+    },
+    {
+      "name": "regexp-like",
+      "input": "tasks",
+      "sql": "select id from stdin where regexp_like(lane, '^re')",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function regexp_like: write regexp_matches(text, pattern)",
+        "candidates": [
+          "regexp_matches"
+        ],
+        "hint": "select id from stdin where regexp_matches(lane, '^re')"
+      }
+    },
+    {
+      "name": "startswith",
+      "input": "tasks",
+      "sql": "select id from stdin where startswith(lane, 're')",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function startswith: write starts_with(text, prefix)",
+        "candidates": [
+          "starts_with"
+        ],
+        "hint": "select id from stdin where starts_with(lane, 're')"
+      }
+    },
+    {
+      "name": "endswith",
+      "input": "tasks",
+      "sql": "select id from stdin where endswith(lane, 'e')",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function endswith: write ends_with(text, suffix)",
+        "candidates": [
+          "ends_with"
+        ],
+        "hint": "select id from stdin where ends_with(lane, 'e')"
+      }
+    },
+    {
+      "name": "test-of-jq",
+      "input": "tasks",
+      "sql": "select id from stdin where test(lane, '^re')",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function test: write regexp_matches(text, pattern)",
+        "candidates": [
+          "regexp_matches"
+        ],
+        "hint": "select id from stdin where regexp_matches(lane, '^re')"
+      }
+    },
+    {
+      "name": "join-of-jq",
+      "input": "tasks",
+      "sql": "select join(tags, ',') from stdin",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function join: concat_ws(separator, list) takes the separator first",
+        "candidates": [
+          "concat_ws"
+        ]
+      }
+    },
+    {
+      "name": "gsub-of-jq",
+      "input": "tasks",
+      "sql": "select gsub(lane, 'e', 'E') from stdin",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function gsub: write regexp_replace(text, pattern, new, 'g')",
+        "candidates": [
+          "regexp_replace"
+        ],
+        "hint": "select regexp_replace(lane, 'e', 'E', 'g') from stdin"
+      }
+    },
+    {
+      "name": "keys-of-jq",
+      "input": "tasks",
+      "sql": "select keys(meta) from stdin",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function keys: write json_keys(json)",
+        "candidates": [
+          "json_keys"
+        ],
+        "hint": "select json_keys(meta) from stdin"
+      }
+    },
+    {
+      "name": "strlen",
+      "input": "tasks",
+      "sql": "select id from stdin where strlen(lane) > 4",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function strlen: write length(text)",
+        "candidates": [
+          "length"
+        ],
+        "hint": "select id from stdin where length(lane) > 4"
+      }
+    },
+    {
+      "name": "two-names",
+      "input": "tasks",
+      "sql": "select nvl(n, 0) from stdin where startswith(lane, 're')",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function nvl: write coalesce(value, other)",
+        "candidates": [
+          "coalesce"
+        ],
+        "hint": "select coalesce(n, 0) from stdin where starts_with(lane, 're')"
+      }
+    },
+    {
+      "name": "one-letter-off",
+      "input": "tasks",
+      "sql": "select lenght(lane) from stdin",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function lenght: the closest name is length",
+        "candidates": [
+          "length",
+          "len",
+          "left",
+          "right",
+          "ends_with"
+        ],
+        "hint": "select length(lane) from stdin"
+      }
+    },
+    {
+      "name": "no-such-function",
+      "input": "tasks",
+      "sql": "select frobnicate(lane) from stdin",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function frobnicate: quern --help lists the functions",
+        "candidates": [
+          "concat",
+          "concat_ws",
+          "right",
+          "json_type",
+          "replace"
+        ]
+      }
+    },
+    {
+      "name": "no-such-function-near-one",
+      "input": "tasks",
+      "sql": "select lenn(tags) from stdin",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function lenn: quern --help lists the functions",
+        "candidates": [
+          "len",
+          "length",
+          "left",
+          "coalesce",
+          "contains"
+        ]
+      }
+    }
+  ]
+}

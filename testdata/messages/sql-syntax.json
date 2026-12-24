@@ -1,0 +1,501 @@
+{
+  "inputs": {
+    "keys": [
+      {
+        "id": "a",
+        "at": "2026-12-20",
+        "order": 2,
+        "window": "main",
+        "by": "kim"
+      },
+      {
+        "id": "b",
+        "at": "2026-12-21",
+        "order": 1,
+        "window": "side",
+        "by": "lee"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "keyword-as-a-column",
+      "input": "keys",
+      "sql": "select at from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "AT is a keyword: a column with this name needs double quotes",
+        "hint": "select \"at\" from stdin"
+      }
+    },
+    {
+      "name": "keyword-in-a-condition",
+      "input": "keys",
+      "sql": "select id from stdin where order = 1",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "ORDER is a keyword: a column with this name needs double quotes",
+        "hint": "select id from stdin where \"order\" = 1"
+      }
+    },
+    {
+      "name": "keyword-in-an-order",
+      "input": "keys",
+      "sql": "select id from stdin order by order",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "ORDER is a keyword: a column with this name needs double quotes",
+        "hint": "select id from stdin order by \"order\""
+      }
+    },
+    {
+      "name": "keyword-before-a-cast",
+      "input": "keys",
+      "sql": "select at::varchar from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "AT is a keyword: a column with this name needs double quotes",
+        "hint": "select \"at\"::varchar from stdin"
+      }
+    },
+    {
+      "name": "keyword-before-in",
+      "input": "keys",
+      "sql": "select id from stdin where by in ('kim', 'lee')",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "BY is a keyword: a column with this name needs double quotes",
+        "hint": "select id from stdin where \"by\" in ('kim', 'lee')"
+      }
+    },
+    {
+      "name": "two-keywords",
+      "input": "keys",
+      "sql": "select window, by from stdin where order = 1",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "WINDOW is a keyword: a column with this name needs double quotes",
+        "hint": "select \"window\", \"by\" from stdin where \"order\" = 1"
+      }
+    },
+    {
+      "name": "keyword-before-between",
+      "input": "keys",
+      "sql": "select id from stdin where at between '2026-12-01' and '2026-12-31'",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "AT is a keyword: a column with this name needs double quotes. After that, quern cannot read BETWEEN in this version: a >= 1 and a <= 5 is another way to write a between 1 and 5"
+      }
+    },
+    {
+      "name": "keyword-before-joined-texts",
+      "input": "keys",
+      "sql": "select at || '' from stdin",
+      "try": [
+        "select concat(\"at\", '') from stdin"
+      ],
+      "error": {
+        "kind": "sql-syntax",
+        "message": "AT is a keyword: a column with this name needs double quotes. After that, quern cannot join texts with || in this version: concat(a, b) joins texts, but leaves out a NULL where || gives NULL. With it: select concat(\"at\", '') from stdin"
+      }
+    },
+    {
+      "name": "keyword-and-a-backslash",
+      "input": "keys",
+      "sql": "select id from stdin where order \\!= 1",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "ORDER is a keyword: a column with this name needs double quotes",
+        "hint": "select id from stdin where \"order\" <> 1"
+      }
+    },
+    {
+      "name": "empty-query",
+      "input": "keys",
+      "sql": "",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the query is empty: a shell variable that is empty or not set leaves this",
+        "hint": "select * from stdin"
+      }
+    },
+    {
+      "name": "empty-variable-at-the-end",
+      "input": "keys",
+      "sql": "select id from stdin where id = ",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the query ends after `id =`: expected a column or a value. A shell variable that is empty or not set leaves a query like this"
+      }
+    },
+    {
+      "name": "empty-variable-in-the-middle",
+      "input": "keys",
+      "sql": "select id from stdin where id =  and \"order\" = 1",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "expected a column or a value after `id =`, found `and`. A shell variable that is empty or not set leaves a query like this"
+      }
+    },
+    {
+      "name": "empty-variable-after-where",
+      "input": "keys",
+      "sql": "select id from stdin where  order by id",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "expected a column or a value after `stdin where`, found `order`. A shell variable that is empty or not set leaves a query like this"
+      }
+    },
+    {
+      "name": "backslash-before-not-equal",
+      "input": "keys",
+      "sql": "select id from stdin where id \\!= 'a'",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the query arrived with a \\ in front of !=, which bash puts there when the query is in double quotes: write <>, which means the same",
+        "hint": "select id from stdin where id <> 'a'"
+      }
+    },
+    {
+      "name": "backslash-before-not",
+      "input": "keys",
+      "sql": "select id from stdin where \\!(id = 'a')",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the query arrived with a \\ in front of !, which bash puts there when the query is in double quotes: put the query in single quotes, or write NOT"
+      }
+    },
+    {
+      "name": "backslash-before-a-quote",
+      "input": "keys",
+      "sql": "select id from stdin where id = \\'a\\'",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the query arrived with a \\ after `id =`, and SQL has none outside a text: the shell left it there, so write the query without it"
+      }
+    },
+    {
+      "name": "empty-name",
+      "input": "keys",
+      "sql": "select id from stdin where id = \"\"",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "\"\" is a name, and a name cannot be empty: an empty text is ''",
+        "hint": "select id from stdin where id = ''"
+      }
+    },
+    {
+      "name": "empty-name-as-a-column",
+      "input": "keys",
+      "sql": "select id, \"\" from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "\"\" is a name, and a name cannot be empty: an empty text is ''",
+        "hint": "select id, '' from stdin"
+      }
+    },
+    {
+      "name": "text-without-an-end",
+      "input": "keys",
+      "sql": "select id from stdin where id = 'a",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the text that starts at `'a` has no closing ': close it, and write '' for a ' inside a text"
+      }
+    },
+    {
+      "name": "name-without-an-end",
+      "input": "keys",
+      "sql": "select id from stdin where \"order = 1",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the quoted name that starts at `\"order = 1` has no closing \": close it, and write \"\" for a \" inside a name"
+      }
+    },
+    {
+      "name": "parenthesis-without-an-end",
+      "input": "keys",
+      "sql": "select id from stdin where (id = 'a' or id = 'b'",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the ( that opens at `(id = 'a' or id = 'b…` is never closed: add the ) that closes it"
+      }
+    },
+    {
+      "name": "where-one-letter-off",
+      "input": "keys",
+      "sql": "select id from stdin wher id = 'a'",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "expected WHERE, ORDER BY, LIMIT or the end of the query after `stdin wher`, found `id`. `wher` is close to WHERE",
+        "hint": "select id from stdin where id = 'a'"
+      }
+    },
+    {
+      "name": "from-one-letter-off",
+      "input": "keys",
+      "sql": "select id form stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "expected a comma or FROM after `id form`, found `stdin`. `form` is close to FROM",
+        "hint": "select id from stdin"
+      }
+    },
+    {
+      "name": "limit-one-letter-off",
+      "input": "keys",
+      "sql": "select id from stdin limt 5",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "expected WHERE, ORDER BY, LIMIT or the end of the query after `stdin limt`, found `5`. `limt` is close to LIMIT",
+        "hint": "select id from stdin limit 5"
+      }
+    },
+    {
+      "name": "and-one-letter-off",
+      "input": "keys",
+      "sql": "select id from stdin where id = 'a' adn \"order\" = 2",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "expected an operator, AND, OR or the next clause after `= 'a'`, found `adn`. `adn` is close to AND",
+        "hint": "select id from stdin where id = 'a' and \"order\" = 2"
+      }
+    },
+    {
+      "name": "select-one-letter-off",
+      "input": "keys",
+      "sql": "selct id from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "a query starts with SELECT, not with `selct`",
+        "hint": "select id from stdin"
+      }
+    },
+    {
+      "name": "no-select",
+      "input": "keys",
+      "sql": "id, \"at\" from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "a query starts with SELECT, not with `id`",
+        "hint": "select id, \"at\" from stdin"
+      }
+    },
+    {
+      "name": "top",
+      "input": "keys",
+      "sql": "select top 1 id from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "TOP is not SQL that DuckDB reads: LIMIT at the end of the query keeps the first rows, as in limit 1",
+        "hint": "select id from stdin limit 1"
+      }
+    },
+    {
+      "name": "three-equals",
+      "input": "keys",
+      "sql": "select id from stdin where id === 'a'",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "there is no operator ===",
+        "hint": "select id from stdin where id = 'a'"
+      }
+    },
+    {
+      "name": "bang-for-not",
+      "input": "keys",
+      "sql": "select id from stdin where !(id = 'a')",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "there is no operator ! in front of a value: write NOT",
+        "hint": "select id from stdin where not (id = 'a')"
+      }
+    },
+    {
+      "name": "is-not-a-value",
+      "input": "keys",
+      "sql": "select id from stdin where id is not 'a'",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM",
+        "hint": "select id from stdin where id is distinct from 'a'"
+      }
+    },
+    {
+      "name": "chained-comparison",
+      "input": "keys",
+      "sql": "select id from stdin where 1 <= \"order\" < 2",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "comparisons cannot be chained: join them with AND, or put one in parentheses",
+        "hint": "select id from stdin where (1 <= \"order\" and \"order\" < 2)"
+      }
+    },
+    {
+      "name": "where-after-order-by",
+      "input": "keys",
+      "sql": "select id from stdin order by id where \"order\" = 1",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "WHERE goes before ORDER BY",
+        "hint": "select id from stdin where \"order\" = 1 order by id"
+      }
+    },
+    {
+      "name": "limit-with-two-numbers",
+      "input": "keys",
+      "sql": "select id from stdin limit 1, 1",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "LIMIT takes one number: the rows to skip go in OFFSET",
+        "hint": "select id from stdin limit 1 offset 1"
+      }
+    },
+    {
+      "name": "two-conditions-without-and",
+      "input": "keys",
+      "sql": "select id from stdin where id = 'a' \"order\" = 2",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "expected an operator, AND, OR or the next clause after `= 'a'`, found `\"order\"`"
+      }
+    },
+    {
+      "name": "word-after-the-table",
+      "input": "keys",
+      "sql": "select id from stdin and id = 'a'",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "expected WHERE, ORDER BY, LIMIT or the end of the query after `from stdin`, found `and`"
+      }
+    },
+    {
+      "name": "no-comma",
+      "input": "keys",
+      "sql": "select id \"at\" \"order\" from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "expected a comma or FROM after `id \"at\"`, found `\"order\"`"
+      }
+    },
+    {
+      "name": "parameter",
+      "input": "keys",
+      "sql": "select id from stdin where id = ?",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "a parameter (?) has no value: write the value itself"
+      }
+    },
+    {
+      "name": "number-with-two-points",
+      "input": "keys",
+      "sql": "select id from stdin where id = 1.5.2",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "1.5.2 is not a number: write it as 12, 1.5 or 1e3, and a text in single quotes"
+      }
+    },
+    {
+      "name": "function-without-arguments",
+      "input": "keys",
+      "sql": "select coalesce() from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "coalesce needs an argument: write the values in the parentheses, as in coalesce(a, b)"
+      }
+    },
+    {
+      "name": "type-as-a-function",
+      "input": "keys",
+      "sql": "select int(\"order\") from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "INT is a keyword and not a function: quern --help lists the functions"
+      }
+    },
+    {
+      "name": "element-with-a-dot",
+      "input": "keys",
+      "sql": "select id.0 from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "a list element is read with [n], and the first one is [1]",
+        "hint": "select id[1] from stdin"
+      }
+    },
+    {
+      "name": "negative-limit",
+      "input": "keys",
+      "sql": "select id from stdin limit -1",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "LIMIT cannot be negative: write 0 or more"
+      }
+    },
+    {
+      "name": "limit-of-a-column",
+      "input": "keys",
+      "sql": "select id from stdin limit \"order\"",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "LIMIT takes a number of rows and cannot read a column: write the number itself, as in limit 10"
+      }
+    },
+    {
+      "name": "exclude-twice",
+      "input": "keys",
+      "sql": "select * exclude (id, id) from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "EXCLUDE names id twice: name it once"
+      }
+    },
+    {
+      "name": "exclude-everything",
+      "input": "keys",
+      "sql": "select * exclude (id, \"at\", \"order\", \"window\", \"by\") from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the result has no columns, because EXCLUDE leaves out every one: take a column out of EXCLUDE"
+      }
+    },
+    {
+      "name": "group-of-a-pattern",
+      "input": "keys",
+      "sql": "select regexp_extract(id, '(a)', 2) from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the pattern has 1 group, and regexp_extract asks for group 2: write 1 for it, or 0 for the whole match",
+        "hint": "select regexp_extract(id, '(a)', 1) from stdin"
+      }
+    },
+    {
+      "name": "like-ends-with-its-escape",
+      "input": "keys",
+      "sql": "select id from stdin where id like 'a$' escape '$'",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the pattern ends with its escape character $, which needs a character after it: write $$ for the character itself"
+      }
+    },
+    {
+      "name": "format-with-an-unknown-part",
+      "input": "keys",
+      "sql": "select strptime(id, '%Y-%m-%Q') from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "strptime does not know %Q in the format '%Y-%m-%Q': '%Y-%m-%d %H:%M:%S' has the parts of most dates"
+      }
+    },
+    {
+      "name": "filter-of-jq",
+      "input": "keys",
+      "sql": ".[] | select(.id == \"a\")",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "a query starts with SELECT, not with `.`: quern reads SQL and not a filter of jq, as in select id from stdin where id = 'a'"
+      }
+    }
+  ]
+}

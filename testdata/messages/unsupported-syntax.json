@@ -994,6 +994,332 @@
         "message": "quern cannot read a key in brackets in this version: write it after a dot, as in meta.owner",
         "hint": "select meta.\"owner\" as x from stdin"
       }
+    },
+    {
+      "name": "function-ifnull",
+      "input": "tasks",
+      "sql": "select id, ifnull(n, 0) as n from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern does not have the function ifnull in this version: write coalesce(value, other)",
+        "candidates": [
+          "coalesce"
+        ],
+        "hint": "select id, coalesce(n, 0) as n from stdin"
+      }
+    },
+    {
+      "name": "function-array-length",
+      "input": "tasks",
+      "sql": "select id, array_length(tags) as tags from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern does not have the function array_length in this version: write len(list)",
+        "candidates": [
+          "len"
+        ],
+        "hint": "select id, len(tags) as tags from stdin"
+      }
+    },
+    {
+      "name": "function-list-extract",
+      "input": "tasks",
+      "sql": "select id, list_extract(tags, 1) as first from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern does not have the function list_extract in this version: write list[n]",
+        "hint": "select id, tags[1] as first from stdin"
+      }
+    },
+    {
+      "name": "function-char-length-and-lcase",
+      "input": "tasks",
+      "sql": "select char_length(title) as length, ucase(title) as upper from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern does not have the function char_length in this version: write length(text)",
+        "candidates": [
+          "length"
+        ],
+        "hint": "select length(title) as length, upper(title) as upper from stdin"
+      }
+    },
+    {
+      "name": "function-prefix",
+      "input": "tasks",
+      "sql": "select id from stdin where prefix(title, 'f')",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern does not have the function prefix in this version: write starts_with(text, prefix)",
+        "candidates": [
+          "starts_with"
+        ],
+        "hint": "select id from stdin where starts_with(title, 'f')"
+      }
+    },
+    {
+      "name": "function-split",
+      "input": "tasks",
+      "sql": "select split(title, 'i') as parts from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern does not have the function split in this version: write string_split(text, separator)",
+        "candidates": [
+          "string_split"
+        ],
+        "hint": "select string_split(title, 'i') as parts from stdin"
+      }
+    },
+    {
+      "name": "function-list-has",
+      "input": "tasks",
+      "sql": "select id from stdin where list_has(tags, 'web')",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern does not have the function list_has in this version: write list_contains(list, value)",
+        "candidates": [
+          "list_contains"
+        ],
+        "hint": "select id from stdin where list_contains(tags, 'web')"
+      }
+    },
+    {
+      "name": "function-contains-of-a-list",
+      "input": "tasks",
+      "sql": "select id from stdin where contains(tags, 'web')",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot look in a list with contains in this version: list_contains(list, value) is another way to write it",
+        "hint": "select id from stdin where list_contains(tags, 'web')"
+      }
+    },
+    {
+      "name": "function-typeof",
+      "input": "tasks",
+      "sql": "select typeof(n) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern does not have the function typeof in this version: json_type(json) gives the type that the value has in JSON, such as VARCHAR or OBJECT, and not the type of a column",
+        "candidates": [
+          "json_type"
+        ]
+      }
+    },
+    {
+      "name": "function-json-extract",
+      "input": "tasks",
+      "sql": "select json_extract(meta, '$.owner') from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern does not have the function json_extract in this version: json_extract_string(json, path) gives a text, without the quotes of JSON. meta.owner reads the key of an object as the value that it is",
+        "candidates": [
+          "json_extract_string"
+        ]
+      }
+    },
+    {
+      "name": "function-list-count",
+      "input": "tasks",
+      "sql": "select list_count(tags) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern does not have the function list_count in this version: len(list) counts the elements that are NULL too",
+        "candidates": [
+          "len"
+        ]
+      }
+    },
+    {
+      "name": "function-instr",
+      "input": "tasks",
+      "sql": "select instr(title, 'x') from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern does not have the function instr in this version: contains(text, part) tells whether the part is there, and not where",
+        "candidates": [
+          "contains"
+        ]
+      }
+    },
+    {
+      "name": "function-if",
+      "input": "tasks",
+      "sql": "select if(n > 2, 'big', 'small') from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot choose between values (if) in this version: coalesce(a, b) puts b in place of a NULL. For any other choice, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "function-now",
+      "input": "tasks",
+      "sql": "select id from stdin where due < now()",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot tell the time (now) in this version: write the day itself, as in due < '2026-12-31'"
+      }
+    },
+    {
+      "name": "function-today",
+      "input": "tasks",
+      "sql": "select id from stdin where due = today()",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot tell the time (today) in this version: write the day itself, as in due < '2026-12-31'"
+      }
+    },
+    {
+      "name": "current-date",
+      "input": "tasks",
+      "sql": "select id from stdin where due > current_date",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot tell the time (current_date) in this version: write the day itself, as in due < '2026-12-31'"
+      }
+    },
+    {
+      "name": "current-date-minus-days",
+      "input": "tasks",
+      "sql": "select id from stdin where due > current_date - 7",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot calculate (-) or tell the time (current_date) in this version: write the date itself, as in due < '2026-12-31'"
+      }
+    },
+    {
+      "name": "function-year",
+      "input": "tasks",
+      "sql": "select id from stdin where year(due) = 2026",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot take a part out of a date (year) in this version: left(due::varchar, 4) is the year of a date as a text, and due >= '2026-01-01' compares without taking it apart. For the rest, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "function-date-part",
+      "input": "tasks",
+      "sql": "select date_part('month', due) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot take a part out of a date (date_part) in this version: left(due::varchar, 4) is the year of a date as a text, and due >= '2026-01-01' compares without taking it apart. For the rest, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "function-date-trunc",
+      "input": "tasks",
+      "sql": "select date_trunc('month', due) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot cut a time to a unit (date_trunc) in this version: updated::date cuts it to the day. For any other unit, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "function-strftime",
+      "input": "tasks",
+      "sql": "select strftime(due, '%Y-%m') from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot write a time in a format (strftime) in this version: left(updated::varchar, 10) is its day as a text. For any other format, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "function-abs",
+      "input": "tasks",
+      "sql": "select abs(n) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot calculate (abs) in this version: use jq or DuckDB"
+      }
+    },
+    {
+      "name": "function-max",
+      "input": "tasks",
+      "sql": "select max(n) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot compute one value from many rows (max) in this version: order by n limit 1 puts the row with the smallest n first, and order by n desc limit 1 the one with the largest. For the value alone, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "function-sum",
+      "input": "tasks",
+      "sql": "select sum(n) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot compute one value from many rows (sum) in this version: use jq or DuckDB"
+      }
+    },
+    {
+      "name": "count-of-a-constant",
+      "input": "tasks",
+      "sql": "select count(1) from stdin where lane = 'ready'",
+      "try": [
+        "select 1 from stdin where lane = 'ready' limit 1"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot count rows (count(1)) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 1 of 5, cut by limit 1\", after: select 1 from stdin where lane = 'ready' limit 1"
+      }
+    },
+    {
+      "name": "count-of-nothing",
+      "input": "tasks",
+      "sql": "select count() from stdin",
+      "try": [
+        "select 1 from stdin limit 1"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot count rows (count()) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 1 of 5, cut by limit 1\", after: select 1 from stdin limit 1"
+      }
+    },
+    {
+      "name": "count-of-a-column",
+      "input": "tasks",
+      "sql": "select count(n) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot compute one value from many rows (count) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 3 (read 10)\". where a is not null finds the rows that count(a) counts"
+      }
+    },
+    {
+      "name": "function-to-json",
+      "input": "tasks",
+      "sql": "select to_json(meta) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot build JSON (to_json) in this version: print the values as columns, or use jq to build JSON"
+      }
+    },
+    {
+      "name": "date-without-quotes",
+      "input": "tasks",
+      "sql": "select id from stdin where due < 2026-12-25",
+      "try": [
+        "select id from stdin where due < '2026-12-25'"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot calculate (-) in this version: 2026-12-25 without quotes is 2026 minus 12 minus 25. A date is in single quotes. With them: select id from stdin where due < '2026-12-25'"
+      }
+    },
+    {
+      "name": "cast-of-a-list-to-text",
+      "input": "tasks",
+      "sql": "select tags::varchar from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot convert a VARCHAR[] to VARCHAR in this version: concat_ws(', ', list) joins the texts of a list. For the list as one text, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "list-compared-with-a-text-column",
+      "input": "tasks",
+      "sql": "select id from stdin where tags != lane",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot convert a VARCHAR to VARCHAR[] in this version: use jq or DuckDB"
+      }
     }
   ]
 }
