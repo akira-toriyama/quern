@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/diag"
 )
 
@@ -18,6 +19,10 @@ type rows struct {
 	// row names a row of the last list, and names are the other names in scope.
 	row   string
 	names []string
+	// table says that row is the alias of the UNNEST itself, as in `unnest(a) as
+	// p`. DuckDB then has a table p with one column, so its `p.*` is that column
+	// with the whole element, where `from stdin.a as p` has a column for each key.
+	table bool
 }
 
 const noUnnest = "open a list as rows (UNNEST)"
@@ -63,12 +68,20 @@ func (p *parser) opened(r rows, at diag.Span, what string, query func(table stri
 		}
 		return cannot(at, what, reads+", but without what is around them, and this query also uses "+outside+". For both, "+elsewhere)
 	}
+	// The star of the table of an UNNEST is one column in DuckDB.
+	whole := r.table && slices.ContainsFunc(reader.stars, func(star *ast.Star) bool {
+		return star.Table != nil && strings.EqualFold(star.Table.Name, strings.Trim(r.row, `"`))
+	})
 	if len(r.lists) == 1 {
-		err := cannot(at, what, "from "+table+" reads the elements of "+last[1:]+" as rows"+afterThat(stop))
+		reads := "from " + table + " reads the elements of " + last[1:] + " as rows"
+		if whole && fixed != "" && !isCommand(fixed) {
+			return cannot(at, what, reads+". There, "+r.row+".* is a column for each key of an element, and here it is one column with the whole element: "+fixed)
+		}
+		err := cannot(at, what, reads+afterThat(stop))
 		err.Hint = fixed
 		return err
 	}
-	if fixed == "" || isCommand(fixed) {
+	if fixed == "" || isCommand(fixed) || whole {
 		return cannot(at, what, lead+afterThat(stop))
 	}
 	place, runs := r.place, ""
@@ -129,14 +142,14 @@ func (p *parser) tables(queries map[string]rows) (r rows, ok bool) {
 		if !isColumn(alias) {
 			return r, false
 		}
-		r.row = p.sql[alias.span.Offset:alias.span.End()]
+		r.row, r.table = p.sql[alias.span.Offset:alias.span.End()], true
 		if p.acceptOp("(") {
 			column := p.next()
 			if !isColumn(column) || !p.acceptOp(")") {
 				return r, false
 			}
 			r.names = append(r.names, alias.text)
-			r.row = p.sql[column.span.Offset:column.span.End()]
+			r.row, r.table = p.sql[column.span.Offset:column.span.End()], false
 		}
 		if p.accept("on") && !p.accept("true") {
 			return r, false
@@ -184,7 +197,7 @@ func (p *parser) unnestQuery(queries map[string]rows) (r rows, ok bool) {
 	p.at = list
 	ok = p.unnest(&r)
 	p.at = end
-	r.row = p.sql[alias.span.Offset:alias.span.End()]
+	r.row, r.table = p.sql[alias.span.Offset:alias.span.End()], false
 	return r, ok && p.acceptOp(")")
 }
 
@@ -230,7 +243,9 @@ func (p *parser) dotted() string {
 }
 
 // outside returns a column that p has read and that is not a part of a row of r,
-// or "". An alias of the select list may stand alone in ORDER BY.
+// or "". An alias of the select list may stand alone in ORDER BY. A whole row,
+// which is no part of one either, is returned only if there is nothing else: what
+// is around the rows is what the other table lacks.
 func (p *parser) outside(r rows) string {
 	row := strings.Trim(r.row, `"`)
 	for _, star := range p.stars {
@@ -241,6 +256,7 @@ func (p *parser) outside(r rows) string {
 			return star.Table.Name + ".*"
 		}
 	}
+	whole := ""
 	for _, ref := range p.columns {
 		if len(ref.Path) > 1 && strings.EqualFold(ref.Path[0].Name, row) {
 			continue
@@ -248,21 +264,36 @@ func (p *parser) outside(r rows) string {
 		if len(ref.Path) == 1 && p.sorts[ref] && slices.ContainsFunc(p.aliases, func(alias string) bool { return strings.EqualFold(alias, ref.Path[0].Name) }) {
 			continue
 		}
+		if r.isRow(ref) {
+			if whole == "" {
+				whole = p.sql[ref.Span.Offset:ref.Span.End()]
+			}
+			continue
+		}
 		return p.sql[ref.Span.Offset:ref.Span.End()]
 	}
-	return ""
+	return whole
+}
+
+// isRow reports whether ref is a whole row of r: its name alone, or after a name
+// of its table, as u.t is after `unnest(tags) as u(t)`.
+func (r rows) isRow(ref *ast.ColumnRef) bool {
+	last := len(ref.Path) - 1
+	if last > 1 || !strings.EqualFold(ref.Path[last].Name, strings.Trim(r.row, `"`)) {
+		return false
+	}
+	return last == 0 || slices.ContainsFunc(r.names, func(name string) bool { return strings.EqualFold(name, ref.Path[0].Name) })
 }
 
 // elements returns the query of p with the column json in place of a whole row of r.
 // That is the name of an element that is no object. It is "" if the query uses
 // anything else that is not a part of a row.
 func (p *parser) elements(r rows) string {
-	row := strings.Trim(r.row, `"`)
 	inside := *p
 	inside.columns = nil
 	sql := p.sql
 	for _, ref := range slices.Backward(p.columns) {
-		if len(ref.Path) == 1 && strings.EqualFold(ref.Path[0].Name, row) {
+		if r.isRow(ref) {
 			sql = sql[:ref.Span.Offset] + "json" + sql[ref.Span.End():]
 		} else {
 			inside.columns = append(inside.columns, ref)

@@ -78,6 +78,8 @@ type parser struct {
 	// nested is 0 for the query that came in, and one more for each suggestion that
 	// this one is a part of.
 	nested int
+	// undated is the error for a date without its quotes, once the query has one.
+	undated *diag.Error
 }
 
 func (p *parser) peek() token { return p.peekAt(0) }

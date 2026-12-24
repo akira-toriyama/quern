@@ -603,8 +603,30 @@ func (p *parser) clock() string {
 // unquotedDate makes err, the error for the - that is next, one about a date
 // without its quotes, as in `due < 2026-12-31`, and reports whether it is one.
 // DuckDB computes 2026 minus 12 minus 31 there, which nobody means, so the
-// message says nothing of a calculation that another tool could do.
+// message says nothing of a calculation that another tool could do. The query
+// that it ends with has the quotes around every such date: the next one would
+// stop it again.
 func (p *parser) unquotedDate(err *diag.Error) bool {
+	year := p.at - 1
+	at, ok := p.bareDate(year)
+	if !ok {
+		return false
+	}
+	sql := p.sql
+	for i := len(p.tokens) - 1; i >= 0; i-- {
+		if date, ok := p.bareDate(i); ok {
+			sql = sql[:date.Offset] + quoteString(sql[date.Offset:date.End()]) + sql[date.End():]
+		}
+	}
+	err.Message = p.orElse(cannot(p.peek().span, operators["-"], p.sql[at.Offset:at.End()]+" without quotes is "+p.tokens[year].text+" minus "+p.tokens[year+2].text+" minus "+p.tokens[year+4].text+
+		". A date is in single quotes").Message, "With them", sql)
+	p.undated = err
+	return true
+}
+
+// bareDate returns the place of a date without quotes, as 2026-12-31, whose year
+// is the token at index year.
+func (p *parser) bareDate(year int) (at diag.Span, ok bool) {
 	part := func(i, most int) bool {
 		if i < 1 || i >= len(p.tokens) || p.tokens[i-1].span.End() != p.tokens[i].span.Offset {
 			return false
@@ -615,16 +637,11 @@ func (p *parser) unquotedDate(err *diag.Error) bool {
 		}
 		return t.kind == tokNumber && len(t.text) <= most && strings.Trim(t.text, "0123456789") == ""
 	}
-	year, day := p.at-1, p.at+3
-	if year < 0 || p.tokens[year].kind != tokNumber || len(p.tokens[year].text) != 4 || strings.Trim(p.tokens[year].text, "0123456789") != "" ||
-		!part(p.at, 0) || !part(p.at+1, 2) || !part(p.at+2, 0) || !part(day, 2) {
-		return false
+	if year < 0 || year >= len(p.tokens) || p.tokens[year].kind != tokNumber || len(p.tokens[year].text) != 4 || strings.Trim(p.tokens[year].text, "0123456789") != "" ||
+		!part(year+1, 0) || !part(year+2, 2) || !part(year+3, 0) || !part(year+4, 2) {
+		return at, false
 	}
-	at := p.tokens[year].span.Cover(p.tokens[day].span)
-	date := p.sql[at.Offset:at.End()]
-	err.Message = p.orElse(cannot(p.peek().span, operators["-"], date+" without quotes is "+p.tokens[year].text+" minus "+p.tokens[p.at+1].text+" minus "+p.tokens[day].text+
-		". A date is in single quotes").Message, "With them", p.rewrite(at, quoteString(date)))
-	return true
+	return p.tokens[year].span.Cover(p.tokens[year+4].span), true
 }
 
 // dashed adds to err, the error for the - that is next, that it can be a part of a

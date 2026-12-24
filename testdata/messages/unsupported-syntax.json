@@ -106,6 +106,28 @@
       }
     },
     {
+      "name": "unnest-star-of-the-table",
+      "input": "envelope",
+      "sql": "select p.* from stdin, unnest(items) as p",
+      "try": [
+        "select p.* from stdin.items as p"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.items reads the elements of items as rows. There, p.* is a column for each key of an element, and here it is one column with the whole element: select p.* from stdin.items as p"
+      }
+    },
+    {
+      "name": "unnest-star-of-the-row",
+      "input": "envelope",
+      "sql": "select p.* from stdin, unnest(items) as t(p)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.items reads the elements of items as rows",
+        "hint": "select p.* from stdin.items as p"
+      }
+    },
+    {
       "name": "unnest-table-and-row",
       "input": "envelope",
       "sql": "select t.p.id from stdin, unnest(items) as t(p)",
@@ -199,7 +221,7 @@
       "sql": "select t, id from (select unnest(tags) as t from stdin)",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot run a query inside a query in this version: from stdin.tags reads the elements of tags as rows, but without what is around them, and this query also uses t. For both, use jq or DuckDB"
+        "message": "quern cannot run a query inside a query in this version: from stdin.tags reads the elements of tags as rows, but without what is around them, and this query also uses id. For both, use jq or DuckDB"
       }
     },
     {
@@ -212,6 +234,27 @@
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.tags reads the elements of tags as rows. Elements that are no objects are in the column json: select json as tag from stdin.tags as t where json <> 'x' order by json"
+      }
+    },
+    {
+      "name": "unnest-of-texts-after-the-table",
+      "input": "tasks",
+      "sql": "select u.t from stdin, unnest(tags) as u(t)",
+      "try": [
+        "select json from stdin.tags as t"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.tags reads the elements of tags as rows. Elements that are no objects are in the column json: select json from stdin.tags as t"
+      }
+    },
+    {
+      "name": "unnest-of-texts-and-a-column-of-the-table",
+      "input": "tasks",
+      "sql": "select t, stdin.id from stdin, unnest(tags) as u(t)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.tags reads the elements of tags as rows, but without what is around them, and this query also uses stdin.id. For both, use jq or DuckDB"
       }
     },
     {
@@ -285,6 +328,30 @@
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern cannot count or add up some of the rows (FILTER) in this version: run one query for each condition: the line \"rows:\" on stderr has the number of rows that it finds"
+      }
+    },
+    {
+      "name": "count-rows-with-filter",
+      "input": "tasks",
+      "sql": "select count(*) filter (where n > 1) from stdin where lane = 'ready'",
+      "try": [
+        "select 1 from stdin where (lane = 'ready') and (n > 1) limit 1"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot count rows (count(*)) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 1 of 5, cut by limit 1\", after: select 1 from stdin where (lane = 'ready') and (n > 1) limit 1. The condition of FILTER is in its WHERE"
+      }
+    },
+    {
+      "name": "count-rows-with-two-filters",
+      "input": "tasks",
+      "sql": "select count(*) filter (where n > 1) as big, count(*) filter (where n <= 1) as small from stdin",
+      "try": [
+        "select 1 from stdin where n > 1 limit 1"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot count rows (count(*)) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 1 of 5, cut by limit 1\", after: select 1 from stdin where n > 1 limit 1. The condition of FILTER is in its WHERE, and each FILTER needs a run of its own"
       }
     },
     {
@@ -1323,6 +1390,30 @@
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern cannot calculate (-) in this version: 2026-12-25 without quotes is 2026 minus 12 minus 25. A date is in single quotes. With them: select id from stdin where due < '2026-12-25'"
+      }
+    },
+    {
+      "name": "dates-without-quotes-in-between",
+      "input": "tasks",
+      "sql": "select id from stdin where due between 2026-12-01 and 2026-12-31",
+      "try": [
+        "select id from stdin where (due >= '2026-12-01' and due <= '2026-12-31')"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot calculate (-) in this version: 2026-12-01 without quotes is 2026 minus 12 minus 01. A date is in single quotes. With them: select id from stdin where (due >= '2026-12-01' and due <= '2026-12-31')"
+      }
+    },
+    {
+      "name": "two-dates-without-quotes",
+      "input": "tasks",
+      "sql": "select id from stdin where due > 2026-12-01 and due < 2026-12-25",
+      "try": [
+        "select id from stdin where due > '2026-12-01' and due < '2026-12-25'"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot calculate (-) in this version: 2026-12-01 without quotes is 2026 minus 12 minus 01. A date is in single quotes. With them: select id from stdin where due > '2026-12-01' and due < '2026-12-25'"
       }
     },
     {

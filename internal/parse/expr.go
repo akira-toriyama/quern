@@ -540,7 +540,7 @@ func (p *parser) between(start int, isNot bool) error {
 	p.accept("asymmetric")
 	at = p.peek().span.Offset
 	if _, bad := p.operand(); bad != nil {
-		return err
+		return p.dateOr(bad, err)
 	}
 	low := p.sql[at:p.end]
 	if !p.accept("and") {
@@ -548,13 +548,24 @@ func (p *parser) between(start int, isNot bool) error {
 	}
 	at = p.peek().span.Offset
 	if _, bad := p.operand(); bad != nil {
-		return err
+		return p.dateOr(bad, err)
 	}
 	high := p.sql[at:p.end]
 	if isNot {
 		return err.WithHint(p.rewrite(p.since(start), "("+left+" < "+low+" or "+left+" > "+high+")"))
 	}
 	return err.WithHint(p.rewrite(p.since(start), "("+left+" >= "+low+" and "+left+" <= "+high+")"))
+}
+
+// dateOr returns bad, the error of an operand of BETWEEN, if it is the one for a
+// date without its quotes, and else err, the error for BETWEEN. With the quotes
+// the query is read, and without them the other way to write BETWEEN is of no
+// use.
+func (p *parser) dateOr(bad error, err *diag.Error) error {
+	if de, ok := errors.AsType[*diag.Error](bad); ok && de == p.undated {
+		return bad
+	}
+	return err
 }
 
 // list reads the entries up to the closing parenthesis. open, the opening one,
@@ -900,15 +911,15 @@ func (p *parser) call() (ast.Expr, error) {
 	case arg.isOp("*") && p.peekAt(1).isOp(")"):
 		at := t.span.Cover(p.peekAt(1).span)
 		if t.is("count") {
-			return nil, p.counting(at)
+			return nil, p.counting(at, p.at+1)
 		}
 		return nil, cannot(at, "read a function of * ("+t.text+"(*))", columnByColumn)
 	case t.is("count") && arg.isOp(")"):
 		// DuckDB counts the rows for count() too.
-		return nil, p.counting(t.span.Cover(arg.span))
+		return nil, p.counting(t.span.Cover(arg.span), p.at)
 	case t.is("count") && arg.kind == tokNumber && p.peekAt(1).isOp(")"):
 		// A number is never NULL, so count(1) counts the rows.
-		return nil, p.counting(t.span.Cover(p.peekAt(1).span))
+		return nil, p.counting(t.span.Cover(p.peekAt(1).span), p.at+1)
 	case p.acceptOp(")"):
 		if t.is("coalesce") || t.is("nullif") {
 			return nil, diag.Errorf(diag.SQLSyntax, "%s needs an argument: write the values in the parentheses, as in %s(a, b)", t.text, strings.ToLower(t.text)).At(p.since(t.span.Offset))
