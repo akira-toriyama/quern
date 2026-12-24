@@ -1,0 +1,39 @@
+[
+  {
+    "name": "infinity-as-a-computed-timestamp",
+    "input": [{"one": 1}],
+    "sql": "select 'infinity'::timestamp as a, '-infinity'::timestamp as b, 'infinity'::timestamptz as c, '-infinity'::date::timestamptz as d, try_strptime('infinity', '%Y-%m-%d') as e from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "infinity-of-the-input-in-a-computed-timestamp",
+    "input": [{"id": 1, "t": "infinity"}, {"id": 2, "t": "2026-12-16 10:00:00"}, {"id": 3, "t": "-infinity"}, {"id": 4, "t": null}],
+    "sql": "select id, coalesce(t, '2026-01-01') as c, t::timestamptz as z, t > '2026-12-16' as late from stdin order by t, id",
+    "expect": "same"
+  },
+  {
+    "name": "a-computed-timestamp-one-step-from-infinity",
+    "input": [{"one": 1}],
+    "sql": "select timestamp '294247-01-10 04:00:54.775806' as last, '290309-12-22 (BC) 00:00:00'::timestamp as first from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "a-computed-timestamptz-before-the-year-1",
+    "input": [{"one": 1}],
+    "sql": "select '0044-03-13 (BC) 10:33:41+01'::timestamptz as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "a-computed-timestamptz-where-the-offset-has-seconds",
+    "input": [{"one": 1}],
+    "sql": "select '1582-01-01 10:33:41+01'::timestamptz as t, '1880-05-15T12:00:00+00:50:20'::timestamptz as u from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "split-part-at-the-place-0",
+    "input": [{"one": 1}],
+    "sql": "select split_part('a,b,c', ',', 0) as p from stdin",
+    "expect": "differs: D-005",
+    "error": "zero-index"
+  }
+]

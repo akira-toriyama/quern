@@ -171,6 +171,15 @@
     ]
   },
   {
+    "source": "test/sql/storage/compression/rle/rle_select_list.test",
+    "inputs": [
+      [{"attributes":["first name","last name","username"],"minutes_duration":60},{"attributes":["first name"],"minutes_duration":0},{"attributes":["username"],"minutes_duration":0},{"attributes":["first name","last name","username"],"minutes_duration":0},{"attributes":["first name","last name","username"],"minutes_duration":0},{"attributes":["username"],"minutes_duration":0},{"attributes":["username"],"minutes_duration":0}]
+    ],
+    "cases": [
+      {"line":26,"stage":4,"gaps":["list literal"],"input":0,"ordered":true,"sql":"SELECT\n   \"minutes_duration\"\nFROM\n   stdin AS tbl\nWHERE NOT list_sort(['first name']) = tbl.\"attributes\"\nORDER BY ALL"}
+    ]
+  },
+  {
     "source": "test/sql/storage/delete/test_store_deletes.test",
     "inputs": [
       [{"a":11,"b":22},{"a":13,"b":22}],

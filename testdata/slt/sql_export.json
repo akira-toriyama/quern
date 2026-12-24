@@ -15,6 +15,7 @@
       {"line":110,"stage":2,"input":2,"sql":"SELECT string_agg(x, '&' ORDER BY x) FROM stdin"},
       {"line":130,"stage":2,"input":0,"sql":"SELECT sum(DISTINCT i) FILTER (WHERE i>1) FROM stdin"},
       {"line":140,"stage":2,"input":0,"sql":"SELECT list(i ORDER BY i DESC NULLS FIRST) FROM stdin"},
+      {"line":150,"stage":4,"input":2,"sql":"SELECT array_to_string(list_sort(string_split(string_agg(DISTINCT x, '&'), '&')), '&') FROM stdin"},
       {"line":155,"stage":2,"input":2,"sql":"SELECT string_agg(DISTINCT x, '&' ORDER BY x) FROM stdin"}
     ]
   },
@@ -198,7 +199,9 @@
     ],
     "cases": [
       {"line":36,"stage":5,"input":0,"ordered":true,"sql":"SELECT id,v IN (SELECT c.v FROM stdin.candidates c WHERE p.g IS NOT DISTINCT FROM c.g AND p.h IS NOT DISTINCT FROM c.h) FROM stdin.probes p ORDER BY id"},
-      {"line":46,"stage":5,"input":0,"ordered":true,"sql":"SELECT id,v NOT IN (SELECT c.v FROM stdin.candidates c WHERE p.g IS NOT DISTINCT FROM c.g AND p.h IS NOT DISTINCT FROM c.h) FROM stdin.probes p ORDER BY id"}
+      {"line":46,"stage":5,"input":0,"ordered":true,"sql":"SELECT id,v NOT IN (SELECT c.v FROM stdin.candidates c WHERE p.g IS NOT DISTINCT FROM c.g AND p.h IS NOT DISTINCT FROM c.h) FROM stdin.probes p ORDER BY id"},
+      {"line":59,"stage":5,"gaps":["subquery over a table"],"input":0,"sql":"WITH actual AS (SELECT id,v = ANY(SELECT c.v FROM stdin.candidates c WHERE p.g IS NOT DISTINCT FROM c.g AND p.h IS NOT DISTINCT FROM c.h) m FROM stdin.probes p), expected AS (SELECT id,(SELECT CASE WHEN bool_or(p.v = c.v) THEN true WHEN bool_or((p.v = c.v) IS NULL) THEN NULL ELSE false END FROM stdin.candidates c WHERE p.g IS NOT DISTINCT FROM c.g AND p.h IS NOT DISTINCT FROM c.h) m FROM stdin.probes p) SELECT count(*) FROM actual a JOIN expected e USING(id) WHERE a.m IS DISTINCT FROM e.m"},
+      {"line":64,"stage":5,"gaps":["subquery over a table"],"input":0,"sql":"WITH actual AS (SELECT id,v <> ALL(SELECT c.v FROM stdin.candidates c WHERE p.g IS NOT DISTINCT FROM c.g AND p.h IS NOT DISTINCT FROM c.h) m FROM stdin.probes p), expected AS (SELECT id,(SELECT CASE WHEN bool_or(NOT (p.v <> c.v)) THEN false WHEN bool_or((p.v <> c.v) IS NULL) THEN NULL ELSE true END FROM stdin.candidates c WHERE p.g IS NOT DISTINCT FROM c.g AND p.h IS NOT DISTINCT FROM c.h) m FROM stdin.probes p) SELECT count(*) FROM actual a JOIN expected e USING(id) WHERE a.m IS DISTINCT FROM e.m"}
     ]
   },
   {
@@ -384,6 +387,8 @@
       {"line":25,"stage":4,"input":0,"sql":"SELECT list(i ORDER BY i, NULL || s) FROM stdin"},
       {"line":30,"stage":5,"input":0,"ordered":true,"sql":"SELECT s, row_number() OVER (ORDER BY NULL || s, s) FROM stdin ORDER BY s"},
       {"line":36,"stage":4,"input":0,"ordered":true,"sql":"SELECT s FROM stdin ORDER BY NULL || s, s"},
+      {"line":44,"stage":4,"input":0,"sql":"SELECT list_sort(list(s ORDER BY NULL || s)) FROM stdin"},
+      {"line":49,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT list_sort(list(s ORDER BY 1 + 1, NULL || s)) FROM stdin"},
       {"line":81,"stage":4,"input":0,"sql":"SELECT s FROM stdin ORDER BY NULL || s"},
       {"line":87,"stage":4,"input":0,"sql":"SELECT count(*) FROM (SELECT s FROM stdin ORDER BY NULL || s LIMIT 1)"},
       {"line":92,"stage":5,"input":0,"ordered":true,"sql":"SELECT s FROM (SELECT DISTINCT ON (i) s, i FROM stdin ORDER BY NULL || s) ORDER BY s"}

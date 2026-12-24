@@ -823,6 +823,19 @@
     ]
   },
   {
+    "source": "test/sql/function/list/array_to_string.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":6,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT array_to_string([1,2,3], '') FROM stdin"},
+      {"line":11,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT array_to_string([1,2,3], '-') FROM stdin"},
+      {"line":16,"stage":3,"input":0,"sql":"SELECT array_to_string(NULL, '-') FROM stdin"},
+      {"line":21,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT array_to_string([1, 2, 3], NULL) FROM stdin"},
+      {"line":27,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT array_to_string([], '-') FROM stdin"}
+    ]
+  },
+  {
     "source": "test/sql/function/list/flatten.test",
     "inputs": [
       [{"i":0,"j":[[0,8],[4,12]]},{"i":1,"j":[[1,9],[5,13]]},{"i":2,"j":[[2,10],[6,14]]},{"i":3,"j":[[3,11],[7,15]]}]
@@ -1154,6 +1167,52 @@
     ]
   },
   {
+    "source": "test/sql/function/list/list_distinct.test",
+    "inputs": [
+      [{"one":1}],
+      [{"l":[1,1,1]},{"l":[1,null,1,null]},{"l":[null]},{"l":null},{"l":[]}]
+    ],
+    "cases": [
+      {"line":11,"stage":3,"input":0,"sql":"SELECT list_distinct(NULL) FROM stdin"},
+      {"line":16,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_distinct([NULL]) FROM stdin"},
+      {"line":21,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_distinct([]) FROM stdin"},
+      {"line":32,"stage":3,"input":0,"fails":true,"sql":"SELECT list_distinct() FROM stdin"},
+      {"line":37,"stage":3,"input":0,"fails":true,"sql":"SELECT list_distinct(*) FROM stdin"},
+      {"line":42,"stage":4,"gaps":["list literal"],"input":0,"fails":true,"sql":"SELECT list_distinct([1, 2], 2) FROM stdin"},
+      {"line":49,"stage":3,"gaps":["cast to another type"],"input":0,"fails":true,"sql":"SELECT list_distinct(NULL::boolean) FROM stdin"},
+      {"line":87,"stage":3,"input":1,"sql":"SELECT list_distinct(l) FROM stdin"},
+      {"line":113,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([NULL::BOOLEAN]) FROM stdin"},
+      {"line":126,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_distinct([NULL::VARCHAR]) FROM stdin"},
+      {"line":134,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([1::integer, NULL, 1::integer]) FROM stdin"},
+      {"line":139,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([NULL::integer]) FROM stdin"},
+      {"line":134,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([1::bigint, NULL, 1::bigint]) FROM stdin"},
+      {"line":139,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([NULL::bigint]) FROM stdin"},
+      {"line":134,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([1::hugeint, NULL, 1::hugeint]) FROM stdin"},
+      {"line":139,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([NULL::hugeint]) FROM stdin"},
+      {"line":150,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([1::double]) FROM stdin"},
+      {"line":153,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([NULL::double]) FROM stdin"},
+      {"line":150,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([1::decimal(4,1)]) FROM stdin"},
+      {"line":153,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([NULL::decimal(4,1)]) FROM stdin"},
+      {"line":150,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([1::decimal(9,4)]) FROM stdin"},
+      {"line":153,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([NULL::decimal(9,4)]) FROM stdin"},
+      {"line":150,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([1::decimal(18,6)]) FROM stdin"},
+      {"line":153,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([NULL::decimal(18,6)]) FROM stdin"},
+      {"line":150,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([1::decimal(38,10)]) FROM stdin"},
+      {"line":153,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([NULL::decimal(38,10)]) FROM stdin"},
+      {"line":161,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT unnest(list_sort(list_distinct([1.0, 'nan'::DOUBLE, 'nan'::DOUBLE])))::VARCHAR FROM stdin"},
+      {"line":170,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_distinct(['2021-08-20'::DATE]) FROM stdin"},
+      {"line":176,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct(['14:59:37'::TIME]) FROM stdin"},
+      {"line":182,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_distinct(['2021-08-20'::TIMESTAMP]) FROM stdin"},
+      {"line":212,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_distinct(['2021-08-20'::TIMESTAMPTZ]) FROM stdin"},
+      {"line":218,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_distinct([INTERVAL 1 YEAR]) FROM stdin"},
+      {"line":225,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_distinct([NULL::date]) FROM stdin"},
+      {"line":225,"stage":4,"gaps":["cast to another type","list literal"],"input":0,"sql":"SELECT list_distinct([NULL::time]) FROM stdin"},
+      {"line":225,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_distinct([NULL::timestamp]) FROM stdin"},
+      {"line":225,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_distinct([NULL::timestamptz]) FROM stdin"},
+      {"line":268,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_sort(list_distinct(['a', 'b、c', 'a'])) FROM stdin"}
+    ]
+  },
+  {
     "source": "test/sql/function/list/list_position_nan.test",
     "inputs": [
       [{"one":1}]
@@ -1169,6 +1228,41 @@
     ],
     "cases": [
       {"line":88,"stage":1,"input":0,"sql":"SELECT a, list_contains(a, NULL) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/function/list/list_sort_having.test",
+    "inputs": [
+      [{"child":"new_customers","parent":"dim_model_7"},{"child":"exposure_1","parent":"dim_model_7"},{"child":"exposure_1","parent":"exposure_1"},{"child":"fct_model_6","parent":"fct_model_6"},{"child":"exposure_1","parent":"fct_model_6"},{"child":"report_1","parent":"fct_model_6"},{"child":"report_2","parent":"fct_model_6"},{"child":"report_3","parent":"fct_model_6"},{"child":"fct_model_9","parent":"fct_model_9"},{"child":"stg_model_5","parent":"fct_model_9"},{"child":"int_model_4","parent":"int_model_4"},{"child":"int_model_5","parent":"int_model_4"},{"child":"dim_model_7","parent":"int_model_4"},{"child":"new_customers","parent":"int_model_4"},{"child":"exposure_1","parent":"int_model_4"},{"child":"int_model_5","parent":"int_model_5"},{"child":"dim_model_7","parent":"int_model_5"},{"child":"new_customers","parent":"int_model_5"},{"child":"exposure_1","parent":"int_model_5"},{"child":"model_8","parent":"model_8"},{"child":"new_customers","parent":"new_customers"},{"child":"report_1","parent":"report_1"},{"child":"report_2","parent":"report_2"},{"child":"report_3","parent":"report_3"}]
+    ],
+    "cases": [
+      {"line":34,"stage":3,"input":0,"sql":"select\n    child,\n    count(*) as cnt,\n    list_sort(\n        list(\n            parent\n        )\n    )\n    as source_parents\nfrom stdin\ngroup by 1\nhaving cnt > 1"}
+    ]
+  },
+  {
+    "source": "test/sql/function/list/list_sort_interval.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":17,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_sort([INTERVAL '31 days', INTERVAL '1 month']) FROM stdin"},
+      {"line":27,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_sort([INTERVAL '31 days', INTERVAL '1 month'], 'DESC') FROM stdin"},
+      {"line":43,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_sort(list_distinct([INTERVAL '31 days', INTERVAL '1 month', INTERVAL '31 days'])) FROM stdin"},
+      {"line":51,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_sort([INTERVAL '25 hours', INTERVAL '1 day 1 hour', INTERVAL '1500 minutes']) FROM stdin"},
+      {"line":56,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_sort([INTERVAL '25 hours', INTERVAL '1 day 1 hour', INTERVAL '1500 minutes'], 'DESC') FROM stdin"},
+      {"line":63,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_sort([INTERVAL '31 days', NULL, INTERVAL '1 month'], 'ASC', 'NULLS FIRST') FROM stdin"},
+      {"line":68,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_sort([INTERVAL '31 days', NULL, INTERVAL '1 month'], 'ASC', 'NULLS LAST') FROM stdin"},
+      {"line":83,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_sort([INTERVAL '-31 days', INTERVAL '-1 month']) FROM stdin"},
+      {"line":88,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT list_sort([INTERVAL '-31 days', INTERVAL '-1 month'], 'DESC') FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/function/list/list_sort_typed_null.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":41,"stage":3,"input":0,"sql":"SELECT list_sort(NULL) FROM stdin"}
     ]
   },
   {
@@ -3036,6 +3130,33 @@
     "cases": [
       {"line":13,"stage":4,"input":0,"sql":"SELECT regexp_split_to_array('', ''), regexp_split_to_array('ab', '') FROM stdin"},
       {"line":19,"stage":4,"input":0,"sql":"SELECT str_split('', ','), regexp_split_to_array('', ',') FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/function/string/test_split_part.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":7,"stage":4,"input":0,"sql":"select split_part('a,b,c',',',1) FROM stdin"},
+      {"line":12,"stage":4,"input":0,"sql":"select split_part('a,b,c',',',2) FROM stdin"},
+      {"line":17,"stage":4,"input":0,"sql":"select split_part('a,,b,,c',',,',2) FROM stdin"},
+      {"line":22,"stage":4,"input":0,"sql":"SELECT split_part('a,b,c','|',1) FROM stdin"},
+      {"line":28,"stage":4,"input":0,"sql":"select split_part('a,b,c',',',-1) FROM stdin"},
+      {"line":33,"stage":4,"input":0,"sql":"select split_part('a,b,c',',',-2) FROM stdin"},
+      {"line":40,"stage":4,"input":0,"sql":"select split_part('a,b,c',',',0) FROM stdin"},
+      {"line":45,"stage":4,"input":0,"sql":"select split_part('a,b,c',',',5) FROM stdin"},
+      {"line":50,"stage":4,"input":0,"sql":"select split_part('a,b,c',',',-5) FROM stdin"},
+      {"line":56,"stage":4,"input":0,"sql":"select split_part('','',1) FROM stdin"},
+      {"line":61,"stage":4,"input":0,"sql":"select split_part('a,b,c','',3) FROM stdin"},
+      {"line":66,"stage":4,"input":0,"sql":"select split_part('',',',1) FROM stdin"},
+      {"line":71,"stage":4,"input":0,"sql":"select split_part(NULL,NULL,1) FROM stdin"},
+      {"line":76,"stage":4,"input":0,"sql":"select split_part('a,b,c',NULL,1) FROM stdin"},
+      {"line":81,"stage":4,"input":0,"sql":"select split_part(NULL,',',1) FROM stdin"},
+      {"line":86,"stage":4,"input":0,"sql":"select split_part('a,b,c', ',',  NULL) FROM stdin"},
+      {"line":92,"stage":4,"input":0,"fails":true,"sql":"select split_part() FROM stdin"},
+      {"line":97,"stage":4,"input":0,"fails":true,"sql":"select split_part('a') FROM stdin"},
+      {"line":102,"stage":4,"input":0,"fails":true,"sql":"select split_part('a','a') FROM stdin"}
     ]
   },
   {

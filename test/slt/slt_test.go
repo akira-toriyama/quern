@@ -51,6 +51,7 @@ var listed = map[string]string{
 	"test/sql/function/operator/test_comparison.test:13":       "D-044",
 	"test/sql/function/string/regex_extract.test:22":           "D-030",
 	"test/sql/function/string/test_contains.test:136":          "D-010",
+	"test/sql/function/string/test_split_part.test:40":         "D-005",
 	"test/sql/function/string/test_substring_utf8.test:40":     "D-005",
 	"test/sql/function/string/test_substring_utf8.test:45":     "D-005",
 	"test/sql/optimizer/plan/dense_or_filter_pushdown.test:49": "D-044",
