@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/keyword"
@@ -20,6 +21,12 @@ import (
 // There is a warning only if this run may have got another answer because of it.
 // `=` and IN have none: a value that is written in another way is not found, and
 // then empty says which values there are.
+//
+// The warning about a comparison keeps two promises: the query with Hint in the
+// place of Span runs, and it has another answer for exactly Rows rows. Without a
+// Hint, Rows is for how many rows the answer can be another one. Each warning is
+// about its own comparison and leaves the others as they are, so a row that has
+// another answer only if two of them change counts for neither.
 func compared(f *facts) []diag.Warning {
 	var out []diag.Warning
 	seen := map[diag.Span]bool{}
@@ -47,30 +54,111 @@ func compared(f *facts) []diag.Warning {
 		kept = at(f.kept)
 	}
 	c := f.run.quiet(&plan.Scan{Cols: f.in.Columns})
-	inEach := func(e plan.Expr, rows inputRows, others []plan.Expr) {
-		for _, cmp := range comparisonsIn(e) {
-			add(c.asText(cmp, rows, others))
+	inEach := func(a answers) {
+		tried := map[diag.Span]bool{}
+		for _, e := range a.exprs {
+			for _, cmp := range comparisonsIn(e) {
+				// An alias brings the same comparison here again.
+				if cmp.Span.Length > 0 && (seen[cmp.Span] || tried[cmp.Span]) {
+					continue
+				}
+				tried[cmp.Span] = true
+				add(c.asText(cmp, a))
+			}
 		}
 	}
 	if f.where != nil {
-		conds := chain(f.where.Cond, plan.And)
-		for i, cond := range conds {
-			inEach(cond, all, slices.Concat(conds[:i], conds[i+1:]))
+		passed := make([]bool, len(f.in.Rows))
+		for _, i := range f.kept {
+			passed[i] = true
 		}
+		inEach(answers{
+			exprs: []plan.Expr{f.where.Cond}, rows: all, passed: passed,
+			chain: sync.OnceValue(func() *links { return c.links(f.where.Cond, f.in.Rows) }),
+		})
 	}
 	list := selectList(f.query.Root)
 	if list != nil && readsInput(list.Input) {
-		for _, item := range list.Items {
-			inEach(item.Expr, at(f.shown), nil)
+		items := make([]plan.Expr, len(list.Items))
+		for i, item := range list.Items {
+			items[i] = item.Expr
 		}
+		inEach(answers{exprs: items, rows: at(f.shown)})
 	}
 	if f.order != nil && readsInput(f.order.Input) {
 		for _, key := range f.order.Keys {
-			inEach(key.Expr, kept, nil)
+			inEach(answers{exprs: []plan.Expr{key.Expr}, rows: kept})
 			add(c.sortedAsText(key, list, kept))
 		}
 	}
 	return out
+}
+
+// answers are what a part of the query gives for the rows that it read: the WHERE,
+// which keeps a row or does not, or the values of the select list or of a sort key.
+type answers struct {
+	exprs []plan.Expr
+	rows  inputRows
+	// passed says for each row of the input whether the WHERE kept it. It is nil for
+	// the other parts, and so is chain, which is computed when it is first needed.
+	passed []bool
+	chain  func() *links
+}
+
+// links are the sides of the ANDs, or of the ORs, at the top of a condition. They
+// say for most rows that a comparison in one side changes nothing, without the time
+// that the whole condition takes for each comparison in it.
+type links struct {
+	sides []plan.Expr
+	or    bool
+	// by has for each row the sides that settle it: the first one that is true
+	// in a chain of ORs, which stops there, and the first two that are false or NULL
+	// in one of ANDs. No side is len(sides).
+	by [][2]int
+}
+
+// links returns the links of a condition, or nil if it has none.
+func (c compiler) links(cond plan.Expr, rows [][]value.Value) *links {
+	logic, ok := cond.(*plan.Logic)
+	if !ok {
+		return nil
+	}
+	l := &links{sides: chain(cond, logic.Op), or: logic.Op == plan.Or, by: make([][2]int, len(rows))}
+	evals := make([]evaluator, len(l.sides))
+	for i, side := range l.sides {
+		var err error
+		if evals[i], err = c.condition(side); err != nil {
+			return nil
+		}
+	}
+	for at, row := range rows {
+		l.by[at] = [2]int{len(evals), len(evals)}
+		n := 0
+		for i, eval := range evals {
+			// A side that fails settles nothing: another one keeps its error away.
+			v, err := eval(row)
+			if err != nil || (!v.IsNull() && v.Bool()) != l.or {
+				continue
+			}
+			l.by[at][n] = i
+			if n++; n == len(l.by[at]) || l.or {
+				break
+			}
+		}
+	}
+	return l
+}
+
+// settle reports whether a row has the same answer whatever the sides in own are,
+// which are in ascending order.
+func (l *links) settle(at int, own []int) bool {
+	if l == nil {
+		return false
+	}
+	if l.or {
+		return l.by[at][0] < own[0]
+	}
+	return slices.ContainsFunc(l.by[at][:], func(i int) bool { return i < len(l.sides) && !slices.Contains(own, i) })
 }
 
 // inputRows are rows of the input with their positions in it, from 0.
@@ -117,24 +205,25 @@ func comparisonsIn(e plan.Expr) []*plan.Compare {
 }
 
 // asText returns the warning for a comparison of a text of the input with a
-// constant that is a number or a date to its reader, or nil. A row counts only if
-// every one of others is true for it, because nothing changes for the rest, and
-// if its value is one of these:
+// constant that is a number or a date to its reader, or nil. It compares each
+// value once more as that, and counts the rows that then have another answer:
 //
-//   - The value reads as what the constant is, and compares in another way as that.
-//   - It has no digit, such as "unknown", and the comparison is true. As a number
-//     or a date it would be NULL.
-//   - It has a digit and does not read as a date. It may be a date in another form.
-//     One that only begins with a date in the form of the constant, such as
-//     2026-12-16-notes, does not count, because its text has the order of the date.
-//     Beside a number, such a value may be a version, 1.10.2, and does not count.
-func (c compiler) asText(e *plan.Compare, rows inputRows, others []plan.Expr) *diag.Warning {
+//   - A value that does not read as what the constant is becomes NULL.
+//   - If a value may be a date in another form, no cast reads the column. What
+//     such a value gives as a date is not known, so its row counts if either
+//     answer of the comparison changes that of the row. A value that only begins
+//     with a date in the form of the constant, such as 2026-12-16-notes, is not
+//     one, because its text has the order of the date.
+//
+// Beside a number, a value with a digit that is no number may be a version, 1.10.2.
+// There is no warning if only such rows would have another answer.
+func (c compiler) asText(e *plan.Compare, a answers) *diag.Warning {
 	x, lit, ok := textAndConstant(e)
 	if !ok {
 		return nil
 	}
-	place := written(x)
-	as := kindOfText(lit.Value.Str())
+	wanted := lit.Value.Str()
+	as := kindOfText(wanted)
 	if as == plainText {
 		return nil
 	}
@@ -142,46 +231,75 @@ func (c compiler) asText(e *plan.Compare, rows inputRows, others []plan.Expr) *d
 	if err != nil {
 		return nil
 	}
-	conds := make([]evaluator, len(others))
-	for i, other := range others {
-		if conds[i], err = c.condition(other); err != nil {
-			return nil
-		}
-	}
-	isTrue := func(v, constant value.Value) bool {
-		if lit == e.Left {
-			v, constant = constant, v
-		}
-		answer := comparisons[e.Op](v, constant)
-		return !answer.IsNull() && answer.Bool()
-	}
-	wanted, _ := as.read(lit.Value.Str(), c.run.zone)
 	var readable, unreadable int
-	days := isDay(lit.Value.Str())
-	var found count
-	for at, row := range rows {
+	days := isDay(wanted)
+	for _, row := range a.rows {
 		v, err := column(row)
 		if err != nil || v.IsNull() {
 			continue
 		}
-		text, changes := v.Str(), false
-		read, ok := as.read(text, c.run.zone)
-		switch {
-		case ok:
+		if _, ok := as.read(v.Str(), c.run.zone); ok {
 			readable++
-			days = days && isDay(text)
-			changes = isTrue(read, wanted) != isTrue(v, lit.Value)
-		case !hasDigit(text):
-			changes = isTrue(v, lit.Value)
-		case as != numberText:
+			days = days && isDay(v.Str())
+		} else if hasDigit(v.Str()) {
 			unreadable++
-			changes = as == otherDateText || !fullDay.MatchString(text)
-		}
-		if changes && !slices.ContainsFunc(conds, func(cond evaluator) bool { return !holds(cond, row) }) {
-			found.add(at, text)
 		}
 	}
-	if found.rows == 0 || as == numberText && readable == 0 {
+	if as == numberText && readable == 0 {
+		return nil
+	}
+	to, typ := value.TimestampTZType, "timestamptz"
+	switch {
+	case as == numberText:
+		to, typ = value.DoubleType, "double"
+	case days && unreadable == 0:
+		to, typ = value.DateType, "date"
+	}
+	// A cast reads every date, and makes NULL only of a text without a digit.
+	castable := as == numberText || as == dateText && unreadable == 0
+	place := written(x)
+	asValues := converted(e, place, lit, to, c.run.zone)
+	texts, err := c.compile(e)
+	if err != nil {
+		return nil
+	}
+	values, err := c.compile(asValues)
+	if err != nil {
+		return nil
+	}
+	another, err := c.another(e, a)
+	if err != nil {
+		return nil
+	}
+	var found count
+	tells := false
+	for at, row := range a.rows {
+		v, err := column(row)
+		if err != nil || v.IsNull() {
+			continue
+		}
+		was, err := texts(row)
+		if err != nil {
+			continue
+		}
+		text, is := v.Str(), was
+		_, reads := as.read(text, c.run.zone)
+		switch {
+		case castable || reads:
+			if is, err = values(row); err != nil {
+				continue
+			}
+		case !hasDigit(text):
+			is = value.Null
+		case as == otherDateText || !fullDay.MatchString(text):
+			is = value.Not(was)
+		}
+		if value.Distinct(was, is).Bool() && another(at, row, is) {
+			found.add(at, text)
+			tells = tells || as != numberText || reads || !hasDigit(text)
+		}
+	}
+	if !tells {
 		return nil
 	}
 	name := c.named(place)
@@ -201,29 +319,202 @@ func (c compiler) asText(e *plan.Compare, rows inputRows, others []plan.Expr) *d
 	}
 	w.Message = name + is + ", so " + c.quoted(e.Span) + " compared texts, character by character, and not " + as.plural() + "."
 	constant := c.text(lit.Span)
-	switch {
-	case as == numberText:
-		w.Message += " As a number, the answer is another one" + found.String()
-		if number := strings.TrimSpace(lit.Value.Str()); isPlainNumber.MatchString(number) {
-			constant = number
-		}
-		w.Hint = instead("try_cast("+name+" as double)", constant)
-	case as == dateText && unreadable == 0:
-		// A cast reads every date, and makes NULL only of a text without a digit.
-		w.Message += " As a date, the answer is another one" + found.String()
-		typ := "timestamptz"
-		if days {
-			typ = "date"
-		}
-		w.Hint = instead("try_cast("+name+" as "+typ+")", constant)
-	default:
+	if !castable {
 		if as != dateText {
 			constant = "'YYYY-MM-DD'"
 		}
 		w.Message += " The answer can be wrong" + found.String() +
 			" To compare dates, name their format: " + instead(withFormat(name), constant) + anyFormat
+		return w
 	}
+	if stop := c.stops(e, asValues); stop != nil {
+		w.Message += " The answer can be wrong" + found.String() +
+			" With " + as.plural() + " there, the query stops: " + stop.Message + "."
+		return w
+	}
+	if as == numberText {
+		w.Message += " As a number, the answer is another one" + found.String()
+		if number, ok := plainNumber(wanted); ok {
+			constant = number
+		}
+	} else {
+		w.Message += " As a date, the answer is another one" + found.String()
+	}
+	w.Hint = instead("try_cast("+name+" as "+typ+")", constant)
 	return w
+}
+
+// converted returns e, a comparison of place with a constant, as the hint has it:
+// with a TRY_CAST of place to a type, and with the constant as a value of it.
+func converted(e *plan.Compare, place plan.Expr, lit *plan.Const, to value.Type, zone *value.Zone) *plan.Compare {
+	constant, typ := lit.Value, lit.Typ
+	if number, ok := plainNumber(constant.Str()); ok && to.Kind == value.KindDouble {
+		// A DECIMAL on its way to a DOUBLE, as the binder takes the number.
+		digits, minus := strings.CutPrefix(number, "-")
+		if constant, typ, _ = value.NumberLiteral(digits); minus {
+			constant, typ = value.NegateLiteral(constant, typ)
+		}
+	}
+	constant, err := value.Cast(constant, typ, to, zone)
+	if err != nil {
+		constant = value.Null // a date in another form, which the caller does not compare
+	}
+	out := &plan.Compare{
+		Span: e.Span, OpSpan: e.OpSpan, Op: e.Op,
+		Left:  &plan.Cast{Span: place.Pos(), X: place, To: to, Try: true},
+		Right: &plan.Const{Span: lit.Span, Value: constant, Typ: to},
+	}
+	if lit == e.Left {
+		out.Left, out.Right = out.Right, out.Left
+	}
+	return out
+}
+
+// another returns a function that reports whether the row at a position has another
+// answer with the value is in the place of the comparison e. It has one too if the
+// rest of the expression then fails.
+func (c compiler) another(e *plan.Compare, a answers) (func(at int, row []value.Value, is value.Value) bool, error) {
+	compile := compiler.compile
+	if a.passed != nil {
+		compile = compiler.condition
+	}
+	// The value is one more column of the row.
+	wide := compiler{run: c.run, width: c.width + 1}
+	column := &plan.Column{Span: e.Span, Index: c.width, Typ: value.BooleanType}
+	type pair struct{ was, is evaluator }
+	var pairs []pair
+	for _, expr := range a.exprs {
+		other, found := replaced(expr, e, column)
+		if !found {
+			continue
+		}
+		was, err := compile(c, expr)
+		if err != nil {
+			return nil, err
+		}
+		is, err := compile(wide, other)
+		if err != nil {
+			return nil, err
+		}
+		pairs = append(pairs, pair{was, is})
+	}
+	var joined *links
+	var own []int // the sides that have the comparison
+	if a.chain != nil {
+		joined = a.chain()
+	}
+	if joined != nil {
+		for i, side := range joined.sides {
+			if _, found := replaced(side, e, column); found {
+				own = append(own, i)
+			}
+		}
+	}
+	other := make([]value.Value, wide.width)
+	return func(at int, row []value.Value, is value.Value) bool {
+		if joined.settle(at, own) {
+			return false
+		}
+		copy(other, row)
+		other[c.width] = is
+		return slices.ContainsFunc(pairs, func(p pair) bool {
+			after, err := p.is(other)
+			if err != nil {
+				return true
+			}
+			if a.passed != nil {
+				return a.passed[at] != (!after.IsNull() && after.Bool())
+			}
+			before, err := p.was(row)
+			return err == nil && value.Distinct(before, after).Bool()
+		})
+	}, nil
+}
+
+// replaced returns e with other in the place of a comparison, also where an alias
+// brought a copy of it. found says whether e has the comparison.
+func replaced(e plan.Expr, old *plan.Compare, other plan.Expr) (out plan.Expr, found bool) {
+	var change func(plan.Expr) plan.Expr
+	change = func(e plan.Expr) plan.Expr {
+		if cmp, ok := e.(*plan.Compare); ok && (cmp == old || old.Span.Length > 0 && cmp.Span == old.Span && cmp.OpSpan == old.OpSpan) {
+			found = true
+			return other
+		}
+		return rebuilt(e, change)
+	}
+	out = change(e)
+	return out, found
+}
+
+// stops runs the query with other in the place of a comparison, everywhere, and
+// returns the error that stops it, or nil. That covers the select list too, which
+// computes the rows that other brings into the result.
+func (c compiler) stops(old *plan.Compare, other plan.Expr) *diag.Error {
+	fails := false
+	q := &plan.Query{SQL: c.run.query.SQL, Root: changed(c.run.query.Root, func(e plan.Expr) plan.Expr {
+		fails = fails || canFail(e)
+		out, _ := replaced(e, old, other)
+		return out
+	})}
+	if !fails {
+		return nil
+	}
+	_, _, err := execute(q, c.run.in, c.run.zone.Loc)
+	if err == nil {
+		return nil
+	}
+	return located(err, old.Span)
+}
+
+// canFail reports whether e may stop a query because of a value. Most queries have
+// no such expression, and need no second run.
+func canFail(e plan.Expr) bool {
+	switch e := e.(type) {
+	case *plan.Cast:
+		if !e.Try && e.To.Kind != value.KindVarchar {
+			return true
+		}
+	case *plan.Compare:
+		if e.Mixed {
+			return true
+		}
+	case *plan.In:
+		if e.Mixed {
+			return true
+		}
+	case *plan.EqualsAny:
+		if e.Mixed {
+			return true
+		}
+	case *plan.Like, *plan.Call:
+		return true
+	}
+	return slices.ContainsFunc(operands(e), canFail)
+}
+
+// changed returns n with change made to every expression in it and below it.
+func changed(n plan.Node, change func(plan.Expr) plan.Expr) plan.Node {
+	switch n := n.(type) {
+	case *plan.Filter:
+		return &plan.Filter{Input: changed(n.Input, change), Cond: change(n.Cond)}
+	case *plan.Project:
+		out := &plan.Project{Input: changed(n.Input, change), Items: slices.Clone(n.Items)}
+		for i, item := range n.Items {
+			out.Items[i].Expr = change(item.Expr)
+		}
+		return out
+	case *plan.Sort:
+		out := &plan.Sort{Input: changed(n.Input, change), Keys: slices.Clone(n.Keys)}
+		for i, key := range n.Keys {
+			out.Keys[i].Expr = change(key.Expr)
+		}
+		return out
+	case *plan.Limit:
+		out := *n
+		out.Input = changed(n.Input, change)
+		return &out
+	}
+	return n
 }
 
 // textAndConstant returns the two sides of a comparison if one is a text of the
@@ -397,6 +688,13 @@ var (
 	// isPlainNumber is a number that a query can have without quotes.
 	isPlainNumber = regexp.MustCompile(`^-?\d+(?:\.\d+)?$`)
 )
+
+// plainNumber returns the number that a text is, if a query can have it without
+// quotes.
+func plainNumber(text string) (string, bool) {
+	text = strings.TrimSpace(text)
+	return text, isPlainNumber.MatchString(text)
+}
 
 func isDay(text string) bool { return day.MatchString(text) }
 

@@ -4,8 +4,10 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/akira-toriyama/quern"
 	"github.com/akira-toriyama/quern/internal/diag"
 )
 
@@ -213,4 +215,163 @@ func TestCompared_Name(t *testing.T) {
 	if len(got) != 1 || got[0].Hint != `try_cast("a b" as double)` || !slices.Equal(got[0].Columns, []string{`"a b"`}) {
 		t.Errorf("%+v, want a cast of \"a b\"", got)
 	}
+}
+
+// wholeRows has numbers and one word in p. n is NULL in two rows, and b is no date in
+// the same two.
+const wholeRows = `[
+{"id":"r1","p":"9","d":"2026-01-02","b":"no","n":null},
+{"id":"r2","p":"100","d":"2026-01-01","b":"2026-01-08","n":3},
+{"id":"r3","p":"50","d":"2026-01-05","b":"2026-01-09","n":7},
+{"id":"r4","p":"n/a","d":"2026-01-08","b":"no","n":null},
+{"id":"r5","p":"7","d":"2026-01-02","b":"2026-01-02","n":1}
+]`
+
+// byID runs a query whose first column is the id, and returns the rest of each row.
+func byID(t *testing.T, input, sql string) map[string]string {
+	t.Helper()
+	res, err := quern.Run(strings.NewReader(input), sql, quern.Options{})
+	if err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	out, err := res.Render(quern.Format{})
+	if err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	var text strings.Builder
+	if err := out.Write(&text); err != nil {
+		t.Fatal(err)
+	}
+	rows := map[string]string{}
+	for line := range strings.Lines(text.String()) {
+		id, rest, _ := strings.Cut(line, "\t")
+		rows[strings.TrimSpace(id)] = rest
+	}
+	return rows
+}
+
+// The number of rows is how many have another answer with the query of the hint: for
+// a WHERE whether they are in the result, and else the value.
+func TestCompared_WholeAnswer(t *testing.T) {
+	for _, tt := range []struct {
+		name, sql string
+		rows      int // of the warning, or 0 without one
+	}{
+		{"OR", "select id from stdin where p > '50' or n < 5", 2},
+		{"NOT", "select id from stdin where not (p > '50')", 3},
+		{"AND", "select id from stdin where p > '50' and n < 5", 2},
+		{"OR below AND", "select id from stdin where (p > '50' or n < 5) and id < 'r3'", 1},
+		{"a test for NULL", "select id from stdin where (p > '50') is not null", 1},
+		{"in a call", "select id from stdin where coalesce(p > '50', n is null)", 3},
+		{"an alias on two sides", "select id, p > '50' as big from stdin where id = 'r1' and big or n < 5 and big", 3},
+
+		{"in the select list", "select id, (p > '50' and null) as z from stdin", 3},
+		{"in two items", "select id, p > '50' as big, big and n < 5 as y from stdin where id != 'r1'", 3},
+
+		{"OR with a side that is true", "select id from stdin where p > '50' or id is not null", 0},
+		{"AND with a side that is false", "select id from stdin where p > '50' and n > 5", 0},
+		{"NULL in the place of false", "select id from stdin where p < '50' and id = 'r4'", 0},
+		{"only if two comparisons change together", "select id from stdin where (p > '50' or p > '60') and id = 'r1'", 0},
+	} {
+		got := warned(t, wholeRows, tt.sql, diag.ComparedAsText)
+		if tt.rows == 0 {
+			if len(got) != 0 {
+				t.Errorf("%s: %s\n    %+v, want no warning", tt.name, tt.sql, got)
+			}
+			continue
+		}
+		if len(got) != 1 || got[0].Rows != tt.rows || got[0].Hint == "" {
+			t.Errorf("%s: %s\n    %+v, want a hint and %d rows", tt.name, tt.sql, got, tt.rows)
+			continue
+		}
+		w := got[0]
+		before, after := byID(t, wholeRows, tt.sql), byID(t, wholeRows, tt.sql[:w.Span.Offset]+w.Hint+tt.sql[w.Span.End():])
+		n := 0
+		for i := range 5 {
+			id := fmt.Sprintf("r%d", i+1)
+			was, before := before[id]
+			is, after := after[id]
+			if before != after || was != is {
+				n++
+			}
+		}
+		if n != w.Rows {
+			t.Errorf("%s: %s\n    the warning counts %d rows, and the query of the hint changes %d", tt.name, tt.sql, w.Rows, n)
+		}
+	}
+	// The result does not show a sort key.
+	got := warned(t, wholeRows, "select id from stdin order by p > '50' and n < 5, id", diag.ComparedAsText)
+	if len(got) != 1 || got[0].Rows != 3 {
+		t.Errorf("in ORDER BY: %+v, want 3 rows", got)
+	}
+}
+
+// Dates in another form have no hint, and a row counts if some answer of the
+// comparison would change its own.
+func TestCompared_WholeAnswerOfDates(t *testing.T) {
+	for _, tt := range []struct {
+		where string
+		rows  int
+	}{
+		{"not (due > '2026-12-01')", 3},
+		{"due > '2026-12-01' or id = 1", 2},
+		{"id < 3 and due > '01/12/2026'", 2},
+		{"due > '2026-12-01' or due is not null", 0},
+	} {
+		got := warned(t, textRows, "select id from stdin where "+tt.where, diag.ComparedAsText)
+		rows := 0
+		for _, w := range got {
+			rows += w.Rows
+		}
+		if rows != tt.rows {
+			t.Errorf("%s: %+v, want %d rows", tt.where, got, tt.rows)
+		}
+	}
+}
+
+// A value that is no number counts like the others if there is a warning, and is
+// no reason for one if it may be a version.
+func TestCompared_Versions(t *testing.T) {
+	const input = `[{"id":"r1","v":"9"},{"id":"r2","v":"100"},{"id":"r3","v":"1.10.2"}]`
+	for sql, rows := range map[string][]int{
+		"select id from stdin where v < '50'":               {3},
+		"select id from stdin where v < '50' and id = 'r3'": nil,
+	} {
+		var got []int
+		for _, w := range warned(t, input, sql, diag.ComparedAsText) {
+			got = append(got, w.Rows)
+		}
+		if !slices.Equal(got, rows) {
+			t.Errorf("%s: warnings about %v rows, want %v", sql, got, rows)
+		}
+	}
+}
+
+// With numbers in the place of the texts, the rest of the query can meet a value that
+// stops it. Then there is no hint, and the message has the reason.
+func TestCompared_Stops(t *testing.T) {
+	const reason = "in b, the string 'no' cannot be converted to DATE. A cast reads YYYY-MM-DD, and strptime reads any other form, as in strptime(b, '%d/%m/%Y')."
+	for _, tt := range []struct {
+		name, sql, at, count string
+	}{
+		{"another side of the condition", "select id from stdin where p > '50' or d in ('2026-01-02', b::date)", "p > '50'",
+			"3 rows. The first is row 1 of the input, with '9'. With numbers there, the query stops: row 1 of the input: "},
+		{"the select list, for a row that is new in the result", "select id, b::date as b from stdin where p < '50'", "p < '50'",
+			"3 rows. The first is row 1 of the input, with '9'. With numbers there, the query stops: row 1 of the input: "},
+		{"another argument", "select id, coalesce(p > '50', b::date is null) as y from stdin", "p > '50'",
+			"4 rows. The first is row 1 of the input, with '9'. With numbers there, the query stops: row 4 of the input: "},
+		// Only row 2 is in the result.
+		{"a row that LIMIT leaves out", "select id, coalesce(p > '50', b::date is null) as y from stdin order by y limit 1", "p > '50'",
+			"1 row. It is row 2 of the input, with '100'. With numbers there, the query stops: row 4 of the input: "},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			expect(t, tt.sql, warned(t, wholeRows, tt.sql, diag.ComparedAsText), warning{tt.at,
+				"p is a text, so " + tt.at + asNumbers + " The answer can be wrong in " + tt.count + reason, nil, ""})
+		})
+	}
+	const dates = `[{"id":"r1","d":"2026-01-02","b":"2026-01-02"},{"id":"r2","d":"TBD","b":"no"}]`
+	sql := "select id from stdin where d > '2026-01-05' or b::date is null"
+	expect(t, sql, warned(t, dates, sql, diag.ComparedAsText), warning{"d > '2026-01-05'",
+		"d is a text, so d > '2026-01-05'" + asDates + " The answer can be wrong in 1 row. It is row 2 of the input, with 'TBD'." +
+			" With dates there, the query stops: row 2 of the input: " + reason, nil, ""})
 }
