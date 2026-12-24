@@ -3,7 +3,9 @@
 quern is not a database. It reads JSON from standard input once and answers one query. This page lists what follows from
 that, and from JSON itself: what happens, when, what quern says about it, and what to do.
 
-quern says one of three things:
+Every run writes [a few lines](design.md#stderr-everything-else) to stderr: the number of rows, and where it applies the
+time zone of the run, the size of a long output, and after 10 seconds that quern is still reading. About a limit, quern
+says one of three things:
 
 - An [error](design.md#errors) stops the query. It says what cannot be done, and usually what to type.
 - One of seven [warnings](design.md#warnings) comes with the result. They cover what most often leads to a wrong answer.
@@ -106,7 +108,7 @@ quern stops with an error at each of these.
 
 | What happens | When | What quern says | What to do |
 |---|---|---|---|
-| The query stops | `--json`, and two columns have the same name. A JSON object can hold only one. | Error `duplicate-column`, with the query and an alias for each column | Run that query |
+| The query stops | `--json`, and two columns have the same name. A JSON object can hold only one. | Error `duplicate-column`, with the query and an alias for each column. Where an alias would change what `ORDER BY` sorts by, or stop the query, the error has no query, and says to give all but one of the columns another name with `AS`. | Run that query, or write the aliases |
 | Two columns have the same name in TSV | The query selects `before.value, after.value` | Nothing: the columns are in the order of the query | Give each an alias |
 | Claude Code shows only the start | The output is longer than about 30,000 characters. It shows about 2,000 of them. | Before the first row: the [number of rows](design.md#stderr-everything-else), the size of the output, and the column that takes the most of it | Select fewer columns, use `--short` or `LIMIT` |
 | A terminal changes color, or characters do not show | A text in TSV has a control character, such as ESC | Nothing | `--json` writes ESC as `\u001b` |
