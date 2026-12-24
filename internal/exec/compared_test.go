@@ -557,4 +557,8 @@ func TestCompared_Stops(t *testing.T) {
 				" With numbers there, the query stops: row 1 of the input: quern cannot convert the string '2026-01-05 10:00:00 Europe/Berlin'" +
 				" to TIMESTAMP WITH TIME ZONE in this version: use jq or DuckDB.", nil, ""})
 	}
+	sql = "select id, t > '2026-1-1 00:00:00' as y from stdin order by id desc limit 1" // the cast of the hint stops at row 1
+	if got := warned(t, zones, sql, diag.ComparedAsText); len(got) != 1 || got[0].Hint != "" {
+		t.Errorf("%s: %+v, want one warning, without a hint", sql, got)
+	}
 }

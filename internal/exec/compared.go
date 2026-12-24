@@ -25,6 +25,8 @@ import (
 // The warning about a comparison keeps two promises: the query with Hint in the
 // place of Span runs, and it has another answer for exactly Rows rows. Without a
 // Hint, Rows is for how many rows the answer can be another one.
+// A warning about an item whose alias the WHERE reads too counts the rows of the
+// result: its hint can bring other rows into the result as well.
 //
 // Each warning is about its own comparison and leaves the others as they are. If
 // none of them changes an answer alone, one warning is about all the comparisons
@@ -678,8 +680,8 @@ func (c compiler) stops(ts []*textual) *diag.Error {
 	}
 	fails := false
 	q := &plan.Query{SQL: c.run.query.SQL, Root: changed(c.run.query.Root, func(e plan.Expr) plan.Expr {
-		fails = fails || canFail(e)
 		out, _ := replaced(e, olds, others)
+		fails = fails || canFail(out) // a cast of the hint too, in a row that did not count
 		return out
 	})}
 	if !fails {
@@ -699,7 +701,7 @@ func canFail(e plan.Expr) bool {
 	case *plan.Cast:
 		// A TRY_CAST stops too, at a text that DuckDB reads and quern does not: a
 		// time with the name of a time zone.
-		if e.To.Kind != value.KindVarchar {
+		if e.To.Kind != value.KindVarchar && (!e.Try || e.To.Kind == value.KindTimestampTZ) {
 			return true
 		}
 	case *plan.Compare:
