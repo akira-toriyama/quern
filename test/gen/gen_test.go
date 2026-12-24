@@ -126,7 +126,9 @@ var forms = []string{
 	" is null", " is not null", " isnull", " notnull", " is true", " is not true", " is false", " is not false",
 	" is distinct from ", " is not distinct from ", " like ", " not like ", " ilike ", " not ilike ", " escape '",
 	" = any(", "list_contains(", "len(", "coalesce(", "[1]", "[-1]", ".owner",
-	"::date", "::timestamp", "::timestamptz", "::varchar", "cast(", "try_cast(", " strptime(", "try_strptime(",
+	"::date", "::timestamp", "::timestamptz", "::varchar", "::double", "::bigint", "::integer", "::hugeint", "::decimal(", "::numeric",
+	"::boolean", "::time ", "::uuid", " as double)", " as int)", " as decimal(", " as bool)", " as time)", " as uuid)", " as datetime)",
+	"date '", "time '", "timestamp '", "cast(", "try_cast(", " strptime(", "try_strptime(",
 	" order by ", " desc", " nulls first", " nulls last", " limit ", " offset ",
 }
 

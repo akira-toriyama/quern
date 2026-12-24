@@ -36,7 +36,7 @@
 //   - D-009, D-010: a value below an empty list or object, and `z in 'text'` of a
 //     column of nulls, are the word null.
 //   - D-013: a column that mixes types is read as text or as numbers with ->>, and
-//     ORDER BY gets three keys. A null inside such a value becomes NULL.
+//     ORDER BY gets four keys. A null inside such a value becomes NULL.
 //   - D-015: the second of two keys that differ only in case has the name of DuckDB.
 //   - D-021: `= any(user)` names the table of the column.
 //   - D-022: coalesce of a date and a text converts the date.
@@ -62,6 +62,9 @@
 //     another such column; ordered by if it holds a list or an object; and numbers
 //     that DuckDB prints in another way than the input, such as 1.50. No other SQL
 //     has the result of quern there.
+//   - A cast that fails. Which rows DuckDB converts is up to its plan: it stops at
+//     `v::int > 3 and id = 1` where it runs `id = 1 and v::int > 3`. A cast without
+//     TRY is there only if every value of the column has the type.
 //   - The order of rows that compare as equal. ORDER BY ends with the key id, which
 //     is different in every row. LIMIT without ORDER BY is there only if DuckDB
 //     keeps the order of the input.
