@@ -256,7 +256,7 @@ type count struct {
 }
 
 func (n *count) add(at int, text string) {
-	if n.rows++; n.rows == 1 {
+	if n.rows++; n.rows == 1 || at < n.first {
 		n.first, n.text = at, text
 	}
 }

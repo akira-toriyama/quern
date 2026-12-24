@@ -139,7 +139,7 @@ func (s *search) missed(cond plan.Expr) diag.Warning {
 	const (
 		most = 3
 		// pairs is how many times a value is compared with a constant. Each takes a
-		// few microseconds at most, and a list of 50 titles over 100,000 rows took
+		// few microseconds for a title, and a list of 50 titles over 100,000 rows took
 		// 12 seconds.
 		pairs = 200_000
 	)

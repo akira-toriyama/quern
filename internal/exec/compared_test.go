@@ -57,6 +57,9 @@ func TestCompared(t *testing.T) {
 			"n is a text, so n > '50'" + asNumbers + " As a number, the answer is another one in 1 row. It is row 2 of the input, with '100'.",
 			nil, "try_cast(n as double) > 50"}},
 
+		{"in the select list, in another order", "select id, n > '50' as big from stdin order by id desc", 2, warning{"n > '50'",
+			"n is a text, so n > '50'" + asNumbers + " As a number, the answer is another one in 2 rows. The first is row 1 of the input, with '9'.",
+			nil, "try_cast(n as double) > 50"}},
 		{"in the select list, under a limit", "select id, n > '50' as big from stdin order by id limit 1", 1, warning{"n > '50'",
 			"n is a text, so n > '50'" + asNumbers + " As a number, the answer is another one in 1 row. It is row 1 of the input, with '9'.",
 			nil, "try_cast(n as double) > 50"}},
