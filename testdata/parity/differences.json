@@ -166,6 +166,19 @@
     "returns": {"columns": ["id", "t"], "rows": []}
   },
   {
+    "name": "mixed-list-after-in-of-an-all-null-column",
+    "input": [{"id": 1, "closed": null}, {"id": 2, "closed": null}],
+    "sql": "select id from stdin where id = 1 or closed in (1, 'a')",
+    "expect": "differs: D-010",
+    "duckdb": "select id from stdin where closed in (1, 'a') or id = 1"
+  },
+  {
+    "name": "mixed-list-after-in-of-an-all-null-column-alone",
+    "input": [{"id": 1, "closed": null}, {"id": 2, "closed": null}],
+    "sql": "select id, closed in (1, 'a') as c from stdin",
+    "expect": "same"
+  },
+  {
     "name": "large-ids-are-told-apart",
     "input": [{"id": 18446744073709551617, "x": 1}, {"id": 18446744073709551616, "x": 2}, {"id": 5, "x": 3}],
     "sql": "select x from stdin where id = 18446744073709551617",
@@ -179,6 +192,13 @@
     "expect": "unsupported",
     "then": "differs: D-011",
     "returns": {"columns": ["n"], "rows": [[3]]}
+  },
+  {
+    "name": "hugeint-above-a-number-of-20-decimal-places",
+    "input": [{"n": 1}, {"n": 9223372036854775808}, {"n": 9007199254740992}],
+    "sql": "select n from stdin where n > 0.00000000000000000001",
+    "expect": "differs: D-011",
+    "duckdb": "select n from stdin where n > 0.5"
   },
   {
     "name": "field-of-a-rare-key",
@@ -496,6 +516,13 @@
     "returns": {"columns": ["d"], "rows": [["01-02-2026"], ["12-16-2026"]]}
   },
   {
+    "name": "time-with-an-offset-after-a-space-and-a-month-of-one-digit",
+    "input": [{"id": 1, "t": " 2026-1-6T09:05:00+09:00"}],
+    "sql": "select id from stdin where t > '2026-01-06 08:00:00'",
+    "expect": "differs: D-014",
+    "returns": {"columns": ["id"], "rows": [[1]]}
+  },
+  {
     "name": "keys-that-differ-in-case",
     "input": [{"id": 1, "ID": 2}],
     "sql": "select id, ID from stdin",
@@ -623,6 +650,40 @@
     "sql": "select id from stdin where user = 'bob'",
     "expect": "differs: D-021",
     "error": "column-not-found"
+  },
+  {
+    "name": "user-with-the-key",
+    "input": [{"id": 1, "user": "web"}, {"id": 2, "user": "b"}],
+    "sql": "select id, user from stdin where user = 'web'",
+    "expect": "same"
+  },
+  {
+    "name": "user-inside-any",
+    "input": [{"id": 1, "user": "web"}, {"id": 2, "user": "b"}],
+    "sql": "select id from stdin where 'web' = any(string_split(user, ','))",
+    "expect": "differs: D-021",
+    "duckdb": "select id from stdin where 'web' = any(string_split(stdin.user, ','))"
+  },
+  {
+    "name": "user-in-double-quotes-inside-any",
+    "input": [{"id": 1, "user": "web"}, {"id": 2, "user": "b"}],
+    "sql": "select id from stdin where 'web' = any(string_split(\"user\", ','))",
+    "expect": "differs: D-021",
+    "duckdb": "select id from stdin where 'web' = any(string_split(stdin.user, ','))"
+  },
+  {
+    "name": "current-role-inside-any",
+    "input": [{"id": 1, "current_role": "web"}, {"id": 2, "current_role": "b"}],
+    "sql": "select id from stdin where 'web' = any(string_split(current_role, ','))",
+    "expect": "differs: D-021",
+    "duckdb": "select id from stdin where 'web' = any(string_split(stdin.current_role, ','))"
+  },
+  {
+    "name": "user-that-is-a-list-inside-any",
+    "input": [{"id": 1, "user": ["web"]}, {"id": 2, "user": ["b"]}],
+    "sql": "select id from stdin where 'web' = any(user)",
+    "expect": "differs: D-021",
+    "duckdb": "select id from stdin where 'web' = any(stdin.user)"
   },
   {
     "name": "default-text-for-a-date",
@@ -905,6 +966,178 @@
     "name": "minutes-and-seconds",
     "input": [{"t": "09m05s"}],
     "sql": "select strptime(t, '%Mm%Ss') as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "order-by-a-number-past-the-result",
+    "input": [{"id": 1, "lane": "b"}, {"id": 2, "lane": "a"}],
+    "sql": "select id from stdin order by lane, 2",
+    "expect": "differs: D-036",
+    "error": "column-not-found"
+  },
+  {
+    "name": "order-by-a-number-past-the-result-first",
+    "input": [{"id": 1, "lane": "b"}, {"id": 2, "lane": "a"}],
+    "sql": "select id from stdin order by 2 desc, lane",
+    "expect": "differs: D-036",
+    "error": "column-not-found"
+  },
+  {
+    "name": "time-zone-of-systemv",
+    "input": [{"d": "2026-07-06 09:05:00 SystemV/EST5EDT"}],
+    "sql": "select strptime(d, '%Y-%m-%d %H:%M:%S %Z') as t from stdin",
+    "expect": "differs: D-037",
+    "error": "conversion"
+  },
+  {
+    "name": "time-zone-of-systemv-with-try-strptime",
+    "input": [{"d": "2026-07-06 09:05:00 SystemV/EST5EDT"}],
+    "sql": "select try_strptime(d, '%Y-%m-%d %H:%M:%S %Z') as t from stdin",
+    "expect": "differs: D-037",
+    "returns": {"columns": ["t"], "rows": [[null]]}
+  },
+  {
+    "name": "time-zone-without-systemv",
+    "input": [{"d": "2026-07-06 09:05:00 EST5EDT"}],
+    "sql": "select strptime(d, '%Y-%m-%d %H:%M:%S %Z') as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "conversion-in-a-part-that-changes-nothing",
+    "input": [{"id": "r1", "x": "2026-01-08"}, {"id": "r2", "x": "no"}],
+    "sql": "select id from stdin where (id = 'r2' and x::date = '2026-01-07') or id = 'r2'",
+    "expect": "differs: D-038",
+    "error": "conversion"
+  },
+  {
+    "name": "conversion-after-an-equal-constant-in-a-list",
+    "input": [{"id": "r1", "x": "2026-01-08"}, {"id": "r2", "x": "no"}],
+    "sql": "select id, '2026-01-01'::date in ('2026-01-01'::date, x::date) as hit from stdin",
+    "expect": "differs: D-038",
+    "error": "conversion"
+  },
+  {
+    "name": "conversion-after-an-equal-constant-in-where",
+    "input": [{"id": "r1", "x": "2026-01-08"}, {"id": "r2", "x": "no"}],
+    "sql": "select id from stdin where '2026-01-01'::date in ('2026-01-01'::date, x::date)",
+    "expect": "same"
+  },
+  {
+    "name": "key-with-a-quote-in-a-column-of-mixed-types",
+    "input": [{"id": 1, "j": {"": 1, "a\"b": 2}}, {"id": 2, "j": "s"}],
+    "sql": "select id, j.\"a\"\"b\" as v from stdin",
+    "expect": "differs: D-039",
+    "duckdb": "select id, j->'a\"b' as v from stdin"
+  },
+  {
+    "name": "key-with-a-quote-in-brackets",
+    "input": [{"id": 1, "j": {"": 1, "a\"b": 2}}, {"id": 2, "j": "s"}],
+    "sql": "select id, j['a\"b'] as v from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-039",
+    "duckdb": "select id, j->'a\"b' as v from stdin"
+  },
+  {
+    "name": "empty-key-in-brackets",
+    "input": [{"id": 1, "j": {"": 1, "a\"b": 2}}, {"id": 2, "j": "s"}],
+    "sql": "select id, j[''] as v from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-039",
+    "returns": {"columns": ["id", "v"], "rows": [[1, 1], [2, null]]}
+  },
+  {
+    "name": "upper-of-a-letter-with-a-new-capital",
+    "input": [{"id": 1, "s": "\u019b"}],
+    "sql": "select upper(s) as u from stdin",
+    "expect": "differs: D-040",
+    "returns": {"columns": ["u"], "rows": [["\ua7dc"]]}
+  },
+  {
+    "name": "ilike-with-a-new-capital",
+    "input": [{"id": 1, "s": "\u019b"}],
+    "sql": "select id from stdin where s ilike '\ua7dc'",
+    "expect": "differs: D-040",
+    "returns": {"columns": ["id"], "rows": [[1]]}
+  },
+  {
+    "name": "new-capital-is-a-letter",
+    "input": [{"id": 1, "s": "\ua7dc"}],
+    "sql": "select id from stdin where regexp_matches(s, '\\pL')",
+    "expect": "differs: D-040",
+    "returns": {"columns": ["id"], "rows": [[1]]}
+  },
+  {
+    "name": "no-word-boundary-inside-a-character",
+    "input": [{"id": 1, "s": "aéb"}, {"id": 2, "s": "b"}, {"id": 3, "s": "abc"}],
+    "sql": "select id from stdin where regexp_matches(s, '\\B')",
+    "expect": "differs: D-040",
+    "returns": {"columns": ["id"], "rows": [[3]]}
+  },
+  {
+    "name": "no-word-boundary-in-ascii",
+    "input": [{"id": 1, "s": "abc"}, {"id": 2, "s": "b"}],
+    "sql": "select id, regexp_replace(s, '\\B', '-', 'g') as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "pattern-that-is-too-large-for-duckdb",
+    "input": [{"id": 1, "s": "abc"}, {"id": 2, "s": "b"}],
+    "sql": "select id, regexp_matches(s, '\\pL{1000}') as m from stdin",
+    "expect": "differs: D-040",
+    "duckdb": "select id, false as m from stdin"
+  },
+  {
+    "name": "count-above-1000-in-a-pattern",
+    "input": [{"id": 1, "s": "abc"}, {"id": 2, "s": "b"}],
+    "sql": "select id from stdin where regexp_matches(s, '\\pL{1001}')",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "alias-of-any-in-a-later-item",
+    "input": [{"id": 1, "tags": ["x", "y"]}, {"id": 2, "tags": ["z"]}],
+    "sql": "select id, 'x' = any(tags) as hit, not hit as miss from stdin",
+    "expect": "differs: D-041",
+    "duckdb": "select id, 'x' = any(tags) as hit, not 'x' = any(tags) as miss from stdin"
+  },
+  {
+    "name": "alias-of-list-contains-in-a-later-item",
+    "input": [{"id": 1, "tags": ["x", "y"]}, {"id": 2, "tags": ["z"]}],
+    "sql": "select id, list_contains(tags, 'x') as hit, not hit as miss from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "alias-of-any-in-where-and-order-by",
+    "input": [{"id": 1, "tags": ["x", "y"]}, {"id": 2, "tags": ["z"]}, {"id": 3, "tags": ["x"]}],
+    "sql": "select id, 'x' = any(tags) as hit from stdin where hit order by hit, id desc",
+    "expect": "same"
+  },
+  {
+    "name": "average-of-a-decimal-in-a-group",
+    "input": [{"n": 1}, {"n": 2}, {"n": 4}],
+    "sql": "select avg(n * 0.1) as a from stdin group by n > 0",
+    "expect": "unsupported",
+    "then": "differs: D-042",
+    "returns": {"columns": ["a"], "rows": [[0.2333333333333333]]}
+  },
+  {
+    "name": "json-type-of-a-mixed-list-with-a-null",
+    "input": [{"id": 1, "v": [1, "a", null]}, {"id": 2, "v": [2, "b"]}],
+    "sql": "select id, json_type(v) as t, json_keys(v) as k from stdin",
+    "expect": "differs: D-043",
+    "duckdb": "select id, json_type(to_json(v)) as t, json_keys(to_json(v)) as k from stdin"
+  },
+  {
+    "name": "element-of-a-mixed-list-with-a-null",
+    "input": [{"id": 1, "v": [1, "a", null]}, {"id": 2, "v": [2, "b"]}],
+    "sql": "select id, json_extract_string(v, '$[0]') as a, json_extract_string(v, '$[2]') as b from stdin",
+    "expect": "differs: D-043",
+    "duckdb": "select id, json_extract_string(to_json(v), '$[0]') as a, json_extract_string(to_json(v), '$[2]') as b from stdin"
+  },
+  {
+    "name": "mixed-list-with-a-null-inside-an-object",
+    "input": [{"id": 1, "v": {"o": [1, "a", null]}}, {"id": 2, "v": {"o": [1]}}],
+    "sql": "select id, json_type(v, '$.o') as t from stdin",
     "expect": "same"
   }
 ]

@@ -66,7 +66,7 @@
 //   - The order of rows that compare as equal. ORDER BY ends with the key id, which
 //     is different in every row. LIMIT without ORDER BY is there only if DuckDB
 //     keeps the order of the input.
-//   - An alias of `= any(…)` that another item uses. DuckDB does not support it.
+//   - An alias of `= any(…)` that another item uses. DuckDB does not support it (D-041).
 //   - What quern refuses on purpose although DuckDB runs it: `a = any(b) = any(c)`
 //     and `limit 50%`.
 //

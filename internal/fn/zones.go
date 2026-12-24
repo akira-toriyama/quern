@@ -14,7 +14,8 @@ import (
 // zones.txt has the names of the time zones that DuckDB 2.0.1 knows, one per
 // line: `select name from pg_timezone_names()`. The second word of a line is the
 // zone that a name stands for which Go does not have, such as JST. Left out are
-// the 13 names of SystemV/, which the time zone database dropped in 2020.
+// the 13 names of SystemV/, which the time zone database dropped in 2020 (D-037 in
+// docs/duckdb-differences.md).
 //
 //go:embed zones.txt
 var zoneNames string

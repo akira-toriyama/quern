@@ -22,18 +22,18 @@ A different result is a **change**. Look at those first.
 | [D-007](#d-007-rows-have-a-fixed-order-without-order-by) | Rows have a fixed order without `ORDER BY` | add | you group, leave out `ORDER BY`, or call `list_distinct` |
 | [D-008](#d-008-a-computed-time-is-printed-in-rfc-3339) | A computed time is printed in RFC 3339 | change | you calculate a time |
 | [D-009](#d-009-an-array-or-object-that-is-empty-in-every-row-matches-any-type) | An array or object that is empty in every row matches any type | add | no row has a tag, for example |
-| [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row fits every function | add | no row has a value today |
-| [D-011](#d-011-whole-numbers-keep-every-digit-below-2127) | Whole numbers keep every digit below 2^127 | change | an id is 2^64 or more |
+| [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row fits every function, and every list after `in` | add | no row has a value today |
+| [D-011](#d-011-whole-numbers-keep-every-digit-below-2127) | Whole numbers keep every digit below 2^127 | change, add | an id is 2^64 or more |
 | [D-012](#d-012-an-object-always-has-fields) | An object always has fields, and never becomes a map | change | keys are rare, or there are 200 or more |
 | [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side) | A column that mixes types compares by the type of the other side | change, add, stop | one column holds `"10"` and `9` |
-| [D-014](#d-014-only-iso-dates-are-read-as-dates) | Only ISO dates are read as dates | change | a date does not begin with a year of four digits: `22-12-2026`, `26-12-16` |
+| [D-014](#d-014-only-iso-dates-are-read-as-dates) | Only ISO dates are read as dates | change | a date does not begin with a year of four digits: `22-12-2026`, `26-12-16`, or a space stands before a time with an offset |
 | [D-015](#d-015-a-key-with-the-same-spelling-is-found-first) | A key with the same spelling is found first | change, add, stop | two names differ only in case |
 | [D-016](#d-016-arrays-of-objects-one-after-another-give-all-their-elements) | Arrays of objects one after another give all their elements | change | you concatenate the output of several commands |
 | [D-017](#d-017-an-array-that-is-cut-off-is-an-error) | An array that is cut off after a comma is an error | stop | the producer was cut off |
 | [D-018](#d-018-a-byte-order-mark-before-an-array-is-skipped) | A byte order mark before an array is skipped | add, change | the input starts with one |
 | [D-019](#d-019-a-key-that-an-object-has-twice-is-always-an-error) | A key that an object has twice is always an error | stop | the column also mixes types |
 | [D-020](#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) | Types that cannot be compared stop before any row is read | stop | you write `priority = 'high'` for a number |
-| [D-021](#d-021-user-is-only-a-column-name) | `user` is only a column name | stop | no row has the key `user` |
+| [D-021](#d-021-user-is-only-a-column-name) | `user` is only a column name | stop, change, add | no row has the key `user`, or you write `= any(user)` |
 | [D-022](#d-022-coalesce-of-a-date-and-a-text-is-a-text) | `coalesce(due, '-')` works on dates | add | you give a date a default that is not a date |
 | [D-023](#d-023-from-stdintasks-reads-one-place-in-the-input) | `from stdin.tasks` reads one place in the input | add | the rows are inside an outer object |
 | [D-024](#d-024-json_each-types-its-values-and-skips-missing-keys) | `json_each` types its values and skips missing keys | change, add | the keys of an object are data |
@@ -48,6 +48,14 @@ A different result is a **change**. Look at those first.
 | [D-033](#d-033-in-needs-a-list-in-parentheses) | `in` needs a list in parentheses | stop | you write `lane in 'ready'` |
 | [D-034](#d-034-a-format-that-mixes-up-the-month-and-the-minute-is-an-error) | A format that mixes up the month and the minute is an error | stop | you write `'%Y-%M-%d'` |
 | [D-035](#d-035-a-number-in-a-list-that-mixes-types-is-found-by-its-value) | A number or a boolean in a list that mixes types is found by its value, and never stops the query | change, add | you look for `10` in `["a",10.0]` |
+| [D-036](#d-036-order-by-2-counts-only-the-columns-of-the-result) | `ORDER BY 2` counts only the columns of the result | stop | the number is larger than the number of columns |
+| [D-037](#d-037-the-time-zones-of-systemv-are-unknown) | The time zones of `SystemV/` are unknown | stop, change | you read `SystemV/EST5EDT` with `%Z` |
+| [D-038](#d-038-a-condition-is-not-simplified-before-it-runs) | A condition is not simplified before it runs | stop | a part of the condition cannot change the result, and a conversion fails in it |
+| [D-039](#d-039-a-key-that-is-empty-or-has-a-quote-can-be-read) | A key that is empty or has a `"` in it can be read | add | the column also mixes types |
+| [D-040](#d-040-letters-and-patterns-follow-go) | Letters and patterns follow Go | change, add | a text has a letter of Unicode 16 or 17, or a pattern has `\B` or is very large |
+| [D-041](#d-041-an-alias-of-a-condition-with-any-can-be-used-again) | An alias of a condition with `any` can be used again | add | you write `'x' = any(tags) as hit, not hit as miss` |
+| [D-042](#d-042-avg-of-a-decimal-does-not-depend-on-group-by) | `avg` of a `DECIMAL` does not depend on `GROUP BY` | change | you calculate with a number such as `0.1` inside `avg` |
+| [D-043](#d-043-the-json-functions-read-a-list-that-mixes-types-and-has-a-null) | The JSON functions read a list that mixes types and has a null | add | a list is `[1,"a",null]` |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -78,10 +86,10 @@ out.
 The type of a column is compared as well, for the inputs in `testdata/infer/`. A type that differs names its entry on
 this page.
 
-The DuckDB lines are the output of DuckDB 2.0.1, measured on 2026-12-23 in the time zone `Asia/Tokyo`, without its line
-breaks. Both sides are shown as JSON. An `input` that starts with `$` is a command that prints the input. With the input
-in `input.json`, this runs an example on DuckDB. The header of [`scripts/duckdb.sh`](../scripts/duckdb.sh) explains the
-options:
+The DuckDB lines are the output of DuckDB 2.0.1, measured on 2026-12-23 and 2026-12-24 in the time zone
+`Asia/Tokyo`, without its line breaks. Both sides are shown as JSON. An `input` that starts with `$` is a command that
+prints the input. With the input in `input.json`, this runs an example on DuckDB. The header of
+[`scripts/duckdb.sh`](../scripts/duckdb.sh) explains the options:
 
 ```sh
 TZ=Asia/Tokyo "$(sh scripts/duckdb.sh)" -no-init -json \
@@ -290,11 +298,13 @@ quern   []
 ## D-010 A column that is null in every row fits every function
 
 - Kind: add
-- Date: 2026-12-23
+- Date: 2026-12-23, and 2026-12-24 for a list after `in`
 - Reason: the same query should not stop on the day when no row has a value. DuckDB cannot choose between the forms of
   a function, most of which take dates and times.
 - One rule covers every function: an argument of the type `"NULL"` fits any parameter. If several forms of the function
   fit, the result is NULL. `unnest` of such a column in `FROM` gives no rows.
+- `closed in (1, 'a')` is NULL in every row, although the list mixes types. In DuckDB it depends on the place of the
+  condition: at the right of an `or`, DuckDB converts `'a'` to a number and stops.
 
 ```text
 input   [{"id":"a","closed":null},{"id":"b","closed":null}]
@@ -304,17 +314,22 @@ quern   [{"id":"a","d":null},{"id":"b","d":null}]
 query   select id, t from stdin, unnest(closed) as u(t)
 DuckDB  Binder Error: UNNEST requires a single list or array as input
 quern   []
+query   select id from stdin where id = 'a' or closed in (1, 'x')
+DuckDB  Conversion Error: Could not convert string 'x' to INT32
+quern   [{"id":"a"}]
 ```
 
 ## D-011 Whole numbers keep every digit below 2^127
 
-- Kind: change
-- Date: 2026-12-22
+- Kind: change, add
+- Date: 2026-12-22, and 2026-12-23 for the comparison with a decimal number
 - Reason: large whole numbers in JSON are ids. DuckDB rounds the whole column when one value is 2^64 or more, or below
   -2^63, and different ids become equal.
 - A column of whole numbers is a `BIGINT` in the same cases as in DuckDB, and otherwise a `HUGEINT`. A column with a
   number outside the range of `HUGEINT`, or with a decimal number, is a `DOUBLE`, as in DuckDB. When a query then uses a
   rounded number, quern [says so](limits.md#numbers).
+- A `HUGEINT` and a decimal number in the query are compared without rounding. DuckDB converts both to a `DECIMAL` of 38
+  digits, and stops if a value does not fit.
 
 ```text
 input   [{"id":18446744073709551617,"x":1},{"id":18446744073709551616,"x":2},{"id":5,"x":3}]
@@ -324,6 +339,11 @@ quern   [{"x":1}]
 query   select count(distinct id) as n from stdin
 DuckDB  [{"n":2}]
 quern   [{"n":3}]
+
+input   [{"n":1},{"n":9223372036854775808},{"n":9007199254740992}]
+query   select n from stdin where n > 0.00000000000000000001
+DuckDB  Conversion Error: Could not cast value 9223372036854775808 to DECIMAL(38,20) when casting from source column n
+quern   [{"n":1},{"n":9223372036854775808},{"n":9007199254740992}]
 ```
 
 ## D-012 An object always has fields
@@ -441,7 +461,7 @@ quern   [{"m":"x"}]
 ## D-014 Only ISO dates are read as dates
 
 - Kind: change
-- Date: 2026-12-22, and 2026-12-23 for the year of a time with an offset
+- Date: 2026-12-22, and 2026-12-23 for a time with an offset
 - Reason: JSON has no type for dates, and a date such as `01-02-2026` does not say which part is the month. DuckDB
   [picks a format for each value](duckdb-2.0.1.md#the-format-of-each-value), so the rows before it decide whether it is
   in January or in February, and whether `26-12-16` is in the year 2026 or 26. quern does not guess: the query names the
@@ -450,8 +470,10 @@ quern   [{"m":"x"}]
   `TIMESTAMP` if every value has the same one of three forms: `YYYY-MM-DD HH:MM:SS`, that form with a fraction, or
   `YYYY-MM-DDTHH:MM:SS`. As in DuckDB, the other numbers can have one digit: `2026-1-6` is a date. Any other date is a
   string.
-- A time with an offset is read as in DuckDB if its year has four digits, and is a string if not. Times without a date,
-  and UUIDs, are read as in DuckDB.
+- A time with an offset is a string if its year does not have four digits. Any other is read as in DuckDB, except one
+  with a space in front and a month of one digit. DuckDB drops the offset there: it reads
+  `" 2026-1-6T09:05:00+09:00"` as `00:05:00` without an offset. quern keeps the offset.
+- Times without a date, and UUIDs, are read as in DuckDB.
 - quern decides the type and the format from all rows at once, and DuckDB from
   [2,048 rows at a time](duckdb-2.0.1.md#input-of-more-than-2048-rows).
 - When dates are compared as text and the result differs from that of the dates, quern prints the query with
@@ -485,6 +507,11 @@ input   [{"id":"a","updated":"26-12-16T10:00:00Z"}]
 query   select id from stdin where updated >= '2026-01-01'
 DuckDB  []
 quern   [{"id":"a"}]
+
+input   [{"id":1,"t":" 2026-1-6T09:05:00+09:00"}]
+query   select id from stdin where t > '2026-01-06 08:00:00'
+DuckDB  []
+quern   [{"id":1}]
 ```
 
 ## D-015 A key with the same spelling is found first
@@ -611,7 +638,8 @@ quern   error input-parse
 - Reason: DuckDB stops only when a row reaches the comparison. If no row does, the mistake looks like "nothing found".
 - It covers two types without a conversion between them (`repos = 3`), and a text that cannot be converted to the type
   of the column (`n = 'high'`).
-- It does not cover a column that is null in every row, a column that
+- It does not cover a column that is
+  [null in every row](#d-010-a-column-that-is-null-in-every-row-fits-every-function), a column that
   [mixes types](#d-013-a-column-that-mixes-types-compares-by-the-other-side), empty input, or a text that can be
   converted, such as `'2.5'`.
 
@@ -627,12 +655,14 @@ quern   error type-mismatch
 
 ## D-021 `user` is only a column name
 
-- Kind: stop
+- Kind: stop, change, add
 - Date: 2026-12-23
 - Reason: `user` is a common key, and quern has no session with a user. In DuckDB, a query for a `user` that no row has
   silently compares the name `duckdb`.
-- The same holds for `session_user`, `current_user`, `current_role`, `current_schema` and `current_catalog`. If the key
-  is in the data, both read the key. `current_date`, `current_timestamp` and the like are not affected.
+- If the key is in the data, both read the key, except inside a subquery and in `= any(user)`. There DuckDB reads the
+  session, even if the name has double quotes, and quern reads the key. `stdin.user` is the key in both.
+- The same holds for `session_user`, `current_user`, `current_role`, `current_schema` and `current_catalog`.
+  `current_date`, `current_timestamp` and the like are not affected.
 
 ```text
 input   [{"id":1}]
@@ -642,6 +672,16 @@ quern   error column-not-found
 query   select id from stdin where user = 'bob'
 DuckDB  []
 quern   error column-not-found
+
+input   [{"id":1,"user":"web"},{"id":2,"user":"b"}]
+query   select id from stdin where 'web' = any(string_split(user, ','))
+DuckDB  []
+quern   [{"id":1}]
+
+input   [{"id":1,"user":["web"]},{"id":2,"user":["b"]}]
+query   select id from stdin where 'web' = any(user)
+DuckDB  Binder Error: UNNEST() can only be applied to lists, structs and NULL, not VARCHAR
+quern   [{"id":1}]
 ```
 
 ## D-022 `coalesce` of a date and a text is a text
@@ -926,4 +966,159 @@ input   [{"id":1,"tags":["a",10]},{"id":2,"tags":[1,10.0]},{"id":3,"tags":["10",
 query   select id from stdin where list_contains(tags, 10)
 DuckDB  [{"id":1}]
 quern   [{"id":1},{"id":2}]
+```
+
+## D-036 `ORDER BY 2` counts only the columns of the result
+
+- Kind: stop
+- Date: 2026-12-23
+- Reason: the number is meant for a column of the result. DuckDB also counts the columns that only `ORDER BY` uses. In
+  `select id from stdin order by lane, 2`, the `2` is `lane` once more, and with `order by 2 desc, lane` the rows
+  come in descending order of `lane`.
+- A number that is larger than the number of columns is an error. In DuckDB it is one too if `ORDER BY` uses no other
+  column than those of the result.
+
+```text
+input   [{"id":1,"lane":"b"},{"id":2,"lane":"a"}]
+query   select id from stdin order by lane, 2
+DuckDB  [{"id":2},{"id":1}]
+quern   error column-not-found
+```
+
+## D-037 The time zones of `SystemV/` are unknown
+
+- Kind: stop, change
+- Date: 2026-12-23
+- Reason: the time zone database dropped these 13 names in 2020, such as `SystemV/EST5EDT`. DuckDB still has them, and
+  quern would have to carry their rules itself.
+- With `%Z`, `strptime` stops at such a name, and `try_strptime` gives NULL. Write `EST5EDT` instead: quern reads it,
+  and in DuckDB both names give the same time.
+
+```text
+input   [{"d":"2026-07-06 09:05:00 SystemV/EST5EDT"}]
+query   select strptime(d, '%Y-%m-%d %H:%M:%S %Z') as t from stdin
+DuckDB  [{"t":"2026-07-06 22:05:00+09"}]
+quern   error conversion
+query   select try_strptime(d, '%Y-%m-%d %H:%M:%S %Z') as t from stdin
+DuckDB  [{"t":"2026-07-06 22:05:00+09"}]
+quern   [{"t":null}]
+```
+
+## D-038 A condition is not simplified before it runs
+
+- Kind: stop
+- Date: 2026-12-23
+- Reason: DuckDB removes a part of a condition that cannot change the result, and never tries a conversion in it. There
+  is no reason to write such a part, so quern does not look for one.
+- quern stops with `conversion` if a row fails there. With `try_cast`, as the hint shows, the query gives the result of
+  DuckDB.
+- One such part is the `and` in `(a and b) or a`. Another is the rest of a list after `in`, if the value and an element
+  before it are the same constant. In `WHERE` the second one runs in quern too, because `in` stops there at the first
+  element that is equal, as in DuckDB.
+
+```text
+input   [{"id":"r1","x":"2026-01-08"},{"id":"r2","x":"no"}]
+query   select id from stdin where (id = 'r2' and x::date = '2026-01-07') or id = 'r2'
+DuckDB  [{"id":"r2"}]
+quern   error conversion
+query   select id, '2026-01-01'::date in ('2026-01-01'::date, x::date) as hit from stdin
+DuckDB  [{"id":"r1","hit":true},{"id":"r2","hit":true}]
+quern   error conversion
+```
+
+## D-039 A key that is empty or has a quote can be read
+
+- Kind: add
+- Date: 2026-12-23
+- Reason: every key of an object is a field, whatever its name. In a column that mixes types, DuckDB turns the key into
+  a JSON path, and stops if the key is empty or has a `"` in it.
+- `j."a""b"` and `j['a"b']` are the field `a"b`, and `j['']` is the field with the empty key. `j.""` is an error in
+  both, because a name in SQL cannot be empty.
+
+```text
+input   [{"id":1,"j":{"":1,"a\"b":2}},{"id":2,"j":"s"}]
+query   select id, j."a""b" as v from stdin
+DuckDB  Binder Error: JSON path error near 'b"'
+quern   [{"id":1,"v":2},{"id":2,"v":null}]
+query   select id, j[''] as v from stdin
+DuckDB  Binder Error: JSON path error near '.""'
+quern   [{"id":1,"v":1},{"id":2,"v":null}]
+```
+
+## D-040 Letters and patterns follow Go
+
+- Kind: change, add
+- Date: 2026-12-23
+- Reason: quern uses the regular expressions and the Unicode tables of Go. To match DuckDB, it would have to carry older
+  tables, and a `\B` that cuts a character in two.
+- A letter that Unicode 16 or 17 added is a letter and has its other case, in `upper`, `lower`, `ilike` and patterns.
+  DuckDB 2.0.1 does not know these letters. The first example has `ƛ` (U+019B), whose upper case `Ƛ` is U+A7DC.
+- `\B` matches only between characters. In DuckDB it also matches between the bytes of one character, such as `é`, and
+  `regexp_replace` then stops with an internal error.
+- `\pL{1000}` runs. DuckDB refuses a pattern that is too large. A count above 1,000 is an error in both.
+
+```text
+input   [{"id":1,"s":"ƛ"}]
+query   select upper(s) as u from stdin
+DuckDB  [{"u":"ƛ"}]
+quern   [{"u":"Ƛ"}]
+
+input   [{"id":1,"s":"aéb"},{"id":2,"s":"b"}]
+query   select id from stdin where regexp_matches(s, '\B')
+DuckDB  [{"id":1}]
+quern   []
+query   select id, regexp_matches(s, '\pL{1000}') as m from stdin
+DuckDB  Invalid Input Error: pattern too large - compile failed
+quern   [{"id":1,"m":false},{"id":2,"m":false}]
+```
+
+## D-041 An alias of a condition with `any` can be used again
+
+- Kind: add
+- Date: 2026-12-23
+- Reason: DuckDB reads `= any(…)` as a subquery, and says that an alias of one is "not yet supported" in another item of
+  the select list. In `where` and `order by` it takes the alias.
+- `list_contains(tags, 'x') as hit, not hit as miss` runs in both.
+
+```text
+input   [{"id":1,"tags":["x","y"]},{"id":2,"tags":["z"]}]
+query   select id, 'x' = any(tags) as hit, not hit as miss from stdin
+DuckDB  Binder Error: Alias "hit" referenced in a SELECT clause - but the expression has a subquery. This is not yet supported.
+quern   [{"id":1,"hit":true,"miss":false},{"id":2,"hit":false,"miss":true}]
+```
+
+## D-042 `avg` of a `DECIMAL` does not depend on `GROUP BY`
+
+- Kind: change
+- Date: 2026-12-23
+- Reason: DuckDB calculates this average in one way with `GROUP BY` and in another without it, and the last digit can
+  differ. quern always gives the result without `GROUP BY`.
+- A number with a decimal point in the query is a `DECIMAL`, and so is a calculation with it and whole numbers, such as
+  `n * 0.1`. A column of the input is a `DOUBLE` if it has decimal numbers, and its average is that of DuckDB.
+
+```text
+input   [{"n":1},{"n":2},{"n":4}]
+query   select avg(n * 0.1) as a from stdin group by n > 0
+DuckDB  [{"a":0.23333333333333334}]
+quern   [{"a":0.2333333333333333}]
+```
+
+## D-043 The JSON functions read a list that mixes types and has a null
+
+- Kind: add
+- Date: 2026-12-23
+- Reason: DuckDB writes the null as `NULL` when it turns such a list into JSON, and then stops because that is not JSON.
+  quern gives what DuckDB gives for `json_type(to_json(v))`.
+- It holds for `json_type`, `json_keys` and `json_extract_string`, and for the functions of this kind that quern gets
+  later. The list has to be the argument itself: DuckDB reads one that is deeper inside the argument, as in
+  `json_type(v, '$.o')` for `{"o":[1,"a",null]}`.
+
+```text
+input   [{"id":1,"v":[1,"a",null]},{"id":2,"v":[2,"b"]}]
+query   select id, json_type(v) as t from stdin
+DuckDB  INTERNAL Error: Scalar function "json_type" threw an execution error, but the function is not marked as fallible
+quern   [{"id":1,"t":"ARRAY"},{"id":2,"t":"ARRAY"}]
+query   select id, json_extract_string(v, '$[0]') as t from stdin
+DuckDB  Invalid Input Error: Malformed JSON at byte 9 of input: unexpected character.  Input: "[1, "a", NULL]"
+quern   [{"id":1,"t":"1"},{"id":2,"t":"2"}]
 ```
