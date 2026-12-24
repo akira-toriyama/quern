@@ -62,8 +62,6 @@ func (c compiler) compile(e plan.Expr) (evaluator, error) {
 		})
 	case *plan.In:
 		return c.in(e, false)
-	case *plan.InText:
-		return c.inText(e)
 	case *plan.EqualsAny:
 		return c.equalsAny(e)
 	case *plan.Like:
@@ -159,8 +157,6 @@ func foldable(e plan.Expr) bool {
 		return all(e.X)
 	case *plan.In:
 		return all(e.X) && all(e.List...)
-	case *plan.InText:
-		return all(e.X, e.Text)
 	case *plan.Like:
 		return all(e.X, e.Pattern) && (e.Escape == nil || all(e.Escape))
 	case *plan.Call:
@@ -630,19 +626,6 @@ func (c compiler) in(e *plan.In, lazy bool) (evaluator, error) {
 		}
 		return found, nil
 	}, nil
-}
-
-func (c compiler) inText(e *plan.InText) (evaluator, error) {
-	args, err := c.compileAll(e.X, e.Text)
-	if err != nil {
-		return nil, err
-	}
-	return map2(args[0], args[1], func(x, text value.Value) value.Value {
-		if x.IsNull() || text.IsNull() {
-			return value.Null
-		}
-		return value.Boolean(strings.Contains(text.Str(), x.Str()) != e.Negated)
-	}), nil
 }
 
 func (c compiler) equalsAny(e *plan.EqualsAny) (evaluator, error) {
