@@ -3,6 +3,7 @@
 package slt
 
 import (
+	"bytes"
 	"cmp"
 	"flag"
 	"fmt"
@@ -11,40 +12,33 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
-	"github.com/akira-toriyama/quern"
 	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/test/compare"
 	"github.com/akira-toriyama/quern/test/oracle"
 )
 
-var onlyStage = flag.Int("stage", 0, "run the queries of this stage alone, and print each one that quern does not answer")
+var onlyStage = flag.Int("stage", 0, "run the queries of this stage alone, and print each one that quern refuses as unsupported")
 
-var zone = sync.OnceValue(func() *time.Location {
-	loc, err := time.LoadLocation(oracle.Zone)
-	if err != nil {
-		panic(err)
-	}
-	return loc
-})
-
-// The outcomes of a query. The last two are defects of quern.
+// The outcomes of a query. The last three are defects of quern, and fail the test.
 const (
-	answered    = "answered"
+	// same is a query that quern answers with the rows of DuckDB.
+	same        = "same"
 	unsupported = "unsupported"
 	// refused is a query that quern has to refuse, and does.
 	refused = "refused"
 	// differs is a query of listed, with which quern does not do what DuckDB does.
 	differs = "differs"
+	// otherRows is an answer of quern that is not the one of DuckDB.
+	otherRows = "other rows"
 	// stopped is an error of quern for a query that DuckDB runs.
 	stopped = "stopped"
 	// ranAnyway is a query that quern answers and DuckDB refuses.
 	ranAnyway = "ran anyway"
 )
 
-var outcomes = []string{answered, refused, unsupported, differs, stopped, ranAnyway}
+var outcomes = []string{same, refused, unsupported, differs, otherRows, stopped, ranAnyway}
 
 // listed holds the queries, by their place in the source, whose result a
 // difference in docs/duckdb-differences.md changes. A query that quern learns to
@@ -77,9 +71,10 @@ var listed = map[string]string{
 	"test/sql/types/null/test_boolean_null.test:82":            "D-044",
 }
 
-// The queries are counted and not judged: package parity has the comparison of
-// two results, and it cannot be imported yet. What fails the test is a query that
-// says nothing about quern, because DuckDB does not do with it what its case says.
+// Every query that quern runs has to give the rows of DuckDB, as package compare
+// reads them, and every query that DuckDB refuses has to stop quern too. A query
+// of listed is the exception. A query also fails the test if it says nothing about
+// quern, because DuckDB does not do with it what its case says.
 //
 // bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestSLT(t *testing.T) {
@@ -109,7 +104,8 @@ func TestSLT(t *testing.T) {
 	for i, f := range files {
 		for j, c := range f.Cases {
 			at := fmt.Sprintf("%s:%d", f.Source, c.Line)
-			switch duck := results[i][j]; {
+			duck := results[i][j]
+			switch {
 			case duck == nil:
 				t.Errorf("%s: DuckDB returns a value that is not JSON\n%s", at, c.SQL)
 				continue
@@ -118,20 +114,24 @@ func TestSLT(t *testing.T) {
 				continue
 			}
 			total++
-			outcome, message := ask(f.Inputs[c.Input], c)
-			if listed[at] != "" && (outcome == stopped || outcome == ranAnyway) {
-				outcome = differs
+			outcome, message := ask(f.Inputs[c.Input], c, duck)
+			defect := outcome == otherRows || outcome == stopped || outcome == ranAnyway
+			if listed[at] != "" && defect {
+				outcome, defect = differs, false
 				shown[at] = true
 			}
 			if counts[c.Stage] == nil {
 				counts[c.Stage] = map[string]int{}
 			}
 			counts[c.Stage][outcome]++
-			if outcome == unsupported {
+			switch {
+			case defect:
+				t.Errorf("%s: %s: %s\n%s\ninput: %s\nDuckDB:\n%s", at, outcome, message, c.SQL, f.Inputs[c.Input], compare.TypedText(duck))
+			case outcome == unsupported:
 				messages[message]++
-			}
-			if *onlyStage != 0 && outcome != answered && outcome != refused && outcome != differs {
-				t.Logf("%s: %s: %s\n%s", at, outcome, message, c.SQL)
+				if *onlyStage != 0 {
+					t.Logf("%s: %s: %s\n%s", at, outcome, message, c.SQL)
+				}
 			}
 		}
 	}
@@ -172,29 +172,31 @@ func TestSLT(t *testing.T) {
 	}
 	t.Log("the most common reasons for unsupported:" + common.String())
 	// scripts/parity.sh prints the lines with "parity: ran".
-	t.Logf("parity: ran %d queries of DuckDB's tests: %d answered, %d refused as in DuckDB, %d unsupported, %d differs, %d stopped, %d ran anyway",
-		total, sum[answered], sum[refused], sum[unsupported], sum[differs], sum[stopped], sum[ranAnyway])
+	t.Logf("parity: ran %d queries of DuckDB's tests: %d same, %d refused as in DuckDB, %d unsupported, %d differs, %d other rows, %d stopped, %d ran anyway",
+		total, sum[same], sum[refused], sum[unsupported], sum[differs], sum[otherRows], sum[stopped], sum[ranAnyway])
 }
 
-// ask runs c on quern and returns the outcome and the message of the error.
-func ask(input []byte, c Case) (outcome, message string) {
-	res, err := quern.Run(strings.NewReader(string(input)), c.SQL, quern.Options{Zone: zone()})
-	if err != nil {
-		de, ok := err.(*quern.Error)
-		switch {
-		case ok && de.Kind == diag.UnsupportedSyntax:
-			return unsupported, de.Message
-		case !ok || de.Kind == diag.Internal:
-			return stopped, "a defect: " + err.Error()
-		case c.Fails:
-			return refused, ""
-		}
-		return stopped, string(de.Kind) + ": " + de.Message
+// ask runs c on quern and returns the outcome, and with it the message of the
+// error or how the rows differ from those of duck.
+func ask(input []byte, c Case, duck *oracle.Result) (outcome, message string) {
+	got := compare.Quern(bytes.NewReader(input), c.SQL)
+	message = strings.TrimSpace(got.Stderr)
+	switch {
+	case got.Broken != "" || got.Kind == string(diag.Internal):
+		return stopped, "a defect: " + got.Broken + message
+	case got.Kind == string(diag.UnsupportedSyntax):
+		return unsupported, message
+	case got.Kind != "" && c.Fails:
+		return refused, ""
+	case got.Kind != "":
+		return stopped, got.Kind + ": " + message
+	case c.Fails:
+		return ranAnyway, fmt.Sprintf("%d rows", len(got.Rows))
 	}
-	if c.Fails {
-		return ranAnyway, fmt.Sprintf("%d rows", res.Rows)
+	if problem := compare.Results(duck, got, c.Ordered); problem != "" {
+		return otherRows, problem
 	}
-	return answered, ""
+	return same, ""
 }
 
 // Reader is written twice, so that this package needs nothing private of the

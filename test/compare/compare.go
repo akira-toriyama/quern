@@ -23,6 +23,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"math/big"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -240,21 +241,55 @@ func numbersEqual(a, b string) bool {
 // timeLayouts are the ISO 8601 spellings of each kind of time, for time.Parse,
 // which also takes a fraction after the seconds. DuckDB infers the types from
 // more spellings than these (docs/duckdb-2.0.1.md, "Which type a string gets").
-// A case that uses another one fails until its layout is added here.
+// A case that uses another one fails until its layout is added here. The offset
+// with seconds is that of a zone before it had a standard time: Asia/Tokyo is at
+// +09:18:59 until 1888.
 var timeLayouts = map[string][]string{
 	"DATE":      {"2006-1-2"},
 	"TIME":      {"15:04:05", "15:04"},
 	"TIMESTAMP": {"2006-1-2 15:04:05", "2006-1-2T15:04:05"},
 	"TIMESTAMP WITH TIME ZONE": {
 		"2006-1-2 15:04:05Z07:00", "2006-1-2T15:04:05Z07:00", "2006-1-2 15:04Z07:00", "2006-1-2T15:04Z07:00",
-		"2006-1-2 15:04:05-07", "2006-1-2T15:04:05-07", "2006-1-2T15:04:05-0700",
+		"2006-1-2 15:04:05-07", "2006-1-2T15:04:05-07", "2006-1-2T15:04:05-0700", "2006-1-2 15:04:05Z07:00:00",
 	},
 }
 
+// A year at the start of a time, and the mark that DuckDB puts after the day of
+// a year before 1.
+var (
+	leadingYear = regexp.MustCompile(`^(-?)(\d{4,})-`)
+	beforeYear1 = " (BC)"
+)
+
+// parseTime reads s with one of the layouts. time.Parse knows only years of four
+// digits, so the year is read apart: it can have more digits, and a year before 1
+// is 0044-03-13 (BC) in DuckDB and -0043-03-13 in quern, which counts the year
+// before the year 1 as 0.
 func parseTime(layouts []string, s string) (time.Time, bool) {
+	year, hasYear := 0, false
+	if m := leadingYear.FindStringSubmatch(s); m != nil {
+		n, err := strconv.Atoi(m[2])
+		if err != nil {
+			return time.Time{}, false
+		}
+		year, hasYear = n, true
+		if m[1] != "" {
+			year = -year
+		}
+		// 2000 has every day that a year can have.
+		s = "2000-" + s[len(m[0]):]
+		if day, rest, ok := strings.Cut(s, beforeYear1); ok {
+			year, s = 1-year, day+rest
+		}
+	}
 	for _, layout := range layouts {
-		if t, err := time.Parse(layout, s); err == nil {
+		t, err := time.Parse(layout, s)
+		switch {
+		case err != nil:
+		case !hasYear:
 			return t, true
+		default:
+			return time.Date(year, t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location()), true
 		}
 	}
 	return time.Time{}, false
