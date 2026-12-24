@@ -830,6 +830,8 @@ quern   [{"v":["a",1,null]}]
   so a column disappears.
 - The hint is the same query with an alias for each column. Names that differ in case are different names. TSV prints
   both columns.
+- Where an alias would change what ORDER BY sorts by, or stop the query, there is no hint: the message says to give all
+  but one of the columns another name with AS.
 
 ```text
 input   [{"id":"a","before":{"value":4},"after":{"value":5}}]
