@@ -194,6 +194,58 @@ func TestExecute_NamesTheRowOfTheInput(t *testing.T) {
 	}
 }
 
+// DuckDB runs nothing below a LIMIT of 0, so a row that fails there does not
+// stop the query. Any other LIMIT does.
+func TestExecute_NoRowFailsBelowALimitOf0(t *testing.T) {
+	bad := cast(col("p"), value.DateType)
+	fails := cmp(bad, plan.Eq, bad)
+	item := []plan.Item{{Name: "id", Expr: col("id")}}
+	list := []plan.Item{{Name: "v", Expr: bad}}
+	filtered := &plan.Filter{Input: cellsScan(), Cond: fails}
+	sorted := &plan.Sort{Input: cellsScan(), Keys: []plan.SortKey{{Expr: bad}}}
+	cases := []struct {
+		name  string
+		root  func(count int64) plan.Node
+		wants bool
+	}{
+		{"filter", func(n int64) plan.Node {
+			return &plan.Project{Input: &plan.Limit{Input: filtered, Count: n, HasCount: true}, Items: item}
+		}, true},
+		{"sort", func(n int64) plan.Node {
+			return &plan.Limit{Input: &plan.Project{Input: sorted, Items: item}, Count: n, HasCount: true}
+		}, true},
+		{"the select list below the limit", func(n int64) plan.Node {
+			return &plan.Limit{Input: &plan.Project{Input: cellsScan(), Items: list}, Count: n, HasCount: true, Offset: 1}
+		}, true},
+		{"an operator that this build does not know", func(n int64) plan.Node {
+			return &plan.Project{Input: &plan.Limit{Input: &unknown{}, Count: n, HasCount: true}, Items: item}
+		}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if _, err := Execute(&plan.Query{Root: c.root(1)}, cells, nil); err == nil {
+				t.Fatal("LIMIT 1: no error, and the rows fail")
+			}
+			res, err := Execute(&plan.Query{Root: c.root(0)}, cells, nil)
+			if !c.wants {
+				if err == nil {
+					t.Error("LIMIT 0: no error, and the query cannot be prepared")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("LIMIT 0: %v", err)
+			}
+			if len(res.Table.Rows) != 0 || res.Matched != 0 || res.Limit == nil {
+				t.Errorf("LIMIT 0: %d rows of %d with the limit %v, want 0 of 0 with the limit", len(res.Table.Rows), res.Matched, res.Limit)
+			}
+		})
+	}
+}
+
+// unknown is an operator that the executor does not have.
+type unknown struct{ plan.Scan }
+
 // The query depends on the zone if a time was read or converted in it, and not
 // because the input has times.
 func TestExecute_ZoneUsed(t *testing.T) {

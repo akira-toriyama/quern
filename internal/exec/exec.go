@@ -116,6 +116,9 @@ type run struct {
 	shown   []int
 	// ofQuery are the errors of constants, which are not about a row.
 	ofQuery []error
+	// failedInRow says that the error of the run came up while a row was computed
+	// (inRow), and not while the query was prepared.
+	failedInRow bool
 	// folds are the values that compiler.fold has computed.
 	folds map[plan.Expr]folded
 }
@@ -229,8 +232,15 @@ func (r *run) sort(n *plan.Sort) (rows, error) {
 	return in.pick(order), nil
 }
 
+// limit cuts the rows. Below a LIMIT of 0 DuckDB runs nothing
+// (FilterPushdown::PushdownLimit makes it an empty result), so no row can fail
+// there. quern runs the rows to count them, and leaves out the count if they fail.
 func (r *run) limit(n *plan.Limit) (rows, error) {
 	in, err := r.node(n.Input)
+	if err != nil && r.failedInRow && n.HasCount && n.Count == 0 {
+		r.limited = n
+		return rows{}, nil
+	}
 	if err != nil {
 		return rows{}, err
 	}
@@ -258,6 +268,7 @@ func (r *run) inRow(err error, at int) error {
 	if !ok {
 		return diag.Errorf(diag.Internal, "row %d of the input: %v", at+1, err)
 	}
+	r.failedInRow = de.Kind != diag.Internal
 	if de.Kind == diag.SQLSyntax || slices.Contains(r.ofQuery, err) {
 		// The query is wrong, and not the row: a pattern of LIKE, or a constant
 		// that does not convert.
