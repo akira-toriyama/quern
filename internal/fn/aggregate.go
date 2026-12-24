@@ -320,7 +320,8 @@ func bindAvg(args []value.Type) (*Impl, error) {
 // average is sum(x)::double / count(x). DuckDB plans avg like that in a query
 // without GROUP BY. With one it divides the unscaled sum of a DECIMAL by
 // count * 10^scale, so the last digit can differ: the average of 0.1, 0.2 and
-// 0.4 is 0.2333333333333333 without a group and 0.23333333333333334 in one.
+// 0.4 is 0.2333333333333333 without a group and 0.23333333333333334 in one (D-042
+// in docs/duckdb-differences.md).
 type average struct {
 	sum Accumulator
 	typ value.Type // of the sum

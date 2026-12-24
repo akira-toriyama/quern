@@ -709,6 +709,11 @@ func (g *maker) contains(form string, level int) (*node, bool) {
 	}
 	if chance(g.r, 0.04) {
 		x = g.nullLiteral()
+		if k == kMixed {
+			// DuckDB agrees here. A list without the elements of another type can
+			// be empty, and then the result is false and not NULL.
+			listed = l.node
+		}
 	}
 	n := op(level, scalar(kBool), form, []int{signLevel, anyLevel}, x, listed)
 	if n.asks() {
