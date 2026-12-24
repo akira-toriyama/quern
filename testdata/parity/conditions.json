@@ -84,6 +84,12 @@
     "expect": "same"
   },
   {
+    "name": "cast-by-the-other-names-of-a-type",
+    "input": [{"n": 7, "t": "2026-12-16 17:10:00"}, {"n": null, "t": null}],
+    "sql": "select n::char, n::character varying, n::bpchar, n::nvarchar, n::int8, n::float8, t::datetime, t::timestamp_us from stdin",
+    "expect": "same"
+  },
+  {
     "name": "cast-of-a-text-that-is-no-number",
     "input": [{"v": "8"}, {"v": "web"}],
     "sql": "select v::double as d from stdin",

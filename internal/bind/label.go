@@ -202,7 +202,7 @@ func typeText(sql string, t ast.TypeName) string {
 		return "DECIMAL" + digits
 	case t.Kind == ast.TypeTime:
 		return "TIME"
-	case t.Kind == ast.TypeTimestamp:
+	case t.Kind == ast.TypeTimestamp && word != "datetime" && word != "timestamp_us":
 		return "TIMESTAMP"
 	case t.Kind == ast.TypeTimestampTZ && word != "timestamptz":
 		return "TIMESTAMP WITH TIME ZONE"
@@ -210,6 +210,8 @@ func typeText(sql string, t ast.TypeName) string {
 		return "DOUBLE"
 	case word == "int":
 		return "INTEGER"
+	case strings.HasPrefix(word, "char"): // CHARACTER VARYING too
+		return "VARCHAR"
 	case word == "varchar", word == "boolean", word == "integer", word == "bigint":
 		return strings.ToUpper(word)
 	}

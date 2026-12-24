@@ -876,6 +876,8 @@ func (p *parser) cast() (ast.Expr, error) {
 // 2.0.1 has for them. A DECIMAL may have its digits after the name.
 var castTypes = map[string]ast.TypeKind{
 	"varchar": ast.TypeVarchar, "text": ast.TypeVarchar, "string": ast.TypeVarchar,
+	"char": ast.TypeVarchar, "character": ast.TypeVarchar, "char varying": ast.TypeVarchar, "character varying": ast.TypeVarchar,
+	"bpchar": ast.TypeVarchar, "nvarchar": ast.TypeVarchar,
 	"boolean": ast.TypeBoolean, "bool": ast.TypeBoolean, "logical": ast.TypeBoolean,
 	"integer": ast.TypeInteger, "int": ast.TypeInteger, "int4": ast.TypeInteger, "int32": ast.TypeInteger,
 	"integral": ast.TypeInteger, "signed": ast.TypeInteger,
@@ -886,6 +888,7 @@ var castTypes = map[string]ast.TypeKind{
 	"date": ast.TypeDate,
 	"time": ast.TypeTime, "time without time zone": ast.TypeTime,
 	"timestamp": ast.TypeTimestamp, "timestamp without time zone": ast.TypeTimestamp,
+	"datetime": ast.TypeTimestamp, "timestamp_us": ast.TypeTimestamp,
 	"timestamptz": ast.TypeTimestampTZ, "timestamp with time zone": ast.TypeTimestampTZ,
 	"uuid": ast.TypeUUID, "guid": ast.TypeUUID,
 }
@@ -903,8 +906,8 @@ func (p *parser) castType(n int) (t ast.TypeName, ok bool, err error) {
 	words := p.words(name)
 	t.Kind, ok = castTypes[words]
 	switch {
-	case p.peek().kind == tokQuoted && words == "double precision":
-		// In quotes it is one word, and no type has that name.
+	case p.peek().kind == tokQuoted && (words == "character" || strings.Contains(words, " ") && words != "timestamp with time zone"):
+		// These are words of the grammar. In quotes, no type has such a name.
 		return t, false, nil
 	case t.Kind == ast.TypeDecimal:
 		t.Width, t.Scale, err = p.decimalDigits(n)
