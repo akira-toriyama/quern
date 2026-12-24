@@ -59,10 +59,12 @@ const limitFirst = 8192
 // and OFFSET leave.
 //
 // Without an OFFSET the Limit is always below the Project. From limitFirst on
-// DuckDB has it above, but it stops reading soon after the last row it needs, so
-// the rows it computes are still the first ones. With an OFFSET it computes the
-// rows that OFFSET skips too, and quern then computes every row. That is one more
-// than DuckDB only if the input goes on after a LIMIT of limitFirst or more.
+// DuckDB has it above, and computes the select list for whole chunks of up to
+// 2,048 rows until it has the last row it needs: a row that fails after that row
+// in the same chunk stops DuckDB and not quern. With an OFFSET it computes the
+// rows that OFFSET skips too, and quern then computes every row: a row that fails
+// after that chunk stops quern and not DuckDB. Both take a LIMIT of limitFirst or
+// more, and an input that goes on after it.
 func (b *binder) limited(q *ast.Query, rows plan.Node, items []plan.Item) (plan.Node, error) {
 	count, hasCount, err := b.rowCount(q.Limit, "LIMIT")
 	if err != nil {
