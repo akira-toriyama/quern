@@ -29,14 +29,31 @@ import (
 	"github.com/akira-toriyama/quern/internal/keyword"
 )
 
-// Parse reads one query. The error, if any, is a *diag.Error.
-func Parse(sql string) (*ast.Query, error) {
-	tokens, err := lex(sql)
+// Parse reads one query. The error, if any, is a *diag.Error. This package reads
+// the Hint of one that is unsupported-syntax, if it has one.
+func Parse(sql string) (*ast.Query, error) { return WithFunctions(sql, nil) }
+
+// WithFunctions is Parse for a caller that knows which functions run. refuse returns
+// the error for the name of one that does not, or nil. The errors of this package
+// then suggest no SQL that calls it. A call in sql itself is left to the caller.
+func WithFunctions(sql string, refuse func(name ast.Ident) *diag.Error) (*ast.Query, error) {
+	p, q, err := read(sql, refuse, 0)
 	if err != nil {
-		return nil, err
+		return nil, p.settled(err)
 	}
-	p := &parser{sql: sql, tokens: tokens}
-	return p.query()
+	return q, nil
+}
+
+// read is WithFunctions with the hint as it was first made, and with the parser.
+// nested is the field of the parser.
+func read(sql string, refuse func(name ast.Ident) *diag.Error, nested int) (*parser, *ast.Query, error) {
+	p := &parser{sql: sql, sorts: map[*ast.ColumnRef]bool{}, refuse: refuse, nested: nested}
+	var err error
+	if p.tokens, err = lex(sql); err != nil {
+		return p, nil, err
+	}
+	q, err := p.query()
+	return p, q, err
 }
 
 type parser struct {
@@ -48,6 +65,19 @@ type parser struct {
 	depth int
 	// closing is what closingBrackets returns, once it is needed.
 	closing map[int]int
+
+	// What the query has read so far: the columns and the stars, the aliases of
+	// the select list, and the columns that are all of an entry of ORDER BY.
+	columns []*ast.ColumnRef
+	stars   []*ast.Star
+	aliases []string
+	sorts   map[*ast.ColumnRef]bool
+	// calls are the names of the functions, and refuse is that of WithFunctions.
+	calls  []ast.Ident
+	refuse func(name ast.Ident) *diag.Error
+	// nested is 0 for the query that came in, and one more for each suggestion that
+	// this one is a part of.
+	nested int
 }
 
 func (p *parser) peek() token { return p.peekAt(0) }
@@ -132,7 +162,7 @@ func (p *parser) query() (*ast.Query, error) {
 	}
 	if rest := p.peek(); rest.kind != tokEOF {
 		if startsStatement(rest) || rest.isOp("(") {
-			return nil, diag.Unsupported(rest.span, "more than one statement")
+			return nil, cannot(rest.span, "run two queries at once", "run each query by itself")
 		}
 		return nil, p.unexpected(rest, "the end of the query")
 	}
@@ -143,7 +173,7 @@ func (p *parser) query() (*ast.Query, error) {
 func (p *parser) selectList(q *ast.Query) error {
 	word := p.next()
 	if t := p.peek(); t.is("distinct") {
-		return diag.Unsupported(t.span, "SELECT DISTINCT")
+		return p.distinctRows(t)
 	}
 	p.accept("all")
 	if t := p.peek(); t.is("from") && !p.usedAsName() || t.kind == tokEOF || t.kind == tokSemicolon {
@@ -196,7 +226,7 @@ func (p *parser) endsList() bool {
 	}
 	word := strings.ToLower(t.text)
 	_, read := clauseRank[word]
-	return t.kind == tokWord && (read || laterClauses[word] != "") && !p.usedAsName()
+	return t.kind == tokWord && (read || laterClauses[word]) && !p.usedAsName()
 }
 
 func (p *parser) selectItem() (ast.SelectItem, error) {
@@ -208,6 +238,7 @@ func (p *parser) selectItem() (ast.SelectItem, error) {
 		if err := p.afterStar(star); err != nil {
 			return ast.SelectItem{}, err
 		}
+		p.stars = append(p.stars, star)
 		return ast.SelectItem{Span: star.Span, Expr: star}, nil
 	}
 	var item ast.SelectItem
@@ -237,6 +268,9 @@ func (p *parser) selectItem() (ast.SelectItem, error) {
 		item.Alias = &alias
 	}
 	item.Span = p.since(start)
+	if item.Alias != nil {
+		p.aliases = append(p.aliases, item.Alias.Name)
+	}
 	return item, nil
 }
 
@@ -333,17 +367,21 @@ func (p *parser) afterStar(star *ast.Star) error {
 	case t.is("exclude"):
 		return diag.Errorf(diag.SQLSyntax, "one EXCLUDE takes all the columns: exclude (a, b)").At(t.span)
 	case t.is("replace"), t.is("rename"):
-		return diag.Unsupported(t.span, "* "+strings.ToUpper(t.text))
+		return cannot(t.span, "change a column inside * ("+strings.ToUpper(t.text)+")", columnByColumn)
 	case t.is("as"), t.kind == tokQuoted, t.kind == tokWord && keyword.IsBareAlias(t.text):
-		return diag.Unsupported(star.Span.Cover(t.span), "an alias for *")
+		return cannot(star.Span.Cover(t.span), "give one alias to all the columns of *", columnByColumn)
 	case t.isOp("::"), t.isOp("."), t.isOp("["), t.kind == tokOp && isOperator(t.text[0]), t.kind == tokWord && continuesExpr[strings.ToLower(t.text)]:
-		return diag.Unsupported(star.Span.Cover(t.span), "* in an expression")
+		return cannot(star.Span.Cover(t.span), "calculate with *", columnByColumn)
 	}
 	return nil
 }
 
+// columnByColumn is the advice for what DuckDB does to every column of a star.
+const columnByColumn = "write the columns one by one, as in select id, lane as status"
+
 // from reads FROM and the one table.
 func (p *parser) from(q *ast.Query) error {
+	from := p.at
 	p.next()
 	name := p.peek()
 	after := p.peekAt(1)
@@ -352,17 +390,27 @@ func (p *parser) from(q *ast.Query) error {
 		return p.file(name.span, name.text)
 	case name.isOp("("):
 		if p.queryAhead(1) {
-			return diag.Unsupported(name.span, "a subquery in FROM")
+			return p.queryInFrom(from)
 		}
-		return diag.Unsupported(name.span, "a parenthesis in FROM")
+		err := cannot(name.span, "read a table in parentheses", "write the table without them, as in from "+input)
+		if isColumn(after) && p.peekAt(2).isOp(")") {
+			err.Hint = p.rewrite(name.span.Cover(p.peekAt(2).span), after.text)
+		}
+		return err
+	case name.is("unnest") && after.isOp("("):
+		return cannot(name.span, noUnnest, anyList)
 	case name.is("lateral"):
-		return diag.Unsupported(name.span, "LATERAL")
+		return cannot(name.span, "run a query for each row (LATERAL)", elsewhere)
 	case name.is("values") && after.isOp("("):
-		return diag.Unsupported(name.span, "VALUES")
+		return cannot(name.span, "read rows that the query itself has (VALUES)", "it reads JSON from standard input, which the query calls "+input)
 	case name.isName() && after.isOp("(") && (name.kind == tokQuoted || keyword.IsFunction(name.text)):
-		return diag.Unsupported(name.span, "a function in FROM")
+		return p.tableFunction(name)
 	case isColumn(name) && after.isOp(":"):
-		return diag.Unsupported(name.span.Cover(after.span), "a table alias in front of the table")
+		err := cannot(name.span.Cover(after.span), "read the alias of a table in front of it", "write it after the table, as in from "+input+" as t")
+		if table := p.peekAt(2); isColumn(table) {
+			err.Hint = p.rewrite(name.span.Cover(table.span), table.text+" as "+p.sql[name.span.Offset:name.span.End()])
+		}
+		return err
 	case !isColumn(name):
 		if name.kind == tokEOF || name.kind == tokSemicolon || p.endsList() {
 			return diag.Errorf(diag.SQLSyntax, "FROM names no table").
@@ -381,7 +429,7 @@ func (p *parser) from(q *ast.Query) error {
 		table.Place = append(table.Place, p.next().ident())
 	}
 	if table.Place != nil && p.peek().isOp("(") {
-		return diag.Unsupported(p.since(name.span.Offset), "a function in FROM")
+		return cannot(p.since(name.span.Offset), "call a function as the table", readsInput)
 	}
 	if name, ok := fileName(table); ok {
 		return p.file(p.since(table.Name.Span.Offset), name)
@@ -400,21 +448,64 @@ func (p *parser) from(q *ast.Query) error {
 	t := p.peek()
 	word := strings.ToLower(t.text)
 	switch {
+	case p.unnestAhead():
+		return p.unnesting(from)
 	case t.kind == tokWord && joinWords[word]:
-		return diag.Unsupported(t.span, "JOIN")
-	case t.is("tablesample"), t.is("pivot"), t.is("unpivot"):
-		return diag.Unsupported(t.span, strings.ToUpper(word))
+		return p.secondTable(t.span, "join tables (JOIN)")
+	case t.is("tablesample"):
+		return cannot(t.span, "take rows at random (TABLESAMPLE)", "limit 10 gives the first 10 rows")
+	case t.is("pivot"), t.is("unpivot"):
+		return cannot(t.span, "turn rows into columns or columns into rows ("+strings.ToUpper(word)+")", elsewhere)
 	case t.is("at") && p.peekAt(1).isOp("("):
-		return diag.Unsupported(t.span, "AT in FROM")
+		return cannot(t.span, "read an older version of a table (AT)", readsInput)
 	case t.isOp("(") && table.Alias != nil:
-		return diag.Unsupported(t.span, "a list of column names after a table alias")
+		return cannot(t.span, "rename the columns of a table after its alias", "give each column its new name in the select list, as in select id as key")
 	case p.acceptOp(",") && !p.endsList() && !p.peek().is("select"):
-		if second := p.peek(); second.is("unnest") {
-			return diag.Unsupported(second.span, "UNNEST in FROM")
-		}
-		return diag.Unsupported(p.peek().span, "a second table in FROM")
+		return p.secondTable(p.peek().span, "read a second table in FROM")
 	}
 	return nil
+}
+
+// readsInput is the advice for a table that is not stdin.
+const readsInput = "it reads the JSON on standard input, as in from " + input + " or from " + input + ".tasks"
+
+// tableFunction is the error for a function as the table.
+func (p *parser) tableFunction(name token) *diag.Error {
+	const file = "open a file: it reads the JSON on standard input"
+	word := strings.ToLower(name.text)
+	switch arg := p.peekAt(2); {
+	case strings.HasPrefix(word, "read_") && arg.kind == tokString:
+		p.at++
+		end := p.skipBrackets(0, "(")
+		if end > 0 {
+			return p.file(name.span.Cover(p.peekAt(end-1).span), arg.text)
+		}
+		return cannot(name.span, file, `quern "…" < file.json`)
+	case word == "json_each", word == "json_tree":
+		return cannot(name.span, "turn the keys of an object into rows ("+word+")", keysAsRows)
+	}
+	return cannot(name.span, "call a function as the table ("+word+")", readsInput)
+}
+
+// keysAsRows is the advice for an object whose keys are data.
+const keysAsRows = "use jq, whose to_entries does it, or DuckDB. json_keys(object) gives the keys of each row as a list"
+
+// unnestAhead reports that UNNEST is the next table of FROM.
+func (p *parser) unnestAhead() bool {
+	at := p.at
+	defer func() { p.at = at }()
+	return p.betweenTables() && p.peek().is("unnest") && p.peekAt(1).isOp("(")
+}
+
+// secondTable is the error for the table at span, which is not the first one.
+func (p *parser) secondTable(at diag.Span, what string) *diag.Error {
+	rest := p.tokens[p.at:]
+	for _, name := range []string{"json_each", "json_tree"} {
+		if slices.ContainsFunc(rest, func(t token) bool { return t.is(name) }) {
+			return cannot(at, "turn the keys of an object into rows ("+name+")", keysAsRows)
+		}
+	}
+	return cannot(at, what, "it reads one input, which is one table. Use jq or DuckDB to put two together")
 }
 
 // fileName returns the name of a table that DuckDB opens as a file of JSON:
@@ -434,12 +525,32 @@ func fileName(table *ast.TableRef) (name string, ok bool) {
 
 // file is the error for a file as the table. The hint is a command, because the
 // shell opens the file and not quern. It cannot open a URL or several files.
-func (p *parser) file(at diag.Span, name string) error {
-	err := diag.Unsupported(at, "a file as the table (quern reads the JSON from standard input)")
-	if strings.Contains(name, "://") || strings.ContainsAny(name, "*?[") {
+func (p *parser) file(at diag.Span, name string) *diag.Error {
+	const what = "quern cannot open a file or a URL: it reads the JSON on standard input"
+	err := diag.Errorf(diag.UnsupportedSyntax, what).At(at)
+	if strings.Contains(name, "://") {
+		err.Message += ", as in curl " + shellWord(name) + " | quern \"…\""
 		return err
 	}
-	return err.WithHint("quern " + shellQuote(p.rewrite(at, input)) + " < " + shellWord(name))
+	sql, _, stop := p.mended(p.rewrite(at, input))
+	from := " < " + shellWord(name)
+	compressed := strings.HasSuffix(strings.ToLower(name), ".gz")
+	switch {
+	case strings.ContainsAny(name, "*?["):
+		err.Message += ". cat puts several files into one input: cat a.json b.json | quern \"…\""
+		return err
+	case sql == "" || isCommand(sql):
+		if compressed {
+			err.Message += ", as in gzip -dc " + shellWord(name) + " | quern \"…\""
+		} else {
+			err.Message += ", as in quern \"…\"" + from
+		}
+		err.Message += afterThat(stop)
+		return err
+	case compressed:
+		return err.WithHint("gzip -dc " + shellWord(name) + " | quern " + shellQuote(sql))
+	}
+	return err.WithHint("quern " + shellQuote(sql) + from)
 }
 
 // shellWord returns s as one word of a POSIX shell, in quotes only if it needs
@@ -478,8 +589,8 @@ func (p *parser) clauses(q *ast.Query) error {
 		word := strings.ToLower(t.text)
 		rank, ok := clauseRank[word]
 		switch {
-		case t.kind == tokWord && laterClauses[word] != "":
-			return diag.Unsupported(t.span, laterClauses[word])
+		case t.kind == tokWord && laterClauses[word]:
+			return p.laterClause(t)
 		case t.is("select"):
 			return diag.Errorf(diag.SQLSyntax, "SELECT goes at the start of the query, or right after FROM").At(t.span)
 		case t.kind != tokWord || !ok:
@@ -559,14 +670,14 @@ func (p *parser) clause(q *ast.Query, word string) (err error) {
 			return nil
 		}
 		if t := p.peekAt(1); p.peek().kind == tokNumber && t.isOp("%") {
-			return diag.Unsupported(t.span, "LIMIT with a percentage")
+			return cannot(t.span, "take a percentage of the rows (LIMIT)", "limit takes a number of rows, as in limit 10. The line \"rows:\" on stderr has the number of all of them")
 		}
 		q.Limit, err = p.expr()
 		if err != nil {
 			return err
 		}
 		if t := p.peek(); t.is("percent") {
-			return diag.Unsupported(t.span, "LIMIT with a percentage")
+			return cannot(t.span, "take a percentage of the rows (LIMIT)", "limit takes a number of rows, as in limit 10. The line \"rows:\" on stderr has the number of all of them")
 		}
 		if comma := p.peek(); p.acceptOp(",") {
 			return p.limitWithComma(q.Limit, start, comma)
@@ -596,13 +707,16 @@ func (p *parser) orderBy(q *ast.Query) error {
 		return p.unexpected(t, "BY after ORDER")
 	}
 	if t := p.peek(); t.is("all") {
-		return diag.Unsupported(t.span, "ORDER BY ALL")
+		return p.orderByAll(q, t)
 	}
 	for {
 		start := p.peek().span.Offset
 		x, err := p.expr()
 		if err != nil {
 			return err
+		}
+		if column, ok := x.(*ast.ColumnRef); ok {
+			p.sorts[column] = true
 		}
 		item := ast.OrderItem{Expr: x}
 		switch t := p.peek(); {

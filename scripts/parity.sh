@@ -2,7 +2,8 @@
 # parity.sh — run the tests that need the pinned DuckDB: every case of
 # testdata/parity on quern and on DuckDB (test/parity), the types of every input
 # in testdata/infer (test/infer), the queries from DuckDB's own tests in
-# testdata/slt (test/slt), and the helper that runs DuckDB (test/oracle).
+# testdata/slt (test/slt), the SQL that the errors suggest (test/messages), and the
+# helper that runs DuckDB (test/oracle).
 # It also runs the tests of the SQL generator (test/gen).
 # scripts/check.sh and build.yml's parity job both call it. On success it prints
 # one line per package and the numbers of cases.

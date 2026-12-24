@@ -133,7 +133,7 @@ func TestExecute_Errors(t *testing.T) {
 			name: "SQL outside what this build runs", args: []string{"select lane from stdin group by lane"}, stdin: board, wantCode: codeRejected,
 			want: errorBody{
 				Kind: diag.UnsupportedSyntax, Exit: codeRejected,
-				Message:  "GROUP BY is not supported yet",
+				Message:  "quern cannot group rows (GROUP BY) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select lane from stdin order by lane",
 				Position: &diag.Span{Offset: 23, Length: 5},
 			},
 		},
@@ -145,7 +145,7 @@ func TestExecute_Errors(t *testing.T) {
 			name: "a column the input does not have", args: []string{"select id, priorty from stdin"}, stdin: board, wantCode: codeRejected,
 			want: errorBody{
 				Kind: diag.ColumnNotFound, Exit: codeRejected,
-				Message:    `column "priorty" not found in stdin`,
+				Message:    `none of the 2 rows of stdin has the key "priorty". Its keys are: id, lane, priority`,
 				Position:   &diag.Span{Offset: 11, Length: 7},
 				Candidates: []string{"priority", "id"},
 			},
@@ -199,8 +199,8 @@ func TestExecute_ErrorLineBytes(t *testing.T) {
 	stderr.Reset()
 	execute([]string{"select id->>'x' from stdin"}, strings.NewReader(board), &stdout, &stderr)
 	want = `{"error":{"kind":"unsupported-syntax","retryable":false,"exit":2,` +
-		`"message":"the operator ->> is not supported yet",` +
-		`"position":{"offset":9,"length":3}}}` + "\n"
+		`"message":"quern cannot read a value with ->> in this version: json_extract_string(meta, '$.owner') is another way to write meta->>'owner', and meta.owner reads the key of an object",` +
+		`"position":{"offset":9,"length":3},"hint":"select json_extract_string(id, '$.x') from stdin"}}` + "\n"
 	if got := stderr.String(); got != want {
 		t.Errorf("stderr = %s want     %s", got, want)
 	}

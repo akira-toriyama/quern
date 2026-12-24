@@ -36,8 +36,7 @@ It keeps three rules. Where two of them conflict, the first one wins:
    to get wrong is an error, or gets a line on stderr, or has an entry in [the limits](docs/limits.md).
 2. **SQL that it can run gives the result of DuckDB.** Every exception is on a list, with its reason. SQL that it cannot
    run yet stops with the error `unsupported-syntax`.
-3. **An error says what to type next**, after what quern cannot do and what happened in this run. Most
-   `unsupported-syntax` errors do not have a next step yet.
+3. **An error says what to type next**, after what quern cannot do and what happened in this run.
 
 [docs/design.md](docs/design.md) has the decisions behind these rules. Before v1.0.0, what a query does can change.
 

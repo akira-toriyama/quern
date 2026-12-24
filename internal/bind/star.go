@@ -53,7 +53,7 @@ func (b *binder) starColumn(name ast.Ident) (*plan.Column, error) {
 	case col == nil:
 		return nil, b.unknownParent([]ast.Ident{name})
 	case col.Typ.Kind == value.KindJSON:
-		return nil, diag.Unsupported(name.Span, ".* after "+col.Name+", which is not an object in every row,")
+		return nil, cannot(name.Span, "list the keys of "+col.Name+" with .*, because it is not an object in every row,", "write the keys one by one, as in "+written(col.Name)+".id")
 	case col.Typ.Kind != value.KindStruct && !b.src.Open:
 		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and only an object has fields that .* can list", col.Name, col.Typ).At(name.Span)
 	}
@@ -73,7 +73,7 @@ func (b *binder) exclude(s *ast.Star, names []string, parent *plan.Column) (map[
 		case len(path) == 1:
 		case parent != nil:
 			// DuckDB drops the names in front of a field without a look at them.
-			return nil, diag.Unsupported(ref.Span, "a dotted name in the EXCLUDE of "+parent.Name+".*").
+			return nil, cannot(ref.Span, "read a dotted name in the EXCLUDE of "+parent.Name+".*", "write the last name alone").
 				WithHint(rewrite(b.sql, ref.Span, textOf(b.sql, name.Span)))
 		case n > 0 && len(path) == n+2:
 			return nil, schemaInFront(b.sql, path[0].Span, path[n])

@@ -52,6 +52,8 @@ type reads struct {
 	// column for another reason.
 	all, row bool
 	excluded [][]string
+	// refs are the columns with all of their names.
+	refs []*ast.ColumnRef
 }
 
 func newReads(q *ast.Query, table string) *reads {
@@ -92,6 +94,7 @@ func (r *reads) expr(e ast.Expr) {
 			r.all, r.row = true, true
 			return
 		}
+		r.refs = append(r.refs, e)
 		// The first name is a column, or else it is a table and the second one is.
 		for _, name := range e.Path[:min(len(e.Path), 2)] {
 			r.names = append(r.names, name.Name)

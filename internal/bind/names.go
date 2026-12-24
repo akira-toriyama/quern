@@ -172,7 +172,7 @@ func (b *binder) single(name ast.Ident) (plan.Expr, error) {
 	}
 	switch word := lower(name.Name); {
 	case slices.Contains(sqlValues, word):
-		return nil, diag.Unsupported(name.Span, word)
+		return nil, cannot(name.Span, "tell the time ("+word+")", "write the day itself, as in due < '2026-12-31'")
 	case b.src.Open:
 		return b.trust(name, name.Span), nil
 	}
@@ -187,7 +187,7 @@ func (b *binder) isTable(path ...ast.Ident) bool {
 // wholeRow is the error for the table in the place of a value.
 func (b *binder) wholeRow(table []ast.Ident) error {
 	at := table[0].Span.Cover(table[len(table)-1].Span)
-	return diag.Unsupported(at, "a whole row as a value ("+textOf(b.sql, at)+")")
+	return cannot(at, "use a whole row as one value ("+textOf(b.sql, at)+")", "write its columns, or * for all of them. --json prints each row as an object")
 }
 
 // schema returns the index in path of the table, if the names in front of it are
@@ -359,7 +359,7 @@ func (b *binder) field(x plan.Expr, name ast.Ident, span diag.Span) (plan.Expr, 
 		case t.Kind == value.KindJSON:
 			return &plan.Field{Span: span, X: x, Name: name.Name, Index: -1, Typ: value.JSONType}, nil
 		}
-		return nil, diag.Errorf(diag.ColumnNotFound, "%s has no field %q", parent, name.Name).
+		return nil, diag.Errorf(diag.ColumnNotFound, "no object in %s has the key %q%s", parent, name.Name, keysText("Its keys are", "Its only key is", names)).
 			At(name.Span).
 			WithCandidates(similar(names, lower(name.Name))...)
 	case value.KindList:
@@ -381,8 +381,11 @@ func (b *binder) element(x plan.Expr, e *ast.Index) (plan.Expr, error) {
 	case value.KindStruct, value.KindJSON, value.KindNull:
 		if key, ok := e.Index.(*ast.Literal); ok && key.Kind == ast.LiteralString {
 			bracket := strings.LastIndexByte(b.sql[:at.Offset], '[')
-			return nil, diag.Unsupported(at, "a key in brackets").
-				WithHint(b.sql[:bracket] + "." + keyword.Quote(key.Text) + b.sql[e.Span.End():])
+			if key.Text == "" {
+				return nil, cannot(at, "read the empty key of "+parent+" as a field", "no name in SQL can be empty. json_extract_string("+parent+", '$.\"\"') reads it as a text")
+			}
+			err := cannot(at, "read a key in brackets", "write it after a dot, as in meta.owner")
+			return nil, err.WithHint(b.sql[:bracket] + "." + keyword.Quote(key.Text) + b.sql[e.Span.End():])
 		}
 		if t.Kind == value.KindStruct {
 			return nil, diag.Errorf(diag.TypeMismatch, "%s is an object, and only a list has a position [n]", parent).At(at)
@@ -401,7 +404,7 @@ func (b *binder) element(x plan.Expr, e *ast.Index) (plan.Expr, error) {
 	}
 	index, ok := constant(e.Index)
 	if !ok {
-		return nil, diag.Unsupported(at, "an index that is not a number")
+		return nil, cannot(at, "calculate the position of an element", "write a number, as in tags[1]")
 	}
 	switch index.Typ.Kind {
 	case value.KindNull, value.KindInteger, value.KindBigInt, value.KindVarchar:
@@ -439,9 +442,7 @@ func (b *binder) names() []string {
 }
 
 func (b *binder) unknownColumn(name ast.Ident) error {
-	return diag.Errorf(diag.ColumnNotFound, "column %q not found in %s", name.Name, b.from).
-		At(name.Span).
-		WithCandidates(similar(b.names(), name.Name)...)
+	return b.missing(name)
 }
 
 // unknownParent is the error for a path whose first name is neither a column nor
@@ -456,13 +457,14 @@ func (b *binder) unknownParent(path []ast.Ident) error {
 				WithHint(rewrite(b.sql, at, b.from))
 		}
 	}
-	known := slices.Clone(b.names())
-	for _, table := range b.tables {
-		if len(table) == 1 {
-			known = append(known, table[0])
+	if len(path) > 1 && len(b.places(path[0].Name)) == 0 {
+		// `t.id` without a t in FROM.
+		if at, _ := find(b.names(), path[1].Name); at >= 0 {
+			return diag.Errorf(diag.ColumnNotFound, "%q is neither a column nor the table: this query calls it %s", path[0].Name, b.from).
+				At(path[0].Span).
+				WithCandidates(b.from).
+				WithHint(rewrite(b.sql, path[0].Span, b.from))
 		}
 	}
-	return diag.Errorf(diag.ColumnNotFound, "%q is neither a column nor the table %s", path[0].Name, b.from).
-		At(path[0].Span).
-		WithCandidates(similar(known, path[0].Name)...)
+	return b.missing(path[0])
 }

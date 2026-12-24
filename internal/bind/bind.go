@@ -51,6 +51,7 @@
 package bind
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -75,6 +76,12 @@ type Source struct {
 	// input had no rows and no schema). Every column name then binds, to a
 	// column of the NULL type, and Bind warns that it checked none.
 	Open bool
+	// Rows is how many rows the input has. Inner are the keys inside the columns
+	// that are not in Columns, and InnerCut reports that there are more of them.
+	// All three are only for the errors about a key that no row has.
+	Rows     int
+	Inner    []InnerKey
+	InnerCut bool
 	// Zone is the time zone of the query, as value.Table has it: a literal
 	// without an offset that meets a TIMESTAMPTZ is read in it.
 	Zone *time.Location
@@ -86,7 +93,7 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 	if err := checkShape(q, src); err != nil {
 		return nil, nil, err
 	}
-	b := &binder{sql: q.Text, src: src, funcs: funcs, table: src.Name, from: src.Name, scan: &plan.Scan{Table: src.Name, Cols: src.Columns}}
+	b := &binder{query: q, sql: q.Text, src: src, funcs: funcs, table: src.Name, from: src.Name, scan: &plan.Scan{Table: src.Name, Cols: src.Columns}}
 	b.tables, b.hidden = tableNames(q.From, src.Name)
 	if alias := q.From.Alias; alias != nil {
 		b.table, b.from = alias.Name, textOf(q.Text, alias.Span)
@@ -145,8 +152,7 @@ func checkShape(q *ast.Query, src Source) error {
 		// FROM goes after the select list, not at the end: the query may go on
 		// with WHERE or end with a semicolon.
 		at := q.Select[len(q.Select)-1].Span.End()
-		return diag.Errorf(diag.UnsupportedSyntax, "the query has no FROM: the input is the table %s", src.Name).
-			At(q.Span).
+		return cannot(q.Span, "run a query without FROM", "the input is the table "+src.Name).
 			WithHint(q.Text[:at] + " from " + src.Name + q.Text[at:])
 	}
 	if table := q.From.Name; !value.EqualName(table.Name, src.Name) {
@@ -165,7 +171,7 @@ func checkShape(q *ast.Query, src Source) error {
 // schemaInFront is the error for a table with the schema of DuckDB in front of
 // it. The names begin at first.
 func schemaInFront(sql string, first diag.Span, table ast.Ident) error {
-	return diag.Unsupported(first.Cover(table.Span), "a schema in front of the table").
+	return cannot(first.Cover(table.Span), "read a schema in front of the table", "it has one table, "+table.Name).
 		WithHint(sql[:first.Offset] + sql[table.Span.Offset:])
 }
 
@@ -183,14 +189,39 @@ func PlaceNotFound(q *ast.Query, depth int, keys []string) error {
 	case len(several) > 0:
 		return ambiguous(name, "keys of "+parent, several)
 	case len(keys) == 0:
-		return diag.Errorf(diag.ColumnNotFound, "%s is no object in any row, so it has no key %q", parent, name.Name).At(name.Span)
+		return diag.Errorf(diag.ColumnNotFound, "%s is no object in any row, so it has no key %q%s", parent, name.Name, ifList(q, depth)).At(name.Span)
 	}
-	return diag.Errorf(diag.ColumnNotFound, "%s has no key %q", parent, name.Name).
+	return diag.Errorf(diag.ColumnNotFound, "%s has no key %q%s", parent, name.Name, keysText("Its keys are", "Its only key is", keys)).
 		At(name.Span).
 		WithCandidates(similar(keys, lower(name.Name))...)
 }
 
+// ifList says what to do if the place in front of the one at depth is a list. A
+// place goes through objects only, and one more run goes through the list.
+func ifList(q *ast.Query, depth int) string {
+	place := q.From.Place
+	if depth == 0 {
+		return ""
+	}
+	above := textOf(q.Text, q.From.Name.Span.Cover(place[depth-1].Span))
+	name, last := textOf(q.Text, place[depth].Span), place[len(place)-1]
+	rest := textOf(q.Text, place[depth].Span.Cover(last.Span))
+	outer := rewrite(q.Text, q.From.Name.Span.Cover(last.Span), textOf(q.Text, q.From.Name.Span)+"."+rest)
+	return fmt.Sprintf(". If it is a list, one run opens it and the next run opens %s: quern --json %s < input.json | quern %s",
+		name, shellQuote("select "+name+" from "+above), shellQuote(outer))
+}
+
+// shellQuote returns sql in the quotes of a POSIX shell: in double ones, as the
+// help of quern writes a query, unless it has a character that they do not keep.
+func shellQuote(sql string) string {
+	if !strings.ContainsAny(sql, "\"$`\\!") {
+		return `"` + sql + `"`
+	}
+	return "'" + strings.ReplaceAll(sql, "'", `'\''`) + "'"
+}
+
 type binder struct {
+	query *ast.Query
 	sql   string
 	src   Source
 	funcs *fn.Table

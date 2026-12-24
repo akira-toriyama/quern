@@ -17,12 +17,9 @@ const input = "stdin"
 // ones of a higher rank. OFFSET and LIMIT may stand in either order.
 var clauseRank = map[string]int{"from": 0, "where": 1, "order": 2, "limit": 3, "offset": 3}
 
-// laterClauses names the clauses that this package does not read, by their
-// first word.
-var laterClauses = map[string]string{
-	"group": "GROUP BY", "having": "HAVING", "window": "WINDOW", "qualify": "QUALIFY", "using": "USING SAMPLE",
-	"union": "UNION", "except": "EXCEPT", "intersect": "INTERSECT", "fetch": "FETCH",
-}
+// laterClauses are the first words of the clauses that this package does not
+// read: laterClause has their errors.
+var laterClauses = words("group having window qualify using union except intersect fetch")
 
 // joinWords are the words that can start a join.
 var joinWords = words("join left right full inner cross natural positional asof semi anti")
@@ -55,37 +52,57 @@ varbinary varchar variant varint character national nchar setof
 `)
 
 // operators are the ones of duckdb_functions() in DuckDB 2.0.1 that this
-// package does not read, and the marks of its grammar that work like one.
+// package does not read, and the marks of its grammar that work like one, with
+// what they do.
 var operators = map[string]string{
-	"+": "arithmetic (+)", "-": "arithmetic (-)", "*": "arithmetic (*)", "/": "arithmetic (/)",
-	"//": "arithmetic (//)", "%": "arithmetic (%)", "^": "arithmetic (^)", "**": "arithmetic (**)",
-	"||": "joining strings (||)",
-	"->": "the operator ->", "->>": "the operator ->>",
-	"&&": "the operator && (whether two lists overlap)",
-	"@>": "the operator @>", "<@": "the operator <@", "^@": "the operator ^@",
-	"&": "the operator &", "|": "the operator |", "<<": "the operator <<", ">>": "the operator >>",
-	"@": "the operator @", "!": "the operator ! (factorial)",
-	"<->": "the operator <->", "<=>": "the operator <=>",
-	"~~": "the operator ~~ (LIKE)", "!~~": "the operator !~~ (NOT LIKE)",
-	"~~*": "the operator ~~* (ILIKE)", "!~~*": "the operator !~~* (NOT ILIKE)", "~~~": "the operator ~~~ (GLOB)",
-	"~": "a regular expression (~)", "~*": "a regular expression (~*)",
-	"!~": "a regular expression (!~)", "!~*": "a regular expression (!~*)",
-	":=": "a named argument (:=)", "=>": "a named argument (=>)",
+	"+": "calculate (+)", "-": "calculate (-)", "*": "calculate (*)", "/": "calculate (/)",
+	"//": "calculate (//)", "%": "calculate (%)", "^": "calculate (^)", "**": "calculate (**)",
+	"&": "calculate with bits (&)", "|": "calculate with bits (|)", "<<": "calculate with bits (<<)", ">>": "calculate with bits (>>)",
+	"@": "calculate (@)", "!": "calculate (!)",
+	"||": "join texts with ||",
+	"->": "read a value with ->", "->>": "read a value with ->>",
+	"&&": "test whether two lists overlap (&&)", "@>": "test whether a list holds all of another (@>)",
+	"<@": "test whether a list holds all of another (<@)", "^@": "test how a text starts with ^@",
+	"<->": "calculate a distance (<->)", "<=>": "calculate a distance (<=>)",
+	"~~": "read ~~", "!~~": "read !~~", "~~*": "read ~~*", "!~~*": "read !~~*", "~~~": "match with ~~~ (GLOB)",
+	"~": "match a regular expression with ~", "~*": "match a regular expression with ~*",
+	"!~": "match a regular expression with !~", "!~*": "match a regular expression with !~*",
+	":=": "name an argument (:=)", "=>": "name an argument (=>)",
 }
 
-// ownSyntax names the constructs that look like a call and take more than
-// arguments between their parentheses.
-var ownSyntax = map[string]string{
-	"exists": "a subquery (EXISTS)", "extract": "EXTRACT", "position": "POSITION",
-	"overlay": "OVERLAY", "row": "ROW", "grouping": "GROUPING", "grouping_id": "GROUPING_ID", "columns": "COLUMNS",
-	"interval": "INTERVAL", "struct": "the type STRUCT", "tuple": "the type TUPLE", "union": "the type UNION",
-	"operator": "OPERATOR", "array": "ARRAY", "unpack": "UNPACK",
+// likeSigns are the operators that are another spelling of LIKE.
+var likeSigns = map[string]string{"~~": "like", "!~~": "not like", "~~*": "ilike", "!~~*": "not ilike"}
+
+// ownSyntax are the constructs that look like a call and take more than
+// arguments between their parentheses: what they do, and what to do instead.
+var ownSyntax = map[string][2]string{
+	"exists":  {"run a query inside a query (EXISTS)", insideAnother},
+	"extract": {"take a part out of a date (EXTRACT)", datePart}, "position": {"find the place of a part of a text (POSITION)", "contains(text, part) tells whether the text has it"},
+	"overlay": {"write over a part of a text (OVERLAY)", "replace(text, part, new) puts a text in place of another"},
+	"row":     {"make a row of values (ROW)", rowOfValues}, "grouping": {"group rows (GROUPING)", elsewhere}, "grouping_id": {"group rows (GROUPING_ID)", elsewhere},
+	"columns":  {"choose columns by a pattern (COLUMNS)", "write the columns one by one. select * from stdin limit 1 shows their names"},
+	"interval": {"calculate with a length of time (INTERVAL)", timeSpan}, "struct": {"make an object (STRUCT)", makeJSON}, "tuple": {"make an object (TUPLE)", makeJSON}, "union": {"make a value of the type UNION", elsewhere},
+	"operator": {"name an operator (OPERATOR)", "write the operator alone, as in a = b"}, "array": {"make a list (ARRAY)", makeList}, "unnest": {noUnnest, anyList}, "unpack": {"spread a list over several arguments (UNPACK)", "write the arguments one by one"},
 }
 
-// afterCall names the constructs that can follow the closing parenthesis of a
+// What to do instead, for more than one construct.
+const (
+	insideAnother = "run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). If it needs the rows of the outer one, " + elsewhere
+	datePart      = "left(due::varchar, 4) is the year of a date as a text, and due >= '2026-01-01' compares without taking it apart. For the rest, " + elsewhere
+	rowOfValues   = "compare the columns one by one, as in id = 'a' and lane = 'ready'"
+	timeSpan      = "write the date itself, as in due < '2026-12-31'"
+	makeJSON      = "print the values as columns, or use jq to build JSON"
+	makeList      = "in ('a', 'b') compares with several values, and 'a' = any(tags) looks into a list. For the rest, " + elsewhere
+	aroundIt      = elsewhere + ". The rows of a group are next to each other if the query sorts by it"
+	eachElement   = "'bug' = any(json_extract_string(labels, '$[*].name')) tells whether an object in the list labels has the name bug, and 'web' = any(tags) whether a list of texts has web. For anything else, " + elsewhere
+)
+
+// afterCall are the constructs that can follow the closing parenthesis of a
 // call.
-var afterCall = map[string]string{
-	"over": "a window function (OVER)", "filter": "FILTER", "within": "WITHIN GROUP", "export_state": "EXPORT_STATE",
+var afterCall = map[string][2]string{
+	"over":   {"compare a row with the rows around it (OVER)", aroundIt},
+	"filter": {"count or add up some of the rows (FILTER)", `run one query for each condition: the line "rows:" on stderr has the number of rows that it finds`},
+	"within": {"group rows (WITHIN GROUP)", elsewhere}, "export_state": {"group rows (EXPORT_STATE)", elsewhere},
 }
 
 func words(list string) map[string]bool {
@@ -114,11 +131,17 @@ func (p *parser) notASelect(first token) error {
 	word := strings.ToLower(first.text)
 	switch after := p.peekAt(1); {
 	case first.kind == tokWord && commands[word]:
-		return diag.Errorf(diag.UnsupportedSyntax, "%s is not supported: quern only reads", strings.ToUpper(word)).At(first.span)
+		return diag.Errorf(diag.UnsupportedSyntax, "quern cannot run %s: it only reads, and a query starts with SELECT", strings.ToUpper(word)).At(first.span)
+	case first.is("with"):
+		return p.with()
 	case startsStatement(first):
-		return diag.Unsupported(first.span, strings.ToUpper(word))
+		return p.otherQuery(first)
 	case first.isOp("(") && (p.queryAhead(1) || after.isOp("(")):
-		return diag.Unsupported(first.span, "a query in parentheses")
+		err := cannot(first.span, "read a query in parentheses", "write it without them")
+		if end := p.skipBrackets(0, "("); end > 0 && (p.peekAt(end).kind == tokEOF || p.peekAt(end).kind == tokSemicolon) {
+			err.Hint = p.text(1, end-1)
+		}
+		return err
 	default:
 		if err := p.withoutSelect(first); err != nil {
 			return err
@@ -148,7 +171,7 @@ func (p *parser) withoutSelect(first token) error {
 		}
 	}
 	items, err := p.selectItems()
-	unsupported := diag.Unsupported(first.span, "a query without SELECT").
+	unsupported := cannot(first.span, "read a query without SELECT", "write SELECT in front").
 		WithHint(p.rewrite(diag.Span{Offset: first.span.Offset}, "select "))
 	if err != nil {
 		if de, ok := errors.AsType[*diag.Error](err); ok && de.Kind == diag.UnsupportedSyntax {
@@ -197,20 +220,13 @@ func (p *parser) expected(t token, want string) error {
 // does not read, or that DuckDB does not have. It is nil for any other token.
 func (p *parser) operatorError(t token) error {
 	if t.is("operator") && p.peekAt(1).isOp("(") {
-		return diag.Unsupported(t.span, "OPERATOR")
+		return cannot(t.span, ownSyntax["operator"][0], ownSyntax["operator"][1])
 	}
 	if t.kind != tokOp {
 		return nil
 	}
 	if what := operators[t.text]; what != "" {
-		err := diag.Unsupported(t.span, what)
-		if t.isOp("&&") {
-			err.Message += "; to join two conditions, write AND"
-			if !p.peekAt(1).isOp("[") {
-				err.Hint = p.rewrite(t.span, "and")
-			}
-		}
-		return err
+		return p.unreadOperator(t, what)
 	}
 	if !isOperator(t.text[0]) || comparisons[t.text] != 0 {
 		return nil
@@ -280,4 +296,182 @@ func (p *parser) noOperand(t token) error {
 		}
 	}
 	return p.expected(t, want)
+}
+
+// otherQuery is the error for a statement that reads and is no SELECT.
+func (p *parser) otherQuery(first token) *diag.Error {
+	word := strings.ToUpper(first.text)
+	switch table := p.peekAt(1); {
+	case first.is("table"):
+		err := cannot(first.span, "read TABLE as a query", "write select * from "+input)
+		if isColumn(table) {
+			err.Hint = p.rewrite(first.span, "select * from")
+		}
+		return err
+	case first.is("values"):
+		return cannot(first.span, "read rows that the query itself has (VALUES)", readsInput)
+	case first.is("pivot"), first.is("pivot_wider"), first.is("pivot_longer"), first.is("unpivot"):
+		return cannot(first.span, "turn rows into columns or columns into rows ("+word+")", elsewhere)
+	}
+	return cannot(first.span, "describe a table ("+word+")", "select * from "+input+" limit 1 shows the columns, with a value of each")
+}
+
+// unreadOperator is the error for the operator t, which is next, where the
+// operand in front of it is not known. operatorAfter has the hints.
+func (p *parser) unreadOperator(t token, what string) *diag.Error {
+	switch t.text {
+	case "||":
+		return cannot(t.span, what, "concat(a, b) joins texts, but leaves out a NULL where || gives NULL")
+	case "->", "->>":
+		if p.isLambda() {
+			return cannot(t.span, "run an expression for each element of a list (x -> …)", eachElement)
+		}
+		return cannot(t.span, what, "json_extract_string(meta, '$.owner') is another way to write meta->>'owner', and meta.owner reads the key of an object")
+	case "&&":
+		return cannot(t.span, what, "'a' = any(tags) or 'b' = any(tags) does. To join two conditions, write AND")
+	case "@>", "<@":
+		return cannot(t.span, what, "'a' = any(tags) and 'b' = any(tags) does")
+	case "^@":
+		return cannot(t.span, what, "starts_with(a, b) is another way to write a ^@ b")
+	case "~", "!~", "~*", "!~*":
+		return cannot(t.span, what, matches[t.text])
+	case "~~", "!~~", "~~*", "!~~*":
+		return cannot(t.span, what, likeSigns[t.text]+" is another way to write it").WithHint(p.rewrite(t.span, " "+likeSigns[t.text]+" "))
+	case "~~~":
+		return cannot(t.span, what, globs)
+	case ":=", "=>":
+		return cannot(t.span, what, "write the arguments in their order, without their names")
+	}
+	return cannot(t.span, what, elsewhere)
+}
+
+const globs = "like has % for * and _ for ?, and regexp_matches(a, '^[ab]') reads a set of characters"
+
+// matches says how to write an operator for a regular expression.
+var matches = map[string]string{
+	"~":   "regexp_matches(a, b) is another way to write a ~ b",
+	"!~":  "not regexp_matches(a, b) is another way to write a !~ b",
+	"~*":  "regexp_matches(a, b, 'i') is another way to write a ~* b",
+	"!~*": "not regexp_matches(a, b, 'i') is another way to write a !~* b",
+}
+
+// operatorAfter is operatorError after an operand, which starts at start and ends
+// at p.end.
+func (p *parser) operatorAfter(start int) error {
+	t := p.peek()
+	bad := p.operatorError(t)
+	err, ok := bad.(*diag.Error)
+	if !ok || err == nil || err.Kind != diag.UnsupportedSyntax || t.kind != tokOp {
+		return bad
+	}
+	switch t.text {
+	case "||":
+		parts := []string{p.after(start)}
+		for p.peek().isOp("||") {
+			p.next()
+			from := p.peek().span.Offset
+			if _, bad := p.primary(); bad != nil {
+				return err
+			}
+			parts = append(parts, p.after(from))
+		}
+		sql := p.asCall(p.since(start), false, "concat", parts...)
+		err.Message = p.orElse(err.Message, "With it", sql)
+	case "->", "->>":
+		if !p.isLambda() {
+			return p.arrows(start, err)
+		}
+		// The name in front of the arrow is a parameter, not a column.
+		if n := len(p.columns); n > 0 && p.columns[n-1].Span.End() == p.end {
+			p.columns = p.columns[:n-1]
+		}
+	case "-":
+		p.dashed(err)
+	case "~", "!~", "~*", "!~*", "^@":
+		left, right, at, ok := p.operands(start)
+		if !ok {
+			return err
+		}
+		args := []string{left, right}
+		name := "regexp_matches"
+		switch {
+		case t.isOp("^@"):
+			name = "starts_with"
+		case strings.HasSuffix(t.text, "*"):
+			args = append(args, "'i'")
+		}
+		err.Hint = p.asCall(at, t.text[0] == '!', name, args...)
+	case "&&":
+		if !p.peekAt(1).isOp("[") {
+			err.Hint = p.rewrite(t.span, "and")
+		}
+	}
+	return err
+}
+
+// isLambda tells whether the next token is the arrow of `x -> x.a`. After the
+// arrow of `meta -> 'owner'` stands a key.
+func (p *parser) isLambda() bool {
+	key := p.peekAt(1)
+	return p.peek().isOp("->") && key.kind != tokString && key.kind != tokNumber
+}
+
+// arrows is err with the hint for `a -> 'b' ->> 'c'` after the operand that starts
+// at start.
+func (p *parser) arrows(start int, err *diag.Error) error {
+	left, path, last := p.after(start), "$", ""
+	for p.peek().isOp("->") || p.peek().isOp("->>") {
+		if last == "->>" {
+			return err // the operand would be a text
+		}
+		last = p.next().text
+		key, bad := p.primary()
+		if bad != nil {
+			return err
+		}
+		step, ok := jsonPath(key)
+		if literal, isText := key.(*ast.Literal); !ok && isText && path == "$" && last == "->>" && literal.Kind == ast.LiteralString && literal.Text != "" {
+			// A path of its own: '$.a' or '/a/b'.
+			err.Hint = p.asCall(p.since(start), false, "json_extract_string", left, quoteString(literal.Text))
+			return err
+		}
+		if !ok {
+			return err
+		}
+		path += step
+	}
+	if last == "->>" {
+		err.Hint = p.asCall(p.since(start), false, "json_extract_string", left, quoteString(path))
+	}
+	return err
+}
+
+// dashed adds to err, the error for the - that is next, that it can be a part of a
+// key, as in `dist-tags`.
+func (p *parser) dashed(err *diag.Error) {
+	joined := func(i int) bool {
+		return i > 0 && i < len(p.tokens) && p.tokens[i-1].span.End() == p.tokens[i].span.Offset
+	}
+	part := func(i int) bool { return p.tokens[i].kind == tokWord || p.tokens[i].kind == tokNumber }
+	first, last := p.at, p.at
+	for joined(first) && part(first-1) {
+		first--
+		if !joined(first) || !p.tokens[first-1].isOp("-") {
+			break
+		}
+		first--
+	}
+	for joined(last+1) && part(last+1) {
+		last++
+		if !joined(last+1) || !p.tokens[last+1].isOp("-") {
+			break
+		}
+		last++
+	}
+	if first == p.at || last == p.at || p.tokens[first].kind != tokWord || !part(last) {
+		return
+	}
+	key := p.text(first, last+1)
+	err.Message = p.orElse(err.Message+". If "+key+" is one key, it needs double quotes", "With them",
+		p.rewrite(p.tokens[first].span.Cover(p.tokens[last].span), `"`+key+`"`))
 }

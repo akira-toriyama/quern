@@ -378,7 +378,7 @@ func (p *parser) quantified() (ast.Expr, error) {
 		return x, err
 	}
 	first := p.since(start)
-	return nil, diag.Unsupported(p.peek().span.Cover(p.peekAt(1).span), "a comparison with "+strings.ToUpper(p.peekAt(1).text)+" right after = ANY").
+	return nil, cannot(p.peek().span.Cover(p.peekAt(1).span), "read "+strings.ToUpper(p.peekAt(1).text)+" right after = ANY", "put the first one in parentheses").
 		WithHint(p.rewrite(first, "("+p.sql[first.Offset:first.End()]+")"))
 }
 
@@ -387,11 +387,7 @@ func (p *parser) quantified() (ast.Expr, error) {
 func (p *parser) equalsAny(start int, x ast.Expr) (ast.Expr, error) {
 	op, word := p.next(), p.next()
 	if comparisons[op.text] != ast.OpEq || !word.is("any") {
-		err := diag.Unsupported(op.span.Cover(word.span), "a comparison with "+strings.ToUpper(word.text))
-		if comparisons[op.text] == ast.OpEq && word.is("some") {
-			err.Hint = p.rewrite(word.span, "any")
-		}
-		return nil, err
+		return nil, p.otherQuantifier(start, op, word)
 	}
 	list, err := p.operand()
 	if err != nil {
@@ -418,10 +414,11 @@ func (p *parser) membership() (ast.Expr, error) {
 		p.depth -= links
 		switch {
 		case t.is("in"):
+			left := p.after(start)
 			if isNot {
 				p.next()
 			}
-			if x, err = p.in(start, x, isNot); err != nil {
+			if x, err = p.in(start, left, x, isNot); err != nil {
 				return nil, err
 			}
 		case !isNot && t.isOp("::"):
@@ -448,7 +445,7 @@ func (p *parser) membership() (ast.Expr, error) {
 		case t.is("between"):
 			return nil, p.between(start, isNot)
 		case t.is("glob"), t.is("similar"):
-			return nil, diag.Unsupported(t.span, strings.ToUpper(t.text))
+			return nil, p.pattern(start, isNot, t)
 		case isNot && operators[t.text] != "":
 			return nil, p.operatorError(t)
 		case isNot && !t.is("null"):
@@ -460,9 +457,8 @@ func (p *parser) membership() (ast.Expr, error) {
 }
 
 // in reads IN and the list in parentheses or the string after it. x started at
-// start, and NOT is read already if isNot is set.
-func (p *parser) in(start int, x ast.Expr, isNot bool) (ast.Expr, error) {
-	left := p.sql[start:p.end]
+// start, and left is its text. NOT is read already if isNot is set.
+func (p *parser) in(start int, left string, x ast.Expr, isNot bool) (ast.Expr, error) {
 	switch x.(type) {
 	case *ast.Literal, *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Call:
 	default:
@@ -479,25 +475,18 @@ func (p *parser) in(start int, x ast.Expr, isNot bool) (ast.Expr, error) {
 			return &ast.InText{Span: p.since(start), X: x, Text: text, Not: isNot}, nil
 		}
 		// DuckDB also takes a list or a column of strings here: `'x' in tags`.
-		unsupported := diag.Unsupported(in.span, "IN without a list in parentheses")
 		at := p.since(open.span.Offset)
 		text := p.sql[at.Offset:at.End()]
 		switch right.(type) {
 		case *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Call:
-			if !isNot {
-				unsupported.Message += "; to look for a value in a list, write = ANY(…)"
-				unsupported.Hint = p.rewrite(p.since(start), left+" = any("+text+")")
-			}
-		default:
-			// No other expression of this package is a list.
-			unsupported.Message += "; to compare with one value, put it in parentheses"
-			unsupported.Hint = p.rewrite(at, "("+text+")")
+			return nil, p.inList(start, in, left, text, isNot)
 		}
-		return nil, unsupported
+		// No other expression of this package is a list.
+		return nil, cannot(in.span, "read IN without parentheses", "put the value in them").WithHint(p.rewrite(at, "("+text+")"))
 	case p.queryAhead(1):
-		return nil, diag.Unsupported(open.span, "a subquery")
+		return nil, cannot(open.span, "run a query inside a query", insideAnother)
 	case p.peekAt(1).isOp(")"):
-		return nil, diag.Unsupported(open.span, "IN with an empty list")
+		return nil, cannot(open.span, "read IN with an empty list", "no value is in it, so leave the condition out if it has NOT, and expect no row if it does not")
 	}
 	p.next()
 	list, err := p.list(open, "")
@@ -516,7 +505,7 @@ func (p *parser) between(start int, isNot bool) error {
 		p.next()
 	}
 	p.next()
-	err := diag.Unsupported(p.since(at), "BETWEEN")
+	err := cannot(p.since(at), "read BETWEEN", "a >= 1 and a <= 5 is another way to write a between 1 and 5")
 	p.accept("asymmetric")
 	at = p.peek().span.Offset
 	if _, bad := p.operand(); bad != nil {
@@ -557,7 +546,7 @@ func (p *parser) list(open token, call string) ([]ast.Expr, error) {
 		}
 		t := p.peek()
 		if call != "" && t.kind == tokWord && inCall[strings.ToLower(t.text)] {
-			return nil, diag.Unsupported(t.span, clauseName(t.text)+" inside "+call+"(…)")
+			return nil, p.insideCall(open, t, call)
 		}
 		return nil, p.unclosed(open, t, "a comma or )")
 	}
@@ -576,6 +565,7 @@ func (p *parser) unclosed(open, t token, want string) error {
 }
 
 func (p *parser) operand() (ast.Expr, error) {
+	start := p.peek().span.Offset
 	x, err := p.prefixed(ast.OpNeg, func(t token) bool { return t.isOp("-") }, p.primary)
 	if err != nil {
 		return nil, err
@@ -583,11 +573,16 @@ func (p *parser) operand() (ast.Expr, error) {
 	t := p.peek()
 	switch {
 	case t.is("collate"):
-		return nil, diag.Unsupported(t.span, "COLLATE")
+		err := cannot(t.span, "compare texts by the rules of a language (COLLATE)", "lower(a) = lower(b) and order by lower(a) ignore upper and lower case")
+		// Anywhere else, lower would change the value, or one side of a comparison.
+		if at := (diag.Span{Offset: start, Length: p.peekAt(1).span.End() - start}); p.peekAt(1).is("nocase") && p.sortKey(at) {
+			err.Hint = p.rewrite(at, "lower("+p.after(start)+")")
+		}
+		return nil, err
 	case t.is("at") && p.peekAt(1).is("time"):
-		return nil, diag.Unsupported(t.span, "AT TIME ZONE")
+		return nil, cannot(t.span, "convert a time to a time zone in the query (AT TIME ZONE)", "the environment variable TZ sets the zone of all of them, as in TZ=UTC quern \"…\"")
 	}
-	return x, p.operatorError(t)
+	return x, p.operatorAfter(start)
 }
 
 // primary reads one value and the .field and [index] after it.
@@ -606,7 +601,12 @@ func (p *parser) primary() (ast.Expr, error) {
 		switch {
 		case t.isOp("."):
 			if after.isOp("*") {
-				return nil, diag.Errorf(diag.SQLSyntax, "only a table name can stand in front of .*").At(p.since(start).Cover(after.span))
+				err := diag.Errorf(diag.SQLSyntax, "only a table name can stand in front of .*").At(p.since(start).Cover(after.span))
+				if last := p.lastOfPlace(start); last != "" {
+					err.Message = "only one name can stand in front of .*, and it is the last one of the table"
+					err.Hint = p.rewrite(p.since(start), last)
+				}
+				return nil, err
 			}
 			if !after.isName() {
 				return nil, p.expected(after, "a name after the dot")
@@ -641,6 +641,17 @@ func (p *parser) primary() (ast.Expr, error) {
 	}
 }
 
+// lastOfPlace returns b of `stdin.a.b`, which starts at start and ends at p.end,
+// if that is what FROM reads, and else "".
+func (p *parser) lastOfPlace(start int) string {
+	from := p.parts(0, len(p.tokens)-1)["from"]
+	name := p.after(start)
+	if dot := strings.LastIndexByte(name, '.'); from[1] > from[0]+1 && dot > 0 && p.text(from[0]+1, from[1]) == name {
+		return name[dot+1:]
+	}
+	return ""
+}
+
 // method is the error for `x.f(…)`, which DuckDB reads as `f(x, …)`. x is the
 // text at left, which starts at start.
 func (p *parser) method(start int, left diag.Span, name ast.Ident) error {
@@ -650,9 +661,11 @@ func (p *parser) method(start int, left diag.Span, name ast.Ident) error {
 	if !p.peek().isOp(")") {
 		call += ", "
 	}
-	return diag.Unsupported(at, "a call with a dot in front of the function").
+	return cannot(at, "read a call with a dot in front of the function", "f(a, b) is another way to write a.f(b)").
 		WithHint(p.rewrite(at.Cover(open.span), call))
 }
+
+const slicing = "substring(title, 1, 3) gives the characters of title[1:3]. For a part of a list, " + elsewhere
 
 // index reads `[i]`.
 func (p *parser) index() (ast.Expr, error) {
@@ -661,14 +674,14 @@ func (p *parser) index() (ast.Expr, error) {
 	case t.isOp("]"):
 		return nil, diag.Errorf(diag.SQLSyntax, "the brackets need an index, and the first element is [1]").At(open.span.Cover(t.span))
 	case t.isOp(":"):
-		return nil, diag.Unsupported(t.span, "a slice ([a:b])")
+		return nil, cannot(t.span, "read a slice ([a:b])", slicing)
 	}
 	x, err := p.expr()
 	if err != nil {
 		return nil, err
 	}
 	if t := p.peek(); t.isOp(":") {
-		return nil, diag.Unsupported(t.span, "a slice ([a:b])")
+		return nil, cannot(t.span, "read a slice ([a:b])", slicing)
 	} else if !p.acceptOp("]") {
 		return nil, p.unclosed(open, t, "]")
 	}
@@ -698,14 +711,23 @@ func (p *parser) str() (ast.Expr, error) {
 	t := p.next()
 	switch t.prefix {
 	case 'e':
-		return nil, diag.Unsupported(t.span, "a string with escapes (e'…')")
+		err := cannot(t.span, "read a string with escapes (e'…')", "write the characters themselves between the quotes")
+		if text, ok := unescaped(t.text); ok {
+			err.Hint = p.rewrite(t.span, quoteString(text))
+		}
+		return nil, err
 	case 'x':
-		return nil, diag.Unsupported(t.span, "a BLOB (x'…')")
+		return nil, cannot(t.span, "read a string of bytes (x'…')", elsewhere)
 	case 'b':
-		return nil, diag.Unsupported(t.span, "a BIT string (b'…')")
+		return nil, cannot(t.span, "read a string of bits (b'…')", elsewhere)
 	}
 	if second := p.peek(); second.kind == tokString && second.newline {
-		return nil, diag.Unsupported(t.span.Cover(second.span), "a string in two parts")
+		text := t.text
+		for part := p.peek(); part.kind == tokString && part.newline && part.prefix == 0; part = p.peek() {
+			text += p.next().text
+		}
+		return nil, cannot(t.span.Cover(second.span), "join the two parts of a string that has a line break between them", "write it as one string").
+			WithHint(p.rewrite(p.since(t.span.Offset), quoteString(text)))
 	}
 	return &ast.Literal{Span: t.span, Kind: ast.LiteralString, Text: t.text}, nil
 }
@@ -717,15 +739,23 @@ func (p *parser) punctuation() (ast.Expr, error) {
 	switch t.text {
 	case "(":
 	case "*":
-		return nil, diag.Unsupported(t.span, "* in an expression")
+		return nil, cannot(t.span, "calculate with *", columnByColumn)
 	case "[":
-		return nil, diag.Unsupported(t.span, "a list ([…])")
+		return nil, p.listLiteral(t)
 	case "{":
-		return nil, diag.Unsupported(t.span, "a struct ({…})")
+		return nil, cannot(t.span, "make an object ({…})", makeJSON)
 	case "#":
-		return nil, diag.Unsupported(t.span, "a column number (#1)")
+		err := cannot(t.span, "name a column by its number (#1)", "write its name. In order by, 1 is the first column of the result")
+		if number := p.peekAt(1); number.kind == tokNumber && p.at > 0 && p.tokens[p.at-1].is("by") {
+			err.Hint = p.rewrite(t.span, "")
+		}
+		return nil, err
 	case "+":
-		return nil, diag.Unsupported(t.span, "a + in front of a value").WithHint(p.rewrite(t.span, ""))
+		without := ""
+		if strings.HasSuffix(p.sql[:t.span.Offset], "-") {
+			without = " " // two dashes would start a comment
+		}
+		return nil, cannot(t.span, "read a + in front of a value", "leave it out").WithHint(p.rewrite(t.span, without))
 	case "@", "~":
 		return nil, p.operatorError(t)
 	default:
@@ -733,9 +763,9 @@ func (p *parser) punctuation() (ast.Expr, error) {
 	}
 	switch {
 	case p.queryAhead(1):
-		return nil, diag.Unsupported(t.span, "a subquery")
+		return nil, cannot(t.span, "run a query inside a query", insideAnother)
 	case p.peekAt(1).isOp(")"):
-		return nil, diag.Unsupported(t.span, "a row of values")
+		return nil, cannot(t.span, "make a row of values", rowOfValues)
 	}
 	p.next()
 	x, err := p.expr()
@@ -743,7 +773,7 @@ func (p *parser) punctuation() (ast.Expr, error) {
 		return nil, err
 	}
 	if comma := p.peek(); comma.isOp(",") {
-		return nil, diag.Unsupported(t.span.Cover(comma.span), "a row of values")
+		return nil, cannot(t.span.Cover(comma.span), "make a row of values", rowOfValues)
 	} else if !p.acceptOp(")") {
 		return nil, p.unclosed(t, comma, ")")
 	}
@@ -766,19 +796,19 @@ func (p *parser) name() (ast.Expr, error) {
 		p.next()
 		return &ast.Literal{Span: t.span, Kind: ast.LiteralBoolean, Text: word}, nil
 	case word == "case" && !p.usedAsName():
-		return nil, diag.Unsupported(t.span, "CASE")
+		return nil, cannot(t.span, "choose between values (CASE)", "coalesce(a, b) puts b in place of a NULL. For any other choice, "+elsewhere)
 	case word == "lambda" && after.isName():
-		return nil, diag.Unsupported(t.span, "LAMBDA")
+		return nil, cannot(t.span, "run an expression for each element of a list (LAMBDA)", eachElement)
 	case word == "map" && after.isOp("{"):
-		return nil, diag.Unsupported(t.span, "MAP")
+		return nil, cannot(t.span, "make an object (MAP)", makeJSON)
 	case word == "array" && after.isOp("["):
-		return nil, diag.Unsupported(t.span, "a list (ARRAY […])")
+		return nil, cannot(t.span, "make a list (ARRAY […])", makeList)
 	case word == "interval" && (after.kind == tokString || after.kind == tokNumber || needsAs(after)):
-		return nil, diag.Unsupported(t.span, "INTERVAL")
+		return nil, cannot(t.span, ownSyntax["interval"][0], ownSyntax["interval"][1])
 	case (word == "cast" || word == "try_cast") && after.isOp("("):
 		return p.cast()
-	case ownSyntax[word] != "" && after.isOp("("):
-		return nil, diag.Unsupported(t.span, ownSyntax[word])
+	case ownSyntax[word][0] != "" && after.isOp("("):
+		return nil, cannot(t.span, ownSyntax[word][0], ownSyntax[word][1])
 	}
 	if x, err := p.typedString(); x != nil || err != nil {
 		return x, err
@@ -801,7 +831,7 @@ func (p *parser) column() (ast.Expr, error) {
 	for p.peek().isOp(".") {
 		after := p.peekAt(1)
 		if after.isOp("*") && len(ref.Path) == 1 {
-			return nil, diag.Unsupported(first.span.Cover(after.span), "* in an expression")
+			return nil, cannot(first.span.Cover(after.span), "calculate with *", columnByColumn)
 		}
 		if !after.isName() || p.peekAt(2).isOp("(") {
 			// The loop in primary has the errors for these.
@@ -811,6 +841,7 @@ func (p *parser) column() (ast.Expr, error) {
 		ref.Path = append(ref.Path, p.next().ident())
 	}
 	ref.Span = p.since(first.span.Offset)
+	p.columns = append(p.columns, ref)
 	return ref, nil
 }
 
@@ -822,9 +853,13 @@ func (p *parser) call() (ast.Expr, error) {
 	switch arg := p.peek(); {
 	case arg.is("distinct"), arg.is("all") && !p.peekAt(1).isOp("("), arg.is("both"), arg.is("leading"), arg.is("trailing"),
 		arg.kind == tokWord && inCall[strings.ToLower(arg.text)] && !p.usedAsName() && !isColumn(arg):
-		return nil, diag.Unsupported(arg.span, clauseName(arg.text)+" inside "+t.text+"(…)")
+		return nil, p.insideCall(open, arg, t.text)
 	case arg.isOp("*") && p.peekAt(1).isOp(")"):
-		return nil, diag.Unsupported(t.span.Cover(p.peekAt(1).span), t.text+"(*)")
+		at := t.span.Cover(p.peekAt(1).span)
+		if t.is("count") {
+			return nil, p.counting(at)
+		}
+		return nil, cannot(at, "read a function of * ("+t.text+"(*))", columnByColumn)
 	case p.acceptOp(")"):
 		if t.is("coalesce") || t.is("nullif") {
 			return nil, diag.Errorf(diag.SQLSyntax, "%s needs an argument", t.text).At(p.since(t.span.Offset))
@@ -836,8 +871,11 @@ func (p *parser) call() (ast.Expr, error) {
 		}
 	}
 	call.Span = p.since(t.span.Offset)
-	if after := p.peek(); after.kind == tokWord && afterCall[strings.ToLower(after.text)] != "" {
-		return nil, diag.Unsupported(after.span, afterCall[strings.ToLower(after.text)])
+	p.calls = append(p.calls, call.Name)
+	if after := p.peek(); after.kind == tokWord {
+		if refused, ok := afterCall[strings.ToLower(after.text)]; ok {
+			return nil, cannot(after.span, refused[0], refused[1])
+		}
 	}
 	return call, nil
 }
@@ -978,8 +1016,11 @@ func (p *parser) typeName() (ast.TypeName, error) {
 		return to, nil
 	}
 	name := strings.Join(strings.Fields(p.sql[to.Span.Offset:to.Span.End()]), " ")
-	unsupported := diag.Unsupported(to.Span, "a cast to "+name)
-	unsupported.Message += "; quern converts to " + CastTypes
+	unsupported := cannot(to.Span, "convert to "+name, "it converts to "+CastTypes)
+	// DuckDB ignores the length of a text.
+	if length := strings.IndexByte(name, '('); length > 0 && castTypes[strings.ToLower(name[:length])] == ast.TypeVarchar {
+		unsupported.Hint = p.rewrite(to.Span, name[:length])
+	}
 	return ast.TypeName{}, unsupported
 }
 
@@ -1007,10 +1048,18 @@ func (p *parser) typedString() (ast.Expr, error) {
 		}
 		return &ast.Cast{Span: p.since(first.span.Offset), X: x, Type: ast.TypeName{Span: at, Kind: kind}}, nil
 	}
-	err := diag.Unsupported(at.Cover(text.span), "a string with a type in front of it")
+	name := p.sql[at.Offset:at.End()]
+	if to, known, bad := p.castType(n); known && bad == nil && first.kind == tokWord {
+		kind = to.Kind
+	}
+	err := cannot(at.Cover(text.span), "read a string with the type "+name+" in front of it", "it converts to "+CastTypes)
 	word := strings.ToLower(first.text)
-	if p.at > 0 && comparisons[p.tokens[p.at-1].text] != 0 && (strings.HasPrefix(word, "date") || strings.HasPrefix(word, "time")) {
-		err.Message += "; without the type, the string gets the type of what it is compared with"
+	switch {
+	case kind != 0 && text.prefix == 0:
+		err = cannot(at.Cover(text.span), "read a string with the type "+name+" in front of it", "write the type after it, with ::").
+			WithHint(p.rewrite(at.Cover(text.span), quoteString(text.text)+"::"+name))
+	case p.at > 0 && comparisons[p.tokens[p.at-1].text] != 0 && (strings.HasPrefix(word, "date") || strings.HasPrefix(word, "time")):
+		err.Message += ". Without the type, the string gets the type of what it is compared with"
 		// Next to a DATE, a string loses its time of day and a TIMESTAMP does not,
 		// so only a string without one gets a hint.
 		if _, bad := time.Parse(time.DateOnly, text.text); bad == nil {
