@@ -272,6 +272,10 @@ quern   [{"t":["b","a"]}]
   DuckDB, in the [same time zone](design.md#dates-and-times).
 - A computed `TIMESTAMP` has no offset, so it is printed without one: `2026-12-17T17:10:00`. A time that is converted to
   text has the form of DuckDB.
+- RFC 3339 has no form for three kinds of time, and quern prints them as follows. A year before the year 1 has a minus
+  and counts the year 0: `-0043-03-15T10:00:00` is `0044-03-15 (BC) 10:00:00` in DuckDB. A year after 9999 has all its
+  digits. Where the offset of the time zone has seconds, as `+09:18:59` in Asia/Tokyo before 1888, the time is printed
+  in UTC with a `Z`. `infinity` and `-infinity` are those words, as in DuckDB.
 
 ```text
 input   [{"id":"a","updated":"2026-12-16T17:10:00+09:00"},{"id":"b","updated":null}]
