@@ -58,28 +58,24 @@ func castable(from, to Type) castStatus {
 			return castNotYet
 		}
 		return castOK
-	case KindBoolean:
-		if fromString || from.Kind == KindBoolean || isIntegerKind(from.Kind) {
+	case KindBoolean, KindDecimal:
+		if fromString || from.Kind == KindBoolean || isNumeric(from.Kind) {
 			return castOK
 		}
-	case KindInteger, KindBigInt, KindHugeInt, KindUHugeInt:
-		if fromString || from.Kind == KindBoolean || isIntegerKind(from.Kind) {
-			return castOK
-		}
-	case KindDouble:
+	case KindInteger, KindBigInt, KindHugeInt, KindUHugeInt, KindDouble:
 		if fromString || from.Kind == KindBoolean || isNumeric(from.Kind) || from.Kind == KindBigNum {
-			return castOK
-		}
-	case KindDecimal:
-		if fromString || from.Kind == KindBoolean || isIntegerKind(from.Kind) || from.Kind == KindDecimal {
 			return castOK
 		}
 	case KindBigNum:
 		if fromString || isIntegerKind(from.Kind) || from.Kind == KindBigNum {
 			return castOK
 		}
-	case KindDate, KindTime:
-		if fromString || from.Kind == to.Kind {
+	case KindDate:
+		if fromString || from.Kind == KindDate || from.Kind == KindTimestamp || from.Kind == KindTimestampTZ {
+			return castOK
+		}
+	case KindTime:
+		if fromString || from.Kind == KindTime || from.Kind == KindTimestamp {
 			return castOK
 		}
 	case KindUUID:
@@ -87,7 +83,7 @@ func castable(from, to Type) castStatus {
 			return castOK
 		}
 	case KindTimestamp:
-		if fromString || from.Kind == KindTimestamp || from.Kind == KindDate {
+		if fromString || from.Kind == KindTimestamp || from.Kind == KindTimestampTZ || from.Kind == KindDate {
 			return castOK
 		}
 	case KindTimestampTZ:
@@ -128,15 +124,14 @@ func castable(from, to Type) castStatus {
 	return castNotYet
 }
 
-// castableJSON has the conversions of a JSON that a comparison asks for
-// (CompareType). DuckDB has the others too, each with rules of its own: it
-// rounds 10.5 to the INTEGER 10, and '10.5' to 11.
+// castableJSON has the conversions of a JSON. DuckDB has the others too: to a
+// LIST, a STRUCT, a MAP, a UHUGEINT and a BIGNUM.
 func castableJSON(to Type) castStatus {
 	switch to.Kind {
-	case KindJSON, KindVarchar, KindNumber, KindDate, KindTime, KindTimestamp, KindTimestampTZ:
-		return castOK
+	case KindList, KindStruct, KindMap, KindUHugeInt, KindBigNum:
+		return castNotYet
 	}
-	return castNotYet
+	return castOK
 }
 
 // castableStruct pairs the fields of two STRUCTs by name (pairFields). A
@@ -182,24 +177,29 @@ func keepsEntries(from, to Type) bool {
 }
 
 // missingInDuckDB lists the conversions DuckDB 2.0.1 refuses with
-// "Unimplemented type for cast", as far as a comparison can ask for them: from
-// the type with the lower score to the one with the higher (typeScore).
+// "Unimplemented type for cast". A string and a JSON convert to every type, and
+// every type to a string and a JSON.
 func missingInDuckDB(from, to Kind) bool {
 	number := from == KindBoolean || isNumeric(from) || from == KindBigNum
 	clock := from == KindDate || from == KindTime || from == KindTimestamp || from == KindTimestampTZ
+	nested := from == KindList || from == KindStruct || from == KindMap
 	switch to {
-	case KindTime:
-		return number
-	case KindDate, KindTimestamp, KindTimestampTZ:
-		return number || from == KindTime
+	case KindBoolean, KindDecimal:
+		return clock || nested || from == KindUUID || from == KindBigNum
+	case KindInteger, KindBigInt, KindHugeInt, KindDouble:
+		return clock || nested || from == KindUUID
+	case KindUHugeInt:
+		return clock || nested
 	case KindBigNum:
-		return from == KindBoolean || from == KindDecimal || clock || from == KindUUID
+		return clock || nested || from == KindUUID || from == KindBoolean || from == KindDecimal
+	case KindTime:
+		return number || nested || from == KindUUID || from == KindDate || from == KindTimestampTZ
+	case KindDate, KindTimestamp, KindTimestampTZ:
+		return number || nested || from == KindUUID || from == KindTime
 	case KindUUID:
-		return number && from != KindUHugeInt || clock
-	case KindList:
-		return number || clock || from == KindUUID || from == KindStruct
-	case KindStruct:
-		return number || clock || from == KindUUID
+		return number && from != KindUHugeInt || clock || nested
+	case KindList, KindStruct:
+		return number || clock || from == KindUUID || nested && from != to
 	case KindMap:
 		return number || clock || from == KindUUID || from == KindList
 	}
@@ -212,7 +212,7 @@ func missingInDuckDB(from, to Kind) bool {
 // A value that the cast does not change keeps its source, and so does a LIST, a
 // STRUCT or a MAP whose entries it does not change.
 //
-// Two conversions of a JSON are not those of DuckDB (json.go). To VARCHAR it
+// Two conversions of a JSON are not those of DuckDB (castJSON). To VARCHAR it
 // gives the text inside: 10 for the string "10" as well as for the number.
 // KindNumber takes a JSON, a number or a BOOLEAN, and where it stands for a
 // HUGEINT beside a DECIMAL, those two.
@@ -251,24 +251,14 @@ func Cast(v Value, from, to Type, z *Zone) (Value, error) {
 		return out, nil
 	}
 	switch from.Kind {
-	case KindJSON:
-		switch to.Kind {
-		case KindVarchar:
-			return castJSONText(v.text), nil
-		case KindNumber:
-			n, ok := castJSONNumber(v.text, to.Elem != nil && to.Elem.Kind == KindBoolean)
-			if !ok {
-				return fail()
-			}
-			return n, nil
+	case KindJSON, KindVarchar, KindStringLiteral:
+		var out Value
+		var how outcome
+		if from.Kind == KindJSON {
+			out, how = castJSON(v.text, to)
+		} else {
+			out, how = castString(v.text, to, z)
 		}
-		text := castJSONText(v.text)
-		if text.IsNull() {
-			return Null, nil
-		}
-		return Cast(text, VarcharType, to, z)
-	case KindVarchar, KindStringLiteral:
-		out, how := castString(v.text, to, z)
 		switch how {
 		case malformed:
 			return fail()
@@ -359,12 +349,17 @@ func Cast(v Value, from, to Type, z *Zone) (Value, error) {
 			}
 			return Double(f), nil
 		}
-		return v, nil
+		return castInteger(v.integer(), to, fail)
 	case KindDecimal:
-		if to.Kind == KindDouble {
+		switch to.Kind {
+		case KindBoolean:
+			return Boolean(v.hi != 0 || v.lo != 0), nil
+		case KindDouble:
 			return Double(v.toDouble()), nil
 		}
 		return castDecimal(v, to, fail)
+	case KindDouble:
+		return castDouble(v.Float64(), to, fail)
 	case KindDate:
 		days := v.Int64()
 		infinite := days == dateInfinity || days == -dateInfinity
@@ -384,19 +379,8 @@ func Cast(v Value, from, to Type, z *Zone) (Value, error) {
 			}
 		}
 		return signed(to.Kind, local), nil
-	case KindTimestamp:
-		if to.Kind == KindTimestamp {
-			return v, nil
-		}
-		local := v.Int64()
-		if local != timestampInfinity && local != -timestampInfinity {
-			utc, ok := z.toUTC(local)
-			if !ok {
-				return fail()
-			}
-			return TimestampTZ(utc), nil
-		}
-		return signed(to.Kind, local), nil
+	case KindTimestamp, KindTimestampTZ:
+		return castTimestamp(v.Int64(), from, to, z, fail)
 	}
 	// What is left converts only to its own type.
 	return v, nil
@@ -438,24 +422,92 @@ func castInteger(n *big.Int, to Type, fail func() (Value, error)) (Value, error)
 	return fail()
 }
 
-// castDecimal converts a DECIMAL to another width and scale. Digits that the
-// new scale drops round half away from zero.
+// castDecimal converts a DECIMAL to another width and scale or to an integer
+// type. Digits that the target has no place for round half away from zero.
 func castDecimal(v Value, to Type, fail func() (Value, error)) (Value, error) {
 	n := v.integer()
 	if shift := int(to.Scale) - int(v.scale); shift >= 0 {
 		n.Mul(n, pow10(shift))
 	} else {
-		half := pow10(-shift)
-		half.Quo(half, big.NewInt(2))
-		if n.Sign() < 0 {
-			half.Neg(half)
-		}
-		n.Quo(n.Add(n, half), pow10(-shift))
+		n = dropDigits(n, -shift)
 	}
-	if out, ok := decimalOf(n, to.Width, to.Scale); ok {
+	out, ok := integerOf(to.Kind, n)
+	if to.Kind == KindDecimal {
+		out, ok = decimalOf(n, to.Width, to.Scale)
+	}
+	if ok {
 		return out, nil
 	}
 	return fail()
+}
+
+// castDouble converts a DOUBLE to another type. DuckDB rounds half to even for
+// an integer and half away from zero for a DECIMAL, so 2.5 is 2 as a BIGINT and
+// 3 as a DECIMAL(1,0). It multiplies by the power of ten of the scale in
+// DOUBLE, where 1.005 times 100 is a little less than 100.5.
+func castDouble(f float64, to Type, fail func() (Value, error)) (Value, error) {
+	switch to.Kind {
+	case KindDouble:
+		return Double(f), nil
+	case KindBoolean:
+		return Boolean(f != 0), nil
+	case KindDecimal:
+		scale, _ := new(big.Float).SetInt(pow10(int(to.Scale))).Float64()
+		f = math.Round(f * scale)
+	default:
+		f = math.RoundToEven(f)
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return fail()
+	}
+	n, _ := big.NewFloat(f).Int(nil)
+	out, ok := integerOf(to.Kind, n)
+	if to.Kind == KindDecimal {
+		limit, _ := new(big.Float).SetInt(pow10(int(to.Width))).Float64()
+		if math.Abs(f) < limit {
+			out, ok = decimalOf(n, to.Width, to.Scale)
+		}
+	}
+	if ok {
+		return out, nil
+	}
+	return fail()
+}
+
+// castTimestamp converts a TIMESTAMP or a TIMESTAMPTZ to the types of a date
+// and a time. A TIMESTAMPTZ becomes the wall-clock time in the zone.
+func castTimestamp(micros int64, from, to Type, z *Zone, fail func() (Value, error)) (Value, error) {
+	switch {
+	case from.Kind == to.Kind:
+	case micros == timestampInfinity || micros == -timestampInfinity:
+		switch to.Kind {
+		case KindTime:
+			return fail()
+		case KindDate:
+			micros = micros / timestampInfinity * dateInfinity
+		}
+	case to.Kind == KindTime:
+		micros -= floorDiv(micros, microsPerDay) * microsPerDay
+	case to.Kind == KindDate:
+		// In seconds, because the wall-clock time may be past the range of a
+		// TIMESTAMP where its date is not past that of a DATE.
+		seconds := floorDiv(micros, microsPerSecond)
+		if from.Kind == KindTimestampTZ {
+			seconds += z.offsetAt(micros) / microsPerSecond
+		}
+		micros = floorDiv(seconds, microsPerDay/microsPerSecond)
+	default:
+		var ok bool
+		if to.Kind == KindTimestampTZ {
+			micros, ok = z.toUTC(micros)
+		} else {
+			micros, ok = minusOffset(micros, -z.offsetAt(micros))
+		}
+		if !ok {
+			return fail()
+		}
+	}
+	return signed(to.Kind, micros), nil
 }
 
 // castString reads a string as a value of the type to.

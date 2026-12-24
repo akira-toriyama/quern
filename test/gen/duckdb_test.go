@@ -101,6 +101,8 @@ func TestCheck_FindsWhatIsWrong(t *testing.T) {
 		{"the first element is the second", "[1]", "[2]"},
 		{"limit cuts one row more", " limit 2", " limit 1"},
 		{"a date is a time", "::date", "::timestamp"},
+		{"a DOUBLE is a whole number", " as double)", " as bigint)"},
+		{"a DECIMAL loses its scale", " as decimal(5, 2))", " as decimal(5))"},
 		{"coalesce does nothing", "coalesce(", "nullif("},
 	} {
 		cases := madeWith(60, func(c *Case) bool {

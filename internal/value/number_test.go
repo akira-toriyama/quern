@@ -176,12 +176,13 @@ func TestCheckCast(t *testing.T) {
 			to:   StructOf(Field{Name: "x", Type: IntegerType}),
 			want: diag.TypeMismatch,
 		},
-		{from: JSONType, to: BigIntType, want: diag.UnsupportedSyntax},
-		{from: JSONType, to: DoubleType, want: diag.UnsupportedSyntax},
+		{from: JSONType, to: BigIntType},
+		{from: JSONType, to: ListOf(BigIntType), want: diag.UnsupportedSyntax},
 		{from: DateType, to: JSONType, want: diag.UnsupportedSyntax},
 		{from: VarcharType, to: ListOf(VarcharType), want: diag.UnsupportedSyntax},
 		{from: ListOf(VarcharType), to: VarcharType, want: diag.UnsupportedSyntax},
-		{from: DoubleType, to: BigIntType, want: diag.UnsupportedSyntax},
+		{from: DoubleType, to: BigIntType},
+		{from: DoubleType, to: BigNumType, want: diag.UnsupportedSyntax},
 	}
 	for _, c := range cases {
 		err := CheckCast(c.from, c.to)

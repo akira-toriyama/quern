@@ -40,5 +40,86 @@
     "input": "parity/inputs/tasks.json",
     "sql": "select id, if(done, 'x', ' ') as mark from stdin",
     "expect": "unsupported"
+  },
+  {
+    "name": "try-cast-of-a-text-to-a-number",
+    "input": [{"v": "8"}, {"v": "web"}, {"v": "2.5"}],
+    "sql": "select v from stdin where try_cast(v as double) > 5",
+    "expect": "same"
+  },
+  {
+    "name": "try-cast-of-a-mixed-column-to-a-number",
+    "input": [{"v": 8}, {"v": "web"}, {"v": 2.5}, {"v": true}, {"v": "9"}],
+    "sql": "select v from stdin where try_cast(v as double) > 5",
+    "expect": "same"
+  },
+  {
+    "name": "try-cast-of-a-text-to-every-number",
+    "input": [{"v": "8"}, {"v": "web"}, {"v": "2.5"}, {"v": " 1e1"}, {"v": "t"}, {"v": null}],
+    "sql": "select try_cast(v as double) as d, try_cast(v as bigint) as b, try_cast(v as int) as i, try_cast(v as hugeint) as h, try_cast(v as decimal(3, 1)) as c, try_cast(v as bool) as l from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "try-cast-of-a-mixed-column-to-every-number",
+    "input": [{"v": 8}, {"v": "web"}, {"v": 2.5}, {"v": "2.5"}, {"v": "7"}, {"v": true}, {"v": [1]}, {"v": {"a": 1}}, {"v": null}],
+    "sql": "select try_cast(v as double) as d, try_cast(v as bigint) as b, try_cast(v as int) as i, try_cast(v as hugeint) as h, try_cast(v as decimal(3, 1)) as c, try_cast(v as bool) as l from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "cast-of-a-number-to-a-narrower-type",
+    "input": [{"x": 2.5}, {"x": -2.5}, {"x": 3.5}, {"x": 0.0}, {"x": null}],
+    "sql": "select x::bigint as b, x::int as i, x::decimal(3, 0) as c, x::numeric as n, x::bool as l, x::decimal(2, 1)::int as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "cast-of-a-time-to-its-parts",
+    "input": [{"t": "2026-12-16T10:30:00", "u": "2026-12-16T20:10:00Z"}, {"t": null, "u": null}],
+    "sql": "select t::date as d, t::time as c, u::date as e, u::timestamp as l, u::timestamp::time as k from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "cast-of-a-text-to-a-time-and-a-uuid",
+    "input": [{"t": "17:10", "u": "550E8400e29b41d4a716446655440000"}, {"t": "x", "u": "y"}],
+    "sql": "select try_cast(t as time) as t, try_cast(u as uuid) as u, time '10:00' as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "cast-by-the-other-names-of-a-type",
+    "input": [{"n": 7, "t": "2026-12-16 17:10:00"}, {"n": null, "t": null}],
+    "sql": "select n::char, n::character varying, n::bpchar, n::nvarchar, n::int8, n::float8, t::datetime, t::timestamp_us from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "cast-of-a-text-that-is-no-number",
+    "input": [{"v": "8"}, {"v": "web"}],
+    "sql": "select v::double as d from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "cast-of-a-mixed-column-that-is-no-number",
+    "input": [{"v": 8}, {"v": "2.5"}],
+    "sql": "select v::bigint as d from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "cast-without-a-conversion",
+    "input": [{"d": "2026-12-16"}],
+    "sql": "select d::double as x from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "number-as-a-condition",
+    "input": [{"id": 1, "x": 0.0}, {"id": 2, "x": 0.5}, {"id": 3, "x": null}],
+    "sql": "select id from stdin where x or not x",
+    "expect": "same"
+  },
+  {
+    "name": "limit-with-a-fraction",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin order by id limit 1.5 offset 0.4",
+    "expect": "same"
   }
 ]

@@ -245,18 +245,32 @@ type Like struct {
 type TypeKind uint8
 
 // The types of a Cast. A type with several names has one kind: TEXT and STRING
-// are TypeVarchar, and TIMESTAMP WITH TIME ZONE is TypeTimestampTZ.
+// are TypeVarchar, INT is TypeInteger, and TIMESTAMP WITH TIME ZONE is
+// TypeTimestampTZ.
 const (
 	TypeVarchar TypeKind = iota + 1
+	TypeBoolean
+	TypeInteger
+	TypeBigInt
+	TypeHugeInt
+	TypeDouble
+	TypeDecimal
 	TypeDate
+	TypeTime
 	TypeTimestamp
 	TypeTimestampTZ
+	TypeUUID
 )
 
-// TypeName is a type as written: `date`, `timestamp with time zone`.
+// TypeName is a type as written: `date`, `timestamp with time zone`,
+// `decimal(5, 2)`.
 type TypeName struct {
 	Span diag.Span
 	Kind TypeKind
+	// Width and Scale are those of a TypeDecimal, also where the query leaves
+	// them out. Digits is how it writes them: "(05, 2)", or "" without any.
+	Width, Scale uint8
+	Digits       string
 }
 
 // Cast is `CAST(x AS type)` or `x::type`, or `TRY_CAST(x AS type)` when Try is

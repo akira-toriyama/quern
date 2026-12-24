@@ -183,18 +183,31 @@ func callText(name ast.Ident) string {
 	return keyword.Quote(fn)
 }
 
-// typeText is the type of a cast as DuckDB prints it. Two of the names are
-// keywords, which it writes in capitals, and it keeps any other as written.
+// typeText is the type of a cast as DuckDB prints it. It writes the names that
+// are keywords in capitals, one for each type, and keeps any other as written.
 func typeText(sql string, t ast.TypeName) string {
 	text := sql[t.Span.Offset:t.Span.End()]
 	if quoted, ok := strings.CutPrefix(text, `"`); ok {
-		return strings.TrimSuffix(quoted, `"`)
+		name, _, _ := strings.Cut(quoted, `"`)
+		return name + t.Digits
 	}
 	switch word := lower(text); {
-	case word == "varchar":
+	case t.Kind == ast.TypeDecimal:
+		return "DECIMAL" + t.Digits
+	case t.Kind == ast.TypeTime:
+		return "TIME"
+	case t.Kind == ast.TypeTimestamp && word != "datetime" && word != "timestamp_us":
+		return "TIMESTAMP"
+	case t.Kind == ast.TypeTimestampTZ && word != "timestamptz":
+		return "TIMESTAMP WITH TIME ZONE"
+	case t.Kind == ast.TypeDouble && word != "double" && word != "float8":
+		return "DOUBLE"
+	case word == "int":
+		return "INTEGER"
+	case strings.HasPrefix(word, "char"): // CHARACTER VARYING too
 		return "VARCHAR"
-	case word == "timestamptz" || !strings.HasPrefix(word, "timestamp"):
-		return text
+	case word == "varchar", word == "boolean", word == "integer", word == "bigint":
+		return strings.ToUpper(word)
 	}
-	return choose(t.Kind == ast.TypeTimestampTZ, "TIMESTAMP WITH TIME ZONE", "TIMESTAMP")
+	return text
 }
