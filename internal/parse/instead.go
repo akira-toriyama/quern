@@ -360,9 +360,9 @@ func (p *parser) combined(word token) *diag.Error {
 	switch {
 	case word.is("except"):
 		// NOT alone would drop the rows for which the second condition is NULL.
-		join, end, lead = " and ", " is not true", "Both read the same table, so this finds the rows of the first that are not in the second"
+		join, end, lead = " and ", " is not true", "Both read the same table, so if no two rows have the same values in these columns, this finds the rows of the first that are not in the second"
 	case word.is("intersect"):
-		join, lead = " and ", "Both read the same table, so this finds the rows that are in both"
+		join, lead = " and ", "Both read the same table, so if no two rows have the same values in these columns, this finds the rows that are in both"
 	}
 	sql := joined(p.clauseText(left, "select"), p.clauseText(left, "from"), "where", condition(left)+join+condition(right)+end)
 	return cannot(word.span, what, p.orElse(instead, lead, sql))
@@ -549,7 +549,7 @@ func (p *parser) filters(at diag.Span) bool {
 	for _, t := range p.tokens[where[0]:where[1]] {
 		switch {
 		case t.span.Offset >= at.Offset:
-			return true
+			return t.span.Offset == at.Offset // or the condition is in front of WHERE
 		case t.is("not"), t.isOp("("):
 			return false
 		}

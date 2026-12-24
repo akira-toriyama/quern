@@ -759,7 +759,7 @@
       ],
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot combine two queries (EXCEPT) in this version: run each query by itself. Both read the same table, so this finds the rows of the first that are not in the second: select id from stdin where (n is null or n > 1) and (lane = 'ready') is not true"
+        "message": "quern cannot combine two queries (EXCEPT) in this version: run each query by itself. Both read the same table, so if no two rows have the same values in these columns, this finds the rows of the first that are not in the second: select id from stdin where (n is null or n > 1) and (lane = 'ready') is not true"
       }
     },
     {

@@ -588,6 +588,7 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		{"select id, repo.x from stdin, «unnest»(repos) u(repo)", "quern cannot open a list as rows (UNNEST)", ""},
 		{"select id, «unnest»(repos) from stdin", "quern cannot open a list as rows (UNNEST)", ""},
 		{"select id from stdin where 'x' «in» repos", "quern cannot read IN without parentheses", "select id from stdin where 'x' = any(repos)"},
+		{"select 'x' «in» repos from stdin where n = 1", "quern cannot read IN without parentheses", "select list_contains(repos, 'x') from stdin where n = 1"},
 		{"select id from stdin where n = 1 and (id) in (1) «in» facet.w or done", "quern cannot read IN without parentheses", "select id from stdin where n = 1 and ((id) in (1)) = any(facet.w) or done"},
 		{"select id from stdin where 'x' not «in» repos", "quern cannot read IN without parentheses", "select id from stdin where not list_contains(repos, 'x')"},
 		{"select id from stdin where n «in» 5", "quern cannot read IN without parentheses", "select id from stdin where n in (5)"},
