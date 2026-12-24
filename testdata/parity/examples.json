@@ -1,0 +1,407 @@
+[
+  {
+    "name": "missing-null-and-empty",
+    "input": "parity/inputs/examples/tasks.json",
+    "sql": "select id, note, lane from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "equals-null",
+    "input": "parity/inputs/examples/tasks.json",
+    "sql": "select id from stdin where note = null",
+    "expect": "differs: D-044",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "is-null",
+    "input": "parity/inputs/examples/tasks.json",
+    "sql": "select id from stdin where note is null",
+    "expect": "same"
+  },
+  {
+    "name": "null-or-empty-text",
+    "input": "parity/inputs/examples/tasks.json",
+    "sql": "select id from stdin where coalesce(note, '') = ''",
+    "expect": "same"
+  },
+  {
+    "name": "not-equal-drops-nulls",
+    "input": "parity/inputs/examples/tasks.json",
+    "sql": "select id from stdin where lane <> 'done'",
+    "expect": "same"
+  },
+  {
+    "name": "is-distinct-from-keeps-nulls",
+    "input": "parity/inputs/examples/tasks.json",
+    "sql": "select id from stdin where lane is distinct from 'done'",
+    "expect": "same"
+  },
+  {
+    "name": "not-a-boolean-drops-nulls",
+    "input": "parity/inputs/examples/tasks.json",
+    "sql": "select id from stdin where not done",
+    "expect": "same"
+  },
+  {
+    "name": "is-not-true-keeps-nulls",
+    "input": "parity/inputs/examples/tasks.json",
+    "sql": "select id from stdin where done is not true",
+    "expect": "same"
+  },
+  {
+    "name": "null-is-last-with-desc",
+    "input": "parity/inputs/examples/tasks.json",
+    "sql": "select id, lane from stdin order by lane desc",
+    "expect": "same"
+  },
+  {
+    "name": "null-is-first-if-asked",
+    "input": "parity/inputs/examples/tasks.json",
+    "sql": "select id, lane from stdin order by lane desc nulls first",
+    "expect": "same"
+  },
+  {
+    "name": "list-equals-a-text",
+    "input": "parity/inputs/examples/tags.json",
+    "sql": "select id from stdin where tags = 'web'",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "list-has-a-value",
+    "input": "parity/inputs/examples/tags.json",
+    "sql": "select id from stdin where 'web' = any(tags)",
+    "expect": "same"
+  },
+  {
+    "name": "list-lacks-a-value-and-drops-nulls",
+    "input": "parity/inputs/examples/tags.json",
+    "sql": "select id from stdin where not list_contains(tags, 'web')",
+    "expect": "same"
+  },
+  {
+    "name": "list-lacks-a-value-or-is-null",
+    "input": "parity/inputs/examples/tags.json",
+    "sql": "select id from stdin where list_contains(tags, 'web') is not true",
+    "expect": "same"
+  },
+  {
+    "name": "list-is-null",
+    "input": "parity/inputs/examples/tags.json",
+    "sql": "select id from stdin where tags is null",
+    "expect": "same"
+  },
+  {
+    "name": "list-is-empty",
+    "input": "parity/inputs/examples/tags.json",
+    "sql": "select id from stdin where len(tags) = 0",
+    "expect": "same"
+  },
+  {
+    "name": "list-is-empty-or-null",
+    "input": "parity/inputs/examples/tags.json",
+    "sql": "select id from stdin where coalesce(len(tags), 0) = 0",
+    "expect": "same"
+  },
+  {
+    "name": "element-0",
+    "input": "parity/inputs/examples/tags.json",
+    "sql": "select id, tags[0] as first_tag from stdin",
+    "expect": "differs: D-005",
+    "error": "zero-index"
+  },
+  {
+    "name": "first-and-last-element",
+    "input": "parity/inputs/examples/tags.json",
+    "sql": "select id, tags[1] as first_tag, tags[-1] as last_tag from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "list-empty-in-every-row",
+    "input": "parity/inputs/examples/quiet.json",
+    "sql": "select id from stdin where list_contains(tags, 'web')",
+    "expect": "differs: D-009",
+    "returns": {"columns": ["id"], "rows": []}
+  },
+  {
+    "name": "times-up-to-a-midnight",
+    "input": "parity/inputs/examples/events.json",
+    "sql": "select id, updated from stdin where updated <= '2026-12-16'",
+    "zone": "UTC",
+    "expect": "same"
+  },
+  {
+    "name": "times-of-a-day-in-utc",
+    "input": "parity/inputs/examples/events.json",
+    "sql": "select id, updated from stdin where updated::date = '2026-12-16'",
+    "zone": "UTC",
+    "expect": "same"
+  },
+  {
+    "name": "times-of-a-day-in-tokyo",
+    "input": "parity/inputs/examples/events.json",
+    "sql": "select id, updated from stdin where updated::date = '2026-12-16'",
+    "expect": "same"
+  },
+  {
+    "name": "dates-before-a-day",
+    "input": "parity/inputs/examples/events.json",
+    "sql": "select id, due from stdin where due < '2026-12-25'",
+    "expect": "same"
+  },
+  {
+    "name": "dates-before-a-day-or-null",
+    "input": "parity/inputs/examples/events.json",
+    "sql": "select id, due from stdin where due is null or due < '2026-12-25'",
+    "expect": "same"
+  },
+  {
+    "name": "text-for-a-missing-date",
+    "input": "parity/inputs/examples/events.json",
+    "sql": "select id, coalesce(due, '-') as due from stdin",
+    "expect": "differs: D-022",
+    "returns": {"columns": ["id", "due"], "rows": [["a", "2026-12-20"], ["b", "2026-12-31"], ["c", "-"]]}
+  },
+  {
+    "name": "day-first-dates-sort-as-text",
+    "input": "parity/inputs/examples/trips.json",
+    "sql": "select id, day from stdin order by day",
+    "expect": "same"
+  },
+  {
+    "name": "day-first-dates-sorted-by-strptime",
+    "input": "parity/inputs/examples/trips.json",
+    "sql": "select id, day from stdin order by strptime(day, '%d/%m/%Y')",
+    "expect": "same"
+  },
+  {
+    "name": "day-first-dates-compared-by-strptime",
+    "input": "parity/inputs/examples/trips.json",
+    "sql": "select id, day from stdin where strptime(day, '%d/%m/%Y') >= '2026-12-22'",
+    "expect": "same"
+  },
+  {
+    "name": "number-texts-compared-as-text",
+    "input": "parity/inputs/examples/prices.json",
+    "sql": "select id, price from stdin where price > '50'",
+    "expect": "same"
+  },
+  {
+    "name": "number-texts-compared-as-numbers",
+    "input": "parity/inputs/examples/prices.json",
+    "sql": "select id, price from stdin where try_cast(price as double) > 50",
+    "expect": "same"
+  },
+  {
+    "name": "number-texts-sorted-as-text",
+    "input": "parity/inputs/examples/prices.json",
+    "sql": "select id, price from stdin order by price",
+    "expect": "same"
+  },
+  {
+    "name": "number-texts-sorted-as-numbers",
+    "input": "parity/inputs/examples/prices.json",
+    "sql": "select id, price from stdin order by try_cast(price as double)",
+    "expect": "same"
+  },
+  {
+    "name": "decimals-as-the-input-wrote-them",
+    "input": "parity/inputs/examples/prices.json",
+    "sql": "select id, rate from stdin order by rate desc",
+    "expect": "differs: D-006",
+    "returns": {"columns": ["id", "rate"], "rows": [["a", 12.50], ["b", 8], ["c", 0.1]]}
+  },
+  {
+    "name": "long-id-found",
+    "input": "parity/inputs/examples/ids.json",
+    "sql": "select id, name from stdin where id = 1234567890123456789",
+    "expect": "same"
+  },
+  {
+    "name": "long-id-as-a-text",
+    "input": "parity/inputs/examples/ids.json",
+    "sql": "select id::varchar as id, name from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "mixed-column-equals-a-text",
+    "input": "parity/inputs/examples/ports.json",
+    "sql": "select name, port from stdin where port = '8080'",
+    "expect": "differs: D-013",
+    "returns": {"columns": ["name", "port"], "rows": [["web", 8080], ["api", "\"8080\""]]}
+  },
+  {
+    "name": "mixed-column-above-a-number",
+    "input": "parity/inputs/examples/ports.json",
+    "sql": "select name, port from stdin where port > 1000",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "mixed-column-above-a-number-with-try-cast",
+    "input": "parity/inputs/examples/ports.json",
+    "sql": "select name, port from stdin where try_cast(port as double) > 1000",
+    "expect": "same"
+  },
+  {
+    "name": "text-in-double-quotes",
+    "input": "parity/inputs/examples/pages.json",
+    "sql": "select id from stdin where lane = \"ready\"",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "keyword-as-a-name",
+    "input": "parity/inputs/examples/pages.json",
+    "sql": "select id, order from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "keyword-and-hyphen-in-double-quotes",
+    "input": "parity/inputs/examples/pages.json",
+    "sql": "select id, \"order\", \"created-at\" from stdin where lane = 'ready'",
+    "expect": "same"
+  },
+  {
+    "name": "misspelled-key",
+    "input": "parity/inputs/examples/pages.json",
+    "sql": "select id, titel from stdin",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "keys-that-differ-in-case",
+    "input": "parity/inputs/examples/pages.json",
+    "sql": "select id, ID from stdin",
+    "expect": "differs: D-015",
+    "returns": {"columns": ["id", "ID"], "rows": [[1, "x-1"], [2, "x-2"]]}
+  },
+  {
+    "name": "comma-missing",
+    "input": "parity/inputs/examples/pages.json",
+    "sql": "select id lane from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comma-in-place",
+    "input": "parity/inputs/examples/pages.json",
+    "sql": "select id, lane from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "text-in-another-case",
+    "input": "parity/inputs/examples/pages.json",
+    "sql": "select id from stdin where lane = 'Ready'",
+    "expect": "same"
+  },
+  {
+    "name": "like-respects-case",
+    "input": "parity/inputs/examples/pages.json",
+    "sql": "select id, title from stdin where title like '%fix%'",
+    "expect": "same"
+  },
+  {
+    "name": "ilike-ignores-case",
+    "input": "parity/inputs/examples/pages.json",
+    "sql": "select id, title from stdin where title ilike '%fix%'",
+    "expect": "same"
+  },
+  {
+    "name": "in-without-parentheses",
+    "input": "parity/inputs/examples/pages.json",
+    "sql": "select id from stdin where lane in 'ready'",
+    "expect": "differs: D-033",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "alias-behind-a-column",
+    "input": "parity/inputs/examples/pages.json",
+    "sql": "select id, upper(lane) as lane from stdin where lane = 'READY'",
+    "expect": "same"
+  },
+  {
+    "name": "alias-with-its-own-name",
+    "input": "parity/inputs/examples/pages.json",
+    "sql": "select id, upper(lane) as big from stdin where big = 'READY'",
+    "expect": "same"
+  },
+  {
+    "name": "rows-inside-an-object",
+    "input": "parity/inputs/examples/list.json",
+    "sql": "select id from stdin",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "rows-from-a-place",
+    "input": "parity/inputs/examples/list.json",
+    "sql": "select id, owner, owner.name from stdin.tasks",
+    "expect": "differs: D-023",
+    "returns": {"columns": ["id", "owner", "name"], "rows": [["a", {"name": "Kim"}, "Kim"], ["b", null, null]]}
+  },
+  {
+    "name": "no-rows-in-an-array",
+    "input": "parity/inputs/examples/none.json",
+    "sql": "select id from stdin where lane = 'ready'",
+    "expect": "differs: D-001",
+    "returns": {"columns": ["id"], "rows": []}
+  },
+  {
+    "name": "no-rows-in-null",
+    "input": "parity/inputs/examples/null.json",
+    "sql": "select id from stdin where lane = 'ready'",
+    "expect": "differs: D-001",
+    "returns": {"columns": ["id"], "rows": []}
+  },
+  {
+    "name": "no-rows-without-input",
+    "input": "parity/inputs/examples/empty.json",
+    "sql": "select id from stdin where lane = 'ready'",
+    "expect": "differs: D-001",
+    "returns": {"columns": ["id"], "rows": []}
+  },
+  {
+    "name": "arrays-one-after-another",
+    "input": "parity/inputs/examples/runs.json",
+    "sql": "select id from stdin",
+    "expect": "differs: D-016",
+    "returns": {"columns": ["id"], "rows": [["a"], ["b"], ["c"]]}
+  },
+  {
+    "name": "limit-cuts",
+    "input": "parity/inputs/examples/posts.json",
+    "sql": "select id from stdin limit 1",
+    "expect": "same"
+  },
+  {
+    "name": "line-break-and-tab",
+    "input": "parity/inputs/examples/posts.json",
+    "sql": "select id, body from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "two-columns-of-one-name",
+    "input": "parity/inputs/examples/posts.json",
+    "sql": "select id, before.votes, after.votes from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "count-of-rows",
+    "input": "parity/inputs/examples/lanes.json",
+    "sql": "select count(*) from stdin where lane = 'ready'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "rows-without-count",
+    "input": "parity/inputs/examples/lanes.json",
+    "sql": "select 1 from stdin where lane = 'ready' limit 1",
+    "expect": "same"
+  },
+  {
+    "name": "count-by-lane",
+    "input": "parity/inputs/examples/lanes.json",
+    "sql": "select lane, count(*) from stdin group by lane",
+    "expect": "unsupported"
+  }
+]
