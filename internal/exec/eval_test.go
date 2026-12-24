@@ -392,6 +392,7 @@ func TestCondition(t *testing.T) {
 		{"id <> 'r3' and x in ('7', 'zz', '2.5', lower('Q'), 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), call("lower", lit("Q")), noNumber)), fails},
 		{"id <> 'r3' and x in ('7', 'zz', '2.5', '9', lower('no'::bigint::varchar))", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), lit("9"), call("lower", noNumber))), fails},
 		{"id <> 'r3' and x in ('7', 'zz', '2.5', '9', ('no'::bigint::varchar is null)::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), lit("9"), cast(&plan.IsNull{X: noNumber}, value.VarcharType))), fails},
+		{"id <> 'r3' and x in ('7', 'zz', '2.5', ('a' = any(['a']))::varchar, 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), cast(&plan.EqualsAny{X: lit("a"), List: lit(value.List([]value.Value{value.Varchar("a")}), value.ListOf(value.VarcharType))}, value.VarcharType), noNumber)), "r1 r2 r4"},
 		{"id <> 'r3' and x in ('7', 'zz', '2.5', lower(id), 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), call("lower", col("id")), noNumber)), "r1 r2 r4"},
 		{"id <> 'r3' and x in ('7', 'zz', '2.5', id, 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), col("id"), noNumber)), "r1 r2 r4"},
 	}

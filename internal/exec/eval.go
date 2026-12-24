@@ -132,6 +132,7 @@ func constant(e plan.Expr) bool {
 
 // foldable reports whether e reads no column, which makes it a constant for
 // DuckDB. A call is one too: quern has no function that DuckDB calls volatile.
+// An = ANY is not one, because DuckDB runs it as a subquery.
 func foldable(e plan.Expr) bool {
 	all := func(es ...plan.Expr) bool {
 		return !slices.ContainsFunc(es, func(e plan.Expr) bool { return !foldable(e) })
@@ -159,8 +160,6 @@ func foldable(e plan.Expr) bool {
 		return all(e.X) && all(e.List...)
 	case *plan.InText:
 		return all(e.X, e.Text)
-	case *plan.EqualsAny:
-		return all(e.X, e.List)
 	case *plan.Like:
 		return all(e.X, e.Pattern) && (e.Escape == nil || all(e.Escape))
 	case *plan.Call:
@@ -468,7 +467,7 @@ const (
 //     filter of its own.
 //   - NOT IN, which DuckDB reads as NOT (x IN …), and an IN below NOT, IS TRUE or
 //     any other expression. The OR is then computed as a value, with every side.
-//   - Five entries or more that all read no column. DuckDB looks X up in a table
+//   - Five entries or more that are all foldable. DuckDB looks X up in a table
 //     of them, and keeps the IN if one of them fails.
 func lazyIn(e *plan.In, at place) bool {
 	const lookup = 5
