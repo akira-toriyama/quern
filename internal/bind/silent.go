@@ -17,25 +17,51 @@ import (
 // anyone means what DuckDB does with it, and there is one way to correct it
 // (docs/duckdb-differences.md):
 //
-//   - D-020: a quoted value that the type of the other side changes: n > '2.5'.
+//   - D-020: a quoted value that the type of the other side changes: n > '2.5',
+//     or t = '2026-12-16T10:00:00Z' for times without an offset.
 //   - D-044: a comparison with a written NULL: n = null.
 //   - D-045: \_ and \% in a pattern without ESCAPE.
 //   - D-046: the name of a column in single quotes: 'lane' = 'ready'.
+//   - D-047: a date or a time that is looked for in a list that mixes types, or a
+//     value that mixes types in a list of dates: due = any(marks).
 //
 // Only what the query writes counts. A value that comes from a row is compared as
 // in DuckDB.
 
+// beside is what a quoted string is compared with, for the error of changed.
+type beside struct {
+	// is says what it is: "n is a BIGINT".
+	is string
+	// asInstant is how the query writes it as a TIMESTAMPTZ, t::timestamptz, and ""
+	// if no cast does that, as for the elements of a list.
+	asInstant string
+}
+
 // changed is the error of D-020 for a quoted string that the conversion to the
 // type common changes, or nil. lit is the string, which the query has at at, x is
-// lit after the conversion, and other says what lit is compared with: "n is a
-// BIGINT".
-func (b *binder) changed(lit *plan.Const, at ast.Expr, x plan.Expr, common value.Type, other string) error {
+// lit after the conversion, and other is what lit is compared with.
+func (b *binder) changed(lit *plan.Const, at ast.Expr, x plan.Expr, common value.Type, other beside) error {
 	how, instead := value.ChangeIn(lit.Value.Str(), common)
 	text := quotedText(lit.Value.Str())
 	var message string
 	switch how {
 	case value.Unchanged:
 		return nil
+	case value.OffsetDropped:
+		// The query can mean the time as it is written, or the instant. Only its
+		// writer knows which, so there is no hint.
+		what := "offset"
+		if written, _ := value.TimestampOffset(lit.Value.Str()); written == "" {
+			what = "time zone"
+		}
+		message = "a TIMESTAMP cannot hold the " + what + " of " + text + ", which would be left out: write " + quotedText(instead)
+		if other.asInstant == "" {
+			message += " to look for the time as it is written"
+		} else {
+			message += " to compare the times as they are written. To compare the instants, write " + other.asInstant +
+				", which reads the times without an offset in the time zone of the query"
+		}
+		return diag.Errorf(diag.TypeMismatch, "%s, and %s", other.is, message).At(at.Pos())
 	case value.Rounded:
 		message = a(common) + " cannot hold " + text + ", which would be rounded"
 		if c, ok := x.(*plan.Const); ok {
@@ -62,7 +88,7 @@ func (b *binder) changed(lit *plan.Const, at ast.Expr, x plan.Expr, common value
 	if instead[len(instead)-1] != '\'' && after != "" && isWordByte(after[0]) {
 		instead += " "
 	}
-	return diag.Errorf(diag.TypeMismatch, "%s, and %s", other, message).At(span).WithHint(rewrite(b.sql, span, instead))
+	return diag.Errorf(diag.TypeMismatch, "%s, and %s", other.is, message).At(span).WithHint(rewrite(b.sql, span, instead))
 }
 
 // yearOf is the year of a date, as the text s has it.
@@ -123,6 +149,57 @@ func (b *binder) notInNull(e *ast.In) error {
 	return diag.Errorf(diag.SQLSyntax, "%s is never true, because a comparison with NULL gives NULL: %s", textOf(b.sql, e.Span), do).
 		At(e.Span).
 		WithHint(rewrite(b.sql, e.Span, instead))
+}
+
+// timeAmongMixed is the error of D-047, or nil: x is looked for in list, and one
+// of the two is a date or a time while the other mixes types. DuckDB compares the
+// JSON texts of both, so what it finds depends on how the input writes a date, and
+// = ANY and list_contains do not agree. quern converts the mixed side to the date
+// and stops at the first value that is none.
+//
+// word is what looks, for the message, and with returns the comparison with
+// another text in place of x. span is the whole comparison.
+func (b *binder) timeAmongMixed(span diag.Span, word string, x, list side, with func(sought string) string) error {
+	xt, lt := x.x.Type(), list.x.Type()
+	if lt.Kind != value.KindList {
+		return nil
+	}
+	elem, xText, listText := *lt.Elem, b.text(x), b.text(list)
+	switch {
+	case literalOf(xt) != "" && elem.Kind == value.KindJSON:
+		e := diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list that mixes types: %s does not compare values of these types",
+			xText, a(xt), listText, word).At(span)
+		asText := b.operandText(x.at) + "::varchar"
+		if xt.Kind == value.KindDate {
+			e.Message += ". " + asText + " is the date as a text, which is compared with the texts of the list"
+			return e.WithHint(rewrite(b.sql, x.at.Pos(), asText))
+		}
+		// The text of a time has a space where the input often has a T, and an offset
+		// where it has a Z. So there is no hint: it would find nothing and say nothing.
+		printed, written := timeForms(xt)
+		e.Message += ". " + asText + " is a text such as " + printed + ", which is often not how the input writes the time. Look for the text that the input has, as in " +
+			with(written)
+		return e
+	case xt.Kind == value.KindJSON && literalOf(elem) != "":
+		tried := "try_cast(" + xText + " as " + strings.ToLower(elem.String()) + ")"
+		return diag.Errorf(diag.TypeMismatch, "%s is a value of a column that mixes types, and %s is a list of %s: %s does not compare values of these types. %s is %s where the value holds one, and NULL for any other value",
+			xText, listText, elem, word, tried, valueOf(elem)).
+			At(span).
+			WithHint(rewrite(b.sql, x.at.Pos(), tried))
+	}
+	return nil
+}
+
+// timeForms are one time as ::varchar writes it and as JSON often has it, for a
+// type that literalOf knows and that is no DATE.
+func timeForms(t value.Type) (printed, written string) {
+	switch t.Kind {
+	case value.KindTime:
+		return "'12:30:00'", "'12:30'"
+	case value.KindTimestampTZ:
+		return "'2026-12-31 12:30:00+00'", "'2026-12-31T12:30:00Z'"
+	}
+	return "'2026-12-31 12:30:00'", "'2026-12-31T12:30:00'"
 }
 
 // quotedName is the error of D-046, or nil: left is the name of a column in

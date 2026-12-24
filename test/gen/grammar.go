@@ -276,6 +276,8 @@ func (g *maker) compared(k kind, values []value) *node {
 		return leaf(n.typ, "10")
 	case k == kDate && partOfDay.MatchString(n.form):
 		return leaf(n.typ, "'2026-12-16'")
+	case k == kStamp && offset.MatchString(n.form):
+		return leaf(n.typ, "'2026-12-16 17:10'")
 	}
 	return n
 }
@@ -283,6 +285,7 @@ func (g *maker) compared(k kind, values []value) *node {
 var (
 	fraction  = regexp.MustCompile(`^'.*\.\d*[1-9]`)
 	partOfDay = regexp.MustCompile(`^'[^ T]+[ T].*[1-9Z+-]`)
+	offset    = regexp.MustCompile(`^'[^ T]+[ T].*[Z+-]`)
 )
 
 func (g *maker) nullLiteral() *node { return leaf(scalar(kNull), "null") }

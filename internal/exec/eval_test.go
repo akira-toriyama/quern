@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/plan"
@@ -357,6 +358,9 @@ func TestCondition(t *testing.T) {
 	is := func(id string) plan.Expr { return cmp(col("id"), plan.Eq, lit(id)) }
 	in := func(x plan.Expr, list ...plan.Expr) plan.Expr { return &plan.In{X: x, List: list} }
 	xBig, noNumber := cast(col("x"), value.BigIntType), cast(cast(lit("no"), value.BigIntType), value.VarcharType)
+	nullIn := func(negated bool) plan.Expr {
+		return &plan.IsNull{X: in(lit(nil), noNumber, lit("a")), Negated: negated}
+	}
 	const fails = "Conversion Error"
 	cases := []struct {
 		sql  string
@@ -380,6 +384,54 @@ func TestCondition(t *testing.T) {
 		{"id = 'r2' or x::bigint = 7", or(is("r2"), bigX(plan.Eq, 7)), "r1 r2"},
 		{"x::bigint = 7 or id = 'r2'", or(bigX(plan.Eq, 7), is("r2")), fails},
 		{"not (id = 'r1' and x::bigint > 1)", &plan.Not{X: and(is("r1"), bigX(plan.Gt, 1))}, fails},
+
+		// A side that reads no column decides an OR that it makes true and an AND that
+		// it makes false. The other side is not computed.
+		{"x::bigint > 1 or true", or(bigX(plan.Gt, 1), lit(true)), "r1 r2 r3 r4"},
+		{"x::bigint > 1 or 1 = 1", or(bigX(plan.Gt, 1), cmp(lit(1), plan.Eq, lit(1))), "r1 r2 r3 r4"},
+		{"x::bigint > 1 and false", and(bigX(plan.Gt, 1), lit(false)), ""},
+		{"x::bigint > 1 and id = 'r2' and false", and(and(bigX(plan.Gt, 1), is("r2")), lit(false)), ""},
+		{"not (x::bigint > 1 or true)", &plan.Not{X: or(bigX(plan.Gt, 1), lit(true))}, ""},
+		{"(x::bigint > 1 or true) and id = 'r2'", and(or(bigX(plan.Gt, 1), lit(true)), is("r2")), "r2"},
+		{"x::bigint > 1 or (id = 'r1' or true)", or(bigX(plan.Gt, 1), or(is("r1"), lit(true))), "r1 r2 r3 r4"},
+		{"'no'::bigint > 1 or true", or(cmp(cast(lit("no"), value.BigIntType), plan.Gt, lit(1)), lit(true)), "r1 r2 r3 r4"},
+		// A constant that changes nothing goes, and the other side stands in the place
+		// of the AND or the OR. A NULL stays.
+		{"x::bigint > 1 or false", or(bigX(plan.Gt, 1), lit(false)), fails},
+		{"x::bigint > 1 and true", and(bigX(plan.Gt, 1), lit(true)), fails},
+		{"x::bigint > 1 or null", or(bigX(plan.Gt, 1), lit(nil)), fails},
+		{"x::bigint > 1 or 'no'::bigint > 1", or(bigX(plan.Gt, 1), cmp(cast(lit("no"), value.BigIntType), plan.Gt, lit(1))), fails},
+		{"(true and n in (2, x::bigint)) or id = 'r9'", or(and(lit(true), in(col("n"), lit(2), xBig)), is("r9")), "r2"},
+		{"(id = 'r9' or false) or n in (2, x::bigint)", or(or(is("r9"), lit(false)), in(col("n"), lit(2), xBig)), fails},
+
+		// What stands after a value of the type NULL is not computed.
+		{"null = x::bigint", cmp(lit(nil), plan.Eq, xBig), ""},
+		{"null < x::bigint or id = 'r1'", or(cmp(lit(nil), plan.Lt, xBig), is("r1")), "r1"},
+		{"null::bigint = x::bigint", cmp(cast(lit(nil), value.BigIntType), plan.Eq, xBig), ""},
+		{"null is distinct from x::bigint", cmp(lit(nil), plan.Distinct, xBig), fails},
+		{"null in (2, x::bigint)", in(lit(nil), lit(2), xBig), ""},
+		{"null not in (2, x::bigint)", &plan.In{X: lit(nil), List: []plan.Expr{lit(2), xBig}, Negated: true}, ""},
+		{"null in ('7', 'zz', '2.5', '9', 'no'::bigint::varchar)", in(lit(nil), lit("7"), lit("zz"), lit("2.5"), lit("9"), noNumber), fails},
+		{"null in ('7', 'zz', '2.5', '9', x::bigint::varchar)", in(lit(nil), lit("7"), lit("zz"), lit("2.5"), lit("9"), cast(xBig, value.VarcharType)), ""},
+		{"null like x::bigint::varchar", &plan.Like{X: lit(nil), Pattern: cast(xBig, value.VarcharType)}, ""},
+		// An IN after such a value computes every entry, if it is not in the first
+		// side of an AND or OR.
+		{"null in (2, x::bigint) or id = 'r1'", or(in(lit(nil), lit(2), xBig), is("r1")), "r1"},
+		{"id = 'r1' or null in (2, x::bigint)", or(is("r1"), in(lit(nil), lit(2), xBig)), fails},
+		{"id = 'r1' or not (null in (2, x::bigint))", or(is("r1"), &plan.Not{X: in(lit(nil), lit(2), xBig)}), fails},
+		{"not (id = 'r1' or null in (2, x::bigint))", &plan.Not{X: or(is("r1"), in(lit(nil), lit(2), xBig))}, fails},
+		{"not (null in (2, x::bigint) or id = 'r1')", &plan.Not{X: or(in(lit(nil), lit(2), xBig), is("r1"))}, ""},
+		{"id <> 'r9' and (id = 'r1' or null in (2, x::bigint))", and(cmp(col("id"), plan.Ne, lit("r9")), or(is("r1"), in(lit(nil), lit(2), xBig))), fails},
+		{"(id = 'r2' and null in (2, x::bigint)) or id = 'r9'", or(and(is("r2"), in(lit(nil), lit(2), xBig)), is("r9")), fails},
+		{"(null in (2, x::bigint) and id = 'r2') or id = 'r1'", or(and(in(lit(nil), lit(2), xBig), is("r2")), is("r1")), "r1"},
+		// COALESCE is as an OR in this: its first argument is the first side.
+		{"coalesce(null in (2, x::bigint), b)", call("coalesce", in(lit(nil), lit(2), xBig), col("b")), "r1 r4"},
+		{"coalesce(id = 'r2' and null, null in (2, x::bigint))", call("coalesce", and(is("r2"), lit(nil)), in(lit(nil), lit(2), xBig)), fails},
+		// So does one in a side that reads no column, which then has no value and
+		// stays: the other side is computed, in the place where it is written.
+		{"(null in ('no'::bigint::varchar, 'a')) is null or x::bigint > 1", or(nullIn(false), bigX(plan.Gt, 1)), "r1 r2 r3 r4"},
+		{"id = 'r1' or (null in ('no'::bigint::varchar, 'a')) is null", or(is("r1"), nullIn(false)), fails},
+		{"(null in ('no'::bigint::varchar, 'a')) is not null or n in (2, x::bigint)", or(nullIn(true), in(col("n"), lit(2), xBig)), fails},
 
 		// An IN stops at the entry that equals X, if it is the condition, a side of
 		// an AND at its top, or the first side of an AND or OR below that.
@@ -437,9 +489,41 @@ func TestCondition(t *testing.T) {
 			}
 		})
 	}
-	dropped := &plan.Filter{Input: cellsScan(), Cond: and(&plan.IsNull{X: call("strptime", lit("zz"), lit("%H"))}, lit(false))}
+	// The other side reads a column: a constant FALSE would decide the AND before a row is read.
+	dropped := &plan.Filter{Input: cellsScan(), Cond: and(&plan.IsNull{X: call("strptime", lit("zz"), lit("%H"))}, cmp(col("id"), plan.Eq, lit("no such id")))}
 	if _, r, err := execute(&plan.Query{Root: dropped}, cells, nil); err != nil || len(r.ofQuery) != 1 {
 		t.Errorf("err = %v, want none, and one error kept for all the rows that fail and do not pass", err)
+	}
+}
+
+// A side that reads no column is folded once. A condition with 64 of them that
+// have no value took twice as long with each one, also where another expression
+// stands between an OR and the next.
+func TestCondition_ConstantSides(t *testing.T) {
+	flat, nested := plan.Expr(lit(nil)), plan.Expr(lit(nil))
+	for range 64 {
+		flat, nested = or(lit(nil), flat), or(lit(nil), &plan.Not{X: nested})
+	}
+	for name, sides := range map[string]plan.Expr{"null or (null or …)": flat, "null or not (null or not (…))": nested} {
+		t.Run(name, func(t *testing.T) {
+			q := &plan.Query{Root: &plan.Filter{Input: cellsScan(), Cond: or(cmp(col("id"), plan.Eq, lit("r1")), sides)}}
+			done := make(chan error, 1)
+			go func() {
+				res, err := Execute(q, cells, nil)
+				if err == nil && len(res.Table.Rows) != 1 {
+					err = errors.New("the rows are not the one of r1")
+				}
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Error(err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("Execute has not returned after 10 seconds")
+			}
+		})
 	}
 }
 

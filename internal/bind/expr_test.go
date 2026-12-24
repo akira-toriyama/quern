@@ -445,6 +445,20 @@ func TestBind_SilentReadings(t *testing.T) {
 		{"due not in ('2026-12-16', «'2026-12-17T00:00:00Z'»)", diag.TypeMismatch,
 			"due is a DATE, and a DATE cannot hold the time of '2026-12-17T00:00:00Z', which would be left out: write the date alone", "due not in ('2026-12-16', '2026-12-17')"},
 
+		// D-047: a date beside values that mix types, in a search.
+		{"«due = any(mixes)»", diag.TypeMismatch,
+			"due is a DATE, and mixes is a list that mixes types: = ANY does not compare values of these types. due::varchar is the date as a text, which is compared with the texts of the list",
+			"due::varchar = any(mixes)"},
+		{"«list_contains(mixes, due_o.k)»", diag.TypeMismatch,
+			"due_o.k is a DATE, and mixes is a list that mixes types: list_contains does not compare values of these types. due_o.k::varchar is the date as a text, which is compared with the texts of the list",
+			"list_contains(mixes, due_o.k::varchar)"},
+		{"«mix = any(dues)»", diag.TypeMismatch,
+			"mix is a value of a column that mixes types, and dues is a list of DATE: = ANY does not compare values of these types. try_cast(mix as date) is a date where the value holds one, and NULL for any other value",
+			"try_cast(mix as date) = any(dues)"},
+		{"«list_contains(dues, o.p)»", diag.TypeMismatch,
+			"o.p is a value of a column that mixes types, and dues is a list of DATE: list_contains does not compare values of these types. try_cast(o.p as date) is a date where the value holds one, and NULL for any other value",
+			"list_contains(dues, try_cast(o.p as date))"},
+
 		// D-044: a written NULL.
 		{"«n = null»", diag.SQLSyntax, "n = null" + never + "n is null finds the rows without a value", "n is null"},
 		{"«null == n»", diag.SQLSyntax, "null == n" + never + "n is null finds the rows without a value", "n is null"},
@@ -494,6 +508,108 @@ func TestBind_SilentReadings(t *testing.T) {
 			if _, _, err := bindSQL(t, hint, zoned()); err != nil {
 				t.Errorf("the hint %q does not bind: %v", hint, err)
 			}
+		}
+	}
+}
+
+// A text with an offset beside times that have none stops, and has no hint: the
+// query can mean the time as it is written or the instant (D-020).
+func TestBind_OffsetBesideTimesWithoutOne(t *testing.T) {
+	src := stdin(
+		field("t", value.TimestampType),
+		field("ts", value.ListOf(value.TimestampType)),
+		field("z", value.TimestampTZType),
+		field("mix", value.JSONType),
+		field("s", value.VarcharType),
+	)
+	src.Zone = time.FixedZone("JST", 9*60*60)
+	const (
+		noOffset = "a TIMESTAMP cannot hold the offset of "
+		written  = " to compare the times as they are written. To compare the instants, write "
+		inZone   = ", which reads the times without an offset in the time zone of the query"
+	)
+	for _, c := range []struct{ sql, message string }{
+		{"t = «'2026-12-16T10:00:00+05:00'»",
+			"t is a TIMESTAMP, and " + noOffset + "'2026-12-16T10:00:00+05:00', which would be left out: write '2026-12-16T10:00:00'" + written + "t::timestamptz" + inZone},
+		{"«'2026-12-16 10:00Z'» < t",
+			"t is a TIMESTAMP, and " + noOffset + "'2026-12-16 10:00Z', which would be left out: write '2026-12-16 10:00'" + written + "t::timestamptz" + inZone},
+		{"t not in ('2026-12-16 09:00', «'2026-12-16T10:00:00+00:00'»)",
+			"t is a TIMESTAMP, and " + noOffset + "'2026-12-16T10:00:00+00:00', which would be left out: write '2026-12-16T10:00:00'" + written + "t::timestamptz" + inZone},
+		{"t is distinct from «'2026-12-16 10:00:00 Asia/Tokyo'»",
+			"t is a TIMESTAMP, and a TIMESTAMP cannot hold the time zone of '2026-12-16 10:00:00 Asia/Tokyo', which would be left out: write '2026-12-16 10:00:00'" + written + "t::timestamptz" + inZone},
+		{"try_strptime(s, '%Y-%m-%d') >= «'2026-12-16T00:00:00Z'»",
+			"try_strptime(s, '%Y-%m-%d') is a TIMESTAMP, and " + noOffset + "'2026-12-16T00:00:00Z', which would be left out: write '2026-12-16T00:00:00'" + written + "try_strptime(s, '%Y-%m-%d')::timestamptz" + inZone},
+		{"«'2026-12-16T10:00:00+05:00'» = any(ts)",
+			"ts is a list of TIMESTAMP, and " + noOffset + "'2026-12-16T10:00:00+05:00', which would be left out: write '2026-12-16T10:00:00' to look for the time as it is written"},
+	} {
+		for _, query := range []string{"select t from stdin where %s", "select t, %s as x from stdin"} {
+			sql := strings.ReplaceAll(query, "%s", c.sql)
+			q, _, err := bindSQL(t, unmarked(sql), src)
+			if err == nil {
+				t.Errorf("Bind(%q) = %s, want an error", unmarked(sql), dump(q))
+				continue
+			}
+			checkError(t, err, sql, diag.TypeMismatch, c.message, "", nil)
+		}
+	}
+	// What the message says to write, and what the rule does not cover: a time
+	// without an offset, a column that has offsets, mixes types or holds texts,
+	// a value of a row, and an argument of a function.
+	for _, cond := range []string{
+		"t = '2026-12-16T10:00:00'", "t::timestamptz = '2026-12-16T10:00:00+05:00'", "t::timestamptz in ('2026-12-16T10:00:00Z', '2026-12-16 09:00')",
+		"try_strptime(s, '%Y-%m-%d')::timestamptz >= '2026-12-16T00:00:00Z'", "'2026-12-16T10:00:00' = any(ts)",
+		"t = '2026-12-16'", "t < '2026-12-16 10:00:00.123456789'", "t = 'epoch'",
+		"z = '2026-12-16T10:00:00+05:00'", "mix = '2026-12-16T10:00:00+05:00'", "s = '2026-12-16T10:00:00+05:00'", "t::varchar = '2026-12-16T10:00:00+05:00'",
+		"t = z", "t = s::timestamp", "list_contains(ts, '2026-12-16T10:00:00+05:00')",
+	} {
+		if _, _, err := bindSQL(t, "select t from stdin where "+cond, src); err != nil {
+			t.Errorf("Bind(%q): %v", cond, err)
+		}
+	}
+}
+
+// A time that is looked for in a list that mixes types stops without a hint: its
+// text is not the one that the input has (D-047). A text, a number and a value
+// that mixes types are looked for as before.
+func TestBind_TimeAmongMixedValues(t *testing.T) {
+	src := stdin(
+		field("seen", value.TimestampType),
+		field("updated", value.TimestampTZType),
+		field("clock", value.TimeType),
+		field("due", value.DateType),
+		field("mix", value.JSONType),
+		field("mixes", value.ListOf(value.JSONType)),
+		field("dues", value.ListOf(value.DateType)),
+		field("tags", value.ListOf(value.VarcharType)),
+	)
+	const (
+		among = ", and mixes is a list that mixes types: "
+		look  = ", which is often not how the input writes the time. Look for the text that the input has, as in "
+	)
+	for _, c := range []struct{ sql, message string }{
+		{"«seen = any(mixes)»",
+			"seen is a TIMESTAMP" + among + "= ANY does not compare values of these types. seen::varchar is a text such as '2026-12-31 12:30:00'" + look + "'2026-12-31T12:30:00' = any(mixes)"},
+		{"«list_contains(mixes, updated)»",
+			"updated is a TIMESTAMP WITH TIME ZONE" + among + "list_contains does not compare values of these types. updated::varchar is a text such as '2026-12-31 12:30:00+00'" + look + "list_contains(mixes, '2026-12-31T12:30:00Z')"},
+		{"«clock = any(mixes)»",
+			"clock is a TIME" + among + "= ANY does not compare values of these types. clock::varchar is a text such as '12:30:00'" + look + "'12:30' = any(mixes)"},
+	} {
+		sql := "select due from stdin where " + c.sql
+		q, _, err := bindSQL(t, unmarked(sql), src)
+		if err == nil {
+			t.Errorf("Bind(%q) = %s, want an error", unmarked(sql), dump(q))
+			continue
+		}
+		checkError(t, err, sql, diag.TypeMismatch, c.message, "", nil)
+	}
+	for _, cond := range []string{
+		"'2026-12-31T12:30:00' = any(mixes)", "list_contains(mixes, '2026-12-31T12:30:00Z')", "'12:30' = any(mixes)",
+		"due::varchar = any(mixes)", "try_cast(mix as date) = any(dues)", "list_contains(dues, try_cast(mix as date))",
+		"mix = any(mixes)", "1 = any(mixes)", "list_contains(mixes, true)", "mix = any(tags)", "due = any(dues)", "list_contains(dues, due)",
+		"'2026-12-31' = any(dues)", "due = mix", "due in (mix)",
+	} {
+		if _, _, err := bindSQL(t, "select due from stdin where "+cond, src); err != nil {
+			t.Errorf("Bind(%q): %v", cond, err)
 		}
 	}
 }

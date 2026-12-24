@@ -32,8 +32,8 @@
 // expression has a second form for DuckDB, which has the result of quern there.
 // The id of the difference stands beside it:
 //
-//   - D-005, D-020, D-033, D-044, D-045, D-046: quern has to stop, and DuckDB may run
-//     the query.
+//   - D-005, D-020, D-033, D-044, D-045, D-046, D-047: quern has to stop, and DuckDB
+//     may run the query.
 //   - D-009, D-010: a value below an empty list or object, and
 //     `contains('text', z)` of a column of nulls, are the word null.
 //   - D-013: a column that mixes types is read as text or as numbers with ->>, and

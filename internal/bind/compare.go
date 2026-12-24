@@ -119,13 +119,14 @@ func (b *binder) agree(c comparison) (left, right plan.Expr, mixed bool, err err
 // bring converts s, a side of the comparison c, to the type common, in which
 // the comparison is made because of the side by.
 func (b *binder) bring(c comparison, s, by side, common value.Type) (plan.Expr, error) {
-	return b.quoted(s.x, s.at, common, b.text(by)+" is "+a(by.x.Type()), func() error { return b.incomparable(c, by, s, common) })
+	other := beside{is: b.text(by) + " is " + a(by.x.Type()), asInstant: b.operandText(by.at) + "::timestamptz"}
+	return b.quoted(s.x, s.at, common, other, func() error { return b.incomparable(c, by, s, common) })
 }
 
 // quoted converts x, a side of a comparison that the query has at at, to the type
 // common. A quoted string has to be a value of that type (refuse) and has to stay
 // the value that it shows (changed, where other says what x is compared with).
-func (b *binder) quoted(x plan.Expr, at ast.Expr, common value.Type, other string, refuse func() error) (plan.Expr, error) {
+func (b *binder) quoted(x plan.Expr, at ast.Expr, common value.Type, other beside, refuse func() error) (plan.Expr, error) {
 	lit, ok := x.(*plan.Const)
 	ok = ok && isLiteral(x)
 	if ok && !shaped(lit.Value.Str(), common) {
@@ -541,6 +542,11 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 		return nil, diag.Errorf(diag.TypeMismatch, "= ANY looks for a value in a list, and %s is %s: = compares with one value", listText, a(lt)).At(e.List.Pos())
 	}
 	elem, xt := *lt.Elem, x.Type()
+	if err := b.timeAmongMixed(e.Span, "= ANY", side{x, e.X}, side{list, e.List}, func(sought string) string {
+		return sought + " = any(" + listText + ")"
+	}); err != nil {
+		return nil, err
+	}
 	common, ok := value.CompareType(xt, elem, true)
 	if !ok {
 		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list of %s: = ANY does not compare values of these types%s",
@@ -561,7 +567,7 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 		}
 		return diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list of %s: the two cannot be compared%s", xText, a(xt), listText, elem, b.asElement(e.X, xt, elem)).At(e.Span)
 	}
-	if out.X, err = b.quoted(x, e.X, common, listText+" is a list of "+elem.String(), refuse); err != nil {
+	if out.X, err = b.quoted(x, e.X, common, beside{is: listText + " is a list of " + elem.String()}, refuse); err != nil {
 		return nil, err
 	}
 	if out.List, err = b.convert(list, value.ListOf(common), refuse); err != nil {

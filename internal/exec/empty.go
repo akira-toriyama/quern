@@ -142,6 +142,11 @@ func (s *search) missed(cond plan.Expr) diag.Warning {
 		// few microseconds for a title, and a list of 50 titles over 100,000 rows took
 		// 12 seconds.
 		pairs = 200_000
+		// steps is the same limit for long texts: a comparison takes up to one step
+		// for each character of the value and each one of the constant. 2,000 texts
+		// of 5,000 characters beside one of that length took 9 seconds. 200,000
+		// titles of 40 characters stay below it.
+		steps = 400_000_000
 	)
 	message := []string{"No row matches " + s.c.quoted(cond.Pos()) + "."}
 	subjects := s.subjects(cond)
@@ -161,12 +166,17 @@ func (s *search) missed(cond plan.Expr) diag.Warning {
 		}
 		t := s.tally(sub)
 		message = append(message, t.String())
+		left := steps
 		for i, want := range sub.wants {
 			if i > 0 && (i+1)*len(t.values) > pairs {
-				about = append(about, fmt.Sprintf("quern looked only for values close to the first %d of the %d in the query.", i, len(sub.wants)))
+				about = append(about, cut(i, len(sub.wants)))
 				break
 			}
-			found := s.near(t, want, len(sub.wants) == 1)
+			found, ok := s.near(t, want, len(sub.wants) == 1, &left)
+			if !ok {
+				about = append(about, cut(i, len(sub.wants)))
+				break
+			}
 			about = append(about, found.says...)
 			candidates = append(candidates, found.values...)
 			swaps = append(swaps, found.swaps...)
@@ -180,6 +190,18 @@ func (s *search) missed(cond plan.Expr) diag.Warning {
 	w.Candidates = once(candidates)
 	w.Hint = s.c.swapped(cond.Pos(), swaps)
 	return w
+}
+
+// cut says that the search for close values ended after n of the constants of a
+// condition.
+func cut(n, of int) string {
+	switch {
+	case n > 0:
+		return fmt.Sprintf("quern looked only for values close to the first %d of the %d in the query.", n, of)
+	case of == 1:
+		return "quern did not look for values close to the one in the query: the texts are too long for that."
+	}
+	return fmt.Sprintf("quern looked for values close to none of the %d in the query: the texts are too long for that.", of)
 }
 
 // always is what a condition that reads no column gives, if that is not true.
@@ -555,47 +577,59 @@ type finding struct {
 }
 
 // near looks for the values that a constant was probably meant to be. alone says
-// that the condition has no other constant for the same subject.
-func (s *search) near(t *valueCounts, w want, alone bool) finding {
+// that the condition has no other constant for the same subject. left is how many
+// steps the search may still take, and near takes its own from it. It returns
+// false, and looks for nothing, if it would need more.
+func (s *search) near(t *valueCounts, w want, alone bool, left *int) (finding, bool) {
 	eval, err := s.c.compile(w.constant)
 	if err != nil {
-		return finding{}
+		return finding{}, true
 	}
 	wanted, err := eval(nil) // it reads no column
 	if err != nil || wanted.IsNull() {
-		return finding{}
+		return finding{}, true
 	}
 	if wanted.Kind() != value.KindVarchar {
-		return finding{values: t.around(wanted)}
+		return finding{values: t.around(wanted)}, true
 	}
-	written := wanted.Str()
+	found, ok := s.nearText(t, w, wanted.Str(), alone, left)
+	return found, ok
+}
+
+// nearText is near for a constant that is the text written.
+func (s *search) nearText(t *valueCounts, w want, written string, alone bool, left *int) (finding, bool) {
 	compare, isCompare := w.test.(*plan.Compare)
 	if written == `\N` && !t.subject.elems {
 		if t.nulls == 0 {
-			return finding{says: []string{`quern prints NULL as \N, and ` + t.subject.name + " is never NULL."}}
+			return finding{says: []string{`quern prints NULL as \N, and ` + t.subject.name + " is never NULL."}}, true
 		}
 		out := finding{says: []string{`quern prints NULL as \N.`}}
 		if isCompare {
 			out.swaps = []swap{{compare.Span, s.c.text(t.subject.expr.Pos()) + " is null"}}
 		}
-		return out
+		return out, true
 	}
 	rows := make(map[string]int, len(t.values))
 	texts := make([]string, 0, len(t.values))
+	chars := 0
 	for _, c := range t.values {
 		v, err := value.Cast(c.value, t.typ, value.VarcharType, t.zone)
 		if err != nil {
-			return finding{}
+			return finding{}, true
 		}
 		rows[v.Str()] = c.rows
 		texts = append(texts, v.Str())
+		chars += utf8.RuneCountInString(v.Str())
 	}
 	if rows[written] > 0 {
-		return finding{} // it is there, and something else drops its rows
+		return finding{}, true // it is there, and something else drops its rows
+	}
+	if *left -= chars * utf8.RuneCountInString(written); *left < 0 {
+		return finding{}, false
 	}
 	out := finding{values: hint.Values(texts, written)}
 	if len(out.values) == 0 {
-		return finding{}
+		return finding{}, true
 	}
 	best := out.values[0]
 	if !alone {
@@ -607,14 +641,14 @@ func (s *search) near(t *valueCounts, w want, alone bool) finding {
 	} else if rows[best] < 2 {
 		// The value of a single row is an id or a title, and another one of those is
 		// a candidate, but not what to write instead.
-		return out
+		return out, true
 	}
 	if pattern, ok := hint.Pattern(best); !ok {
 		out.swaps = []swap{{w.constant.Pos(), quote(best)}}
 	} else if isCompare {
 		out.swaps = []swap{{compare.Span, s.c.text(t.subject.expr.Pos()) + " like " + quote(pattern)}}
 	}
-	return out
+	return out, true
 }
 
 // around returns the values right below and above a number, a date or a time.

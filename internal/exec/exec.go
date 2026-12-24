@@ -116,6 +116,8 @@ type run struct {
 	shown   []int
 	// ofQuery are the errors of constants, which are not about a row.
 	ofQuery []error
+	// folds are the values that compiler.fold has computed.
+	folds map[plan.Expr]folded
 }
 
 func (r *run) node(n plan.Node) (rows, error) {

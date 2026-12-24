@@ -3,7 +3,9 @@
 quern is not a database. It reads JSON from standard input once and answers one query. This page lists what follows from
 that, and from JSON itself: what happens, when, what quern says about it, and what to do.
 
-quern says one of three things:
+Every run writes [a few lines](design.md#stderr-everything-else) to stderr: the number of rows, and where it applies the
+time zone of the run, the size of a long output, and after 10 seconds that quern is still reading. About a limit, quern
+says one of three things:
 
 - An [error](design.md#errors) stops the query. It says what cannot be done, and usually what to type.
 - One of seven [warnings](design.md#warnings) comes with the result. They cover what most often leads to a wrong answer.
@@ -68,7 +70,7 @@ quern stops with an error at each of these.
 | "Today" is another day on another machine | The query uses a day or a time without an offset. The time zone is not in the JSON, so it comes from `TZ` or the machine. | `time zone: Asia/Tokyo, from this machine (set TZ to change it)` | `TZ=Asia/Tokyo quern "…"` |
 | `done <= '2026-12-16'` leaves out most of that day | The column holds times, so the date in the query is its midnight, as in DuckDB. `=` and `in` find only midnight. | Nothing | `done < '2026-12-17'`, or `done::date = '2026-12-16'` |
 | `due = '2026-12-16T23:00:00-10:00'` is an error | The column holds dates, which have no time and no offset. DuckDB [leaves both out](duckdb-differences.md#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) and finds the whole day. | Error `type-mismatch`, with the query and the date alone | `due = '2026-12-16'` |
-| `t = '2026-12-16T10:00:00+05:00'` finds `2026-12-16T10:00:00` | The times in the column have no offset, so the one in the query is left out, as in DuckDB | Nothing | `t::timestamptz = '2026-12-16T10:00:00+05:00'`. The times of the column are then in the [time zone](design.md#dates-and-times) of the run. |
+| `t = '2026-12-16T10:00:00+05:00'` is an error | The times in the column have no offset, and the one in the query has one. DuckDB [leaves it out](duckdb-differences.md#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) and finds `2026-12-16T10:00:00`. | Error `type-mismatch`, which names both ways to write it | `t = '2026-12-16T10:00:00'` for the time as it is written, or `t::timestamptz = '2026-12-16T10:00:00+05:00'` for the instant. The times of the column are then in the [time zone](design.md#dates-and-times) of the run. |
 | `build = 'nightly'` is an error | Every value of `build` looks like a date, so the column is not text | Error `type-mismatch`, with the reason why the column is a date | `build::varchar = 'nightly'` |
 | Two times become equal | They differ only below a microsecond, in the input or in the query. The rest is cut off, as in DuckDB. | Nothing | Compare them in the next command: the output has every digit |
 | `d > '26-12-16'` is an error | The year in the query has fewer than four digits, and quern does not guess a century. DuckDB reads the year 26, which every row is after. | Error `type-mismatch`, with the query and four digits | `d > '2026-12-16'` |
@@ -106,12 +108,11 @@ quern stops with an error at each of these.
 
 | What happens | When | What quern says | What to do |
 |---|---|---|---|
-| The query stops | `--json`, and two columns have the same name. A JSON object can hold only one. | Error `duplicate-column`, with the query and an alias for each column | Run that query |
+| The query stops | `--json`, and two columns have the same name. A JSON object can hold only one. | Error `duplicate-column`, with the query and an alias for each column. Where an alias would change what `ORDER BY` sorts by, or stop the query, the error has no query, and says to give all but one of the columns another name with `AS`. | Run that query, or write the aliases |
 | Two columns have the same name in TSV | The query selects `before.value, after.value` | Nothing: the columns are in the order of the query | Give each an alias |
 | Claude Code shows only the start | The output is longer than about 30,000 characters. It shows about 2,000 of them. | Before the first row: the [number of rows](design.md#stderr-everything-else), the size of the output, and the column that takes the most of it | Select fewer columns, use `--short` or `LIMIT` |
 | A terminal changes color, or characters do not show | A text in TSV has a control character, such as ESC | Nothing | `--json` writes ESC as `\u001b` |
-| The answer "no rows" takes seconds | The warning `no-rows-matched` looks for values that are close to the one in the query, and the texts are long. For 2,000 texts of 5,000 characters it took about 9 seconds. | Nothing | Compare a part: `left(body, 100) = '…'`, or `starts_with` |
-| That warning does not name every close value | It stops looking after 200,000 pairs of a value and a text of the query, as with 50 titles over 100,000 rows | The warning says how many of the texts it looked for | Look for one text at a time |
+| The warning `no-rows-matched` does not name every close value | It stops looking after 200,000 pairs of a value and a text of the query, as with 50 titles over 100,000 rows. It also counts the characters, each one of a value with each one of the text, and stops at 400 million: 2,000 texts of 5,000 characters are too long to look among for a text of that length. | The warning says how many of the texts it looked for, or that it did not look | Look for one text at a time, or compare a part: `left(body, 100) = '…'` |
 
 ## SQL that this build does not run
 

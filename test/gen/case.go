@@ -308,9 +308,23 @@ func (g *maker) spoil(c *Case) {
 				texts = []string{"'2.5'", "'2.4'", "'-15e-1'"}
 			case k == kDate:
 				texts = append(texts, "'2026-12-16 10:00:00'", "'2026-12-16T00:00:00Z'")
+			case k == kStamp:
+				texts = append(texts, "'2026-12-16T17:10:00Z'", "'2026-12-16 17:10:00+09:00'")
 			}
 			form := oneOf(g.r, []string{"{0} = ", "{0} > ", "{0} <= ", "{0} is not distinct from "}) + oneOf(g.r, texts)
 			return mistake{op(comparisonLevel, scalar(kBool), form, []int{memberLevel}, o.node), "type-mismatch", "D-020"}, true
+		}},
+		{1, 40, "a date among values that mix types", func(g *maker) (mistake, bool) {
+			// Few inputs have both, so it goes first there.
+			day, ok := g.ofKind(kDate, kTime, kStamp, kStampTZ)
+			mixed, found := g.find(func(o operand) bool { return o.kind() == kList && o.node.typ.elem.kind == kMixed })
+			if !ok || !found {
+				return mistake{}, false
+			}
+			if chance(g.r, 0.5) {
+				return mistake{call(scalar(kBool), "list_contains({0}, {1})", mixed.node, day.node), "type-mismatch", "D-047"}, true
+			}
+			return mistake{op(anyOfLevel, scalar(kBool), "{0} = any({1})", []int{signLevel, anyLevel}, day.node, mixed.node), "type-mismatch", "D-047"}, true
 		}},
 		{1, 3, "a written NULL", func(g *maker) (mistake, bool) {
 			o, ok := g.find(func(operand) bool { return true })

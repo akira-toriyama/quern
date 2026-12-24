@@ -187,6 +187,11 @@ func (q Query) savedPath() string {
 	return filepath.Join(os.TempDir(), "quern-oracle", fmt.Sprintf("%x.json", sum[:6]))
 }
 
+// maxArgument is the size that one argument of a command stays below on Linux
+// (MAX_ARG_STRLEN). macOS has no limit for one argument, so Run checks it: a query
+// that is longer runs on a Mac and fails in CI with "argument list too long".
+const maxArgument = 128 << 10
+
 // Run runs q. The error says that DuckDB could not be asked or that its output
 // could not be read, never that DuckDB refused the query.
 func (d *DuckDB) Run(ctx context.Context, q Query) (*Result, error) {
@@ -203,6 +208,11 @@ func (d *DuckDB) Run(ctx context.Context, q Query) (*Result, error) {
 	// The types come from a DESCRIBE after the query. JSON does not show them,
 	// and a result without rows does not even show the names.
 	args := append(q.arguments(path), "-c", "describe "+q.SQL)
+	for _, arg := range args {
+		if len(arg) >= maxArgument {
+			return nil, fmt.Errorf("oracle: an argument for DuckDB has %d bytes, and Linux takes fewer than %d: RunAll writes the queries to a script", len(arg), maxArgument)
+		}
+	}
 	cmd := exec.CommandContext(ctx, d.bin, args...)
 	cmd.Dir = d.Root
 	var stdout, stderr bytes.Buffer

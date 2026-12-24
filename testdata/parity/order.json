@@ -160,5 +160,31 @@
     "sql": "select id, n from stdin order by n limit 5",
     "expect": "differs: D-007",
     "returns": {"columns": ["id", "n"], "rows": [["d", 0], ["a", 1], ["b", 1], ["c", 1], ["e", 1]]}
+  },
+  {
+    "name": "conversion-in-a-row-that-the-limit-cuts-after-a-sort",
+    "input": [{"id": "a", "due": "2026-12-16"}, {"id": "b", "due": "TBD"}, {"id": "c", "due": "2026-12-18"}],
+    "sql": "select id, due::date as d from stdin order by id desc limit 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "conversion-in-a-row-that-the-offset-skips-after-a-sort",
+    "input": [{"id": "a", "due": "2026-12-16"}, {"id": "b", "due": "TBD"}, {"id": "c", "due": "2026-12-18"}],
+    "sql": "select id, due::date as d from stdin order by id limit 1 offset 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "conversion-in-a-row-that-the-limit-cuts",
+    "input": [{"id": "a", "due": "2026-12-16"}, {"id": "b", "due": "TBD"}, {"id": "c", "due": "2026-12-18"}],
+    "sql": "select id, due::date as d from stdin limit 1",
+    "expect": "same"
+  },
+  {
+    "name": "conversion-in-a-row-that-the-offset-skips",
+    "input": [{"id": "a", "due": "2026-12-16"}, {"id": "b", "due": "TBD"}, {"id": "c", "due": "2026-12-18"}],
+    "sql": "select id, due::date as d from stdin limit 1 offset 2",
+    "expect": "same"
   }
 ]

@@ -19,17 +19,20 @@ import (
 )
 
 // loadedAnswers asks DuckDB for calls on loadedRows, all in one query, in the
-// form of a callCase.
+// form of a callCase. The query goes through RunAll, which writes it to a script:
+// that of TestJSONPathsOfValues_DuckDB is longer than one argument of a command
+// may be on Linux.
 func loadedAnswers(t *testing.T, db *oracle.DuckDB, calls []string) []string {
 	t.Helper()
 	cols := make([]string, len(calls))
 	for i, sql := range calls {
 		cols[i] = fmt.Sprintf("any_value(typeof(%s)) || ' ' || to_json(list(%s order by id))::varchar as c%d", sql, sql, i)
 	}
-	res, err := db.Run(t.Context(), oracle.Query{JSON: loadedRows, SQL: "select " + strings.Join(cols, ", ") + " from stdin"})
+	results, err := db.RunAll(t.Context(), []oracle.Query{{JSON: loadedRows, SQL: "select " + strings.Join(cols, ", ") + " from stdin"}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	res := results[0]
 	if res.Err != "" {
 		t.Fatalf("DuckDB refuses the query: %s", res.Err)
 	}

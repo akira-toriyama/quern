@@ -21,11 +21,16 @@ const (
 	// TimeDropped is a date with an offset, or with a time that is not midnight, for
 	// the type DATE.
 	TimeDropped
+	// OffsetDropped is a time with an offset or the name of a time zone, for the
+	// type TIMESTAMP, which has neither: '2026-12-16T10:00:00+05:00' is ten o'clock.
+	OffsetDropped
 )
 
 // ChangeIn returns how the cast of s to the type to changes it, and what to write
 // for the value that s shows: for Rounded a number without quotes, and else the
-// text of a date. s is a string that the cast reads. Any other is Unchanged.
+// text of a date. For OffsetDropped it is the text of the time that the cast
+// gives, because s shows an instant, which the type does not hold. s is a string
+// that the cast reads. Any other is Unchanged.
 //
 // It is Unchanged too if s has more digits than the type keeps, in a DECIMAL or
 // below a microsecond.
@@ -78,16 +83,36 @@ func changeInDate(s string, to Kind) (how Change, instead string) {
 		}
 		year = century + year
 	}
-	if to == KindDate && skipSpaces(s, end) != len(s) {
-		if clock, st, ok := parseAfterDate(s, end); ok && (clock != 0 || st.hasOffset || st.zone != "") {
+	if skipSpaces(s, end) != len(s) {
+		clock, st, ok := parseAfterDate(s, end)
+		after := st.hasOffset || st.zone != ""
+		switch {
+		case !ok:
+		case to == KindDate && (clock != 0 || after):
 			rest = ""
 			if how == Unchanged {
 				how = TimeDropped
 			}
+		case to == KindTimestamp && after && how == Unchanged:
+			// With a short year too, the text keeps what follows the time: the year
+			// has one correction, and the offset has two.
+			how, rest = OffsetDropped, withoutOffset(rest, st)
 		}
 	}
 	if how == Unchanged {
 		return Unchanged, ""
 	}
 	return how, s[start:digits] + year + s[yearEnd:end] + rest
+}
+
+// withoutOffset returns rest, the end of a timestamp that parseAfterDate read as
+// st, without the offset or the zone that ends it.
+func withoutOffset(rest string, st stamp) string {
+	rest = strings.TrimRight(rest, " \t\n\v\f\r")
+	if st.zone != "" {
+		rest = strings.TrimSuffix(rest, st.zone)
+	} else {
+		rest = strings.TrimSuffix(rest, st.written)
+	}
+	return strings.TrimRight(rest, " \t\n\v\f\r")
 }

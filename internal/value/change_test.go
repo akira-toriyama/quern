@@ -67,8 +67,18 @@ func TestChangeIn(t *testing.T) {
 		{" 2026-12-16 ", DateType, Unchanged, ""},
 		// The digits below a microsecond are left to DuckDB.
 		{"2026-12-16 00:00:00.0000009", DateType, Unchanged, ""},
-		{"2026-12-16T23:00:00-10:00", TimestampType, Unchanged, ""},
+		// What a TIMESTAMP leaves out.
+		{"2026-12-16T23:00:00-10:00", TimestampType, OffsetDropped, "2026-12-16T23:00:00"},
+		{"2026-12-16T00:00:00Z", TimestampType, OffsetDropped, "2026-12-16T00:00:00"},
+		{" 2026/12/16 23:00+00 ", TimestampType, OffsetDropped, "2026/12/16 23:00"},
+		{"2026-12-16 23:00:00.5 +09:00", TimestampType, OffsetDropped, "2026-12-16 23:00:00.5"},
+		{"2026-12-16 23:00:00 Asia/Tokyo", TimestampType, OffsetDropped, "2026-12-16 23:00:00"},
+		{"2026-12-16 (BC) 10:00 UTC", TimestampType, OffsetDropped, "2026-12-16 (BC) 10:00"},
+		{"2026-12-16T23:00:00", TimestampType, Unchanged, ""},
+		{"2026-12-16", TimestampType, Unchanged, ""},
 		{"2026-12-16T23:00:00-10:00", TimestampTZType, Unchanged, ""},
+		// A short year goes first, and keeps the offset: it has one correction.
+		{"26-12-16T23:00:00Z", TimestampType, ShortYear, "2026-12-16T23:00:00Z"},
 		{"10:00:00.5", TimeType, Unchanged, ""},
 		{"2.5", VarcharType, Unchanged, ""},
 	} {
@@ -79,7 +89,7 @@ func TestChangeIn(t *testing.T) {
 		if how == Unchanged || how == Rounded {
 			continue
 		}
-		if again, _ := ChangeIn(instead, c.to); again != Unchanged {
+		if again, _ := ChangeIn(instead, c.to); again != Unchanged && (c.to.Kind != KindTimestamp || how != ShortYear) {
 			t.Errorf("ChangeIn(%q, %s) = %d for what it says to write", instead, c.to, again)
 		}
 		if _, err := Cast(Varchar(instead), VarcharType, c.to, nil); err != nil {

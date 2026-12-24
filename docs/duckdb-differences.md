@@ -32,7 +32,7 @@ A different result is a **change**. Look at those first.
 | [D-017](#d-017-an-array-that-is-cut-off-is-an-error) | An array that is cut off after a comma is an error | stop | the producer was cut off |
 | [D-018](#d-018-a-byte-order-mark-before-an-array-is-skipped) | A byte order mark before an array is skipped | add, change | the input starts with one |
 | [D-019](#d-019-a-key-that-an-object-has-twice-is-always-an-error) | A key that an object has twice is always an error | stop | the column also mixes types |
-| [D-020](#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) | Types that cannot be compared stop before any row is read, and so does a text that the type of the column would change | stop | you write `priority = 'high'` or `priority > '2.5'` for a whole number, or `due > '26-12-16'` |
+| [D-020](#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) | Types that cannot be compared stop before any row is read, and so does a text that the type of the column would change | stop | you write `priority = 'high'` or `priority > '2.5'` for a whole number, `due > '26-12-16'`, or a time with an offset for times without one |
 | [D-021](#d-021-user-is-only-a-column-name) | `user` is only a column name | stop, change, add | no row has the key `user`, or you write `= any(user)` |
 | [D-022](#d-022-coalesce-of-a-date-and-a-text-is-a-text) | `coalesce(due, '-')` works on dates | add | you give a date a default that is not a date |
 | [D-023](#d-023-from-stdintasks-reads-one-place-in-the-input) | `from stdin.tasks` reads one place in the input | add | the rows are inside an outer object |
@@ -59,6 +59,8 @@ A different result is a **change**. Look at those first.
 | [D-044](#d-044-a-comparison-with-a-written-null-is-an-error) | `=`, `<>` and `not in` with a written `NULL` are errors | stop | you write `lane = null` for `lane is null` |
 | [D-045](#d-045-a-backslash-before-a-wildcard-needs-escape) | A `\` before `_` or `%` in a pattern needs `ESCAPE` | stop | you write `title like 'a\_b'` |
 | [D-046](#d-046-a-column-name-in-single-quotes-is-an-error) | A column name in single quotes is an error in a condition | stop | you write `'lane' = 'ready'` |
+| [D-047](#d-047-a-date-is-not-looked-for-among-values-that-mix-types) | A date or a time is not looked for among values that mix types | stop | you write `due = any(marks)`, and `marks` holds `["2026-12-16",1]` |
+| [D-048](#d-048-a-_-between-digits-never-counts-as-a-digit) | A `_` between the digits of a number never counts as a digit | change, add | a text such as `'123456789012345678901_2'` or `'93.85371564_5'` becomes a `DOUBLE` |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -661,8 +663,13 @@ quern   error input-parse
 - It covers a text in the query that the conversion changes: one with a fraction beside whole numbers (`n > '2.5'`), a
   year with fewer than four digits beside dates or times (`due > '26-12-16'`), and, beside dates, a time that is not
   midnight or any time with an offset. The rule is one for `=`, `<`, `in`, `= any(…)` and the like.
+- It covers a time with an offset or the name of a time zone beside times without an offset, also `Z` and `+00:00`:
+  DuckDB leaves the offset out and compares the times as they are written. The query can mean that, or the instant, so
+  the error has no hint and names both: the time without the offset, and `t::timestamptz`, which reads the times of the
+  column in the [time zone](design.md#dates-and-times) of the query.
 - `'2.0'`, `' 2 '`, `'2026/12/16'`, `'2026-1-6'` and `'2026-12-16 00:00:00'` pass, and so does a date beside times:
-  `t <= '2026-12-16'`. So do texts with more digits than the type keeps, such as a time with nanoseconds.
+  `t <= '2026-12-16'`. So do texts with more digits than the type keeps, such as a time with nanoseconds, and an offset
+  beside times that have one.
 - It does not cover a column that is
   [null in every row](#d-010-a-column-that-is-null-in-every-row-fits-every-function), a column that
   [mixes types](#d-013-a-column-that-mixes-types-compares-by-the-other-side), empty input, a text that comes from the
@@ -692,6 +699,14 @@ quern   error type-mismatch
 query   select id from stdin where due >= '2026-12-16T23:00:00Z'
 DuckDB  [{"id":"a"}]
 quern   error type-mismatch
+
+input   [{"id":"a","t":"2026-12-16T10:00:00"},{"id":"b","t":"2026-12-16T14:00:00"}]
+query   select id from stdin where t = '2026-12-16T10:00:00+05:00'
+DuckDB  [{"id":"a"}]
+quern   error type-mismatch
+query   select id from stdin where t::timestamptz = '2026-12-16T10:00:00+05:00'
+DuckDB  [{"id":"b"}]
+quern   [{"id":"b"}]
 ```
 
 ## D-021 `user` is only a column name
@@ -1006,6 +1021,8 @@ quern   error sql-syntax
 - It is an exception to [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side), under which a string that
   is no number stops `v = 10`. Where a text is looked for, or the list holds only texts, D-013 applies: `'10'` finds
   both `10` and `"10"`.
+- A date or a time among such values
+  [stops before any row is read](#d-047-a-date-is-not-looked-for-among-values-that-mix-types).
 
 ```text
 input   [{"id":1,"tags":["a",10]},{"id":2,"tags":[1,10.0]},{"id":3,"tags":["10","b"]}]
@@ -1066,6 +1083,9 @@ quern   [{"t":null}]
 - One such part is the `and` in `(a and b) or a`. Another is the rest of a list after `in`, if the value and one element
   are the same constant. If that `in` is the condition of `WHERE` and the constant stands before the conversion, quern
   runs the query too: `in` stops there at the first element that is equal, as in DuckDB.
+- A side of `and` or `or` that reads no column and is TRUE or FALSE is not such a part: quern takes it out as DuckDB
+  does. If it decides the result, as in `x or true` and `x and false`, the other side is not computed, and a conversion
+  in it does not stop the query.
 
 ```text
 input   [{"id":"r1","x":"2026-01-08"},{"id":"r2","x":"no"}]
@@ -1238,4 +1258,60 @@ quern   error sql-syntax
 query   select id from stdin where 'lane' like 'l%'
 DuckDB  [{"id":"a"},{"id":"b"},{"id":"c"}]
 quern   error sql-syntax
+```
+
+## D-047 A date is not looked for among values that mix types
+
+- Kind: stop
+- Date: 2026-12-24
+- Reason: DuckDB compares the JSON texts of the two sides here. It finds a date only where the input writes it as DuckDB
+  prints it, and never a time that the input writes with a `T`. `= any` and `list_contains` do not agree either: for a
+  value that mixes types and a list of dates, the first finds nothing and the second finds the row.
+- It covers `= any(…)` and `list_contains` where one side is a `DATE`, a `TIME`, a `TIMESTAMP` or a `TIMESTAMPTZ` and the
+  other mixes types: a date that is looked for in a list that mixes types, and a value of a column that mixes types that
+  is looked for in a list of dates. quern stops with `type-mismatch` before it reads a row.
+- For a date in such a list, the hint compares texts: `due::varchar = any(marks)`. For a time there is no hint, because
+  `seen::varchar` is `2026-12-16 10:00:00`, with a space where the input has a `T`. The message says to look for the
+  text that the input has: `'2026-12-16T10:00:00' = any(marks)`. For a value that mixes types, the hint is
+  `try_cast(v as date) = any(dues)`.
+- A text, a number and a boolean are looked for as
+  [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side) and
+  [D-035](#d-035-where-types-are-mixed-a-number-in-a-list-is-found-by-its-value) say.
+
+```text
+input   [{"id":"a","due":"2026-12-16","seen":"2026-12-16T10:00:00","marks":["2026-12-16","2026-12-16T10:00:00",1]},{"id":"b","due":"2026-12-17","seen":"2026-12-17T10:00:00","marks":["x",true]}]
+query   select id from stdin where due = any(marks)
+DuckDB  [{"id":"a"}]
+quern   error type-mismatch, hint select id from stdin where due::varchar = any(marks)
+query   select id from stdin where seen = any(marks)
+DuckDB  []
+quern   error type-mismatch
+
+input   [{"id":"a","v":"2026-12-16","dues":["2026-12-16"]},{"id":"b","v":1,"dues":["2026-12-17"]}]
+query   select id from stdin where v = any(dues)
+DuckDB  []
+quern   error type-mismatch, hint select id from stdin where try_cast(v as date) = any(dues)
+query   select id from stdin where list_contains(dues, v)
+DuckDB  [{"id":"a"}]
+quern   error type-mismatch, hint select id from stdin where list_contains(dues, try_cast(v as date))
+```
+
+## D-048 A `_` between digits never counts as a digit
+
+- Kind: change, add
+- Date: 2026-12-24
+- Reason: a `_` separates the digits of a number, as in `'1_000'::double`, which is 1000 in DuckDB and in quern. In a
+  long number DuckDB 2.0.1 goes wrong: a `_` after the twentieth digit counts as one more digit, so the result is ten
+  times too large, and a `_` after the eighth digit of the fraction is a conversion error.
+- quern gives the number that the text writes, wherever the `_` stands. It covers every conversion of a text to a
+  `DOUBLE`: a cast, and a text in quotes beside a column of that type.
+
+```text
+input   [{"id":"a","s":"123456789012345678901_2"},{"id":"b","s":"93.85371564_5"}]
+query   select id, s::double as d from stdin where id = 'a'
+DuckDB  [{"id":"a","d":1.2345678901234568e22}]
+quern   [{"id":"a","d":1.2345678901234568e+21}]
+query   select id, s::double as d from stdin where id = 'b'
+DuckDB  Conversion Error: Could not convert string '93.85371564_5' to DOUBLE when casting from source column s
+quern   [{"id":"b","d":93.853715645}]
 ```
