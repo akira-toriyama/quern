@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/akira-toriyama/quern/internal/ast"
+	"github.com/akira-toriyama/quern/internal/value"
 )
 
 // Reads returns the names that q may read a column by, over the table that it
@@ -16,7 +17,45 @@ import (
 // have. A part of the tree that this function does not know makes it nil, so
 // that a column cannot go missing without a word.
 func Reads(q *ast.Query, table string) []string {
-	r := reads{names: []string{}, tables: []tableName{{table}}}
+	r := newReads(q, table)
+	if r.all {
+		return nil
+	}
+	return r.names
+}
+
+// Unread returns the names of the columns that every `*` of q leaves out with
+// EXCLUDE and that q has nowhere else, as they are written there. The values of
+// a column with one of these spellings are not needed. Like Reads, it looks
+// nothing up, and in doubt it leaves a name out.
+func Unread(q *ast.Query, table string) []string {
+	r := newReads(q, table)
+	if len(r.excluded) == 0 {
+		return nil
+	}
+	var unread []string
+	for _, name := range r.excluded[0] {
+		is := func(other string) bool { return value.EqualName(other, name) }
+		everywhere := !slices.ContainsFunc(r.excluded[1:], func(names []string) bool { return !slices.Contains(names, name) })
+		if everywhere && !r.row && !slices.ContainsFunc(r.names, is) {
+			unread = append(unread, name)
+		}
+	}
+	return unread
+}
+
+type reads struct {
+	tables []tableName
+	names  []string
+	// all says that q needs every column but those of excluded, which has the
+	// names in the EXCLUDE of each `*` of the table. row says that it needs every
+	// column for another reason.
+	all, row bool
+	excluded [][]string
+}
+
+func newReads(q *ast.Query, table string) *reads {
+	r := &reads{names: []string{}, tables: []tableName{{table}}}
 	if q.From != nil {
 		r.tables, _ = tableNames(q.From, table)
 	}
@@ -31,16 +70,7 @@ func Reads(q *ast.Query, table string) []string {
 			r.expr(x)
 		}
 	}
-	if r.all {
-		return nil
-	}
-	return r.names
-}
-
-type reads struct {
-	tables []tableName
-	names  []string
-	all    bool
+	return r
 }
 
 // table reports whether path is a name of the table and no more.
@@ -53,12 +83,13 @@ func (r *reads) expr(e ast.Expr) {
 	case *ast.Star:
 		if e.Table == nil || r.table(*e.Table) {
 			r.all = true
+			r.excluded = append(r.excluded, r.columns(e.Exclude))
 			return
 		}
 		r.names = append(r.names, e.Table.Name)
 	case *ast.ColumnRef:
 		if r.table(e.Path...) {
-			r.all = true
+			r.all, r.row = true, true
 			return
 		}
 		// The first name is a column, or else it is a table and the second one is.
@@ -100,8 +131,20 @@ func (r *reads) expr(e ast.Expr) {
 	case *ast.Call:
 		r.exprs(e.Args...)
 	default:
-		r.all = true
+		r.all, r.row = true, true
 	}
+}
+
+// columns returns the columns that an EXCLUDE names, alone or after the table.
+func (r *reads) columns(refs []*ast.ColumnRef) []string {
+	var names []string
+	for _, ref := range refs {
+		last := len(ref.Path) - 1
+		if last == 0 || r.table(ref.Path[:last]...) {
+			names = append(names, ref.Path[last].Name)
+		}
+	}
+	return names
 }
 
 func (r *reads) exprs(list ...ast.Expr) {

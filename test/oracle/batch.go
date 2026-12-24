@@ -40,7 +40,7 @@ func (d *DuckDB) RunAll(ctx context.Context, queries []Query) ([]*Result, error)
 	}
 
 	// One thread: the queries are small, and the caller runs several processes.
-	cmd := exec.CommandContext(ctx, d.bin, append(session(), "-cmd", "set threads=1")...)
+	cmd := exec.CommandContext(ctx, d.bin, append(session(Zone), "-cmd", "set threads=1")...)
 	cmd.Dir = d.Root
 	cmd.Stdin = script
 	var stdout, stderr bytes.Buffer
@@ -85,7 +85,12 @@ const mark = "@"
 // its DESCRIBE after a mark. The inputs go to files in dir.
 func (d *DuckDB) script(dir string, queries []Query) (io.Reader, error) {
 	var b bytes.Buffer
+	zone := Zone
 	for i, q := range queries {
+		if q.zone() != zone {
+			zone = q.zone()
+			fmt.Fprintf(&b, "set TimeZone='%s';\n", zone)
+		}
 		if i == 0 || q.Input != queries[i-1].Input || q.JSON != queries[i-1].JSON || q.DefaultReader != queries[i-1].DefaultReader {
 			path := d.abs(q.Input)
 			if q.Input == "" {

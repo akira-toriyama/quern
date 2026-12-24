@@ -10,6 +10,7 @@ package quern
 
 import (
 	"io"
+	"slices"
 	"time"
 
 	"github.com/akira-toriyama/quern/internal/ast"
@@ -19,6 +20,7 @@ import (
 	"github.com/akira-toriyama/quern/internal/fn"
 	"github.com/akira-toriyama/quern/internal/load"
 	"github.com/akira-toriyama/quern/internal/parse"
+	"github.com/akira-toriyama/quern/internal/plan"
 	"github.com/akira-toriyama/quern/internal/render"
 	"github.com/akira-toriyama/quern/internal/value"
 )
@@ -35,52 +37,100 @@ type Warning = diag.Warning
 // Input is the name a query gives the JSON it reads: `select … from stdin`.
 const Input = "stdin"
 
-// Options are the settings of one Run. There are none yet.
-type Options struct{}
+// Options are the settings of one Run.
+type Options struct {
+	// Zone is the time zone in which a time without an offset is read and a
+	// computed time is printed. nil is UTC.
+	Zone *time.Location
+
+	// limit is load.Options.Limit, for the tests.
+	limit int64
+}
 
 // Result is what a query returned.
 type Result struct {
 	// Warnings are in the order the stages raised them.
 	Warnings []Warning
+	// Rows is the number of rows in the result, Matched is what it was before
+	// LIMIT and OFFSET, and Read is the number of rows of the input.
+	Rows, Matched, Read int
+	// Limit and Offset are those of the query. Without them, HasLimit is false
+	// and Offset is 0.
+	Limit, Offset int64
+	HasLimit      bool
+
+	// zoneUsed says that a time was read or converted in the time zone.
+	zoneUsed bool
 	table    value.Table
+	query    *ast.Query
+	plan     *plan.Query
 }
 
-// Rows is the number of rows in the result.
-func (r *Result) Rows() int { return len(r.table.Rows) }
+// Format says how a result is written. The zero value is tab-separated lines,
+// the column names first.
+type Format = render.Format
 
-// WriteTSV writes the result as tab-separated lines, the column names first.
-func (r *Result) WriteTSV(w io.Writer) error {
-	_, err := render.TSV(w, r.table)
-	return err
+// Output is a result as text that is not written yet, with what the text does
+// not say. Its ZoneUsed covers the query as well.
+type Output = render.Output
+
+// Render makes the text of the result. The error is that JSON cannot have two
+// columns of one name.
+func (r *Result) Render(f Format) (*Output, error) {
+	if f.JSON {
+		if err := bind.DuplicateColumn(r.query, r.plan); err != nil {
+			return nil, err
+		}
+	}
+	out := render.Render(r.table, f)
+	out.ZoneUsed = out.ZoneUsed || r.zoneUsed
+	return out, nil
 }
 
 // Run reads all of input as JSON and runs sql over it. The SQL is parsed
 // first, so a query that cannot be read fails without reading the input.
-func Run(input io.Reader, sql string, _ Options) (*Result, error) {
+func Run(input io.Reader, sql string, opts Options) (*Result, error) {
 	query, err := parse.Parse(sql)
 	if err != nil {
 		return nil, err
 	}
-	in, err := load.Read(input, load.Options{Place: place(query), Columns: bind.Reads(query, Input)})
+	rows := place(query)
+	in, err := load.Read(input, load.Options{
+		Place:   rows,
+		Columns: bind.Reads(query, Input),
+		Exclude: bind.Unread(query, Input),
+		Limit:   opts.limit,
+	})
 	if err != nil {
 		return nil, err
 	}
 	if in.NoPlace != nil {
 		return nil, bind.PlaceNotFound(query, in.NoPlace.Depth, in.NoPlace.Keys)
 	}
-	// TZ, or else the zone of the machine: a time without an offset in the query
-	// is read in it, and a computed time is printed in it.
-	in.Table.Zone = time.Local
-	src := bind.Source{Name: Input, Columns: in.Table.Columns, Names: in.Names, Open: in.Open, Zone: in.Table.Zone}
-	bound, warnings, err := bind.Bind(query, src, fn.Builtins())
+	src := bind.Source{Name: Input, Columns: in.Table.Columns, Names: in.Names, Open: in.Open, Zone: opts.Zone}
+	bound, unchecked, err := bind.Bind(query, src, fn.Builtins())
 	if err != nil {
 		return nil, err
 	}
-	table, more, err := exec.Run(bound, in.Table)
+	read := len(in.Table.Rows)
+	res, err := exec.Execute(bound, in.Table, opts.Zone)
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Warnings: append(warnings, more...), table: table}, nil
+	out := &Result{
+		Warnings: slices.Concat(in.Warnings(rows), unchecked, res.Warnings),
+		Rows:     len(res.Table.Rows),
+		Matched:  res.Matched,
+		Read:     read,
+		zoneUsed: res.ZoneUsed,
+		table:    res.Table,
+		query:    query,
+		plan:     bound,
+	}
+	if l := res.Limit; l != nil {
+		out.Limit, out.HasLimit, out.Offset = l.Count, l.HasCount, l.Offset
+	}
+	return out, nil
 }
 
 // place is the way to the rows in `from stdin.data.items`. Names after another

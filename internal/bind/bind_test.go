@@ -638,3 +638,116 @@ func TestReads(t *testing.T) {
 		}
 	})
 }
+
+func TestUnread(t *testing.T) {
+	cases := []struct {
+		sql  string
+		want []string
+	}{
+		{"select * exclude (big, stdin.Large) from stdin", []string{"big", "Large"}},
+		{"select t.* exclude (big, t.large) from stdin as t", []string{"big", "large"}},
+		{"select id, stdin.* exclude (big) from stdin where id > 1", []string{"big"}},
+		{"select tasks.* exclude (big, tasks.large, stdin.tasks.id) from stdin.tasks", []string{"big", "large", "id"}},
+		{"select * exclude (big, id) from stdin.tasks where stdin.tasks.big > 1", []string{"id"}},
+		{"select * exclude (big, large), * exclude (large, id) from stdin", []string{"large"}},
+		{"select * exclude (big), * from stdin", nil},
+		{"select * exclude (big) from stdin where BIG is null", nil},
+		{"select * exclude (big) from stdin order by stdin.big.n", nil},
+		{"select * exclude (big), len(big) as n from stdin", nil},
+		{"select * exclude (big), stdin from stdin", nil},
+		{"select facet.* exclude (big) from stdin", nil},
+		{"select * exclude (main.stdin.big) from stdin", nil},
+		{"select * from stdin", nil},
+		{"select id from stdin", nil},
+	}
+	for _, c := range cases {
+		t.Run(c.sql, func(t *testing.T) {
+			q, err := parse.Parse(c.sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := Unread(q, "stdin"); !slices.Equal(got, c.want) {
+				t.Errorf("Unread = %#v, want %#v", got, c.want)
+			}
+		})
+	}
+}
+
+// A column that Unread names is not loaded, and EXCLUDE still finds it.
+func TestBind_ExcludeOfAColumnThatIsNotLoaded(t *testing.T) {
+	src := stdin(field("ID", value.BigIntType), field("n", value.BigIntType))
+	src.Names = []string{"id", "ID", "n", "big"}
+	q, _, err := bindSQL(t, "select * exclude (id, BIG) from stdin", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, col := range q.Root.Columns() {
+		got = append(got, col.Name)
+	}
+	if want := []string{"ID", "n"}; !slices.Equal(got, want) {
+		t.Errorf("columns = %q, want %q", got, want)
+	}
+	const wrong = "select * exclude (big, «bigg») from stdin"
+	_, _, err = bindSQL(t, unmarked(wrong), src)
+	checkError(t, err, wrong, diag.ColumnNotFound, "EXCLUDE names bigg, which is not in the *", "", []string{"big", "id"})
+}
+
+// Every hint is a query that has no two columns of one name.
+func TestDuplicateColumn(t *testing.T) {
+	object := value.StructOf(field("value", value.BigIntType), field("a b", value.BigIntType))
+	src := stdin(field("id", value.VarcharType), field("ID", value.VarcharType), field("n", value.BigIntType), field("before", object), field("after", object))
+	cases := []struct {
+		// sql has « and » around the column that the error is about.
+		sql, name, hint string
+	}{
+		{"select before.value, «after.value» from stdin", "value", "select before.value as before_value, after.value as after_value from stdin"},
+		{"select id,\n  «id» from stdin where n = 1", "id", "select id, id as id_2 from stdin where n = 1"},
+		{"select id, «stdin.id» from stdin", "id", "select id, stdin.id as stdin_id from stdin"},
+		{"select n as x, «id» as x, id as x_2 from stdin limit 1", "x", "select n as x_3, id as x, id as x_2 from stdin limit 1"},
+		{"select lower(id), «lower(id)» from stdin", `"lower(id)"`, `select lower(id), lower(id) as "lower(id)_2" from stdin`},
+		{"select id, «* exclude (ID)» from stdin", "id", "select id as id_2, * exclude (ID) from stdin"},
+		{"select * exclude (before), «id» from stdin order by n", "id", "select * exclude (before), id as id_2 from stdin order by n"},
+		{"select before.*, «after.* exclude (\"a b\")» from stdin", "value", "select before.*, after.\"value\" as after_value from stdin"},
+		{"select before.* exclude (\"a b\"), «after.*» from stdin", "value", "select before.* exclude (\"a b\"), after.* exclude (\"value\"), after.\"value\" as after_value from stdin"},
+		{"select * exclude (id, ID, before), «* exclude (id, after)» from stdin", "n", "select * exclude (id, ID, before), * exclude (id, after, n), n as n_2 from stdin"},
+		// ORDER BY id means the alias, and 3 the third column.
+		{"select n as id, «* exclude (ID)» from stdin order by id", "id", "select n as id, * exclude (ID, id), id as id_2 from stdin order by id"},
+		{"select before.* exclude (\"a b\"), «after.*» from stdin order by 3", "value", "select before.* exclude (\"a b\"), after.\"value\" as after_value, after.\"a b\" from stdin order by 3"},
+		{"select n as x, «id» as x from stdin where x = 'a'", "x", "select n as x_2, id as x from stdin where x = 'a'"},
+		// id_2 is a name of the query already, so it is not the new one.
+		{"select id, «id», n > 1 as id_2 from stdin order by id_2", "id", "select id, id as id_3, n > 1 as id_2 from stdin order by id_2"},
+	}
+	for _, c := range cases {
+		t.Run(c.sql, func(t *testing.T) {
+			sql := unmarked(c.sql)
+			duplicate := func(sql string) error {
+				q, err := parse.Parse(sql)
+				if err != nil {
+					t.Fatalf("%s: %v", sql, err)
+				}
+				bound, _, err := Bind(q, src, fn.Builtins())
+				if err != nil {
+					t.Fatalf("%s: %v", sql, err)
+				}
+				return DuplicateColumn(q, bound)
+			}
+			checkError(t, duplicate(sql), c.sql, diag.DuplicateColumn,
+				"--json cannot write two columns named "+c.name+": a JSON object keeps one value for each name, and most readers keep only the last", c.hint, nil)
+			if err := duplicate(c.hint); err != nil {
+				t.Errorf("the hint has the error too: %v", err)
+			}
+		})
+	}
+	q, err := parse.Parse("select id, ID, before.value from stdin order by id limit 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound, _, err := Bind(q, src, fn.Builtins())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := DuplicateColumn(q, bound); err != nil {
+		t.Errorf("error = %v for names that differ in case, want none", err)
+	}
+}

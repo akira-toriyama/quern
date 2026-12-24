@@ -38,6 +38,10 @@ var knownZones = sync.OnceValue(func() map[string]string {
 // same few names up in every row.
 var loadedZones sync.Map
 
+// Zone returns the time zone that DuckDB takes name for. The command line reads
+// the name of the time zone of a query with it.
+func Zone(name string) (*time.Location, bool) { return zoneNamed(name) }
+
 // zoneNamed returns the time zone that DuckDB takes name for, as
 // GetTimeZoneInternal in its extension/icu/icu_extension.cpp finds it.
 func zoneNamed(name string) (*time.Location, bool) {
