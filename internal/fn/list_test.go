@@ -174,8 +174,12 @@ func TestOfOneType(t *testing.T) {
 		{value.Null, value.BigIntType, value.JSON("1"), value.JSONType, number, "NULL", 0},
 	} {
 		elems, x := OfOneType(c.list, c.x, value.ListOf(c.elem), c.xType, c.common)
-		if got := contains(elems, x); got.Text() != c.contains && !(got.IsNull() && c.contains == "NULL") {
-			t.Errorf("%s in the %s[] %s = %s, want %s", c.x.Text(), c.elem, c.list.Text(), got.Text(), c.contains)
+		got := "NULL"
+		if v := contains(elems, x); !v.IsNull() {
+			got = v.Text()
+		}
+		if got != c.contains {
+			t.Errorf("%s in the %s[] %s = %s, want %s", c.x.Text(), c.elem, c.list.Text(), got, c.contains)
 		}
 		if !elems.IsNull() && len(elems.Elems()) != c.elems {
 			t.Errorf("%s in the %s[] %s: %d elements are left, want %d", c.x.Text(), c.elem, c.list.Text(), len(elems.Elems()), c.elems)

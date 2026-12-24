@@ -10,16 +10,16 @@ import "strings"
 type Change uint8
 
 const (
-	// Unchanged: the value is the one that the string shows.
+	// Unchanged is a value that is the one that the string shows.
 	Unchanged Change = iota
-	// Rounded: the string is a number with a fraction and the type holds whole
-	// numbers, so '2.5' is 3.
+	// Rounded is a number with a fraction for a type that holds whole numbers, so
+	// '2.5' is 3.
 	Rounded
-	// ShortYear: the year has less than four digits, so '26-12-16' is in the
-	// year 26.
+	// ShortYear is a date whose year has less than four digits, so '26-12-16' is in
+	// the year 26.
 	ShortYear
-	// TimeDropped: the string is a date with an offset or with a time that is not
-	// midnight, and the type is DATE.
+	// TimeDropped is a date with an offset, or with a time that is not midnight, for
+	// the type DATE.
 	TimeDropped
 )
 
