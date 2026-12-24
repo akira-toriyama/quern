@@ -90,13 +90,17 @@ func bindLen(args []Operand) (*Impl, error) {
 // bindListContains brings the elements and the value to one type as DuckDB does:
 // to the type that a list of both would have. Where the elements or the value mix
 // types, a text is compared as a text (D-013 in docs/duckdb-differences.md), and a
-// number or a boolean only with its own type (D-035).
+// number or a boolean only with its own type (D-035). A quoted string is a DOUBLE
+// where DuckDB reads it as one (besideDouble).
 func bindListContains(args []Operand) (*Impl, error) {
 	const want = "write list_contains(list, value)"
 	if len(args) != 2 {
 		return nil, refuse("list_contains", want, args)
 	}
 	list, elem := args[0].Type, args[1].Type
+	if list.Kind == value.KindList {
+		elem = besideDouble(args[1], *list.Elem)
+	}
 	impl := &Impl{Result: value.BooleanType}
 	switch list.Kind {
 	case value.KindNull:

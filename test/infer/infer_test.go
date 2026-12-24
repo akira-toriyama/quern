@@ -19,6 +19,10 @@
 // docs/duckdb-differences.md that says why not. Then duckdb has them, or
 // duckdb_error has the class of the error with which DuckDB refuses the input.
 //
+// TestQuern also checks the mark of a HUGEINT that DuckDB has as a DOUBLE
+// (value.Type.DoubleInDuckDB) against these types: the mark is on a HUGEINT
+// exactly where the case says that DuckDB has a DOUBLE.
+//
 // TestQuern needs no DuckDB. TestDuckDB carries the build tag parity, and
 // scripts/parity.sh runs it. DuckDB has the settings of the oracle there, which
 // read objects as quern does. Only the cases of D-012, which is that difference,
@@ -37,6 +41,7 @@ import (
 	"testing"
 
 	"github.com/akira-toriyama/quern/internal/load"
+	"github.com/akira-toriyama/quern/internal/value"
 )
 
 // root is the root of the repository.
@@ -120,14 +125,51 @@ func TestQuern(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var got []string
+		var got, marked []string
 		for _, col := range in.Table.Columns {
 			got = append(got, col.Name+" "+col.Type.String())
+			marked = append(marked, col.Name+" "+asDuckDB(col.Type).String())
 		}
 		if !slices.Equal(got, c.Types) {
 			t.Error(unlike("quern", got, c.Types))
 		}
+		// The mark on a HUGEINT says that DuckDB has a DOUBLE there, so with it the
+		// types are those of DuckDB. A case of another difference has other types
+		// in DuckDB for the reason of that difference.
+		want := c.Types
+		switch c.Differs {
+		case "":
+		case wholeNumbers:
+			want = c.DuckDB
+		default:
+			return
+		}
+		if !slices.Equal(marked, want) {
+			t.Error(unlike("quern, with a DOUBLE for each HUGEINT that it marks as one of DuckDB,", marked, want))
+		}
 	})
+}
+
+// wholeNumbers is the listed difference that the mark of a HUGEINT follows.
+const wholeNumbers = "D-011"
+
+// asDuckDB returns the type t with a DOUBLE in each place where it has a HUGEINT
+// that DuckDB has as a DOUBLE.
+func asDuckDB(t value.Type) value.Type {
+	if t.DoubleInDuckDB {
+		return value.DoubleType
+	}
+	for _, part := range []**value.Type{&t.Elem, &t.Key} {
+		if *part != nil {
+			inner := asDuckDB(**part)
+			*part = &inner
+		}
+	}
+	t.Fields = slices.Clone(t.Fields)
+	for i := range t.Fields {
+		t.Fields[i].Type = asDuckDB(t.Fields[i].Type)
+	}
+	return t
 }
 
 // unlike says how the columns that a program gives differ from those of a case.

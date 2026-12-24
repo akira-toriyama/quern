@@ -1,6 +1,8 @@
 package fn
 
 import (
+	"slices"
+
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/value"
 )
@@ -47,8 +49,16 @@ func coalesce(args Args) (value.Value, error) {
 }
 
 // mixArgs returns the type that all of args have together, from the first to
-// the last, as DuckDB does.
+// the last, as DuckDB does. A quoted string beside a HUGEINT that DuckDB has as
+// a DOUBLE counts as what it is there (besideDouble).
 func mixArgs(args []Operand) (value.Type, error) {
+	if at := slices.IndexFunc(args, func(a Operand) bool { return a.Type.DoubleInDuckDB }); at >= 0 {
+		beside := slices.Clone(args)
+		for i := range beside {
+			beside[i].Type = besideDouble(beside[i], args[at].Type)
+		}
+		args = beside
+	}
 	common := args[0].Type
 	for _, a := range args[1:] {
 		mixed, ok := value.MixType(common, a.Type)
@@ -61,6 +71,18 @@ func mixArgs(args []Operand) (value.Type, error) {
 		common = value.VarcharType
 	}
 	return common, nil
+}
+
+// besideDouble returns the type of the argument a beside a value of the type
+// other: DOUBLE for a quoted string that DuckDB reads as one there
+// (value.DoubleBeside), and else its own.
+func besideDouble(a Operand, other value.Type) value.Type {
+	if a.Type.Kind == value.KindStringLiteral && a.Const != nil {
+		if _, ok := value.DoubleBeside(a.Const.Str(), other); ok {
+			return value.DoubleType
+		}
+	}
+	return a.Type
 }
 
 // datesAsText reports whether the values are texts because a date, a time or a

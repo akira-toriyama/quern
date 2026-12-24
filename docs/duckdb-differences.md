@@ -336,7 +336,7 @@ quern   [{"id":"a"}]
 ## D-011 Whole numbers keep every digit below 2^127
 
 - Kind: change, add
-- Date: 2026-12-22, and 2026-12-23 for the comparison with a decimal number
+- Date: 2026-12-22, 2026-12-23 for the comparison with a decimal number, and 2026-12-25 for the two kinds of `HUGEINT`
 - Reason: large whole numbers in JSON are ids. DuckDB rounds the whole column when one value is 2^64 or more, or below
   -2^63, and different ids become equal.
 - A column of whole numbers is a `BIGINT` in the same cases as in DuckDB, and otherwise a `HUGEINT`. A column with a
@@ -344,8 +344,19 @@ quern   [{"id":"a"}]
   [become equal](limits.md#numbers).
 - A `HUGEINT` and a `DECIMAL`, such as `0.5` in the query, are compared without rounding. DuckDB converts both to a
   `DECIMAL` of 38 digits, and stops if a value does not fit.
+- A `HUGEINT` column is one of two kinds: a `HUGEINT` in DuckDB too, or a `DOUBLE` in DuckDB, because a value is 2^64
+  or more, or below -2^63. A column of the second kind gives the result of that `DOUBLE` wherever a `HUGEINT` would
+  give another one. A text with a fraction beside it is not rounded to a whole number: `n > '0.5'` compares with 0.5,
+  and `n = s` compares a text of the input as the number that it shows. `coalesce(n, 0.5)` and `coalesce(n, '0.5')`
+  are a `DOUBLE`. `n < ok` and `coalesce(n, ok)` are errors for a `BOOLEAN`. Beside a whole number, both kinds keep
+  every digit.
 
 ```text
+input   [{"n":10000000000000000000000000000000000000},{"n":1},{"n":0}]
+query   select n from stdin where n > '0.5'
+DuckDB  [{"n":1e37},{"n":1.0}]
+quern   [{"n":10000000000000000000000000000000000000},{"n":1}]
+
 input   [{"id":18446744073709551617,"x":1},{"id":18446744073709551616,"x":2},{"id":5,"x":3}]
 query   select x from stdin where id = 18446744073709551617
 DuckDB  [{"x":1},{"x":2}]
@@ -673,7 +684,8 @@ quern   error input-parse
   column in the [time zone](design.md#dates-and-times) of the query.
 - `'2.0'`, `' 2 '`, `'2026/12/16'`, `'2026-1-6'` and `'2026-12-16 00:00:00'` pass, and so does a date beside times:
   `t <= '2026-12-16'`. So do texts with more digits than the type keeps, such as a time with nanoseconds, and an offset
-  beside times that have one.
+  beside times that have one. A text with a fraction passes beside whole numbers that DuckDB reads as a `DOUBLE`
+  ([D-011](#d-011-whole-numbers-keep-every-digit-below-2127)): it is compared as that fraction.
 - It does not cover a column that is
   [null in every row](#d-010-a-column-that-is-null-in-every-row-fits-every-function), a column that
   [mixes types](#d-013-a-column-that-mixes-types-compares-by-the-other-side), empty input, a text that comes from the

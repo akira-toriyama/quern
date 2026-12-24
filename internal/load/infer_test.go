@@ -166,13 +166,49 @@ func TestHugeInt(t *testing.T) {
 	}
 	for text, want := range map[string]numberSet{
 		"9223372036854775807": notNegative, "9223372036854775808": notNegative | pastBigInt,
-		"-9223372036854775808": negative, "-9223372036854775809": negative | pastBigInt, "-0": negative,
-		"170141183460469231731687303715884105727": notNegative | pastBigInt, "170141183460469231731687303715884105728": double,
-		"-170141183460469231731687303715884105728": negative | pastBigInt, "-170141183460469231731687303715884105729": double,
+		"18446744073709551615": notNegative | pastBigInt, "18446744073709551616": notNegative | pastBigInt | past64Bits,
+		"-9223372036854775808": negative, "-9223372036854775809": negative | pastBigInt | past64Bits, "-0": negative,
+		"170141183460469231731687303715884105727": notNegative | pastBigInt | past64Bits, "170141183460469231731687303715884105728": double,
+		"-170141183460469231731687303715884105728": negative | pastBigInt | past64Bits, "-170141183460469231731687303715884105729": double,
 		"1.0": double, "1e3": double, "NaN": double, "-Infinity": double,
 	} {
 		if got := numberOf(text); got != want {
 			t.Errorf("numberOf(%s) = %b, want %b", text, got, want)
+		}
+	}
+}
+
+// A place of whole numbers is a DOUBLE in DuckDB as soon as one of them is
+// outside 64 bits. Here it is a HUGEINT with the mark of that, in a column, in
+// a field and in a list. The answers of DuckDB are in testdata/infer/numbers.json.
+func TestRead_HugeIntThatDuckDBHasAsDouble(t *testing.T) {
+	for _, c := range []struct {
+		values string
+		want   bool
+	}{
+		{`5, 1`, false}, // a BIGINT
+		{`-5, 1`, false},
+		{`18446744073709551615, 1`, false},
+		{`-9223372036854775808, 9223372036854775808`, false},
+		{`18446744073709551616, 1`, true},
+		{`1, null, 18446744073709551616`, true},
+		{`-9223372036854775809, 1`, true},
+		{`10000000000000000000000000000000000000, 1, 0`, true},
+		{`18446744073709551616, 0.5`, false}, // a DOUBLE
+	} {
+		var rows []string
+		for v := range strings.SplitSeq(c.values, ", ") {
+			rows = append(rows, `{"n":`+v+`,"o":{"n":`+v+`},"l":[`+v+`]}`)
+		}
+		in := load(t, "["+strings.Join(rows, ",")+"]", Options{})
+		n, o, l := in.Table.Columns[0].Type, in.Table.Columns[1].Type, in.Table.Columns[2].Type
+		for name, typ := range map[string]value.Type{"the column": n, "the field": o.Fields[0].Type, "the element": *l.Elem} {
+			if typ.DoubleInDuckDB != c.want {
+				t.Errorf("%s: %s is a %s with the mark %t, want %t", c.values, name, typ, typ.DoubleInDuckDB, c.want)
+			}
+			if c.want && typ.Kind != value.KindHugeInt {
+				t.Errorf("%s: %s is a %s, want a HUGEINT", c.values, name, typ)
+			}
 		}
 	}
 }
