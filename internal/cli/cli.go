@@ -98,6 +98,7 @@ const outputHelp = `Output:
   The result goes to stdout as tab-separated lines, the column names first. NULL is written \N. An array
   or an object is JSON on one line. In any other value, a tab, a newline or a backslash is written \t, \n
   or \\. A value that the query does not change is printed as the input wrote it.
+  In a column that holds both "10" and 10, the text keeps its quotes.
 
 Notes:
   These lines are on stderr, before the first line of the result:
@@ -116,7 +117,7 @@ Notes:
         if something else about the result is easy to miss. The kinds:
         rows-dropped-by-null  a NULL made a condition drop rows that were probably meant to stay
         no-rows-matched       no row passed where; it names the values that the column does have
-        compared-as-text      numbers or dates in a text column were compared as text
+        compared-as-text      numbers or dates in a text column were compared or sorted as text
         columns-unchecked     the input has no rows, so nothing checked the column names
         input-empty           the input has no bytes: the command before the pipe may have failed
         input-null            the input is only null, which is read as no rows

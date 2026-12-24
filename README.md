@@ -60,7 +60,7 @@ are not the same:
    `quern --help` lists what it can run. All other SQL of DuckDB stops with `unsupported-syntax` and never gives another
    result.
 3. **quern is not a database.** It reads one input into memory, opens no files and has no tables of its own.
-   The page on the limits says what to do instead.
+   [The page on the limits](docs/limits.md) says what to do instead.
 
 [docs/examples.md](docs/examples.md) shows the queries that are easy to get wrong, each with its input and its output.
 
