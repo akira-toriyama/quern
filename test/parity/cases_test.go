@@ -28,6 +28,7 @@ type parityCase struct {
 	Input   jsontext.Value `json:"input"`
 	Schema  jsontext.Value `json:"schema"`
 	SQL     string         `json:"sql"`
+	Zone    string         `json:"zone"`
 	Expect  string         `json:"expect"`
 	Then    string         `json:"then"`
 	Error   string         `json:"error"`
@@ -74,7 +75,7 @@ const objectFields = "D-012"
 
 // query is the case as the oracle takes it.
 func (c *parityCase) query() oracle.Query {
-	q := oracle.Query{SQL: c.SQL, DefaultReader: c.difference() == objectFields}
+	q := oracle.Query{SQL: c.SQL, Zone: c.Zone, DefaultReader: c.difference() == objectFields}
 	if c.Input.Kind() == jsontext.KindString {
 		var path string
 		// The value is a valid JSON string, because the decoder read it.
