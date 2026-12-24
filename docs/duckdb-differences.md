@@ -815,14 +815,14 @@ quern   [{"id":1}]
 
 - Kind: stop
 - Date: 2026-12-23
-- Reason: DuckDB takes both without a word, and the result looks like a pattern that does not match. Its
-  `regexp_extract` gives an empty text for a group that is not there, where `regexp_extract_all` is an error. The option
-  `m` or `n` does not make `^` and `$` match at every line, as it does in PostgreSQL and Python: it only keeps `.` from
-  matching a line break, which is so without it.
+- Reason: DuckDB reports neither mistake, and the result looks like a pattern that does not match. Its
+  `regexp_extract` gives an empty text for a group that is not there, where `regexp_extract_all` is an error. In
+  PostgreSQL the options `m` and `n` make `^` and `$` match at every line. In DuckDB they only keep `.` from matching a
+  line break, which is so without them.
 - quern counts the groups if the query contains both the pattern and the number. A pattern from the input gives an empty
   text, as in DuckDB.
-- `(?m)` at the start of the pattern matches at every line in both. The option `p` passes, because it means the same in
-  PostgreSQL.
+- `(?m)` at the start of the pattern matches at every line in both. The option `p` passes, because it leaves
+  `^` and `$` as they are in PostgreSQL too.
 
 ```text
 input   [{"id":1,"title":"fix: tab"}]

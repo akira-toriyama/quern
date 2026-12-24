@@ -90,7 +90,8 @@ Decided on 2026-12-18.
   reads [arrays of objects one after another](duckdb-differences.md#d-016-arrays-of-objects-one-after-another-give-all-their-elements)
   as one table (2026-12-22).
 - `from stdin.tasks` reads [one place in the input](duckdb-differences.md#d-023-from-stdintasks-reads-one-place-in-the-input)
-  as the table (2026-12-23). quern never opens an outer object without being asked.
+  as the table (2026-12-23), and `tasks.id` is then a column of it. quern never opens an outer object without being
+  asked.
 - An input of any size is read, also as one object. The query stops with `input-too-large` when the values of the
   columns that it uses take more than 1.5 GB of memory, or when a row holds arrays and objects nested more than 126
   levels deep, which is the limit of DuckDB (2026-12-23). With 1.5 GB, reading most inputs takes about 2 GB. Printing a
@@ -128,7 +129,7 @@ stage 3 is v0.3.0. The order follows how often past `jq` expressions needed each
 |---|---|
 | 1. Filter and print | `SELECT` (columns, `*`, `* exclude (…)`, aliases, a condition as a column), `FROM stdin` and `FROM stdin.<place>`, `WHERE` (comparisons, `AND`, `OR`, `NOT`, `IN`, `IS NULL`, `IS [NOT] TRUE`, `IS [NOT] FALSE`, `IS DISTINCT FROM`, `LIKE`, `ILIKE`), `ORDER BY`, `LIMIT`, `coalesce`. `.field` and `[1]` reach into nested values, and a nested value can be printed as it is. For lists: `= any(list)`, `list_contains`, `len`. For types: `cast`, `::` and `try_cast` to `date`, `timestamp`, `timestamptz` and `varchar`, and `strptime` and `try_strptime`. |
 | 2. Count and group | `count`, `sum`, `min`, `max`, `avg`, `list`, `string_agg`, `filter (where …)`, `GROUP BY`, `GROUP BY ALL`, `HAVING`, `DISTINCT`, `ORDER BY ALL` |
-| 3. Unnest and reach inside | `unnest`, `left join unnest(…) on true`, `from (select …)`, `WITH`, `exists` and scalar subqueries that read an `unnest`, list comprehensions, `list_filter` and `list_transform` with `lambda x: …`, `list_sum`, `list_min`, `list_max`, `list_sort`, `array_to_string`, `json_each`, `json_keys`, `json_type`, `json_extract_string`, `->`, `->>`, `to_json` |
+| 3. Unnest and reach inside | `unnest`, `left join unnest(…) on true`, `from (select …)`, `WITH`, `exists` and scalar subqueries that read an `unnest`, list comprehensions, `list_filter` and `list_transform` with `lambda x: …`, `list_sum`, `list_min`, `list_max`, `list_sort`, `list_distinct`, `array_to_string`, `json_each`, `json_keys`, `json_type`, `json_extract_string`, `->`, `->>`, `to_json` |
 | 4. Strings and conditions | `CASE`, string functions, regular expressions, date and time arithmetic |
 | 5. Combine rows | `JOIN`, `in (select …)`, `distinct on`, `row_number() over` |
 
