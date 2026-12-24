@@ -414,6 +414,14 @@ func TestCondition(t *testing.T) {
 		{"null in ('7', 'zz', '2.5', '9', 'no'::bigint::varchar)", in(lit(nil), lit("7"), lit("zz"), lit("2.5"), lit("9"), noNumber), fails},
 		{"null in ('7', 'zz', '2.5', '9', x::bigint::varchar)", in(lit(nil), lit("7"), lit("zz"), lit("2.5"), lit("9"), cast(xBig, value.VarcharType)), ""},
 		{"null like x::bigint::varchar", &plan.Like{X: lit(nil), Pattern: cast(xBig, value.VarcharType)}, ""},
+		// So is what stands after a NULL that has the type of the other operand, which
+		// the binder makes of a written NULL and of nc.owner in a column of nulls.
+		{"null < x::bigint", cmp(lit(value.Null, value.BigIntType), plan.Lt, xBig), ""},
+		{"id = 'r1' or null <> x::bigint", or(is("r1"), cmp(lit(value.Null, value.BigIntType), plan.Ne, xBig)), "r1"},
+		{"null not like x::bigint::varchar", &plan.Like{X: lit(value.Null, value.VarcharType), Pattern: cast(xBig, value.VarcharType), Negated: true}, ""},
+		{"null::bigint in (2, x::bigint)", in(lit(value.Null, value.BigIntType), lit(2), xBig), ""},
+		{"null is not distinct from x::bigint", cmp(lit(value.Null, value.BigIntType), plan.NotDistinct, xBig), fails},
+		{"id = 'r1' or null::bigint in (2, x::bigint)", or(is("r1"), in(lit(value.Null, value.BigIntType), lit(2), xBig)), fails},
 		// An IN after such a value computes every entry, if it is not in the first
 		// side of an AND or OR.
 		{"null in (2, x::bigint) or id = 'r1'", or(in(lit(nil), lit(2), xBig), is("r1")), "r1"},

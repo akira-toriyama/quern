@@ -339,5 +339,74 @@
     "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
     "sql": "select id from stdin where l[1] = x::date",
     "expect": "same"
+  },
+  {
+    "name": "place-in-a-null-column-before-a-constant-that-fails",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id from stdin where nc.owner = cast('zz' as date)::varchar",
+    "expect": "same"
+  },
+  {
+    "name": "element-of-a-null-column-before-a-conversion-that-fails",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id, nc[1] <> x::date::varchar as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "place-in-a-null-column-like-a-pattern-that-fails",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id from stdin where nc.owner like x::date::varchar",
+    "expect": "same"
+  },
+  {
+    "name": "place-in-a-null-column-before-a-conversion-that-fails-in-the-second-side-of-an-or",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id from stdin where id = 'r2' or nc.owner < x::date",
+    "expect": "same"
+  },
+  {
+    "name": "place-in-a-null-field-before-a-conversion-that-fails",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id from stdin where o.p.q = x::date::varchar",
+    "expect": "same"
+  },
+  {
+    "name": "place-in-a-null-column-before-a-conversion-that-fails-in-a-sort-key",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id from stdin order by nc.owner = x::date::varchar, id",
+    "expect": "same"
+  },
+  {
+    "name": "written-null-before-a-conversion-that-fails",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id, null < x::date as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "written-null-like-a-pattern-that-fails",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id from stdin where null like x::date::varchar",
+    "expect": "same"
+  },
+  {
+    "name": "place-in-a-null-column-is-distinct-from-a-conversion-that-fails",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id from stdin where nc.owner is distinct from x::date::varchar",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "place-in-a-null-column-after-a-constant-that-fails",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id from stdin where cast('zz' as date)::varchar = nc.owner",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "place-in-a-null-column-in-a-list-that-fails-in-the-second-side-of-an-or",
+    "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
+    "sql": "select id from stdin where id = 'r2' or nc.owner in (x::date::varchar, 'a')",
+    "expect": "same",
+    "error": "conversion"
   }
 ]

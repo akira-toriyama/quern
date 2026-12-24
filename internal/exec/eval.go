@@ -193,19 +193,28 @@ func (c compiler) once(eval evaluator) evaluator {
 func null([]value.Value) (value.Value, error) { return value.Null, nil }
 
 // alwaysNull reports whether DuckDB knows before it reads a row that e is NULL:
-// e has the type NULL, as a column that is null in every row has, or is a cast of
-// such a value.
+// e has the type NULL, as a column that is null in every row has, or is a NULL
+// that the plan holds as a constant, or is a cast of such a value. The binder
+// makes a constant of a written NULL and of a place in a column that is null in
+// every row (nc.owner, nc[1]), and gives it the type of the other operand.
 //
 // DuckDB computes the operands of a comparison, of LIKE and of a function from
 // the left, and stops at one that is NULL in this way: the result is NULL, and
 // what stands after the operand is not computed, so it cannot fail. An operand
-// before it is computed, and its error shows.
+// before it is computed, and its error shows. DuckDB goes further for a NULL
+// constant after an operand that reads a column: it takes the comparison out,
+// where quern stops at `x::date = nc.owner` (D-038).
 func alwaysNull(e plan.Expr) bool {
 	if e.Type().Kind == value.KindNull {
 		return true
 	}
-	cast, ok := e.(*plan.Cast)
-	return ok && alwaysNull(cast.X)
+	switch e := e.(type) {
+	case *plan.Const:
+		return e.Value.IsNull()
+	case *plan.Cast:
+		return alwaysNull(e.X)
+	}
+	return false
 }
 
 // reduce returns e without the sides of AND and OR that DuckDB takes out before
