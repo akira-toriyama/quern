@@ -44,12 +44,12 @@ func lost(t *testing.T, input, from string) (rows int, warnings []quern.Warning)
 			continue
 		}
 		fixed := sql[:w.Span.Offset] + w.Hint + sql[w.Span.End():]
-		if more := run(fixed).Rows() - res.Rows(); more != w.Rows || more == 0 {
+		if more := run(fixed).Rows - res.Rows; more != w.Rows || more == 0 {
 			t.Errorf("%s\n    the warning counts %d rows, and %q has %d more", sql, w.Rows, fixed, more)
 		}
 		warnings = append(warnings, w)
 	}
-	return res.Rows(), warnings
+	return res.Rows, warnings
 }
 
 // Conditions as one writes them first. The ones without a hint have rows for which
@@ -256,7 +256,7 @@ func TestDropped_Limit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Rows() != 1 || len(res.Warnings) != 1 || res.Warnings[0].Rows != 2 {
-		t.Errorf("with LIMIT 1: %d rows and %+v, want 1 row and the same warning", res.Rows(), res.Warnings)
+	if res.Rows != 1 || len(res.Warnings) != 1 || res.Warnings[0].Rows != 2 {
+		t.Errorf("with LIMIT 1: %d rows and %+v, want 1 row and the same warning", res.Rows, res.Warnings)
 	}
 }
