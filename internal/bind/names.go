@@ -162,9 +162,9 @@ func (b *binder) single(name ast.Ident) (plan.Expr, error) {
 			return col, nil
 		}
 	}
-	// Over an open source, the last name of a place is a column: in a tree, the
-	// rows of stdin.children have a key children too.
-	if b.isTable(name) && (!b.src.Open || value.EqualName(name.Name, b.table)) {
+	// Over an open source, a name of the table is a column too: a key can have it,
+	// and the same query has to run on the day when no row shows that key.
+	if b.isTable(name) && !b.src.Open {
 		return nil, b.wholeRow([]ast.Ident{name})
 	}
 	if x, err := b.alias(name); x != nil || err != nil {
