@@ -238,7 +238,7 @@
       "sql": "select id from stdin where due > '12/25/2026'",
       "error": {
         "kind": "type-mismatch",
-        "message": "due is a DATE because every value of it looks like one, and '12/25/2026' is not a date: write it in the form of '2026-12-31'"
+        "message": "due is a DATE because every value of it looks like one, and '12/25/2026' is not a date: write it in the form of '2026-12-31', or compare texts with due::varchar"
       }
     },
     {
@@ -247,7 +247,7 @@
       "sql": "select id from stdin where due >= 'Dec 25 2026'",
       "error": {
         "kind": "type-mismatch",
-        "message": "due is a DATE because every value of it looks like one, and 'Dec 25 2026' is not a date: write it in the form of '2026-12-31'"
+        "message": "due is a DATE because every value of it looks like one, and 'Dec 25 2026' is not a date: write it in the form of '2026-12-31', or compare texts with due::varchar"
       }
     },
     {
@@ -256,7 +256,7 @@
       "sql": "select id from stdin where due = '-'",
       "error": {
         "kind": "type-mismatch",
-        "message": "due is a DATE because every value of it looks like one, and '-' is not a date: write it in the form of '2026-12-31'"
+        "message": "due is a DATE because every value of it looks like one, and '-' is not a date: write it in the form of '2026-12-31', or compare texts with due::varchar"
       }
     },
     {
@@ -275,7 +275,7 @@
       "sql": "select id from stdin where updated > 'yesterday'",
       "error": {
         "kind": "type-mismatch",
-        "message": "updated is a TIMESTAMP WITH TIME ZONE because every value of it looks like one, and 'yesterday' is not a date with a time: write it in the form of '2026-12-31 12:30:00'"
+        "message": "updated is a TIMESTAMP WITH TIME ZONE because every value of it looks like one, and 'yesterday' is not a date with a time: write it in the form of '2026-12-31 12:30:00', or compare texts with updated::varchar"
       }
     },
     {

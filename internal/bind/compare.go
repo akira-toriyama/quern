@@ -179,8 +179,12 @@ func (b *binder) incomparable(c comparison, by, bad side, common value.Type) err
 		e = diag.Errorf(diag.TypeMismatch, "%s is %s%s, and %s %s", byText, a(byType), because, badText, misfit(bad.x, common))
 		if example := literalOf(byType); example != "" {
 			// As texts, the two would compare letter by letter, which orders no date
-			// that is written another way.
+			// that is written another way. So the hint does not choose: only the
+			// reader knows whether the column is one of dates (docs/limits.md).
 			e.Message += ": write it in the form of " + example
+			if _, constant := by.x.(*plan.Const); !constant && b.asVarchar(by) != "" {
+				e.Message += ", or compare texts with " + b.operandText(by.at) + "::varchar"
+			}
 		} else if _, constant := by.x.(*plan.Const); !constant {
 			e.Hint = b.asVarchar(by)
 		} else {
