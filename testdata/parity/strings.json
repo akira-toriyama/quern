@@ -111,7 +111,7 @@
     "name": "cast-to-a-number",
     "input": "parity/inputs/tasks.json",
     "sql": "select '12'::int as n, try_cast('x' as int) as m from stdin limit 1",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "function-of-a-time",

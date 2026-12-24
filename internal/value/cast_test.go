@@ -48,6 +48,9 @@ func castChain(t *testing.T, c castCase) string {
 	if err != nil {
 		return errorClass(t, err)
 	}
+	if out.IsNull() {
+		return "NULL"
+	}
 	return out.Str()
 }
 
@@ -363,12 +366,52 @@ func TestCast_stringToDecimal(t *testing.T) {
 		{via: "DECIMAL(1,1)", in: "1", want: failed},
 		{via: "DECIMAL(3,0)", in: "100", want: "100"},
 		{via: "DECIMAL(3,2)", in: "1.5", want: "1.50"},
-		// DuckDB reads an exponent here by rules of its own: 15e-1 is refused
-		// where 1.5e0 is taken. quern stops at every exponent.
-		{via: "DECIMAL(2,1)", in: "1e0", want: "1.0", notYet: true},
-		{via: "DECIMAL(2,1)", in: "1.5e0", want: "1.5", notYet: true},
-		{via: "DECIMAL(2,1)", in: "15e-1", want: failed, notYet: true},
-		{via: "DECIMAL(20,1)", in: "1e18", want: "1000000000000000000.0", notYet: true},
+		// An exponent moves the point. The digits before the point have to fit
+		// before it does: 15e-1 is refused where 1.5e0 is taken.
+		{via: "DECIMAL(2,1)", in: "1e0", want: "1.0"},
+		{via: "DECIMAL(2,1)", in: "1.5e0", want: "1.5"},
+		{via: "DECIMAL(2,1)", in: "15e-1", want: failed},
+		{via: "DECIMAL(3,1)", in: "15e-1", want: "1.5"},
+		{via: "DECIMAL(3,1)", in: "-1E1", want: "-10.0"},
+		{via: "DECIMAL(5,1)", in: " 1e+2 ", want: "100.0"},
+		{via: "DECIMAL(5,1)", in: "1e2.", want: "100.0"},
+		{via: "DECIMAL(5,1)", in: "5.e1", want: "50.0"},
+		{via: "DECIMAL(5,1)", in: ".5e1", want: "5.0"},
+		{via: "DECIMAL(12,0)", in: "1e1_0", want: "10000000000"},
+		{via: "DECIMAL(5,1)", in: ".e1", want: failed},
+		{via: "DECIMAL(5,1)", in: "e1", want: failed},
+		{via: "DECIMAL(5,1)", in: "1e", want: failed},
+		{via: "DECIMAL(5,1)", in: "1.5e1_", want: failed},
+		{via: "DECIMAL(5,1)", in: "1e2 x", want: failed},
+		{via: "DECIMAL(20,1)", in: "1e18", want: "1000000000000000000.0"},
+		{via: "DECIMAL(5,0)", in: "1e4", want: "10000"},
+		{via: "DECIMAL(5,0)", in: "1e5", want: failed},
+		{via: "DECIMAL(5,0)", in: "1e40000", want: failed},
+		{via: "DECIMAL(2,1)", in: "0e5", want: "0.0"},
+		{via: "DECIMAL(2,1)", in: "0.001e3", want: "1.0"},
+		{via: "DECIMAL(2,1)", in: "0.0001e3", want: "0.1"},
+		{via: "DECIMAL(1,1)", in: "0.05e0", want: ".1"},
+		{via: "DECIMAL(1,1)", in: "0.04999e1", want: ".5"},
+		{via: "DECIMAL(1,1)", in: "1e-1", want: failed},
+		{via: "DECIMAL(1,1)", in: "0.99e0", want: failed},
+		// The rounding is on the digits that DuckDB kept, half away from zero.
+		{via: "DECIMAL(4,1)", in: "1.25e0", want: "1.3"},
+		{via: "DECIMAL(4,1)", in: "1.25e1", want: "12.5"},
+		{via: "DECIMAL(4,1)", in: "1.255e1", want: "12.6"},
+		{via: "DECIMAL(4,1)", in: "123.45e0", want: "123.5"},
+		{via: "DECIMAL(4,1)", in: "1.5e-1", want: "0.2"},
+		{via: "DECIMAL(4,1)", in: "1e-5", want: "0.0"},
+		{via: "DECIMAL(4,1)", in: "9e-32768", want: "0.0"},
+		{via: "DECIMAL(3,0)", in: "-15e-1", want: "-2"},
+		{via: "DECIMAL(3,0)", in: "4.5e-1", want: "0"},
+		{via: "DECIMAL(3,0)", in: "99.5e-1", want: "10"},
+		{via: "DECIMAL(2,1)", in: "9.95e0", want: failed},
+		{via: "DECIMAL(3,1)", in: "9.95e1", want: "99.5"},
+		{via: "DECIMAL(3,0)", in: "9.99e2", want: "999"},
+		{via: "DECIMAL(3,0)", in: "9.996e2", want: failed},
+		{via: "DECIMAL(5,1)", in: "1.55555e2", want: "155.6"},
+		// Past the digits that DuckDB's integer for the width holds, none counts.
+		{via: "DECIMAL(38,36)", in: "1.2345678901234567890123456789012345678999e1", want: "12.345678901234567890123456789012345678"},
 	})
 }
 
@@ -823,6 +866,159 @@ func TestCast_betweenTypes(t *testing.T) {
 		{via: "TIMESTAMP::TIMESTAMPTZ", in: "infinity", zone: tokyo, want: "infinity"},
 		{via: "TIMESTAMPTZ::VARCHAR::TIMESTAMPTZ", in: "2026-12-16T17:10:00Z", zone: tokyo, want: "2026-12-17 02:10:00+09"},
 	})
+}
+
+// The conversions that only a CAST asks for: to a type that holds less.
+func TestCast_toNarrowerTypes(t *testing.T) {
+	const tokyo, newYork = "GMT+09:00", "America/New_York"
+	runCastCases(t, []castCase{
+		// A DOUBLE rounds half to even to an integer, before the range counts.
+		{via: "DOUBLE::BIGINT", in: "2.5", want: "2"},
+		{via: "DOUBLE::BIGINT", in: "3.5", want: "4"},
+		{via: "DOUBLE::BIGINT", in: "-2.5", want: "-2"},
+		{via: "DOUBLE::INTEGER", in: "0.5", want: "0"},
+		{via: "DOUBLE::INTEGER", in: "0.49999999999999994", want: "0"},
+		{via: "DOUBLE::INTEGER", in: "2147483647.4", want: "2147483647"},
+		{via: "DOUBLE::INTEGER", in: "2147483647.5", want: failed},
+		{via: "DOUBLE::INTEGER", in: "-2147483648.5", want: "-2147483648"},
+		{via: "DOUBLE::INTEGER", in: "-2147483648.6", want: failed},
+		{via: "DOUBLE::BIGINT", in: "9223372036854774784", want: "9223372036854774784"},
+		{via: "DOUBLE::BIGINT", in: "9223372036854775807", want: failed},
+		{via: "DOUBLE::BIGINT", in: "-9223372036854775808", want: "-9223372036854775808"},
+		{via: "DOUBLE::HUGEINT", in: "1e38", want: "99999999999999997748809823456034029568"},
+		{via: "DOUBLE::HUGEINT", in: "1.8e38", want: failed},
+		{via: "DOUBLE::HUGEINT", in: "-1.7014118346046923e38", want: "-170141183460469231731687303715884105728"},
+		{via: "DOUBLE::BIGINT", in: "nan", want: failed},
+		{via: "DOUBLE::HUGEINT", in: "inf", want: failed},
+		{via: "DOUBLE::UHUGEINT", in: "-0.4", want: "0"},
+		// Every number but 0 is true, NaN too.
+		{via: "DOUBLE::BOOLEAN", in: "0.1", want: "true"},
+		{via: "DOUBLE::BOOLEAN", in: "-0", want: "false"},
+		{via: "DOUBLE::BOOLEAN", in: "nan", want: "true"},
+		{via: "DECIMAL(2,1)::BOOLEAN", in: "0.4", want: "true"},
+		{via: "DECIMAL(2,1)::BOOLEAN", in: "0.0", want: "false"},
+		// A DOUBLE rounds half away from zero to a DECIMAL, after a
+		// multiplication that rounds too.
+		{via: "DOUBLE::DECIMAL(3,1)", in: "1.25", want: "1.3"},
+		{via: "DOUBLE::DECIMAL(3,1)", in: "-1.25", want: "-1.3"},
+		{via: "DOUBLE::DECIMAL(5,2)", in: "1.005", want: "1.00"},
+		{via: "DOUBLE::DECIMAL(5,2)", in: "0.285", want: "0.28"},
+		{via: "DOUBLE::DECIMAL(5,0)", in: "0.49999999999999994", want: "0"},
+		{via: "DOUBLE::DECIMAL(20,0)", in: "4503599627370497.5", want: "4503599627370498"},
+		{via: "DOUBLE::DECIMAL(38,5)", in: "123456789012345678", want: "123456789012345677.41440"},
+		{via: "DOUBLE::DECIMAL(38,34)", in: "0.1", want: "0.0999999999999999945575230987042816"},
+		{via: "DOUBLE::DECIMAL(3,1)", in: "99.94", want: "99.9"},
+		{via: "DOUBLE::DECIMAL(3,1)", in: "99.95", want: failed},
+		{via: "DOUBLE::DECIMAL(38,0)", in: "1e38", want: failed},
+		{via: "DOUBLE::DECIMAL(3,1)", in: "nan", want: failed},
+		{via: "DOUBLE::DECIMAL(3,1)", in: "-inf", want: failed},
+		{via: "DOUBLE::DECIMAL(38,10)", in: "1.7e308", want: failed},
+		// A DECIMAL rounds half away from zero.
+		{via: "DECIMAL(2,1)::INTEGER", in: "2.5", want: "3"},
+		{via: "DECIMAL(2,1)::INTEGER", in: "-2.5", want: "-3"},
+		{via: "DECIMAL(2,1)::HUGEINT", in: "0.4", want: "0"},
+		{via: "DECIMAL(38,38)::INTEGER", in: "0.99999999999999999999999999999999999999", want: "1"},
+		{via: "DECIMAL(12,1)::INTEGER", in: "99999999999.5", want: failed},
+		{via: "DECIMAL(20,1)::BIGINT", in: "9223372036854775807.4", want: "9223372036854775807"},
+		{via: "DECIMAL(20,1)::BIGINT", in: "9223372036854775807.5", want: failed},
+		{via: "DECIMAL(38,1)::HUGEINT", in: "9999999999999999999999999999999999999.5", want: "10000000000000000000000000000000000000"},
+		{via: "DECIMAL(2,1)::UHUGEINT", in: "-0.5", want: failed},
+		{via: "BIGNUM::INTEGER", in: "99999999999", want: failed},
+		{via: "BIGNUM::BIGINT", in: "99999999999", want: "99999999999"},
+		{via: "BIGNUM::HUGEINT", in: "170141183460469231731687303715884105728", want: failed},
+		{via: "BIGNUM::UHUGEINT", in: "-1", want: failed},
+		// The date and the time of a TIMESTAMP, and of a TIMESTAMPTZ in the zone.
+		{via: "TIMESTAMP::DATE", in: "2026-12-16 17:10:00.5", want: "2026-12-16"},
+		{via: "TIMESTAMP::DATE", in: "1969-12-31 17:10:00", want: "1969-12-31"},
+		{via: "TIMESTAMP::DATE", in: "-infinity", want: "-infinity"},
+		{via: "TIMESTAMP::TIME", in: "1969-12-31 17:10:00.25", want: "17:10:00.25"},
+		{via: "TIMESTAMP::TIME", in: "infinity", want: failed},
+		{via: "TIMESTAMPTZ::DATE", in: "2026-12-16 17:10:00Z", zone: tokyo, want: "2026-12-17"},
+		{via: "TIMESTAMPTZ::DATE", in: "2026-11-01 04:30:00Z", zone: newYork, want: "2026-11-01"},
+		{via: "TIMESTAMPTZ::DATE", in: "2026-11-01 03:59:59.999999Z", zone: newYork, want: "2026-10-31"},
+		{via: "TIMESTAMPTZ::DATE", in: "infinity", zone: tokyo, want: "infinity"},
+		{via: "TIMESTAMPTZ::DATE", in: "294247-01-10 04:00:54.775806Z", zone: tokyo, want: "294247-01-10"},
+		{via: "TIMESTAMPTZ::DATE", in: "290309-12-22 (BC) 00:00:00Z", zone: newYork, want: "290309-12-21 (BC)"},
+		{via: "TIMESTAMPTZ::TIMESTAMP", in: "2026-12-16 17:10:00.5Z", zone: tokyo, want: "2026-12-17 02:10:00.5"},
+		{via: "TIMESTAMPTZ::TIMESTAMP", in: "2026-03-08 07:30:00Z", zone: newYork, want: "2026-03-08 03:30:00"},
+		{via: "TIMESTAMPTZ::TIMESTAMP", in: "2026-11-01 06:30:00Z", zone: newYork, want: "2026-11-01 01:30:00"},
+		{via: "TIMESTAMPTZ::TIMESTAMP", in: "-infinity", zone: tokyo, want: "-infinity"},
+		{via: "TIMESTAMPTZ::TIMESTAMP", in: "294247-01-10 04:00:54.775806Z", zone: tokyo, want: failed},
+		{via: "TIMESTAMPTZ::TIMESTAMP", in: "290309-12-22 (BC) 00:00:00Z", zone: newYork, want: failed},
+	})
+}
+
+// castTargets are the types that a cast in a query can name.
+var castTargets = [...]string{
+	"BOOLEAN", "INTEGER", "BIGINT", "HUGEINT", "DOUBLE", "DECIMAL(4,2)", "VARCHAR",
+	"DATE", "TIME", "TIMESTAMP", "TIMESTAMPTZ", "UUID",
+}
+
+// castGrid is what one value of each type, a column of pairView, converts to for
+// each of castTargets. The SQL is
+//
+//	select (<column>::<target>)::VARCHAR from t
+var castGrid = map[string][len(castTargets)]string{
+	"b":   {"true", "1", "1", "1", "1.0", "1.00", "true", failed, failed, failed, failed, failed},
+	"i4":  {"true", "1", "1", "1", "1.0", "1.00", "1", failed, failed, failed, failed, failed},
+	"i8":  {"true", "1", "1", "1", "1.0", "1.00", "1", failed, failed, failed, failed, failed},
+	"i16": {"true", "1", "1", "1", "1.0", "1.00", "1", failed, failed, failed, failed, failed},
+	"u16": {"true", "1", "1", "1", "1.0", "1.00", "1", failed, failed, failed, failed, "00000000-0000-0000-0000-000000000001"},
+	"bn":  {failed, "1", "1", "1", "1.0", failed, "1", failed, failed, failed, failed, failed},
+	"f8":  {"true", "2", "2", "2", "1.5", "1.50", "1.5", failed, failed, failed, failed, failed},
+	"d":   {"true", "2", "2", "2", "1.5", "1.50", "1.5", failed, failed, failed, failed, failed},
+	"s":   {"true", "1", "1", "1", "1.0", "1.00", "1", failed, failed, failed, failed, failed},
+	"dt": {
+		failed, failed, failed, failed, failed, failed, "2026-12-16",
+		"2026-12-16", failed, "2026-12-16 00:00:00", "2026-12-16 00:00:00+00", failed,
+	},
+	"tm": {failed, failed, failed, failed, failed, failed, "17:10:00", failed, "17:10:00", failed, failed, failed},
+	"ts": {
+		failed, failed, failed, failed, failed, failed, "2026-12-16 17:10:00",
+		"2026-12-16", "17:10:00", "2026-12-16 17:10:00", "2026-12-16 17:10:00+00", failed,
+	},
+	"tz": {
+		failed, failed, failed, failed, failed, failed, "2026-12-16 08:10:00+00",
+		"2026-12-16", failed, "2026-12-16 08:10:00", "2026-12-16 08:10:00+00", failed,
+	},
+	"u": {
+		failed, failed, failed, failed, failed, failed, "550e8400-e29b-41d4-a716-446655440000",
+		failed, failed, failed, failed, "550e8400-e29b-41d4-a716-446655440000",
+	},
+	"l":  {failed, failed, failed, failed, failed, failed, "[x]", failed, failed, failed, failed, failed},
+	"st": {failed, failed, failed, failed, failed, failed, "{'a': x}", failed, failed, failed, failed, failed},
+	"m":  {failed, failed, failed, failed, failed, failed, "{k=x}", failed, failed, failed, failed, failed},
+	"j":  {failed, failed, failed, failed, failed, failed, `{"a":1}`, failed, failed, failed, failed, failed},
+}
+
+func TestCast_everyPair(t *testing.T) {
+	zone, seen := zoneNamed(t, ""), 0
+	for _, x := range pairOperands(t) {
+		wants, ok := castGrid[x.sql]
+		if !ok {
+			continue // a literal or a NULL
+		}
+		seen++
+		for i, name := range castTargets {
+			sql, want := "select ("+x.sql+"::"+name+")::VARCHAR from t", wants[i]
+			reference(t, "", pairView, sql, want)
+			if k := x.typ.Kind; name == "VARCHAR" && (k == KindList || k == KindStruct || k == KindMap) {
+				want = "unsupported"
+			}
+			got, to := "", typeNamed(t, name)
+			if v, err := Cast(x.val, x.typ, to, zone); err != nil {
+				got = errorClass(t, err)
+			} else {
+				got = castText(v, to, zone)
+			}
+			if got != want {
+				t.Errorf("%s: got %s, want %s", sql, got, want)
+			}
+		}
+	}
+	if seen != len(castGrid) {
+		t.Errorf("%d of the %d rows of castGrid have an operand", seen, len(castGrid))
+	}
 }
 
 // A LIST, a STRUCT and a MAP convert entry by entry. The SQL that gave want is

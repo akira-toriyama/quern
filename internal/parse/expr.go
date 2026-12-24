@@ -1,6 +1,7 @@
 package parse
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -871,12 +872,73 @@ func (p *parser) cast() (ast.Expr, error) {
 	return &ast.Cast{Span: p.since(t.span.Offset), X: x, Type: to, Try: t.is("try_cast")}, nil
 }
 
-// castTypes are the types that a cast can name.
+// castTypes are the types that a cast can name, with the names that DuckDB
+// 2.0.1 has for them. A DECIMAL may have its digits after the name.
 var castTypes = map[string]ast.TypeKind{
 	"varchar": ast.TypeVarchar, "text": ast.TypeVarchar, "string": ast.TypeVarchar,
-	"date":      ast.TypeDate,
+	"boolean": ast.TypeBoolean, "bool": ast.TypeBoolean, "logical": ast.TypeBoolean,
+	"integer": ast.TypeInteger, "int": ast.TypeInteger, "int4": ast.TypeInteger, "int32": ast.TypeInteger,
+	"integral": ast.TypeInteger, "signed": ast.TypeInteger,
+	"bigint": ast.TypeBigInt, "int8": ast.TypeBigInt, "int64": ast.TypeBigInt, "long": ast.TypeBigInt, "oid": ast.TypeBigInt,
+	"hugeint": ast.TypeHugeInt, "int128": ast.TypeHugeInt,
+	"double": ast.TypeDouble, "double precision": ast.TypeDouble, "float8": ast.TypeDouble,
+	"decimal": ast.TypeDecimal, "numeric": ast.TypeDecimal, "dec": ast.TypeDecimal,
+	"date": ast.TypeDate,
+	"time": ast.TypeTime, "time without time zone": ast.TypeTime,
 	"timestamp": ast.TypeTimestamp, "timestamp without time zone": ast.TypeTimestamp,
 	"timestamptz": ast.TypeTimestampTZ, "timestamp with time zone": ast.TypeTimestampTZ,
+	"uuid": ast.TypeUUID, "guid": ast.TypeUUID,
+}
+
+// castable names castTypes in an error, each by its first name.
+const castable = "varchar, boolean, integer, bigint, hugeint, double, decimal, date, time, timestamp, timestamptz and uuid"
+
+// castType returns the type that the next n tokens name, without a Span, and
+// false if a cast cannot name it.
+func (p *parser) castType(n int) (t ast.TypeName, ok bool, err error) {
+	name := n
+	if p.peekAt(1).isOp("(") && p.skipBrackets(1, "(") == n {
+		name = 1
+	}
+	words := p.words(name)
+	t.Kind, ok = castTypes[words]
+	switch {
+	case p.peek().kind == tokQuoted && words == "double precision":
+		// In quotes it is one word, and no type has that name.
+		return t, false, nil
+	case t.Kind == ast.TypeDecimal:
+		t.Width, t.Scale, err = p.decimalDigits(n)
+		return t, true, err
+	}
+	return t, ok && name == n, nil
+}
+
+// decimalDigits reads the brackets after the name of a DECIMAL, which is the
+// first of the next n tokens. As in DuckDB, it has 18 digits without them, 3 of
+// them after the point, and none after the point with only a width.
+func (p *parser) decimalDigits(n int) (width, scale uint8, err error) {
+	at := p.peek().span.Cover(p.peekAt(n - 1).span)
+	var digits []uint8
+	for i := 2; i < n-1; i += 2 {
+		number, bad := strconv.ParseUint(strings.ReplaceAll(p.peekAt(i).text, "_", ""), 10, 8) // 255 past the range
+		comma := i == n-2 || p.peekAt(i+1).isOp(",")
+		if p.peekAt(i).kind != tokNumber || errors.Is(bad, strconv.ErrSyntax) || !comma || len(digits) == 2 {
+			return 0, 0, diag.Errorf(diag.SQLSyntax, "a DECIMAL takes a width and a scale, two whole numbers: decimal(18, 3)").At(at)
+		}
+		digits = append(digits, uint8(number)) // #nosec G115 -- parsed as 8 bits
+	}
+	switch len(digits) {
+	case 0:
+		width, scale = 18, 3
+	case 1:
+		width = digits[0]
+	default:
+		width, scale = digits[0], digits[1]
+	}
+	if width < 1 || width > 38 || scale > width {
+		return 0, 0, diag.Errorf(diag.SQLSyntax, "a DECIMAL has a width from 1 to 38 and a scale of at most the width: decimal(18, 3)").At(at)
+	}
+	return width, scale, nil
 }
 
 // typeName reads the type of a cast.
@@ -896,24 +958,27 @@ func (p *parser) typeName() (ast.TypeName, error) {
 	case !known:
 		return ast.TypeName{}, p.expected(first, "a type")
 	}
-	words := p.words(n)
+	to, ok, err := p.castType(n)
+	if err != nil {
+		return ast.TypeName{}, err
+	}
 	for range n {
 		p.next()
 	}
-	at := p.since(first.span.Offset)
-	if kind, ok := castTypes[words]; ok {
-		return ast.TypeName{Span: at, Kind: kind}, nil
+	to.Span = p.since(first.span.Offset)
+	if ok {
+		return to, nil
 	}
-	name := strings.Join(strings.Fields(p.sql[at.Offset:at.End()]), " ")
-	err := diag.Unsupported(at, "a cast to "+name)
-	err.Message += "; quern converts to varchar, date, timestamp and timestamptz"
-	return ast.TypeName{}, err
+	name := strings.Join(strings.Fields(p.sql[to.Span.Offset:to.Span.End()]), " ")
+	unsupported := diag.Unsupported(to.Span, "a cast to "+name)
+	unsupported.Message += "; quern converts to " + castable
+	return ast.TypeName{}, unsupported
 }
 
 // typedString reads a string with a type in front of it, such as
 // `date '2026-12-16'`, which is another way to write a cast. It returns nil if
-// none is next. Of the types that a cast can name, only those of a time are read:
-// the others have no use here, because a string in quotes is a text already.
+// none is next. Of the types that a cast can name, only those of a date or a time
+// are read. For the others there is the cast.
 func (p *parser) typedString() (ast.Expr, error) {
 	n, ok := p.typeAhead(0)
 	text := p.peekAt(n)
@@ -926,7 +991,7 @@ func (p *parser) typedString() (ast.Expr, error) {
 		kind = 0 // WITH TIME ZONE belongs to the keyword
 	}
 	switch kind {
-	case ast.TypeDate, ast.TypeTimestamp, ast.TypeTimestampTZ:
+	case ast.TypeDate, ast.TypeTime, ast.TypeTimestamp, ast.TypeTimestampTZ:
 		p.at += n
 		x, err := p.str()
 		if err != nil {

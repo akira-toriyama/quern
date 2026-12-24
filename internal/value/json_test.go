@@ -347,6 +347,119 @@ func TestCast_toJSON(t *testing.T) {
 	}
 }
 
+// A cast of a JSON to a type that is no text takes the value for what the JSON
+// is: the number 2.5 is 2 as a BIGINT, and the string "2.5" is none.
+func TestCast_JSONToScalar(t *testing.T) {
+	runCastCases(t, []castCase{
+		// A string is read as a VARCHAR is, but by stricter rules.
+		{via: "JSON::BIGINT", in: `"2"`, want: "2"},
+		{via: "JSON::BIGINT", in: `" 2 "`, want: "2"},
+		{via: "JSON::BIGINT", in: `"-007"`, want: "-7"},
+		{via: "JSON::BIGINT", in: `"0x1_F"`, want: "31"},
+		{via: "JSON::INTEGER", in: `"0b11"`, want: "3"},
+		{via: "JSON::BIGINT", in: `"-0"`, want: "0"},
+		{via: "JSON::BIGINT", in: `"2.5"`, want: failed},
+		{via: "JSON::BIGINT", in: `"2."`, want: failed},
+		{via: "JSON::HUGEINT", in: `"1e3"`, want: failed},
+		{via: "JSON::BIGINT", in: `"+2"`, want: failed},
+		{via: "JSON::HUGEINT", in: `"007"`, want: failed},
+		{via: "JSON::BIGINT", in: `"1_000"`, want: failed},
+		{via: "JSON::BIGINT", in: `""`, want: failed},
+		{via: "JSON::BIGINT", in: `"-"`, want: failed},
+		{via: "JSON::BIGINT", in: `"-0x1F"`, want: failed},
+		{via: "JSON::INTEGER", in: `"2147483648"`, want: failed},
+		{via: "JSON::DOUBLE", in: `"2.5"`, want: "2.5"},
+		{via: "JSON::DOUBLE", in: `"1e3"`, want: "1000.0"},
+		{via: "JSON::DOUBLE", in: `".5"`, want: "0.5"},
+		{via: "JSON::DOUBLE", in: `"-007.5"`, want: "-7.5"},
+		{via: "JSON::DOUBLE", in: `" 2"`, want: "2.0"},
+		{via: "JSON::DOUBLE", in: `"-nan"`, want: "-nan"},
+		{via: "JSON::DOUBLE", in: `" inf"`, want: "inf"},
+		{via: "JSON::DOUBLE", in: `"1e400"`, want: "inf"},
+		{via: "JSON::DOUBLE", in: `"2 "`, want: failed},
+		{via: "JSON::DOUBLE", in: `"+2.5"`, want: failed},
+		{via: "JSON::DOUBLE", in: `"00.5"`, want: failed},
+		{via: "JSON::DOUBLE", in: `"1_0.5"`, want: failed},
+		{via: "JSON::DOUBLE", in: `"web"`, want: failed},
+		{via: "JSON::DOUBLE", in: `""`, want: failed},
+		{via: "JSON::BOOLEAN", in: `"t"`, want: "true"},
+		{via: "JSON::BOOLEAN", in: `"No"`, want: "false"},
+		{via: "JSON::BOOLEAN", in: `"1"`, want: failed},
+		{via: "JSON::BOOLEAN", in: `"0"`, want: failed},
+		{via: "JSON::BOOLEAN", in: `"y"`, want: failed},
+		{via: "JSON::BOOLEAN", in: `"N"`, want: failed},
+		{via: "JSON::BOOLEAN", in: `" true"`, want: failed},
+		// But not for a DECIMAL.
+		{via: "JSON::DECIMAL(3,1)", in: `" +2.55 "`, want: "2.6"},
+		{via: "JSON::DECIMAL(3,1)", in: `"1e1"`, want: "10.0"},
+		{via: "JSON::DECIMAL(3,1)", in: `"0x1"`, want: failed},
+		// A number is an integer or a DOUBLE.
+		{via: "JSON::BIGINT", in: "2.5", want: "2"},
+		{via: "JSON::HUGEINT", in: "3.5", want: "4"},
+		{via: "JSON::INTEGER", in: "1e3", want: "1000"},
+		{via: "JSON::INTEGER", in: "2147483648", want: failed},
+		{via: "JSON::BIGINT", in: "9223372036854775808", want: failed},
+		{via: "JSON::HUGEINT", in: "9223372036854775808", want: "9223372036854775808"},
+		{via: "JSON::HUGEINT", in: "-170141183460469231731687303715884105729", want: failed},
+		{via: "JSON::HUGEINT", in: "1e30", want: "1000000000000000019884624838656"},
+		{via: "JSON::HUGEINT", in: "1e39", want: failed},
+		{via: "JSON::HUGEINT", in: "1e400", want: failed},
+		{via: "JSON::BIGINT", in: "nan", want: failed},
+		{via: "JSON::DOUBLE", in: "8", want: "8.0"},
+		{via: "JSON::DOUBLE", in: "-0", want: "0.0"},
+		{via: "JSON::DOUBLE", in: "-0.0", want: "-0.0"},
+		{via: "JSON::DOUBLE", in: "18446744073709551617", want: "1.8446744073709552e+19"},
+		{via: "JSON::DOUBLE", in: "999999999999999999999999999999999999999999", want: "1e+42"},
+		{via: "JSON::DOUBLE", in: "1e400", want: "inf"},
+		{via: "JSON::DOUBLE", in: "-nan", want: "-nan"},
+		{via: "JSON::BOOLEAN", in: "2", want: "true"},
+		{via: "JSON::BOOLEAN", in: "0.0", want: "false"},
+		{via: "JSON::BOOLEAN", in: "0.1", want: "true"},
+		{via: "JSON::BOOLEAN", in: "18446744073709551615", want: "true"},
+		{via: "JSON::BOOLEAN", in: "18446744073709551616", want: failed},
+		{via: "JSON::BOOLEAN", in: "-9223372036854775809", want: failed},
+		{via: "JSON::BOOLEAN", in: "1e400", want: failed},
+		{via: "JSON::BOOLEAN", in: "nan", want: failed},
+		// And for a DECIMAL it is the digits that the input wrote.
+		{via: "JSON::DECIMAL(5,2)", in: "1.005", want: "1.01"},
+		{via: "JSON::DECIMAL(3,1)", in: "15e-1", want: "1.5"},
+		{via: "JSON::DECIMAL(2,1)", in: "15e-1", want: failed},
+		{via: "JSON::DECIMAL(38,1)", in: "12345678901234567890123.5", want: "12345678901234567890123.5"},
+		{via: "JSON::DECIMAL(3,1)", in: "99.95", want: failed},
+		{via: "JSON::DECIMAL(3,1)", in: "nan", want: failed},
+		// true and false are 1 and 0.
+		{via: "JSON::BIGINT", in: "true", want: "1"},
+		{via: "JSON::DOUBLE", in: "false", want: "0.0"},
+		{via: "JSON::DECIMAL(3,1)", in: "true", want: "1.0"},
+		{via: "JSON::DECIMAL(1,1)", in: "true", want: failed},
+		{via: "JSON::BOOLEAN", in: "false", want: "false"},
+		// A date, a time and a UUID are only read from a string.
+		{via: "JSON::DATE", in: `"2026-12-16"`, want: "2026-12-16"},
+		{via: "JSON::TIME", in: `"17:10:00"`, want: "17:10:00"},
+		{via: "JSON::TIMESTAMPTZ", in: `"2026-12-16T00:00:00Z"`, want: "2026-12-16 00:00:00+00"},
+		// A string without an offset is a time in UTC, whatever the zone is.
+		{via: "JSON::TIMESTAMPTZ", in: `"2026-12-16 10:00:00"`, zone: "Asia/Tokyo", want: "2026-12-16 19:00:00+09"},
+		{via: "JSON::TIMESTAMPTZ", in: `"2026-12-16 10:00:00+09"`, zone: "Asia/Tokyo", want: "2026-12-16 10:00:00+09"},
+		{via: "JSON::TIMESTAMPTZ", in: `"2026-12-16 10:00:00 Asia/Tokyo"`, zone: "Asia/Tokyo", want: failed},
+		{via: "JSON::UUID", in: `"550e8400-e29b-41d4-a716-446655440000"`, want: "550e8400-e29b-41d4-a716-446655440000"},
+		{via: "JSON::UUID", in: `"x"`, want: failed},
+		{via: "JSON::DATE", in: "inf", want: failed},
+		{via: "JSON::DATE", in: "20261216", want: failed},
+		{via: "JSON::TIME", in: "true", want: failed},
+		{via: "JSON::TIMESTAMP", in: "5", want: failed},
+		{via: "JSON::UUID", in: "12345678901234567890123456789012", want: failed},
+		// An array and an object are no scalar, and null is NULL.
+		{via: "JSON::BIGINT", in: "[1]", want: failed},
+		{via: "JSON::DOUBLE", in: "{}", want: failed},
+		{via: "JSON::BOOLEAN", in: "[1]", want: failed},
+		{via: "JSON::DECIMAL(3,1)", in: "[1]", want: failed},
+		{via: "JSON::DATE", in: "[1]", want: failed},
+		{via: "JSON::BIGINT", in: "null", want: "NULL"},
+		{via: "JSON::DECIMAL(3,1)", in: "null", want: "NULL"},
+		{via: "JSON::UUID", in: "null", want: "NULL"},
+	})
+}
+
 func TestCast_JSONErrors(t *testing.T) {
 	for _, c := range []struct {
 		text string
@@ -356,7 +469,9 @@ func TestCast_JSONErrors(t *testing.T) {
 		{text: `"it's"`, to: Type{Kind: KindNumber}, want: "the string 'it''s' cannot be converted to a number"},
 		{text: `[1,2]`, to: Type{Kind: KindNumber}, want: "an array cannot be converted to a number"},
 		{text: `{"a":1}`, to: Type{Kind: KindNumber}, want: "an object cannot be converted to a number"},
-		{text: "5", to: DateType, want: "the string '5' cannot be converted to DATE"},
+		{text: "5", to: DateType, want: "the value 5 cannot be converted to DATE"},
+		{text: `"web"`, to: DoubleType, want: "the string 'web' cannot be converted to DOUBLE"},
+		{text: "1e10", to: IntegerType, want: "the value 1e10 cannot be converted to INTEGER"},
 	} {
 		_, err := Cast(JSON(c.text), JSONType, c.to, nil)
 		if err == nil || err.Error() != c.want {

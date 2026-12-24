@@ -219,8 +219,11 @@ func parseBigNum(s string) (Value, outcome) {
 }
 
 // parseDecimal reads a DECIMAL(width, scale): spaces around it, a sign, digits
-// and a point. Digits past the scale round half away from zero. DuckDB also
-// reads an exponent, by rules that are not matched yet.
+// with a point, and an exponent. Digits past the scale round half away from
+// zero. It follows DecimalCastOperation in decimal_cast_operators.hpp.
+//
+// DuckDB counts the digits before the point as they are written, before it
+// looks at the exponent: '15e-1' is no DECIMAL(2,1), though 1.5 is one.
 func parseDecimal(s string, width, scale uint8) (Value, outcome) {
 	s = s[skipSpaces(s, 0):]
 	negative := strings.HasPrefix(s, "-")
@@ -232,21 +235,52 @@ func parseDecimal(s string, width, scale uint8) (Value, outcome) {
 	if ok && pos < len(s) && s[pos] == '.' {
 		frac, pos, ok = digitRun(s, pos+1)
 	}
+	if !ok || whole+frac == "" {
+		return Null, malformed
+	}
+	exponent := 0
+	if pos < len(s) && lower(s[pos]) == 'e' {
+		if exponent, ok = parseExponent(s[pos+1:]); !ok {
+			return Null, malformed
+		}
+	} else if skipSpaces(s, pos) != len(s) {
+		return Null, malformed
+	}
+	whole = strings.TrimLeft(whole, "0")
+	free := int(width) - int(scale) - len(whole)
+	if free < 0 {
+		return Null, malformed
+	}
+
+	// With an exponent, DuckDB keeps the digits after the point that its integer
+	// for this width has room for, and leaves out the rest without a rounding.
+	keep := int(scale) + 1
+	if exponent != 0 {
+		keep = decimalRoom(width) - len(whole)
+	}
+	kept := frac[:min(len(frac), keep)]
+	n := signedDigits(whole+kept, false)
+	past := max(len(kept)-int(scale), 0)
+	n.Mul(n, pow10(max(int(scale)-len(kept), 0)))
 	switch {
-	case !ok || whole+frac == "":
-		return Null, malformed
-	case pos < len(s) && lower(s[pos]) == 'e':
-		return Null, notYet
-	case skipSpaces(s, pos) != len(s):
-		return Null, malformed
-	}
-	round := len(frac) > int(scale) && frac[scale] >= '5'
-	if len(frac) > int(scale) {
-		frac = frac[:scale]
-	}
-	n := signedDigits(whole+frac+strings.Repeat("0", int(scale)-len(frac)), false)
-	if round {
-		n.Add(n, bigOne)
+	case exponent > 0:
+		moved := min(exponent, past)
+		n = dropDigits(n, past-moved)
+		if zeros := exponent - moved; n.Sign() != 0 {
+			if zeros > free {
+				return Null, malformed
+			}
+			n.Mul(n, pow10(zeros))
+		}
+	case exponent < 0:
+		n.Quo(n, pow10(past))
+		if _, ok := decimalOf(n, width, scale); !ok {
+			return Null, malformed
+		}
+		// More places than a DECIMAL has digits leave nothing.
+		n = dropDigits(n, min(-exponent, maxDecimalWidth+1))
+	default:
+		n = dropDigits(n, past)
 	}
 	if negative {
 		n.Neg(n)
@@ -255,6 +289,17 @@ func parseDecimal(s string, width, scale uint8) (Value, outcome) {
 		return v, converted
 	}
 	return Null, malformed
+}
+
+// decimalRoom is how many digits the integer holds in which DuckDB keeps a
+// DECIMAL of this width.
+func decimalRoom(width uint8) int {
+	for _, digits := range [...]int{4, 9, 18} {
+		if int(width) <= digits {
+			return digits
+		}
+	}
+	return maxDecimalWidth
 }
 
 // parseDouble reads a DOUBLE: spaces around it, a sign, digits with a point

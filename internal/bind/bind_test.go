@@ -501,7 +501,6 @@ func TestBind_Errors(t *testing.T) {
 		{board, "select id from stdin limit «-1»", diag.SQLSyntax, "LIMIT cannot be negative", "", nil},
 		{board, "select id from stdin offset «'-1'»", diag.SQLSyntax, "OFFSET cannot be negative", "", nil},
 		{board, "select id from stdin limit «n»", diag.SQLSyntax, "LIMIT takes a number of rows and cannot read a column", "", nil},
-		{board, "select id from stdin limit «1.5»", diag.UnsupportedSyntax, "converting a DECIMAL(2,1) to BIGINT is not supported yet", "", nil},
 		{board, "select id from stdin limit «n = 1»", diag.UnsupportedSyntax, "LIMIT with anything but a number is not supported yet", "", nil},
 		{board, "select id from stdin limit «'x'»", diag.Conversion, "the string 'x' cannot be converted to BIGINT", "", nil},
 		{board, "select id from stdin offset «99999999999999999999»", diag.Conversion, "the HUGEINT value 99999999999999999999 cannot be converted to BIGINT", "", nil},

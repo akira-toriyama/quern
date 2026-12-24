@@ -155,18 +155,29 @@ func (b *binder) logic(e *ast.Binary) (plan.Expr, error) {
 }
 
 // castTypes are the types that a query can convert to, by their name in the
-// syntax tree. It is the only place that says which type a name is.
+// syntax tree. It is the only place that says which type a name is. A DECIMAL
+// has its digits in the name.
 var castTypes = map[ast.TypeKind]value.Type{
 	ast.TypeVarchar:     value.VarcharType,
+	ast.TypeBoolean:     value.BooleanType,
+	ast.TypeInteger:     value.IntegerType,
+	ast.TypeBigInt:      value.BigIntType,
+	ast.TypeHugeInt:     value.HugeIntType,
+	ast.TypeDouble:      value.DoubleType,
 	ast.TypeDate:        value.DateType,
+	ast.TypeTime:        value.TimeType,
 	ast.TypeTimestamp:   value.TimestampType,
 	ast.TypeTimestampTZ: value.TimestampTZType,
+	ast.TypeUUID:        value.UUIDType,
 }
 
 // cast binds CAST, :: and TRY_CAST. The conversion is left to the rows, also of
 // a constant: DuckDB fails only when a row needs the value.
 func (b *binder) cast(e *ast.Cast) (plan.Expr, error) {
 	to, ok := castTypes[e.Type.Kind]
+	if e.Type.Kind == ast.TypeDecimal {
+		to, ok = value.DecimalOf(e.Type.Width, e.Type.Scale), true
+	}
 	if !ok {
 		return nil, diag.Unsupported(e.Type.Span, "a cast to this type")
 	}
