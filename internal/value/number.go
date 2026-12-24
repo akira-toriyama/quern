@@ -103,6 +103,17 @@ func pow10(n int) *big.Int {
 	return new(big.Int).Exp(bigTen, big.NewInt(int64(n)), nil)
 }
 
+// dropDigits returns n without its last places digits, rounded half away from
+// zero.
+func dropDigits(n *big.Int, places int) *big.Int {
+	power := pow10(places)
+	half := new(big.Int).Quo(power, big.NewInt(2))
+	if n.Sign() < 0 {
+		half.Neg(half)
+	}
+	return half.Quo(half.Add(half, n), power)
+}
+
 // isIntegerKind reports whether k is one of the fixed-size integers.
 func isIntegerKind(k Kind) bool {
 	return k == KindInteger || k == KindBigInt || k == KindHugeInt || k == KindUHugeInt

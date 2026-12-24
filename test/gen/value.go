@@ -120,6 +120,8 @@ const (
 	kList
 	kStruct
 	kMixed // a column that mixes types: JSON
+	// No column is inferred as the kinds below. Only a cast has them.
+	kDecimal
 )
 
 // typ is the type of an expression.
