@@ -43,8 +43,8 @@ import (
 	"time"
 )
 
-// Zone is the time zone of every query. A test that compares quern with DuckDB
-// runs quern with TZ set to it. It has a name, because an offset such as
+// Zone is the time zone of a query that names no other. A test that compares
+// quern with DuckDB runs quern with TZ set to it. It has a name, because an offset such as
 // GMT+09:00 is not a TZ, and it is not UTC, so that a time read in the wrong
 // zone shows.
 const Zone = "Asia/Tokyo"
@@ -127,6 +127,15 @@ type Query struct {
 	// DefaultReader reads the input with the settings that DuckDB has by itself,
 	// to show what quern does otherwise.
 	DefaultReader bool
+	// Zone is the name of the time zone, or "" for the constant Zone.
+	Zone string
+}
+
+func (q Query) zone() string {
+	if q.Zone != "" {
+		return q.Zone
+	}
+	return Zone
 }
 
 // Result is what DuckDB answered.
@@ -222,15 +231,15 @@ func (d *DuckDB) abs(path string) string {
 // arguments are the ones that the header of scripts/duckdb.sh asks for, and the
 // view that gives the input its name.
 func (q Query) arguments(path string) []string {
-	return append(session(), "-cmd", "create view stdin as "+q.read(path), "-c", q.SQL)
+	return append(session(q.zone()), "-cmd", "create view stdin as "+q.read(path), "-c", q.SQL)
 }
 
-// session are the arguments that do not depend on the query.
-func session() []string {
+// session are the arguments that do not depend on the query but for its zone.
+func session(zone string) []string {
 	return []string{
 		"-no-init", "-json",
 		"-cmd", "set autoinstall_known_extensions=false",
-		"-cmd", "set TimeZone='" + Zone + "'",
+		"-cmd", "set TimeZone='" + zone + "'",
 	}
 }
 

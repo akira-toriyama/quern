@@ -44,18 +44,19 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
 // maxKept is how many bytes of memory the values of a query can take, as size.go
-// counts them. Measured just below the limit on 2026-12-23, as the peak memory
-// footprint that macOS reports: reading takes 1.4 to 2.0 GB, whether the input
-// is one array of 22.5 million numbers, 10.9 million rows of one number or 1,480
-// texts of 1 MB. Printing everything then takes up to 7.1 GB, for the texts of
-// 1 MB, because the output is put together in memory.
-// Reading takes more for one text of 1.5 GB, 3.1 GB, and for those texts of 1 MB
-// in an array beside a value that is no object, 6.0 GB: arraysAsRows writes the
-// array a second time.
+// counts them. Measured just below the limit, as the peak memory footprint that
+// macOS reports: reading everything and printing it takes 1.5 to 2.6 GB, whether
+// the input is one array of 22.5 million numbers, 10.9 million rows of one number
+// or 1,480 texts of 1 MB (2026-12-24).
+// Two rare inputs take more. One text of 1.5 GB is 3.8 GB to read and 5.3 GB to
+// print, because a row is written in one piece. Those texts of 1 MB in an array
+// beside a value that is no object are 6.0 GB to read (2026-12-23): arraysAsRows
+// writes the array a second time.
 const maxKept = 1_500_000_000
 
 // Options say which part of the input a query uses. The zero value is all of
@@ -77,6 +78,9 @@ type Options struct {
 	// spelling, because one in another case is another column. If the rows are
 	// not objects, none of them has the key: the table then has no column.
 	Exclude []string
+	// Limit is how many bytes of memory the values can take, or 0 for 1.5 GB
+	// (maxKept). It is there for tests, which cannot fill that much.
+	Limit int64
 }
 
 // uses reports whether the values of the column with that name are kept.
@@ -136,6 +140,30 @@ const (
 	EmptyArray
 )
 
+// Warnings tells an empty array, which is an answer, from an input that has none.
+// place is Options.Place.
+func (in *Input) Warnings(place []string) []diag.Warning {
+	switch in.Empty {
+	case NoValue:
+		return []diag.Warning{{
+			Kind:    diag.InputEmpty,
+			Message: "the input is empty, not even an empty JSON array: the command before the pipe found nothing or failed",
+			Hint:    "run that command alone and check its exit code",
+		}}
+	case OnlyNull:
+		what := "the input"
+		if len(place) > 0 {
+			names := make([]string, len(place))
+			for i, name := range place {
+				names[i] = sqlName(name)
+			}
+			what = strings.Join(names, ".") + " in the input"
+		}
+		return []diag.Warning{{Kind: diag.InputNull, Message: what + " is null, which quern reads as no rows"}}
+	}
+	return nil
+}
+
 // NoPlace says where Options.Place stops matching the input.
 type NoPlace struct {
 	// Depth is the index in Place of the first name that is not a key.
@@ -151,7 +179,11 @@ type NoPlace struct {
 // not JSON, input-too-large when the values that Options asks for or their
 // nesting pass a limit, and internal when r itself fails.
 func Read(r io.Reader, opts Options) (*Input, error) {
-	return newReader(r, opts, maxKept).input()
+	limit := opts.Limit
+	if limit == 0 {
+		limit = maxKept
+	}
+	return newReader(r, opts, limit).input()
 }
 
 // input reads all of the input.

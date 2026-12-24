@@ -306,5 +306,12 @@
     "sql": "select id from stdin where regexp_matches(title, 'a', id)",
     "expect": "same",
     "error": "type-mismatch"
+  },
+  {
+    "name": "null-in-every-row-in-a-text",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, contains('x', closed) as found from stdin",
+    "expect": "differs: D-010",
+    "returns": {"columns": ["id", "found"], "rows": [["a", null], ["b", null]]}
   }
 ]

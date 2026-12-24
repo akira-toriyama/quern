@@ -29,8 +29,22 @@ func table(typ value.Type, cells ...value.Value) value.Table {
 	return t
 }
 
-// writer is any of the four functions under test.
+// writer renders a table in one of the four formats and writes it.
 type writer func(io.Writer, value.Table) (Report, error)
+
+func as(f Format) writer {
+	return func(w io.Writer, t value.Table) (Report, error) {
+		out := Render(t, f)
+		return out.Report, out.Write(w)
+	}
+}
+
+var (
+	TSV       = as(Format{})
+	JSON      = as(Format{JSON: true})
+	ShortTSV  = as(Format{Short: true})
+	ShortJSON = as(Format{JSON: true, Short: true})
+)
 
 func render(t *testing.T, write writer, tab value.Table) (string, Report) {
 	t.Helper()
@@ -402,12 +416,105 @@ func TestWriteError(t *testing.T) {
 	long := table(value.VarcharType, value.Varchar(strings.Repeat("a", ShortWidth+1)))
 	for name, write := range map[string]writer{"TSV": TSV, "JSON": JSON, "ShortTSV": ShortTSV, "ShortJSON": ShortJSON} {
 		t.Run(name, func(t *testing.T) {
-			got, err := write(failingWriter{}, long)
-			if err == nil || err.Error() != "closed pipe" {
+			if _, err := write(failingWriter{}, long); err == nil || err.Error() != "closed pipe" {
 				t.Errorf("error = %v, want the writer's error", err)
 			}
-			if !reflect.DeepEqual(got, Report{}) {
-				t.Errorf("reports %+v for output that was not written", got)
+		})
+	}
+}
+
+// chunks keeps what each call of Write got.
+type chunks []string
+
+func (c *chunks) Write(p []byte) (int, error) {
+	*c = append(*c, string(p))
+	return len(p), nil
+}
+
+// A long text is written in pieces, so that it never is in memory as a whole.
+// Each piece ends with a row, and together they are the text that Render
+// measured.
+func TestWrite_LongTextInRows(t *testing.T) {
+	const rows = 5
+	tab := value.Table{Columns: []value.Field{{Name: "id", Type: value.BigIntType}, {Name: "本文", Type: value.VarcharType}}}
+	body := strings.Repeat("石", chunkSize/2/len("石"))
+	for i := range rows {
+		tab.Rows = append(tab.Rows, []value.Value{value.BigInt(int64(i)), value.Varchar(body)})
+	}
+	for _, c := range []struct {
+		name   string
+		format Format
+		// head and row are the characters around the bodies. The last row of JSON
+		// ends in "]\n" and not in ",\n", which is as long.
+		head, row string
+		nameBytes int
+	}{
+		{name: "TSV", head: "id\t本文\n", row: "0\t\n"},
+		{name: "JSON", format: Format{JSON: true}, head: "[", row: `{"id":0,"本文":""}` + ",\n", nameBytes: len(`"本文":""`)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out := Render(tab, c.format)
+			var got chunks
+			if err := out.Write(&got); err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 3 {
+				t.Errorf("%d calls of Write, want 3: two rows fill a chunk", len(got))
+			}
+			for i, chunk := range got {
+				if !strings.HasSuffix(chunk, "\n") && !strings.HasSuffix(chunk, "}") {
+					t.Errorf("call %d ends inside a row: %q", i, chunk[len(chunk)-10:])
+				}
+			}
+			text := strings.Join(got, "")
+			if n := strings.Count(text, body); n != rows {
+				t.Errorf("the text has %d rows, want %d", n, rows)
+			}
+			if c.format.JSON && !json.Valid([]byte(text)) {
+				t.Error("the text is not JSON")
+			}
+			want := Size{
+				Bytes:      int64(len(text)),
+				Characters: int64(utf8.RuneCountInString(c.head) + rows*(utf8.RuneCountInString(c.row)+utf8.RuneCountInString(body))),
+				Column:     "本文",
+				InColumn:   int64(rows * (len(body) + c.nameBytes)),
+			}
+			if out.Size != want {
+				t.Errorf("Size = %+v, want %+v", out.Size, want)
+			}
+		})
+	}
+}
+
+// The line about a long output names a column, also if every cell is empty.
+func TestRender_SizeOfEmptyCells(t *testing.T) {
+	got := Render(table(value.VarcharType, value.Varchar(""), value.Varchar("")), Format{}).Size
+	if want := (Size{Bytes: 4, Characters: 4, Column: "v"}); got != want {
+		t.Errorf("Size = %+v, want %+v", got, want)
+	}
+}
+
+// Only a time that the query computed is printed in the time zone, at any depth.
+func TestZoneUsed(t *testing.T) {
+	computed := value.TimestampTZ(noon)
+	cases := []struct {
+		name string
+		typ  value.Type
+		v    value.Value
+		want bool
+	}{
+		{"computed", value.TimestampTZType, computed, true},
+		{"computed, in a list", value.ListOf(value.TimestampTZType), value.List([]value.Value{computed}), true},
+		{"of the input", value.TimestampTZType, computed.WithSource(writtenAt), false},
+		{"without an offset", value.TimestampType, value.Timestamp(noon), false},
+		{"null", value.TimestampTZType, value.Null, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			for _, f := range []Format{{}, {JSON: true}} {
+				if got := Render(table(c.typ, c.v), f).ZoneUsed; got != c.want {
+					t.Errorf("ZoneUsed = %v with %+v, want %v", got, f, c.want)
+				}
 			}
 		})
 	}

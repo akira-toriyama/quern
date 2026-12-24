@@ -60,7 +60,7 @@
 //
 // DuckDB reads objects with the settings of the oracle, as quern does. Only the
 // cases of D-012, which is that difference, run with those of DuckDB itself.
-// Both programs run in the time zone oracle.Zone.
+// Both programs run in the time zone that "zone" names, or else in oracle.Zone.
 package parity
 
 import (
@@ -167,7 +167,7 @@ func (h *harness) check(ctx context.Context, c *parityCase) (string, error) {
 			return "", err
 		}
 	}
-	got, err := runQuern(ctx, h.quern, file, schema, c.SQL)
+	got, err := runQuern(ctx, h.quern, file, schema, c.Zone, c.SQL)
 	if err != nil {
 		return "", err
 	}
