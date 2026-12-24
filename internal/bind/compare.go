@@ -600,6 +600,25 @@ func textual(t value.Type) bool {
 	return false
 }
 
+// notText says what to write where LIKE has x, a value of the type t that no
+// cast makes a text of. is names a part that is not the value in front of LIKE.
+func (b *binder) notText(x ast.Expr, t value.Type, is string) string {
+	text := textOf(b.sql, x.Pos())
+	switch {
+	case is == "the pattern ":
+		return ": a pattern is a text, as in 'a%'"
+	case is != "":
+		return `: it is one character in quotes, as in escape '\'`
+	case t.Kind == value.KindList && t.Elem != nil && textual(*t.Elem):
+		return ": concat_ws(' ', " + text + ") is the texts of the list as one text, and list_contains(" + text + ", value) looks for a whole element"
+	case t.Kind == value.KindList:
+		return ": list_contains(" + text + ", value) looks for an element of the list"
+	case t.Kind == value.KindStruct && len(t.Fields) > 0:
+		return ": compare a field of the object, such as " + text + "." + written(t.Fields[0].Name)
+	}
+	return ""
+}
+
 func (b *binder) like(e *ast.Like) (plan.Expr, error) {
 	word := "LIKE"
 	if e.IgnoreCase {
@@ -623,6 +642,9 @@ func (b *binder) like(e *ast.Like) (plan.Expr, error) {
 			err := diag.Errorf(diag.TypeMismatch, "%s compares texts, and %s%s is %s", word, part.is, textOf(b.sql, part.at.Pos()), a(x.Type())).At(part.at.Pos())
 			if part.fix {
 				err = err.WithHint(b.asVarchar(side{x, part.at}))
+			}
+			if err.Hint == "" {
+				err.Message += b.notText(part.at, x.Type(), part.is)
 			}
 			return nil, err
 		}
