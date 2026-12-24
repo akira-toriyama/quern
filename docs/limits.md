@@ -3,7 +3,7 @@
 quern is not a database. It reads JSON from standard input once and answers one query. This page lists what follows from
 that, and from JSON itself: what happens, when, what quern says about it, and what to do.
 
-quern says one of three things:
+Beside lines of plain text, such as the number of rows, quern says one of three things:
 
 - An [error](design.md#errors) stops the query. It says what cannot be done, and usually what to type.
 - One of seven [warnings](design.md#warnings) comes with the result. They cover what most often leads to a wrong answer.
@@ -57,14 +57,14 @@ quern stops with an error at each of these.
 | NaN and infinity are strings in `--json` | A result has one. JSON has no number for them, and `jq` sorts every string after every number. | Nothing | Filter them out, for example with `x <> 'NaN'::double` |
 | `n = '1.5'` is an error | A text with a fraction is compared with a column of whole numbers, whose type cannot hold it. DuckDB [rounds it](duckdb-differences.md#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) and finds the rows with 2. | Error `type-mismatch`, with the query without the quotes | `n = 1.5` |
 | `try_cast(x as decimal(5, 1)) = '1.54'` finds 1.5 | A number in quotes has more digits than the `DECIMAL` keeps. It is rounded first, as in DuckDB. | Nothing | Write the number without quotes: `= 1.54` finds nothing |
-| `"9"` is larger than `"100"` | Numbers arrive as strings, so they are compared as text | Warning `compared-as-text` for `<` and the like and for `order by`, with the conversion | `try_cast(s as double) > 50` |
+| `"9"` is larger than `"100"` | Numbers arrive as strings, so they are compared as text | Warning `compared-as-text`, with the conversion, for `<` and the like, and for `order by` if every text is a number. One `"n/a"` in the column, and `order by` says nothing. | `try_cast(s as double) > 50`, and `order by try_cast(s as double)` |
 
 ## Dates and times
 
 | What happens | When | What quern says | What to do |
 |---|---|---|---|
-| Dates are compared as text | They are not in an [ISO form](duckdb-differences.md#d-014-only-iso-dates-are-read-as-dates), such as `22/12/2026`. JSON has no type for a date, and `01-02-2026` does not say which part is the month. | Warning `compared-as-text` for `<` and the like and for `order by`, if the answer can be wrong. It says how to name a format and does not choose one. | `strptime(d, '%d/%m/%Y') > '2026-01-15'` |
-| A whole column of times is text | One value is not a time, such as `"unknown"` | Warning `compared-as-text`, with the conversion, if `<` or the like gave another answer. For `order by`, nothing. | `try_cast(updated as timestamptz)`, which gives NULL for that value |
+| Dates are compared as text | They are not in an [ISO form](duckdb-differences.md#d-014-only-iso-dates-are-read-as-dates), such as `22/12/2026`. JSON has no type for a date, and `01-02-2026` does not say which part is the month. | Warning `compared-as-text` if the answer can be wrong: for `<` and the like with a date in digits, and for `order by` if every value is written like `22/12/2026`. It says how to name a format and does not choose one. Otherwise nothing, as for `order by` over `22 Dec 2026`. | `strptime(d, '%d/%m/%Y') > '2026-01-15'` |
+| A whole column of times is text | One value is not a time, such as `"unknown"`. Or only some have an offset. Or they have a fraction of a second after a `T` and no offset, as in `2026-12-16T10:00:00.5`, which Python's `isoformat()` writes. | Warning `compared-as-text`, with the conversion, if `<` or the like gave another answer. For `order by`, nothing. | `try_cast(updated as timestamptz)`, which gives NULL for that value |
 | "Today" is another day on another machine | The query uses a day or a time without an offset. The time zone is not in the JSON, so it comes from `TZ` or the machine. | `time zone: Asia/Tokyo, from this machine (set TZ to change it)` | `TZ=Asia/Tokyo quern "…"` |
 | `done <= '2026-12-16'` leaves out most of that day | The column holds times, so the date in the query is its midnight, as in DuckDB. `=` and `in` find only midnight. | Nothing | `done < '2026-12-17'`, or `done::date = '2026-12-16'` |
 | `due = '2026-12-16T23:00:00-10:00'` is an error | The column holds dates, which have no time and no offset. DuckDB [leaves both out](duckdb-differences.md#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) and finds the whole day. | Error `type-mismatch`, with the query and the date alone | `due = '2026-12-16'` |

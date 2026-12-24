@@ -28,7 +28,7 @@ or the next step that an error names.
 network connection, runs no other command, and has no configuration file and no dependency. So it can be allowed
 without a prompt, as `jq` is. Changing data belongs to the command that owns the data.
 
-On that base it keeps three rules. Where two of them conflict, the first one wins:
+That base always holds. On it quern keeps three rules, and where two of them conflict, the earlier one wins:
 
 1. **It does not give a wrong answer silently.** Broken input and SQL that it cannot run are errors. The table below
    says what happens where a query is easy to get wrong.
