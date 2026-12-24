@@ -59,7 +59,7 @@ func selected(q *ast.Query, item plan.Item) ast.SelectItem {
 func renamed(q *ast.Query, items []plan.Item) string {
 	count := map[string]int{}
 	// The names of q count too: a new alias would change what one of them means.
-	taken := newReads(q, "").names
+	taken := newReads(q, q.From.Name.Name).names
 	for _, item := range items {
 		count[item.Name]++
 		taken = append(taken, item.Name)

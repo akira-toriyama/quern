@@ -42,6 +42,9 @@ var listCases = []callCase{
 	{"list_min(s)", "", diag.TypeMismatch},
 	{"list_max(n)", "", diag.TypeMismatch},
 	{"list_max(mixed)", "", diag.TypeMismatch},
+	{"list_contains(tags, 'a')", "BOOLEAN [true,false,null]", ""},
+	{"list_contains(nums, null)", "BOOLEAN [null,false,null]", ""},
+	{"list_contains(nums, 3)", "BOOLEAN [false,false,null]", ""},
 	{"list_sort(nums)", "BIGINT[] [[1,2,null],[],null]", ""},
 	{"list_sort(nums, 'desc')", "BIGINT[] [[2,1,null],[],null]", ""},
 	{"list_sort(nums, 'DESC', 'Nulls First')", "BIGINT[] [[null,2,1],[],null]", ""},
@@ -68,6 +71,13 @@ var listCases = []callCase{
 	{"list_sort()", "", diag.TypeMismatch},
 	{"list_sort(s)", "", diag.TypeMismatch},
 	{"list_sort(n)", "", diag.TypeMismatch},
+	{"list_distinct(same)", "DOUBLE[] [[1.0],[],null]", ""},
+	{"list_distinct(nn)", `"NULL"[] [[],[],null]`, ""},
+	{"list_distinct(none)", `"NULL" [null,null,null]`, ""},
+	{"list_distinct(null)", `"NULL" [null,null,null]`, ""},
+	{"list_distinct(s)", "", diag.TypeMismatch},
+	{"list_distinct(tags, 1)", "", diag.TypeMismatch},
+	{"list_distinct()", "", diag.TypeMismatch},
 	{"array_to_string(tags, ', ')", `VARCHAR ["b, a","",null]`, ""},
 	{"array_to_string(tags, '')", `VARCHAR ["ba","",null]`, ""},
 	{"array_to_string(tags, null)", `VARCHAR ["b,a","",null]`, ""},
@@ -96,8 +106,9 @@ var listCases = []callCase{
 }
 
 // quernListCases are calls that differ in DuckDB on purpose: the elements that
-// mix types compare and print without the quotes of JSON (D-013), and a list
-// that is empty in every row has no type (D-009).
+// mix types compare and print without the quotes of JSON (D-013), a number and a
+// boolean find only an element of their own type (D-035), a list that is empty in
+// every row has no type (D-009), and list_distinct has an order (D-007).
 var quernListCases = []callCase{
 	{"list_min(mx)", "JSON [1,null,null]", ""},
 	{"list_sort(mx)", `JSON[] [[1,"a",{"z":1.5},null],[],null]`, ""},
@@ -111,6 +122,20 @@ var quernListCases = []callCase{
 	{"list_max(eo)", `"NULL" [null,null,null]`, ""},
 	{"list_sort(eo)", `"NULL" [null,null,null]`, ""},
 	{"list_contains(eo, 1)", "BOOLEAN [null,null,null]", ""},
+	{"list_contains(two, 1)", "BOOLEAN [true,false,null]", ""},
+	{"list_contains(two, 1.0)", "BOOLEAN [true,false,null]", ""},
+	{"list_contains(two, 0)", "BOOLEAN [false,false,null]", ""},
+	{"list_contains(two, true)", "BOOLEAN [true,false,null]", ""},
+	{"list_contains(two, false)", "BOOLEAN [false,false,null]", ""},
+	{"list_contains(two, '1')", "BOOLEAN [true,false,null]", ""},
+	{"list_contains(two, x)", "BOOLEAN [false,null,null]", ""},
+	{"list_contains(mx, x)", "BOOLEAN [false,false,null]", ""},
+	{"list_distinct(tags)", `VARCHAR[] [["b","a"],[],null]`, ""},
+	{"list_distinct(nums)", "BIGINT[] [[2,1],[],null]", ""},
+	{"list_distinct(bs)", "BOOLEAN[] [[true,false],[],null]", ""},
+	{"list_distinct(two)", `JSON[] [[true,1,"1"],["x"],null]`, ""},
+	{"list_distinct(e)", `"NULL"[] [[],[],null]`, ""},
+	{"list_distinct(eo)", `"NULL" [null,null,null]`, ""},
 }
 
 func TestListFunctions(t *testing.T) { runLoadedCases(t, slices.Concat(listCases, quernListCases)) }

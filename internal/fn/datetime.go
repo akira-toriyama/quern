@@ -54,6 +54,9 @@ func bindStrptime(name string, args []Operand, parse func(*Format, string) (valu
 	if err != nil {
 		return nil, err
 	}
+	if err := f.monthForMinute(1); err != nil {
+		return nil, err
+	}
 	impl.Result = f.Type()
 	impl.Scalar = func(args Args) (value.Value, error) {
 		text, err := args.Arg(0)

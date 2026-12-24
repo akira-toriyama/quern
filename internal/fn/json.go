@@ -19,8 +19,8 @@ import (
 // list, a number, and a date as the string of DuckDB's form. A text is the
 // exception. It has to hold JSON itself, so a column of plain texts is an error.
 //
-// As in DuckDB, an object of the input has the keys of all rows, and null for a
-// key that its row lacks.
+// An object has the keys that its row has, also one whose value is null. In DuckDB
+// it has the keys of all rows (D-031 in docs/duckdb-differences.md).
 var jsonFuncs = Group{Family: FamilyJSON, Funcs: []*Func{
 	jsonFunc("json_keys(json [, path])", "the keys of an object, as a list; empty for any other value",
 		value.ListOf(value.VarcharType), jsonKeys),
@@ -166,8 +166,31 @@ func bindPath(name, want string, takesIndex bool, args []Operand) (boundPath, er
 	case a.Type.Kind != value.KindStringLiteral || a.Const == nil:
 		return boundPath{param: value.VarcharType}, nil
 	}
+	if err := unrooted(a.Const.Str()); err != nil {
+		return boundPath{}, err
+	}
 	p, err := ParsePath(a.Const.Str())
 	return boundPath{param: value.VarcharType, fixed: &p}, err
+}
+
+// unrooted stops at a path that the query writes as jq does, without $ in front.
+// DuckDB reads it as one key, dots and all, and finds nothing (D-032 in
+// docs/duckdb-differences.md). A path of the input is such a key.
+func unrooted(text string) error {
+	if text == "" || text[0] == '$' || text[0] == '/' || !strings.ContainsAny(text, ".[") {
+		return nil
+	}
+	path := "$." + text
+	if text[0] == '.' || text[0] == '[' {
+		path = "$" + text
+	}
+	key := quoted(`$."` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(text) + `"`)
+	if _, err := ParsePath(path); err != nil {
+		return &Mistake{Arg: 1, Instead: map[int]string{1: key}, Err: diag.Errorf(diag.SQLSyntax,
+			"the path %s does not start with $: a path is written as '$.a.b[0]', and %s is the key with this whole name", quoted(text), key)}
+	}
+	return &Mistake{Arg: 1, Instead: map[int]string{1: quoted(path)}, Err: diag.Errorf(diag.SQLSyntax,
+		"the path %s does not start with $: write %s, or %s for the key with this whole name", quoted(text), quoted(path), key)}
 }
 
 // of returns the path for one row, from the value of the argument.
@@ -266,6 +289,9 @@ func (n node) children() iter.Seq2[string, node] {
 			}
 		case value.KindStruct:
 			for i, e := range n.val.Elems() {
+				if e.IsMissing() {
+					continue
+				}
 				if !yield(n.typ.Fields[i].Name, node{typ: n.typ.Fields[i].Type, val: e}) {
 					return
 				}

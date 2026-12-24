@@ -359,18 +359,63 @@
     "duckdb": "select id from stdin where '10' = any([t->>'$' for t in tags])"
   },
   {
-    "name": "mixed-types-number-in-the-elements-of-a-list",
-    "input": [{"id": 1, "tags": ["10", 9]}, {"id": 2, "tags": [10, "9"]}, {"id": 3, "tags": ["8", 9.5]}],
-    "sql": "select id from stdin where 10 = any(tags)",
-    "expect": "differs: D-013",
-    "returns": {"columns": ["id"], "rows": [[1], [2]]}
+    "name": "mixed-types-number-in-a-list",
+    "input": [
+      {"id": 1, "tags": ["a", 10]},
+      {"id": 2, "tags": [1, 10.0]},
+      {"id": 3, "tags": [true, 10.0]},
+      {"id": 4, "tags": ["10", "b"]},
+      {"id": 5, "tags": ["a"]},
+      {"id": 6, "tags": [null, "a"]},
+      {"id": 7, "tags": []},
+      {"id": 8, "tags": null}
+    ],
+    "sql": "select id from stdin where list_contains(tags, 10)",
+    "expect": "differs: D-035",
+    "returns": {"columns": ["id"], "rows": [[1], [2], [3]]}
   },
   {
-    "name": "mixed-types-element-that-is-no-number",
-    "input": [{"id": 1, "tags": ["a", 10]}, {"id": 2, "tags": ["10", "b"]}, {"id": 3, "tags": []}],
-    "sql": "select id from stdin where list_contains(tags, 10)",
-    "expect": "differs: D-013",
-    "error": "conversion"
+    "name": "mixed-types-number-equals-any",
+    "input": [
+      {"id": 1, "tags": ["a", 10]},
+      {"id": 2, "tags": [1, 10.0]},
+      {"id": 3, "tags": [true, 10.0]},
+      {"id": 4, "tags": ["10", "b"]},
+      {"id": 5, "tags": ["a"]},
+      {"id": 6, "tags": [null, "a"]},
+      {"id": 7, "tags": []},
+      {"id": 8, "tags": null}
+    ],
+    "sql": "select id, 10 = any(tags) as hit from stdin",
+    "expect": "differs: D-035",
+    "returns": {"columns": ["id", "hit"], "rows": [[1, true], [2, true], [3, true], [4, false], [5, false], [6, null], [7, false], [8, false]]}
+  },
+  {
+    "name": "mixed-types-fraction-in-a-list",
+    "input": [{"id": 1, "v": ["x", 2.5]}, {"id": 2, "v": ["2.5", 2]}],
+    "sql": "select id from stdin where 2.5 = any(v)",
+    "expect": "same"
+  },
+  {
+    "name": "mixed-types-boolean-in-a-list",
+    "input": [
+      {"id": 1, "tags": [true, "true"]},
+      {"id": 2, "tags": [1, "a"]},
+      {"id": 3, "tags": ["true", false]},
+      {"id": 4, "tags": [null, true, 2]}
+    ],
+    "sql": "select id, list_contains(tags, true) as a, true = any(tags) as b from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "mixed-types-null-looked-for-in-a-list",
+    "input": [
+      {"id": 1, "n": 10, "tags": ["a", 10]},
+      {"id": 2, "n": null, "tags": ["a"]},
+      {"id": 3, "n": null, "tags": []}
+    ],
+    "sql": "select id, list_contains(tags, n) as a, n = any(tags) as b from stdin",
+    "expect": "same"
   },
   {
     "name": "mixed-types-in-a-field",
@@ -630,5 +675,236 @@
     "sql": "select id from stdin where 'a' = any(tags) and v::date > '2025-01-01'",
     "expect": "differs: D-029",
     "duckdb": "select id from stdin where 'a' = any(tags) and try_cast(v as date) > '2025-01-01'"
+  },
+  {
+    "name": "split-part-0",
+    "input": [{"title": "fix: tab"}, {"title": "none"}],
+    "sql": "select split_part(title, ': ', 0) as s from stdin",
+    "expect": "differs: D-005",
+    "error": "zero-index"
+  },
+  {
+    "name": "substring-from-0",
+    "input": [{"title": "fix: tab"}, {"title": "none"}],
+    "sql": "select substring(title, 0, 3) as s from stdin",
+    "expect": "differs: D-005",
+    "error": "zero-index"
+  },
+  {
+    "name": "substr-from-0-in-where",
+    "input": [{"title": "fix: tab"}, {"title": "none"}],
+    "sql": "select title from stdin where substr(title, 0, 3) = 'fix'",
+    "expect": "differs: D-005",
+    "error": "zero-index"
+  },
+  {
+    "name": "character-0",
+    "input": [{"title": "fix: tab"}, {"title": "none"}],
+    "sql": "select title[0] as c from stdin",
+    "expect": "differs: D-005",
+    "error": "zero-index"
+  },
+  {
+    "name": "list-distinct-keeps-the-order",
+    "input": [{"tags": ["b", "a", null, "b"], "v": [1, "a", 1.0, "1"]}],
+    "sql": "select list_distinct(tags) as t, list_distinct(v) as v from stdin",
+    "expect": "differs: D-007",
+    "duckdb": "select ['b', 'a'] as t, ['1'::json, '\"a\"'::json, '\"1\"'::json] as v from stdin"
+  },
+  {
+    "name": "alias-with-the-same-spelling",
+    "input": [{"id": 1, "x": "q"}, {"id": 2, "x": "p"}],
+    "sql": "select x as a, id as \"A\", a as z from stdin order by id",
+    "expect": "differs: D-015",
+    "returns": {"columns": ["a", "A", "z"], "rows": [["q", 1, "q"], ["p", 2, "p"]]}
+  },
+  {
+    "name": "alias-with-the-same-spelling-in-where",
+    "input": [{"id": 1, "x": "q"}, {"id": 2, "x": "p"}],
+    "sql": "select x as a, id as \"A\" from stdin where a = 'p'",
+    "expect": "differs: D-015",
+    "returns": {"columns": ["a", "A"], "rows": [["p", 2]]}
+  },
+  {
+    "name": "alias-before-a-later-one-in-another-case",
+    "input": [{"id": 1, "x": "q"}, {"id": 2, "x": "p"}],
+    "sql": "select id as a, a as z, x as \"A\" from stdin",
+    "expect": "differs: D-015",
+    "returns": {"columns": ["a", "z", "A"], "rows": [[1, 1, "q"], [2, 2, "p"]]}
+  },
+  {
+    "name": "place-by-its-last-name",
+    "input": {"total": 2, "tasks": [{"id": "a", "n": 1}, {"id": "b", "n": 2}]},
+    "sql": "select tasks.id from stdin.tasks where tasks.n > 1",
+    "expect": "differs: D-023",
+    "returns": {"columns": ["id"], "rows": [["b"]]}
+  },
+  {
+    "name": "place-by-its-whole-name",
+    "input": {"total": 2, "tasks": [{"id": "a", "n": 1}, {"id": "b", "n": 2}]},
+    "sql": "select stdin.tasks.id, stdin.id as s from stdin.tasks order by stdin.tasks.n desc",
+    "expect": "differs: D-023",
+    "returns": {"columns": ["id", "s"], "rows": [["b", "b"], ["a", "a"]]}
+  },
+  {
+    "name": "deep-place-by-its-names",
+    "input": {"data": {"items": [{"id": 1}]}},
+    "sql": "select items.id as a, stdin.data.items.id as b from stdin.data.items",
+    "expect": "differs: D-023",
+    "returns": {"columns": ["a", "b"], "rows": [[1, 1]]}
+  },
+  {
+    "name": "place-with-a-key-of-its-name",
+    "input": {"tasks": [{"id": "a", "tasks": {"id": "in", "x": 5}}]},
+    "sql": "select tasks.id as a, tasks.x as b, stdin.tasks.x as c, tasks.tasks.id as d from stdin.tasks",
+    "expect": "differs: D-023",
+    "returns": {"columns": ["a", "b", "c", "d"], "rows": [["a", 5, 5, "in"]]}
+  },
+  {
+    "name": "place-with-an-alias-has-no-other-name",
+    "input": {"total": 2, "tasks": [{"id": "a", "n": 1}, {"id": "b", "n": 2}]},
+    "sql": "select tasks.id from stdin.tasks as t",
+    "expect": "same",
+    "error": "table-not-found"
+  },
+  {
+    "name": "group-that-the-pattern-lacks",
+    "input": [{"title": "fix: tab"}, {"title": "none"}],
+    "sql": "select regexp_extract(title, '([a-z]+): ', 2) as s from stdin",
+    "expect": "differs: D-030",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "option-m",
+    "input": [{"id": 1, "body": "a\nb"}],
+    "sql": "select id from stdin where regexp_matches(body, '^b', 'm')",
+    "expect": "differs: D-030",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "option-n",
+    "input": [{"id": 1, "body": "a\nb"}],
+    "sql": "select regexp_replace(body, '^b', '', 'gn') as s from stdin",
+    "expect": "differs: D-030",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "keys-of-the-row",
+    "input": [
+      {"id": 1, "meta": {"color": "red", "size": {"w": 1}}},
+      {"id": 2, "meta": {"size": null}},
+      {"id": 3, "meta": {}},
+      {"id": 4, "meta": null}
+    ],
+    "sql": "select id, json_keys(meta) as k from stdin",
+    "expect": "differs: D-031",
+    "duckdb": "select id, case id when 1 then ['color', 'size'] when 2 then ['size'] when 3 then [] end as k from stdin"
+  },
+  {
+    "name": "type-of-a-key-that-the-row-lacks",
+    "input": [
+      {"id": 1, "meta": {"color": "red", "size": {"w": 1}}},
+      {"id": 2, "meta": {"size": null}},
+      {"id": 3, "meta": {}},
+      {"id": 4, "meta": null}
+    ],
+    "sql": "select id, json_type(meta, '$.color') as a, json_type(meta, '$.size') as b, json_type(meta, '$.size.w') as c from stdin",
+    "expect": "differs: D-031",
+    "returns": {"columns": ["id", "a", "b", "c"], "rows": [[1, "VARCHAR", "OBJECT", "UBIGINT"], [2, null, "NULL", null], [3, null, null, null], [4, null, null, null]]}
+  },
+  {
+    "name": "string-of-the-object-of-the-row",
+    "input": [
+      {"id": 1, "meta": {"color": "red", "size": {"w": 1}}},
+      {"id": 2, "meta": {"size": null}},
+      {"id": 3, "meta": {}},
+      {"id": 4, "meta": null}
+    ],
+    "sql": "select id, json_extract_string(meta, '$') as m from stdin",
+    "expect": "differs: D-031",
+    "returns": {"columns": ["id", "m"], "rows": [[1, "{\"color\":\"red\",\"size\":{\"w\":1}}"], [2, "{\"size\":null}"], [3, "{}"], [4, null]]}
+  },
+  {
+    "name": "key-that-is-missing-outside-the-json-functions",
+    "input": [
+      {"id": 1, "meta": {"color": "red", "size": {"w": 1}}},
+      {"id": 2, "meta": {"size": null}},
+      {"id": 3, "meta": {}},
+      {"id": 4, "meta": null}
+    ],
+    "sql": "select id, meta.color is null as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "path-without-a-dollar",
+    "input": [{"meta": {"owner": {"name": "bo"}}}],
+    "sql": "select json_extract_string(meta, 'owner.name') as n from stdin",
+    "expect": "differs: D-032",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "path-of-jq",
+    "input": [{"meta": {"owner": {"name": "bo"}}}],
+    "sql": "select json_type(meta, '.owner') as n from stdin",
+    "expect": "differs: D-032",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "path-with-a-dollar-and-key",
+    "input": [{"meta": {"owner": {"name": "bo"}}}],
+    "sql": "select json_extract_string(meta, '$.owner.name') as a, json_type(meta, 'owner') as b, json_type(meta, '/owner/name') as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "in-without-parentheses",
+    "input": [
+      {"id": "a", "lane": "ready"},
+      {"id": "b", "lane": "read"},
+      {"id": "c", "lane": ""}
+    ],
+    "sql": "select id from stdin where lane in 'ready'",
+    "expect": "differs: D-033",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "not-in-without-parentheses",
+    "input": [
+      {"id": "a", "lane": "ready"},
+      {"id": "b", "lane": "read"},
+      {"id": "c", "lane": ""}
+    ],
+    "sql": "select id from stdin where lane not in 'ready'",
+    "expect": "differs: D-033",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "contains-for-in-without-parentheses",
+    "input": [
+      {"id": "a", "lane": "ready"},
+      {"id": "b", "lane": "read"},
+      {"id": "c", "lane": ""}
+    ],
+    "sql": "select id from stdin where contains('ready', lane)",
+    "expect": "same"
+  },
+  {
+    "name": "minute-for-the-month",
+    "input": [{"d": "2026-12-16 09:05"}],
+    "sql": "select strptime(d, '%Y-%M-%d %H:%M') as t from stdin",
+    "expect": "differs: D-034",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "month-for-the-minute",
+    "input": [{"d": "2026-12-16 09:05"}],
+    "sql": "select try_strptime(d, '%Y-%m-%d %H:%m') as t from stdin",
+    "expect": "differs: D-034",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "minutes-and-seconds",
+    "input": [{"t": "09m05s"}],
+    "sql": "select strptime(t, '%Mm%Ss') as t from stdin",
+    "expect": "same"
   }
 ]

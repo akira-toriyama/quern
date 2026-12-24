@@ -50,7 +50,10 @@ var outcomes = []string{answered, refused, unsupported, differs, stopped, ranAny
 // difference in docs/duckdb-differences.md changes. A query that quern learns to
 // run can need an entry here.
 var listed = map[string]string{
+	"test/sql/function/string/regex_extract.test:22":       "D-030",
 	"test/sql/function/string/test_contains.test:136":      "D-010",
+	"test/sql/function/string/test_substring_utf8.test:40": "D-005",
+	"test/sql/function/string/test_substring_utf8.test:45": "D-005",
 	"test/sql/optimizer/test_in_rewrite_rule.test:16":      "D-020",
 	"test/sql/parser/test_value_functions.test:15":         "D-021",
 	"test/sql/parser/test_value_functions.test:20":         "D-021",

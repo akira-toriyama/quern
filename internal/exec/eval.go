@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/fn"
 	"github.com/akira-toriyama/quern/internal/plan"
 	"github.com/akira-toriyama/quern/internal/value"
 )
@@ -606,7 +607,12 @@ func (c compiler) equalsAny(e *plan.EqualsAny) (evaluator, error) {
 			if err != nil {
 				return nil, err
 			}
-			args = []evaluator{c.converted(e.X, args[0], common), c.converted(e.List, args[1], value.ListOf(common))}
+			if list.Elem.Kind == value.KindJSON && e.X.Type().Kind != value.KindJSON {
+				args[1] = map2(args[1], args[0], func(list, x value.Value) value.Value { return fn.OfOneType(list, x, common) })
+			} else {
+				args[1] = c.converted(e.List, args[1], value.ListOf(common))
+			}
+			args[0] = c.converted(e.X, args[0], common)
 		}
 	}
 	return map2(args[0], args[1], func(x, list value.Value) value.Value {

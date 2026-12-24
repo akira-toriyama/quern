@@ -71,7 +71,6 @@ quern stops with an error at each of these.
 | `id` is NULL in some rows | Those rows spell the key `ID` | How many rows, and which spelling | `coalesce(id, "ID")` |
 | Rows disappear from a condition | A value is NULL, so the condition is NULL | [How many rows](design.md#silent-traps), and the condition that keeps them | `lane is distinct from 'done'` |
 | `n = null` finds nothing | Always in SQL, as with `not in (1, null)` | That it is never true | `n is null` |
-| `lane in 'ready'` also finds `read` | A single text after `in` is searched for the value, as in DuckDB | That it was a search inside a text | `lane in ('ready')` |
 | Numbers are compared as text, or the query stops | One column [mixes types](duckdb-differences.md#d-013-a-column-that-mixes-types-compares-by-the-other-side) | How many rows were compared as text, or the value that is not a number | `try_cast(v as double) > 50` |
 
 ## Output

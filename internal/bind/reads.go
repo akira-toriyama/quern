@@ -45,8 +45,8 @@ func Unread(q *ast.Query, table string) []string {
 }
 
 type reads struct {
-	table string
-	names []string
+	tables []tableName
+	names  []string
 	// all says that q needs every column but those of excluded, which has the
 	// names in the EXCLUDE of each `*` of the table. row says that it needs every
 	// column for another reason.
@@ -55,9 +55,9 @@ type reads struct {
 }
 
 func newReads(q *ast.Query, table string) *reads {
-	r := &reads{names: []string{}, table: table}
-	if q.From != nil && q.From.Alias != nil {
-		r.table = q.From.Alias.Name
+	r := &reads{names: []string{}, tables: []tableName{{table}}}
+	if q.From != nil {
+		r.tables, _ = tableNames(q.From, table)
 	}
 	for _, item := range q.Select {
 		r.expr(item.Expr)
@@ -73,23 +73,33 @@ func newReads(q *ast.Query, table string) *reads {
 	return r
 }
 
+// table reports whether path is a name of the table and no more.
+func (r *reads) table(path ...ast.Ident) bool {
+	return slices.ContainsFunc(r.tables, func(t tableName) bool { return len(t) == len(path) && t.starts(path) })
+}
+
 func (r *reads) expr(e ast.Expr) {
 	switch e := e.(type) {
 	case *ast.Star:
-		if e.Table == nil || value.EqualName(e.Table.Name, r.table) {
+		if e.Table == nil || r.table(*e.Table) {
 			r.all = true
 			r.excluded = append(r.excluded, r.columns(e.Exclude))
 			return
 		}
 		r.names = append(r.names, e.Table.Name)
 	case *ast.ColumnRef:
-		if len(e.Path) == 1 && value.EqualName(e.Path[0].Name, r.table) {
+		if r.table(e.Path...) {
 			r.all, r.row = true, true
 			return
 		}
 		// The first name is a column, or else it is a table and the second one is.
 		for _, name := range e.Path[:min(len(e.Path), 2)] {
 			r.names = append(r.names, name.Name)
+		}
+		for _, table := range r.tables {
+			if n := len(table); n > 1 && n < len(e.Path) && table.starts(e.Path) {
+				r.names = append(r.names, e.Path[n].Name)
+			}
 		}
 	case *ast.Literal:
 	case *ast.Field:
@@ -129,8 +139,9 @@ func (r *reads) expr(e ast.Expr) {
 func (r *reads) columns(refs []*ast.ColumnRef) []string {
 	var names []string
 	for _, ref := range refs {
-		if path := ref.Path; len(path) == 1 || len(path) == 2 && value.EqualName(path[0].Name, r.table) {
-			names = append(names, path[len(path)-1].Name)
+		last := len(ref.Path) - 1
+		if last == 0 || r.table(ref.Path[:last]...) {
+			names = append(names, ref.Path[last].Name)
 		}
 	}
 	return names

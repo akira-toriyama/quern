@@ -2,8 +2,8 @@
   {
     "name": "keys",
     "input": [
-      {"id": "a", "meta": {"port": {"http": 8080, "tags": ["x", "y"]}, "note": "it's \"q\""}, "raw": "{\"a\": [1, 2.50, {\"b\": null}], \"n\": 18446744073709551616}"},
-      {"id": "b", "meta": {"port": null, "at": "2026-12-16T17:10:00Z"}, "raw": "[1, true]"},
+      {"id": "a", "meta": {"port": {"http": 8080, "tags": ["x", "y"]}, "note": "it's \"q\"", "at": null}, "raw": "{\"a\": [1, 2.50, {\"b\": null}], \"n\": 18446744073709551616}"},
+      {"id": "b", "meta": {"port": null, "note": null, "at": "2026-12-16T17:10:00Z"}, "raw": "[1, true]"},
       {"id": "c", "meta": null, "raw": null}
     ],
     "sql": "select id, json_keys(meta) as k, json_keys(meta, '$.port') as p from stdin",
@@ -74,8 +74,8 @@
   {
     "name": "string-of-an-object",
     "input": [
-      {"id": "a", "meta": {"port": {"http": 8080, "tags": ["x", "y"]}, "note": "it's \"q\""}, "raw": "{\"a\": [1, 2.50, {\"b\": null}], \"n\": 18446744073709551616}"},
-      {"id": "b", "meta": {"port": null, "at": "2026-12-16T17:10:00Z"}, "raw": "[1, true]"},
+      {"id": "a", "meta": {"port": {"http": 8080, "tags": ["x", "y"]}, "note": "it's \"q\"", "at": null}, "raw": "{\"a\": [1, 2.50, {\"b\": null}], \"n\": 18446744073709551616}"},
+      {"id": "b", "meta": {"port": null, "note": null, "at": "2026-12-16T17:10:00Z"}, "raw": "[1, true]"},
       {"id": "c", "meta": null, "raw": null}
     ],
     "sql": "select id, json_extract_string(meta, '$') as m, json_extract_string(raw, '$') as r from stdin",
