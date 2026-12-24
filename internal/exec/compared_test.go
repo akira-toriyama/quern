@@ -250,6 +250,25 @@ func byID(t *testing.T, input, sql string) map[string]string {
 	return rows
 }
 
+// changes returns how many rows have another answer in the query with the hint of a
+// warning: they are in one result only, or the rest of the row is another one.
+func changes(t *testing.T, input, sql string, w quern.Warning) int {
+	t.Helper()
+	before, after := byID(t, input, sql), byID(t, input, sql[:w.Span.Offset]+w.Hint+sql[w.Span.End():])
+	n := 0
+	for id, was := range before {
+		if is, ok := after[id]; !ok || was != is {
+			n++
+		}
+	}
+	for id := range after {
+		if _, ok := before[id]; !ok {
+			n++
+		}
+	}
+	return n
+}
+
 // The number of rows is how many have another answer with the query of the hint: for
 // a WHERE whether they are in the result, and else the value.
 func TestCompared_WholeAnswer(t *testing.T) {
@@ -271,7 +290,6 @@ func TestCompared_WholeAnswer(t *testing.T) {
 		{"OR with a side that is true", "select id from stdin where p > '50' or id is not null", 0},
 		{"AND with a side that is false", "select id from stdin where p > '50' and n > 5", 0},
 		{"NULL in the place of false", "select id from stdin where p < '50' and id = 'r4'", 0},
-		{"only if two comparisons change together", "select id from stdin where (p > '50' or p > '60') and id = 'r1'", 0},
 	} {
 		got := warned(t, wholeRows, tt.sql, diag.ComparedAsText)
 		if tt.rows == 0 {
@@ -284,25 +302,163 @@ func TestCompared_WholeAnswer(t *testing.T) {
 			t.Errorf("%s: %s\n    %+v, want a hint and %d rows", tt.name, tt.sql, got, tt.rows)
 			continue
 		}
-		w := got[0]
-		before, after := byID(t, wholeRows, tt.sql), byID(t, wholeRows, tt.sql[:w.Span.Offset]+w.Hint+tt.sql[w.Span.End():])
-		n := 0
-		for i := range 5 {
-			id := fmt.Sprintf("r%d", i+1)
-			was, before := before[id]
-			is, after := after[id]
-			if before != after || was != is {
-				n++
-			}
-		}
-		if n != w.Rows {
-			t.Errorf("%s: %s\n    the warning counts %d rows, and the query of the hint changes %d", tt.name, tt.sql, w.Rows, n)
+		if n := changes(t, wholeRows, tt.sql, got[0]); n != got[0].Rows {
+			t.Errorf("%s: %s\n    the warning counts %d rows, and the query of the hint changes %d", tt.name, tt.sql, got[0].Rows, n)
 		}
 	}
 	// The result does not show a sort key.
 	got := warned(t, wholeRows, "select id from stdin order by p > '50' and n < 5, id", diag.ComparedAsText)
 	if len(got) != 1 || got[0].Rows != 3 {
 		t.Errorf("in ORDER BY: %+v, want 3 rows", got)
+	}
+}
+
+// bothRows has numbers in three columns, which are texts. As texts, p, q and u are
+// larger than '50' in every row, and as numbers only in the last one. u is NULL in
+// the first row, s has dates in another form, and b is no date in one row.
+const bothRows = `[
+{"id":"r1","p":"9","q":"7","u":null,"s":"10/12/2026","b":"no"},
+{"id":"r2","p":"8","q":"6","u":"5","s":"11/12/2026","b":"2026-01-08"},
+{"id":"r3","p":"60","q":"70","u":"80","s":"12/12/2026","b":"2026-01-09"}
+]`
+
+// If no comparison changes an answer alone, one warning is about all of them at
+// once. Its hint is the smallest part of the query that has them all, with each one
+// converted, and the number of rows is how many have another answer with that query.
+func TestCompared_Together(t *testing.T) {
+	const first = " As a number, the answer is another one in 2 rows. The first is row 1 of the input, with '9'."
+	for _, tt := range []struct {
+		name, sql string
+		want      warning
+	}{
+		{"OR", "select id from stdin where p > '50' or q > '50'", warning{"p > '50' or q > '50'",
+			"p is a text, so p > '50'" + asNumbers + first, nil,
+			"try_cast(p as double) > 50 or try_cast(q as double) > 50"}},
+		{"AND", "select id from stdin where p < '50' and '50' > q", warning{"p < '50' and '50' > q",
+			"p is a text, so p < '50'" + asNumbers + first, nil,
+			"try_cast(p as double) < 50 and 50 > try_cast(q as double)"}},
+		{"one column twice", "select id from stdin where (p > '50' or p > '55') and id != 'r4'", warning{"p > '50' or p > '55'",
+			"p is a text, so p > '50'" + asNumbers + first, nil,
+			"try_cast(p as double) > 50 or try_cast(p as double) > 55"}},
+		{"in parentheses", "select id from stdin where (id = 'r9' or (p > '50')) or not (q <= '50')", warning{"(id = 'r9' or (p > '50')) or not (q <= '50')",
+			"p is a text, so p > '50'" + asNumbers + first, nil,
+			"(id = 'r9' or (try_cast(p as double) > 50)) or not (try_cast(q as double) <= 50)"}},
+		{"with another side between them", "select id from stdin where p > '50' or id = 'r9' or q > '50'", warning{"p > '50' or id = 'r9' or q > '50'",
+			"p is a text, so p > '50'" + asNumbers + first, nil,
+			"try_cast(p as double) > 50 or id = 'r9' or try_cast(q as double) > 50"}},
+		// In the first row, u is NULL and compares nothing.
+		{"three, and the first one is NULL in a row", "select id from stdin where u > '50' or p > '50' or q > '50'", warning{"u > '50' or p > '50' or q > '50'",
+			"p is a text, so p > '50'" + asNumbers + first, nil,
+			"try_cast(u as double) > 50 or try_cast(p as double) > 50 or try_cast(q as double) > 50"}},
+		// No row is in the result, so the item of the alias has no other value.
+		{"an alias", "select id, p < '50' as small from stdin where small and q < '50'", warning{"p < '50' as small from stdin where small and q < '50'",
+			"p is a text, so p < '50'" + asNumbers + first, nil,
+			"try_cast(p as double) < 50 as small from stdin where small and try_cast(q as double) < 50"}},
+		{"in the select list", "select id, (p > '50' or q > '50') as y from stdin", warning{"p > '50' or q > '50'",
+			"p is a text, so p > '50'" + asNumbers + first, nil,
+			"try_cast(p as double) > 50 or try_cast(q as double) > 50"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := warned(t, bothRows, tt.sql, diag.ComparedAsText)
+			expect(t, tt.sql, got, tt.want)
+			if len(got) != 1 {
+				return
+			}
+			if n := changes(t, bothRows, tt.sql, got[0]); n != got[0].Rows {
+				t.Errorf("%s: the warning counts %d rows, and the query of the hint changes %d", tt.sql, got[0].Rows, n)
+			}
+		})
+	}
+	// The result does not show a sort key.
+	sql := "select id from stdin order by (p > '50' or q > '50'), id"
+	got := warned(t, bothRows, sql, diag.ComparedAsText)
+	expect(t, sql, got, warning{"p > '50' or q > '50'", "p is a text, so p > '50'" + asNumbers + first, nil,
+		"try_cast(p as double) > 50 or try_cast(q as double) > 50"})
+	if len(got) == 1 && (got[0].Rows != 2 || !slices.Equal(got[0].Columns, []string{"p", "q"})) {
+		t.Errorf("%s: %+v, want 2 rows and the columns p and q", sql, got[0])
+	}
+}
+
+// An item of the select list has its own warning: its hint has no comparison of
+// another item, and a comparison that changes another item alone does not hide it.
+func TestCompared_TogetherInItems(t *testing.T) {
+	const two = " As a number, the answer is another one in 2 rows. The first is row 1 of the input, with "
+	sql := "select id, (p > '50' or q > '50') as y, (u > '50' or q > '60') as z from stdin"
+	got := warned(t, bothRows, sql, diag.ComparedAsText)
+	expect(t, sql, got,
+		warning{"q > '60'", "q is a text, so q > '60'" + asNumbers + " As a number, the answer is another one in 1 row. It is row 1 of the input, with '7'.",
+			nil, "try_cast(q as double) > 60"},
+		warning{"p > '50' or q > '50'", "p is a text, so p > '50'" + asNumbers + two + "'9'.", nil,
+			"try_cast(p as double) > 50 or try_cast(q as double) > 50"})
+	for _, w := range got {
+		if n := changes(t, bothRows, sql, w); n != w.Rows {
+			t.Errorf("%s: the warning at %d counts %d rows, and the query of the hint changes %d", sql, w.Span.Offset, w.Rows, n)
+		}
+	}
+	// Two items with comparisons that change only together.
+	sql = "select id, (p > '50' or q > '50') as y, (p > '55' or q > '55') as z from stdin"
+	expect(t, sql, warned(t, bothRows, sql, diag.ComparedAsText),
+		warning{"p > '50' or q > '50'", "p is a text, so p > '50'" + asNumbers + two + "'9'.", nil,
+			"try_cast(p as double) > 50 or try_cast(q as double) > 50"},
+		warning{"p > '55' or q > '55'", "p is a text, so p > '55'" + asNumbers + two + "'9'.", nil,
+			"try_cast(p as double) > 55 or try_cast(q as double) > 55"})
+}
+
+// A comparison that changes an answer alone has the only warning. The query with
+// its hint says what is left.
+func TestCompared_TogetherAfterOne(t *testing.T) {
+	const two = " As a number, the answer is another one in 2 rows. The first is row 1 of the input, with '9'."
+	for _, tt := range []struct {
+		name, sql string
+		want      warning
+	}{
+		{"another side", "select id from stdin where (p > '50' or q > '50') and p < '100'", warning{"p < '100'",
+			"p is a text, so p < '100'" + asNumbers + " As a number, the answer is another one in 3 rows. The first is row 1 of the input, with '9'.",
+			nil, "try_cast(p as double) < 100"}},
+		{"with its hint", "select id from stdin where (p > '50' or q > '50') and try_cast(p as double) < 100", warning{"p > '50' or q > '50'",
+			"p is a text, so p > '50'" + asNumbers + two, nil, "try_cast(p as double) > 50 or try_cast(q as double) > 50"}},
+		// The WHERE keeps its rows with one cast, and the item of the alias has another value.
+		{"an alias that the result shows", "select id, p > '50' as big from stdin where big or q > '50'", warning{"p > '50'",
+			"p is a text, so p > '50'" + asNumbers + two, nil, "try_cast(p as double) > 50"}},
+		{"an alias, with its hint", "select id, try_cast(p as double) > 50 as big from stdin where big or q > '50'", warning{"q > '50'",
+			"q is a text, so q > '50'" + asNumbers + " As a number, the answer is another one in 2 rows. The first is row 1 of the input, with '7'.",
+			nil, "try_cast(q as double) > 50"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			expect(t, tt.sql, warned(t, bothRows, tt.sql, diag.ComparedAsText), tt.want)
+		})
+	}
+}
+
+// Without a hint, the warning is about the first comparison that has another answer
+// in the first row: the query with all the casts stops, or a date is in another form.
+func TestCompared_TogetherWithoutHint(t *testing.T) {
+	for _, tt := range []struct {
+		name, sql string
+		rows      int
+		want      warning
+	}{
+		{"the query with the casts stops", "select id from stdin where p > '50' or q > '50' or b::date is null", 2, warning{"p > '50'",
+			"p is a text, so p > '50'" + asNumbers + " The answer can be wrong in 2 rows. The first is row 1 of the input, with '9'." +
+				" With numbers there, the query stops: row 1 of the input: in b, the string 'no' cannot be converted to DATE." +
+				" A cast reads YYYY-MM-DD, and strptime reads any other form, as in strptime(b, '%d/%m/%Y').",
+			nil, ""}},
+		{"dates in another form", "select id from stdin where s >= '15/12/2026' and s <= '05/01/2027'", 3, warning{"s >= '15/12/2026'",
+			"s is a text, so s >= '15/12/2026'" + asDates + " The answer can be wrong in 3 rows. The first is row 1 of the input, with '10/12/2026'." +
+				" To compare dates, name their format: strptime(s, '…') >= 'YYYY-MM-DD'" + format,
+			nil, ""}},
+		{"a number and a date in another form", "select id from stdin where p > '50' or s < '15/12/2026'", 2, warning{"s < '15/12/2026'",
+			"s is a text, so s < '15/12/2026'" + asDates + " The answer can be wrong in 2 rows. The first is row 1 of the input, with '10/12/2026'." +
+				" To compare dates, name their format: strptime(s, '…') < 'YYYY-MM-DD'" + format,
+			nil, ""}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := warned(t, bothRows, tt.sql, diag.ComparedAsText)
+			if len(got) == 1 && got[0].Rows != tt.rows {
+				t.Errorf("%s: a warning about %d rows, want %d", tt.sql, got[0].Rows, tt.rows)
+			}
+			expect(t, tt.sql, got, tt.want)
+		})
 	}
 }
 
@@ -345,6 +501,17 @@ func TestCompared_Versions(t *testing.T) {
 			t.Errorf("%s: warnings about %v rows, want %v", sql, got, rows)
 		}
 	}
+	// The same for two comparisons that change an answer only together: the first row
+	// needs the version to have its other answer, and the last one does not.
+	const both = `[{"id":"r1","v":"9","w":"9.1.2"},{"id":"r2","v":"60","w":"70"}`
+	const sql = "select id from stdin where v > '50' or w > '50'"
+	if got := warned(t, both+"]", sql, diag.ComparedAsText); len(got) != 0 {
+		t.Errorf("%s: %+v, want no warning", sql, got)
+	}
+	got := warned(t, both+`,{"id":"r3","v":"8","w":"7"}]`, sql, diag.ComparedAsText)
+	if len(got) != 1 || got[0].Rows != 2 || got[0].Hint != "try_cast(v as double) > 50 or try_cast(w as double) > 50" {
+		t.Errorf("%s: %+v, want a hint with two casts and 2 rows", sql, got)
+	}
 }
 
 // With numbers in the place of the texts, the rest of the query can meet a value that
@@ -374,4 +541,20 @@ func TestCompared_Stops(t *testing.T) {
 	expect(t, sql, warned(t, dates, sql, diag.ComparedAsText), warning{"d > '2026-01-05'",
 		"d is a text, so d > '2026-01-05'" + asDates + " The answer can be wrong in 1 row. It is row 2 of the input, with 'TBD'." +
 			" With dates there, the query stops: row 2 of the input: " + reason, nil, ""})
+	// A TRY_CAST stops too, at the name of a time zone.
+	const zones = `[{"id":"r1","p":"9","t":"2026-01-05 10:00:00 Europe/Berlin"},{"id":"r2","p":"100","t":"2026-01-05 10:00:00"}]`
+	for _, sql := range []string{
+		"select id from stdin where p > '50' or try_cast(t as timestamptz) is not null",
+		"select id, try_cast(t as timestamptz) as z from stdin where p < '50'",
+	} {
+		at := sql[strings.Index(sql, "p "):][:8]
+		count := "1 row. It is row 1 of the input, with '9'."
+		if at == "p < '50'" {
+			count = "2 rows. The first is row 1 of the input, with '9'."
+		}
+		expect(t, sql, warned(t, zones, sql, diag.ComparedAsText), warning{at,
+			"p is a text, so " + at + asNumbers + " The answer can be wrong in " + count +
+				" With numbers there, the query stops: row 1 of the input: quern cannot convert the string '2026-01-05 10:00:00 Europe/Berlin'" +
+				" to TIMESTAMP WITH TIME ZONE in this version: use jq or DuckDB.", nil, ""})
+	}
 }

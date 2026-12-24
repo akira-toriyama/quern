@@ -60,7 +60,6 @@ quern stops with an error at each of these.
 | `n = '1.5'` is an error | A text with a fraction is compared with a column of whole numbers, whose type cannot hold it. DuckDB [rounds it](duckdb-differences.md#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) and finds the rows with 2. | Error `type-mismatch`, with the query without the quotes | `n = 1.5` |
 | `try_cast(x as decimal(5, 1)) = '1.54'` finds 1.5 | A number in quotes has more digits than the `DECIMAL` keeps. It is rounded first, as in DuckDB. | Nothing | Write the number without quotes: `= 1.54` finds nothing |
 | `"9"` is larger than `"100"` | Numbers arrive as strings, so they are compared as text | Warning `compared-as-text`, for `<` and the like if the conversion changes the answer, and for `order by` if every text is a number. It has the conversion, or the reason why the query stops with it. One `"n/a"` in the column, and `order by` says nothing. | `try_cast(s as double) > 50`, and `order by try_cast(s as double)` |
-| The same, and there is no warning | The answer changes only if two comparisons are converted together, as in `s > '50' or t > '50'` with `"9"` in both columns of every row. quern looks at one comparison at a time. | Nothing | Convert every column of numbers in quotes |
 
 ## Dates and times
 

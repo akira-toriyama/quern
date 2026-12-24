@@ -24,9 +24,12 @@ import (
 //
 // The warning about a comparison keeps two promises: the query with Hint in the
 // place of Span runs, and it has another answer for exactly Rows rows. Without a
-// Hint, Rows is for how many rows the answer can be another one. Each warning is
-// about its own comparison and leaves the others as they are, so a row that has
-// another answer only if two of them change counts for neither.
+// Hint, Rows is for how many rows the answer can be another one.
+//
+// Each warning is about its own comparison and leaves the others as they are. If
+// none of them changes an answer alone, one warning is about all the comparisons
+// of a part at once (together). The parts are the WHERE, each item of the select
+// list, and each sort key: what one of them gives does not depend on another.
 func compared(f *facts) []diag.Warning {
 	var out []diag.Warning
 	seen := map[diag.Span]bool{}
@@ -54,16 +57,38 @@ func compared(f *facts) []diag.Warning {
 		kept = at(f.kept)
 	}
 	c := f.run.quiet(&plan.Scan{Cols: f.in.Columns})
+	// A part is the answers of one expression, with its comparisons: all of them,
+	// and the ones that compare texts and have no warning of their own.
+	type part struct {
+		a      answers
+		cmps   []*plan.Compare
+		silent []*textual
+		told   bool
+	}
+	var parts []*part
 	inEach := func(a answers) {
 		tried := map[diag.Span]bool{}
 		for _, e := range a.exprs {
+			p := &part{a: a}
+			p.a.exprs = []plan.Expr{e}
+			parts = append(parts, p)
 			for _, cmp := range comparisonsIn(e) {
+				p.cmps = append(p.cmps, cmp)
 				// An alias brings the same comparison here again.
 				if cmp.Span.Length > 0 && (seen[cmp.Span] || tried[cmp.Span]) {
 					continue
 				}
 				tried[cmp.Span] = true
-				add(c.asText(cmp, a))
+				t := c.textual(cmp, a)
+				if t == nil {
+					continue
+				}
+				if w := c.alone(t, a); w != nil {
+					add(w)
+					p.told = true
+				} else {
+					p.silent = append(p.silent, t)
+				}
 			}
 		}
 	}
@@ -89,6 +114,18 @@ func compared(f *facts) []diag.Warning {
 		for _, key := range f.order.Keys {
 			inEach(answers{exprs: []plan.Expr{key.Expr}, rows: kept})
 			add(c.sortedAsText(key, list, kept))
+		}
+	}
+	for _, p := range parts {
+		// With a warning about one of its comparisons, in this part or through an alias
+		// in another, the query with that hint says what is left.
+		if p.told || slices.ContainsFunc(p.cmps, func(cmp *plan.Compare) bool { return seen[cmp.Span] }) {
+			continue
+		}
+		w, converted := c.together(p.silent, p.a)
+		add(w)
+		for _, t := range converted {
+			seen[t.e.Span] = true
 		}
 	}
 	return out
@@ -204,9 +241,8 @@ func comparisonsIn(e plan.Expr) []*plan.Compare {
 	return out
 }
 
-// asText returns the warning for a comparison of a text of the input with a
-// constant that is a number or a date to its reader, or nil. It compares each
-// value once more as that, and counts the rows that then have another answer:
+// A textual is a comparison of a text of the input with a constant that is a number
+// or a date to its reader. It compares each value once more as that:
 //
 //   - A value that does not read as what the constant is becomes NULL.
 //   - If a value may be a date in another form, no cast reads the column. What
@@ -217,131 +253,310 @@ func comparisonsIn(e plan.Expr) []*plan.Compare {
 //
 // Beside a number, a value with a digit that is no number may be a version, 1.10.2.
 // There is no warning if only such rows would have another answer.
-func (c compiler) asText(e *plan.Compare, a answers) *diag.Warning {
+type textual struct {
+	e   *plan.Compare
+	lit *plan.Const
+	// place is the text, as the query wrote it.
+	place plan.Expr
+	as    textKind
+	// castable says that a cast reads every value of the column, and typ names the
+	// type of that cast. asValues is the comparison as a hint then has it.
+	castable bool
+	typ      string
+	asValues *plan.Compare
+	zone     *value.Zone
+	// column gives the text, texts what the comparison gave, and values what
+	// asValues gives.
+	column, texts, values evaluator
+}
+
+// textual returns the comparison e as one of a text with a number or a date, or nil
+// if it is none. The rows of a decide whether a cast reads the column.
+func (c compiler) textual(e *plan.Compare, a answers) *textual {
 	x, lit, ok := textAndConstant(e)
 	if !ok {
 		return nil
 	}
 	wanted := lit.Value.Str()
-	as := kindOfText(wanted)
-	if as == plainText {
+	t := &textual{e: e, lit: lit, place: written(x), as: kindOfText(wanted), zone: c.run.zone}
+	if t.as == plainText {
 		return nil
 	}
-	column, err := c.compile(x)
-	if err != nil {
+	var err error
+	if t.column, err = c.compile(x); err != nil {
 		return nil
 	}
 	var readable, unreadable int
 	days := isDay(wanted)
 	for _, row := range a.rows {
-		v, err := column(row)
+		v, err := t.column(row)
 		if err != nil || v.IsNull() {
 			continue
 		}
-		if _, ok := as.read(v.Str(), c.run.zone); ok {
+		if _, ok := t.as.read(v.Str(), t.zone); ok {
 			readable++
 			days = days && isDay(v.Str())
 		} else if hasDigit(v.Str()) {
 			unreadable++
 		}
 	}
-	if as == numberText && readable == 0 {
+	if t.as == numberText && readable == 0 {
 		return nil
 	}
-	to, typ := value.TimestampTZType, "timestamptz"
+	to := value.TimestampTZType
+	t.typ = "timestamptz"
 	switch {
-	case as == numberText:
-		to, typ = value.DoubleType, "double"
+	case t.as == numberText:
+		to, t.typ = value.DoubleType, "double"
 	case days && unreadable == 0:
-		to, typ = value.DateType, "date"
+		to, t.typ = value.DateType, "date"
 	}
 	// A cast reads every date, and makes NULL only of a text without a digit.
-	castable := as == numberText || as == dateText && unreadable == 0
-	place := written(x)
-	asValues := converted(e, place, lit, to, c.run.zone)
-	texts, err := c.compile(e)
-	if err != nil {
+	t.castable = t.as == numberText || t.as == dateText && unreadable == 0
+	t.asValues = converted(e, t.place, lit, to, t.zone)
+	if t.texts, err = c.compile(e); err != nil {
 		return nil
 	}
-	values, err := c.compile(asValues)
-	if err != nil {
+	if t.values, err = c.compile(t.asValues); err != nil {
 		return nil
 	}
-	another, err := c.another(e, a)
+	return t
+}
+
+// answer returns what the comparison gave for a row, and what it gives with a value
+// in the place of the text. tells is false for a text that may be a version.
+func (t *textual) answer(row []value.Value) (text string, was, is value.Value, tells bool, err error) {
+	v, err := t.column(row)
+	if err != nil {
+		return "", value.Null, value.Null, false, err
+	}
+	if was, err = t.texts(row); err != nil || v.IsNull() {
+		return "", was, was, false, err
+	}
+	text, is = v.Str(), was
+	_, reads := t.as.read(text, t.zone)
+	switch {
+	case t.castable || reads:
+		if is, err = t.values(row); err != nil {
+			return "", was, was, false, err
+		}
+	case !hasDigit(text):
+		is = value.Null
+	case t.as == otherDateText || !fullDay.MatchString(text):
+		is = value.Not(was)
+	}
+	return text, was, is, t.as != numberText || reads || !hasDigit(text), nil
+}
+
+// alone returns the warning for one comparison, or nil. It counts the rows that
+// have another answer with that comparison alone as values.
+func (c compiler) alone(t *textual, a answers) *diag.Warning {
+	another, err := c.another(a, []*plan.Compare{t.e})
 	if err != nil {
 		return nil
 	}
 	var found count
 	tells := false
+	is := make([]value.Value, 1)
 	for at, row := range a.rows {
-		v, err := column(row)
-		if err != nil || v.IsNull() {
+		text, was, now, told, err := t.answer(row)
+		if err != nil || !value.Distinct(was, now).Bool() {
 			continue
 		}
-		was, err := texts(row)
-		if err != nil {
-			continue
-		}
-		text, is := v.Str(), was
-		_, reads := as.read(text, c.run.zone)
-		switch {
-		case castable || reads:
-			if is, err = values(row); err != nil {
-				continue
-			}
-		case !hasDigit(text):
-			is = value.Null
-		case as == otherDateText || !fullDay.MatchString(text):
-			is = value.Not(was)
-		}
-		if value.Distinct(was, is).Bool() && another(at, row, is) {
-			found.add(at, text)
-			tells = tells || as != numberText || reads || !hasDigit(text)
+		if is[0] = now; another(at, row, is) {
+			found.add(at, text, t)
+			tells = tells || told
 		}
 	}
 	if !tells {
 		return nil
 	}
-	name := c.named(place)
-	instead := func(column, constant string) string {
-		if lit == e.Left {
-			column, constant = constant, column
+	return c.warning(found, []*textual{t}, a)
+}
+
+// together returns the warning for comparisons that have none each, if the rows
+// have another answer with all of them as values at once. `p > '50' or q > '50'`
+// keeps a row with "9" in both columns as long as one of the two compares texts.
+// converted are the comparisons that the hint of the warning converts.
+//
+// The comparisons that a cast reads come first, because quern can try the query
+// with all those casts. If that changes nothing, the others count too: the warning
+// is then about a date in another form, and says how a query names the format.
+func (c compiler) together(ts []*textual, a answers) (w *diag.Warning, converted []*textual) {
+	slices.SortStableFunc(ts, func(x, y *textual) int { return x.e.Span.Offset - y.e.Span.Offset })
+	var casts []*textual
+	for _, t := range ts {
+		if t.e.Span.Length <= 0 {
+			return nil, nil // no hint can name the place of the comparison
 		}
-		return column + " " + c.text(e.OpSpan) + " " + constant
+		if t.castable {
+			casts = append(casts, t)
+		}
 	}
-	w := &diag.Warning{Kind: diag.ComparedAsText, Rows: found.rows, Columns: []string{name}}
-	if e.Span.Length > 0 {
-		w.Span = &e.Span
+	if found, tells := c.jointly(casts, a, nil); tells {
+		return c.warning(found, casts, a), casts
+	}
+	if len(casts) == len(ts) {
+		return nil, nil
+	}
+	if found, tells := c.jointly(ts, a, func(t *textual) bool { return !t.castable }); tells {
+		return c.warning(found, []*textual{found.of}, a), nil
+	}
+	return nil, nil
+}
+
+// jointly counts the rows that have another answer with all of ts as values at
+// once. With named, a row counts only if such a comparison has another answer in
+// it, and the first of those is the one that the count is about. tells is false if
+// every such row needs a text that may be a version to have its other answer.
+func (c compiler) jointly(ts []*textual, a answers, named func(*textual) bool) (found count, tells bool) {
+	if len(ts) < 2 {
+		return found, false // alone has counted for the one
+	}
+	es := make([]*plan.Compare, len(ts))
+	for i, t := range ts {
+		es[i] = t.e
+	}
+	another, err := c.another(a, es)
+	if err != nil {
+		return found, false
+	}
+	// fewer are the answers without the ones of texts that may be versions.
+	is, fewer := make([]value.Value, len(ts)), make([]value.Value, len(ts))
+rows:
+	for at, row := range a.rows {
+		var first *textual
+		var text string
+		sure, unsure := false, false
+		for i, t := range ts {
+			of, was, now, told, err := t.answer(row)
+			if err != nil {
+				continue rows
+			}
+			is[i], fewer[i] = now, now
+			if !value.Distinct(was, now).Bool() {
+				continue
+			}
+			if first == nil && (named == nil || named(t)) {
+				first, text = t, of
+			}
+			if told {
+				sure = true
+			} else {
+				fewer[i], unsure = was, true
+			}
+		}
+		if first == nil || !another(at, row, is) {
+			continue
+		}
+		found.add(at, text, first)
+		tells = tells || sure && (!unsure || another(at, row, fewer))
+	}
+	return found, tells
+}
+
+// warning says that the comparison of a count compared texts. with are the
+// comparisons that its hint converts: that one, or all those of a that change an
+// answer only together.
+func (c compiler) warning(found count, with []*textual, a answers) *diag.Warning {
+	t := found.of
+	name := c.named(t.place)
+	w := &diag.Warning{Kind: diag.ComparedAsText, Rows: found.rows}
+	for _, other := range with {
+		w.Columns = append(w.Columns, c.named(other.place))
+	}
+	w.Columns = unique(w.Columns)
+	if t.e.Span.Length > 0 {
+		w.Span = &t.e.Span
 	}
 	is := " is a text"
-	if place.Type().Kind == value.KindJSON {
+	if t.place.Type().Kind == value.KindJSON {
 		is = " mixes types"
 	}
-	w.Message = name + is + ", so " + c.quoted(e.Span) + " compared texts, character by character, and not " + as.plural() + "."
-	constant := c.text(lit.Span)
-	if !castable {
-		if as != dateText {
+	w.Message = name + is + ", so " + c.quoted(t.e.Span) + " compared texts, character by character, and not " + t.as.plural() + "."
+	if !t.castable {
+		constant := c.text(t.lit.Span)
+		if t.as != dateText {
 			constant = "'YYYY-MM-DD'"
 		}
 		w.Message += " The answer can be wrong" + found.String() +
-			" To compare dates, name their format: " + instead(withFormat(name), constant) + anyFormat
+			" To compare dates, name their format: " + c.beside(t, withFormat(name), constant) + anyFormat
 		return w
 	}
-	if stop := c.stops(e, asValues); stop != nil {
+	if stop := c.stops(with); stop != nil {
 		w.Message += " The answer can be wrong" + found.String() +
-			" With " + as.plural() + " there, the query stops: " + stop.Message + "."
+			" With " + t.as.plural() + " there, the query stops: " + stop.Message + "."
 		return w
 	}
-	if as == numberText {
+	if t.as == numberText {
 		w.Message += " As a number, the answer is another one" + found.String()
-		if number, ok := plainNumber(wanted); ok {
-			constant = number
-		}
 	} else {
 		w.Message += " As a date, the answer is another one" + found.String()
 	}
-	w.Hint = instead("try_cast("+name+" as "+typ+")", constant)
+	if len(with) == 1 {
+		w.Hint = c.withCast(t)
+		return w
+	}
+	// One hint for all of them.
+	spans, swaps := make([]diag.Span, len(with)), make([]swap, len(with))
+	for i, other := range with {
+		spans[i], swaps[i] = other.e.Span, swap{at: other.e.Span, text: c.withCast(other)}
+	}
+	at := around(a.exprs, spans)
+	w.Span, w.Hint = &at, c.swapped(at, swaps)
 	return w
+}
+
+// around returns the smallest part of the expressions that has all of the spans, so
+// that the parentheses in its text are whole. If they are in no part together, it
+// is the text from the first to the last: an alias is one of them, or they are in
+// more than one item of the select list.
+func around(exprs []plan.Expr, spans []diag.Span) diag.Span {
+	all := spans[0]
+	for _, span := range spans {
+		all = all.Cover(span)
+	}
+	at, found := all, false
+	var look func(plan.Expr)
+	look = func(e plan.Expr) {
+		// A long run of ANDs is as deep to the left as it is long.
+		for {
+			if part := e.Pos(); within(all, part) && (!found || part.Length < at.Length) {
+				at, found = part, true
+			}
+			logic, ok := e.(*plan.Logic)
+			if !ok {
+				break
+			}
+			look(logic.Right)
+			e = logic.Left
+		}
+		for _, operand := range operands(e) {
+			look(operand)
+		}
+	}
+	for _, e := range exprs {
+		look(e)
+	}
+	return at
+}
+
+// withCast returns a comparison as a hint has it: with a cast of the text, and with
+// a number without its quotes.
+func (c compiler) withCast(t *textual) string {
+	constant := c.text(t.lit.Span)
+	if number, ok := plainNumber(t.lit.Value.Str()); ok && t.as == numberText {
+		constant = number
+	}
+	return c.beside(t, "try_cast("+c.named(t.place)+" as "+t.typ+")", constant)
+}
+
+// beside returns a comparison with other texts for its two sides, in their order.
+func (c compiler) beside(t *textual, column, constant string) string {
+	if t.lit == t.e.Left {
+		column, constant = constant, column
+	}
+	return column + " " + c.text(t.e.OpSpan) + " " + constant
 }
 
 // converted returns e, a comparison of place with a constant, as the hint has it:
@@ -371,20 +586,23 @@ func converted(e *plan.Compare, place plan.Expr, lit *plan.Const, to value.Type,
 }
 
 // another returns a function that reports whether the row at a position has another
-// answer with the value is in the place of the comparison e. It has one too if the
-// rest of the expression then fails.
-func (c compiler) another(e *plan.Compare, a answers) (func(at int, row []value.Value, is value.Value) bool, error) {
+// answer with the values of is in the places of the comparisons es. It has one too
+// if the rest of the expression then fails.
+func (c compiler) another(a answers, es []*plan.Compare) (func(at int, row, is []value.Value) bool, error) {
 	compile := compiler.compile
 	if a.passed != nil {
 		compile = compiler.condition
 	}
-	// The value is one more column of the row.
-	wide := compiler{run: c.run, width: c.width + 1}
-	column := &plan.Column{Span: e.Span, Index: c.width, Typ: value.BooleanType}
+	// The values are more columns of the row.
+	wide := compiler{run: c.run, width: c.width + len(es)}
+	columns := make([]plan.Expr, len(es))
+	for i, e := range es {
+		columns[i] = &plan.Column{Span: e.Span, Index: c.width + i, Typ: value.BooleanType}
+	}
 	type pair struct{ was, is evaluator }
 	var pairs []pair
 	for _, expr := range a.exprs {
-		other, found := replaced(expr, e, column)
+		other, found := replaced(expr, es, columns)
 		if !found {
 			continue
 		}
@@ -399,24 +617,24 @@ func (c compiler) another(e *plan.Compare, a answers) (func(at int, row []value.
 		pairs = append(pairs, pair{was, is})
 	}
 	var joined *links
-	var own []int // the sides that have the comparison
+	var own []int // the sides that have one of the comparisons
 	if a.chain != nil {
 		joined = a.chain()
 	}
 	if joined != nil {
 		for i, side := range joined.sides {
-			if _, found := replaced(side, e, column); found {
+			if _, found := replaced(side, es, columns); found {
 				own = append(own, i)
 			}
 		}
 	}
 	other := make([]value.Value, wide.width)
-	return func(at int, row []value.Value, is value.Value) bool {
+	return func(at int, row, is []value.Value) bool {
 		if joined.settle(at, own) {
 			return false
 		}
 		copy(other, row)
-		other[c.width] = is
+		copy(other[c.width:], is)
 		return slices.ContainsFunc(pairs, func(p pair) bool {
 			after, err := p.is(other)
 			if err != nil {
@@ -431,14 +649,18 @@ func (c compiler) another(e *plan.Compare, a answers) (func(at int, row []value.
 	}, nil
 }
 
-// replaced returns e with other in the place of a comparison, also where an alias
-// brought a copy of it. found says whether e has the comparison.
-func replaced(e plan.Expr, old *plan.Compare, other plan.Expr) (out plan.Expr, found bool) {
+// replaced returns e with others in the places of comparisons, also where an alias
+// brought a copy of one. found says whether e has one of the comparisons.
+func replaced(e plan.Expr, olds []*plan.Compare, others []plan.Expr) (out plan.Expr, found bool) {
 	var change func(plan.Expr) plan.Expr
 	change = func(e plan.Expr) plan.Expr {
-		if cmp, ok := e.(*plan.Compare); ok && (cmp == old || old.Span.Length > 0 && cmp.Span == old.Span && cmp.OpSpan == old.OpSpan) {
-			found = true
-			return other
+		if cmp, ok := e.(*plan.Compare); ok {
+			for i, old := range olds {
+				if cmp == old || old.Span.Length > 0 && cmp.Span == old.Span && cmp.OpSpan == old.OpSpan {
+					found = true
+					return others[i]
+				}
+			}
 		}
 		return rebuilt(e, change)
 	}
@@ -446,14 +668,18 @@ func replaced(e plan.Expr, old *plan.Compare, other plan.Expr) (out plan.Expr, f
 	return out, found
 }
 
-// stops runs the query with other in the place of a comparison, everywhere, and
-// returns the error that stops it, or nil. That covers the select list too, which
-// computes the rows that other brings into the result.
-func (c compiler) stops(old *plan.Compare, other plan.Expr) *diag.Error {
+// stops runs the query with values in the places of the texts of comparisons,
+// everywhere, and returns the error that stops it, or nil. That covers the select
+// list too, which computes the rows that the values bring into the result.
+func (c compiler) stops(ts []*textual) *diag.Error {
+	olds, others := make([]*plan.Compare, len(ts)), make([]plan.Expr, len(ts))
+	for i, t := range ts {
+		olds[i], others[i] = t.e, t.asValues
+	}
 	fails := false
 	q := &plan.Query{SQL: c.run.query.SQL, Root: changed(c.run.query.Root, func(e plan.Expr) plan.Expr {
 		fails = fails || canFail(e)
-		out, _ := replaced(e, old, other)
+		out, _ := replaced(e, olds, others)
 		return out
 	})}
 	if !fails {
@@ -463,7 +689,7 @@ func (c compiler) stops(old *plan.Compare, other plan.Expr) *diag.Error {
 	if err == nil {
 		return nil
 	}
-	return located(err, old.Span)
+	return located(err, olds[0].Span)
 }
 
 // canFail reports whether e may stop a query because of a value. Most queries have
@@ -471,7 +697,9 @@ func (c compiler) stops(old *plan.Compare, other plan.Expr) *diag.Error {
 func canFail(e plan.Expr) bool {
 	switch e := e.(type) {
 	case *plan.Cast:
-		if !e.Try && e.To.Kind != value.KindVarchar {
+		// A TRY_CAST stops too, at a text that DuckDB reads and quern does not: a
+		// time with the name of a time zone.
+		if e.To.Kind != value.KindVarchar {
 			return true
 		}
 	case *plan.Compare:
@@ -540,15 +768,17 @@ func (c compiler) named(place plan.Expr) string {
 	return text
 }
 
-// count is how many rows a warning is about, and the first of them.
+// count is how many rows a warning is about, and the first of them: of is a
+// comparison that has another answer in that row, and text what it compared there.
 type count struct {
 	rows, first int
 	text        string
+	of          *textual
 }
 
-func (n *count) add(at int, text string) {
+func (n *count) add(at int, text string, of *textual) {
 	if n.rows++; n.rows == 1 || at < n.first {
-		n.first, n.text = at, text
+		n.first, n.text, n.of = at, text, of
 	}
 }
 
