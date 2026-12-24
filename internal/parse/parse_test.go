@@ -567,7 +567,7 @@ func TestParse_WrongSQL(t *testing.T) {
 		{"«id», lane from stdin", "a query starts with SELECT, not with `id`", "select id, lane from stdin"},
 		{"«*» from stdin", "a query starts with SELECT, not with `*`", "select * from stdin"},
 		{"«selct» id from stdin", "a query starts with SELECT, not with `selct`", "select id from stdin"},
-		{"«.»[] | .id", "a query starts with SELECT, not with `.`", ""},
+		{"«.»[] | .id", "a query starts with SELECT, not with `.`: quern reads SQL and not a filter of jq, as in select id from stdin where id = 'a'", ""},
 		{"select id from stdin; «id»", "expected the end of the query after `stdin;`, found `id`", ""},
 		{"select «\xff» from stdin", "the query is not valid UTF-8 at byte 8: check the encoding of the terminal or of the file that the query comes from", ""},
 	}, func(got, want string) bool { return got == want })

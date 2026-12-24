@@ -148,6 +148,9 @@ func (p *parser) notASelect(first token) error {
 			return err
 		}
 		err := diag.Errorf(diag.SQLSyntax, "a query starts with SELECT, not with %s", p.quote(first)).At(first.span)
+		if first.isOp(".") {
+			err.Message += ": quern reads SQL and not a filter of jq, as in select id from stdin where id = 'a'"
+		}
 		if isColumn(first) && (after.isOp(",") || after.is("from")) || first.isOp("*") {
 			return err.WithHint(p.rewrite(diag.Span{Offset: first.span.Offset}, "select "))
 		}
