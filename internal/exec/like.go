@@ -19,6 +19,9 @@ func (c compiler) like(e *plan.Like) (evaluator, error) {
 	if err != nil {
 		return nil, err
 	}
+	if alwaysNull(e.X) {
+		return null, nil
+	}
 	if e.IgnoreCase {
 		for i, eval := range args {
 			args[i] = lowered(eval)

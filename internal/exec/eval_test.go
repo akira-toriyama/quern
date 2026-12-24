@@ -381,6 +381,36 @@ func TestCondition(t *testing.T) {
 		{"x::bigint = 7 or id = 'r2'", or(bigX(plan.Eq, 7), is("r2")), fails},
 		{"not (id = 'r1' and x::bigint > 1)", &plan.Not{X: and(is("r1"), bigX(plan.Gt, 1))}, fails},
 
+		// A side that reads no column decides an OR that it makes true and an AND that
+		// it makes false. The other side is not computed.
+		{"x::bigint > 1 or true", or(bigX(plan.Gt, 1), lit(true)), "r1 r2 r3 r4"},
+		{"x::bigint > 1 or 1 = 1", or(bigX(plan.Gt, 1), cmp(lit(1), plan.Eq, lit(1))), "r1 r2 r3 r4"},
+		{"x::bigint > 1 and false", and(bigX(plan.Gt, 1), lit(false)), ""},
+		{"x::bigint > 1 and id = 'r2' and false", and(and(bigX(plan.Gt, 1), is("r2")), lit(false)), ""},
+		{"not (x::bigint > 1 or true)", &plan.Not{X: or(bigX(plan.Gt, 1), lit(true))}, ""},
+		{"(x::bigint > 1 or true) and id = 'r2'", and(or(bigX(plan.Gt, 1), lit(true)), is("r2")), "r2"},
+		{"x::bigint > 1 or (id = 'r1' or true)", or(bigX(plan.Gt, 1), or(is("r1"), lit(true))), "r1 r2 r3 r4"},
+		{"'no'::bigint > 1 or true", or(cmp(cast(lit("no"), value.BigIntType), plan.Gt, lit(1)), lit(true)), "r1 r2 r3 r4"},
+		// A constant that changes nothing goes, and the other side stands in the place
+		// of the AND or the OR. A NULL stays.
+		{"x::bigint > 1 or false", or(bigX(plan.Gt, 1), lit(false)), fails},
+		{"x::bigint > 1 and true", and(bigX(plan.Gt, 1), lit(true)), fails},
+		{"x::bigint > 1 or null", or(bigX(plan.Gt, 1), lit(nil)), fails},
+		{"x::bigint > 1 or 'no'::bigint > 1", or(bigX(plan.Gt, 1), cmp(cast(lit("no"), value.BigIntType), plan.Gt, lit(1))), fails},
+		{"(true and n in (2, x::bigint)) or id = 'r9'", or(and(lit(true), in(col("n"), lit(2), xBig)), is("r9")), "r2"},
+		{"(id = 'r9' or false) or n in (2, x::bigint)", or(or(is("r9"), lit(false)), in(col("n"), lit(2), xBig)), fails},
+
+		// What stands after a value of the type NULL is not computed.
+		{"null = x::bigint", cmp(lit(nil), plan.Eq, xBig), ""},
+		{"null < x::bigint or id = 'r1'", or(cmp(lit(nil), plan.Lt, xBig), is("r1")), "r1"},
+		{"null::bigint = x::bigint", cmp(cast(lit(nil), value.BigIntType), plan.Eq, xBig), ""},
+		{"null is distinct from x::bigint", cmp(lit(nil), plan.Distinct, xBig), fails},
+		{"null in (2, x::bigint)", in(lit(nil), lit(2), xBig), ""},
+		{"null not in (2, x::bigint)", &plan.In{X: lit(nil), List: []plan.Expr{lit(2), xBig}, Negated: true}, ""},
+		{"null in ('7', 'zz', '2.5', '9', 'no'::bigint::varchar)", in(lit(nil), lit("7"), lit("zz"), lit("2.5"), lit("9"), noNumber), fails},
+		{"null in ('7', 'zz', '2.5', '9', x::bigint::varchar)", in(lit(nil), lit("7"), lit("zz"), lit("2.5"), lit("9"), cast(xBig, value.VarcharType)), ""},
+		{"null like x::bigint::varchar", &plan.Like{X: lit(nil), Pattern: cast(xBig, value.VarcharType)}, ""},
+
 		// An IN stops at the entry that equals X, if it is the condition, a side of
 		// an AND at its top, or the first side of an AND or OR below that.
 		{"n in (2, x::bigint)", in(col("n"), lit(2), xBig), "r2"},
@@ -437,7 +467,8 @@ func TestCondition(t *testing.T) {
 			}
 		})
 	}
-	dropped := &plan.Filter{Input: cellsScan(), Cond: and(&plan.IsNull{X: call("strptime", lit("zz"), lit("%H"))}, lit(false))}
+	// The other side reads a column: a constant FALSE would decide the AND before a row is read.
+	dropped := &plan.Filter{Input: cellsScan(), Cond: and(&plan.IsNull{X: call("strptime", lit("zz"), lit("%H"))}, cmp(col("id"), plan.Eq, lit("no such id")))}
 	if _, r, err := execute(&plan.Query{Root: dropped}, cells, nil); err != nil || len(r.ofQuery) != 1 {
 		t.Errorf("err = %v, want none, and one error kept for all the rows that fail and do not pass", err)
 	}

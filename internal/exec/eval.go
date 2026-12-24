@@ -51,6 +51,9 @@ func (c compiler) compile(e plan.Expr) (evaluator, error) {
 	case *plan.Compare:
 		return c.compare(e)
 	case *plan.Logic:
+		if reduced := c.reduce(e); reduced != plan.Expr(e) {
+			return c.compile(reduced)
+		}
 		return c.logic(e)
 	case *plan.Not:
 		return c.map1(e.X, value.Not)
@@ -180,6 +183,76 @@ func (c compiler) once(eval evaluator) evaluator {
 		}
 		return v, err
 	}
+}
+
+// null is the evaluator of a value that is NULL for every row.
+func null([]value.Value) (value.Value, error) { return value.Null, nil }
+
+// alwaysNull reports whether DuckDB knows before it reads a row that e is NULL:
+// e has the type NULL, as a column that is null in every row has, or is a cast of
+// such a value.
+//
+// DuckDB computes the operands of a comparison, of LIKE and of a function from
+// the left, and stops at one that is NULL in this way: the result is NULL, and
+// what stands after the operand is not computed, so it cannot fail. An operand
+// before it is computed, and its error shows.
+func alwaysNull(e plan.Expr) bool {
+	if e.Type().Kind == value.KindNull {
+		return true
+	}
+	cast, ok := e.(*plan.Cast)
+	return ok && alwaysNull(cast.X)
+}
+
+// reduce returns e without the sides of AND and OR that DuckDB takes out before
+// it runs the query (ConjunctionSimplificationRule in
+// src/optimizer/rule/conjunction_simplification.cpp), or e itself if it has none.
+// A side that reads no column and has a value is such a side:
+//
+//   - TRUE in an OR and FALSE in an AND are the result, whatever the other side
+//     is. The other side is not computed, so it cannot fail.
+//   - FALSE in an OR and TRUE in an AND change nothing, and the other side is
+//     left. That side then stands where the AND or the OR stood, which decides
+//     whether an IN in it stops early (lazyIn).
+//
+// A side that is NULL or that fails stays, and so does a side that reads a
+// column, also if it is the same for every row.
+func (c compiler) reduce(e plan.Expr) plan.Expr {
+	logic, ok := e.(*plan.Logic)
+	if !ok {
+		return e
+	}
+	left, right := c.reduce(logic.Left), c.reduce(logic.Right)
+	for _, sides := range [][2]plan.Expr{{left, right}, {right, left}} {
+		v, ok := c.fold(sides[0])
+		if !ok || v.Kind() != value.KindBoolean {
+			continue
+		}
+		if v.Bool() == (logic.Op == plan.Or) {
+			return &plan.Const{Span: logic.Span, Value: v, Typ: value.BooleanType}
+		}
+		return sides[1]
+	}
+	if left == logic.Left && right == logic.Right {
+		return e
+	}
+	return &plan.Logic{Span: logic.Span, Op: logic.Op, Left: left, Right: right}
+}
+
+// fold returns the value of e, if e reads no column and has a value. Its error is
+// not one of the run: the query fails with it only if a row needs e.
+func (c compiler) fold(e plan.Expr) (value.Value, bool) {
+	if !foldable(e) {
+		return value.Null, false
+	}
+	scratch := *c.run
+	scratch.ofQuery = nil
+	eval, err := compiler{run: &scratch, width: c.width}.compile(e)
+	if err != nil {
+		return value.Null, false
+	}
+	v, err := eval(nil)
+	return v, err == nil
 }
 
 func (c compiler) field(e *plan.Field) (evaluator, error) {
@@ -453,6 +526,9 @@ func (c compiler) compare(e *plan.Compare) (evaluator, error) {
 	if err != nil {
 		return nil, err
 	}
+	if alwaysNull(e.Left) && e.Op != plan.Distinct && e.Op != plan.NotDistinct {
+		return null, nil
+	}
 	if e.Mixed {
 		ordering := e.Op == plan.Lt || e.Op == plan.Le || e.Op == plan.Gt || e.Op == plan.Ge
 		if sides[0], sides[1], err = c.mixed(e.Left, sides[0], e.Right, sides[1], ordering); err != nil {
@@ -535,7 +611,7 @@ func (c compiler) logic(e *plan.Logic) (evaluator, error) {
 //     order of the sides here.
 //   - An IN without NOT stops at the first entry that equals X, where DuckDB
 //     does (lazyIn).
-func (c compiler) condition(e plan.Expr) (evaluator, error) { return c.part(e, split) }
+func (c compiler) condition(e plan.Expr) (evaluator, error) { return c.part(c.reduce(e), split) }
 
 // place is where a part of a condition stands. It decides whether an IN stops at
 // the first entry that equals X (lazyIn).
@@ -567,10 +643,13 @@ const (
 //   - Five entries or more that are all foldable. DuckDB looks X up in a table
 //     of them, and keeps the IN if one of them fails.
 func lazyIn(e *plan.In, at place) bool {
+	return !e.Negated && at != later && asComparisons(e)
+}
+
+// asComparisons reports whether DuckDB writes the IN as one comparison for each
+// entry. It does not for five entries or more that are all foldable.
+func asComparisons(e *plan.In) bool {
 	const lookup = 5
-	if e.Negated || at == later {
-		return false
-	}
 	return len(e.List) < lookup || slices.ContainsFunc(e.List, func(entry plan.Expr) bool { return !foldable(entry) })
 }
 
@@ -655,6 +734,11 @@ func (c compiler) in(e *plan.In, lazy bool) (evaluator, error) {
 				return nil, err
 			}
 		}
+	}
+	if alwaysNull(e.X) && asComparisons(e) {
+		// Each comparison is NULL before its entry is computed. A table of the
+		// entries is built before X is looked up, so an entry of it can fail.
+		return null, nil
 	}
 	return func(row []value.Value) (value.Value, error) {
 		found := value.Boolean(false)
