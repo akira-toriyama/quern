@@ -542,6 +542,11 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 		return nil, diag.Errorf(diag.TypeMismatch, "= ANY looks for a value in a list, and %s is %s: = compares with one value", listText, a(lt)).At(e.List.Pos())
 	}
 	elem, xt := *lt.Elem, x.Type()
+	if err := b.timeAmongMixed(e.Span, "= ANY", side{x, e.X}, side{list, e.List}, func(sought string) string {
+		return sought + " = any(" + listText + ")"
+	}); err != nil {
+		return nil, err
+	}
 	common, ok := value.CompareType(xt, elem, true)
 	if !ok {
 		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list of %s: = ANY does not compare values of these types%s",

@@ -37,6 +37,15 @@ func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 			operands[i].Const = &c.Value
 		}
 	}
+	if f.Name == "list_contains" && len(args) == 2 {
+		// The same search as = ANY, and the same error: it is made here, because it
+		// quotes the query.
+		if err := b.timeAmongMixed(e.Span, f.Name, side{args[1], e.Args[1]}, side{args[0], e.Args[0]}, func(sought string) string {
+			return f.Name + "(" + textOf(b.sql, e.Args[0].Pos()) + ", " + sought + ")"
+		}); err != nil {
+			return nil, err
+		}
+	}
 	impl, err := f.Bind(operands)
 	if err != nil {
 		return nil, b.mistake(e, f, operands, err)

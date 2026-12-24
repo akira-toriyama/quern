@@ -22,6 +22,8 @@ import (
 //   - D-044: a comparison with a written NULL: n = null.
 //   - D-045: \_ and \% in a pattern without ESCAPE.
 //   - D-046: the name of a column in single quotes: 'lane' = 'ready'.
+//   - D-047: a date or a time that is looked for in a list that mixes types, or a
+//     value that mixes types in a list of dates: due = any(marks).
 //
 // Only what the query writes counts. A value that comes from a row is compared as
 // in DuckDB.
@@ -147,6 +149,57 @@ func (b *binder) notInNull(e *ast.In) error {
 	return diag.Errorf(diag.SQLSyntax, "%s is never true, because a comparison with NULL gives NULL: %s", textOf(b.sql, e.Span), do).
 		At(e.Span).
 		WithHint(rewrite(b.sql, e.Span, instead))
+}
+
+// timeAmongMixed is the error of D-047, or nil: x is looked for in list, and one
+// of the two is a date or a time while the other mixes types. DuckDB compares the
+// JSON texts of both, so what it finds depends on how the input writes a date, and
+// = ANY and list_contains do not agree. quern converts the mixed side to the date
+// and stops at the first value that is none.
+//
+// word is what looks, for the message, and with returns the comparison with
+// another text in place of x. span is the whole comparison.
+func (b *binder) timeAmongMixed(span diag.Span, word string, x, list side, with func(sought string) string) error {
+	xt, lt := x.x.Type(), list.x.Type()
+	if lt.Kind != value.KindList {
+		return nil
+	}
+	elem, xText, listText := *lt.Elem, b.text(x), b.text(list)
+	switch {
+	case literalOf(xt) != "" && elem.Kind == value.KindJSON:
+		e := diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list that mixes types: %s does not compare values of these types",
+			xText, a(xt), listText, word).At(span)
+		asText := b.operandText(x.at) + "::varchar"
+		if xt.Kind == value.KindDate {
+			e.Message += ". " + asText + " is the date as a text, which is compared with the texts of the list"
+			return e.WithHint(rewrite(b.sql, x.at.Pos(), asText))
+		}
+		// The text of a time has a space where the input often has a T, and an offset
+		// where it has a Z. So there is no hint: it would find nothing and say nothing.
+		printed, written := timeForms(xt)
+		e.Message += ". " + asText + " is a text such as " + printed + ", which is often not how the input writes the time. Look for the text that the input has, as in " +
+			with(written)
+		return e
+	case xt.Kind == value.KindJSON && literalOf(elem) != "":
+		tried := "try_cast(" + xText + " as " + strings.ToLower(elem.String()) + ")"
+		return diag.Errorf(diag.TypeMismatch, "%s is a value of a column that mixes types, and %s is a list of %s: %s does not compare values of these types. %s is %s where the value holds one, and NULL for any other value",
+			xText, listText, elem, word, tried, valueOf(elem)).
+			At(span).
+			WithHint(rewrite(b.sql, x.at.Pos(), tried))
+	}
+	return nil
+}
+
+// timeForms are one time as ::varchar writes it and as JSON often has it, for a
+// type that literalOf knows and that is no DATE.
+func timeForms(t value.Type) (printed, written string) {
+	switch t.Kind {
+	case value.KindTime:
+		return "'12:30:00'", "'12:30'"
+	case value.KindTimestampTZ:
+		return "'2026-12-31 12:30:00+00'", "'2026-12-31T12:30:00Z'"
+	}
+	return "'2026-12-31 12:30:00'", "'2026-12-31T12:30:00'"
 }
 
 // quotedName is the error of D-046, or nil: left is the name of a column in

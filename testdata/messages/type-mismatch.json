@@ -1,5 +1,34 @@
 {
   "inputs": {
+    "notes": [
+      {
+        "id": "a",
+        "due": "2026-12-20",
+        "seen": "2026-12-20T10:15:00",
+        "marks": [
+          "2026-12-20",
+          "2026-12-20T10:15:00",
+          1
+        ],
+        "v": "2026-12-20",
+        "dues": [
+          "2026-12-20"
+        ]
+      },
+      {
+        "id": "b",
+        "due": "2026-12-28",
+        "seen": "2026-12-21T08:00:00",
+        "marks": [
+          "late",
+          true
+        ],
+        "v": 3,
+        "dues": [
+          "2026-12-28"
+        ]
+      }
+    ],
     "tasks": [
       {
         "id": "a",
@@ -240,6 +269,35 @@
       "error": {
         "kind": "type-mismatch",
         "message": "1 is an INTEGER, and tags is a list of VARCHAR: = ANY does not compare values of these types. 1::varchar has the type of the elements"
+      }
+    },
+    {
+      "name": "date-among-mixed-types",
+      "input": "notes",
+      "sql": "select id from stdin where due = any(marks)",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "due is a DATE, and marks is a list that mixes types: = ANY does not compare values of these types. due::varchar is the date as a text, which is compared with the texts of the list",
+        "hint": "select id from stdin where due::varchar = any(marks)"
+      }
+    },
+    {
+      "name": "time-among-mixed-types",
+      "input": "notes",
+      "sql": "select id from stdin where list_contains(marks, seen)",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "seen is a TIMESTAMP, and marks is a list that mixes types: list_contains does not compare values of these types. seen::varchar is a text such as '2026-12-31 12:30:00', which is often not how the input writes the time. Look for the text that the input has, as in list_contains(marks, '2026-12-31T12:30:00')"
+      }
+    },
+    {
+      "name": "mixed-value-among-dates",
+      "input": "notes",
+      "sql": "select id from stdin where v = any(dues)",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "v is a value of a column that mixes types, and dues is a list of DATE: = ANY does not compare values of these types. try_cast(v as date) is a date where the value holds one, and NULL for any other value",
+        "hint": "select id from stdin where try_cast(v as date) = any(dues)"
       }
     },
     {

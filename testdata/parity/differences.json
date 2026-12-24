@@ -1572,5 +1572,87 @@
     "input": [{"id": "a", "lane": "lane", "tags": ["web"]}, {"id": "b", "lane": "x", "tags": ["lane"]}],
     "sql": "select id from stdin where 'lane' = lane or 'lane' = any(tags) or 'lane' in (id, lane)",
     "expect": "same"
+  },
+  {
+    "name": "date-equals-any-of-mixed-types",
+    "input": [{"id": "a", "due": "2026-12-16", "seen": "2026-12-16T10:00:00", "marks": ["2026-12-16", "2026-12-16T10:00:00", 1]}, {"id": "b", "due": "2026-12-17", "seen": "2026-12-17T10:00:00", "marks": ["x", true]}],
+    "sql": "select id from stdin where due = any(marks)",
+    "expect": "differs: D-047",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "date-in-a-list-of-mixed-types",
+    "input": [{"id": "a", "due": "2026-12-16", "seen": "2026-12-16T10:00:00", "marks": ["2026-12-16", "2026-12-16T10:00:00", 1]}, {"id": "b", "due": "2026-12-17", "seen": "2026-12-17T10:00:00", "marks": ["x", true]}],
+    "sql": "select id from stdin where list_contains(marks, due)",
+    "expect": "differs: D-047",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "time-equals-any-of-mixed-types",
+    "input": [{"id": "a", "due": "2026-12-16", "seen": "2026-12-16T10:00:00", "marks": ["2026-12-16", "2026-12-16T10:00:00", 1]}, {"id": "b", "due": "2026-12-17", "seen": "2026-12-17T10:00:00", "marks": ["x", true]}],
+    "sql": "select id from stdin where seen = any(marks)",
+    "expect": "differs: D-047",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "time-in-a-list-of-mixed-types",
+    "input": [{"id": "a", "due": "2026-12-16", "seen": "2026-12-16T10:00:00", "marks": ["2026-12-16", "2026-12-16T10:00:00", 1]}, {"id": "b", "due": "2026-12-17", "seen": "2026-12-17T10:00:00", "marks": ["x", true]}],
+    "sql": "select id, list_contains(marks, seen) as hit from stdin",
+    "expect": "differs: D-047",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "mixed-value-equals-any-date",
+    "input": [{"id": "a", "v": "2026-12-16", "dues": ["2026-12-16"]}, {"id": "b", "v": 1, "dues": ["2026-12-17"]}],
+    "sql": "select id from stdin where v = any(dues)",
+    "expect": "differs: D-047",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "mixed-value-in-a-list-of-dates",
+    "input": [{"id": "a", "v": "2026-12-16", "dues": ["2026-12-16"]}, {"id": "b", "v": 1, "dues": ["2026-12-17"]}],
+    "sql": "select id from stdin where list_contains(dues, v)",
+    "expect": "differs: D-047",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "date-as-a-text-equals-any-of-mixed-types",
+    "input": [{"id": "a", "due": "2026-12-16", "seen": "2026-12-16T10:00:00", "marks": ["2026-12-16", "2026-12-16T10:00:00", 1]}, {"id": "b", "due": "2026-12-17", "seen": "2026-12-17T10:00:00", "marks": ["x", true]}],
+    "sql": "select id from stdin where due::varchar = any(marks)",
+    "expect": "differs: D-013",
+    "duckdb": "select id from stdin where list_contains(list_transform(marks, lambda x: x->>'$'), due::varchar)"
+  },
+  {
+    "name": "mixed-value-as-a-date-equals-any-date",
+    "input": [{"id": "a", "v": "2026-12-16", "dues": ["2026-12-16"]}, {"id": "b", "v": 1, "dues": ["2026-12-17"]}],
+    "sql": "select id from stdin where try_cast(v as date) = any(dues)",
+    "expect": "same"
+  },
+  {
+    "name": "separator-late-in-a-long-number",
+    "input": [{"id": "a", "s": "123456789012345678901_2", "f": 1.5}, {"id": "b", "s": "93.85371564_5", "f": 93.853715645}],
+    "sql": "select id, s::double as d from stdin where id = 'a'",
+    "expect": "differs: D-048",
+    "duckdb": "select id, replace(s, '_', '')::double as d from stdin where id = 'a'"
+  },
+  {
+    "name": "separator-late-in-a-fraction",
+    "input": [{"id": "a", "s": "123456789012345678901_2", "f": 1.5}, {"id": "b", "s": "93.85371564_5", "f": 93.853715645}],
+    "sql": "select id, s::double as d from stdin where id = 'b'",
+    "expect": "differs: D-048",
+    "duckdb": "select id, replace(s, '_', '')::double as d from stdin where id = 'b'"
+  },
+  {
+    "name": "separator-late-in-a-fraction-in-quotes",
+    "input": [{"id": "a", "s": "123456789012345678901_2", "f": 1.5}, {"id": "b", "s": "93.85371564_5", "f": 93.853715645}],
+    "sql": "select id from stdin where f = '93.85371564_5'",
+    "expect": "differs: D-048",
+    "duckdb": "select id from stdin where f = 93.853715645"
+  },
+  {
+    "name": "separator-early-in-a-number",
+    "input": [{"id": "a", "s": "123456789012345678901_2", "f": 1.5}, {"id": "b", "s": "93.85371564_5", "f": 93.853715645}],
+    "sql": "select '1_000.5'::double as d, '1_23456789012345678901'::double as e from stdin limit 1",
+    "expect": "same"
   }
 ]
