@@ -284,7 +284,7 @@ func TestEval_Errors(t *testing.T) {
 			e: func(sql spans) plan.Expr {
 				return mixed(&plan.Column{Span: sql.at("p"), Index: 10, Name: "p", Typ: value.JSONType}, plan.Gt, lit(1))
 			},
-			kind: diag.Conversion, msg: "row 2 of the input: the string 'http' cannot be converted to a number",
+			kind: diag.Conversion, msg: "row 2 of the input: in p, the string 'http' cannot be converted to a number: try_cast(p as double) is NULL where the value is no number",
 			at: "p", duckdb: "Conversion Error",
 		},
 		{

@@ -296,7 +296,10 @@ func (c compiler) cast(e *plan.Cast) (evaluator, error) {
 		switch {
 		case of == "":
 		case !e.Implicit:
-			de.Message = "in " + of + ", " + de.Message + otherForm(from, e.To, of)
+			if !constant(e.X) {
+				de.Message = "in " + of + ", " + de.Message
+			}
+			de.Message += otherForm(from, e.To, of)
 			de.Hint = c.instead(e.Span, func(string) string { return tried })
 		case constant(e.X):
 			// The query has a text where the values beside it ask for another type.
@@ -440,7 +443,14 @@ func (c compiler) converted(e plan.Expr, eval evaluator, to value.Type) evaluato
 			return value.Null, err
 		}
 		if v, err = value.Cast(v, from, to, zone); err != nil {
-			return value.Null, located(err, e.Pos())
+			de := located(err, e.Pos())
+			if of := c.text(e.Pos()); de.Kind == diag.Conversion && of != "" && !constant(e) {
+				de.Message = "in " + of + ", " + de.Message
+				if to.Kind == value.KindNumber {
+					de.Message += ": try_cast(" + of + " as double) is NULL where the value is no number"
+				}
+			}
+			return value.Null, de
 		}
 		return v, nil
 	}
@@ -686,6 +696,9 @@ func (c compiler) call(e *plan.Call) (evaluator, error) {
 			de := located(err, e.Span)
 			if e.Func.Name == "strptime" && de.Kind == diag.Conversion && de.Hint == "" && *de.Span == e.Span {
 				de.Hint = c.instead(e.Span, func(call string) string { return "try_" + call })
+				if of := c.text(e.Args[0].Pos()); of != "" && !constant(e.Args[0]) {
+					de.Message = "in " + of + ", " + de.Message
+				}
 			}
 			if ofQuery {
 				c.run.ofQuery[slot] = de
