@@ -32,7 +32,7 @@ A different result is a **change**. Look at those first.
 | [D-017](#d-017-an-array-that-is-cut-off-is-an-error) | An array that is cut off after a comma is an error | stop | the producer was cut off |
 | [D-018](#d-018-a-byte-order-mark-before-an-array-is-skipped) | A byte order mark before an array is skipped | add, change | the input starts with one |
 | [D-019](#d-019-a-key-that-an-object-has-twice-is-always-an-error) | A key that an object has twice is always an error | stop | the column also mixes types |
-| [D-020](#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) | Types that cannot be compared stop before any row is read | stop | you write `priority = 'high'` for a number |
+| [D-020](#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) | Types that cannot be compared stop before any row is read, and so does a text that the type of the column would change | stop | you write `priority = 'high'` or `priority > '2.5'` for a whole number, or `due > '26-12-16'` |
 | [D-021](#d-021-user-is-only-a-column-name) | `user` is only a column name | stop, change, add | no row has the key `user`, or you write `= any(user)` |
 | [D-022](#d-022-coalesce-of-a-date-and-a-text-is-a-text) | `coalesce(due, '-')` works on dates | add | you give a date a default that is not a date |
 | [D-023](#d-023-from-stdintasks-reads-one-place-in-the-input) | `from stdin.tasks` reads one place in the input | add | the rows are inside an outer object |
@@ -56,6 +56,9 @@ A different result is a **change**. Look at those first.
 | [D-041](#d-041-an-alias-of-a-condition-with-any-can-be-used-again) | An alias of a condition with `any` can be used again | add | you write `'x' = any(tags) as hit, not hit as miss` |
 | [D-042](#d-042-avg-of-a-decimal-does-not-depend-on-group-by) | `avg` of a `DECIMAL` does not depend on `GROUP BY` | change | you calculate with a number such as `0.1` inside `avg` |
 | [D-043](#d-043-the-json-functions-read-a-list-that-mixes-types-and-has-a-null) | The JSON functions read a list that mixes types and has a null | add | a list is `[1,"a",null]` |
+| [D-044](#d-044-a-comparison-with-a-written-null-is-an-error) | `=`, `<>` and `not in` with a written `NULL` are errors | stop | you write `lane = null` for `lane is null` |
+| [D-045](#d-045-a-backslash-before-a-wildcard-needs-escape) | A `\` before `_` or `%` in a pattern needs `ESCAPE` | stop | you write `title like 'a\_b'` |
+| [D-046](#d-046-a-column-name-in-single-quotes-is-an-error) | A column name in single quotes is an error in a condition | stop | you write `'lane' = 'ready'` |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -411,13 +414,13 @@ A null inside such a value is NULL, as it is in a column that does not mix types
 JSON value that is not NULL, so `v.o is null` finds the row only as long as no row of the column has another type. A
 whole value is compared as it is: `{"o":null}` and `{}` are two values.
 
-```text
-input   [{"id":1,"port":"10"},{"id":2,"port":9},{"id":3,"port":"http"},{"id":4,"port":100},{"id":5,"port":10},{"id":6,"port":2.5}]
-query   select id from stdin where port = '10'
 A time without an offset is in the time zone of the query when such a value becomes a `timestamptz`, as in a column of
 strings alone. That holds for a cast and for a comparison with a time. DuckDB takes it for UTC, so in `Asia/Tokyo` one
 number in the column moves every such time by nine hours.
 
+```text
+input   [{"id":1,"port":"10"},{"id":2,"port":9},{"id":3,"port":"http"},{"id":4,"port":100},{"id":5,"port":10},{"id":6,"port":2.5}]
+query   select id from stdin where port = '10'
 DuckDB  [{"id":5}]
 quern   [{"id":1},{"id":5}]
 query   select id from stdin where port = 'http'
@@ -461,14 +464,14 @@ quern   [{"id":1},{"id":2}]
 query   select max(v.o) as m from stdin
 DuckDB  [{"m":null}]
 quern   [{"m":"x"}]
-```
-
-## D-014 Only ISO dates are read as dates
 
 input   [{"id":1,"seen":"2026-12-16 10:00:00"},{"id":2,"seen":5}]
 query   select id, try_cast(seen as timestamptz) as t from stdin
 DuckDB  [{"id":1,"t":"2026-12-16 19:00:00+09"},{"id":2,"t":null}]
 quern   [{"id":1,"t":"2026-12-16T10:00:00+09:00"},{"id":2,"t":null}]
+```
+
+## D-014 Only ISO dates are read as dates
 
 - Kind: change
 - Date: 2026-12-22, and 2026-12-23 for a time with an offset
@@ -645,14 +648,20 @@ quern   error input-parse
 ## D-020 Types that cannot be compared stop before any row is read
 
 - Kind: stop
-- Date: 2026-12-22
+- Date: 2026-12-22, and 2026-12-24 for a text that changes
 - Reason: DuckDB stops only when a row reaches the comparison. If no row does, the mistake looks like "nothing found".
+  A text that changes never stops DuckDB: it compares with another value than the query shows.
 - It covers two types without a conversion between them (`repos = 3`), and a text that cannot be converted to the type
   of the column (`n = 'high'`).
+- It covers a text in the query that the conversion changes: one with a fraction beside whole numbers (`n > '2.5'`), a
+  year with fewer than four digits beside dates or times (`due > '26-12-16'`), and, beside dates, a time that is not
+  midnight or any time with an offset. The rule is one for `=`, `<`, `in`, `= any(…)` and the like.
+- `'2.0'`, `' 2 '`, `'2026/12/16'`, `'2026-1-6'` and `'2026-12-16 00:00:00'` pass, and so does a date beside times:
+  `t <= '2026-12-16'`. So do texts with more digits than the type keeps, such as a time with nanoseconds.
 - It does not cover a column that is
   [null in every row](#d-010-a-column-that-is-null-in-every-row-fits-every-function), a column that
-  [mixes types](#d-013-a-column-that-mixes-types-compares-by-the-other-side), empty input, or a text that can be
-  converted, such as `'2.5'`.
+  [mixes types](#d-013-a-column-that-mixes-types-compares-by-the-other-side), empty input, a text that comes from the
+  input, or the arguments of a function, as in `list_contains(ns, '2.5')`.
 
 ```text
 input   [{"id":1,"lane":"done","n":5,"repos":["x"]}]
@@ -661,6 +670,22 @@ DuckDB  []
 quern   error type-mismatch
 query   select id from stdin where lane = 'ready' and repos = 3
 DuckDB  []
+quern   error type-mismatch
+
+input   [{"id":"a","n":2},{"id":"b","n":3}]
+query   select id from stdin where n > '2.5'
+DuckDB  []
+quern   error type-mismatch
+query   select id from stdin where n > 2.5
+DuckDB  [{"id":"b"}]
+quern   [{"id":"b"}]
+
+input   [{"id":"a","due":"2026-12-16"},{"id":"b","due":"1999-12-31"}]
+query   select id from stdin where due > '26-12-16'
+DuckDB  [{"id":"a"},{"id":"b"}]
+quern   error type-mismatch
+query   select id from stdin where due >= '2026-12-16T23:00:00Z'
+DuckDB  [{"id":"a"}]
 quern   error type-mismatch
 ```
 
@@ -980,6 +1005,11 @@ input   [{"id":1,"tags":["a",10]},{"id":2,"tags":[1,10.0]},{"id":3,"tags":["10",
 query   select id from stdin where list_contains(tags, 10)
 DuckDB  [{"id":1}]
 quern   [{"id":1},{"id":2}]
+
+input   [{"id":1,"v":10,"nums":[10]},{"id":2,"v":"10","nums":[10]},{"id":3,"v":10.0,"nums":[10]}]
+query   select id from stdin where v = any(nums)
+DuckDB  [{"id":1}]
+quern   [{"id":1},{"id":3}]
 ```
 
 ## D-036 `ORDER BY 2` counts only the columns of the result
@@ -1005,11 +1035,6 @@ quern   error column-not-found
 - Date: 2026-12-23
 - Reason: the time zone database dropped these 13 names in 2020, such as `SystemV/EST5EDT`. DuckDB still has them, and
   quern would have to carry their rules itself.
-
-input   [{"id":1,"v":10,"nums":[10]},{"id":2,"v":"10","nums":[10]},{"id":3,"v":10.0,"nums":[10]}]
-query   select id from stdin where v = any(nums)
-DuckDB  [{"id":1}]
-quern   [{"id":1},{"id":3}]
 - With `%Z`, `strptime` stops at such a name, and `try_strptime` gives NULL. For `SystemV/EST5EDT`, write `EST5EDT`:
   quern reads it, and in DuckDB both names give the same time.
 
@@ -1141,4 +1166,69 @@ quern   [{"id":1,"t":"ARRAY"},{"id":2,"t":"ARRAY"}]
 query   select id, json_extract_string(v, '$[0]') as t from stdin
 DuckDB  Invalid Input Error: Malformed JSON at byte 9 of input: unexpected character.  Input: "[1, "a", NULL]"
 quern   [{"id":1,"t":"1"},{"id":2,"t":"2"}]
+```
+
+## D-044 A comparison with a written `NULL` is an error
+
+- Kind: stop
+- Date: 2026-12-24
+- Reason: a comparison with NULL is NULL, so `lane = null` keeps no row, and neither does `lane not in ('done', null)`.
+  The result looks like "nothing found".
+- It covers `=`, `==`, `<>` and `!=` with the word `NULL` on either side, and `not in` with it in the list, wherever
+  they stand: beside an `or`, and as a value in the select list, where DuckDB prints NULL in every row.
+- `in ('done', null)`, `is distinct from null` and `<` with `NULL` run as in DuckDB. So does a comparison in which the
+  NULL comes from the input.
+
+```text
+input   [{"id":"a","lane":"done"},{"id":"b","lane":null},{"id":"c","lane":"ready"}]
+query   select id from stdin where lane = null
+DuckDB  []
+quern   error sql-syntax
+query   select id from stdin where lane not in ('done', null)
+DuckDB  []
+quern   error sql-syntax
+```
+
+## D-045 A backslash before a wildcard needs `ESCAPE`
+
+- Kind: stop
+- Date: 2026-12-24
+- Reason: in PostgreSQL, `\_` in a pattern is the character `_`, because the backslash is
+  [the default escape character](https://www.postgresql.org/docs/current/functions-matching.html#FUNCTIONS-LIKE). DuckDB
+  has none without `ESCAPE`, so `\_` is a backslash and then any character.
+- It covers `like` and `ilike`, also with `not`, if the query contains the pattern and has no `escape`, and a `\` stands
+  directly before `_` or `%`.
+- To look for the `_`, add `escape '\'`. To look for the backslash, write `starts_with(path, 'C:\')`, or `\\` in a
+  pattern with `escape '\'`.
+
+```text
+input   [{"id":"a","path":"a_b"},{"id":"b","path":"a\\xb"}]
+query   select id from stdin where path like 'a\_b'
+DuckDB  [{"id":"b"}]
+quern   error sql-syntax
+query   select id from stdin where path like 'a\_b' escape '\'
+DuckDB  [{"id":"a"}]
+quern   [{"id":"a"}]
+```
+
+## D-046 A column name in single quotes is an error
+
+- Kind: stop
+- Date: 2026-12-24
+- Reason: single quotes make a text, and double quotes a name. `'lane' = 'ready'` compares two texts, so it keeps no row
+  or every row, whatever the column holds.
+- It covers a condition (`=`, `<` and the like, `is distinct from`, `in`, `like`) with a text on the left and nothing
+  but texts on the right, if the text on the left is the name of a column. Names are compared as in
+  [D-015](#d-015-a-key-with-the-same-spelling-is-found-first).
+- `'1' = '1'` runs if no column has the name `1`. `'web' = any(tags)` and `'web' in (a, b)` always run. Over input
+  without rows no name is known, so nothing stops.
+
+```text
+input   [{"id":"a","lane":"done"},{"id":"b","lane":null},{"id":"c","lane":"ready"}]
+query   select id from stdin where 'lane' = 'ready'
+DuckDB  []
+quern   error sql-syntax
+query   select id from stdin where 'lane' like 'l%'
+DuckDB  [{"id":"a"},{"id":"b"},{"id":"c"}]
+quern   error sql-syntax
 ```

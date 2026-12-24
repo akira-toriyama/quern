@@ -736,6 +736,98 @@
     "error": "type-mismatch"
   },
   {
+    "name": "text-that-is-rounded",
+    "input": [{"id": "a", "n": 2}, {"id": "b", "n": 3}],
+    "sql": "select id from stdin where n > '2.5'",
+    "expect": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "text-that-is-rounded-in-a-list",
+    "input": [{"id": "a", "n": 2}, {"id": "b", "n": 3}],
+    "sql": "select id from stdin where n in (3, '2.4')",
+    "expect": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "text-that-is-rounded-equals-any",
+    "input": [{"id": "a", "ns": [2, 3], "dues": ["2026-12-16"]}, {"id": "b", "ns": [4], "dues": []}],
+    "sql": "select id from stdin where '2.5' = any(ns)",
+    "expect": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "texts-that-are-whole-numbers",
+    "input": [{"id": "a", "n": 2}, {"id": "b", "n": 3}],
+    "sql": "select id from stdin where n in ('2.0', '30e-1') and n = ' 2 '",
+    "expect": "same"
+  },
+  {
+    "name": "text-with-a-fraction-beside-a-decimal",
+    "input": [{"id": "a", "n": 2}, {"id": "b", "n": 3}],
+    "sql": "select id from stdin where n in (2.5, '3.0') or n > 2.5",
+    "expect": "same"
+  },
+  {
+    "name": "year-of-two-digits",
+    "input": [{"id": "a", "due": "2026-12-16"}, {"id": "b", "due": "2027-01-05"}],
+    "sql": "select id from stdin where due > '26-12-16'",
+    "expect": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "year-of-two-digits-for-a-time",
+    "input": [{"id": "a", "done_at": "2026-12-16T00:00:00"}, {"id": "b", "done_at": "2026-12-16T10:00:00"}],
+    "sql": "select id from stdin where done_at > '26-12-16 09:00:00'",
+    "expect": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "time-of-day-for-a-date",
+    "input": [{"id": "a", "due": "2026-12-16"}, {"id": "b", "due": "2027-01-05"}],
+    "sql": "select id from stdin where due >= '2026-12-16T23:00:00-10:00'",
+    "expect": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "midnight-with-an-offset-for-a-date",
+    "input": [{"id": "a", "due": "2026-12-16"}, {"id": "b", "due": "2027-01-05"}],
+    "sql": "select id from stdin where due in ('2026-12-16T00:00:00Z')",
+    "expect": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "time-of-day-equals-any-date",
+    "input": [{"id": "a", "ns": [2, 3], "dues": ["2026-12-16"]}, {"id": "b", "ns": [4], "dues": []}],
+    "sql": "select id from stdin where '2026-12-16 10:00:00' = any(dues)",
+    "expect": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "dates-in-other-forms",
+    "input": [{"id": "a", "due": "2026-12-16"}, {"id": "b", "due": "2027-01-05"}],
+    "sql": "select id from stdin where due = '2026/12/16' or due = '2027-1-5'",
+    "expect": "same"
+  },
+  {
+    "name": "midnight-for-a-date",
+    "input": [{"id": "a", "due": "2026-12-16"}, {"id": "b", "due": "2027-01-05"}],
+    "sql": "select id from stdin where due <= '2026-12-16 00:00:00'",
+    "expect": "same"
+  },
+  {
+    "name": "date-for-a-time",
+    "input": [{"id": "a", "done_at": "2026-12-16T00:00:00"}, {"id": "b", "done_at": "2026-12-16T10:00:00"}],
+    "sql": "select id from stdin where done_at <= '2026-12-16'",
+    "expect": "same"
+  },
+  {
+    "name": "date-for-a-time-with-an-offset",
+    "input": [{"id": "a", "done_at": "2026-12-16T00:00:00+09:00"}, {"id": "b", "done_at": "2026-12-16T10:00:00+09:00"}],
+    "sql": "select id from stdin where done_at <= '2026-12-16'",
+    "expect": "same"
+  },
+  {
     "name": "user-without-the-key",
     "input": [{"id": 1}],
     "sql": "select user from stdin",
@@ -1266,6 +1358,159 @@
     "name": "mixed-list-with-a-null-inside-an-object",
     "input": [{"id": 1, "v": {"o": [1, "a", null]}}, {"id": 2, "v": {"o": [1]}}],
     "sql": "select id, json_type(v, '$.o') as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "equal-to-null",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id from stdin where lane = null",
+    "expect": "differs: D-044",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "null-first-and-not-equal",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id from stdin where lane = 'done' or null <> lane",
+    "expect": "differs: D-044",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "null-in-a-value",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id, lane = null as free from stdin",
+    "expect": "differs: D-044",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "not-in-with-a-null",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id from stdin where lane not in ('done', null)",
+    "expect": "differs: D-044",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "in-with-a-null",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id from stdin where lane in ('done', null)",
+    "expect": "same"
+  },
+  {
+    "name": "distinct-from-null",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id from stdin where lane is distinct from null",
+    "expect": "same"
+  },
+  {
+    "name": "less-than-null",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id from stdin where lane < null or lane in ('ready')",
+    "expect": "same"
+  },
+  {
+    "name": "null-from-the-input",
+    "input": [{"id": "a", "lane": "done", "was": null}, {"id": "b", "lane": "ready", "was": "ready"}],
+    "sql": "select id, lane = was as same from stdin where lane not in ('todo', was) or id = 'a'",
+    "expect": "same"
+  },
+  {
+    "name": "backslash-before-an-underscore",
+    "input": [
+      {"id": "a", "path": "a_b"},
+      {"id": "b", "path": "a\\_b"},
+      {"id": "c", "path": "C:\\temp"},
+      {"id": "d", "path": "C:temp"}
+    ],
+    "sql": "select id from stdin where path like 'a\\_b'",
+    "expect": "differs: D-045",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "backslash-before-a-percent-sign",
+    "input": [
+      {"id": "a", "path": "a_b"},
+      {"id": "b", "path": "a\\_b"},
+      {"id": "c", "path": "C:\\temp"},
+      {"id": "d", "path": "C:temp"}
+    ],
+    "sql": "select id from stdin where path not ilike 'c:\\%'",
+    "expect": "differs: D-045",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "backslash-with-escape",
+    "input": [
+      {"id": "a", "path": "a_b"},
+      {"id": "b", "path": "a\\_b"},
+      {"id": "c", "path": "C:\\temp"},
+      {"id": "d", "path": "C:temp"}
+    ],
+    "sql": "select id from stdin where path like 'a\\_b' escape '\\'",
+    "expect": "same"
+  },
+  {
+    "name": "backslash-with-an-empty-escape",
+    "input": [
+      {"id": "a", "path": "a_b"},
+      {"id": "b", "path": "a\\_b"},
+      {"id": "c", "path": "C:\\temp"},
+      {"id": "d", "path": "C:temp"}
+    ],
+    "sql": "select id from stdin where path like 'a\\_b' escape ''",
+    "expect": "same"
+  },
+  {
+    "name": "backslash-elsewhere-in-a-pattern",
+    "input": [
+      {"id": "a", "path": "a_b"},
+      {"id": "b", "path": "a\\_b"},
+      {"id": "c", "path": "C:\\temp"},
+      {"id": "d", "path": "C:temp"}
+    ],
+    "sql": "select id from stdin where path like '%\\t%'",
+    "expect": "same"
+  },
+  {
+    "name": "starts-with-a-backslash-at-the-end",
+    "input": [
+      {"id": "a", "path": "a_b"},
+      {"id": "b", "path": "a\\_b"},
+      {"id": "c", "path": "C:\\temp"},
+      {"id": "d", "path": "C:temp"}
+    ],
+    "sql": "select id from stdin where starts_with(path, 'C:\\')",
+    "expect": "same"
+  },
+  {
+    "name": "column-in-single-quotes",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id from stdin where 'lane' = 'ready'",
+    "expect": "differs: D-046",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "column-in-single-quotes-before-in",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id from stdin where 'lane' not in ('done', 'ready')",
+    "expect": "differs: D-046",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "column-in-single-quotes-in-another-case",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id from stdin where 'LANE' like 'r%'",
+    "expect": "differs: D-046",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "texts-that-are-no-column",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id from stdin where '1' = '1' and 'ready' <> 'done'",
+    "expect": "same"
+  },
+  {
+    "name": "text-with-the-name-of-a-column-beside-columns",
+    "input": [{"id": "a", "lane": "lane", "tags": ["web"]}, {"id": "b", "lane": "x", "tags": ["lane"]}],
+    "sql": "select id from stdin where 'lane' = lane or 'lane' = any(tags) or 'lane' in (id, lane)",
     "expect": "same"
   }
 ]

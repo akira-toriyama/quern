@@ -45,7 +45,7 @@ quern stops with an error at each of these.
 | The next command loses digits | `--json`, or a nested value in TSV, has a number that a 64-bit float cannot hold, such as `9007199254740993`. JavaScript rounds it. | How many, and in which columns | `cast(id as varchar)` |
 | A division gives infinity or NaN, and both pass `> 0.5` | The divisor is 0. DuckDB counts NaN as larger than every number. | How many rows | `ok / nullif(total, 0)` |
 | NaN and infinity are strings in `--json` | A result has one. JSON has no number for them. | How many, and in which columns | The same |
-| `n = '1.5'` finds the rows with 2 | A text with a decimal number is compared with a column of whole numbers. It is rounded first, as in DuckDB. | The value that was used | Leave out the quotes: `n = 1.5` |
+| `n = '1.5'` is an error | A text with a fraction is compared with a column of whole numbers, whose type cannot hold it. DuckDB [rounds it](duckdb-differences.md#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) and finds the rows with 2. | Error `type-mismatch`, with the query without the quotes | `n = 1.5` |
 | `max` of `"9"` and `"100"` is `"9"` | Numbers arrive as strings, so they are compared as text | That the column holds numbers written as strings | Convert the column to a number |
 
 ## Dates and times
@@ -56,10 +56,10 @@ quern stops with an error at each of these.
 | A whole column of times is text | One value is not a time, such as `"unknown"` | The value and its row, if times are compared as text | `try_strptime`, which gives NULL for that value |
 | "Today" is another day on another machine | The query uses a day or a time without an offset. The time zone is not in the JSON, so it comes from `TZ` or the machine. | `time zone: Asia/Tokyo, from this machine (set TZ to change it)` | `TZ=Asia/Tokyo quern "…"` |
 | `done <= '2026-12-16'` leaves out most of that day | The column holds times, so the date in the query is its midnight, as in DuckDB. `=` and `in` find only midnight. | How many rows of that day did not match | `done < '2026-12-17'` |
-| `due = '2026-12-16T23:00:00-10:00'` finds the whole day | The column holds dates, so the time and the offset in the query are dropped, as in DuckDB | The date that was used | Write only the date |
+| `due = '2026-12-16T23:00:00-10:00'` is an error | The column holds dates, which have no time and no offset. DuckDB [leaves both out](duckdb-differences.md#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) and finds the whole day. | Error `type-mismatch`, with the query and the date alone | `due = '2026-12-16'` |
 | `build = 'nightly'` is an error | Every value of `build` looks like a date, so the column is not text | Error `type-mismatch`, with the reason why the column is a date | `build::varchar = 'nightly'`, or a [`--schema`](design.md#schema) |
 | Two times become equal | They differ only below a microsecond. The rest is cut off, as in DuckDB. | How many values became equal | Pass a [`--schema`](design.md#schema) in which the column is a plain string |
-| `d > '26-12-16'` is true for every row | The year in the query has two digits, and DuckDB reads the year 26 | The date that was used | Write four digits |
+| `d > '26-12-16'` is an error | The year in the query has fewer than four digits, and quern does not guess a century. DuckDB reads the year 26, which every row is after. | Error `type-mismatch`, with the query and four digits | `d > '2026-12-16'` |
 
 ## Missing values and types
 
@@ -70,7 +70,7 @@ quern stops with an error at each of these.
 | A misspelled field is NULL and not an error: `meta.onwer` | The object is NULL or empty in every row, so no row shows which keys it can have | That no row has the key | Look at `--describe` |
 | `id` is NULL in some rows | Those rows spell the key `ID` | How many rows, and which spelling | `coalesce(id, "ID")` |
 | Rows disappear from a condition | A value is NULL, so the condition is NULL | [How many rows](design.md#silent-traps), and the condition that keeps them | `lane is distinct from 'done'` |
-| `n = null` finds nothing | Always in SQL, as with `not in (1, null)` | That it is never true | `n is null` |
+| `n = null` is an error | A comparison with a written NULL is never true in SQL, and `not in (1, null)` is not either. [DuckDB finds nothing](duckdb-differences.md#d-044-a-comparison-with-a-written-null-is-an-error). | Error `sql-syntax`, with the query that tests for NULL | `n is null` |
 | Numbers are compared as text, or the query stops | One column [mixes types](duckdb-differences.md#d-013-a-column-that-mixes-types-compares-by-the-other-side) | How many rows were compared as text, or the value that is not a number | `try_cast(v as double) > 50` |
 
 ## Output
