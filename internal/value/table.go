@@ -24,9 +24,9 @@ type Table struct {
 }
 
 // Seen is what the input has at one place: in a column, in one field of the
-// objects there, or in the elements of its lists. It is the material for a
-// notice or for --describe to say why a place has its type. All counts are of
-// the values that were read, before any condition of a query.
+// objects there, or in the elements of its lists. It is the material for
+// --describe to say why a place has its type. All counts are of the values that
+// were read, before any condition of a query.
 type Seen struct {
 	// Nulls is how many values are null. A missing key is not one of them.
 	Nulls int
@@ -42,9 +42,6 @@ type Seen struct {
 	// Offsets are the first few different offsets of the times, as the input
 	// writes them: Z, +09:00.
 	Offsets []string
-	// FractionDigits is the most digits that a second has after the point.
-	// Those after the sixth are not in the value.
-	FractionDigits int
 	// Rounded is how many whole numbers changed because the place is a DOUBLE,
 	// and FirstRounded the first of them.
 	Rounded      int

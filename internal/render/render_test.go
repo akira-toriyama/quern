@@ -88,7 +88,7 @@ var (
 // Every type as a cell of TSV and as JSON, which is the same in a cell and
 // inside a list. The TSV of an integer or a DECIMAL is what DuckDB 2.0.1 casts
 // the same value to as a VARCHAR. The digits of a DOUBLE are value.Value.Text's
-// and are tested there. TestReport has the numbers that the Report counts.
+// and are tested there.
 func TestCells(t *testing.T) {
 	person := value.StructOf(value.Field{Name: "name", Type: value.VarcharType}, value.Field{Name: `k"`, Type: value.ListOf(value.BigIntType)})
 	cases := []struct {

@@ -53,8 +53,6 @@ type written struct {
 	// offset is the offset as it is written, Z or +09:00, or "" if DuckDB sees
 	// none.
 	offset string
-	// fraction is the number of digits after the point of a second.
-	fraction int
 }
 
 // readForms finds the forms that read s, as the JSON reader of DuckDB 2.0.1
@@ -88,7 +86,7 @@ func readForms(s string) written {
 		}
 	}
 	if isClock(t) && casts(s, value.TimeType) {
-		return written{forms: 1 << formTime, fraction: fraction(t)}
+		return written{forms: 1 << formTime}
 	}
 	if !yearOfFour(t) {
 		return written{}
@@ -100,7 +98,7 @@ func readForms(s string) written {
 		if !casts(trim(s), known.typ) {
 			break // no such day
 		}
-		return written{forms: 1 << f, fraction: fraction(t)}
+		return written{forms: 1 << f}
 	}
 	if offset, ok := value.TimestampOffset(s); ok && offset != "" {
 		if !strings.ContainsAny(strings.TrimRight(s, spaces), "T ") {
@@ -110,7 +108,7 @@ func readForms(s string) written {
 			// offsets.
 			offset = ""
 		}
-		return written{forms: 1 << formZoned, offset: offset, fraction: fraction(t)}
+		return written{forms: 1 << formZoned, offset: offset}
 	}
 	return written{}
 }
@@ -140,12 +138,6 @@ func digits(t string) int {
 		n++
 	}
 	return n
-}
-
-// fraction returns the number of digits after the point of a time.
-func fraction(t string) int {
-	_, after, _ := strings.Cut(t, ".")
-	return digits(after)
 }
 
 // isClock reports whether t is a time of day as a strict cast of DuckDB reads

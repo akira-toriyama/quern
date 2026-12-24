@@ -194,7 +194,7 @@ func (p *place) field(quoted string, guess int) int {
 	return i
 }
 
-// maxOffsets is how many different offsets a notice can name.
+// maxOffsets is how many different offsets value.Seen names.
 const maxOffsets = 10
 
 // addString counts a string as a date, a time or a UUID.
@@ -221,7 +221,6 @@ func (p *place) addString(text string, row int) {
 		}
 	}
 	p.missed |= missed
-	seen.FractionDigits = max(seen.FractionDigits, w.fraction)
 	if w.offset != "" {
 		p.zoned = true
 		if len(seen.Offsets) < maxOffsets && !slices.Contains(seen.Offsets, w.offset) {
