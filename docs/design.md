@@ -73,7 +73,6 @@ trouble in tests or in use (2026-12-18):
 - A comparison between a string and a number converts one of them. For a column of whole numbers, `'2.5'` is rounded to
   3 first.
 - A comparison with a written `NULL`, as in `due = null` and `lane not in ('done', null)`, is never true.
-- `lane in 'ready'`, without parentheses, searches for the value of `lane` inside the text.
 - `n!=-1`, without a space, is an error.
 - An alias loses to a column of the same name.
 - `sum` over zero rows is NULL.
@@ -189,7 +188,8 @@ plain text. Every other notice is a [warning](#warnings), one line of JSON (2026
 ## Silent traps
 
 Decided on 2026-12-18. **The result stays that of DuckDB, and quern reports the rows that went missing.** A notice
-appears only when this run dropped rows, not on every run. The one trap that stops the query is `list[0]`.
+appears only when this run dropped rows, not on every run. The traps that stop the query are of the kind `stop` in the
+[list of differences](duckdb-differences.md#all-of-them).
 
 | Trap | What quern does |
 |---|---|
@@ -289,7 +289,7 @@ the same pull request as its constant in `internal/diag/diag.go`.
 | `function-not-found` | 2 | No such function |
 | `duplicate-column` | 2 | Two columns of the result have the same name, with `--json` |
 | `type-mismatch` | 2 | The types do not fit the operation. A comparison stops with it before any row is read. |
-| `zero-index` | 2 | A list index is written as `0` |
+| `zero-index` | 2 | A place in a list or a text is written as `0` |
 | `value-not-in-schema` | 2 | A comparison uses a value that the schema does not list |
 | `conversion` | 2 | A value could not be converted to the type it needs |
 | `input-parse` | 2 | The input is not valid JSON |

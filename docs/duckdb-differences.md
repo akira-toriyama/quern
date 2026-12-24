@@ -17,9 +17,9 @@ A different result is a **change**. Look at those first.
 | [D-002](#d-002-a-key-that-only-the-schema-lists-is-a-column-of-nulls) | A key that only the schema lists is NULL | add | you pass `--schema` |
 | [D-003](#d-003-the-type-in-the-schema-wins-over-the-inferred-type) | The type in the schema wins | change | you pass `--schema` |
 | [D-004](#d-004-a-comparison-with-a-value-outside-the-schemas-list-is-an-error) | A value outside the schema's list is an error | stop | you pass `--schema` |
-| [D-005](#d-005-the-list-index-0-is-an-error) | `list[0]` is an error | stop | the query has the index `0` |
+| [D-005](#d-005-a-place-0-is-an-error) | `list[0]`, `text[0]`, `split_part(…, 0)` and `substr(text, 0, n)` are errors | stop | the query has the place `0` |
 | [D-006](#d-006-a-value-that-the-query-does-not-change-is-printed-as-the-input-wrote-it) | A value that the query does not change is printed as the input wrote it | change | you print a time, a UUID, a decimal number or a nested value |
-| [D-007](#d-007-rows-have-a-fixed-order-without-order-by) | Rows have a fixed order without `ORDER BY` | add | you group, or leave out `ORDER BY` |
+| [D-007](#d-007-rows-have-a-fixed-order-without-order-by) | Rows have a fixed order without `ORDER BY` | add | you group, leave out `ORDER BY`, or call `list_distinct` |
 | [D-008](#d-008-a-computed-time-is-printed-in-rfc-3339) | A computed time is printed in RFC 3339 | change | you calculate a time |
 | [D-009](#d-009-an-array-or-object-that-is-empty-in-every-row-matches-any-type) | An array or object that is empty in every row matches any type | add | no row has a tag, for example |
 | [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row fits every function | add | no row has a value today |
@@ -42,6 +42,12 @@ A different result is a **change**. Look at those first.
 | [D-027](#d-027-null-is-n-in-tsv) | NULL is `\N` in TSV | change | a result has a NULL |
 | [D-028](#d-028-one-object-may-be-larger-than-16-mib) | One object may be larger than 16 MiB, and the used values may take 1.5 GB of memory | add, stop | the input is large |
 | [D-029](#d-029-an-error-in-one-side-of-and-counts-only-if-the-other-side-keeps-the-row) | An error in one side of `AND` counts only if the other side keeps the row | add | one side of an `AND` in `WHERE` cannot be computed for a row that the other side drops |
+| [D-030](#d-030-a-group-that-the-pattern-lacks-and-the-options-m-and-n-are-errors) | A group that the pattern lacks, and the options `m` and `n`, are errors | stop | you count the groups of `regexp_extract` wrong, or pass `'m'` to match at every line |
+| [D-031](#d-031-the-json-functions-see-the-keys-of-the-row) | The JSON functions see only the keys that the object of the row has | change | the objects of a column have different keys |
+| [D-032](#d-032-a-json-path-without--is-an-error) | A JSON path without `$` is an error | stop | you write `'owner.name'` for `'$.owner.name'` |
+| [D-033](#d-033-in-needs-a-list-in-parentheses) | `in` needs a list in parentheses | stop | you write `lane in 'ready'` |
+| [D-034](#d-034-a-format-that-mixes-up-the-month-and-the-minute-is-an-error) | A format that mixes up the month and the minute is an error | stop | you write `'%Y-%M-%d'` |
+| [D-035](#d-035-a-number-in-a-list-that-mixes-types-is-found-by-its-value) | A number or a boolean in a list that mixes types is found by its value, and never stops the query | change, add | you look for `10` in `["a",10.0]` |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -152,11 +158,14 @@ DuckDB  []
 quern   error value-not-in-schema, candidate ready
 ```
 
-## D-005 The list index `0` is an error
+## D-005 A place `0` is an error
 
 - Kind: stop
-- Date: 2026-12-18, and 2026-12-22 for a column that mixes types
-- Reason: lists start at 1 in DuckDB, and at 0 in JSON tools such as `jq`. In DuckDB the mistake silently gives NULL.
+- Date: 2026-12-18, 2026-12-22 for a column that mixes types, and 2026-12-23 for texts
+- Reason: lists and texts start at 1 in DuckDB, and at 0 in JSON tools such as `jq`. In DuckDB the mistake silently
+  gives NULL, an empty text, or one character less.
+- It covers `list[0]`, `text[0]`, `split_part(text, separator, 0)`, and `substr` and `substring` with a start of `0` and
+  a length. `substr(title, 0)` without a length is the whole text, as in DuckDB.
 - Only a `0` written in the query is an error. DuckDB counts from 0 on a column that
   [mixes types](#d-013-a-column-that-mixes-types-compares-by-the-other-side). quern counts from 1 there too, so `[0]` is
   the same error.
@@ -165,6 +174,16 @@ quern   error value-not-in-schema, candidate ready
 input   [{"id":"a","repos":["x","y"]},{"id":"b","repos":[]}]
 query   select id, repos[0] as first_repo from stdin
 DuckDB  [{"id":"a","first_repo":null},{"id":"b","first_repo":null}]
+quern   error zero-index
+
+input   [{"title":"abcdefghijklmnopqrstuvwxyz"}]
+query   select substr(title, 0, 20) as s from stdin
+DuckDB  [{"s":"abcdefghijklmnopqrs"}]
+quern   error zero-index
+
+input   [{"title":"fix: tab"}]
+query   select split_part(title, ': ', 0) as s from stdin
+DuckDB  [{"s":""}]
 quern   error zero-index
 ```
 
@@ -205,11 +224,13 @@ quern   [{"u":"550E8400-E29B-41D4-A716-446655440000"}]
 ## D-007 Rows have a fixed order without `ORDER BY`
 
 - Kind: add
-- Date: 2026-12-18
+- Date: 2026-12-18, and 2026-12-23 for `list_distinct`
 - Reason: the same input and SQL should print the same output. DuckDB
   [guarantees no order](https://duckdb.org/docs/2.0/sql/dialect/order_preservation.html) for a join or for
   `GROUP BY`, so no order that it promises is changed.
-- Rows keep the order of the input. Groups and distinct values keep the order in which they first appear.
+- Rows keep the order of the input. Groups and distinct values keep the order in which they first appear, also inside a
+  list: `list_distinct` leaves out the NULLs, as DuckDB does, and DuckDB
+  [does not keep the order](https://duckdb.org/docs/2.0/sql/functions/list) of the rest.
 
 DuckDB gives this order on most runs, and the reverse on about 1 run in 20:
 
@@ -218,6 +239,11 @@ input   [{"id":"a","lane":"ready"},{"id":"b","lane":"done"}]
 query   select lane, count(*) as n from stdin group by lane
 DuckDB  [{"lane":"done","n":1},{"lane":"ready","n":1}]
 quern   [{"lane":"ready","n":1},{"lane":"done","n":1}]
+
+input   [{"tags":["b","a",null,"b"]}]
+query   select list_distinct(tags) as t from stdin
+DuckDB  [{"t":["a","b"]}]
+quern   [{"t":["b","a"]}]
 ```
 
 ## D-008 A computed time is printed in RFC 3339
@@ -347,8 +373,9 @@ quern   [{"a":"x"}]
   as JSON text, with their quotes. So `port = '10'` finds the string `"10"` until one row holds a number, and then
   silently does not.
 
-A value keeps its own type, and a comparison follows the type of the other side. The rule also covers a field or a list
-element that mixes types:
+A value keeps its own type, and a comparison follows the type of the other side. The rule also covers a field and an
+element such as `v[1]`. A text that is looked for inside a list follows it too, and a number or a boolean
+[does not](#d-035-a-number-in-a-list-that-mixes-types-is-found-by-its-value):
 
 | The other side | How quern compares |
 |---|---|
@@ -463,7 +490,7 @@ quern   [{"id":"a"}]
 ## D-015 A key with the same spelling is found first
 
 - Kind: change, add, stop
-- Date: 2026-12-22
+- Date: 2026-12-22, and 2026-12-23 for an alias of an earlier item
 - Reason: keys that differ only in case are different keys in JSON. DuckDB gives the value of the first one for both,
   and refuses every query when a nested object has such keys. Its
   [documentation](https://duckdb.org/docs/2.0/sql/dialect/keywords_and_identifiers) promises no particular one.
@@ -471,7 +498,9 @@ quern   [{"id":"a"}]
   several are left, the query stops and the candidates name them all. As in DuckDB, only the case of ASCII letters is
   ignored, and the column keeps the spelling of the key.
 - The same order applies to fields, to the objects in a column that mixes types, and to the output names that `order by`
-  looks at. The last one changes a result even when no keys collide, as the last example shows.
+  looks at. The last one changes a result even when no keys collide, as the example with `order by` shows.
+- It also applies to an alias that `where` or a later item of the select list uses, so a name means the same everywhere
+  in a query. Of two aliases that a name fits equally well, the last one counts, as in DuckDB.
 - `* exclude (id, ID)` leaves out both keys if the input has both (add). If it has only one of them, the second name is
   a duplicate, which is an error as in DuckDB.
 - If rows spell a key differently, `id` is NULL in the rows that have `ID`. quern then
@@ -503,6 +532,11 @@ input   [{"n":2,"id":1},{"n":1,"id":2}]
 query   select n as ID, id from stdin order by id
 DuckDB  [{"ID":1,"id":2},{"ID":2,"id":1}]
 quern   [{"ID":2,"id":1},{"ID":1,"id":2}]
+
+input   [{"id":1,"x":"q"},{"id":2,"x":"p"}]
+query   select x as a, id as "A", a as z from stdin order by id
+DuckDB  [{"a":"q","A":1,"z":1},{"a":"p","A":2,"z":2}]
+quern   [{"a":"q","A":1,"z":"q"},{"a":"p","A":2,"z":"p"}]
 ```
 
 ## D-016 Arrays of objects one after another give all their elements
@@ -640,12 +674,18 @@ quern   [{"id":"a","due":"2026-12-16"},{"id":"b","due":"-"}]
   deeper. If the input has several rows, their elements follow one another.
 - A misspelled place is `column-not-found` with candidates. The outer object is never opened without being asked, so
   `count(*) from stdin` stays 1, with a notice.
+- In front of a column, the table has three names: `tasks.id`, `stdin.tasks.id` and `stdin.id`. If the rows have a key
+  `tasks` as well, `tasks.id` is the column `id` of the table if there is one, and else the field of that key, as for a
+  table called `tasks` in DuckDB. With an alias, only the alias is left, also as in DuckDB.
 
 ```text
 input   {"total":2,"tasks":[{"id":"a"},{"id":"b"}]}
 query   select id from stdin.tasks
 DuckDB  Catalog Error: Table with name "stdin.tasks" does not exist because schema "stdin" does not exist.
 quern   [{"id":"a"},{"id":"b"}]
+query   select tasks.id from stdin.tasks where stdin.tasks.id <> 'a'
+DuckDB  Catalog Error: Table with name "stdin.tasks" does not exist because schema "stdin" does not exist.
+quern   [{"id":"b"}]
 ```
 
 ## D-024 `json_each` types its values and skips missing keys
@@ -769,4 +809,120 @@ quern   [{"id":1}]
 query   select id from stdin where 'a' = any(tags) and v::date > '2025-01-01'
 DuckDB  Conversion Error: invalid date field format: "web", expected format is (YYYY-MM-DD) when casting from source column v
 quern   [{"id":1}]
+```
+
+## D-030 A group that the pattern lacks, and the options `m` and `n`, are errors
+
+- Kind: stop
+- Date: 2026-12-23
+- Reason: DuckDB takes both without a word, and the result looks like a pattern that does not match. Its
+  `regexp_extract` gives an empty text for a group that is not there, where `regexp_extract_all` is an error. The option
+  `m` or `n` does not make `^` and `$` match at every line, as it does in PostgreSQL and Python: it only keeps `.` from
+  matching a line break, which is so without it.
+- quern counts the groups if the query contains both the pattern and the number. A pattern from the input gives an empty
+  text, as in DuckDB.
+- `(?m)` at the start of the pattern matches at every line in both. The option `p` passes, because it means the same in
+  PostgreSQL.
+
+```text
+input   [{"id":1,"title":"fix: tab"}]
+query   select regexp_extract(title, '([a-z]+): ', 2) as s from stdin
+DuckDB  [{"s":""}]
+quern   error sql-syntax
+
+input   [{"id":1,"body":"a\nb"}]
+query   select id from stdin where regexp_matches(body, '^b', 'm')
+DuckDB  []
+quern   error sql-syntax
+```
+
+## D-031 The JSON functions see the keys of the row
+
+- Kind: change
+- Date: 2026-12-23
+- Reason: DuckDB makes one type with all the keys out of the objects of a column. A function that looks into the object
+  of a row then finds the keys of the other rows too, so `json_keys` gives the same list for every row.
+- It holds for `json_keys`, `json_type`, `json_extract_string` and `$.*` in a path, and for the functions of this kind
+  that quern gets later. A key whose value is `null` is there.
+- It does not hold outside these functions: `meta.color` is NULL whether the key is `null` or missing, and
+  `meta = other` and `distinct meta` compare the two as one value.
+
+```text
+input   [{"id":1,"meta":{"color":"red"}},{"id":2,"meta":{"size":null}}]
+query   select id, json_keys(meta) as k from stdin
+DuckDB  [{"id":1,"k":["color","size"]},{"id":2,"k":["color","size"]}]
+quern   [{"id":1,"k":["color"]},{"id":2,"k":["size"]}]
+query   select id, json_type(meta, '$.size') as t from stdin
+DuckDB  [{"id":1,"t":"NULL"},{"id":2,"t":"NULL"}]
+quern   [{"id":1,"t":null},{"id":2,"t":"NULL"}]
+```
+
+## D-032 A JSON path without `$` is an error
+
+- Kind: stop
+- Date: 2026-12-23
+- Reason: DuckDB reads `'owner.name'` and jq's `'.owner.name'` as one key with a dot in its name, finds none, and gives
+  NULL for every row.
+- It covers a path in the query that starts with neither `$` nor `/` and has a `.` or a `[` in it. `'owner'` is a key,
+  as in DuckDB, and so is any path from the input. For a key with a dot in its name, write `'$."k.x"'`.
+
+```text
+input   [{"meta":{"owner":{"name":"bo"}}}]
+query   select json_extract_string(meta, 'owner.name') as n from stdin
+DuckDB  [{"n":null}]
+quern   error sql-syntax
+```
+
+## D-033 `in` needs a list in parentheses
+
+- Kind: stop
+- Date: 2026-12-23
+- Reason: without the parentheses, DuckDB looks for the value inside the text. `lane in 'ready'` then also finds `read`
+  and an empty text.
+- It covers a text in the query after `in` and `not in`. To search inside a text, write `contains('ready', lane)`.
+
+```text
+input   [{"id":"a","lane":"ready"},{"id":"b","lane":"read"},{"id":"c","lane":""}]
+query   select id from stdin where lane in 'ready'
+DuckDB  [{"id":"a"},{"id":"b"},{"id":"c"}]
+quern   error sql-syntax
+```
+
+## D-034 A format that mixes up the month and the minute is an error
+
+- Kind: stop
+- Date: 2026-12-23
+- Reason: `%m` is the month and `%M` the minute. DuckDB takes either in the place of the other and gives a wrong time,
+  such as one in January.
+- A format of `strptime` or `try_strptime` is an error in two cases: it has a year and `%M`, and nothing that says the
+  month (`%m`, `%b`, `%B`, the day of the year or a week), or it has an hour and two `%m`, and no `%M`. `'%M:%S'` alone
+  is a format of minutes and seconds.
+
+```text
+input   [{"d":"2026-12-16 09:05"}]
+query   select strptime(d, '%Y-%M-%d %H:%M') as t from stdin
+DuckDB  [{"t":"2026-01-16 09:05:00"}]
+quern   error sql-syntax
+query   select strptime(d, '%Y-%m-%d %H:%m') as t from stdin
+DuckDB  [{"t":"2026-05-16 09:00:00"}]
+quern   error sql-syntax
+```
+
+## D-035 A number in a list that mixes types is found by its value
+
+- Kind: change, add
+- Date: 2026-12-24
+- Reason: `10` should find `10.0`, and a text beside it is no reason to stop. DuckDB compares the elements of such a list
+  as JSON text, so it misses `10.0` and `1e1`.
+- A number is compared with the elements that are numbers, and a boolean with those that are booleans. An element of
+  another type does not match, and the string `"10"` is one. A null element counts as in any other list.
+- It covers `list_contains(tags, 10)` and `10 = any(tags)`. It is an exception to
+  [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side), under which a string that is no number stops
+  `v = 10`. A text that is looked for in the list follows D-013: `'10'` finds both `10` and `"10"`.
+
+```text
+input   [{"id":1,"tags":["a",10]},{"id":2,"tags":[1,10.0]},{"id":3,"tags":["10","b"]}]
+query   select id from stdin where list_contains(tags, 10)
+DuckDB  [{"id":1}]
+quern   [{"id":1},{"id":2}]
 ```

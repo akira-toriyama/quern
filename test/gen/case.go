@@ -324,8 +324,15 @@ func (g *maker) spoil(c *Case) {
 			return mistake{call(scalar(kInt), "len({0})", o.node), "type-mismatch", "D-013"}, ok
 		}},
 		{1, 2, "the index 0", func(g *maker) (mistake, bool) {
-			o, ok := g.find(func(o operand) bool { return o.kind() == kList && o.node.typ.elem.kind != kNull })
+			o, ok := g.find(func(o operand) bool {
+				return o.kind() == kText || o.kind() == kList && o.node.typ.elem.kind != kNull
+			})
 			return mistake{op(primaryLevel, scalar(kNull), "{0}[0]", []int{primaryLevel}, o.node), "zero-index", "D-005"}, ok
+		}},
+		{1, 2, "a list without parentheses", func(g *maker) (mistake, bool) {
+			o, ok := g.words()
+			form := oneOf(g.r, []string{"{0} in 'ready'", "{0} not in 'ready'"})
+			return mistake{op(memberLevel, scalar(kBool), form, []int{anyOfLevel}, o.node), "sql-syntax", "D-033"}, ok
 		}},
 	})
 	if !ok {
