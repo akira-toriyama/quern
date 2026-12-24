@@ -212,8 +212,9 @@ func missingInDuckDB(from, to Kind) bool {
 // A value that the cast does not change keeps its source, and so does a LIST, a
 // STRUCT or a MAP whose entries it does not change.
 //
-// Two conversions of a JSON are not those of DuckDB (castJSON). To VARCHAR it
-// gives the text inside: 10 for the string "10" as well as for the number.
+// Three conversions of a JSON are not those of DuckDB (castJSON). To VARCHAR it
+// gives the text inside: 10 for the string "10" as well as for the number. To
+// TIMESTAMPTZ it reads a time without an offset in the zone z.
 // KindNumber takes a JSON, a number or a BOOLEAN, and where it stands for a
 // HUGEINT beside a DECIMAL, those two.
 //
@@ -255,7 +256,7 @@ func Cast(v Value, from, to Type, z *Zone) (Value, error) {
 		var out Value
 		var how outcome
 		if from.Kind == KindJSON {
-			out, how = castJSON(v.text, to)
+			out, how = castJSON(v.text, to, z)
 		} else {
 			out, how = castString(v.text, to, z)
 		}

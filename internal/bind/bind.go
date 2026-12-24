@@ -33,7 +33,8 @@
 // needs the value, and so does the plan, with two exceptions for the sides of a
 // comparison, which stop here (D-020 in docs/duckdb-differences.md): two types
 // that have no conversion, and a quoted string that is no value of the type of
-// the other side.
+// the other side, or that becomes another value there. silent.go has the other
+// conditions that stop although DuckDB runs them.
 //
 // # The order of the operators
 //

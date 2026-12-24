@@ -437,8 +437,6 @@ func TestCast_JSONToScalar(t *testing.T) {
 		{via: "JSON::DATE", in: `"2026-12-16"`, want: "2026-12-16"},
 		{via: "JSON::TIME", in: `"17:10:00"`, want: "17:10:00"},
 		{via: "JSON::TIMESTAMPTZ", in: `"2026-12-16T00:00:00Z"`, want: "2026-12-16 00:00:00+00"},
-		// A string without an offset is a time in UTC, whatever the zone is.
-		{via: "JSON::TIMESTAMPTZ", in: `"2026-12-16 10:00:00"`, zone: "Asia/Tokyo", want: "2026-12-16 19:00:00+09"},
 		{via: "JSON::TIMESTAMPTZ", in: `"2026-12-16 10:00:00+09"`, zone: "Asia/Tokyo", want: "2026-12-16 10:00:00+09"},
 		{via: "JSON::TIMESTAMPTZ", in: `"2026-12-16 10:00:00 Asia/Tokyo"`, zone: "Asia/Tokyo", want: failed},
 		{via: "JSON::UUID", in: `"550e8400-e29b-41d4-a716-446655440000"`, want: "550e8400-e29b-41d4-a716-446655440000"},
@@ -458,6 +456,26 @@ func TestCast_JSONToScalar(t *testing.T) {
 		{via: "JSON::DECIMAL(3,1)", in: "null", want: "NULL"},
 		{via: "JSON::UUID", in: "null", want: "NULL"},
 	})
+}
+
+// A string without an offset is a time in the zone of the query, as it is in a
+// column of strings alone. DuckDB takes it for UTC (D-013 in
+// docs/duckdb-differences.md).
+func TestCast_JSONWithoutOffset(t *testing.T) {
+	for _, c := range []struct{ in, want, duckdb string }{
+		{`"2026-12-16 10:00:00"`, "2026-12-16 10:00:00+09", "2026-12-16 19:00:00+09"},
+		{`"2026-12-16"`, "2026-12-16 00:00:00+09", "2026-12-16 09:00:00+09"},
+	} {
+		cast := castCase{via: "JSON::TIMESTAMPTZ", in: c.in, zone: "Asia/Tokyo"}
+		reference(t, cast.zone, "", cast.sql(), c.duckdb)
+		if got := castChain(t, cast); got != c.want {
+			t.Errorf("%s as a TIMESTAMPTZ = %s, want %s", c.in, got, c.want)
+		}
+		zone := zoneNamed(t, cast.zone)
+		if _, err := Cast(JSON(c.in), JSONType, TimestampTZType, zone); err != nil || !zone.Used {
+			t.Errorf("%s as a TIMESTAMPTZ: %v, and the zone counts as used: %v", c.in, err, zone.Used)
+		}
+	}
 }
 
 func TestCast_JSONErrors(t *testing.T) {

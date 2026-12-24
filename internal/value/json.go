@@ -25,7 +25,7 @@ import (
 //   - with each other by kind first: Compare, Order and AppendKey.
 //
 // A cast that the query asks for follows DuckDB instead (castJSON), but for the
-// one to VARCHAR.
+// one to VARCHAR and the time zone of a TIMESTAMPTZ.
 //
 // JSONField and JSONElement look inside one.
 
@@ -378,10 +378,11 @@ func castJSONText(text string) Value {
 //
 // A number is an integer or a DOUBLE, so 2.5 is 2 as a BIGINT. Only a DECIMAL is
 // read from the digits as the input wrote them. true and false are BOOLEANs. A
-// string is read as a VARCHAR is, with two exceptions: strictInJSON, and a time
-// without an offset, which is in UTC and not in the time zone of the query. The
-// types of dates and times and UUID are read from nothing but a string.
-func castJSON(text string, to Type) (Value, outcome) {
+// string is read as a VARCHAR is, but for strictInJSON. The types of dates and
+// times and UUID are read from nothing but a string. A time without an offset is
+// in the time zone of the query, as it is in a column of strings alone, and not in
+// UTC as in DuckDB (D-013 in docs/duckdb-differences.md).
+func castJSON(text string, to Type, z *Zone) (Value, outcome) {
 	switch to.Kind {
 	case KindVarchar:
 		return castJSONText(text), converted
@@ -404,7 +405,7 @@ func castJSON(text string, to Type) (Value, outcome) {
 		if !strictInJSON(s, to.Kind) {
 			return Null, malformed
 		}
-		v, how := castString(s, to, nil)
+		v, how := castString(s, to, z)
 		if how == notYet {
 			// The name of a time zone. DuckDB knows none here but UTC.
 			how = malformed

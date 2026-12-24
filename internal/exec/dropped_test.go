@@ -129,7 +129,7 @@ func TestDropped(t *testing.T) {
 		{"a field of an object that is NULL", "o.k != 'v'", []string{"2: o.k != 'v' => o.k is distinct from 'v'"}},
 
 		{"tests that answer for NULL", "s is not null and coalesce(b, false) and b is true and n is distinct from null", nil},
-		{"a NULL that the query wrote", "s = null or s not in ('q', null) or not (n = null)", nil},
+		{"a NULL that the query wrote", "s < null or not (s in ('q', null)) or not (n >= null)", nil},
 		{"an empty text is no date", "cast(s as date) != '2026-12-16' and id > 1", nil},
 	} {
 		sql := "select id from stdin where " + tt.where

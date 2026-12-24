@@ -130,12 +130,61 @@ var quernListCases = []callCase{
 	{"list_contains(two, '1')", "BOOLEAN [true,false,null]", ""},
 	{"list_contains(two, x)", "BOOLEAN [false,null,null]", ""},
 	{"list_contains(mx, x)", "BOOLEAN [false,false,null]", ""},
+	{"list_contains(nums, x)", "BOOLEAN [false,false,null]", ""},
 	{"list_distinct(tags)", `VARCHAR[] [["b","a"],[],null]`, ""},
 	{"list_distinct(nums)", "BIGINT[] [[2,1],[],null]", ""},
 	{"list_distinct(bs)", "BOOLEAN[] [[true,false],[],null]", ""},
 	{"list_distinct(two)", `JSON[] [[true,1,"1"],["x"],null]`, ""},
 	{"list_distinct(e)", `"NULL"[] [[],[],null]`, ""},
 	{"list_distinct(eo)", `"NULL" [null,null,null]`, ""},
+}
+
+// The elements that a value can be equal to, where one of the two is of a column
+// that mixes types: those of its own type, and the NULLs.
+func TestOfOneType(t *testing.T) {
+	number := value.Type{Kind: value.KindNumber}
+	boolean := value.Type{Kind: value.KindNumber, Elem: &value.BooleanType}
+	ints := value.List([]value.Value{value.BigInt(1), value.Null, value.BigInt(10)})
+	bools := value.List([]value.Value{value.Boolean(true)})
+	mixes := value.List([]value.Value{value.JSON("1"), value.JSON(`"1"`), value.JSON("true"), value.JSONNull})
+	for _, c := range []struct {
+		list     value.Value
+		elem     value.Type
+		x        value.Value
+		xType    value.Type
+		common   value.Type
+		contains string
+		elems    int
+	}{
+		{ints, value.BigIntType, value.JSON("10.0"), value.JSONType, number, "true", 3},
+		{ints, value.BigIntType, value.JSON("7"), value.JSONType, number, "false", 3},
+		{ints, value.BigIntType, value.JSON(`"10"`), value.JSONType, number, "false", 1},
+		{ints, value.BigIntType, value.JSON(`"a"`), value.JSONType, number, "false", 1},
+		{ints, value.BigIntType, value.JSON("true"), value.JSONType, number, "false", 1},
+		{ints, value.BigIntType, value.JSON("[10]"), value.JSONType, number, "false", 1},
+		{ints, value.BigIntType, value.JSON(`{"k":10}`), value.JSONType, number, "false", 1},
+		{ints, value.BigIntType, value.JSONNull, value.JSONType, number, "NULL", 3},
+		{bools, value.BooleanType, value.JSON("true"), value.JSONType, boolean, "true", 1},
+		{bools, value.BooleanType, value.JSON("false"), value.JSONType, boolean, "false", 1},
+		{bools, value.BooleanType, value.JSON("1"), value.JSONType, boolean, "false", 0},
+		{bools, value.BooleanType, value.JSON(`"true"`), value.JSONType, boolean, "false", 0},
+		{mixes, value.JSONType, value.BigInt(1), value.BigIntType, number, "true", 2},
+		{mixes, value.JSONType, value.Boolean(true), value.BooleanType, boolean, "true", 2},
+		{value.List(nil), value.BigIntType, value.JSONNull, value.JSONType, number, "false", 0},
+		{value.Null, value.BigIntType, value.JSON("1"), value.JSONType, number, "NULL", 0},
+	} {
+		elems, x := OfOneType(c.list, c.x, value.ListOf(c.elem), c.xType, c.common)
+		got := "NULL"
+		if v := contains(elems, x); !v.IsNull() {
+			got = v.Text()
+		}
+		if got != c.contains {
+			t.Errorf("%s in the %s[] %s = %s, want %s", c.x.Text(), c.elem, c.list.Text(), got, c.contains)
+		}
+		if !elems.IsNull() && len(elems.Elems()) != c.elems {
+			t.Errorf("%s in the %s[] %s: %d elements are left, want %d", c.x.Text(), c.elem, c.list.Text(), len(elems.Elems()), c.elems)
+		}
+	}
 }
 
 func TestListFunctions(t *testing.T) { runLoadedCases(t, slices.Concat(listCases, quernListCases)) }

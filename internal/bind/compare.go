@@ -16,8 +16,9 @@ import (
 // docs/duckdb-differences.md:
 //
 //   - D-020: two sides that cannot be brought to one type stop here, and so does
-//     a quoted string that is no value of the type of the other side. DuckDB
-//     stops only when a row reaches the comparison.
+//     a quoted string that is no value of the type of the other side, or that
+//     becomes another one. DuckDB stops only when a row reaches the comparison,
+//     and compares with the changed value.
 //   - D-013: a value of a column that mixes types (the type JSON) compares by the
 //     other side. Beside a text it gets a Cast to VARCHAR. Beside a number or a
 //     BOOLEAN the type depends on the row, so the comparison is marked Mixed and
@@ -25,6 +26,8 @@ import (
 //   - D-011: a HUGEINT beside a DECIMAL is marked Mixed too. DuckDB reads a
 //     column of large whole numbers as a DOUBLE, which it compares with any
 //     DECIMAL. As DECIMAL(38, scale), a HUGEINT of 38 digits would fail.
+//
+// silent.go has what else stops here.
 
 // side is one operand of a comparison: what it was bound to, and where the
 // query wrote it. The two differ for an alias, which is bound to the expression
@@ -63,6 +66,12 @@ func (b *binder) compare(e *ast.Binary) (plan.Expr, error) {
 	}
 	right, err := b.operand(e.Right)
 	if err != nil {
+		return nil, err
+	}
+	if err := b.quotedName(e.Span, e.Left, e.Right); err != nil {
+		return nil, err
+	}
+	if err := b.withNull(e); err != nil {
 		return nil, err
 	}
 	out := &plan.Compare{Span: e.Span, OpSpan: e.OpSpan, Op: op}
@@ -110,11 +119,26 @@ func (b *binder) agree(c comparison) (left, right plan.Expr, mixed bool, err err
 // bring converts s, a side of the comparison c, to the type common, in which
 // the comparison is made because of the side by.
 func (b *binder) bring(c comparison, s, by side, common value.Type) (plan.Expr, error) {
-	refuse := func() error { return b.incomparable(c, by, s, common) }
-	if lit, ok := s.x.(*plan.Const); ok && isLiteral(s.x) && !shaped(lit.Value.Str(), common) {
+	return b.quoted(s.x, s.at, common, b.text(by)+" is "+a(by.x.Type()), func() error { return b.incomparable(c, by, s, common) })
+}
+
+// quoted converts x, a side of a comparison that the query has at at, to the type
+// common. A quoted string has to be a value of that type (refuse) and has to stay
+// the value that it shows (changed, where other says what x is compared with).
+func (b *binder) quoted(x plan.Expr, at ast.Expr, common value.Type, other string, refuse func() error) (plan.Expr, error) {
+	lit, ok := x.(*plan.Const)
+	ok = ok && isLiteral(x)
+	if ok && !shaped(lit.Value.Str(), common) {
 		return nil, refuse()
 	}
-	return b.convert(s.x, common, refuse)
+	out, err := b.convert(x, common, refuse)
+	if err != nil || !ok {
+		return out, err
+	}
+	if err := b.changed(lit, at, out, common, other); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // shaped reports whether a quoted string can be a value of the type t, as far as
@@ -261,13 +285,7 @@ func (b *binder) asVarchar(s side) string {
 	if value.CheckCast(s.x.Type(), value.VarcharType) != nil {
 		return ""
 	}
-	text := b.text(s)
-	switch s.at.(type) {
-	case *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Call, *ast.Cast:
-	default:
-		text = "(" + text + ")"
-	}
-	return rewrite(b.sql, s.at.Pos(), text+"::varchar")
+	return rewrite(b.sql, s.at.Pos(), b.operandText(s.at)+"::varchar")
 }
 
 // listHint is the query with what the comparison of a list and one value was
@@ -299,8 +317,15 @@ func (b *binder) holds(elem value.Type, v plan.Expr) bool {
 	if _, ok := value.MixType(elem, v.Type()); !ok {
 		return false
 	}
-	_, err := b.convert(v, elem, func() error { return errNoValue })
-	return err == nil
+	if _, err := b.convert(v, elem, func() error { return errNoValue }); err != nil {
+		return false
+	}
+	lit, ok := v.(*plan.Const)
+	if !ok || !isLiteral(v) {
+		return true
+	}
+	how, _ := value.ChangeIn(lit.Value.Str(), elem)
+	return how == value.Unchanged
 }
 
 // errNoValue only says that a conversion was refused.
@@ -318,6 +343,12 @@ func (b *binder) in(e *ast.In) (plan.Expr, error) {
 			return nil, err
 		}
 		sides = append(sides, side{bound, entry})
+	}
+	if err := b.quotedName(e.Span, e.X, e.List...); err != nil {
+		return nil, err
+	}
+	if err := b.notInNull(e); err != nil {
+		return nil, err
 	}
 	common, ok := oneType(sides)
 	c := comparison{span: e.Span, left: sides[0], right: sides[1]}
@@ -453,10 +484,7 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 		}
 		return diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list of %s: the two cannot be compared", xText, a(xt), listText, elem).At(e.Span)
 	}
-	if lit, ok := x.(*plan.Const); ok && isLiteral(x) && !shaped(lit.Value.Str(), common) {
-		return nil, refuse()
-	}
-	if out.X, err = b.convert(x, common, refuse); err != nil {
+	if out.X, err = b.quoted(x, e.X, common, listText+" is a list of "+elem.String(), refuse); err != nil {
 		return nil, err
 	}
 	if out.List, err = b.convert(list, value.ListOf(common), refuse); err != nil {
@@ -528,6 +556,14 @@ func (b *binder) like(e *ast.Like) (plan.Expr, error) {
 			return nil, err
 		}
 		if *part.to, err = b.convert(x, value.VarcharType, nil); err != nil {
+			return nil, err
+		}
+	}
+	if err := b.quotedName(e.Span, e.X, e.Pattern); err != nil {
+		return nil, err
+	}
+	if pattern, ok := e.Pattern.(*ast.Literal); ok && e.Escape == nil && pattern.Kind == ast.LiteralString {
+		if err := b.backslash(e, word, pattern.Text); err != nil {
 			return nil, err
 		}
 	}

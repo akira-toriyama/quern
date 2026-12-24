@@ -28,17 +28,17 @@ func TestNew_QuernReadsTheSQL(t *testing.T) {
 	}
 }
 
-// quern stops with type-mismatch only at a mistake that the generator made on
-// purpose. It stopped at `coalesce(d, '-') = 'Z'` when the generator took the
+// quern stops with type-mismatch or sql-syntax only at a mistake that the generator
+// made on purpose. It stopped at `coalesce(d, '-') = 'Z'` when the generator took the
 // coalesce for a text and d was the alias of a date that the query calculates,
 // which stays a date (D-022 in docs/duckdb-differences.md).
-func TestNew_OnlyAMistakeIsATypeMismatch(t *testing.T) {
+func TestNew_OnlyAMistakeStops(t *testing.T) {
 	for i := range 6000 {
 		c := New(7, i)
 		if c.Error != "" {
 			continue
 		}
-		if out, _ := compare.QuernWarnings(strings.NewReader(c.Input()), c.SQL()); out.Kind == string(diag.TypeMismatch) {
+		if out, _ := compare.QuernWarnings(strings.NewReader(c.Input()), c.SQL()); out.Kind == string(diag.TypeMismatch) || out.Kind == string(diag.SQLSyntax) {
 			t.Fatalf("case %d: %s\n%s\n%s", i, out.Stderr, c.Input(), c.SQL())
 		}
 	}
@@ -105,8 +105,8 @@ func TestNew_MakesEveryForm(t *testing.T) {
 		}
 	}
 	want := slices.Concat(forms, []string{
-		"D-005", "D-009", "D-010", "D-013", "D-015", "D-020", "D-021", "D-022", "D-023",
-		"column-not-found", "function-not-found", "type-mismatch", "zero-index",
+		"D-005", "D-009", "D-010", "D-013", "D-015", "D-020", "D-021", "D-022", "D-023", "D-035", "D-044", "D-045", "D-046",
+		"column-not-found", "function-not-found", "type-mismatch", "zero-index", "sql-syntax",
 		"shape 0", "shape 1", "shape 2",
 	})
 	for k := kNull; k <= kMixed; k++ {

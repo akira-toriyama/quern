@@ -59,38 +59,8 @@ func parseInteger(s string, k Kind) (Value, outcome) {
 			return parseRadix(s[2:], 2, k)
 		}
 	}
-	start := 0
-	if negative || s[0] == '+' {
-		start = 1
-	}
-	whole, pos, ok := digitRun(s, start)
+	whole, frac, exponent, ok := decimalParts(s)
 	if !ok {
-		return Null, malformed
-	}
-	frac := ""
-	if pos < len(s) && s[pos] == '.' {
-		if frac, pos, ok = digitRun(s, pos+1); !ok || whole == "" && frac == "" {
-			return Null, malformed
-		}
-	}
-	exponent := 0
-	switch {
-	case pos == len(s):
-	case isSpace(s[pos]):
-		if skipSpaces(s, pos) != len(s) {
-			return Null, malformed
-		}
-	case s[pos] == 'e' || s[pos] == 'E':
-		if pos == start {
-			return Null, malformed
-		}
-		if exponent, ok = parseExponent(s[pos+1:]); !ok {
-			return Null, malformed
-		}
-	default:
-		return Null, malformed
-	}
-	if whole == "" && frac == "" {
 		return Null, malformed
 	}
 	// DuckDB collects the digits on either side of the point before it looks at
@@ -108,18 +78,7 @@ func parseInteger(s string, k Kind) (Value, outcome) {
 	if _, ok := integerOf(store, signedDigits(frac, false)); !ok && store != KindBigInt && exponent >= 0 {
 		return Null, malformed
 	}
-	// Move the point by the exponent.
-	if exponent >= 0 {
-		if strings.Trim(whole+frac, "0") == "" {
-			// Zero times any power of ten: no digits to move.
-			exponent = 0
-		}
-		frac += strings.Repeat("0", max(exponent-len(frac), 0))
-		whole, frac = whole+frac[:exponent], frac[exponent:]
-	} else {
-		whole = strings.Repeat("0", max(-exponent-len(whole), 0)) + whole
-		whole, frac = whole[:len(whole)+exponent], whole[len(whole)+exponent:]+frac
-	}
+	whole, frac = movePoint(whole, frac, exponent)
 	n := signedDigits(whole, negative)
 	if frac != "" && frac[0] >= '5' {
 		if negative {
@@ -132,6 +91,42 @@ func parseInteger(s string, k Kind) (Value, outcome) {
 		return v, converted
 	}
 	return Null, malformed
+}
+
+// decimalParts splits the text of a number, without spaces in front, into the
+// digits on either side of the point and the exponent. A sign may come first, and
+// spaces last. ok is false for any other text, 0x1f and 0b1 included.
+func decimalParts(s string) (whole, frac string, exponent int, ok bool) {
+	start := 0
+	if s != "" && (s[0] == '-' || s[0] == '+') {
+		start = 1
+	}
+	whole, pos, ok := digitRun(s, start)
+	if ok && pos < len(s) && s[pos] == '.' {
+		frac, pos, ok = digitRun(s, pos+1)
+	}
+	if !ok || whole+frac == "" {
+		return "", "", 0, false
+	}
+	if pos < len(s) && lower(s[pos]) == 'e' {
+		exponent, ok = parseExponent(s[pos+1:])
+		return whole, frac, exponent, ok
+	}
+	return whole, frac, 0, skipSpaces(s, pos) == len(s)
+}
+
+// movePoint moves the point between the digits whole and frac by the exponent.
+func movePoint(whole, frac string, exponent int) (string, string) {
+	if exponent < 0 {
+		whole = strings.Repeat("0", max(-exponent-len(whole), 0)) + whole
+		return whole[:len(whole)+exponent], whole[len(whole)+exponent:] + frac
+	}
+	if strings.Trim(whole+frac, "0") == "" {
+		// Zero times any power of ten: no digits to move.
+		exponent = 0
+	}
+	frac += strings.Repeat("0", max(exponent-len(frac), 0))
+	return whole + frac[:exponent], frac[exponent:]
 }
 
 func signedDigits(digits string, negative bool) *big.Int {

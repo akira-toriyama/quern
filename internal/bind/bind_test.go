@@ -383,6 +383,9 @@ func TestBind_OpenSourceTakesNamesOnTrust(t *testing.T) {
 		{"user", "select user from stdin", `user=user#0:"NULL"`},
 		{"a key with the name of its place", "select tasks, tasks.id, stdin.tasks as a from stdin.tasks where tasks is null",
 			`tasks=tasks#0:"NULL", id=id#1:"NULL", a=tasks#0:"NULL" | where (tasks#0 is null)`},
+		{"a column with the name of the alias", "select lane, lane.id from stdin as lane where len(lane) > 0",
+			`lane=lane#0:"NULL", id=id#1:"NULL" | where (len(lane#0) > 0:BIGINT)`},
+		{"a column with the name of the source", "select stdin from stdin", `stdin=stdin#0:"NULL"`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

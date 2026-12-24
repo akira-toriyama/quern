@@ -121,12 +121,6 @@
     "expect": "same"
   },
   {
-    "name": "not-in-with-null",
-    "input": "parity/inputs/tasks.json",
-    "sql": "select id from stdin where lane not in ('done', null)",
-    "expect": "same"
-  },
-  {
     "name": "is-null",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where value is null",

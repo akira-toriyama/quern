@@ -607,21 +607,24 @@ func (c compiler) equalsAny(e *plan.EqualsAny) (evaluator, error) {
 			if err != nil {
 				return nil, err
 			}
-			if list.Elem.Kind == value.KindJSON && e.X.Type().Kind != value.KindJSON {
-				args[1] = map2(args[1], args[0], func(list, x value.Value) value.Value { return fn.OfOneType(list, x, common) })
-			} else {
-				args[1] = c.converted(e.List, args[1], value.ListOf(common))
+			if xType := e.X.Type(); list.Elem.Kind == value.KindJSON || xType.Kind == value.KindJSON {
+				return map2(args[0], args[1], func(x, elems value.Value) value.Value {
+					elems, x = fn.OfOneType(elems, x, list, xType, common)
+					return equalsAny(x, elems)
+				}), nil
 			}
-			args[0] = c.converted(e.X, args[0], common)
+			args[0], args[1] = c.converted(e.X, args[0], common), c.converted(e.List, args[1], value.ListOf(common))
 		}
 	}
-	return map2(args[0], args[1], func(x, list value.Value) value.Value {
-		found := value.Boolean(false)
-		for _, elem := range list.Elems() {
-			found = value.Or(found, value.Eq(x, elem))
-		}
-		return found
-	}), nil
+	return map2(args[0], args[1], equalsAny), nil
+}
+
+func equalsAny(x, list value.Value) value.Value {
+	found := value.Boolean(false)
+	for _, elem := range list.Elems() {
+		found = value.Or(found, value.Eq(x, elem))
+	}
+	return found
 }
 
 func (c compiler) call(e *plan.Call) (evaluator, error) {

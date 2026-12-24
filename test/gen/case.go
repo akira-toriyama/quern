@@ -297,6 +297,38 @@ func (g *maker) spoil(c *Case) {
 			form := oneOf(g.r, []string{"{0} = 'high'", "{0} in ('high')", "{0} != 'high'", "{0} is distinct from 'high'"})
 			return mistake{op(comparisonLevel, scalar(kBool), form, []int{memberLevel}, o.node), "type-mismatch", "D-020"}, true
 		}},
+		{1, 3, "a text that is another value", func(g *maker) (mistake, bool) {
+			o, ok := g.ofKind(kInt, kHuge, kDate, kStamp, kStampTZ)
+			if !ok {
+				return mistake{}, false
+			}
+			texts := []string{"'26-12-16'", "'26-12-16 10:00:00'"}
+			switch k := o.kind(); {
+			case isWhole(k):
+				texts = []string{"'2.5'", "'2.4'", "'-15e-1'"}
+			case k == kDate:
+				texts = append(texts, "'2026-12-16 10:00:00'", "'2026-12-16T00:00:00Z'")
+			}
+			form := oneOf(g.r, []string{"{0} = ", "{0} > ", "{0} <= ", "{0} is not distinct from "}) + oneOf(g.r, texts)
+			return mistake{op(comparisonLevel, scalar(kBool), form, []int{memberLevel}, o.node), "type-mismatch", "D-020"}, true
+		}},
+		{1, 3, "a written NULL", func(g *maker) (mistake, bool) {
+			o, ok := g.find(func(operand) bool { return true })
+			form := oneOf(g.r, []string{"{0} = null", "{0} != null", "null <> {0}", "{0} not in (null)"})
+			return mistake{op(comparisonLevel, scalar(kBool), form, []int{memberLevel}, o.node), "sql-syntax", "D-044"}, ok
+		}},
+		{1, 2, "a backslash without ESCAPE", func(g *maker) (mistake, bool) {
+			o, ok := g.words()
+			form := oneOf(g.r, []string{`{0} like 'a\_b'`, `{0} not like '100\%'`, `{0} ilike '%\_%'`})
+			return mistake{op(memberLevel, scalar(kBool), form, []int{anyOfLevel}, o.node), "sql-syntax", "D-045"}, ok
+		}},
+		{1, 2, "a column in single quotes", func(g *maker) (mistake, bool) {
+			if len(g.cols) == 0 {
+				return mistake{}, false
+			}
+			form := oneOf(g.r, []string{" = 'ready'", " != ''", " in ('m', 'ready')", " like '%a%'"})
+			return mistake{leaf(scalar(kBool), literalText(oneOf(g.r, g.cols).name)+form), "sql-syntax", "D-046"}, true
+		}},
 		{1, 2, "a list and a number", func(g *maker) (mistake, bool) {
 			o, ok := g.find(func(o operand) bool { return (o.kind() == kList || o.kind() == kStruct) && o.node.typ.plain() })
 			return mistake{op(comparisonLevel, scalar(kBool), "{0} = 3", []int{memberLevel}, o.node), "type-mismatch", "D-020"}, ok

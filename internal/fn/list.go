@@ -88,9 +88,9 @@ func bindLen(args []Operand) (*Impl, error) {
 }
 
 // bindListContains brings the elements and the value to one type as DuckDB does:
-// to the type that a list of both would have. Where the elements mix types, a text
-// finds an element by its text (D-013 in docs/duckdb-differences.md), and a number
-// or a boolean only one of its own type (D-035).
+// to the type that a list of both would have. Where the elements or the value mix
+// types, a text is compared as a text (D-013 in docs/duckdb-differences.md), and a
+// number or a boolean only with its own type (D-035).
 func bindListContains(args []Operand) (*Impl, error) {
 	const want = "write list_contains(list, value)"
 	if len(args) != 2 {
@@ -130,12 +130,12 @@ func bindListContains(args []Operand) (*Impl, error) {
 	// binder.
 	impl.Params = []value.Type{list, elem}
 	impl.Scalar = Eager(func(args []value.Value) (value.Value, error) {
+		if list.Elem.Kind == value.KindJSON || elem.Kind == value.KindJSON {
+			return contains(OfOneType(args[0], args[1], list, elem, common)), nil
+		}
 		v, err := value.Cast(args[1], elem, common, nil)
 		if err != nil {
 			return value.Null, err
-		}
-		if list.Elem.Kind == value.KindJSON && elem.Kind != value.KindJSON {
-			return contains(OfOneType(args[0], args[1], common), v), nil
 		}
 		elems, err := value.Cast(args[0], list, value.ListOf(common), nil)
 		if err != nil {
@@ -146,31 +146,37 @@ func bindListContains(args []Operand) (*Impl, error) {
 	return impl, nil
 }
 
-// OfOneType returns the elements of a list that mixes types which x, a number or
-// a BOOLEAN, is compared with, as values of the type common: those of the type of
-// x, and the NULLs. No other element can be equal to x (D-035 in
-// docs/duckdb-differences.md). Nothing is compared with an x that is NULL, so every
-// element is NULL then.
-func OfOneType(list, x value.Value, common value.Type) value.Value {
+// OfOneType returns the elements of a list that x can be equal to and x itself, as
+// values of the type common, where the elements or x are of a column that mixes
+// types and the others are numbers or BOOLEANs. listType and xType are the types of
+// the two. The elements are those of the type of x, and the NULLs. No other can be
+// equal to x, and none stops the query (D-035 in docs/duckdb-differences.md).
+// Nothing is compared with an x that is NULL, so every element is NULL then.
+func OfOneType(list, x value.Value, listType, xType, common value.Type) (elems, sought value.Value) {
 	if list.IsNull() {
-		return list
+		return list, x
 	}
-	shape := shapeNumber
-	if x.Kind() == value.KindBoolean {
-		shape = shapeBoolean
-	}
-	var out []value.Value
+	shape := node{typ: xType, val: x}.shape()
+	out := []value.Value{}
 	for _, e := range list.Elems() {
-		switch {
-		case e.IsNull() || x.IsNull():
-			out = append(out, value.Null)
-		case shapeOf(e.Str()) == shape:
-			if n, err := value.Cast(e, value.JSONType, common, nil); err == nil {
-				out = append(out, n)
+		n := value.Null
+		if !e.IsNull() && !x.IsNull() {
+			if (node{typ: *listType.Elem, val: e}).shape() != shape {
+				continue
+			}
+			var err error
+			if n, err = value.Cast(e, *listType.Elem, common, nil); err != nil {
+				continue
 			}
 		}
+		out = append(out, n)
 	}
-	return value.List(out)
+	sought, err := value.Cast(x, xType, common, nil)
+	if err != nil {
+		// A text, an array or an object: only NULLs are left to compare with it.
+		sought = x
+	}
+	return value.List(out), sought
 }
 
 // contains is list_contains over values of one type. A NULL element equals

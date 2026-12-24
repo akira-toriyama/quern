@@ -1,6 +1,7 @@
 package bind
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -66,10 +67,19 @@ func TestBind_Expressions(t *testing.T) {
 			"id=id#0:VARCHAR | where ((n#2 = 5:BIGINT) and (5:BIGINT != n#2))"},
 		{"select id from stdin where n = id",
 			"id=id#0:VARCHAR | where (n#2 = id#0~>BIGINT)"},
-		{"select id from stdin where n = null",
-			"id=id#0:VARCHAR | where (n#2 = null:BIGINT)"},
-		{"select id from stdin where lane = 'ready' or 'a' = 'b'",
-			"id=id#0:VARCHAR | where ((lane#1 = 'ready') or ('a' = 'b'))"},
+		// D-044 does not stop at these.
+		{"select id from stdin where n in (3, null) and n is distinct from null and n < null and n = null::int",
+			"id=id#0:VARCHAR | where ((((n#2 in (3:BIGINT, null:BIGINT)) and (n#2 is distinct from null:BIGINT)) and (n#2 < null:BIGINT)) and (n#2 = null:\"NULL\"::INTEGER~>BIGINT))"},
+		// Nor D-046 at these: a is no column, and in the others the text is compared
+		// with a column.
+		{"select id from stdin where lane = 'ready' or 'a' = 'b' or 'lane' = lane or 'lane' in (lane, id) or 'lane' = any(tags)",
+			"id=id#0:VARCHAR | where (((((lane#1 = 'ready') or ('a' = 'b')) or ('lane' = lane#1)) or ('lane' in (lane#1, id#0))) or ('lane' = any(tags#8)))"},
+		// Nor D-020 at quoted values that stay what they are.
+		{"select id from stdin where n = '2.0' and n in (' 2 ', '20e-1') and f > '2.5' and due = '2026/12/16' and due >= '2026-1-6' and due < '2026-12-16 00:00:00' and updated > '2026-12-16T00:00:00+09:00'",
+			"id=id#0:VARCHAR | where (((((((n#2 = 2:BIGINT) and (n#2 in (2:BIGINT, 2:BIGINT))) and (f#3 > 2.5:DOUBLE)) and (due#5 = 2026-12-16:DATE)) and (due#5 >= 2026-01-06:DATE)) and (due#5 < 2026-12-16:DATE)) and (updated#6 > 2026-12-15 15:00:00+00:TIMESTAMP WITH TIME ZONE))"},
+		// Nor D-045 at a pattern with ESCAPE, or with a backslash elsewhere.
+		{`select id from stdin where lane like 'a\_b' escape '\' and lane like 'a\_b' escape '' and lane like 'a\b_' and lane ilike '%\' and lane like id`,
+			`id=id#0:VARCHAR | where (((((lane#1 like 'a\_b' escape '\') and (lane#1 like 'a\_b' escape '')) and (lane#1 like 'a\b_')) and (lane#1 ilike '%\')) and (lane#1 like id#0))`},
 		{"select id from stdin where due > '2026-12-16' and due is distinct from updated",
 			"id=id#0:VARCHAR | where ((due#5 > 2026-12-16:DATE) and (due#5~>TIMESTAMP WITH TIME ZONE is distinct from updated#6))"},
 		{"select id from stdin where updated >= '2026-12-14' and updated < '2026-12-14T00:00:00Z'",
@@ -190,6 +200,9 @@ func TestBind_ExpressionErrors(t *testing.T) {
 		{"select id from stdin where «ns = 3»", "type-mismatch",
 			"ns is a list, and 3 is not: list_contains(ns, value) looks for a value in the list, and len(ns) counts its elements",
 			"select id from stdin where list_contains(ns, 3)", nil},
+		{"select id from stdin where «ns = '2.5'»", "type-mismatch",
+			"ns is a list, and '2.5' is not: list_contains(ns, value) looks for a value in the list, and len(ns) counts its elements",
+			"", nil},
 		{"select id from stdin where «o = 3»", "type-mismatch",
 			"o is an object, and 3 is not: compare a field of the object, such as o.k",
 			"", nil},
@@ -358,6 +371,121 @@ func TestBind_ExpressionErrors(t *testing.T) {
 			}
 			checkError(t, err, c.sql, c.kind, c.message, c.hint, c.candidates)
 		})
+	}
+}
+
+// The conditions that DuckDB reads in another way than they look (silent.go).
+func TestBind_SilentReadings(t *testing.T) {
+	const (
+		never    = " is never true, because a comparison with NULL gives NULL: "
+		noEscape = " has no escape character without ESCAPE, so "
+	)
+	for _, c := range []struct {
+		sql     string
+		kind    diag.Kind
+		message string
+		hint    string
+	}{
+		// D-020: a quoted value that the type of the column changes.
+		{"n > «'2.5'»", diag.TypeMismatch,
+			"n is a BIGINT, and a BIGINT cannot hold '2.5', which would be rounded to 3: write the number without quotes", "n > 2.5"},
+		{"«'2.4'» != n", diag.TypeMismatch,
+			"n is a BIGINT, and a BIGINT cannot hold '2.4', which would be rounded to 2: write the number without quotes", "2.4 != n"},
+		{"n=«'-2.5'»", diag.TypeMismatch,
+			"n is a BIGINT, and a BIGINT cannot hold '-2.5', which would be rounded to -3: write the number without quotes", "n= -2.5"},
+		{"n in (1, «'2.5'»)", diag.TypeMismatch,
+			"n is a BIGINT, and a BIGINT cannot hold '2.5', which would be rounded to 3: write the number without quotes", "n in (1, 2.5)"},
+		{"n is not distinct from «'2.5'»", diag.TypeMismatch,
+			"n is a BIGINT, and a BIGINT cannot hold '2.5', which would be rounded to 3: write the number without quotes", "n is not distinct from 2.5"},
+		{"id = 'x' or n > («'2.5'»)", diag.TypeMismatch,
+			"n is a BIGINT, and a BIGINT cannot hold '2.5', which would be rounded to 3: write the number without quotes", "id = 'x' or n > (2.5)"},
+		{"«'2.5'» = any(ns)", diag.TypeMismatch,
+			"ns is a list of BIGINT, and a BIGINT cannot hold '2.5', which would be rounded to 3: write the number without quotes", "2.5 = any(ns)"},
+		{"len(tags) >= «'1.5'»", diag.TypeMismatch,
+			"len(tags) is a BIGINT, and a BIGINT cannot hold '1.5', which would be rounded to 2: write the number without quotes", "len(tags) >= 1.5"},
+		{"due = «'26-12-16'»", diag.TypeMismatch,
+			"due is a DATE, and quern does not guess a century, so '26-12-16' would be a date in the year 26: write the year with four digits", "due = '2026-12-16'"},
+		{"updated > «'26-12-16 10:00'»", diag.TypeMismatch,
+			"updated is a TIMESTAMP WITH TIME ZONE, and quern does not guess a century, so '26-12-16 10:00' would be a date in the year 26: write the year with four digits", "updated > '2026-12-16 10:00'"},
+		{"due > «'2026-12-16T23:00:00-10:00'»", diag.TypeMismatch,
+			"due is a DATE, and a DATE cannot hold the time of '2026-12-16T23:00:00-10:00', which would be left out: write the date alone", "due > '2026-12-16'"},
+		{"due not in ('2026-12-16', «'2026-12-17T00:00:00Z'»)", diag.TypeMismatch,
+			"due is a DATE, and a DATE cannot hold the time of '2026-12-17T00:00:00Z', which would be left out: write the date alone", "due not in ('2026-12-16', '2026-12-17')"},
+
+		// D-044: a written NULL.
+		{"«n = null»", diag.SQLSyntax, "n = null" + never + "n is null finds the rows without a value", "n is null"},
+		{"«null == n»", diag.SQLSyntax, "null == n" + never + "n is null finds the rows without a value", "n is null"},
+		{"id = 'x' or («(n) <> (NULL)»)", diag.SQLSyntax, "(n) <> (NULL)" + never + "n is not null finds the rows with one", "id = 'x' or (n is not null)"},
+		{"not «coalesce(lane, id) != null»", diag.SQLSyntax,
+			"coalesce(lane, id) != null" + never + "coalesce(lane, id) is not null finds the rows with one", "not coalesce(lane, id) is not null"},
+		{"«(n = 1) = null»", diag.SQLSyntax, "(n = 1) = null" + never + "(n = 1) is null finds the rows without a value", "(n = 1) is null"},
+		{"«lane not in ('done', null)»", diag.SQLSyntax, "lane not in ('done', null)" + never + "leave out the NULL", "lane not in ('done')"},
+		{"«lane not in (null, ('a'), null, 'b')»", diag.SQLSyntax, "lane not in (null, ('a'), null, 'b')" + never + "leave out the NULL", "lane not in ('a', 'b')"},
+		{"«n not in (null)»", diag.SQLSyntax, "n not in (null)" + never + "IS NOT NULL finds the rows with a value", "n is not null"},
+
+		// D-045: a backslash that is no escape.
+		{`lane like «'a\_b'»`, diag.SQLSyntax,
+			"LIKE" + noEscape + `\_ in the pattern is a backslash and then any one character: add escape '\' to look for _ itself, and write \\ for a backslash`,
+			`lane like 'a\_b' escape '\'`},
+		{`lane not ilike («'C:\\x\%'») and true`, diag.SQLSyntax,
+			"ILIKE" + noEscape + `\% in the pattern is a backslash and then any text: add escape '\' to look for % itself, and write \\ for a backslash`,
+			`lane not ilike ('C:\\x\%') escape '\' and true`},
+		{`lane like «'C:\%'»`, diag.SQLSyntax,
+			"LIKE" + noEscape + `\% in the pattern is a backslash and then any text: add escape '\' to look for % itself, or starts_with(lane, 'C:\') to look for the backslash`,
+			`lane like 'C:\%' escape '\'`},
+		{`lane not like «'it''s\%'»`, diag.SQLSyntax,
+			"LIKE" + noEscape + `\% in the pattern is a backslash and then any text: add escape '\' to look for % itself, or not starts_with(lane, 'it''s\') to look for the backslash`,
+			`lane not like 'it''s\%' escape '\'`},
+
+		// D-046: a column in single quotes.
+		{"«'lane'» = 'ready'", diag.SQLSyntax,
+			"'lane' = 'ready' is the same for every row, because 'lane' in single quotes is a text and not a column: the column is lane", "lane = 'ready'"},
+		{"«'LANE'» < 'ready'", diag.SQLSyntax,
+			"'LANE' < 'ready' is the same for every row, because 'LANE' in single quotes is a text and not a column: the column is lane", "lane < 'ready'"},
+		{"«'closed'» not in ('a', 'b')", diag.SQLSyntax,
+			"'closed' not in ('a', 'b') is the same for every row, because 'closed' in single quotes is a text and not a column: the column is closed", "closed not in ('a', 'b')"},
+		{"«'lane'» like 'r%'", diag.SQLSyntax,
+			"'lane' like 'r%' is the same for every row, because 'lane' in single quotes is a text and not a column: the column is lane", "lane like 'r%'"},
+		{"«'lane'» is distinct from 'ready'", diag.SQLSyntax,
+			"'lane' is distinct from 'ready' is the same for every row, because 'lane' in single quotes is a text and not a column: the column is lane", "lane is distinct from 'ready'"},
+	} {
+		// A condition in SELECT is the same one.
+		for _, query := range []string{"select id from stdin where %s", "select id, %s as x from stdin"} {
+			sql, hint := strings.ReplaceAll(query, "%s", c.sql), strings.ReplaceAll(query, "%s", c.hint)
+			q, _, err := bindSQL(t, unmarked(sql), zoned())
+			if err == nil {
+				t.Errorf("Bind(%q) = %s, want an error", unmarked(sql), dump(q))
+				continue
+			}
+			checkError(t, err, sql, c.kind, c.message, hint, nil)
+			if _, _, err := bindSQL(t, hint, zoned()); err != nil {
+				t.Errorf("the hint %q does not bind: %v", hint, err)
+			}
+		}
+	}
+}
+
+// Two columns whose names differ in case alone are none that a text could mean,
+// and over an input without rows no name is known.
+func TestBind_QuotedNameWithoutAColumn(t *testing.T) {
+	twins := Source{Name: "stdin", Columns: []value.Field{{Name: "Lane", Type: value.VarcharType}, {Name: "LANE", Type: value.VarcharType}}}
+	for _, c := range []struct {
+		src Source
+		sql string
+	}{
+		{twins, "select * from stdin where 'lane' = 'ready'"},
+		{Source{Name: "stdin", Open: true}, "select * from stdin where 'lane' = 'ready'"},
+	} {
+		if _, _, err := bindSQL(t, c.sql, c.src); err != nil {
+			t.Errorf("Bind(%q) over %d columns: %v", c.sql, len(c.src.Columns), err)
+		}
+	}
+	if _, _, err := bindSQL(t, "select * from stdin where 'LANE' = 'ready'", twins); err == nil {
+		t.Error("the name 'LANE' of a column was taken for a text")
+	}
+	_, _, err := bindSQL(t, "select * from stdin where 'order' = 'x'", stdin(field("order", value.VarcharType)))
+	if e, ok := errors.AsType[*diag.Error](err); !ok || e.Hint != `select * from stdin where "order" = 'x'` {
+		t.Errorf("the column \"order\": %v", err)
 	}
 }
 
