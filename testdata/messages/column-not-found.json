@@ -1,0 +1,273 @@
+{
+  "inputs": {
+    "arrays": [
+      [
+        1,
+        2
+      ],
+      [
+        3
+      ]
+    ],
+    "dashes": [
+      {
+        "id": "a",
+        "dist-tags": {
+          "latest": "1.2"
+        }
+      }
+    ],
+    "envelope": {
+      "total": 2,
+      "items": [
+        {
+          "id": "a",
+          "lane": "ready",
+          "meta": {
+            "owner": "kim"
+          },
+          "parts": [
+            {
+              "sku": "x1"
+            },
+            {
+              "sku": "x2"
+            }
+          ]
+        },
+        {
+          "id": "b",
+          "lane": "done",
+          "meta": {
+            "owner": "lee"
+          },
+          "parts": []
+        }
+      ]
+    },
+    "tasks": [
+      {
+        "id": "a",
+        "lane": "ready",
+        "title": "fix",
+        "n": 2,
+        "meta": {
+          "owner": "kim",
+          "size": 3
+        },
+        "tags": [
+          "web"
+        ],
+        "labels": [
+          {
+            "name": "bug"
+          }
+        ],
+        "due": "2026-12-20"
+      },
+      {
+        "id": "b",
+        "lane": null,
+        "title": "xfix",
+        "n": null,
+        "meta": {
+          "owner": null,
+          "size": 1
+        },
+        "tags": null,
+        "labels": [],
+        "due": null
+      },
+      {
+        "id": "c",
+        "lane": "done",
+        "title": "",
+        "n": 5,
+        "meta": {
+          "owner": "lee",
+          "size": 2
+        },
+        "tags": [],
+        "labels": null,
+        "due": "2026-12-14"
+      }
+    ],
+    "two-lists": {
+      "open": [
+        {
+          "id": "a"
+        }
+      ],
+      "closed": [
+        {
+          "id": "b"
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "in-the-rows-of-a-list",
+      "input": "envelope",
+      "sql": "select id from stdin where lane = 'ready'",
+      "error": {
+        "kind": "column-not-found",
+        "message": "the one row of stdin has no key \"id\". 2 of the 2 objects in items have it, and from stdin.items reads those objects as rows",
+        "hint": "select id from stdin.items where lane = 'ready'"
+      }
+    },
+    {
+      "name": "inside-the-rows-of-a-list",
+      "input": "envelope",
+      "sql": "select owner from stdin",
+      "error": {
+        "kind": "column-not-found",
+        "message": "the one row of stdin has no key \"owner\". It is inside: items[].meta.owner. from stdin.items reads the objects in items as rows, and it is then meta.owner",
+        "hint": "select meta.owner from stdin.items"
+      }
+    },
+    {
+      "name": "in-a-list-of-the-rows",
+      "input": "envelope",
+      "sql": "select sku from stdin",
+      "error": {
+        "kind": "column-not-found",
+        "message": "the one row of stdin has no key \"sku\". It is inside: items[].parts[].sku. from stdin.items reads the objects in items as rows, and the list parts is then in a column"
+      }
+    },
+    {
+      "name": "in-two-lists",
+      "input": "two-lists",
+      "sql": "select id from stdin",
+      "error": {
+        "kind": "column-not-found",
+        "message": "the one row of stdin has no key \"id\". It is inside: open[].id, closed[].id. A list is read as rows by its name in FROM, as in from stdin.open"
+      }
+    },
+    {
+      "name": "inside-an-object",
+      "input": "tasks",
+      "sql": "select id, owner from stdin",
+      "error": {
+        "kind": "column-not-found",
+        "message": "none of the 3 rows of stdin has the key \"owner\". It is inside: meta.owner",
+        "hint": "select id, meta.owner from stdin"
+      }
+    },
+    {
+      "name": "inside-a-list",
+      "input": "tasks",
+      "sql": "select name from stdin",
+      "error": {
+        "kind": "column-not-found",
+        "message": "none of the 3 rows of stdin has the key \"name\". It is in a list, labels[].name: labels[1].name is that of the first element"
+      }
+    },
+    {
+      "name": "nowhere",
+      "input": "tasks",
+      "sql": "select id, priority from stdin",
+      "error": {
+        "kind": "column-not-found",
+        "message": "none of the 3 rows of stdin has the key \"priority\". Its keys are: id, lane, title, n, meta, tags, labels, due",
+        "candidates": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "nowhere-in-an-object",
+      "input": "tasks",
+      "sql": "select meta.onwer from stdin",
+      "error": {
+        "kind": "column-not-found",
+        "message": "no object in meta has the key \"onwer\". Its keys are: owner, size",
+        "candidates": [
+          "owner"
+        ]
+      }
+    },
+    {
+      "name": "a-key-that-needs-quotes",
+      "input": "dashes",
+      "sql": "select tags from stdin",
+      "error": {
+        "kind": "column-not-found",
+        "message": "the one row of stdin has no key \"tags\". Its keys are: id, \"dist-tags\"",
+        "candidates": [
+          "dist-tags"
+        ]
+      }
+    },
+    {
+      "name": "a-text-in-double-quotes",
+      "input": "tasks",
+      "sql": "select id from stdin where lane = \"ready\"",
+      "error": {
+        "kind": "column-not-found",
+        "message": "\"ready\" in double quotes is a name, and none of the 3 rows of stdin has the key \"ready\". A text is in single quotes",
+        "hint": "select id from stdin where lane = 'ready'"
+      }
+    },
+    {
+      "name": "a-text-in-double-quotes-in-a-list",
+      "input": "tasks",
+      "sql": "select id from stdin where lane in (\"ready\", 'done')",
+      "error": {
+        "kind": "column-not-found",
+        "message": "\"ready\" in double quotes is a name, and none of the 3 rows of stdin has the key \"ready\". A text is in single quotes",
+        "hint": "select id from stdin where lane in ('ready', 'done')"
+      }
+    },
+    {
+      "name": "rows-that-are-arrays",
+      "input": "arrays",
+      "sql": "select id from stdin",
+      "error": {
+        "kind": "column-not-found",
+        "message": "none of the 2 rows of stdin has the key \"id\". Its only key is json. That is also the column of rows that are not objects: json[1] is the first element of a row that is an array",
+        "candidates": [
+          "json"
+        ]
+      }
+    },
+    {
+      "name": "a-table-alias-that-from-lacks",
+      "input": "tasks",
+      "sql": "select t.id from stdin",
+      "error": {
+        "kind": "column-not-found",
+        "message": "\"t\" is neither a column nor the table: this query calls it stdin",
+        "candidates": [
+          "stdin"
+        ],
+        "hint": "select stdin.id from stdin"
+      }
+    },
+    {
+      "name": "a-place-that-is-a-list",
+      "input": "envelope",
+      "sql": "select sku from stdin.items.parts",
+      "pipe": [
+        "select parts from stdin.items",
+        "select sku from stdin.parts"
+      ],
+      "error": {
+        "kind": "column-not-found",
+        "message": "stdin.items is no object in any row, so it has no key \"parts\". If it is a list, one run opens it and the next run opens parts: quern --json \"select parts from stdin.items\" < input.json | quern \"select sku from stdin.parts\""
+      }
+    },
+    {
+      "name": "a-misspelled-place",
+      "input": "envelope",
+      "sql": "select id from stdin.item",
+      "error": {
+        "kind": "column-not-found",
+        "message": "stdin has no key \"item\". Its keys are: total, items",
+        "candidates": [
+          "items"
+        ]
+      }
+    }
+  ]
+}

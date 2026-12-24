@@ -53,7 +53,7 @@ func (b *binder) operand(e ast.Expr) (plan.Expr, error) {
 		if n, _ := number(e); n != nil {
 			return literal(e)
 		}
-		return nil, diag.Unsupported(e.Span, "arithmetic (-)")
+		return nil, cannot(e.Span, "calculate (-)", elsewhere)
 	case *ast.Binary:
 		if e.Op == ast.OpAnd || e.Op == ast.OpOr {
 			return b.logic(e)
@@ -84,7 +84,7 @@ func (b *binder) operand(e ast.Expr) (plan.Expr, error) {
 	case *ast.Call:
 		return b.call(e)
 	}
-	return nil, diag.Unsupported(e.Pos(), "this expression")
+	return nil, cannot(e.Pos(), "run this expression", elsewhere)
 }
 
 // literal is the constant that a literal is, or a number with signs in front of
@@ -179,7 +179,7 @@ func (b *binder) cast(e *ast.Cast) (plan.Expr, error) {
 		to, ok = value.DecimalOf(e.Type.Width, e.Type.Scale), true
 	}
 	if !ok {
-		return nil, diag.Unsupported(e.Type.Span, "a cast to this type")
+		return nil, cannot(e.Type.Span, "convert to this type", elsewhere)
 	}
 	x, err := b.expr(e.X)
 	if err != nil {

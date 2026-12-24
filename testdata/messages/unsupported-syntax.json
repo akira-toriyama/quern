@@ -1,0 +1,848 @@
+{
+  "inputs": {
+    "dashes": [
+      {
+        "id": "a",
+        "dist-tags": {
+          "latest": "1.2"
+        }
+      }
+    ],
+    "envelope": {
+      "total": 2,
+      "items": [
+        {
+          "id": "a",
+          "lane": "ready",
+          "meta": {
+            "owner": "kim"
+          },
+          "parts": [
+            {
+              "sku": "x1"
+            },
+            {
+              "sku": "x2"
+            }
+          ]
+        },
+        {
+          "id": "b",
+          "lane": "done",
+          "meta": {
+            "owner": "lee"
+          },
+          "parts": []
+        }
+      ]
+    },
+    "tasks": [
+      {
+        "id": "a",
+        "lane": "ready",
+        "title": "fix",
+        "n": 2,
+        "meta": {
+          "owner": "kim",
+          "size": 3
+        },
+        "tags": [
+          "web"
+        ],
+        "labels": [
+          {
+            "name": "bug"
+          }
+        ],
+        "due": "2026-12-20"
+      },
+      {
+        "id": "b",
+        "lane": null,
+        "title": "xfix",
+        "n": null,
+        "meta": {
+          "owner": null,
+          "size": 1
+        },
+        "tags": null,
+        "labels": [],
+        "due": null
+      },
+      {
+        "id": "c",
+        "lane": "done",
+        "title": "",
+        "n": 5,
+        "meta": {
+          "owner": "lee",
+          "size": 2
+        },
+        "tags": [],
+        "labels": null,
+        "due": "2026-12-14"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "unnest",
+      "input": "envelope",
+      "sql": "select p.id, p.meta.owner from stdin, unnest(items) as t(p) where p.lane = 'ready'",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.items reads the elements of items as rows",
+        "hint": "select p.id, p.meta.owner from stdin.items as p where p.lane = 'ready'"
+      }
+    },
+    {
+      "name": "unnest-alias-of-the-table",
+      "input": "envelope",
+      "sql": "select p.id from stdin, unnest(items) as p order by p.id",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.items reads the elements of items as rows",
+        "hint": "select p.id from stdin.items as p order by p.id"
+      }
+    },
+    {
+      "name": "unnest-table-and-row",
+      "input": "envelope",
+      "sql": "select t.p.id from stdin, unnest(items) as t(p)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.items reads the elements of items as rows",
+        "hint": "select p.id from stdin.items as p"
+      }
+    },
+    {
+      "name": "unnest-in-a-query",
+      "input": "envelope",
+      "sql": "select i.id as k from (select unnest(items) as i from stdin) where i.lane = 'ready'",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query inside a query in this version: from stdin.items reads the elements of items as rows",
+        "hint": "select i.id as k from stdin.items as i where i.lane = 'ready'"
+      }
+    },
+    {
+      "name": "unnest-in-with",
+      "input": "envelope",
+      "sql": "with x as (select unnest(items) as i from stdin) select i.id from x order by i.id",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot define a query for later use (WITH) in this version: from stdin.items reads the elements of items as rows",
+        "hint": "select i.id from stdin.items as i order by i.id"
+      }
+    },
+    {
+      "name": "unnest-with-columns-around-it",
+      "input": "envelope",
+      "sql": "select total, p.id from stdin, unnest(items) as t(p)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.items reads the elements of items as rows, but without what is around them, and this query also uses total. For both, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "unnest-inside-unnest",
+      "input": "envelope",
+      "sql": "select q.sku from stdin, unnest(items) as t(p), unnest(p.parts) as u(q)",
+      "pipe": [
+        "select parts from stdin.items",
+        "select q.sku from stdin.parts as q"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list as rows (UNNEST) in this version: one run opens one list, and the next run opens the list inside it: quern --json \"select parts from stdin.items\" < input.json | quern \"select q.sku from stdin.parts as q\""
+      }
+    },
+    {
+      "name": "unnest-and-group",
+      "input": "envelope",
+      "sql": "select p.lane, count(*) as n from (select unnest(items) as p from stdin) group by p.lane",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot count rows (count(*)) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select p.lane from stdin.items as p order by p.lane"
+      }
+    },
+    {
+      "name": "unnest-in-the-select-list",
+      "input": "tasks",
+      "sql": "select id, unnest(tags) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.tasks reads the objects in tasks as rows, for a query that uses nothing outside them. For any other, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "query-in-from",
+      "input": "tasks",
+      "sql": "select id from (select id, lane from stdin where n > 1) where lane = 'ready'",
+      "pipe": [
+        "select id, lane from stdin where n > 1",
+        "select id from stdin where lane = 'ready'"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query inside a query in this version: run the inner query first, and the outer one on its result: quern --json \"select id, lane from stdin where n > 1\" < input.json | quern \"select id from stdin where lane = 'ready'\""
+      }
+    },
+    {
+      "name": "query-in-in",
+      "input": "tasks",
+      "sql": "select id from stdin where id in (select id from stdin where n > 2)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query inside a query in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). If it needs the rows of the outer one, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "exists",
+      "input": "tasks",
+      "sql": "select id from stdin where exists (select 1)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query inside a query (EXISTS) in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). If it needs the rows of the outer one, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "count",
+      "input": "tasks",
+      "sql": "select count(*) from stdin where lane = 'ready'",
+      "try": [
+        "select 1 from stdin where lane = 'ready' limit 1"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot count rows (count(*)) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 1 of 5, cut by limit 1\", after: select 1 from stdin where lane = 'ready' limit 1"
+      }
+    },
+    {
+      "name": "count-by-group",
+      "input": "tasks",
+      "sql": "select lane, count(*) as n from stdin group by lane order by n desc",
+      "try": [
+        "select lane from stdin order by lane"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot count rows (count(*)) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select lane from stdin order by lane"
+      }
+    },
+    {
+      "name": "count-with-filter",
+      "input": "tasks",
+      "sql": "select count(id) filter (where n > 1) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot count or add up some of the rows (FILTER) in this version: run one query for each condition: the line \"rows:\" on stderr has the number of rows that it finds"
+      }
+    },
+    {
+      "name": "group-by",
+      "input": "tasks",
+      "sql": "select lane from stdin where n > 1 group by lane",
+      "try": [
+        "select lane from stdin where n > 1 order by lane"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot group rows (GROUP BY) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select lane from stdin where n > 1 order by lane"
+      }
+    },
+    {
+      "name": "distinct",
+      "input": "tasks",
+      "sql": "select distinct lane from stdin",
+      "try": [
+        "select lane from stdin order by lane"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot leave out the rows that repeat (DISTINCT) in this version: use jq or DuckDB. This leaves them in, next to each other: select lane from stdin order by lane"
+      }
+    },
+    {
+      "name": "distinct-on",
+      "input": "tasks",
+      "sql": "select distinct on (lane) lane, id from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot keep one row for each value (DISTINCT ON) in this version: use jq or DuckDB. The rows of each value are next to each other if the query sorts by it"
+      }
+    },
+    {
+      "name": "window-function",
+      "input": "tasks",
+      "sql": "select id, row_number() over (order by n) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot compare a row with the rows around it (OVER) in this version: use jq or DuckDB. The rows of a group are next to each other if the query sorts by it"
+      }
+    },
+    {
+      "name": "join",
+      "input": "tasks",
+      "sql": "select id from stdin join other using (id)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot join tables (JOIN) in this version: it reads one input, which is one table. Use jq or DuckDB to put two together"
+      }
+    },
+    {
+      "name": "list-comprehension-search",
+      "input": "tasks",
+      "sql": "select id from stdin where list_contains([l.name for l in labels], 'bug')",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run an expression for each element of a list ([… for … in …]) in this version: 'bug' = any(json_extract_string(labels, '$[*].name')) tells whether an object in the list labels has the name bug, and 'web' = any(tags) whether a list of texts has web. For anything else, use jq or DuckDB",
+        "hint": "select id from stdin where list_contains(json_extract_string(labels, '$[*].name'), 'bug')"
+      }
+    },
+    {
+      "name": "list-comprehension",
+      "input": "tasks",
+      "sql": "select [l.name for l in labels if l.name <> 'x'] from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run an expression for each element of a list ([… for … in …]) in this version: 'bug' = any(json_extract_string(labels, '$[*].name')) tells whether an object in the list labels has the name bug, and 'web' = any(tags) whether a list of texts has web. For anything else, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "lambda",
+      "input": "tasks",
+      "sql": "select id from stdin where len(list_filter(labels, lambda l: l.name = 'bug')) > 0",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run an expression for each element of a list (LAMBDA) in this version: 'bug' = any(json_extract_string(labels, '$[*].name')) tells whether an object in the list labels has the name bug, and 'web' = any(tags) whether a list of texts has web. For anything else, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "lambda-arrow",
+      "input": "tasks",
+      "sql": "select id from stdin where len(list_filter(labels, l -> l.name = 'bug')) > 0",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run an expression for each element of a list (x -> …) in this version: 'bug' = any(json_extract_string(labels, '$[*].name')) tells whether an object in the list labels has the name bug, and 'web' = any(tags) whether a list of texts has web. For anything else, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "match",
+      "input": "tasks",
+      "sql": "select id from stdin where title ~ '^f'",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot match a regular expression with ~ in this version: regexp_matches(a, b) is another way to write a ~ b",
+        "hint": "select id from stdin where regexp_matches(title, '^f')"
+      }
+    },
+    {
+      "name": "no-match",
+      "input": "tasks",
+      "sql": "select id from stdin where title !~ '^f' and n > 1",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot match a regular expression with !~ in this version: not regexp_matches(a, b) is another way to write a !~ b",
+        "hint": "select id from stdin where not regexp_matches(title, '^f') and n > 1"
+      }
+    },
+    {
+      "name": "no-match-beside-a-test",
+      "input": "tasks",
+      "sql": "select title !~ '^f' is null as a from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot match a regular expression with !~ in this version: not regexp_matches(a, b) is another way to write a !~ b",
+        "hint": "select (not regexp_matches(title, '^f')) is null as a from stdin"
+      }
+    },
+    {
+      "name": "match-any-case",
+      "input": "tasks",
+      "sql": "select id from stdin where title ~* '^F'",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot match a regular expression with ~* in this version: regexp_matches(a, b, 'i') is another way to write a ~* b",
+        "hint": "select id from stdin where regexp_matches(title, '^F', 'i')"
+      }
+    },
+    {
+      "name": "no-match-any-case",
+      "input": "tasks",
+      "sql": "select id from stdin where title !~* '^F'",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot match a regular expression with !~* in this version: not regexp_matches(a, b, 'i') is another way to write a !~* b",
+        "hint": "select id from stdin where not regexp_matches(title, '^F', 'i')"
+      }
+    },
+    {
+      "name": "similar-to",
+      "input": "tasks",
+      "sql": "select id from stdin where title similar to 'f.x'",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot match with SIMILAR TO in this version: regexp_matches(a, '^(?:b)$') is another way to write a similar to 'b'",
+        "hint": "select id from stdin where regexp_matches(title, '^(?:f.x)$')"
+      }
+    },
+    {
+      "name": "like-sign",
+      "input": "tasks",
+      "sql": "select id from stdin where title ~~ 'f%'",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read ~~ in this version: like is another way to write it",
+        "hint": "select id from stdin where title  like  'f%'"
+      }
+    },
+    {
+      "name": "glob",
+      "input": "tasks",
+      "sql": "select id from stdin where title glob 'f*'",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot match with GLOB in this version: like has % for * and _ for ?, and regexp_matches(a, '^[ab]') reads a set of characters"
+      }
+    },
+    {
+      "name": "starts-with-sign",
+      "input": "tasks",
+      "sql": "select id from stdin where title ^@ 'f'",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot test how a text starts with ^@ in this version: starts_with(a, b) is another way to write a ^@ b",
+        "hint": "select id from stdin where starts_with(title, 'f')"
+      }
+    },
+    {
+      "name": "between",
+      "input": "tasks",
+      "sql": "select id from stdin where n between 1 and 3",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read BETWEEN in this version: a >= 1 and a <= 5 is another way to write a between 1 and 5",
+        "hint": "select id from stdin where (n >= 1 and n <= 3)"
+      }
+    },
+    {
+      "name": "not-between",
+      "input": "tasks",
+      "sql": "select id from stdin where n not between 1 and 3",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read BETWEEN in this version: a >= 1 and a <= 5 is another way to write a between 1 and 5",
+        "hint": "select id from stdin where (n < 1 or n > 3)"
+      }
+    },
+    {
+      "name": "in-a-list",
+      "input": "tasks",
+      "sql": "select id from stdin where 'web' in tags",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read IN without parentheses in this version: 'a' = any(tags) finds the rows whose list has a value",
+        "hint": "select id from stdin where 'web' = any(tags)"
+      }
+    },
+    {
+      "name": "in-a-list-as-a-column",
+      "input": "tasks",
+      "sql": "select 'web' in tags as web from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read IN without parentheses in this version: list_contains(tags, 'a') tells whether a list has a value",
+        "hint": "select list_contains(tags, 'web') as web from stdin"
+      }
+    },
+    {
+      "name": "not-in-a-list",
+      "input": "tasks",
+      "sql": "select id from stdin where 'web' not in tags",
+      "try": [
+        "select id from stdin where list_contains(tags, 'web') is not true"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read IN without parentheses in this version: list_contains(tags, 'a') tells whether a list has a value. To keep the rows without a list too: select id from stdin where list_contains(tags, 'web') is not true",
+        "hint": "select id from stdin where not list_contains(tags, 'web')"
+      }
+    },
+    {
+      "name": "not-equal-to-all",
+      "input": "tasks",
+      "sql": "select id from stdin where 'web' <> all(tags)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read <> ALL in this version: not 'a' = any(tags) is another way to write 'a' <> all(tags)",
+        "hint": "select id from stdin where not 'web' = any(tags)"
+      }
+    },
+    {
+      "name": "less-than-any",
+      "input": "tasks",
+      "sql": "select id from stdin where 5 < any(tags)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot compare a value with a list (< ANY) in this version: compare it with list_max(numbers), the largest element"
+      }
+    },
+    {
+      "name": "calculate",
+      "input": "tasks",
+      "sql": "select n * 2 from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot calculate (*) in this version: use jq or DuckDB"
+      }
+    },
+    {
+      "name": "key-with-a-dash",
+      "input": "dashes",
+      "sql": "select dist-tags.latest from stdin",
+      "try": [
+        "select \"dist-tags\".latest from stdin"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot calculate (-) in this version: use jq or DuckDB. If dist-tags is one key, it needs double quotes. With them: select \"dist-tags\".latest from stdin"
+      }
+    },
+    {
+      "name": "join-texts",
+      "input": "tasks",
+      "sql": "select id || ' ' || lane as x from stdin",
+      "try": [
+        "select concat(id, ' ', lane) as x from stdin"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot join texts with || in this version: concat(a, b) joins texts, but leaves out a NULL where || gives NULL. With it: select concat(id, ' ', lane) as x from stdin"
+      }
+    },
+    {
+      "name": "case",
+      "input": "tasks",
+      "sql": "select case when n > 1 then 'big' end from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot choose between values (CASE) in this version: coalesce(a, b) puts b in place of a NULL. For any other choice, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "a-list",
+      "input": "tasks",
+      "sql": "select id from stdin where list_contains(['ready', 'done'], lane)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot make a list ([…]) in this version: in ('a', 'b') compares with several values, and 'a' = any(tags) looks into a list. For the rest, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "slice",
+      "input": "tasks",
+      "sql": "select title[1:2] from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read a slice ([a:b]) in this version: substring(title, 1, 3) gives the characters of title[1:3]. For a part of a list, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "json-arrow",
+      "input": "tasks",
+      "sql": "select id from stdin where meta->>'owner' = 'kim'",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read a value with ->> in this version: json_extract_string(meta, '$.owner') is another way to write meta->>'owner', and meta.owner reads the key of an object",
+        "hint": "select id from stdin where json_extract_string(meta, '$.owner') = 'kim'"
+      }
+    },
+    {
+      "name": "json-arrows",
+      "input": "tasks",
+      "sql": "select meta->'k'->>'z' as z from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read a value with -> in this version: json_extract_string(meta, '$.owner') is another way to write meta->>'owner', and meta.owner reads the key of an object",
+        "hint": "select json_extract_string(meta, '$.k.z') as z from stdin"
+      }
+    },
+    {
+      "name": "fetch",
+      "input": "tasks",
+      "sql": "select id from stdin order by id fetch first 2 rows only",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read FETCH in this version: limit 5 is another way to write fetch first 5 rows only",
+        "hint": "select id from stdin order by id limit 2"
+      }
+    },
+    {
+      "name": "fetch-after-offset",
+      "input": "tasks",
+      "sql": "select id from stdin order by id offset 1 rows fetch next row only",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read FETCH in this version: limit 5 is another way to write fetch first 5 rows only",
+        "hint": "select id from stdin order by id offset 1 rows limit 1"
+      }
+    },
+    {
+      "name": "type-in-front",
+      "input": "tasks",
+      "sql": "select id from stdin where n = int '5'",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read a string with the type int in front of it in this version: write the type after it, with ::",
+        "hint": "select id from stdin where n = '5'::int"
+      }
+    },
+    {
+      "name": "type-in-front-with-digits",
+      "input": "tasks",
+      "sql": "select decimal(3, 1) '2.5' as x from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read a string with the type decimal(3, 1) in front of it in this version: write the type after it, with ::",
+        "hint": "select '2.5'::decimal(3, 1) as x from stdin"
+      }
+    },
+    {
+      "name": "union-of-one-table",
+      "input": "tasks",
+      "sql": "select id from stdin where n > 4 union all select id from stdin where lane = 'ready'",
+      "try": [
+        "select id from stdin where (n > 4) or (lane = 'ready')"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot combine two queries (UNION) in this version: run each query by itself. Both read the same table, so this finds the rows of either, each of them once: select id from stdin where (n > 4) or (lane = 'ready')"
+      }
+    },
+    {
+      "name": "union",
+      "input": "tasks",
+      "sql": "select id from stdin union all select lane from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot combine two queries (UNION) in this version: run each query by itself"
+      }
+    },
+    {
+      "name": "two-statements",
+      "input": "tasks",
+      "sql": "select id from stdin; select lane from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run two queries at once in this version: run each query by itself"
+      }
+    },
+    {
+      "name": "columns-by-pattern",
+      "input": "tasks",
+      "sql": "select columns('^t') from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot choose columns by a pattern (COLUMNS) in this version: write the columns one by one. select * from stdin limit 1 shows their names"
+      }
+    },
+    {
+      "name": "keys-as-rows",
+      "input": "tasks",
+      "sql": "select e.key from stdin, json_each(meta) as e",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot turn the keys of an object into rows (json_each) in this version: use jq, whose to_entries does it, or DuckDB. json_keys(object) gives the keys of each row as a list"
+      }
+    },
+    {
+      "name": "order-by-all",
+      "input": "tasks",
+      "sql": "select lane, id from stdin order by all desc",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot sort by all the columns at once (ORDER BY ALL) in this version: write them one by one, as in order by 1, 2",
+        "hint": "select lane, id from stdin order by 1 desc, 2 desc"
+      }
+    },
+    {
+      "name": "substring-from",
+      "input": "tasks",
+      "sql": "select substring(title from 1 for 2) as x from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read FROM inside SUBSTRING in this version: substring(a, 1, 3) takes the start and the length after the text",
+        "hint": "select substring(title, 1, 2) as x from stdin"
+      }
+    },
+    {
+      "name": "trim-leading",
+      "input": "tasks",
+      "sql": "select trim(leading 'x' from title) as x from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read LEADING inside TRIM in this version: trim(a, 'x'), ltrim(a, 'x') and rtrim(a, 'x') take the characters after the text",
+        "hint": "select ltrim(title, 'x') as x from stdin"
+      }
+    },
+    {
+      "name": "escapes",
+      "input": "tasks",
+      "sql": "select e'it\\'s' as x from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read a string with escapes (e'…') in this version: write the characters themselves between the quotes",
+        "hint": "select 'it''s' as x from stdin"
+      }
+    },
+    {
+      "name": "two-part-string",
+      "input": "tasks",
+      "sql": "select 'a'\n'b' as x from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot join the two parts of a string that has a line break between them in this version: write it as one string",
+        "hint": "select 'ab' as x from stdin"
+      }
+    },
+    {
+      "name": "collate",
+      "input": "tasks",
+      "sql": "select id from stdin order by title collate nocase, id",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot compare texts by the rules of a language (COLLATE) in this version: lower(a) ignores upper and lower case",
+        "hint": "select id from stdin order by lower(title), id"
+      }
+    },
+    {
+      "name": "text-with-a-length",
+      "input": "tasks",
+      "sql": "select lane::varchar(3) as x from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot convert to varchar(3) in this version: it converts to varchar, boolean, integer, bigint, hugeint, double, decimal, date, time, timestamp, timestamptz and uuid",
+        "hint": "select lane::varchar as x from stdin"
+      }
+    },
+    {
+      "name": "other-type",
+      "input": "tasks",
+      "sql": "select n::float from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot convert to float in this version: it converts to varchar, boolean, integer, bigint, hugeint, double, decimal, date, time, timestamp, timestamptz and uuid"
+      }
+    },
+    {
+      "name": "a-file",
+      "input": "tasks",
+      "sql": "select id from 'tasks.json'",
+      "not_in_duckdb": "The file does not exist.",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a file or a URL: it reads the JSON on standard input",
+        "hint": "quern \"select id from stdin\" < tasks.json"
+      }
+    },
+    {
+      "name": "a-packed-file",
+      "input": "tasks",
+      "sql": "select id from 'tasks.json.gz'",
+      "not_in_duckdb": "The file does not exist.",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a file or a URL: it reads the JSON on standard input",
+        "hint": "gzip -dc tasks.json.gz | quern \"select id from stdin\""
+      }
+    },
+    {
+      "name": "read-json",
+      "input": "tasks",
+      "sql": "select id from read_json('tasks.json')",
+      "not_in_duckdb": "The file does not exist.",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a file or a URL: it reads the JSON on standard input",
+        "hint": "quern \"select id from stdin\" < tasks.json"
+      }
+    },
+    {
+      "name": "table-statement",
+      "input": "tasks",
+      "sql": "table stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read TABLE as a query in this version: write select * from stdin",
+        "hint": "select * from stdin"
+      }
+    },
+    {
+      "name": "query-in-parentheses",
+      "input": "tasks",
+      "sql": "(select id from stdin)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read a query in parentheses in this version: write it without them",
+        "hint": "select id from stdin"
+      }
+    },
+    {
+      "name": "update",
+      "input": "tasks",
+      "sql": "update stdin set n = 1",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run UPDATE: it only reads, and a query starts with SELECT"
+      }
+    },
+    {
+      "name": "function-of-duckdb",
+      "input": "tasks",
+      "sql": "select round(n) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern does not have the function round in this version: use jq or DuckDB"
+      }
+    },
+    {
+      "name": "two-things",
+      "input": "tasks",
+      "sql": "select id from stdin where title ~ 'f' and n between 1 and 3",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot match a regular expression with ~ in this version: regexp_matches(a, b) is another way to write a ~ b",
+        "hint": "select id from stdin where regexp_matches(title, 'f') and (n >= 1 and n <= 3)"
+      }
+    },
+    {
+      "name": "two-things-one-without-a-way",
+      "input": "tasks",
+      "sql": "select id, sum(n) from stdin where title ~ 'f' group by id",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot match a regular expression with ~ in this version: regexp_matches(a, b) is another way to write a ~ b. After that, quern cannot group rows (GROUP BY) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select id from stdin where regexp_matches(title, 'f') order by id"
+      }
+    },
+    {
+      "name": "empty-key",
+      "input": "tasks",
+      "sql": "select meta[''] from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read the empty key of meta as a field in this version: no name in SQL can be empty. json_extract_string(meta, '$.\"\"') reads it as a text"
+      }
+    },
+    {
+      "name": "key-in-brackets",
+      "input": "tasks",
+      "sql": "select meta['owner'] as x from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read a key in brackets in this version: write it after a dot, as in meta.owner",
+        "hint": "select meta.\"owner\" as x from stdin"
+      }
+    }
+  ]
+}

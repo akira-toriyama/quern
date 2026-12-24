@@ -39,7 +39,7 @@ func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 		return nil, b.mistake(e, err)
 	}
 	if impl.Scalar == nil {
-		return nil, diag.Unsupported(e.Span, "an aggregate such as "+f.Name)
+		return nil, cannot(e.Span, "group rows ("+f.Name+")", elsewhere)
 	}
 	if len(impl.Params) != len(args) {
 		return nil, diag.Errorf(diag.Internal, "%s is bound to %d parameters for %d arguments", f.Name, len(impl.Params), len(args)).At(e.Span)
@@ -87,25 +87,29 @@ func (b *binder) mistake(e *ast.Call, err error) error {
 	return out.At(e.Args[m.Arg].Pos())
 }
 
-// unknownFunction is the error for a name that the table of functions does not
-// have. A function of DuckDB is unsupported-syntax, because the query is not
-// wrong. Any other name is function-not-found, with the names that are close
-// to it.
-func (b *binder) unknownFunction(name ast.Ident) error {
+func (b *binder) unknownFunction(name ast.Ident) error { return UnknownFunction(b.funcs, name) }
+
+// UnknownFunction is the error for a call of name, or nil if funcs has it. A
+// function of DuckDB is unsupported-syntax, because the query is not wrong. Any
+// other name is function-not-found, with the names that are close to it.
+func UnknownFunction(funcs *fn.Table, name ast.Ident) *diag.Error {
+	if _, ok := funcs.Lookup(name.Name); ok {
+		return nil
+	}
 	if r, ok := fn.Instead(name.Name); ok {
 		kind, what := diag.FunctionNotFound, "there is no function %s: write %s"
 		if r.DuckDB {
-			kind, what = diag.UnsupportedSyntax, "the function %s is not supported yet: write %s"
+			kind, what = diag.UnsupportedSyntax, "quern does not have the function %s in this version: write %s"
 		}
 		use := strings.TrimPrefix(r.Use, "not ")
 		use, _, _ = strings.Cut(use, "(")
 		return diag.Errorf(kind, what, name.Name, r.Use).At(name.Span).WithCandidates(use)
 	}
 	if duckDBFunctions()[lower(name.Name)] {
-		return diag.Unsupported(name.Span, "the function "+lower(name.Name))
+		return diag.Errorf(diag.UnsupportedSyntax, "quern does not have the function %s in this version: %s", lower(name.Name), elsewhere).At(name.Span)
 	}
 	var names []string
-	for _, group := range b.funcs.Groups() {
+	for _, group := range funcs.Groups() {
 		for _, f := range group.Funcs {
 			names = append(names, f.Name)
 		}

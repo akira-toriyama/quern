@@ -1,6 +1,8 @@
 package bind
 
 import (
+	"strings"
+
 	"errors"
 
 	"github.com/akira-toriyama/quern/internal/ast"
@@ -78,7 +80,7 @@ func (b *binder) rowCount(e ast.Expr, clause string) (n int64, given bool, err e
 		if _, isName := e.(*ast.ColumnRef); isName {
 			return 0, false, diag.Errorf(diag.SQLSyntax, "%s takes a number of rows and cannot read a column", clause).At(e.Pos())
 		}
-		return 0, false, diag.Unsupported(e.Pos(), clause+" with anything but a number")
+		return 0, false, cannot(e.Pos(), "calculate a number for "+clause, "write the number itself, as in "+strings.ToLower(clause)+" 10")
 	}
 	v, err := toBigInt(c)
 	if err != nil || v.IsNull() {

@@ -90,7 +90,8 @@ func (r *Result) Render(f Format) (*Output, error) {
 // Run reads all of input as JSON and runs sql over it. The SQL is parsed
 // first, so a query that cannot be read fails without reading the input.
 func Run(input io.Reader, sql string, opts Options) (*Result, error) {
-	query, err := parse.Parse(sql)
+	funcs := fn.Builtins()
+	query, err := parse.ParseFor(sql, func(name ast.Ident) *diag.Error { return bind.UnknownFunction(funcs, name) })
 	if err != nil {
 		return nil, err
 	}
@@ -107,8 +108,11 @@ func Run(input io.Reader, sql string, opts Options) (*Result, error) {
 	if in.NoPlace != nil {
 		return nil, bind.PlaceNotFound(query, in.NoPlace.Depth, in.NoPlace.Keys)
 	}
-	src := bind.Source{Name: Input, Columns: in.Table.Columns, Names: in.Names, Open: in.Open, Zone: opts.Zone}
-	bound, unchecked, err := bind.Bind(query, src, fn.Builtins())
+	src := bind.Source{
+		Name: Input, Columns: in.Table.Columns, Names: in.Names, Open: in.Open, Zone: opts.Zone,
+		Rows: len(in.Table.Rows), Inner: innerKeys(in.Inner), InnerCut: in.InnerCut,
+	}
+	bound, unchecked, err := bind.Bind(query, src, funcs)
 	if err != nil {
 		return nil, err
 	}
@@ -131,6 +135,19 @@ func Run(input io.Reader, sql string, opts Options) (*Result, error) {
 		out.Limit, out.HasLimit, out.Offset = l.Count, l.HasCount, l.Offset
 	}
 	return out, nil
+}
+
+// innerKeys passes on what load found inside the columns that the query leaves
+// out.
+func innerKeys(found []load.InnerKey) []bind.InnerKey {
+	keys := make([]bind.InnerKey, len(found))
+	for i, key := range found {
+		keys[i] = bind.InnerKey{Has: key.Has, Objects: key.Objects}
+		for _, step := range key.Path {
+			keys[i].Path = append(keys[i].Path, bind.Step(step))
+		}
+	}
+	return keys
 }
 
 // place is the way to the rows in `from stdin.data.items`. Names after another

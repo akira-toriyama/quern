@@ -60,11 +60,11 @@ func (b *binder) compare(e *ast.Binary) (plan.Expr, error) {
 	if !ok {
 		return nil, diag.Errorf(diag.Internal, "the parser passed an operator that is no comparison").At(e.OpSpan)
 	}
-	left, err := b.operand(e.Left)
+	left, err := b.compared(e.Left)
 	if err != nil {
 		return nil, err
 	}
-	right, err := b.operand(e.Right)
+	right, err := b.compared(e.Right)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +105,7 @@ func (b *binder) agree(c comparison) (left, right plan.Expr, mixed bool, err err
 	if (lt.Kind == value.KindJSON || rt.Kind == value.KindJSON) && c.ordering && (lt.Kind == value.KindUUID || rt.Kind == value.KindUUID) {
 		// DuckDB orders the JSON text of the value, with its quotes, against the
 		// UUID. No rule of D-013 says how the two compare.
-		return nil, nil, false, diag.Unsupported(c.span, "the order of a UUID and a value of a column that mixes types")
+		return nil, nil, false, cannot(c.span, "sort a UUID among the values of a column that mixes types", "= and <> compare them, and ::varchar makes a text of each")
 	}
 	if left, err = b.bring(c, c.left, c.right, common); err != nil {
 		return nil, nil, false, err
@@ -332,13 +332,13 @@ func (b *binder) holds(elem value.Type, v plan.Expr) bool {
 var errNoValue = diag.Errorf(diag.TypeMismatch, "no value of that type")
 
 func (b *binder) in(e *ast.In) (plan.Expr, error) {
-	x, err := b.operand(e.X)
+	x, err := b.compared(e.X)
 	if err != nil {
 		return nil, err
 	}
 	sides := []side{{x, e.X}}
 	for _, entry := range e.List {
-		bound, err := b.operand(entry)
+		bound, err := b.compared(entry)
 		if err != nil {
 			return nil, err
 		}
@@ -445,7 +445,7 @@ func decides(sides []side, not int, common value.Type) side {
 // equalsAny binds `x = any(list)`. DuckDB brings x and the elements to one type
 // as it does for <, and not as for =: a text and a number do not compare.
 func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
-	x, err := b.operand(e.X)
+	x, err := b.compared(e.X)
 	if err != nil {
 		return nil, err
 	}
@@ -461,7 +461,7 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 		// No row has a list here, and = ANY of no list is false.
 		return out, nil
 	case value.KindStruct:
-		return nil, diag.Unsupported(e.List.Pos(), "= ANY of an object")
+		return nil, cannot(e.List.Pos(), "look into an object with = any", "json_keys(meta) gives its keys as a list. For its values, "+elsewhere)
 	case value.KindVarchar:
 		return nil, diag.Errorf(diag.TypeMismatch, "= ANY looks for a value in a list, and %s is a text: contains(%s, part) looks for a part of it", listText, listText).At(e.List.Pos())
 	default:
@@ -497,7 +497,7 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 // and the parentheses of a list are missing far more often than such a search is
 // meant (D-033 in docs/duckdb-differences.md). It refuses an x that is no text.
 func (b *binder) inText(e *ast.InText) error {
-	x, err := b.operand(e.X)
+	x, err := b.compared(e.X)
 	if err != nil {
 		return err
 	}
@@ -544,7 +544,7 @@ func (b *binder) like(e *ast.Like) (plan.Expr, error) {
 		if part.at == nil {
 			continue
 		}
-		x, err := b.operand(part.at)
+		x, err := b.compared(part.at)
 		if err != nil {
 			return nil, err
 		}
