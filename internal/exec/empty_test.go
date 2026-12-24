@@ -3,6 +3,7 @@ package exec_test
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -264,6 +265,42 @@ func TestEmpty_ManyValues(t *testing.T) {
 		tt.want.at = tt.where
 		tt.want.message = "No row matches " + tt.where + ". " + tt.want.message
 		expect(t, sql, warned(t, input, sql, diag.NoRowsMatched), tt.want)
+	}
+}
+
+// A comparison takes longer for longer texts, so the limit also counts the
+// characters: each one of a value with each one of the constant.
+func TestEmpty_LongTexts(t *testing.T) {
+	var rows []string
+	chars := 0
+	for i := range 400 {
+		body := strings.Repeat("a long text ", 100) + strconv.Itoa(i)
+		rows = append(rows, fmt.Sprintf(`{"id":%d,"body":%q}`, i, body))
+		chars += len(body)
+	}
+	input := "[" + strings.Join(rows, ",") + "]"
+	fits := 400_000_000 / chars
+	text := func(n int) string { return "'" + strings.Repeat("b", n) + "'" }
+	for _, tt := range []struct{ where, want string }{
+		{"body = " + text(fits), ""},
+		{"body = " + text(fits+1), "quern did not look for values close to the one in the query: the texts are too long for that."},
+		{"body in (" + text(fits/2+1) + ", " + text(fits/2+1) + ")", "quern looked only for values close to the first 1 of the 2 in the query."},
+		{"body in (" + text(fits+1) + ", " + text(fits) + ")", "quern looked for values close to none of the 2 in the query: the texts are too long for that."},
+	} {
+		got := warned(t, input, "select id from stdin where "+tt.where, diag.NoRowsMatched)
+		if len(got) != 1 {
+			t.Fatalf("%.40s…: %d warnings, want 1", tt.where, len(got))
+		}
+		_, about, _ := strings.Cut(got[0].Message, "'. ")
+		const cut = "quern "
+		if at := strings.Index(about, cut); at < 0 {
+			about = ""
+		} else {
+			about = about[at:]
+		}
+		if about != tt.want {
+			t.Errorf("%.40s…: the message ends with %q, want %q", tt.where, about, tt.want)
+		}
 	}
 }
 

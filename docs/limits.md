@@ -110,8 +110,7 @@ quern stops with an error at each of these.
 | Two columns have the same name in TSV | The query selects `before.value, after.value` | Nothing: the columns are in the order of the query | Give each an alias |
 | Claude Code shows only the start | The output is longer than about 30,000 characters. It shows about 2,000 of them. | Before the first row: the [number of rows](design.md#stderr-everything-else), the size of the output, and the column that takes the most of it | Select fewer columns, use `--short` or `LIMIT` |
 | A terminal changes color, or characters do not show | A text in TSV has a control character, such as ESC | Nothing | `--json` writes ESC as `\u001b` |
-| The answer "no rows" takes seconds | The warning `no-rows-matched` looks for values that are close to the one in the query, and the texts are long. For 2,000 texts of 5,000 characters it took about 9 seconds. | Nothing | Compare a part: `left(body, 100) = '…'`, or `starts_with` |
-| That warning does not name every close value | It stops looking after 200,000 pairs of a value and a text of the query, as with 50 titles over 100,000 rows | The warning says how many of the texts it looked for | Look for one text at a time |
+| The warning `no-rows-matched` does not name every close value | It stops looking after 200,000 pairs of a value and a text of the query, as with 50 titles over 100,000 rows. It also counts the characters, each one of a value with each one of the text, and stops at 400 million: 2,000 texts of 5,000 characters are too long to look among for a text of that length. | The warning says how many of the texts it looked for, or that it did not look | Look for one text at a time, or compare a part: `left(body, 100) = '…'` |
 
 ## SQL that this build does not run
 
