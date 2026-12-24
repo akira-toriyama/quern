@@ -90,6 +90,8 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。動く SQL の�
 
 - 確認は `sh scripts/check.sh`。CI との違いは、その冒頭のコメントにある。binary の確認は `scripts/smoke.sh` に
   足す。`check.sh` と `build.yml` の両方がそれを呼ぶ。
+- push の前に lint だけを見るなら `sh scripts/lint.sh`。golangci-lint の版は `build.yml` の
+  `golangci-lint-version` だけに書く。CI も同じ行を使う。
 - merge の前に `origin/main` を取り込み、`sh scripts/parity.sh` を流す。古い main との組み合わせで緑になった CI は、
   merge の後に job `parity` を赤にしうる。`go test ./...` は突き合わせを流さない（build tag `parity`）。
 - SQL の動きを変えたら、`go run ./test/gen/run` も流す。入力と SQL を作って quern と DuckDB に流し、直すべき違いを

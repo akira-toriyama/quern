@@ -7,8 +7,9 @@
 #   + gofmt               (CI has no format step)
 #   - go-bite             (needs a pull request's base and head)
 #   - the other OS        (CI runs Linux and macOS)
-#   - golangci-lint, govulncheck and goreleaser when they are not installed:
-#     each is skipped with a line that says so. `nix develop` has all three.
+#   - govulncheck and goreleaser when they are not installed: each is skipped
+#     with a line that says so. `nix develop` has both.
+# golangci-lint is never skipped: lint.sh builds the version that CI runs.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -36,13 +37,7 @@ go test -race ./...
 echo "→ parity with DuckDB"
 sh scripts/parity.sh
 
-if command -v golangci-lint >/dev/null 2>&1; then
-  # The list is the hub go-ci.yml LINT_FLOOR, byte for byte.
-  echo "→ golangci-lint"
-  golangci-lint run --enable=errcheck,govet,ineffassign,misspell,revive,staticcheck,unconvert,unused,gosec ./...
-else
-  echo "→ golangci-lint (skipped — not installed; CI runs it)"
-fi
+sh scripts/lint.sh
 
 if command -v govulncheck >/dev/null 2>&1; then
   # A plain build, not build.sh's: it is the binary that CI scans.
