@@ -33,7 +33,8 @@ func dropped(f *facts) []diag.Warning {
 // Hint in the place of Span runs, and it has exactly Rows more rows. So there is
 // one warning for each test of the condition that is enough to change, and tests
 // that some row needs changed together share one. Where no rewrite keeps the
-// promises, there is no warning.
+// promises, there is no warning. They end at the condition: the select list can
+// still fail for a row that is back, and that error names the row.
 func droppedByNull(r *run, clause string, filter *plan.Filter, rows [][]value.Value, null []int) []diag.Warning {
 	if len(null) == 0 {
 		return nil
@@ -276,7 +277,7 @@ func within(at, whole diag.Span) bool {
 // alias itself as the first or the last name in a text.
 var (
 	atStart = regexp.MustCompile(`^(?:[\s(]|--[^\n]*\n|/\*(?s:.*?)\*/)*((?:(?i:alias)\s*\.\s*)?(?:"(?:[^"]|"")*"|[\pL\pN_$]+))`)
-	atEnd   = regexp.MustCompile(`((?:(?i:alias)\s*\.\s*)?(?:"(?:[^"]|"")*"|[\pL\pN_$]+))[\s)]*$`)
+	atEnd   = regexp.MustCompile(`((?:(?i:alias)\s*\.\s*)?(?:"(?:[^"]|"")*"|[\pL\pN_$]+))(?:[\s)]|--[^\n]*\n|/\*(?:[^*]|\*+[^*/])*\*+/)*$`)
 )
 
 func (d *drops) name(in diag.Span, where *regexp.Regexp) diag.Span {

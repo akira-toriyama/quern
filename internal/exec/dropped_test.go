@@ -197,6 +197,7 @@ func TestDropped_Alias(t *testing.T) {
 		{"select id, len(facet.tags) as n from stdin where 0 = (n)", "0 = (n)", "0 = (coalesce(n, 0))"},
 		{"select id, facet.floating as f from stdin where not f", "not f", "f is not true"},
 		{"select id, facet.floating as f from stdin where f = false", "f = false", "f is not true"},
+		{"select id, facet.floating = false as f from stdin where id > 0 and (f -- not facet\n)", "f", "f is not false"},
 		{`select id, epic != 'e-1' as "is other" from stdin where id > 0 and "is other"`, `"is other"`, `"is other" is not false`},
 	} {
 		_, got := lost(t, droppedRows, tt.sql)
