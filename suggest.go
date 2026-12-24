@@ -63,6 +63,9 @@ func (l *loaded) has(query *ast.Query) bool {
 		})
 	}
 	names := bind.Reads(query, Input)
+	// Each name once: a query can have one name thousands of times.
+	slices.Sort(names)
+	names = slices.Compact(names)
 	return names != nil && !slices.ContainsFunc(names, func(name string) bool {
 		is := func(other string) bool { return value.EqualName(other, name) }
 		// A name that no column of the input has asks for nothing: it is a table, an
