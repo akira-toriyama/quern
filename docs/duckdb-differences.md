@@ -78,13 +78,16 @@ the stronger the reason has to be:
 
 ## The examples
 
-**The quern lines are written by hand from the rules, not measured.** quern cannot run most of these queries yet. Each
-entry has cases in `testdata/parity/`, which the comparison tests check as soon as quern runs the query. The exceptions
-are D-025, D-026, D-027 and D-028: the tests compare values, read quern's TSV and keep their inputs in the repository,
-so they cannot show a form of the output or an input of 16 MiB. For each of the four, the list `withoutCase` in
-[`cases_test.go`](../test/parity/cases_test.go) names the package that has to test it instead. The tests give DuckDB
-[settings](design.md#duckdb-in-the-tests) with which it reads objects as quern does. Only the cases of D-012 leave them
-out.
+The quern lines are what `quern --json` prints, measured on 2026-12-24. For a query that quern does not run yet, the line
+follows from the rules instead, and quern stops with `unsupported-syntax`. The examples of D-002, D-003 and D-004 follow
+from the rules too: they need [`--schema`](design.md#schema), which is not in this version.
+
+Each entry has cases in `testdata/parity/`, which the comparison tests check as soon as quern runs the query. The
+exceptions are D-025, D-026, D-027 and D-028: the tests compare values, read quern's TSV and keep their inputs in the
+repository, so they cannot show a form of the output or an input of 16 MiB. For each of the four, the list
+`withoutCase` in [`cases_test.go`](../test/parity/cases_test.go) names the package that has to test it instead. The
+tests give DuckDB [settings](design.md#duckdb-in-the-tests) with which it reads objects as quern does. Only the cases of
+D-012 leave them out.
 
 The type of a column is compared as well, for the inputs in `testdata/infer/`. A type that differs names its entry on
 this page.
@@ -242,6 +245,8 @@ quern   [{"u":"550E8400-E29B-41D4-A716-446655440000"}]
 - Rows keep the order of the input. Groups and distinct values keep the order in which they first appear, also inside a
   list: `list_distinct` leaves out the NULLs, as DuckDB does, and DuckDB
   [does not keep the order](https://duckdb.org/docs/2.0/sql/functions/list) of the rest.
+- With `ORDER BY`, rows of equal rank keep the order of the input as well. DuckDB can return them in another order when
+  the query has a `LIMIT`.
 
 DuckDB gives this order on most runs, and the reverse on about 1 run in 20:
 
@@ -329,8 +334,8 @@ quern   [{"id":"a"}]
 - Reason: large whole numbers in JSON are ids. DuckDB rounds the whole column when one value is 2^64 or more, or below
   -2^63, and different ids become equal.
 - A column of whole numbers is a `BIGINT` in the same cases as in DuckDB, and otherwise a `HUGEINT`. A column with a
-  number outside the range of `HUGEINT`, or with a decimal number, is a `DOUBLE`, as in DuckDB. When a query then uses a
-  rounded number, quern [says so](limits.md#numbers).
+  number outside the range of `HUGEINT`, or with a decimal number, is a `DOUBLE`, as in DuckDB. There, different ids can
+  [become equal](limits.md#numbers).
 - A `HUGEINT` and a `DECIMAL`, such as `0.5` in the query, are compared without rounding. DuckDB converts both to a
   `DECIMAL` of 38 digits, and stops if a value does not fit.
 
@@ -490,8 +495,8 @@ quern   [{"id":1,"t":"2026-12-16T10:00:00+09:00"},{"id":2,"t":null}]
 - Times without a date, and UUIDs, are read as in DuckDB.
 - quern decides the type and the format from all rows at once, and DuckDB from
   [2,048 rows at a time](duckdb-2.0.1.md#input-of-more-than-2048-rows).
-- When dates are compared as text and the result differs from that of the dates, quern prints the query with
-  `strptime` and the format that fits. [Limits](limits.md#dates-and-times) has the details.
+- When such dates are compared as text, quern says on stderr that they are texts, and how a query names a format. It does
+  not choose the format. [Limits](limits.md#dates-and-times) has the details.
 
 ```text
 input   [{"id":"a","d":"22-12-2026"},{"id":"b","d":"05-01-2027"},{"id":"c","d":"31-12-1999"}]
@@ -545,8 +550,8 @@ quern   [{"id":1}]
   `order by` stops.
 - `* exclude (id, ID)` leaves out both keys if the input has both (add). If it has only one of them, the second name is
   a duplicate, which is an error as in DuckDB.
-- If rows spell a key differently, `id` is NULL in the rows that have `ID`. quern then
-  [says so](limits.md#missing-values-and-types).
+- If rows spell a key differently, `id` is NULL in the rows that have `ID`, and quern
+  [says nothing about it](limits.md#missing-values-and-types).
 
 ```text
 input   [{"id":1,"ID":2}]
@@ -751,7 +756,7 @@ quern   [{"id":"a","due":"2026-12-16"},{"id":"b","due":"-"}]
   array are the rows, an object is one row, and `null` or an empty array gives zero rows. `stdin.data.items` goes
   deeper. If the input has several rows, their elements follow one another.
 - A misspelled place is `column-not-found` with candidates. The outer object is never opened without being asked, so
-  `count(*) from stdin` stays 1, with a notice.
+  `count(*) from stdin` stays 1.
 - In front of a column, the table has three names: `tasks.id`, `stdin.tasks.id` and `stdin.id`. If the rows have a key
   `tasks` as well, `tasks.id` is the column `id` of the table if there is one, and else the field of that key, as for a
   table called `tasks` in DuckDB. With an alias, only the alias is left, also as in DuckDB.
@@ -802,7 +807,7 @@ quern   [{"id":"a","key":"x","value":10},{"id":"a","key":"y","value":9},{"id":"b
 | Value | DuckDB `-json` | quern `--json` |
 |---|---|---|
 | A `HUGEINT` (also the `sum` of whole numbers, and a column with both negative and non-negative numbers), a `DECIMAL` | A string: `"-1200"` | A number: `-1200` |
-| NaN and the infinities | `NaN`, `Infinity`, `-Infinity` | `"NaN"`, `"Infinity"`, `"-Infinity"`, with a notice on stderr |
+| NaN and the infinities | `NaN`, `Infinity`, `-Infinity` | `"NaN"`, `"Infinity"`, `"-Infinity"` |
 | NULL in a list that mixes types | `NULL` | `null` |
 
 ```text
@@ -824,7 +829,7 @@ quern   [{"v":["a",1,null]}]
 - Reason: a JSON object holds one value for each name. `jq`, Python and JavaScript keep the last one without an error,
   so a column disappears.
 - The hint is the same query with an alias for each column. Names that differ in case are different names. TSV prints
-  both columns, with a notice on stderr.
+  both columns.
 
 ```text
 input   [{"id":"a","before":{"value":4},"after":{"value":5}}]

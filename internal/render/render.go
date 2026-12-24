@@ -57,13 +57,12 @@ type Format struct {
 	// The output is always standard JSON (RFC 8259), so it differs from what
 	// DuckDB 2.0.1 prints with -json:
 	//
-	//   - A number of any type is a JSON number with all of its digits, and the
-	//     Report counts those that a reader may round. With -json, a column of
-	//     HUGEINT, UHUGEINT, BIGNUM or DECIMAL is strings, and sum(n) is a HUGEINT:
-	//     jq would compare it as text.
+	//   - A number of any type is a JSON number with all of its digits. With -json,
+	//     a column of HUGEINT, UHUGEINT, BIGNUM or DECIMAL is strings, and sum(n) is
+	//     a HUGEINT: jq would compare it as text.
 	//   - A DOUBLE that is not finite is the string "NaN", "Infinity" or
-	//     "-Infinity", and the Report counts its cell. -json writes the bare word.
-	//     A number of the input that no DOUBLE holds, such as 1e400, stays a number.
+	//     "-Infinity". -json writes the bare word. A number of the input that no
+	//     DOUBLE holds, such as 1e400, stays a number.
 	//   - A NULL in a list of JSON is null. -json writes NULL.
 	JSON bool
 	// Short cuts each cell of more than ShortWidth characters to its first
@@ -124,7 +123,7 @@ func Render(t value.Table, f Format) *Output {
 			p.size.Column, p.size.InColumn = t.Columns[i].Name, bytes
 		}
 	}
-	return &Output{Report: p.report(), Size: p.size, ZoneUsed: p.zoneUsed, table: t, format: f, text: text}
+	return &Output{Report: Report{Clipped: p.clipped.cells(p.columns)}, Size: p.size, ZoneUsed: p.zoneUsed, table: t, format: f, text: text}
 }
 
 // Write writes the text to w. The only thing that can fail is w, and the error
@@ -204,7 +203,6 @@ func (p *printer) tsvCell(out []byte, col int, v value.Value) []byte {
 			return append(out, text...)
 		}
 	}
-	p.inspect(col, v)
 	return p.appendValue(out, typ, v)
 }
 
@@ -246,9 +244,7 @@ type printer struct {
 	// inColumn is how many bytes each column takes.
 	inColumn []int64
 	zoneUsed bool
-	// The parts of the Report.
-	clipped, nonFinite, imprecise tally
-	rounded                       *Rounded
+	clipped  tally
 }
 
 func newPrinter(t value.Table, f Format) *printer {
@@ -259,7 +255,7 @@ func newPrinter(t value.Table, f Format) *printer {
 	return &printer{
 		columns: t.Columns, zone: zone, format: f,
 		inColumn: make([]int64, len(t.Columns)),
-		clipped:  make(tally, len(t.Columns)), nonFinite: make(tally, len(t.Columns)), imprecise: make(tally, len(t.Columns)),
+		clipped:  make(tally, len(t.Columns)),
 	}
 }
 
@@ -277,15 +273,6 @@ func (p *printer) clip(col int, text string) (string, bool) {
 		n++
 	}
 	return text, false
-}
-
-func (p *printer) report() Report {
-	return Report{
-		Clipped:   p.clipped.cells(p.columns),
-		NonFinite: p.nonFinite.cells(p.columns),
-		Imprecise: p.imprecise.cells(p.columns),
-		Rounded:   p.rounded,
-	}
 }
 
 // text is v as a cell of TSV shows it, before the escapes and the cut.
@@ -328,23 +315,7 @@ func (p *printer) jsonCell(out []byte, col int, v value.Value) []byte {
 			return appendString(out, text)
 		}
 	}
-	p.inspect(col, v)
 	return p.appendValue(out, typ, v)
-}
-
-// inspect counts a cell of column col that is written as JSON for the Report.
-func (p *printer) inspect(col int, v value.Value) {
-	var found numbers
-	found.inspect(v)
-	if found.nonFinite {
-		p.nonFinite[col]++
-	}
-	if found.imprecise {
-		p.imprecise[col]++
-	}
-	if found.written != "" && p.rounded == nil {
-		p.rounded = &Rounded{Column: p.columns[col].Name, Written: found.written, Float: found.float}
-	}
 }
 
 // appendValue appends v as JSON, the same way as a cell and inside a LIST, a
