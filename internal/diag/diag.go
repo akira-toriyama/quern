@@ -94,12 +94,6 @@ func Cannot(at Span, what, instead string) *Error {
 	return Errorf(UnsupportedSyntax, "quern cannot %s in this version: %s", what, instead).At(at)
 }
 
-// Never is Cannot for SQL that no version of quern is going to run
-// (docs/design.md, "Never added"). what completes "quern does not".
-func Never(at Span, what, instead string) *Error {
-	return Errorf(UnsupportedSyntax, "quern does not %s: %s", what, instead).At(at)
-}
-
 // At sets where in the SQL the error is.
 func (e *Error) At(s Span) *Error {
 	e.Span = &s

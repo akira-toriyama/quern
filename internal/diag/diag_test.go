@@ -70,16 +70,6 @@ func TestCannot(t *testing.T) {
 	}
 }
 
-func TestNever(t *testing.T) {
-	err := Never(Span{Offset: 21, Length: 5}, "read FETCH", "limit 5 is another way to write fetch first 5 rows only")
-	if err.Kind != UnsupportedSyntax {
-		t.Errorf("Kind = %q, want %q", err.Kind, UnsupportedSyntax)
-	}
-	if got, want := err.Message, "quern does not read FETCH: limit 5 is another way to write fetch first 5 rows only"; got != want {
-		t.Errorf("Message = %q, want %q", got, want)
-	}
-}
-
 // Layers return the *Error as a plain error, and the adapter finds it again
 // through wrapping.
 func TestError_IsFoundThroughWrapping(t *testing.T) {
