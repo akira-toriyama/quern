@@ -111,16 +111,23 @@ func suggestion(first *diag.Error, bound func(sql string) (stop *diag.Error, kno
 	return &out
 }
 
-// afterParse is suggestion for the error of the parser, which stops before the
-// input is read. The input is read for the hint, once: if the hint goes on to
+// afterParse is suggestion for the error of the parser, which stops sql before
+// the input is read. The input is read for the hint, once: if the hint goes on to
 // another one that needs more of the input, that one is not checked.
-func afterParse(err error, input io.Reader, opts Options, funcs *fn.Table) error {
+//
+// A hint of the parser can take a word for a column, as `lane = nul` does for
+// `lane is nul`. If the input has no such column, the parser reads sql once more
+// and is told so: its error is then about the word.
+func afterParse(err error, sql string, input io.Reader, opts Options, funcs *fn.Table) error {
 	first, ok := errors.AsType[*diag.Error](err)
 	if !ok {
 		return err
 	}
 	var in *loaded
-	return suggestion(first, func(sql string) (*diag.Error, bool) {
+	// noColumn says that a hint stopped at a name that no column has.
+	noColumn := false
+	bound := func(sql string) (stop *diag.Error, known bool) {
+		defer func() { noColumn = noColumn || stop != nil && stop.Kind == diag.ColumnNotFound }()
 		query, stop := parsed(sql, funcs)
 		if stop != nil {
 			return stop, true
@@ -141,7 +148,19 @@ func afterParse(err error, input io.Reader, opts Options, funcs *fn.Table) error
 		}
 		_, _, bindErr := bind.Bind(query, in.src, funcs)
 		return asError(bindErr), true
-	})
+	}
+	out := suggestion(first, bound)
+	if !noColumn || in == nil || in.src.Open {
+		return out
+	}
+	absent := func(name string) bool {
+		return !slices.ContainsFunc(in.src.Names, func(column string) bool { return value.EqualName(column, name) })
+	}
+	_, err = parse.WithColumns(sql, refusing(funcs), absent)
+	if again, ok := errors.AsType[*diag.Error](err); ok && (again.Message != first.Message || again.Hint != first.Hint) {
+		return suggestion(again, bound)
+	}
+	return out
 }
 
 // afterBind is suggestion for the error of the binder. The input is read
@@ -226,11 +245,17 @@ func sortKeys(sql string, q *plan.Query) []string {
 }
 
 func parsed(sql string, funcs *fn.Table) (*ast.Query, *diag.Error) {
-	query, err := parse.WithFunctions(sql, func(name ast.Ident) *diag.Error { return bind.UnknownFunction(funcs, name) })
+	query, err := parse.WithFunctions(sql, refusing(funcs))
 	if err != nil {
 		return nil, asError(err)
 	}
 	return query, nil
+}
+
+// refusing is the refuse of package parse: the error for a function that funcs
+// does not have.
+func refusing(funcs *fn.Table) func(name ast.Ident) *diag.Error {
+	return func(name ast.Ident) *diag.Error { return bind.UnknownFunction(funcs, name) }
 }
 
 // asError returns err as a *diag.Error, or nil for no error.

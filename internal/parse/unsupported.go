@@ -2,6 +2,7 @@ package parse
 
 import (
 	"errors"
+	"math"
 	"strings"
 
 	"github.com/akira-toriyama/quern/internal/ast"
@@ -281,41 +282,66 @@ var spelled = []string{"select", "from", "where", "order", "limit", "offset", "a
 // misspelled looks for a word of the query that is close to a keyword: the token
 // in front of the one at at, which the parser has read as a name, and then the
 // one at at, where the query stops. It returns the word, and what slipOf says of
-// it.
+// it. Of the two, it is the one with which the query is read further.
 func (p *parser) misspelled(at int) (word token, meant []string, fixed string) {
+	furthest := 0
 	for _, i := range []int{at - 1, at} {
 		if i < 0 || i >= len(p.tokens) {
 			continue
 		}
-		if meant, fixed = p.slipOf(p.tokens[i], spelled); len(meant) > 0 {
-			return p.tokens[i], meant, fixed
+		if close, sql, reach := p.slipOf(p.tokens[i], spelled); len(close) > 0 && reach > furthest {
+			word, meant, fixed, furthest = p.tokens[i], close, sql, reach
 		}
 	}
-	return token{}, nil, ""
+	return word, meant, fixed
 }
+
+// wholeQuery is the reach of a word with which the query is read to its end.
+const wholeQuery = math.MaxInt
 
 // slipOf returns the keywords, in upper case, that the name word is one slip of
 // the keyboard away from, and with which this package reads the query. fixed is
 // the query with the keyword, and "" if there is more than one: `dsc` is as
 // close to ASC as to DESC, and the two give other results. A word of one or two
 // letters is close to too many others.
-func (p *parser) slipOf(word token, keywords []string) (meant []string, fixed string) {
+//
+// reach is wholeQuery then. If the query is read with none of them, the query
+// has one more mistake after this one, and a reader who corrects the word finds
+// that one next: meant are the keywords with which the query gets furthest past
+// the word, reach is the offset in the query where it then stops, and fixed is
+// "".
+func (p *parser) slipOf(word token, keywords []string) (meant []string, fixed string, reach int) {
 	text := strings.ToLower(word.text)
 	if word.kind != tokWord || len(text) < 3 || keyword.Lookup(text) != 0 {
-		return nil, ""
+		return nil, "", 0
 	}
+	var further []string
 	for _, k := range keywords {
 		if !hint.OneSlip(text, k) {
 			continue
 		}
-		if sql, _, _ := p.mended(p.rewrite(word.span, k)); sql != "" && !isCommand(sql) {
+		with := p.rewrite(word.span, k)
+		if sql, _, _ := p.mended(with); sql != "" && !isCommand(sql) {
 			meant, fixed = append(meant, strings.ToUpper(k)), sql
+			continue
+		}
+		// The offset in with, as one in the query.
+		stops := p.stops(with) - len(k) + word.span.Length
+		switch {
+		case len(meant) > 0 || stops < word.span.End() || stops < reach:
+		case stops > reach:
+			further, reach = []string{strings.ToUpper(k)}, stops
+		default:
+			further = append(further, strings.ToUpper(k))
 		}
 	}
-	if len(meant) != 1 {
-		fixed = ""
+	switch len(meant) {
+	case 0:
+		return further, "", reach
+	case 1:
+		return meant, fixed, wholeQuery
 	}
-	return meant, fixed
+	return meant, "", wholeQuery
 }
 
 // backslash is the error for a \ outside a string, the token t at at. SQL has

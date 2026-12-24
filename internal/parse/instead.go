@@ -64,7 +64,7 @@ func (p *parser) mended(sql string) (fixed string, reader *parser, stop *diag.Er
 	longest := 4*len(p.sql) + 1000
 	for range maxFixes {
 		var err error
-		if reader, _, err = read(sql, p.refuse, p.nested+1); err == nil {
+		if reader, _, err = read(sql, p.known, p.nested+1); err == nil {
 			if stop = reader.refusedCall(); stop != nil {
 				return "", reader, stop
 			}
@@ -227,7 +227,7 @@ func (p *parser) groupedBy(parts map[string][2]int) string {
 		case only.is("all"):
 			for _, item := range items {
 				// What does not run here is an aggregate, and ALL is what is none.
-				if one, _, err := read(joined("select", p.text(item[0], item[1])), p.refuse, maxNested); err == nil && one.refusedCall() == nil {
+				if one, _, err := read(joined("select", p.text(item[0], item[1])), p.known, maxNested); err == nil && one.refusedCall() == nil {
 					by = append(by, p.text(item[0], item[1]))
 				}
 			}
@@ -341,7 +341,7 @@ func (p *parser) distinctRows(word token) *diag.Error {
 	if _, ok := parts["order"]; ok || parts["select"][1] == 0 {
 		return leftIn()
 	}
-	_, q, err := read(joined("select", p.text(p.at+1, parts["select"][1])), nil, p.nested+1)
+	_, q, err := read(joined("select", p.text(p.at+1, parts["select"][1])), known{}, p.nested+1)
 	if err != nil {
 		return leftIn()
 	}

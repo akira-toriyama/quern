@@ -252,8 +252,10 @@ func (p *parser) badTest() error {
 	// correction of `done = nott true` would be `done = not true`, which leaves
 	// out the rows where done is NULL. So the word is corrected, and IS stays.
 	// In a select list the next word can read as an alias: then the one after it stops.
-	if shift := len(equal) - word.Length; t.kind == tokWord && p.stopsAt(asEqual, p.peekAt(n+1).span.Offset+shift, p.peekAt(n+2).span.Offset+shift) {
-		if meant, fixed := p.slipOf(t, afterIs); len(meant) > 0 {
+	// A word that the caller knows to be no column is no column either.
+	absent := p.absent != nil && !p.peekAt(n+1).isOp(".") && p.absent(t.text)
+	if shift := len(equal) - word.Length; t.kind == tokWord && (absent || p.stopsAt(asEqual, p.peekAt(n+1).span.Offset+shift, p.peekAt(n+2).span.Offset+shift)) {
+		if meant, fixed, _ := p.slipOf(t, afterIs); len(meant) > 0 {
 			err.Message += ". " + p.quote(t) + " is close to " + strings.Join(meant, " and ")
 			err.Hint = fixed
 			return err
@@ -274,9 +276,27 @@ func (p *parser) stopsAt(sql string, offset ...int) bool {
 	if p.nested >= maxNested {
 		return false
 	}
-	_, _, err := read(sql, p.refuse, maxNested)
+	_, _, err := read(sql, p.known, maxNested)
 	stop, _ := errors.AsType[*diag.Error](err)
 	return stop != nil && stop.Span != nil && slices.Contains(offset, stop.Span.Offset)
+}
+
+// stops returns the offset where the query sql, read as it is, stops: its length
+// if it is read to the end, and -1 if nothing says where. Like stopsAt, it reads
+// the query once.
+func (p *parser) stops(sql string) int {
+	if p.nested >= maxNested {
+		return -1
+	}
+	_, _, err := read(sql, p.known, maxNested)
+	stop, isError := errors.AsType[*diag.Error](err)
+	switch {
+	case err == nil:
+		return len(sql)
+	case isError && stop.Span != nil:
+		return stop.Span.Offset
+	}
+	return -1
 }
 
 // distinctAhead reports that IS [NOT] DISTINCT FROM is next.

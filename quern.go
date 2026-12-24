@@ -94,9 +94,9 @@ func (r *Result) Render(f Format) (*Output, error) {
 // first, so a query that cannot be read fails without reading the input.
 func Run(input io.Reader, sql string, opts Options) (*Result, error) {
 	funcs := fn.Builtins()
-	query, err := parse.WithFunctions(sql, func(name ast.Ident) *diag.Error { return bind.UnknownFunction(funcs, name) })
+	query, err := parse.WithFunctions(sql, refusing(funcs))
 	if err != nil {
-		return nil, afterParse(err, input, opts, funcs)
+		return nil, afterParse(err, sql, input, opts, funcs)
 	}
 	rows := place(query)
 	var read loaded
