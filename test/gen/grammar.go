@@ -3,6 +3,7 @@ package gen
 import (
 	"math"
 	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -233,7 +234,7 @@ var near = map[kind][]string{
 	kDouble:  {"0", "1", "1.5", "-2.5", "0.3", "1000", "1e3", "'2.5'"},
 	kDecimal: {"0", "1", "2.5", "-1.5", "0.25", "10", "'2.5'", "'10'"},
 	kText:    {"'done'", "'m'", "''", "'Z'", "'2026-12-15'", "'é'"},
-	kDate:    {"'2026-12-15'", "'2026-12-16'", "'2026-12-16 10:00:00'", "'2026-12-16T10:00:00Z'"},
+	kDate:    {"'2026-12-15'", "'2026-12-16'", "'2026-12-16 00:00:00'", "'2026-12-16 10:00:00'", "'2026-12-16T10:00:00Z'"},
 	kTime:    {"'12:00'", "'17:10:00'", "'08:59:59.5'"},
 	kStamp:   {"'2026-12-16'", "'2026-12-16 17:10'", "'2026-12-16T17:10:00'", "'2026-12-16T00:00:00Z'"},
 	kStampTZ: {"'2026-12-14'", "'2026-12-16'", "'2026-12-16 17:10:00'", "'2026-12-16T00:00:00Z'", "'2026-12-13T15:00:00+00:00'"},
@@ -256,11 +257,31 @@ func (g *maker) literal(k kind, values []value) *node {
 	return leaf(scalar(k), oneOf(g.r, near[k]))
 }
 
+// compared is a literal that a value of kind k is compared with by an operator.
+// quern stops at one in quotes that the type of the value changes (D-020).
+func (g *maker) compared(k kind, values []value) *node {
+	n := g.literal(k, values)
+	switch {
+	case isWhole(k) && fraction.MatchString(n.form):
+		return leaf(n.typ, "10")
+	case k == kDate && partOfDay.MatchString(n.form):
+		return leaf(n.typ, "'2026-12-16'")
+	}
+	return n
+}
+
+var (
+	fraction  = regexp.MustCompile(`^'.*\.\d*[1-9]`)
+	partOfDay = regexp.MustCompile(`^'[^ T]+[ T].*[1-9Z+-]`)
+)
+
 func (g *maker) nullLiteral() *node { return leaf(scalar(kNull), "null") }
 
 // sides makes the two sides of a comparison, and more for the right side if n is
 // above 1. ordering is for < and the like, which DuckDB allows for fewer types.
-func (g *maker) sides(ordering bool, n int) (*node, []*node, bool) {
+// null says that the right side can be the word NULL, at which quern stops beside
+// some operators (D-044).
+func (g *maker) sides(ordering, null bool, n int) (*node, []*node, bool) {
 	o, ok := choose(g, operands)
 	if !ok {
 		return nil, nil, false
@@ -282,8 +303,8 @@ func (g *maker) sides(ordering bool, n int) (*node, []*node, bool) {
 			return nil, nil, false
 		}
 		other, _ := g.find(func(p operand) bool { return p.node.typ.equal(o.node.typ) })
-		if other.node == nil || n > 1 || chance(g.r, 0.2) {
-			return left, []*node{g.nullLiteral()}, true
+		if other.node == nil || n > 1 || null && chance(g.r, 0.2) {
+			return left, []*node{g.nullLiteral()}, null
 		}
 		return left, []*node{other.node}, true
 	case k == kText && o.node.typ.numeric && !ordering && chance(g.r, 0.3):
@@ -298,7 +319,7 @@ func (g *maker) sides(ordering bool, n int) (*node, []*node, bool) {
 	for range n {
 		other, found := g.find(func(p operand) bool { return p.column != o.column && sameFamily(k, p.kind()) })
 		switch {
-		case chance(g.r, 0.05):
+		case null && chance(g.r, 0.05):
 			right = append(right, g.nullLiteral())
 		case found && chance(g.r, 0.15):
 			right = append(right, other.node)
@@ -307,7 +328,7 @@ func (g *maker) sides(ordering bool, n int) (*node, []*node, bool) {
 		case k == kBool && n == 1 && chance(g.r, 0.1):
 			right = append(right, leaf(scalar(kInt), oneOf(g.r, []string{"0", "1"})))
 		default:
-			right = append(right, g.literal(k, values))
+			right = append(right, g.compared(k, values))
 		}
 	}
 	return left, right, true
@@ -463,7 +484,12 @@ func fits(o operand, to castType) bool {
 }
 
 func tryCast(o operand, to castType) operand {
-	return operand{node: call(scalar(to.kind), "try_cast({0} as "+to.name+")", o.node)}
+	n := call(scalar(to.kind), "try_cast({0} as "+to.name+")", o.node)
+	if o.kind() == kMixed && to.kind == kStampTZ {
+		// As a JSON, a time without an offset would be in UTC for DuckDB.
+		n = n.inDuckDB("D-013", "try_cast(({0}->>'$') as "+to.name+")")
+	}
+	return operand{node: n}
 }
 
 // cast writes a cast in one of its forms.
@@ -556,7 +582,8 @@ func init() {
 	conditions = []rule[*node]{
 		{1, 30, "comparison", func(g *maker) (*node, bool) {
 			sign := oneOf(g.r, comparisons)
-			left, right, ok := g.sides(sign[0] == '<' && sign != "<>" || sign[0] == '>', 1)
+			ordering := sign[0] == '<' && sign != "<>" || sign[0] == '>'
+			left, right, ok := g.sides(ordering, ordering, 1)
 			if !ok {
 				return nil, false
 			}
@@ -566,12 +593,12 @@ func init() {
 			return op(comparisonLevel, truth, "{0} "+sign+" {1}", []int{memberLevel}, left, right[0]), true
 		}},
 		{1, 10, "in", func(g *maker) (*node, bool) {
-			left, right, ok := g.sides(false, 1+g.r.IntN(4))
 			form := oneOf(g.r, []string{"{0} in ({1+})", "{0} not in ({1+})"})
+			left, right, ok := g.sides(false, !strings.Contains(form, "not"), 1+g.r.IntN(4))
 			return op(memberLevel, truth, form, []int{anyOfLevel, anyLevel}, append([]*node{left}, right...)...), ok
 		}},
 		{1, 7, "distinct", func(g *maker) (*node, bool) {
-			left, right, ok := g.sides(false, 1)
+			left, right, ok := g.sides(false, true, 1)
 			if !ok {
 				return nil, false
 			}
@@ -703,8 +730,14 @@ func (g *maker) contains(form string, level int) (*node, bool) {
 		x = leaf(scalar(kText), oneOf(g.r, []string{"'web'", "3"}))
 	default:
 		x = g.literal(k, values)
+		if strings.Contains(form, "=") {
+			x = g.compared(k, values)
+		}
 		if o, found := g.find(func(o operand) bool { return o.kind() == k }); found && chance(g.r, 0.3) {
 			x = o.node
+		}
+		if o, found := g.ofKind(kMixed); found && chance(g.r, 0.5) && (k == kText || k == kBool || sameFamily(k, kInt)) {
+			x, listed = mixedIn(o.node, l.node)
 		}
 	}
 	if chance(g.r, 0.04) {
@@ -720,6 +753,21 @@ func (g *maker) contains(form string, level int) (*node, bool) {
 		n.kids[1] = listed.change(g.qualifyUser)
 	}
 	return n, true
+}
+
+// mixedIn is x, a value of a column that mixes types, and the list that it is
+// looked for in, whose elements are texts, numbers or booleans. DuckDB gets a number for a value of
+// another type that no element is, because a NULL would make the result NULL.
+func mixedIn(x, list *node) (sought, elems *node) {
+	const form = "(case when ({0}->>'$') is null then null when json_type({0}) "
+	switch list.typ.elem.kind {
+	case kText:
+		return asText(x), list
+	case kBool:
+		return op(x.level, scalar(kBool), "{0}", nil, x).inDuckDB("D-035", form+"= 'BOOLEAN' then ({0}->>'$')::boolean::integer else 2 end)"),
+			call(list.typ, "{0}", list).inDuckDB("D-035", "list_transform({0}, lambda x: x::integer)")
+	}
+	return op(x.level, scalar(kDouble), "{0}", nil, x).inDuckDB("D-035", form+"in ('UBIGINT', 'BIGINT', 'DOUBLE') then ({0}->>'$')::double else 'nan'::double end)"), list
 }
 
 // qualifyUser names the table of a column user. DuckDB reads `user` in
@@ -763,5 +811,11 @@ func (g *maker) pattern(values []value) (string, bool) {
 	if chance(g.r, 0.6) {
 		b.WriteString("%")
 	}
-	return b.String(), escape
+	if escape {
+		return b.String(), true
+	}
+	// quern stops at a backslash before a wildcard (D-045).
+	return beforeWildcard.ReplaceAllString(b.String(), "$1"), false
 }
+
+var beforeWildcard = regexp.MustCompile(`\\+([%_])`)
