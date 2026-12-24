@@ -32,16 +32,19 @@ func compared(f *facts) []diag.Warning {
 		}
 		out = append(out, *w)
 	}
-	all := slices.All(f.in.Rows)
-	kept := all
-	if f.where != nil {
-		kept = func(yield func(int, []value.Value) bool) {
-			for _, at := range f.kept {
-				if !yield(at, f.in.Rows[at]) {
+	at := func(positions []int) inputRows {
+		return func(yield func(int, []value.Value) bool) {
+			for _, i := range positions {
+				if !yield(i, f.in.Rows[i]) {
 					return
 				}
 			}
 		}
+	}
+	all := slices.All(f.in.Rows)
+	kept := all
+	if f.where != nil {
+		kept = at(f.kept)
 	}
 	c := f.run.quiet(&plan.Scan{Cols: f.in.Columns})
 	inEach := func(e plan.Expr, rows inputRows, others []plan.Expr) {
@@ -55,15 +58,16 @@ func compared(f *facts) []diag.Warning {
 			inEach(cond, all, slices.Concat(conds[:i], conds[i+1:]))
 		}
 	}
-	if p, ok := f.query.Root.(*plan.Project); ok && readsInput(p.Input) {
-		for _, item := range p.Items {
-			inEach(item.Expr, kept, nil)
+	list := selectList(f.query.Root)
+	if list != nil && readsInput(list.Input) {
+		for _, item := range list.Items {
+			inEach(item.Expr, at(f.shown), nil)
 		}
 	}
 	if f.order != nil && readsInput(f.order.Input) {
 		for _, key := range f.order.Keys {
 			inEach(key.Expr, kept, nil)
-			add(c.sortedAsText(key, f.query.Root, kept))
+			add(c.sortedAsText(key, list, kept))
 		}
 	}
 	return out
@@ -71,6 +75,16 @@ func compared(f *facts) []diag.Warning {
 
 // inputRows are rows of the input with their positions in it, from 0.
 type inputRows = iter.Seq2[int, []value.Value]
+
+// selectList returns the operator that computes the select list, or nil. With an
+// ORDER BY, the LIMIT is above it.
+func selectList(root plan.Node) *plan.Project {
+	if l, ok := root.(*plan.Limit); ok {
+		root = l.Input
+	}
+	p, _ := root.(*plan.Project)
+	return p
+}
 
 // readsInput reports whether the rows of n are rows of the input.
 func readsInput(n plan.Node) bool {
@@ -263,7 +277,7 @@ const anyFormat = ", with a format such as '%d/%m/%Y'."
 
 // sortedAsText returns the warning for a sort key that is a text of the input, or
 // nil.
-func (c compiler) sortedAsText(key plan.SortKey, root plan.Node, rows inputRows) *diag.Warning {
+func (c compiler) sortedAsText(key plan.SortKey, list *plan.Project, rows inputRows) *diag.Warning {
 	if key.Expr.Type().Kind != value.KindVarchar || !fromInput(key.Expr) {
 		return nil
 	}
@@ -289,7 +303,7 @@ func (c compiler) sortedAsText(key plan.SortKey, root plan.Node, rows inputRows)
 	}
 	name := c.named(key.Expr)
 	w := &diag.Warning{Kind: diag.ComparedAsText, Rows: n, Columns: []string{name}}
-	if at := key.Expr.Pos(); at.Length > 0 && at.Offset >= endOfItems(root) {
+	if at := key.Expr.Pos(); at.Length > 0 && at.Offset >= endOfItems(list) {
 		w.Span = &at // and not what an alias or a number stands for
 	}
 	w.Message = name + " is a text, so ORDER BY " + name + " compared texts, character by character, and not " + as.plural() +
@@ -303,10 +317,10 @@ func (c compiler) sortedAsText(key plan.SortKey, root plan.Node, rows inputRows)
 }
 
 // endOfItems is where the select list ends in the query.
-func endOfItems(root plan.Node) int {
+func endOfItems(list *plan.Project) int {
 	end := 0
-	if p, ok := root.(*plan.Project); ok {
-		for _, item := range p.Items {
+	if list != nil {
+		for _, item := range list.Items {
 			end = max(end, item.Span.End())
 		}
 	}

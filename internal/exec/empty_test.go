@@ -266,3 +266,21 @@ func TestEmpty_ManyValues(t *testing.T) {
 		expect(t, sql, warned(t, input, sql, diag.NoRowsMatched), tt.want)
 	}
 }
+
+// Each value is compared with each constant, so there is a limit on the time that
+// this takes. The message says so where it cuts the search.
+func TestEmpty_ManyPairs(t *testing.T) {
+	var rows, ids []string
+	for i := range 1000 {
+		rows = append(rows, fmt.Sprintf(`{"id":"t-%04d"}`, i))
+		ids = append(ids, fmt.Sprintf("'t_%04d'", i))
+	}
+	input := "[" + strings.Join(rows, ",") + "]"
+	const limited = "quern looked only for values close to the first 200 of the 201 in the query."
+	for n, want := range map[int]bool{200: false, 201: true} {
+		got := warned(t, input, "select id from stdin where id in ("+strings.Join(ids[:n], ", ")+")", diag.NoRowsMatched)
+		if len(got) != 1 || len(got[0].Candidates) != 200 || strings.HasSuffix(got[0].Message, " "+limited) != want {
+			t.Errorf("a list of %d values: %+v, want 200 candidates, and the limit in the message: %t", n, got, want)
+		}
+	}
+}

@@ -136,7 +136,13 @@ func (s *search) warning(cond plan.Expr, message string, columns []string) diag.
 
 // missed is the warning for a condition that is true for no row.
 func (s *search) missed(cond plan.Expr) diag.Warning {
-	const most = 3
+	const (
+		most = 3
+		// pairs is how many times a value is compared with a constant. Each takes a
+		// few microseconds at most, and a list of 50 titles over 100,000 rows took
+		// 12 seconds.
+		pairs = 200_000
+	)
 	message := []string{"No row matches " + s.c.quoted(cond.Pos()) + "."}
 	subjects := s.subjects(cond)
 	if len(subjects) == 0 {
@@ -155,7 +161,11 @@ func (s *search) missed(cond plan.Expr) diag.Warning {
 		}
 		t := s.tally(sub)
 		message = append(message, t.String())
-		for _, want := range sub.wants {
+		for i, want := range sub.wants {
+			if i > 0 && (i+1)*len(t.values) > pairs {
+				about = append(about, fmt.Sprintf("quern looked only for values close to the first %d of the %d in the query.", i, len(sub.wants)))
+				break
+			}
 			found := s.near(t, want, len(sub.wants) == 1)
 			about = append(about, found.says...)
 			candidates = append(candidates, found.values...)

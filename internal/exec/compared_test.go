@@ -57,6 +57,10 @@ func TestCompared(t *testing.T) {
 			"n is a text, so n > '50'" + asNumbers + " As a number, the answer is another one in 1 row. It is row 2 of the input, with '100'.",
 			nil, "try_cast(n as double) > 50"}},
 
+		{"in the select list, under a limit", "select id, n > '50' as big from stdin order by id limit 1", 1, warning{"n > '50'",
+			"n is a text, so n > '50'" + asNumbers + " As a number, the answer is another one in 1 row. It is row 1 of the input, with '9'.",
+			nil, "try_cast(n as double) > 50"}},
+
 		{"dates in another form", "select id from stdin where due > '2026-12-01'", 3, warning{"due > '2026-12-01'",
 			"due is a text, so due > '2026-12-01'" + asDates + " The answer can be wrong in 3 rows. The first is row 1 of the input, with '22/12/2026'." +
 				" To compare dates, name their format: strptime(due, '…') > '2026-12-01'" + format,
@@ -95,6 +99,10 @@ func TestCompared(t *testing.T) {
 			"n is a text, so ORDER BY n" + sortedNumbers + " '100' is before '50'.", nil, "try_cast(n as double)"}},
 		{"the order of an item by its number", "select id, n from stdin order by 2", 3, warning{"",
 			"n is a text, so ORDER BY n" + sortedNumbers + " '100' is before '50'.", nil, "try_cast(n as double)"}},
+		{"the order of an item, under a limit", "select id, n from stdin order by n limit 2", 3, warning{"",
+			"n is a text, so ORDER BY n" + sortedNumbers + " '100' is before '50'.", nil, "try_cast(n as double)"}},
+		{"the order of an item of a star, under a limit", "select * from stdin order by n limit 2", 3, warning{"",
+			"n is a text, so ORDER BY n" + sortedNumbers + " '100' is before '50'.", nil, "try_cast(n as double)"}},
 		{"the order of dates in another form", "select id from stdin order by due", 3, warning{"due",
 			"due is a text, so ORDER BY due" + sortedDates + " '05/01/2027' is before '31/12/1999'. To sort by date, name the format: strptime(due, '…')" + format,
 			nil, ""}},
@@ -129,6 +137,9 @@ func TestCompared_NoDifference(t *testing.T) {
 		"select id from stdin where path > '2026-12-16' and path < '2026-12-18'",
 		"select id from stdin where due = '22/12/2026'",
 		"select id from stdin where n is not null order by id",
+		// The rows that would differ are not in the result.
+		"select id, n > '50' as big from stdin order by id desc limit 2",
+		"select id, n > '50' as big from stdin limit 1 offset 2",
 		"select id from stdin where n in ('100', '9') and id = 1 order by n desc",
 		"select id from stdin where id > 3 order by n, due",
 		"select id from stdin order by try_cast(n as double), mix, ship, seen, path",

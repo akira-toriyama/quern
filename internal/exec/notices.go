@@ -24,6 +24,9 @@ type facts struct {
 	// matched is Result.Matched, and rows the number of rows of the result. The
 	// two differ in a query with a LIMIT, and from len(kept) in one that groups.
 	matched, rows int
+	// shown are the rows of the input that the rows of the result were made from, in
+	// the order of the result: the ones that a LIMIT left of kept.
+	shown []int
 
 	run *run
 }
@@ -34,7 +37,7 @@ func (r *run) facts(rows int) *facts {
 	return &facts{
 		query: r.query, in: r.in,
 		where: r.where, kept: r.kept, null: r.null, order: r.order,
-		matched: r.matched, rows: rows,
+		matched: r.matched, rows: rows, shown: r.shown,
 		run: r,
 	}
 }
