@@ -547,7 +547,11 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 	refuse := func() error {
 		xText := textOf(b.sql, e.X.Pos())
 		if isLiteral(x) {
-			return diag.Errorf(diag.TypeMismatch, "%s is a list of %s, and %s %s: look for %s", listText, elem, xText, misfit(x, common), valueOf(common)).At(e.Span)
+			wrong, want := misfit(x, common), valueOf(common)
+			if strings.HasPrefix(wrong, "does not fit") {
+				want += " in the range of " + a(common)
+			}
+			return diag.Errorf(diag.TypeMismatch, "%s is a list of %s, and %s %s: look for %s", listText, elem, xText, wrong, want).At(e.Span)
 		}
 		return diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list of %s: the two cannot be compared%s", xText, a(xt), listText, elem, b.asElement(e.X, xt, elem)).At(e.Span)
 	}
