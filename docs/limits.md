@@ -3,12 +3,17 @@
 quern is not a database. It reads JSON from standard input once and answers one query. This page lists what follows from
 that, and from JSON itself: what happens, when, what quern says about it, and what to do.
 
-A limit is never silent if quern can see it. If it changed something in this run, one line on stderr gives the number of
-rows or values, the column and an example, or the query stops with an [error](design.md#errors). The limits that quern
-cannot see are under [Silent limits](#silent-limits), each with the reason.
+quern says one of three things:
 
-**This page describes the design.** Few of the messages exist yet, and `quern --help` says what this build runs. The
-DuckDB behavior was measured on 2.0.1.
+- An [error](design.md#errors) stops the query. It says what cannot be done, and usually what to type.
+- One of seven [warnings](design.md#warnings) comes with the result. They cover what most often leads to a wrong answer.
+- **Nothing**, for everything else. The result looks like any other, and only this page has the limit.
+
+A mistake in a condition often leaves no row. Then the warning `no-rows-matched` says which condition no row met and
+which values its columns hold, also for the limits that have "Nothing" below. If a value differs from the one in the
+query only in case or in a character that does not show, it says so.
+
+`quern --help` says what this build runs. The behavior of DuckDB was measured on 2.0.1.
 
 ## What quern does not have
 
@@ -28,71 +33,98 @@ quern stops with an error at each of these.
 | What happens | When | What quern says | What to do |
 |---|---|---|---|
 | The query stops | The values of the columns that it uses take more than 1.5 GB of memory. Each value takes at least 64 bytes besides its text, so small values reach the limit first: 10.9 million rows with one number of one digit, or 6.3 million rows with one text of 100 characters. The size of the input does not matter. | Error `input-too-large`: the row, the largest column and its share | Select fewer columns, or use DuckDB |
+| quern takes more memory than that | The rows have different keys, as in an object with an id for each key. The names of the columns that the query does not use take memory and are not counted: 100 MB of such input took 1.1 GB. | Nothing | Pick the columns with `jq` in front of quern |
 | The query stops | A row holds arrays and objects nested more than 126 levels deep, as in DuckDB | Error `input-too-large` | Flatten the input with `jq` |
 | The query stops | Numbers, strings, arrays or nulls follow one another and are not one per line, as in `1 2`. Objects, and arrays of objects, can follow one another in any layout. DuckDB stops too. | Error `input-parse`: the line | Put `jq -c .` in front of quern |
 | The query stops | A row is `NaN` or `Infinity` itself, as in `[1,NaN]`, and not a value in an object. DuckDB stops too. | Error `input-parse`: the row and the line | Put `null` in its place |
-| Nothing is printed yet | The input is slow or never ends, as with `tail -f`. All of it is read before the first row is printed, also with `LIMIT`. | A line on stderr after 10 seconds | End the input, for example with `head` |
+| Nothing is printed yet | The input is slow or never ends, as with `tail -f`. All of it is read before the first row is printed, also with `LIMIT`. | After 10 seconds, a line with the number of bytes that came | End the input, for example with `head` |
 | The query stops | Nothing is piped in: standard input is a terminal or `/dev/null` | Error `usage` | Pipe the JSON in |
-| Zero rows | The input has no bytes at all, often because the command before the pipe failed | That the input was empty, which `[]` is not | Run that command alone, or use `set -o pipefail` |
-| `count(*)` is 1 | The input is one object with the rows inside it | That the input is one object, and where its arrays are | [`from stdin.tasks`](duckdb-differences.md#d-023-from-stdintasks-reads-one-place-in-the-input) |
+| Zero rows | The input has no bytes at all, often because the command before the pipe failed | Warning `input-empty`, which `[]` does not give | Run that command alone, or use `set -o pipefail` |
+| Zero rows | The input is only `null`, which some commands print for an empty list | Warning `input-null` | Run that command alone if you expected rows |
+| A misspelled column is not an error | The input has no rows, so quern knows no column | Warning `columns-unchecked` | Try the query on an input that has rows |
+| One row, or a column is not found | The input is one object with the rows inside it, such as `{"total":2,"tasks":[…]}` | `read 1` in the line with the number of rows, or error `column-not-found` | [`from stdin.tasks`](duckdb-differences.md#d-023-from-stdintasks-reads-one-place-in-the-input) |
+| Rows are missing | Newline-delimited JSON was cut off between two lines | Nothing: the bytes are those of a complete input | Compare `read 1391` in the line with the number of rows, and use `set -o pipefail` |
 
 ## Numbers
 
 | What happens | When | What quern says | What to do |
 |---|---|---|---|
-| Whole numbers lose digits, and different ids can become equal | The column has a number outside the range of a `HUGEINT` (2^127), or mixes whole and decimal numbers, so it is a `DOUBLE` | How many numbers were rounded and one of them, if the query compares, calculates, groups or sorts with them. A number that is only printed [keeps its digits](duckdb-differences.md#d-006-a-value-that-the-query-does-not-change-is-printed-as-the-input-wrote-it). | Have the producer write ids as strings |
-| `1e400` is infinity, and `1e-400` is 0 | A number is outside the range of a `DOUBLE` | The same | The same |
-| The next command loses digits | `--json`, or a nested value in TSV, has a number that a 64-bit float cannot hold, such as `9007199254740993`. JavaScript rounds it. | How many, and in which columns | `cast(id as varchar)` |
-| A division gives infinity or NaN, and both pass `> 0.5` | The divisor is 0. DuckDB counts NaN as larger than every number. | How many rows | `ok / nullif(total, 0)` |
-| NaN and infinity are strings in `--json` | A result has one. JSON has no number for them. | How many, and in which columns | The same |
+| Different whole numbers become equal | The column has a number outside the range of a `HUGEINT` (2^127), or mixes whole and decimal numbers, so it is a `DOUBLE`. This is about comparing and sorting. A number that is only printed [keeps its digits](duckdb-differences.md#d-006-a-value-that-the-query-does-not-change-is-printed-as-the-input-wrote-it). | Nothing | Have the producer write ids as strings |
+| `1e400` counts as infinity, and `1e-400` as 0 | A number is outside the range of a `DOUBLE` | Nothing | The same |
+| The next command loses digits | `--json`, or a nested value in TSV, has a number that a 64-bit float cannot hold, such as `9007199254740993`. JavaScript rounds it. | Nothing: the output has every digit, and quern does not know who reads it | `cast(id as varchar)` |
+| A number was already rounded by its producer | The producer stores numbers as 64-bit floats. Node prints `9007199254740993` as `9007199254740992`. | Nothing: the input has no trace of it | Have the producer write ids as strings |
+| NaN passes `> 0.5` | The input has a `NaN`. DuckDB counts it as larger than every number, and quern does too. | Nothing | `x > 0.5 and x <> 'NaN'::double` |
+| NaN and infinity are strings in `--json` | A result has one. JSON has no number for them, and `jq` sorts every string after every number. | Nothing | Filter them out, for example with `x <> 'NaN'::double` |
 | `n = '1.5'` is an error | A text with a fraction is compared with a column of whole numbers, whose type cannot hold it. DuckDB [rounds it](duckdb-differences.md#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) and finds the rows with 2. | Error `type-mismatch`, with the query without the quotes | `n = 1.5` |
-| `max` of `"9"` and `"100"` is `"9"` | Numbers arrive as strings, so they are compared as text | That the column holds numbers written as strings | Convert the column to a number |
+| `try_cast(x as decimal(5, 1)) = '1.54'` finds 1.5 | A number in quotes has more digits than the `DECIMAL` keeps. It is rounded first, as in DuckDB. | Nothing | Write the number without quotes: `= 1.54` finds nothing |
+| `"9"` is larger than `"100"` | Numbers arrive as strings, so they are compared as text | Warning `compared-as-text` for `<` and the like and for `order by`, with the conversion | `try_cast(s as double) > 50` |
 
 ## Dates and times
 
 | What happens | When | What quern says | What to do |
 |---|---|---|---|
-| Dates are compared as text | They are not in an [ISO form](duckdb-differences.md#d-014-only-iso-dates-are-read-as-dates), such as `22/12/2026`. JSON has no type for a date, and `01-02-2026` does not say which part is the month. | The query with the format in it, if the result differs from that of the dates. If two formats fit, both. | `strptime(d, '%d/%m/%Y') > '2026-01-15'` |
-| A whole column of times is text | One value is not a time, such as `"unknown"` | The value and its row, if times are compared as text | `try_strptime`, which gives NULL for that value |
+| Dates are compared as text | They are not in an [ISO form](duckdb-differences.md#d-014-only-iso-dates-are-read-as-dates), such as `22/12/2026`. JSON has no type for a date, and `01-02-2026` does not say which part is the month. | Warning `compared-as-text` for `<` and the like and for `order by`, if the answer can be wrong. It says how to name a format and does not choose one. | `strptime(d, '%d/%m/%Y') > '2026-01-15'` |
+| A whole column of times is text | One value is not a time, such as `"unknown"` | Warning `compared-as-text`, with the conversion, if `<` or the like gave another answer. For `order by`, nothing. | `try_cast(updated as timestamptz)`, which gives NULL for that value |
 | "Today" is another day on another machine | The query uses a day or a time without an offset. The time zone is not in the JSON, so it comes from `TZ` or the machine. | `time zone: Asia/Tokyo, from this machine (set TZ to change it)` | `TZ=Asia/Tokyo quern "…"` |
-| `done <= '2026-12-16'` leaves out most of that day | The column holds times, so the date in the query is its midnight, as in DuckDB. `=` and `in` find only midnight. | How many rows of that day did not match | `done < '2026-12-17'` |
+| `done <= '2026-12-16'` leaves out most of that day | The column holds times, so the date in the query is its midnight, as in DuckDB. `=` and `in` find only midnight. | Nothing | `done < '2026-12-17'`, or `done::date = '2026-12-16'` |
 | `due = '2026-12-16T23:00:00-10:00'` is an error | The column holds dates, which have no time and no offset. DuckDB [leaves both out](duckdb-differences.md#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) and finds the whole day. | Error `type-mismatch`, with the query and the date alone | `due = '2026-12-16'` |
-| `build = 'nightly'` is an error | Every value of `build` looks like a date, so the column is not text | Error `type-mismatch`, with the reason why the column is a date | `build::varchar = 'nightly'`, or a [`--schema`](design.md#schema) |
-| Two times become equal | They differ only below a microsecond. The rest is cut off, as in DuckDB. | How many values became equal | Pass a [`--schema`](design.md#schema) in which the column is a plain string |
+| `t = '2026-12-16T10:00:00+05:00'` finds `2026-12-16T10:00:00` | The times in the column have no offset, so the one in the query is left out, as in DuckDB | Nothing | `t::timestamptz = '2026-12-16T10:00:00+05:00'`. The times of the column are then in the [time zone](design.md#dates-and-times) of the run. |
+| `build = 'nightly'` is an error | Every value of `build` looks like a date, so the column is not text | Error `type-mismatch`, with the reason why the column is a date | `build::varchar = 'nightly'` |
+| Two times become equal | They differ only below a microsecond, in the input or in the query. The rest is cut off, as in DuckDB. | Nothing | Compare them in the next command: the output has every digit |
 | `d > '26-12-16'` is an error | The year in the query has fewer than four digits, and quern does not guess a century. DuckDB reads the year 26, which every row is after. | Error `type-mismatch`, with the query and four digits | `d > '2026-12-16'` |
 
 ## Missing values and types
 
 | What happens | When | What quern says | What to do |
 |---|---|---|---|
-| A missing key and `null` are both NULL | Always. A table has every column in every row. | `--describe` counts them separately | Look at `--describe` |
-| A column that is spelled correctly is an error | No row has the key, as when a producer leaves out empty values. quern cannot tell this from a typing mistake. | Error `column-not-found`, with the number of rows that were read and candidates | Pass [`--schema`](design.md#schema) |
-| A misspelled field is NULL and not an error: `meta.onwer` | The object is NULL or empty in every row, so no row shows which keys it can have | That no row has the key | Look at `--describe` |
-| `id` is NULL in some rows | Those rows spell the key `ID` | How many rows, and which spelling | `coalesce(id, "ID")` |
-| Rows disappear from a condition | A value is NULL, so the condition is NULL | [How many rows](design.md#silent-traps), and the condition that keeps them | `lane is distinct from 'done'` |
+| Rows disappear from a condition | A value is NULL, so the condition is NULL | Warning `rows-dropped-by-null`: [how many rows](design.md#rows-that-a-null-drops), and the condition that keeps them | `lane is distinct from 'done'` |
+| Rows disappear, and there is no warning | An empty value (`0`, `''`, `[]`) in place of the NULL would not have kept them either, or the NULL is a date | Nothing: most such rows were meant to go | `due is null or due < '2027-01-01'` |
+| The same | No condition that quern can suggest brings back exactly these rows. Most often, two elements that are lists are compared, as in `a[1] <> a[2]`. | Nothing | Add `or a[2] is null` |
 | `n = null` is an error | A comparison with a written NULL is never true in SQL, and `not in (1, null)` is not either. [DuckDB finds nothing](duckdb-differences.md#d-044-a-comparison-with-a-written-null-is-an-error). | Error `sql-syntax`, with the query that tests for NULL | `n is null` |
-| Numbers are compared as text, or the query stops | One column [mixes types](duckdb-differences.md#d-013-a-column-that-mixes-types-compares-by-the-other-side) | How many rows were compared as text, or the value that is not a number | `try_cast(v as double) > 50` |
+| `due is null` does not find an empty text | The producer writes `""` for a value that it does not have | Nothing: an empty text is a value | `coalesce(due, '') = ''` |
+| A missing key and `null` are both NULL | Always. A table has every column in every row. | Nothing | `list_contains(json_keys(meta), 'due')` for a key inside an object, and `jq 'map(has("due"))'` for a column |
+| A column that is spelled correctly is an error | No row has the key, as when a producer leaves out empty values. quern cannot tell this from a typing mistake. | Error `column-not-found`, with the names that are close | Put `jq 'map({due: null} + .)'` in front of quern |
+| A misspelled field is NULL and not an error: `meta.onwer` | The object is NULL or empty in every row | Nothing: no row shows which keys it can have | Try the query on an input in which the object has keys |
+| `id` is NULL in some rows | Those rows spell the key `ID`, which is another column | Nothing | `coalesce(id, "ID")`. `select *` shows both. |
+| Numbers are compared as text, or the query stops | One column [mixes types](duckdb-differences.md#d-013-a-column-that-mixes-types-compares-by-the-other-side) | Warning `compared-as-text` for `v > '50'`, and error `conversion` with the row for `v > 50` | `try_cast(v as double) > 50` |
+
+## Names and texts in the query
+
+| What happens | When | What quern says | What to do |
+|---|---|---|---|
+| `select id lane` prints the ids under the name `lane` | A comma is missing. SQL reads the second name as an alias. | Nothing: it is correct SQL | Write `as` before every alias, and read the header |
+| A condition does not use the alias: `select upper(lane) as lane … where lane = 'READY'` | A column of the input has the name of the alias, and goes first in `WHERE`, as in DuckDB. In `order by`, the alias goes first. | Nothing | Give the alias a name that no column has |
+| `lane = "ready"` compares two columns | The input also has a column `ready`. Double quotes make a name. | Nothing. Without such a column, error `column-not-found`. | `lane = 'ready'` |
+| `select 'lane'` prints the word lane in every row | Single quotes make a text. In a condition, `'lane' = 'ready'` [is an error](duckdb-differences.md#d-046-a-column-name-in-single-quotes-is-an-error). | Nothing | `select lane` |
+| `'\n'` does not find a line break | SQL reads it as two characters, a backslash and an `n`. A pattern of `regexp_matches` reads it as a line break. | Nothing | `regexp_matches(body, '\n')`, or a real line break between the quotes |
+| `like 'fix%'` does not find `Fix` | `like` and `=` respect case | Nothing | `ilike 'fix%'` |
+| Two texts look the same and are different | One has an invisible space, or `é` is written in two ways | Nothing | `quern --json "…" \| jq -a .` shows such characters as `\u200b` |
+| The end of a line is missing from the query | Everything after `--` is a comment, so `n = 5--1` compares `n` with 5 | Nothing: it is a correct comment | Put a space between two minus signs |
+| The query is not the one that was typed | The shell ran what is between backticks | Nothing: quern sees only the finished query | Quote names with `"`, and the query with `'` if it has a backtick |
 
 ## Output
 
 | What happens | When | What quern says | What to do |
 |---|---|---|---|
 | The query stops | `--json`, and two columns have the same name. A JSON object can hold only one. | Error `duplicate-column`, with the query and an alias for each column | Run that query |
+| Two columns have the same name in TSV | The query selects `before.value, after.value` | Nothing: the columns are in the order of the query | Give each an alias |
 | Claude Code shows only the start | The output is longer than about 30,000 characters. It shows about 2,000 of them. | Before the first row: the [number of rows](design.md#stderr-everything-else), the size of the output, and the column that takes the most of it | Select fewer columns, use `--short` or `LIMIT` |
+| A terminal changes color, or characters do not show | A text in TSV has a control character, such as ESC | Nothing | `--json` writes ESC as `\u001b` |
+| The answer "no rows" takes seconds | The warning `no-rows-matched` looks for values that are close to the one in the query, and the texts are long. For 2,000 texts of 5,000 characters it took about 9 seconds. | Nothing | Compare a part: `left(body, 100) = '…'`, or `starts_with` |
+| That warning does not name every close value | It stops looking after 200,000 pairs of a value and a text of the query, as with 50 titles over 100,000 rows | The warning says how many of the texts it looked for | Look for one text at a time |
 
-## Silent limits
+## SQL that this build does not run
 
-quern says nothing about these, because it cannot tell them from what was meant, or because it would have to say it on
-almost every run.
+Each query on the left stops with `unsupported-syntax` in this build. DuckDB runs it, and quern is made to give the same
+answer when it can run it.
 
-| What happens | Why quern cannot report it | What to do |
-|---|---|---|
-| Newline-delimited JSON that is cut off between two lines looks complete | The bytes are those of a complete input | Compare `read 1391` in the line with the number of rows, and use `set -o pipefail` |
-| A number was already rounded by its producer | The input has no trace of it. Node prints `9007199254740993` as `9007199254740992`. | Have the producer write ids as strings |
-| `0.1 + 0.2` is not `0.3` for values in the input: the sum is `0.30000000000000004` | It happens in almost every calculation with decimal numbers, so the notice would always be there | Compare with `round`, or with a range |
-| `xs[1:3]` starts at the first element and includes the third | Nothing shows that the slice of `jq` was meant | Count from 1, and include the end |
-| `count(distinct lane)` ignores NULL, and `like` respects case | Both are what SQL says | `count(distinct coalesce(lane, '-'))`, `ilike` |
-| `'cl' in labels` searches inside a text if `labels` is a text and not a list | It is also the right way to search a text | `'cl' = any(labels)`, which stops if `labels` is a text |
-| Everything after `--` on a line is a comment, also in `5--1` | It is a correct comment | Write `5 - -1` |
-| The shell runs what is between backticks, and quern gets the result | quern sees only the finished query | Quote names with `"`, and the query with `'` if it has a backtick |
-| Two strings look the same and are different, because of an invisible space or two ways to write `é` | Different text is not a mistake. If the result has zero rows, quern shows the nearest values. | Look at the value with `--json` |
+| What the answer is in DuckDB | What to write then |
+|---|---|
+| `count(*)` is 1 for an input that is one object with the rows inside it | `count(*) from stdin.tasks` |
+| `avg(n)` leaves out the NULLs: the average of 10 and NULL is 10 | `avg(coalesce(n, 0))` if a NULL means 0 |
+| `max(s)` of the texts `"9"` and `"100"` is `"9"` | `max(try_cast(s as double))` |
+| `count(distinct lane)` does not count NULL | `count(distinct coalesce(lane, '-'))` |
+| A division by 0 gives infinity or NaN, and both pass `> 0.5` | `ok / nullif(total, 0)` |
+| `0.1 + 0.2` is `0.30000000000000004` for values of the input, and not `0.3` | Compare with `round`, or with a range |
+| `xs[1:3]` starts at the first element and includes the third. In `jq`, `.[1:3]` starts at the second. | Count from 1, and include the end |
+| `'cl' in labels` searches inside a text if `labels` is a text and not a list | `'cl' = any(labels)`, which stops if `labels` is a text |
