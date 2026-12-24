@@ -1,7 +1,7 @@
 # CLAUDE.md — quern
 
-quern は、標準入力の JSON を SQL で読む CLI（Go）。今動くのは 1 段目（絞り込みと表示）で、この build で動く範囲は
-`quern --help` が言う。
+quern は、標準入力の JSON を SQL で読む CLI（Go）。動く SQL の範囲は `quern --help` が言う。SQL を足したら、help の
+その部分（`internal/cli/syntax.go`）も同じ pull request で直す。関数と cast の型の一覧は、コードから作られる。
 
 ## 最初に読む
 
@@ -10,11 +10,21 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。今動くのは
 - 設計の決定（SQL の範囲、入力、出力、罠の既定、エラーの形）は [docs/design.md](docs/design.md) に、DuckDB と
   違う所の一覧は [docs/duckdb-differences.md](docs/duckdb-differences.md) にある。実装の前に両方を読む。
 
-## 配置（依存の向き: cmd → cli → version。version は repo の中の何も import しない）
+## 配置
+
+依存の向きは cmd → cli → quern → 段（`parse`・`load`・`bind`・`exec`・`render`）→ 部品（`ast`・`plan`・`fn` など）→
+`value` → `diag`・`keyword`。**段どうしは import しない。** 段の間で渡すのは、`ast`・`plan`・`value` の値だけ。`cli` が
+`parse` と `fn` を import するのは、help に型と関数の一覧を出すため。
 
 - `cmd/quern/main.go` — `os.Exit(cli.Execute())` だけ。
-- `internal/cli` — 引数、stream、exit code の契約。exit code は定数で、`quern --help` がその定数から出す。
+- `internal/cli` — 引数、stream、exit code の契約、help。exit code は定数で、`quern --help` がその定数から出す。
+- `quern.go` — library の入口。段をつなぐだけで、process のこと（引数、環境変数、exit code）を知らない。
+- 段: `parse` は SQL を構文木（`ast`）にする。`load` は JSON を読み、型を決める。`bind` は名前と型を解決して `plan` を
+  作る。`exec` は `plan` を行に流し、知らせを出す。`render` は結果を TSV か JSON にする。
+- 部品: `fn` は関数の表、`value` は型と値、`diag` はエラーと知らせの種類、`keyword` は DuckDB の予約語。
+- `internal/describe` と `internal/jsonschema` — `--describe` と `--schema` の部品。まだ CLI につないでいない。
 - `internal/version` — build の版（ldflags で注入し、無ければ VCS の stamp）。
+- `test/` — DuckDB との突き合わせ。事例は `testdata/` にある。
 - `build.sh` — checkout から `bin/quern` を作る。版は git から刻む。
 - `flake.nix` — source からの `nix run`（版は `dev` と答える）と、道具の揃った `nix develop`。依存が 0 の間、
   `vendorHash` は `null`。
@@ -29,7 +39,14 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。今動くのは
 
 ## DuckDB と違えるときの決まり
 
+- **守る順番**（ぶつかったら上が勝つ）: (1) 間違った答えを黙って出さない、(2) quern が読む SQL は DuckDB と同じ答えに
+  なる、(3) エラーは、できないこと・この回に起きたこと・次に打つものを言う。読むだけの道具でいること（書き込み、network、
+  設定ファイル、依存を持たない）は、順番の外で、いつも守る。方針の全体は [docs/design.md](docs/design.md) にある。
 - **既定は DuckDB と同じ動き。迷ったら同じにする。** 違えてよいのは、あまりにも使いにくい所だけ。
+- **間違えやすい書き方をエラーで止めるのは、次の 3 つがそろうときだけ**: SQL と列の型だけで分かる（行の値を見ない）、
+  そう書く人がまずいない、直し方が 1 つに決まる。行の値を見て初めて分かるものは、DuckDB と同じ答えを返して stderr で
+  知らせる。それ以外は `docs/limits.md` に書く。3 つがそろっても、「止める」は相談に出す案の既定で、答えが出るまでは
+  DuckDB と同じに作る。
 - **違えるときは、必ず先にユーザーに相談する。** Claude が一人で決めない。答えが出るまでは DuckDB と同じに作る。
 - 検討してよいのは、CLI か JSON の操作に特有の課題を解くときだけ。SQL の書き方を理由なく変えない。例: `WHERE` を
   `FILTER` にする理由は無い。
