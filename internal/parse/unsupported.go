@@ -374,7 +374,8 @@ func knownOperator(op string) string {
 func (p *parser) usedAsName() bool {
 	after := p.peekAt(1)
 	if after.kind == tokOp {
-		return after.isOp(",") || after.isOp(")") || after.isOp(".") || after.isOp("::") || after.isOp("||") || after.isOp("[") || comparisons[after.text] != 0
+		// A \ is what bash leaves in front of a !, as in `order \!= 1`.
+		return after.isOp(",") || after.isOp(")") || after.isOp(".") || after.isOp("::") || after.isOp("||") || after.isOp("[") || after.isOp(`\`) || comparisons[after.text] != 0
 	}
 	return after.is("from") || after.is("as") || after.is("is") || after.is("like") || after.is("in") || after.is("desc") || after.is("asc") ||
 		after.is("between") || after.is("ilike") || after.is("and") || after.is("or")
@@ -498,8 +499,10 @@ func (p *parser) operatorAfter(start int) error {
 		if n := len(p.columns); n > 0 && p.columns[n-1].Span.End() == p.end {
 			p.columns = p.columns[:n-1]
 		}
-	case "-":
-		if !p.unquotedDate(err) {
+	case "-", "+":
+		if word := p.clock(); word != "" {
+			err.Message = cannot(t.span, operators[t.text]+" or tell the time ("+word+")", timeSpan).Message
+		} else if t.isOp("-") && !p.unquotedDate(err) {
 			p.dashed(err)
 		}
 	case "~", "!~", "~*", "!~*", "^@":
@@ -559,6 +562,25 @@ func (p *parser) arrows(start int, err *diag.Error) error {
 		err.Hint = p.asCall(p.since(start), false, "json_extract_string", left, quoteString(path))
 	}
 	return err
+}
+
+// clock returns the word for the time of the run that stands in front of the next
+// token, as in `current_date - 7` and `now() - interval 1 day`, or "". Without
+// it, the message would send the reader to a tool that calculates, and the day
+// that the query needs is one that the reader can write.
+func (p *parser) clock() string {
+	i := p.at - 1
+	if i >= 2 && p.tokens[i].isOp(")") && p.tokens[i-1].isOp("(") {
+		i -= 2
+	}
+	if i < 0 || p.tokens[i].kind != tokWord {
+		return ""
+	}
+	switch word := strings.ToLower(p.tokens[i].text); word {
+	case "current_date", "current_timestamp", "localtimestamp", "now", "today":
+		return word
+	}
+	return ""
 }
 
 // unquotedDate makes err, the error for the - that is next, one about a date
