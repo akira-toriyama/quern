@@ -35,8 +35,8 @@ import (
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
-// ShortWidth is how many characters Format.Short keeps of a cell that has more. A character is a Unicode code point. 40 stands until it is measured
-// on real output.
+// ShortWidth is how many characters Format.Short keeps of a cell that has more. A
+// character is a Unicode code point. 40 stands until it is measured on real output.
 const ShortWidth = 40
 
 // Format says how a table is written. The zero value is TSV.
@@ -120,7 +120,7 @@ func Render(t value.Table, f Format) *Output {
 		text = nil
 	}
 	for i, bytes := range p.inColumn {
-		if bytes > p.size.InColumn {
+		if i == 0 || bytes > p.size.InColumn {
 			p.size.Column, p.size.InColumn = t.Columns[i].Name, bytes
 		}
 	}

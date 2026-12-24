@@ -486,6 +486,14 @@ func TestWrite_LongTextInRows(t *testing.T) {
 	}
 }
 
+// The line about a long output names a column, also if every cell is empty.
+func TestRender_SizeOfEmptyCells(t *testing.T) {
+	got := Render(table(value.VarcharType, value.Varchar(""), value.Varchar("")), Format{}).Size
+	if want := (Size{Bytes: 4, Characters: 4, Column: "v"}); got != want {
+		t.Errorf("Size = %+v, want %+v", got, want)
+	}
+}
+
 // Only a time that the query computed is printed in the time zone, at any depth.
 func TestZoneUsed(t *testing.T) {
 	computed := value.TimestampTZ(noon)

@@ -663,13 +663,19 @@ func TestDuplicateColumn(t *testing.T) {
 		{"select before.value, «after.value» from stdin", "value", "select before.value as before_value, after.value as after_value from stdin"},
 		{"select id,\n  «id» from stdin where n = 1", "id", "select id, id as id_2 from stdin where n = 1"},
 		{"select id, «stdin.id» from stdin", "id", "select id, stdin.id as stdin_id from stdin"},
-		{"select n as x, «id» as x, id as x_2 from stdin limit 1", "x", "select n as x, id as x_3, id as x_2 from stdin limit 1"},
+		{"select n as x, «id» as x, id as x_2 from stdin limit 1", "x", "select n as x_3, id as x, id as x_2 from stdin limit 1"},
 		{"select lower(id), «lower(id)» from stdin", `"lower(id)"`, `select lower(id), lower(id) as "lower(id)_2" from stdin`},
 		{"select id, «* exclude (ID)» from stdin", "id", "select id as id_2, * exclude (ID) from stdin"},
 		{"select * exclude (before), «id» from stdin order by n", "id", "select * exclude (before), id as id_2 from stdin order by n"},
 		{"select before.*, «after.* exclude (\"a b\")» from stdin", "value", "select before.*, after.\"value\" as after_value from stdin"},
 		{"select before.* exclude (\"a b\"), «after.*» from stdin", "value", "select before.* exclude (\"a b\"), after.* exclude (\"value\"), after.\"value\" as after_value from stdin"},
 		{"select * exclude (id, ID, before), «* exclude (id, after)» from stdin", "n", "select * exclude (id, ID, before), * exclude (id, after, n), n as n_2 from stdin"},
+		// ORDER BY id means the alias, and 3 the third column.
+		{"select n as id, «* exclude (ID)» from stdin order by id", "id", "select n as id, * exclude (ID, id), id as id_2 from stdin order by id"},
+		{"select before.* exclude (\"a b\"), «after.*» from stdin order by 3", "value", "select before.* exclude (\"a b\"), after.\"value\" as after_value, after.\"a b\" from stdin order by 3"},
+		{"select n as x, «id» as x from stdin where x = 'a'", "x", "select n as x_2, id as x from stdin where x = 'a'"},
+		// id_2 is a name of the query already, so it is not the new one.
+		{"select id, «id», n > 1 as id_2 from stdin order by id_2", "id", "select id, id as id_3, n > 1 as id_2 from stdin order by id_2"},
 	}
 	for _, c := range cases {
 		t.Run(c.sql, func(t *testing.T) {

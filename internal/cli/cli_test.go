@@ -126,7 +126,7 @@ func TestExecute_Errors(t *testing.T) {
 				Kind: diag.DuplicateColumn, Exit: codeRejected,
 				Message:  "--json cannot write two columns named lane: a JSON object keeps one value for each name, and most readers keep only the last",
 				Position: &diag.Span{Offset: 13, Length: 2},
-				Hint:     "select lane, id as lane_2 from stdin",
+				Hint:     "select lane as lane_2, id as lane from stdin",
 			},
 		},
 		{

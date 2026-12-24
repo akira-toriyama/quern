@@ -52,17 +52,19 @@ func selected(q *ast.Query, item plan.Item) ast.SelectItem {
 }
 
 // renamed returns the text of q with an alias for each column whose name another
-// one has. A column of a `*` keeps its name where it can, because a new one
-// takes it out of the `*`.
+// one has. The rows and their order stay the same, so of several columns with an
+// alias the last one keeps it: that is the one that WHERE and ORDER BY mean. After
+// those, a column of a `*` keeps its name where it can, because a new one takes it
+// out of the `*`.
 func renamed(q *ast.Query, items []plan.Item) string {
 	count := map[string]int{}
-	var taken []string
+	// The names of q count too: a new alias would change what one of them means.
+	taken := newReads(q, "").names
 	for _, item := range items {
-		if count[item.Name]++; count[item.Name] == 1 {
-			taken = append(taken, item.Name)
-		}
+		count[item.Name]++
+		taken = append(taken, item.Name)
 	}
-	// free returns name, or the first of name_2, name_3 that no column has.
+	// free returns name, or the first of name_2, name_3 that is not taken.
 	free := func(name string) string {
 		is := func(other string) bool { return value.EqualName(other, name) }
 		for base, n := name, 2; slices.ContainsFunc(taken, is); n++ {
@@ -71,8 +73,18 @@ func renamed(q *ast.Query, items []plan.Item) string {
 		taken = append(taken, name)
 		return name
 	}
-	// keeps has the names that a column of the result keeps.
-	keeps := map[string]bool{}
+	// keeps has the names that a column of the result keeps, and last the entry
+	// that keeps an alias.
+	keeps, last := map[string]bool{}, map[string]int{}
+	for i, s := range q.Select {
+		if s.Alias != nil {
+			keeps[s.Alias.Name], last[s.Alias.Name] = true, i
+		}
+	}
+	numbered := slices.ContainsFunc(q.OrderBy, func(o ast.OrderItem) bool {
+		n, _ := number(o.Expr)
+		return n != nil
+	})
 	entries := make([]string, len(q.Select))
 	for _, stars := range [...]bool{true, false} {
 		for i, s := range q.Select {
@@ -88,11 +100,11 @@ func renamed(q *ast.Query, items []plan.Item) string {
 			}
 			entries[i] = textOf(q.Text, s.Span)
 			if isStar {
-				entries[i] = renamedStar(q.Text, star, own, keeps, free)
+				entries[i] = renamedStar(q.Text, star, own, numbered, keeps, free)
 				continue
 			}
 			name := own[0].Name
-			if count[name] == 1 {
+			if at, ok := last[name]; count[name] == 1 || ok && at == i {
 				continue
 			}
 			alias := longName(s, name)
@@ -103,39 +115,43 @@ func renamed(q *ast.Query, items []plan.Item) string {
 			entries[i] = textOf(q.Text, s.Expr.Pos()) + " as " + keyword.Quote(free(alias))
 		}
 	}
-	first, last := q.Select[0].Span, q.Select[len(q.Select)-1].Span
-	return q.Text[:first.Offset] + strings.Join(entries, ", ") + q.Text[last.End():]
+	list := q.Select[0].Span.Cover(q.Select[len(q.Select)-1].Span)
+	return rewrite(q.Text, list, strings.Join(entries, ", "))
 }
 
 // renamedStar returns the text of a star whose columns are own, without those
-// whose name an earlier star has, and these after it with an alias.
-func renamedStar(sql string, star *ast.Star, own []plan.Item, keeps map[string]bool, free func(string) string) string {
+// whose name is in keeps, and these after it with an alias. That moves them, so if
+// the query has the number of a column (numbered) it returns all of own instead,
+// one by one.
+func renamedStar(sql string, star *ast.Star, own []plan.Item, numbered bool, keeps map[string]bool, free func(string) string) string {
 	table := ""
 	if star.Table != nil {
 		table = textOf(sql, star.Table.Span)
 	}
-	var left, moved []string
+	var left, moved, each []string
 	for _, ref := range star.Exclude {
 		left = append(left, textOf(sql, ref.Span))
 	}
 	for _, item := range own {
-		if !keeps[item.Name] {
-			keeps[item.Name] = true
-			continue
-		}
 		name := keyword.Quote(item.Name)
-		left = append(left, name)
 		alias, path := item.Name, name
 		if table != "" {
 			alias, path = star.Table.Name+"_"+item.Name, table+"."+name
 		}
+		if !keeps[item.Name] {
+			keeps[item.Name] = true
+			each = append(each, path)
+			continue
+		}
+		left = append(left, name)
 		moved = append(moved, path+" as "+keyword.Quote(free(alias)))
+		each = append(each, moved[len(moved)-1])
 	}
-	switch len(moved) {
-	case 0:
+	switch {
+	case len(moved) == 0:
 		return textOf(sql, star.Span)
-	case len(own):
-		return strings.Join(moved, ", ")
+	case len(moved) == len(own) || numbered:
+		return strings.Join(each, ", ")
 	}
 	all := "*"
 	if table != "" {
