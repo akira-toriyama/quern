@@ -804,6 +804,66 @@
     "error": "type-mismatch"
   },
   {
+    "name": "offset-for-a-time-without-one",
+    "input": [{"id": "a", "done_at": "2026-12-16T10:00:00"}, {"id": "b", "done_at": "2026-12-16T14:00:00"}],
+    "sql": "select id from stdin where done_at = '2026-12-16T10:00:00+05:00'",
+    "expect": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "utc-for-a-time-without-an-offset",
+    "input": [{"id": "a", "done_at": "2026-12-16T10:00:00"}, {"id": "b", "done_at": "2026-12-16T14:00:00"}],
+    "sql": "select id from stdin where done_at < '2026-12-16T14:00:00Z'",
+    "expect": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "offset-in-a-list-for-a-time-without-one",
+    "input": [{"id": "a", "done_at": "2026-12-16T10:00:00"}, {"id": "b", "done_at": "2026-12-16T14:00:00"}],
+    "sql": "select id from stdin where done_at in ('2026-12-16T14:00:00', '2026-12-16T10:00:00+00:00')",
+    "expect": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "offset-is-distinct-from-a-time-without-one",
+    "input": [{"id": "a", "done_at": "2026-12-16T10:00:00"}, {"id": "b", "done_at": "2026-12-16T14:00:00"}],
+    "sql": "select id, done_at is distinct from '2026-12-16T10:00:00+05:00' as other from stdin",
+    "expect": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "zone-name-for-a-time-without-an-offset",
+    "input": [{"id": "a", "done_at": "2026-12-16T10:00:00"}, {"id": "b", "done_at": "2026-12-16T14:00:00"}],
+    "sql": "select id from stdin where done_at >= '2026-12-16 14:00:00 Asia/Tokyo'",
+    "expect": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "offset-equals-any-time-without-one",
+    "input": [{"id": "a", "seen": ["2026-12-16T10:00:00"]}, {"id": "b", "seen": []}],
+    "sql": "select id from stdin where '2026-12-16T10:00:00+05:00' = any(seen)",
+    "expect": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "time-without-an-offset-as-it-is-written",
+    "input": [{"id": "a", "done_at": "2026-12-16T10:00:00"}, {"id": "b", "done_at": "2026-12-16T14:00:00"}],
+    "sql": "select id from stdin where done_at = '2026-12-16T10:00:00'",
+    "expect": "same"
+  },
+  {
+    "name": "time-without-an-offset-as-an-instant",
+    "input": [{"id": "a", "done_at": "2026-12-16T10:00:00"}, {"id": "b", "done_at": "2026-12-16T14:00:00"}],
+    "sql": "select id from stdin where done_at::timestamptz = '2026-12-16T10:00:00+05:00'",
+    "expect": "same"
+  },
+  {
+    "name": "offset-for-a-time-with-one",
+    "input": [{"id": "a", "done_at": "2026-12-16T10:00:00+09:00"}, {"id": "b", "done_at": "2026-12-16T14:00:00+09:00"}],
+    "sql": "select id from stdin where done_at = '2026-12-16T10:00:00+05:00'",
+    "expect": "same"
+  },
+  {
     "name": "dates-in-other-forms",
     "input": [{"id": "a", "due": "2026-12-16"}, {"id": "b", "due": "2027-01-05"}],
     "sql": "select id from stdin where due = '2026/12/16' or due = '2027-1-5'",

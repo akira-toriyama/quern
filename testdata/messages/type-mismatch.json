@@ -51,6 +51,16 @@
         },
         "done": null
       }
+    ],
+    "visits": [
+      {
+        "id": "a",
+        "seen": "2026-12-20T10:15:00"
+      },
+      {
+        "id": "b",
+        "seen": "2026-12-21T08:00:00"
+      }
     ]
   },
   "cases": [
@@ -267,6 +277,15 @@
         "kind": "type-mismatch",
         "message": "due is a DATE, and a DATE cannot hold the time of '2026-12-20T00:00:00Z', which would be left out: write the date alone",
         "hint": "select id from stdin where due = '2026-12-20'"
+      }
+    },
+    {
+      "name": "offset-beside-times-without-one",
+      "input": "visits",
+      "sql": "select id from stdin where seen >= '2026-12-20T10:00:00Z'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "seen is a TIMESTAMP, and a TIMESTAMP cannot hold the offset of '2026-12-20T10:00:00Z', which would be left out: write '2026-12-20T10:00:00' to compare the times as they are written. To compare the instants, write seen::timestamptz, which reads the times without an offset in the time zone of the query"
       }
     },
     {

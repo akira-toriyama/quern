@@ -17,7 +17,8 @@ import (
 // anyone means what DuckDB does with it, and there is one way to correct it
 // (docs/duckdb-differences.md):
 //
-//   - D-020: a quoted value that the type of the other side changes: n > '2.5'.
+//   - D-020: a quoted value that the type of the other side changes: n > '2.5',
+//     or t = '2026-12-16T10:00:00Z' for times without an offset.
 //   - D-044: a comparison with a written NULL: n = null.
 //   - D-045: \_ and \% in a pattern without ESCAPE.
 //   - D-046: the name of a column in single quotes: 'lane' = 'ready'.
@@ -25,17 +26,40 @@ import (
 // Only what the query writes counts. A value that comes from a row is compared as
 // in DuckDB.
 
+// beside is what a quoted string is compared with, for the error of changed.
+type beside struct {
+	// is says what it is: "n is a BIGINT".
+	is string
+	// asInstant is how the query writes it as a TIMESTAMPTZ, t::timestamptz, and ""
+	// if no cast does that, as for the elements of a list.
+	asInstant string
+}
+
 // changed is the error of D-020 for a quoted string that the conversion to the
 // type common changes, or nil. lit is the string, which the query has at at, x is
-// lit after the conversion, and other says what lit is compared with: "n is a
-// BIGINT".
-func (b *binder) changed(lit *plan.Const, at ast.Expr, x plan.Expr, common value.Type, other string) error {
+// lit after the conversion, and other is what lit is compared with.
+func (b *binder) changed(lit *plan.Const, at ast.Expr, x plan.Expr, common value.Type, other beside) error {
 	how, instead := value.ChangeIn(lit.Value.Str(), common)
 	text := quotedText(lit.Value.Str())
 	var message string
 	switch how {
 	case value.Unchanged:
 		return nil
+	case value.OffsetDropped:
+		// The query can mean the time as it is written, or the instant. Only its
+		// writer knows which, so there is no hint.
+		what := "offset"
+		if written, _ := value.TimestampOffset(lit.Value.Str()); written == "" {
+			what = "time zone"
+		}
+		message = "a TIMESTAMP cannot hold the " + what + " of " + text + ", which would be left out: write " + quotedText(instead)
+		if other.asInstant == "" {
+			message += " to look for the time as it is written"
+		} else {
+			message += " to compare the times as they are written. To compare the instants, write " + other.asInstant +
+				", which reads the times without an offset in the time zone of the query"
+		}
+		return diag.Errorf(diag.TypeMismatch, "%s, and %s", other.is, message).At(at.Pos())
 	case value.Rounded:
 		message = a(common) + " cannot hold " + text + ", which would be rounded"
 		if c, ok := x.(*plan.Const); ok {
@@ -62,7 +86,7 @@ func (b *binder) changed(lit *plan.Const, at ast.Expr, x plan.Expr, common value
 	if instead[len(instead)-1] != '\'' && after != "" && isWordByte(after[0]) {
 		instead += " "
 	}
-	return diag.Errorf(diag.TypeMismatch, "%s, and %s", other, message).At(span).WithHint(rewrite(b.sql, span, instead))
+	return diag.Errorf(diag.TypeMismatch, "%s, and %s", other.is, message).At(span).WithHint(rewrite(b.sql, span, instead))
 }
 
 // yearOf is the year of a date, as the text s has it.

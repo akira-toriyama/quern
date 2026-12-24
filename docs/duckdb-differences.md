@@ -32,7 +32,7 @@ A different result is a **change**. Look at those first.
 | [D-017](#d-017-an-array-that-is-cut-off-is-an-error) | An array that is cut off after a comma is an error | stop | the producer was cut off |
 | [D-018](#d-018-a-byte-order-mark-before-an-array-is-skipped) | A byte order mark before an array is skipped | add, change | the input starts with one |
 | [D-019](#d-019-a-key-that-an-object-has-twice-is-always-an-error) | A key that an object has twice is always an error | stop | the column also mixes types |
-| [D-020](#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) | Types that cannot be compared stop before any row is read, and so does a text that the type of the column would change | stop | you write `priority = 'high'` or `priority > '2.5'` for a whole number, or `due > '26-12-16'` |
+| [D-020](#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) | Types that cannot be compared stop before any row is read, and so does a text that the type of the column would change | stop | you write `priority = 'high'` or `priority > '2.5'` for a whole number, `due > '26-12-16'`, or a time with an offset for times without one |
 | [D-021](#d-021-user-is-only-a-column-name) | `user` is only a column name | stop, change, add | no row has the key `user`, or you write `= any(user)` |
 | [D-022](#d-022-coalesce-of-a-date-and-a-text-is-a-text) | `coalesce(due, '-')` works on dates | add | you give a date a default that is not a date |
 | [D-023](#d-023-from-stdintasks-reads-one-place-in-the-input) | `from stdin.tasks` reads one place in the input | add | the rows are inside an outer object |
@@ -661,8 +661,13 @@ quern   error input-parse
 - It covers a text in the query that the conversion changes: one with a fraction beside whole numbers (`n > '2.5'`), a
   year with fewer than four digits beside dates or times (`due > '26-12-16'`), and, beside dates, a time that is not
   midnight or any time with an offset. The rule is one for `=`, `<`, `in`, `= any(…)` and the like.
+- It covers a time with an offset or the name of a time zone beside times without an offset, also `Z` and `+00:00`:
+  DuckDB leaves the offset out and compares the times as they are written. The query can mean that, or the instant, so
+  the error has no hint and names both: the time without the offset, and `t::timestamptz`, which reads the times of the
+  column in the [time zone](design.md#dates-and-times) of the query.
 - `'2.0'`, `' 2 '`, `'2026/12/16'`, `'2026-1-6'` and `'2026-12-16 00:00:00'` pass, and so does a date beside times:
-  `t <= '2026-12-16'`. So do texts with more digits than the type keeps, such as a time with nanoseconds.
+  `t <= '2026-12-16'`. So do texts with more digits than the type keeps, such as a time with nanoseconds, and an offset
+  beside times that have one.
 - It does not cover a column that is
   [null in every row](#d-010-a-column-that-is-null-in-every-row-fits-every-function), a column that
   [mixes types](#d-013-a-column-that-mixes-types-compares-by-the-other-side), empty input, a text that comes from the
@@ -692,6 +697,14 @@ quern   error type-mismatch
 query   select id from stdin where due >= '2026-12-16T23:00:00Z'
 DuckDB  [{"id":"a"}]
 quern   error type-mismatch
+
+input   [{"id":"a","t":"2026-12-16T10:00:00"},{"id":"b","t":"2026-12-16T14:00:00"}]
+query   select id from stdin where t = '2026-12-16T10:00:00+05:00'
+DuckDB  [{"id":"a"}]
+quern   error type-mismatch
+query   select id from stdin where t::timestamptz = '2026-12-16T10:00:00+05:00'
+DuckDB  [{"id":"b"}]
+quern   [{"id":"b"}]
 ```
 
 ## D-021 `user` is only a column name

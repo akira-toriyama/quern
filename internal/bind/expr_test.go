@@ -498,6 +498,62 @@ func TestBind_SilentReadings(t *testing.T) {
 	}
 }
 
+// A text with an offset beside times that have none stops, and has no hint: the
+// query can mean the time as it is written or the instant (D-020).
+func TestBind_OffsetBesideTimesWithoutOne(t *testing.T) {
+	src := stdin(
+		field("t", value.TimestampType),
+		field("ts", value.ListOf(value.TimestampType)),
+		field("z", value.TimestampTZType),
+		field("mix", value.JSONType),
+		field("s", value.VarcharType),
+	)
+	src.Zone = time.FixedZone("JST", 9*60*60)
+	const (
+		noOffset = "a TIMESTAMP cannot hold the offset of "
+		written  = " to compare the times as they are written. To compare the instants, write "
+		inZone   = ", which reads the times without an offset in the time zone of the query"
+	)
+	for _, c := range []struct{ sql, message string }{
+		{"t = «'2026-12-16T10:00:00+05:00'»",
+			"t is a TIMESTAMP, and " + noOffset + "'2026-12-16T10:00:00+05:00', which would be left out: write '2026-12-16T10:00:00'" + written + "t::timestamptz" + inZone},
+		{"«'2026-12-16 10:00Z'» < t",
+			"t is a TIMESTAMP, and " + noOffset + "'2026-12-16 10:00Z', which would be left out: write '2026-12-16 10:00'" + written + "t::timestamptz" + inZone},
+		{"t not in ('2026-12-16 09:00', «'2026-12-16T10:00:00+00:00'»)",
+			"t is a TIMESTAMP, and " + noOffset + "'2026-12-16T10:00:00+00:00', which would be left out: write '2026-12-16T10:00:00'" + written + "t::timestamptz" + inZone},
+		{"t is distinct from «'2026-12-16 10:00:00 Asia/Tokyo'»",
+			"t is a TIMESTAMP, and a TIMESTAMP cannot hold the time zone of '2026-12-16 10:00:00 Asia/Tokyo', which would be left out: write '2026-12-16 10:00:00'" + written + "t::timestamptz" + inZone},
+		{"try_strptime(s, '%Y-%m-%d') >= «'2026-12-16T00:00:00Z'»",
+			"try_strptime(s, '%Y-%m-%d') is a TIMESTAMP, and " + noOffset + "'2026-12-16T00:00:00Z', which would be left out: write '2026-12-16T00:00:00'" + written + "try_strptime(s, '%Y-%m-%d')::timestamptz" + inZone},
+		{"«'2026-12-16T10:00:00+05:00'» = any(ts)",
+			"ts is a list of TIMESTAMP, and " + noOffset + "'2026-12-16T10:00:00+05:00', which would be left out: write '2026-12-16T10:00:00' to look for the time as it is written"},
+	} {
+		for _, query := range []string{"select t from stdin where %s", "select t, %s as x from stdin"} {
+			sql := strings.ReplaceAll(query, "%s", c.sql)
+			q, _, err := bindSQL(t, unmarked(sql), src)
+			if err == nil {
+				t.Errorf("Bind(%q) = %s, want an error", unmarked(sql), dump(q))
+				continue
+			}
+			checkError(t, err, sql, diag.TypeMismatch, c.message, "", nil)
+		}
+	}
+	// What the message says to write, and what the rule does not cover: a time
+	// without an offset, a column that has offsets, mixes types or holds texts,
+	// a value of a row, and an argument of a function.
+	for _, cond := range []string{
+		"t = '2026-12-16T10:00:00'", "t::timestamptz = '2026-12-16T10:00:00+05:00'", "t::timestamptz in ('2026-12-16T10:00:00Z', '2026-12-16 09:00')",
+		"try_strptime(s, '%Y-%m-%d')::timestamptz >= '2026-12-16T00:00:00Z'", "'2026-12-16T10:00:00' = any(ts)",
+		"t = '2026-12-16'", "t < '2026-12-16 10:00:00.123456789'", "t = 'epoch'",
+		"z = '2026-12-16T10:00:00+05:00'", "mix = '2026-12-16T10:00:00+05:00'", "s = '2026-12-16T10:00:00+05:00'", "t::varchar = '2026-12-16T10:00:00+05:00'",
+		"t = z", "t = s::timestamp", "list_contains(ts, '2026-12-16T10:00:00+05:00')",
+	} {
+		if _, _, err := bindSQL(t, "select t from stdin where "+cond, src); err != nil {
+			t.Errorf("Bind(%q): %v", cond, err)
+		}
+	}
+}
+
 // Two columns whose names differ in case alone are none that a text could mean,
 // and over an input without rows no name is known.
 func TestBind_QuotedNameWithoutAColumn(t *testing.T) {
