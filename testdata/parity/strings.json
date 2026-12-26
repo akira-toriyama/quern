@@ -81,7 +81,7 @@
     "name": "string-agg",
     "input": "parity/inputs/tasks.json",
     "sql": "select string_agg(id, ',' order by id) as ids from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "array-to-string",

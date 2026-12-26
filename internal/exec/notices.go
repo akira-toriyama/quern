@@ -19,6 +19,9 @@ type facts struct {
 	// kept are the rows for which the condition was true, in the order of the
 	// input, and null the ones for which it was NULL. It was false for the rest.
 	kept, null []int
+	// passed is the number of rows for which the WHERE was true: more than
+	// len(kept) where a side of HAVING, which is tested with it, dropped a row.
+	passed int
 	// order is the ORDER BY, or nil.
 	order *plan.Sort
 	// matched is Result.Matched, and rows the number of rows of the result. The
@@ -36,7 +39,7 @@ type facts struct {
 func (r *run) facts(rows int) *facts {
 	return &facts{
 		query: r.query, in: r.in,
-		where: r.where, kept: r.kept, null: r.null, order: r.order,
+		where: r.where, kept: r.kept, null: r.null, passed: r.passed, order: r.order,
 		matched: r.matched, rows: rows, shown: r.shown,
 		run: r,
 	}

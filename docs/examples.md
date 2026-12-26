@@ -680,10 +680,7 @@ $ quern --json "select id, before.votes, after.votes from stdin" < posts.json
 {"error":{"kind":"duplicate-column","retryable":false,"exit":2,"message":"--json cannot write two columns named votes: a JSON object keeps one value for each name, and most readers keep only the last","position":{"offset":25,"length":11},"hint":"select id, before.votes as before_votes, after.votes as after_votes from stdin"}}
 ```
 
-## SQL that this build does not run
-
-`quern --help` lists what it runs. At other SQL of DuckDB it stops with `unsupported-syntax`, and the message has another
-way to write the query if there is one.
+## Counting and grouping
 
 ```console
 $ cat lanes.json
@@ -694,20 +691,29 @@ $ cat lanes.json
 
 ### How many rows are there?
 
-The first line on stderr has the number. With `limit 1`, the rows themselves are not printed.
-
 ```console
 $ quern "select count(*) from stdin where lane = 'ready'" < lanes.json
-{"error":{"kind":"unsupported-syntax","retryable":false,"exit":2,"message":"quern cannot count rows (count(*)) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 1 of 5, cut by limit 1\", after: select 1 from stdin where lane = 'ready' limit 1","position":{"offset":7,"length":8}}}
-$ quern "select 1 from stdin where lane = 'ready' limit 1" < lanes.json
-rows: 1 of 2, cut by limit 1 (read 3)
-1
-1
+rows: 1 (read 3)
+count_star()
+2
 ```
 
 ### How many rows does each lane have?
 
 ```console
-$ quern "select lane, count(*) from stdin group by lane" < lanes.json
-{"error":{"kind":"unsupported-syntax","retryable":false,"exit":2,"message":"quern cannot count rows (count(*)) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select lane from stdin order by lane","position":{"offset":13,"length":8}}}
+$ quern "select lane, count(*) as n from stdin group by lane order by n desc" < lanes.json
+rows: 2 (read 3)
+lane	n
+ready	2
+done	1
+```
+
+## SQL that this build does not run
+
+`quern --help` lists what it runs. At other SQL of DuckDB it stops with `unsupported-syntax`, and the message has another
+way to write the query if there is one.
+
+```console
+$ quern "select id, count(*) over (partition by lane) from stdin" < lanes.json
+{"error":{"kind":"unsupported-syntax","retryable":false,"exit":2,"message":"quern cannot compare a row with the rows around it (OVER) in this version: use jq or DuckDB. The rows of a group are next to each other if the query sorts by it","position":{"offset":20,"length":4}}}
 ```

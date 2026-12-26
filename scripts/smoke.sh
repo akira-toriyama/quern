@@ -105,25 +105,35 @@ if [ "$out" != "$want" ]; then
   exit 1
 fi
 
+# An aggregate makes one row out of the rows of a group, and the groups are in
+# the order of the input.
+echo "→ smoke: a query with GROUP BY prints a row for each group"
+want="$(printf 'lane\tn\nready\t1\ndone\t1')"
+out="$(printf '%s' "$BOARD" | "$BIN" "select lane, count(*) as n from stdin group by lane" 2>/dev/null)"
+if [ "$out" != "$want" ]; then
+  echo "  a query with GROUP BY printed: $out" >&2
+  exit 1
+fi
+
 # SQL that this build does not run stops with exit 2, an empty stdout and one
 # line of JSON on stderr that names the kind.
 echo "→ smoke: unsupported SQL exits 2 with a JSON error on stderr"
-UNSUPPORTED="select lane from stdin group by lane"
+UNSUPPORTED="select lane, count(*) over () from stdin"
 rc=0
 out="$(printf '%s' "$BOARD" | "$BIN" "$UNSUPPORTED" 2>/dev/null)" || rc=$?
 if [ "$rc" -ne 2 ]; then
-  echo "  expected exit 2 for a query with GROUP BY, got $rc" >&2
+  echo "  expected exit 2 for a query with OVER, got $rc" >&2
   exit 1
 fi
 if [ -n "$out" ]; then
-  echo "  a query with GROUP BY wrote to stdout: $out" >&2
+  echo "  a query with OVER wrote to stdout: $out" >&2
   exit 1
 fi
 err="$(printf '%s' "$BOARD" | "$BIN" "$UNSUPPORTED" 2>&1 >/dev/null)" || true
 case "$err" in
   '{"error":{"kind":"unsupported-syntax","retryable":false,"exit":2,'*) ;;
   *)
-    echo "  a query with GROUP BY wrote to stderr: $err" >&2
+    echo "  a query with OVER wrote to stderr: $err" >&2
     exit 1
     ;;
 esac

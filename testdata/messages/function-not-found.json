@@ -242,9 +242,9 @@
         "candidates": [
           "concat",
           "concat_ws",
+          "count",
           "right",
-          "json_type",
-          "monthname"
+          "json_type"
         ]
       }
     },

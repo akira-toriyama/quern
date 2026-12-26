@@ -630,7 +630,7 @@ func shellQuote(s string) string {
 // clauses reads what follows the select list and FROM.
 func (p *parser) clauses(q *ast.Query) error {
 	var seen []token
-	want := "WHERE, ORDER BY, LIMIT or the end of the query"
+	want := "WHERE, GROUP BY, ORDER BY, LIMIT or the end of the query"
 	if q.From != nil {
 		seen = append(seen, token{text: "from"})
 	}
@@ -669,8 +669,10 @@ func (p *parser) clauses(q *ast.Query) error {
 		}
 		seen = append(seen, t)
 		switch word {
-		case "where":
+		case "where", "having":
 			want = "an operator, AND, OR or the next clause"
+		case "group":
+			want = "a comma or the next clause"
 		case "order":
 			want = "a comma, ASC, DESC or the next clause"
 		default:
@@ -681,8 +683,8 @@ func (p *parser) clauses(q *ast.Query) error {
 
 // clauseName returns the clause that starts with word as a message names it.
 func clauseName(word string) string {
-	if strings.EqualFold(word, "order") {
-		return "ORDER BY"
+	if strings.EqualFold(word, "order") || strings.EqualFold(word, "group") {
+		return strings.ToUpper(word) + " BY"
 	}
 	return strings.ToUpper(word)
 }
@@ -716,6 +718,11 @@ func (p *parser) clause(q *ast.Query, word string) (err error) {
 	switch word {
 	case "where":
 		q.Where, err = p.expr()
+	case "group":
+		err = p.groupBy(q)
+		q.Grouping = p.since(start)
+	case "having":
+		q.Having, err = p.expr()
 	case "order":
 		err = p.orderBy(q)
 	case "limit":
@@ -762,13 +769,22 @@ func (p *parser) orderBy(q *ast.Query) error {
 	if t := p.peek(); t.is("all") {
 		return p.orderByAll(q, t)
 	}
+	var err error
+	q.OrderBy, err = p.orderItems(true)
+	return err
+}
+
+// orderItems reads the entries of an ORDER BY, whose BY is already read. ofQuery
+// says that it is the one of the query, and not one inside a call.
+func (p *parser) orderItems(ofQuery bool) ([]ast.OrderItem, error) {
+	var items []ast.OrderItem
 	for {
 		start := p.peek().span.Offset
 		x, err := p.expr()
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if column, ok := x.(*ast.ColumnRef); ok {
+		if column, ok := x.(*ast.ColumnRef); ok && ofQuery {
 			p.sorts[column] = true
 		}
 		item := ast.OrderItem{Expr: x}
@@ -777,6 +793,7 @@ func (p *parser) orderBy(q *ast.Query) error {
 			item.Desc = true
 			p.next()
 		case t.is("asc"), t.is("ascending"):
+			item.Asc = true
 			p.next()
 		}
 		if p.accept("nulls") {
@@ -786,11 +803,39 @@ func (p *parser) orderBy(q *ast.Query) error {
 			case t.is("last"):
 				item.Nulls = ast.NullsLast
 			default:
-				return p.unexpected(t, "FIRST or LAST after NULLS")
+				return nil, p.unexpected(t, "FIRST or LAST after NULLS")
 			}
 		}
 		item.Span = p.since(start)
-		q.OrderBy = append(q.OrderBy, item)
+		items = append(items, item)
+		if !p.acceptOp(",") || ofQuery && p.endsList() {
+			return items, nil
+		}
+	}
+}
+
+// groupBy reads the entries of GROUP BY, or its ALL.
+func (p *parser) groupBy(q *ast.Query) error {
+	if t := p.peek(); !p.accept("by") {
+		return p.unexpected(t, "BY after GROUP")
+	}
+	if p.accept("all") {
+		q.GroupByAll = true
+		return nil
+	}
+	for {
+		const severalWays = "group in one way in each run"
+		switch t, after := p.peek(), p.peekAt(1); {
+		case (t.is("rollup") || t.is("cube")) && after.isOp("("):
+			return cannot(t.span, "group rows in several ways at once ("+strings.ToUpper(t.text)+")", severalWays)
+		case t.is("grouping") && after.is("sets"):
+			return cannot(t.span.Cover(after.span), "group rows in several ways at once (GROUPING SETS)", severalWays)
+		}
+		x, err := p.expr()
+		if err != nil {
+			return err
+		}
+		q.GroupBy = append(q.GroupBy, x)
 		if !p.acceptOp(",") || p.endsList() {
 			return nil
 		}

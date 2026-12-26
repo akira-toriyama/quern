@@ -203,7 +203,8 @@
       "sql": "select p.lane, count(*) as n from (select unnest(items) as p from stdin) group by p.lane",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot count rows (count(*)) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select p.lane from stdin.items as p order by p.lane"
+        "message": "quern cannot run a query inside a query in this version: from stdin.items reads the elements of items as rows",
+        "hint": "select p.lane, count(*) as n from stdin.items as p group by p.lane"
       }
     },
     {
@@ -322,132 +323,6 @@
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern cannot run a query inside a query (EXISTS) in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). After that, quern cannot run a query inside a query in this version: run the inner query first, and the outer one on its result. After that, quern cannot describe a table (DESCRIBE) in this version: select * from stdin limit 1 shows the columns, with a value of each. If the inner query needs the rows of the outer one, use jq or DuckDB"
-      }
-    },
-    {
-      "name": "count",
-      "input": "tasks",
-      "sql": "select count(*) from stdin where lane = 'ready'",
-      "try": [
-        "select 1 from stdin where lane = 'ready' limit 1"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot count rows (count(*)) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 1 of 5, cut by limit 1\", after: select 1 from stdin where lane = 'ready' limit 1"
-      }
-    },
-    {
-      "name": "count-in-where",
-      "input": "tasks",
-      "sql": "select id from stdin where count(*) > 1",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot count rows (count(*)) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 1 of 5, cut by limit 1\""
-      }
-    },
-    {
-      "name": "count-by-group",
-      "input": "tasks",
-      "sql": "select lane, count(*) as n from stdin group by lane order by n desc",
-      "try": [
-        "select lane from stdin order by lane"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot count rows (count(*)) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select lane from stdin order by lane"
-      }
-    },
-    {
-      "name": "count-with-filter",
-      "input": "tasks",
-      "sql": "select count(id) filter (where n > 1) from stdin",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot count or add up some of the rows (FILTER) in this version: run one query for each condition: the line \"rows:\" on stderr has the number of rows that it finds"
-      }
-    },
-    {
-      "name": "count-rows-with-filter",
-      "input": "tasks",
-      "sql": "select count(*) filter (where n > 1) from stdin where lane = 'ready'",
-      "try": [
-        "select 1 from stdin where (lane = 'ready') and (n > 1) limit 1"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot count rows (count(*)) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 1 of 5, cut by limit 1\", after: select 1 from stdin where (lane = 'ready') and (n > 1) limit 1. The condition of FILTER is in its WHERE"
-      }
-    },
-    {
-      "name": "count-rows-with-two-filters",
-      "input": "tasks",
-      "sql": "select count(*) filter (where n > 1) as big, count(*) filter (where n <= 1) as small from stdin",
-      "try": [
-        "select 1 from stdin where n > 1 limit 1"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot count rows (count(*)) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 1 of 5, cut by limit 1\", after: select 1 from stdin where n > 1 limit 1. The condition of FILTER is in its WHERE, and each FILTER needs a run of its own"
-      }
-    },
-    {
-      "name": "group-by",
-      "input": "tasks",
-      "sql": "select lane from stdin where n > 1 group by lane",
-      "try": [
-        "select lane from stdin where n > 1 order by lane"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot group rows (GROUP BY) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select lane from stdin where n > 1 order by lane"
-      }
-    },
-    {
-      "name": "group-by-position",
-      "input": "tasks",
-      "sql": "select n > 1 as big, lane, count(*) from stdin group by 1, 2",
-      "try": [
-        "select n > 1, lane from stdin order by n > 1, lane"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot count rows (count(*)) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select n > 1, lane from stdin order by n > 1, lane"
-      }
-    },
-    {
-      "name": "group-by-alias",
-      "input": "tasks",
-      "sql": "select meta.owner as owner, count(*) as c from stdin group by owner order by c",
-      "try": [
-        "select meta.owner from stdin order by meta.owner"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot count rows (count(*)) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select meta.owner from stdin order by meta.owner"
-      }
-    },
-    {
-      "name": "group-by-a-column-with-the-name-of-an-alias",
-      "input": "tasks",
-      "sql": "select upper(lane) as lane, count(*) from stdin group by lane",
-      "try": [
-        "select lane from stdin order by lane"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot count rows (count(*)) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select lane from stdin order by lane"
-      }
-    },
-    {
-      "name": "group-by-all",
-      "input": "tasks",
-      "sql": "select lane, count(*) from stdin group by all",
-      "try": [
-        "select lane from stdin order by lane"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot count rows (count(*)) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select lane from stdin order by lane"
       }
     },
     {
@@ -1085,7 +960,8 @@
       "sql": "select id, sum(n) from stdin where title ~ 'f' group by id",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot match a regular expression with ~ in this version: regexp_matches(a, b) is another way to write a ~ b. After that, quern cannot group rows (GROUP BY) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select id from stdin where regexp_matches(title, 'f') order by id"
+        "message": "quern cannot match a regular expression with ~ in this version: regexp_matches(a, b) is another way to write a ~ b",
+        "hint": "select id, sum(n) from stdin where regexp_matches(title, 'f') group by id"
       }
     },
     {
@@ -1393,57 +1269,6 @@
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern cannot calculate (abs) in this version: use jq or DuckDB"
-      }
-    },
-    {
-      "name": "function-max",
-      "input": "tasks",
-      "sql": "select max(n) from stdin",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot compute one value from many rows (max) in this version: order by n limit 1 puts the row with the smallest n first, and order by n desc limit 1 the one with the largest. For the value alone, use jq or DuckDB"
-      }
-    },
-    {
-      "name": "function-sum",
-      "input": "tasks",
-      "sql": "select sum(n) from stdin",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot compute one value from many rows (sum) in this version: use jq or DuckDB"
-      }
-    },
-    {
-      "name": "count-of-a-constant",
-      "input": "tasks",
-      "sql": "select count(1) from stdin where lane = 'ready'",
-      "try": [
-        "select 1 from stdin where lane = 'ready' limit 1"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot count rows (count(1)) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 1 of 5, cut by limit 1\", after: select 1 from stdin where lane = 'ready' limit 1"
-      }
-    },
-    {
-      "name": "count-of-nothing",
-      "input": "tasks",
-      "sql": "select count() from stdin",
-      "try": [
-        "select 1 from stdin limit 1"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot count rows (count()) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 1 of 5, cut by limit 1\", after: select 1 from stdin limit 1"
-      }
-    },
-    {
-      "name": "count-of-a-column",
-      "input": "tasks",
-      "sql": "select count(n) from stdin",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot compute one value from many rows (count) in this version: the line \"rows:\" on stderr has the number of rows that a query finds, as \"rows: 3 (read 10)\". where n is not null finds the rows that count(n) counts"
       }
     },
     {

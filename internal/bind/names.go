@@ -157,6 +157,15 @@ var sqlValues = []string{"current_date", "current_time", "current_timestamp", "l
 
 // single binds a name alone.
 func (b *binder) single(name ast.Ident) (plan.Expr, error) {
+	if g := b.agg; g != nil && g.having && !b.src.Open {
+		// In HAVING a name is a column that the query groups by, then an alias, and
+		// only then any other column.
+		if col, _ := b.column(name, name.Span); col == nil || g.placeOf(col) < 0 {
+			if x, err := b.alias(name); x != nil || err != nil {
+				return x, err
+			}
+		}
+	}
 	if !b.src.Open {
 		if col, err := b.column(name, name.Span); err != nil {
 			return nil, err
@@ -274,10 +283,27 @@ func (b *binder) lastAlias(name ast.Ident, is func(alias string) bool) (plan.Exp
 	}
 	for _, o := range slices.Backward(b.outputs) {
 		if o.isAlias && is(o.name) {
-			return o.expr, nil
+			return b.aliased(o)
 		}
 	}
 	return nil, nil
+}
+
+// aliased returns the expression that the alias of o stands for where its name
+// is used. A query that groups binds it again there, because it reads a row of
+// the input in WHERE, in GROUP BY and inside an aggregate, and a group anywhere
+// else. Inside its own expression the name is no alias.
+func (b *binder) aliased(o output) (plan.Expr, error) {
+	if b.agg == nil || o.written == nil {
+		return o.expr, nil
+	}
+	if slices.Contains(b.aliasing, o.name) {
+		return nil, nil
+	}
+	b.aliasing = append(b.aliasing, o.name)
+	x, err := b.operand(o.written)
+	b.aliasing = b.aliasing[:len(b.aliasing)-1]
+	return x, err
 }
 
 // output returns the column of the result that `x` or `alias.x` in ORDER BY

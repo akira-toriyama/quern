@@ -67,7 +67,8 @@ func newReads(q *ast.Query, table string) *reads {
 	for _, o := range q.OrderBy {
 		r.expr(o.Expr)
 	}
-	for _, x := range []ast.Expr{q.Where, q.Limit, q.Offset} {
+	r.exprs(q.GroupBy...)
+	for _, x := range []ast.Expr{q.Where, q.Having, q.Limit, q.Offset} {
 		if x != nil {
 			r.expr(x)
 		}
@@ -133,6 +134,12 @@ func (r *reads) expr(e ast.Expr) {
 		r.expr(e.X)
 	case *ast.Call:
 		r.exprs(e.Args...)
+		for _, o := range e.OrderBy {
+			r.expr(o.Expr)
+		}
+		if e.Filter != nil {
+			r.expr(e.Filter)
+		}
 	default:
 		r.all, r.row = true, true
 	}

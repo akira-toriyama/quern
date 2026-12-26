@@ -22,15 +22,33 @@ import (
 // asks for.
 func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 	f, ok := b.funcs.Lookup(e.Name.Name)
-	if !ok {
+	switch {
+	case !ok:
 		return nil, b.unknownFunction(e)
+	case b.funcs.Aggregate(f):
+		return b.aggregate(e, f)
+	case e.Star || e.Distinct || len(e.OrderBy) > 0 || e.Filter != nil:
+		return nil, b.notAggregate(e, f)
 	}
+	args, impl, err := b.arguments(e, f)
+	if err != nil {
+		return nil, err
+	}
+	if impl.Scalar == nil {
+		return nil, diag.Errorf(diag.Internal, "%s is in no aggregate family and is bound to no scalar function", f.Name).At(e.Span)
+	}
+	return &plan.Call{Span: e.Span, Func: f, Impl: impl, Args: args}, nil
+}
+
+// arguments binds the arguments of the call e of f, and f to them. Each argument
+// comes back with the type that f asks for.
+func (b *binder) arguments(e *ast.Call, f *fn.Func) ([]plan.Expr, *fn.Impl, error) {
 	args := make([]plan.Expr, len(e.Args))
 	operands := make([]fn.Operand, len(e.Args))
 	for i, arg := range e.Args {
 		x, err := b.operand(arg)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		args[i], operands[i] = x, fn.Operand{Type: x.Type(), Null: nullConstant(x), Inferred: inferred(x)}
 		if c, ok := x.(*plan.Const); ok {
@@ -43,23 +61,20 @@ func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 		if err := b.timeAmongMixed(e.Span, f.Name, side{args[1], e.Args[1]}, side{args[0], e.Args[0]}, func(sought string) string {
 			return f.Name + "(" + textOf(b.sql, e.Args[0].Pos()) + ", " + sought + ")"
 		}); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	impl, err := f.Bind(operands)
 	if err != nil {
-		return nil, b.mistake(e, f, operands, err)
-	}
-	if impl.Scalar == nil {
-		return nil, cannot(e.Span, "group rows ("+f.Name+")", elsewhere)
+		return nil, nil, b.mistake(e, f, operands, err)
 	}
 	if len(impl.Params) != len(args) {
-		return nil, diag.Errorf(diag.Internal, "%s is bound to %d parameters for %d arguments", f.Name, len(impl.Params), len(args)).At(e.Span)
+		return nil, nil, diag.Errorf(diag.Internal, "%s is bound to %d parameters for %d arguments", f.Name, len(impl.Params), len(args)).At(e.Span)
 	}
 	for i, to := range impl.Params {
 		x, err := b.convert(args[i], to, nil)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if cast, ok := x.(*plan.Cast); ok && cast.Implicit && impl.AsWritten && to.Kind == value.KindVarchar {
 			cast.AsWritten = true
@@ -70,7 +85,7 @@ func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 		}
 		args[i] = x
 	}
-	return &plan.Call{Span: e.Span, Func: f, Impl: impl, Args: args}, nil
+	return args, impl, nil
 }
 
 // nullConstant reports whether x is a NULL that the plan holds as a constant, a
@@ -121,7 +136,7 @@ func (b *binder) mistake(e *ast.Call, f *fn.Func, operands []fn.Operand, err err
 			// span leaves out.
 			before := e.Args[i-1].Pos().End()
 			comma := before + strings.IndexByte(b.sql[before:], ',')
-			at = diag.Span{Offset: comma, Length: e.Span.End() - len(")") - comma}
+			at = diag.Span{Offset: comma, Length: e.ArgsEnd - len(")") - comma}
 		}
 		out.Hint = rewrite(out.Hint, at, text)
 	}
@@ -186,8 +201,8 @@ func (b *binder) unknownFunction(e *ast.Call) error {
 		}
 	} else if l, ok := fn.Lacking(e.Name.Name); ok {
 		// The advice is about the column of this call, and not about an example.
-		if at := fn.LackingArg(e.Name.Name); at < len(e.Args) && isPlace(e.Args[at]) {
-			return lacking(e.Name, l, textOf(b.sql, e.Args[at].Pos()))
+		if len(e.Args) > 0 && isPlace(e.Args[0]) {
+			return lacking(e.Name, l, textOf(b.sql, e.Args[0].Pos()))
 		}
 	} else if name, ok := b.misspelled(e.Name); ok {
 		err.Hint = rewrite(b.sql, e.Name.Span, name)
@@ -222,8 +237,8 @@ func (b *binder) callAs(template string, e *ast.Call) (string, bool) {
 		return "", false
 	}
 	if strings.Contains(template, "$*") {
-		open := e.Name.Span.End() + strings.IndexByte(b.sql[e.Name.Span.End():e.Span.End()], '(')
-		return strings.ReplaceAll(template, "$*", b.sql[open+1:e.Span.End()-1]), true
+		open := e.Name.Span.End() + strings.IndexByte(b.sql[e.Name.Span.End():e.ArgsEnd], '(')
+		return strings.ReplaceAll(template, "$*", b.sql[open+1:e.ArgsEnd-1]), true
 	}
 	used := 0
 	var out strings.Builder

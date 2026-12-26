@@ -10,6 +10,9 @@
 // An operator is run over all its rows before the next one starts. An
 // expression is first compiled to a function (eval.go), which then runs on each
 // row. One that it cannot run yet is refused with unsupported-syntax.
+//
+// The rows above a plan.Aggregate are its groups (aggregate.go). They come from
+// no single row of the input, so an error there names none.
 package exec
 
 import (
@@ -112,6 +115,7 @@ type run struct {
 	where   *plan.Filter
 	kept    []int
 	null    []int
+	passed  int
 	order   *plan.Sort
 	shown   []int
 	// ofQuery are the errors of constants, which are not about a row.
@@ -129,6 +133,8 @@ func (r *run) node(n plan.Node) (rows, error) {
 		return rows{vals: r.in.Rows}, nil
 	case *plan.Filter:
 		return r.filter(n)
+	case *plan.Aggregate:
+		return r.aggregate(n)
 	case *plan.Project:
 		return r.project(n)
 	case *plan.Sort:
@@ -142,30 +148,58 @@ func (r *run) node(n plan.Node) (rows, error) {
 
 // filter keeps the rows for which the condition is true. It never stops early:
 // the number of rows before a LIMIT is part of the result.
+//
+// The sides of HAVING that are tested before the rows are grouped
+// (plan.Filter.Grouped) are one more side of an AND with the WHERE, as in DuckDB.
+// The notices are still about the WHERE alone: the rows that a NULL dropped are
+// those for which the WHERE itself is NULL, and the rows that passed those for
+// which it is true.
 func (r *run) filter(n *plan.Filter) (rows, error) {
 	in, err := r.node(n.Input)
 	if err != nil {
 		return rows{}, err
 	}
-	cond, err := r.compiler(n.Input).condition(n.Cond)
+	c := r.compiler(n.Input)
+	_, c.ordered = n.Input.(*plan.Aggregate)
+	where, err := c.condition(n.Cond)
 	if err != nil {
 		return rows{}, err
 	}
+	cond := where
+	if n.Grouped != nil {
+		grouped, err := c.condition(n.Grouped)
+		if err != nil {
+			return rows{}, err
+		}
+		cond = eitherFalse(where, grouped)
+	}
 	var kept, null []int
+	passed := 0
 	for i, row := range in.vals {
 		v, err := cond(row)
-		switch {
-		case err != nil:
+		if err != nil {
 			return rows{}, r.inRow(err, in.input(i))
+		}
+		if !v.IsNull() && v.Bool() {
+			kept = append(kept, i)
+			passed++
+			continue
+		}
+		if n.Grouped != nil {
+			if v, err = where(row); err != nil {
+				continue // the other side dropped the row before this one failed
+			}
+		}
+		switch {
 		case v.IsNull():
 			null = append(null, i)
 		case v.Bool():
-			kept = append(kept, i)
+			passed++
 		}
 	}
 	out := in.pick(kept)
-	if _, ok := n.Input.(*plan.Scan); ok {
-		r.where, r.kept, r.null = n, out.from, null
+	if _, ok := n.Input.(*plan.Scan); ok && !n.Having {
+		r.where, r.kept, r.null, r.passed = n, out.from, null, passed
 	}
 	return out, nil
 }
@@ -262,16 +296,24 @@ func (r *run) limit(n *plan.Limit) (rows, error) {
 }
 
 // inRow adds the number of the row that a value failed in to an error of
-// evaluating an expression. at counts from 0, and the message from 1.
+// evaluating an expression. at counts from 0, and the message from 1. Above a
+// plan.Aggregate it is noRow, and the message names none: the value is that of a
+// group.
 func (r *run) inRow(err error, at int) error {
 	de, ok := errors.AsType[*diag.Error](err)
 	if !ok {
+		if at == noRow {
+			return diag.Errorf(diag.Internal, "%v", err)
+		}
 		return diag.Errorf(diag.Internal, "row %d of the input: %v", at+1, err)
 	}
 	r.failedInRow = de.Kind != diag.Internal
 	if de.Kind == diag.SQLSyntax || slices.Contains(r.ofQuery, err) {
 		// The query is wrong, and not the row: a pattern of LIKE, or a constant
 		// that does not convert.
+		return de
+	}
+	if at == noRow {
 		return de
 	}
 	located := *de

@@ -48,9 +48,53 @@ type Scan struct {
 
 // Filter keeps the rows for which Cond is true, and drops those for which it
 // is false or NULL.
+//
+// A Filter over a Scan is the WHERE, and Grouped are then the sides of HAVING
+// that read what the query groups by and no aggregate, written for a row of the
+// input: DuckDB tests them with the WHERE, before it groups. A row passes if
+// both are true. Without a WHERE, Cond has those sides and Having is set.
+//
+// A Filter over an Aggregate is the rest of HAVING, with Having set. The sides
+// of its ANDs are in the order in which DuckDB tests them, and the first one
+// that is not true drops the group.
 type Filter struct {
-	Input Node
-	Cond  Expr
+	Input   Node
+	Cond    Expr
+	Grouped Expr
+	Having  bool
+}
+
+// Aggregate makes one row for each group of the rows of its input: the rows for
+// which every expression of Groups gives the same value, where two NULLs are the
+// same. The row has the values of Groups and then the results of Calls. The
+// groups keep the order in which the input has their first rows.
+//
+// Without Groups all the rows are one group, and there is one row even if the
+// input has none.
+type Aggregate struct {
+	Input  Node
+	Groups []Expr
+	Calls  []AggCall
+	// Names are the names of the columns, which are for a message only.
+	Names []string
+}
+
+// AggCall is one call of an aggregate. Its expressions read a row of the input
+// of the Aggregate.
+type AggCall struct {
+	Span diag.Span
+	Func *fn.Func
+	// Impl is what Func bound to, and Args have the types that it asks for.
+	Impl *fn.Impl
+	Args []Expr
+	// Distinct says that rows whose Args are the same values count once.
+	Distinct bool
+	// Filter is the condition of FILTER, or nil. Only rows for which it is true
+	// count.
+	Filter Expr
+	// OrderBy is the order in which the rows of a group are given to the
+	// aggregate. Without it, that is the order of the input.
+	OrderBy []SortKey
 }
 
 // Sort orders the rows by Keys, the first key first. Rows that compare equal
@@ -100,6 +144,25 @@ func (n *Scan) Columns() []value.Field { return n.Cols }
 // Columns returns the input's columns: a filter changes no column.
 func (n *Filter) Columns() []value.Field { return n.Input.Columns() }
 
+// Columns returns one column for each group and then one for each call.
+func (n *Aggregate) Columns() []value.Field {
+	cols := make([]value.Field, 0, len(n.Groups)+len(n.Calls))
+	for i, g := range n.Groups {
+		cols = append(cols, value.Field{Name: n.name(i), Type: g.Type()})
+	}
+	for i, c := range n.Calls {
+		cols = append(cols, value.Field{Name: n.name(len(n.Groups) + i), Type: c.Impl.Result})
+	}
+	return cols
+}
+
+func (n *Aggregate) name(i int) string {
+	if i < len(n.Names) {
+		return n.Names[i]
+	}
+	return ""
+}
+
 // Columns returns the input's columns: a sort changes no column.
 func (n *Sort) Columns() []value.Field { return n.Input.Columns() }
 
@@ -115,11 +178,12 @@ func (n *Project) Columns() []value.Field {
 	return cols
 }
 
-func (*Scan) node()    {}
-func (*Filter) node()  {}
-func (*Sort) node()    {}
-func (*Limit) node()   {}
-func (*Project) node() {}
+func (*Scan) node()      {}
+func (*Filter) node()    {}
+func (*Aggregate) node() {}
+func (*Sort) node()      {}
+func (*Limit) node()     {}
+func (*Project) node()   {}
 
 // Expr is a typed expression over one input row.
 type Expr interface {

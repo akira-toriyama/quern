@@ -103,6 +103,17 @@ var replacements = byName(
 	other("typeof", "json_type(json)", true, "gives the type that the value has in JSON, such as VARCHAR or OBJECT, and not the type of a column"),
 	other("pg_typeof", "json_type(json)", true, "gives the type that the value has in JSON, such as VARCHAR or OBJECT, and not the type of a column"),
 
+	// Aggregates, under the other names that DuckDB has for a function.
+	renamed("argmax", "arg_max(value, order)", true),
+	renamed("argmin", "arg_min(value, order)", true),
+	renamed("array_agg", "list(value)", true),
+	renamed("countif", "count_if(condition)", true),
+	renamed("group_concat", "string_agg(value, separator)", true),
+	renamed("listagg", "string_agg(value, separator)", true),
+	renamed("max_by", "arg_max(value, order)", true),
+	renamed("mean", "avg(number)", true),
+	renamed("min_by", "arg_min(value, order)", true),
+
 	// Regular expressions. In DuckDB 2.0.1 a part that matches is enough for ~, as
 	// in PostgreSQL.
 	other("regexp_full_match", "regexp_matches(text, '^(?:pattern)$')", true, "matches the whole text because of the ^ and the $ around the pattern"),
@@ -172,13 +183,11 @@ type Lack struct {
 
 // What to do instead, for more than one function.
 const (
-	noChoice  = "coalesce(a, b) puts b in place of a NULL. For any other choice, " + diag.Elsewhere
-	noClock   = "write the day itself, as in due < '2026-12-31'"
-	noLength  = "date_diff('day', {due}, '2026-12-31') counts the days between two dates. To move a date by some days, " + diag.Elsewhere
-	noJSON    = "print the values as columns, or use jq to build JSON"
-	oneValue  = "compute one value from many rows"
-	noCount   = `the line "rows:" on stderr has the number of rows that a query finds, as "rows: 3 (read 10)"`
-	noExtreme = "order by {n} limit 1 puts the row with the smallest {n} first, and order by {n} desc limit 1 the one with the largest. For the value alone, " + diag.Elsewhere
+	noChoice = "coalesce(a, b) puts b in place of a NULL. For any other choice, " + diag.Elsewhere
+	noClock  = "write the day itself, as in due < '2026-12-31'"
+	noLength = "date_diff('day', {due}, '2026-12-31') counts the days between two dates. To move a date by some days, " + diag.Elsewhere
+	noJSON   = "print the values as columns, or use jq to build JSON"
+	noFirst  = "any_value(value) takes the first value that is not NULL, and arg_max(value, order) the value of the row with the largest order"
 )
 
 // lacks has the functions that a query is most likely to call and that quern has
@@ -198,15 +207,7 @@ var lacks = map[string]Lack{
 	"json_array": {"build JSON", noJSON, true}, "json_group_array": {"build JSON", noJSON, true}, "json_group_object": {"build JSON", noJSON, true},
 	"struct_pack": {"build JSON", noJSON, true}, "json_build_object": {"build JSON", noJSON, false},
 
-	"count":    {oneValue, noCount + ". where {a} is not null finds the rows that count({a}) counts", true},
-	"count_if": {oneValue, noCount, true},
-	"min":      {oneValue, noExtreme, true}, "max": {oneValue, noExtreme, true},
-	"arg_min": {oneValue, noExtreme, true}, "arg_max": {oneValue, noExtreme, true}, "min_by": {oneValue, noExtreme, true}, "max_by": {oneValue, noExtreme, true},
-	"sum": {oneValue, diag.Elsewhere, true}, "avg": {oneValue, diag.Elsewhere, true}, "mean": {oneValue, diag.Elsewhere, true},
-	"median": {oneValue, diag.Elsewhere, true}, "any_value": {oneValue, diag.Elsewhere, true}, "first": {oneValue, diag.Elsewhere, true},
-	"last": {oneValue, diag.Elsewhere, true}, "list": {oneValue, diag.Elsewhere, true}, "array_agg": {oneValue, diag.Elsewhere, true},
-	"string_agg": {oneValue, diag.Elsewhere, true}, "group_concat": {oneValue, diag.Elsewhere, true}, "listagg": {oneValue, diag.Elsewhere, true},
-	"bool_and": {oneValue, diag.Elsewhere, true}, "bool_or": {oneValue, diag.Elsewhere, true},
+	"first": {"take the value of the first or the last row of a group", noFirst, true}, "last": {"take the value of the first or the last row of a group", noFirst, true},
 
 	"round": {"calculate", diag.Elsewhere, true}, "abs": {"calculate", diag.Elsewhere, true}, "floor": {"calculate", diag.Elsewhere, true},
 	"ceil": {"calculate", diag.Elsewhere, true}, "ceiling": {"calculate", diag.Elsewhere, true}, "trunc": {"calculate", diag.Elsewhere, true},
@@ -243,15 +244,4 @@ func (l Lack) For(arg string) string {
 		}
 		rest = tail
 	}
-}
-
-// LackingArg returns the index of the argument that the advice for the function
-// name is about: the first one, or the second one where the value to return goes
-// first, as in arg_max(id, n).
-func LackingArg(name string) int {
-	switch strings.ToLower(name) {
-	case "arg_min", "arg_max", "min_by", "max_by":
-		return 1
-	}
-	return 0
 }

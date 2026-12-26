@@ -25,7 +25,9 @@ func TestReplacements_run(t *testing.T) {
 		callColumns[word] = callColumns["day"]
 		defer delete(callColumns, word)
 	}
-	for _, word := range []string{"start", "length"} {
+	callColumns["condition"] = callColumn{value.BooleanType, value.Boolean(true)}
+	defer delete(callColumns, "condition")
+	for _, word := range []string{"start", "length", "ordering", "number"} {
 		callColumns[word] = callColumn{value.BigIntType, value.BigInt(1)}
 		defer delete(callColumns, word)
 	}
@@ -40,7 +42,9 @@ func TestReplacements_run(t *testing.T) {
 		if r.Use == "list[n]" {
 			continue // no call
 		}
-		if _, _, err := runCall(t, strings.TrimPrefix(r.Use, "not ")); err != nil {
+		// ORDER is a keyword, and the separator of string_agg is no column.
+		use := strings.NewReplacer(", order)", ", ordering)", "string_agg(value, separator)", "string_agg(value, ',')").Replace(r.Use)
+		if _, _, err := evalCall(t, strings.TrimPrefix(use, "not "), callColumns); err != nil {
 			t.Errorf("%s: %s does not run: %v", name, r.Use, err)
 		}
 	}
@@ -97,10 +101,5 @@ func TestLack_For(t *testing.T) {
 	}
 	if got, want := add.For(""), "date_diff('day', due, '2026-12-31') counts"; !strings.HasPrefix(got, want) {
 		t.Errorf("For() = %s, want it to start with %s", got, want)
-	}
-	for name, want := range map[string]int{"age": 0, "ARG_MIN": 1, "arg_max": 1, "max": 0} {
-		if got := LackingArg(name); got != want {
-			t.Errorf("LackingArg(%s) = %d, want %d", name, got, want)
-		}
 	}
 }

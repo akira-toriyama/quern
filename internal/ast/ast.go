@@ -10,8 +10,9 @@
 //
 // The tree records what was written and decides nothing: whether a name is a
 // column or a table, which type a number has and whether a function exists are
-// the binder's questions. The nodes are the ones the first stage of quern's
-// SQL needs (select, where, order by, limit); a later stage adds its own.
+// the binder's questions. The nodes are the ones the first two stages of
+// quern's SQL need (select, where, group by, having, order by, limit); a later
+// stage adds its own.
 package ast
 
 import "github.com/akira-toriyama/quern/internal/diag"
@@ -26,7 +27,15 @@ type Query struct {
 	// From is the one table the query reads, or nil when FROM is absent.
 	From *TableRef
 	// Where is the condition after WHERE, or nil.
-	Where   Expr
+	Where Expr
+	// GroupBy are the entries of GROUP BY. GroupByAll is GROUP BY ALL, which has
+	// no entries: the binder finds what it groups by. Grouping is the span of the
+	// clause, from GROUP on, and its Length is 0 without one.
+	GroupBy    []Expr
+	GroupByAll bool
+	Grouping   diag.Span
+	// Having is the condition after HAVING, or nil.
+	Having  Expr
 	OrderBy []OrderItem
 	// Limit and Offset are the expressions after LIMIT and OFFSET, or nil.
 	Limit  Expr
@@ -67,9 +76,11 @@ const (
 
 // OrderItem is one entry of ORDER BY.
 type OrderItem struct {
-	Span  diag.Span
-	Expr  Expr
-	Desc  bool
+	Span diag.Span
+	Expr Expr
+	Desc bool
+	// Asc says that ASC is written, which only the name of a column shows.
+	Asc   bool
 	Nulls NullsOrder
 }
 
@@ -282,11 +293,25 @@ type Cast struct {
 	Try  bool
 }
 
-// Call is a function call: `coalesce(a, b)`.
+// Call is a function call: `coalesce(a, b)`. What follows is only there in a
+// call of an aggregate, but the parser does not know which function is one:
+//
+//   - Star is the `*` of `count(*)`, which stands in the place of the arguments.
+//   - Distinct is DISTINCT in front of the arguments: `count(distinct lane)`.
+//   - OrderBy are the entries of the ORDER BY after them: `list(id order by due)`.
+//   - Filter is the condition of the `filter (where …)` after the call, or nil.
+//
+// Span holds all of it. ArgsEnd is the offset after the parenthesis that closes
+// the arguments, where the Span of a call without a FILTER ends.
 type Call struct {
-	Span diag.Span
-	Name Ident
-	Args []Expr
+	Span     diag.Span
+	Name     Ident
+	Args     []Expr
+	Star     bool
+	Distinct bool
+	OrderBy  []OrderItem
+	Filter   Expr
+	ArgsEnd  int
 }
 
 // Pos returns the node's span.

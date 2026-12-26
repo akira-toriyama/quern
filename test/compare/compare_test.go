@@ -130,7 +130,7 @@ func TestQuern(t *testing.T) {
 	}{
 		{name: "a result", sql: "select id, n from stdin", want: Output{Columns: []string{"id", "n"}, Rows: [][]string{{`a\tb`, `\N`}, {"c", "[1,2]"}}}},
 		{name: "an error", sql: "select x from stdin", want: Output{Kind: "column-not-found"}},
-		{name: "SQL that quern cannot run", sql: "select count(*) from stdin", want: Output{Kind: "unsupported-syntax"}},
+		{name: "SQL that quern cannot run", sql: "select count(*) over () from stdin", want: Output{Kind: "unsupported-syntax"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

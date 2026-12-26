@@ -25,9 +25,19 @@ func (b *binder) expr(e ast.Expr) (plan.Expr, error) {
 // the type of what it is compared or mixed with. No plan keeps that type: the
 // caller converts the Const (convert), or calls expr instead.
 func (b *binder) operand(e ast.Expr) (plan.Expr, error) {
+	above := b.agg != nil && b.agg.above
+	if above {
+		if x := b.group(e); x != nil {
+			return x, nil
+		}
+	}
 	switch e := e.(type) {
 	case *ast.ColumnRef:
-		return b.ref(e)
+		x, err := b.ref(e)
+		if err != nil || !above {
+			return x, err
+		}
+		return b.lifted(x, e.Span)
 	case *ast.Field:
 		x, err := b.expr(e.X)
 		if err != nil {

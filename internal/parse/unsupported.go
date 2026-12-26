@@ -17,11 +17,11 @@ const input = "stdin"
 
 // clauseRank holds the clauses this package reads. A clause goes before the
 // ones of a higher rank. OFFSET and LIMIT may stand in either order.
-var clauseRank = map[string]int{"from": 0, "where": 1, "order": 2, "limit": 3, "offset": 3}
+var clauseRank = map[string]int{"from": 0, "where": 1, "group": 2, "having": 3, "order": 4, "limit": 5, "offset": 5}
 
 // laterClauses are the first words of the clauses that this package does not
 // read: laterClause has their errors.
-var laterClauses = words("group having window qualify using union except intersect fetch")
+var laterClauses = words("window qualify using union except intersect fetch")
 
 // joinWords are the words that can start a join.
 var joinWords = words("join left right full inner cross natural positional asof semi anti")
@@ -81,7 +81,7 @@ var ownSyntax = map[string][2]string{
 	"exists":  {"run a query inside a query (EXISTS)", insideAnother},
 	"extract": {"take a part out of a date (EXTRACT)", datePart}, "position": {"find the place of a part of a text (POSITION)", "contains(text, part) tells whether the text has it"},
 	"overlay": {"write over a part of a text (OVERLAY)", "replace(text, part, new) puts a text in place of another"},
-	"row":     {"make a row of values (ROW)", rowOfValues}, "grouping": {"group rows (GROUPING)", elsewhere}, "grouping_id": {"group rows (GROUPING_ID)", elsewhere},
+	"row":     {"make a row of values (ROW)", rowOfValues}, "grouping": {"tell apart the ways in which ROLLUP groups (GROUPING)", elsewhere}, "grouping_id": {"tell apart the ways in which ROLLUP groups (GROUPING_ID)", elsewhere},
 	"columns":  {"choose columns by a pattern (COLUMNS)", "write the columns one by one. select * from stdin limit 1 shows their names"},
 	"interval": {"calculate with a length of time (INTERVAL)", timeSpan}, "struct": {"make an object (STRUCT)", makeJSON}, "tuple": {"make an object (TUPLE)", makeJSON}, "union": {"make a value of the type UNION", elsewhere},
 	"operator": {"name an operator (OPERATOR)", "write the operator alone, as in a = b"}, "array": {"make a list (ARRAY)", makeList}, "unnest": {noUnnest, anyList}, "unpack": {"spread a list over several arguments (UNPACK)", "write the arguments one by one"},
@@ -104,8 +104,7 @@ const (
 // call.
 var afterCall = map[string][2]string{
 	"over":   {"compare a row with the rows around it (OVER)", aroundIt},
-	"filter": {"count or add up some of the rows (FILTER)", `run one query for each condition: the line "rows:" on stderr has the number of rows that it finds`},
-	"within": {"group rows (WITHIN GROUP)", elsewhere}, "export_state": {"group rows (EXPORT_STATE)", elsewhere},
+	"within": {"sort the rows of a group after the call (WITHIN GROUP)", "write the ORDER BY inside the call, as in list(id order by due)"}, "export_state": {"keep the state of an aggregate (EXPORT_STATE)", elsewhere},
 }
 
 func words(list string) map[string]bool {

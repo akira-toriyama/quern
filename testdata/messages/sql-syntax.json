@@ -15,6 +15,53 @@
         "window": "side",
         "by": "lee"
       }
+    ],
+    "tasks": [
+      {
+        "id": "a",
+        "lane": "ready",
+        "title": "fix",
+        "n": 2,
+        "meta": {
+          "owner": "kim",
+          "size": 3
+        },
+        "tags": [
+          "web"
+        ],
+        "labels": [
+          {
+            "name": "bug"
+          }
+        ],
+        "due": "2026-12-20"
+      },
+      {
+        "id": "b",
+        "lane": null,
+        "title": "xfix",
+        "n": null,
+        "meta": {
+          "owner": null,
+          "size": 1
+        },
+        "tags": null,
+        "labels": [],
+        "due": null
+      },
+      {
+        "id": "c",
+        "lane": "done",
+        "title": "",
+        "n": 5,
+        "meta": {
+          "owner": "lee",
+          "size": 2
+        },
+        "tags": [],
+        "labels": null,
+        "due": "2026-12-14"
+      }
     ]
   },
   "cases": [
@@ -227,7 +274,7 @@
       "sql": "select id from stdin wher id = 'a'",
       "error": {
         "kind": "sql-syntax",
-        "message": "expected WHERE, ORDER BY, LIMIT or the end of the query after `stdin wher`, found `id`. `wher` is close to WHERE",
+        "message": "expected WHERE, GROUP BY, ORDER BY, LIMIT or the end of the query after `stdin wher`, found `id`. `wher` is close to WHERE",
         "hint": "select id from stdin where id = 'a'"
       }
     },
@@ -247,7 +294,7 @@
       "sql": "select id from stdin limt 5",
       "error": {
         "kind": "sql-syntax",
-        "message": "expected WHERE, ORDER BY, LIMIT or the end of the query after `stdin limt`, found `5`. `limt` is close to LIMIT",
+        "message": "expected WHERE, GROUP BY, ORDER BY, LIMIT or the end of the query after `stdin limt`, found `5`. `limt` is close to LIMIT",
         "hint": "select id from stdin limit 5"
       }
     },
@@ -451,7 +498,7 @@
       "sql": "select id from stdin and id = 'a'",
       "error": {
         "kind": "sql-syntax",
-        "message": "expected WHERE, ORDER BY, LIMIT or the end of the query after `from stdin`, found `and`"
+        "message": "expected WHERE, GROUP BY, ORDER BY, LIMIT or the end of the query after `from stdin`, found `and`"
       }
     },
     {
@@ -580,6 +627,96 @@
       "error": {
         "kind": "sql-syntax",
         "message": "a query starts with SELECT, not with `.`: quern reads SQL and not a filter of jq, as in select id from stdin where id = 'a'"
+      }
+    },
+    {
+      "name": "aggregate-in-where",
+      "input": "tasks",
+      "sql": "select id from stdin where count(*) > 1",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "WHERE is tested for each row, before the rows are grouped, so it cannot hold an aggregate (count): test the aggregate in HAVING"
+      }
+    },
+    {
+      "name": "column-outside-group-by",
+      "input": "tasks",
+      "sql": "select lane, id from stdin group by lane",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the query does not group by id, so it has no single value for a group: add it to GROUP BY, or take one of its values with any_value(id)"
+      }
+    },
+    {
+      "name": "column-beside-an-aggregate",
+      "input": "tasks",
+      "sql": "select id, count(*) from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the query makes one row out of all, with an aggregate, and id has no single value for it: take one of its values with any_value(id), or add GROUP BY id for a row for each of them"
+      }
+    },
+    {
+      "name": "column-outside-group-by-all",
+      "input": "tasks",
+      "sql": "select lane, count(*) from stdin group by all order by id",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "GROUP BY ALL groups by the items of the select list, and id is not one of them, so it has no single value for a group: add it to the select list, or take one of its values with any_value(id)"
+      }
+    },
+    {
+      "name": "aggregate-in-group-by",
+      "input": "tasks",
+      "sql": "select lane from stdin group by count(*)",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "GROUP BY cannot group by an aggregate (count), which is computed from the groups: group by a column or by an expression of a row"
+      }
+    },
+    {
+      "name": "aggregate-in-an-aggregate",
+      "input": "tasks",
+      "sql": "select max(count(*)) from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "an aggregate cannot hold another one (count): quern has no subquery to compute the inner one first"
+      }
+    },
+    {
+      "name": "aggregate-in-filter",
+      "input": "tasks",
+      "sql": "select count(*) filter (where max(n) > 1) from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the FILTER of an aggregate is tested for each row, so it cannot hold an aggregate (max): test a column there"
+      }
+    },
+    {
+      "name": "distinct-in-a-function",
+      "input": "tasks",
+      "sql": "select lower(distinct lane) from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "lower computes a value for each row, and only an aggregate, which computes one from many rows, takes DISTINCT: write the call without it"
+      }
+    },
+    {
+      "name": "star-in-a-function",
+      "input": "tasks",
+      "sql": "select lower(*) from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "lower takes values, and * is all the columns of a row: only count(*) takes it, to count the rows"
+      }
+    },
+    {
+      "name": "order-by-a-text-in-an-aggregate",
+      "input": "tasks",
+      "sql": "select list(id order by 'a') from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "ORDER BY 'a' does nothing: inside an aggregate it takes what to sort the rows of a group by, as in list(id order by due)"
       }
     }
   ]

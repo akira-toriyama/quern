@@ -107,12 +107,58 @@ func dump(q *plan.Query) string {
 			out = append(out, "sort "+strings.Join(keys, ", "))
 			node = n.Input
 		case *plan.Filter:
-			out = append(out, "where "+dumpExpr(n.Cond))
+			word := "where "
+			if n.Having {
+				word = "having "
+			}
+			text := word + dumpExpr(n.Cond)
+			if n.Grouped != nil {
+				text += " having " + dumpExpr(n.Grouped)
+			}
+			out = append(out, text)
+			node = n.Input
+		case *plan.Aggregate:
+			var groups, calls []string
+			for _, g := range n.Groups {
+				groups = append(groups, dumpExpr(g))
+			}
+			for _, c := range n.Calls {
+				calls = append(calls, dumpAggCall(c))
+			}
+			out = append(out, "group "+strings.Join(groups, ", ")+": "+strings.Join(calls, ", "))
 			node = n.Input
 		default:
 			return fmt.Sprintf("%T", n)
 		}
 	}
+}
+
+// dumpAggCall prints an aggregate as name(distinct args order keys filter cond).
+func dumpAggCall(c plan.AggCall) string {
+	var b strings.Builder
+	b.WriteString(c.Func.Name + "(")
+	if c.Distinct {
+		b.WriteString("distinct ")
+	}
+	for i, arg := range c.Args {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(dumpExpr(arg))
+	}
+	for i, k := range c.OrderBy {
+		b.WriteString(map[bool]string{true: " order ", false: ", "}[i == 0] + dumpExpr(k.Expr))
+		if k.Desc {
+			b.WriteString(" desc")
+		}
+		if k.NullsFirst {
+			b.WriteString(" nulls first")
+		}
+	}
+	if c.Filter != nil {
+		b.WriteString(" filter " + dumpExpr(c.Filter))
+	}
+	return b.String() + "):" + c.Impl.Result.String()
 }
 
 var compareText = map[plan.CompareOp]string{
@@ -624,6 +670,9 @@ func TestReads(t *testing.T) {
 		{"select stdin from stdin", all},
 		{"select coalesce(id, T) from stdin as t", all},
 		{"select id from stdin order by stdin", all},
+		{"select a, count(b) from stdin group by a, c having max(d) > e order by min(f)", []string{"a", "b", "f", "a", "c", "d", "e"}},
+		{"select list(a order by b desc) filter (where c > d) from stdin group by all", []string{"a", "b", "c", "d"}},
+		{"select count(*) from stdin", []string{}},
 	}
 	for _, c := range cases {
 		t.Run(c.sql, func(t *testing.T) {

@@ -31,8 +31,7 @@
     "name": "null-is-no-rows",
     "input": null,
     "sql": "select count(*) as n from stdin",
-    "expect": "unsupported",
-    "then": "differs: D-001",
+    "expect": "differs: D-001",
     "returns": {"columns": ["n"], "rows": [[0]]}
   },
   {
@@ -116,8 +115,7 @@
       {"id": "b", "lane": "done", "repos": [], "updated": "2026-12-15T09:00:00+09:00"}
     ],
     "sql": "select lane, count(*) as n from stdin group by lane",
-    "expect": "unsupported",
-    "then": "differs: D-007",
+    "expect": "differs: D-007",
     "returns": {"columns": ["lane", "n"], "rows": [["ready", 1], ["done", 1]]}
   },
   {
@@ -202,8 +200,7 @@
     "name": "large-ids-are-counted",
     "input": [{"id": 18446744073709551617, "x": 1}, {"id": 18446744073709551616, "x": 2}, {"id": 5, "x": 3}],
     "sql": "select count(distinct id) as n from stdin",
-    "expect": "unsupported",
-    "then": "differs: D-011",
+    "expect": "differs: D-011",
     "returns": {"columns": ["n"], "rows": [[3]]}
   },
   {
@@ -224,8 +221,7 @@
     "name": "rows-with-keys-of-their-own",
     "input": "parity/inputs/own-keys.json",
     "sql": "select type, count(*) as n from stdin group by type order by type",
-    "expect": "unsupported",
-    "then": "differs: D-012",
+    "expect": "differs: D-012",
     "returns": {"columns": ["type", "n"], "rows": [["t0", 10], ["t1", 10], ["t2", 10]]}
   },
   {
@@ -267,8 +263,7 @@
     "name": "mixed-types-max",
     "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
     "sql": "select max(port) as m from stdin",
-    "expect": "unsupported",
-    "then": "differs: D-013",
+    "expect": "differs: D-013",
     "returns": {"columns": ["m"], "rows": [["\"http\""]]}
   },
   {
@@ -289,8 +284,7 @@
     "name": "mixed-types-distinct",
     "input": [{"v": 10}, {"v": "10"}, {"v": 10.0}],
     "sql": "select count(distinct v) as n from stdin",
-    "expect": "unsupported",
-    "then": "differs: D-013",
+    "expect": "differs: D-013",
     "returns": {"columns": ["n"], "rows": [[2]]}
   },
   {
@@ -526,8 +520,7 @@
     "name": "mixed-types-null-inside-a-value-is-not-the-max",
     "input": [{"id": 1, "v": {"o": null}}, {"id": 2, "v": "s"}, {"id": 3, "v": {"o": "x"}}],
     "sql": "select max(v.o) as m from stdin",
-    "expect": "unsupported",
-    "then": "differs: D-013",
+    "expect": "differs: D-013",
     "returns": {"columns": ["m"], "rows": [["\"x\""]]}
   },
   {
@@ -707,24 +700,21 @@
     "name": "arrays-one-after-another-counted",
     "input": "parity/inputs/arrays.json",
     "sql": "select count(*) as rows from stdin",
-    "expect": "unsupported",
-    "then": "differs: D-016",
+    "expect": "differs: D-016",
     "returns": {"columns": ["rows"], "rows": [[4]]}
   },
   {
     "name": "array-cut-off-after-a-comma",
     "input": "parity/inputs/cut-off.json",
     "sql": "select count(*) as n from stdin",
-    "expect": "unsupported",
-    "then": "differs: D-017",
+    "expect": "differs: D-017",
     "error": "input-parse"
   },
   {
     "name": "byte-order-mark-before-an-array",
     "input": "parity/inputs/bom.json",
     "sql": "select count(*) as n from stdin",
-    "expect": "unsupported",
-    "then": "differs: D-018",
+    "expect": "differs: D-018",
     "returns": {"columns": ["n"], "rows": [[2]]}
   },
   {
