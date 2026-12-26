@@ -55,9 +55,13 @@ jobs:
       - name: GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
-          # Pin the GoReleaser tool to the v2 line (never `latest`) so a major
-          # bump can't silently change the release build.
-          version: "~> 2"
+          # The one place that names the version of GoReleaser: build.yml's
+          # release-dryrun and scripts/check.sh read this line through
+          # scripts/goreleaser.sh, so the dry runs build with the release's
+          # GoReleaser. An exact version, so that no new one changes the release
+          # build unseen: raise it here, and the dry run of that pull request
+          # tries it first.
+          version: v2.20.7
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

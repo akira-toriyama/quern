@@ -72,7 +72,8 @@ case "$(uname -m)" in
 esac
 archive="$dist/quern_${v}_${os}_${arch}.tar.gz"
 if [ -n "$arch" ] && [ -f "$archive" ]; then
-  tmp="$(mktemp -d)"
+  # macOS mktemp needs a template to use $TMPDIR, which a sandbox can write.
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/quern-release.XXXXXX")"
   trap 'rm -rf "$tmp"' EXIT
   tar -xzf "$archive" -C "$tmp" quern
   got="$("$tmp/quern" --version)"
