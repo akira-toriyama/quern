@@ -27,6 +27,11 @@ import (
 //     column of large whole numbers as a DOUBLE, which it compares with any
 //     DECIMAL. As DECIMAL(38, scale), a HUGEINT of 38 digits would fail.
 //
+// Such a column is a HUGEINT with a mark (value.Type.DoubleInDuckDB). A quoted
+// string beside it that is no whole number is the DOUBLE that DuckDB reads
+// (readBeside), so D-020 does not stop at n > '0.5' there: nothing is rounded. A text
+// of the input beside it is marked Mixed, and the two compare as numbers.
+//
 // silent.go has what else stops here.
 
 // side is one operand of a comparison: what it was bound to, and where the
@@ -90,6 +95,7 @@ func (b *binder) compare(e *ast.Binary) (plan.Expr, error) {
 // mixed says that there is no such type before a row is read, and that the
 // sides are as they were (plan.Compare).
 func (b *binder) agree(c comparison) (left, right plan.Expr, mixed bool, err error) {
+	c.left.x, c.right.x = readBeside(c.left.x, c.right.x.Type()), readBeside(c.right.x, c.left.x.Type())
 	lt, rt := c.left.x.Type(), c.right.x.Type()
 	common, ok := value.CompareType(lt, rt, c.ordering)
 	if !ok {
@@ -114,6 +120,32 @@ func (b *binder) agree(c comparison) (left, right plan.Expr, mixed bool, err err
 		return nil, nil, false, err
 	}
 	return left, right, false, nil
+}
+
+// readBeside returns x as it is read beside a value of the type other. Only a
+// quoted string changes, and only beside a HUGEINT that DuckDB has as a DOUBLE:
+// it is the DOUBLE that it shows (value.DoubleBeside).
+func readBeside(x plan.Expr, other value.Type) plan.Expr {
+	if c, ok := x.(*plan.Const); ok && isLiteral(x) {
+		if d, ok := value.DoubleBeside(c.Value.Str(), other); ok {
+			return &plan.Const{Span: c.Span, Value: d, Typ: value.DoubleType}
+		}
+	}
+	return x
+}
+
+// readBesideAll returns the sides of an IN as each is read beside the others:
+// readBeside applies if one of them is a HUGEINT that DuckDB has as a DOUBLE.
+func readBesideAll(sides []side) []side {
+	at := slices.IndexFunc(sides, func(s side) bool { return s.x.Type().DoubleInDuckDB })
+	if at < 0 {
+		return sides
+	}
+	out := slices.Clone(sides)
+	for i := range out {
+		out[i].x = readBeside(out[i].x, sides[at].x.Type())
+	}
+	return out
 }
 
 // bring converts s, a side of the comparison c, to the type common, in which
@@ -388,6 +420,7 @@ func (b *binder) holds(elem value.Type, v plan.Expr) bool {
 	if elem.Kind == value.KindNull {
 		return true
 	}
+	v = readBeside(v, elem)
 	if _, ok := value.MixType(elem, v.Type()); !ok {
 		return false
 	}
@@ -424,6 +457,7 @@ func (b *binder) in(e *ast.In) (plan.Expr, error) {
 	if err := b.notInNull(e); err != nil {
 		return nil, err
 	}
+	sides = readBesideAll(sides)
 	common, ok := oneType(sides)
 	c := comparison{span: e.Span, left: sides[0], right: sides[1]}
 	out := &plan.In{Span: e.Span, Negated: e.Not, Mixed: !ok}
@@ -482,16 +516,30 @@ func (b *binder) in(e *ast.In) (plan.Expr, error) {
 //     `closed in (1, 'a')` over a column that is null in every row, and does
 //     not convert 'a' (D-020 does not cover such a column).
 //   - The type is a DECIMAL, and a side is a HUGEINT, which it may not hold.
+//   - X is a HUGEINT that DuckDB has as a DOUBLE, and an entry is a text of the
+//     input. The two compare as numbers, as they do with = (D-011).
+//
+// Such a HUGEINT among the entries counts as the DOUBLE that DuckDB has, if a
+// text of the input is a side too: every side is then read as a DOUBLE, the
+// text also beside the entries that are no such HUGEINT.
 func oneType(sides []side) (common value.Type, ok bool) {
 	common = sides[0].x.Type()
 	if common.Kind == value.KindNull {
 		return common, false
+	}
+	asDouble := slices.ContainsFunc(sides, func(s side) bool { return s.x.Type().DoubleInDuckDB }) &&
+		slices.ContainsFunc(sides, func(s side) bool { return s.x.Type().Kind == value.KindVarchar })
+	if asDouble && common.DoubleInDuckDB {
+		return value.Type{Kind: value.KindNumber}, false
 	}
 	huge := false
 	for _, s := range sides[1:] {
 		t := s.x.Type()
 		if common.Kind == value.KindJSON || t.Kind == value.KindJSON {
 			return value.JSONType, false
+		}
+		if asDouble && t.DoubleInDuckDB {
+			t = value.DoubleType
 		}
 		scale := max(common.Scale, t.Scale)
 		if common, _ = value.CompareType(common, t, false); common.Kind == value.KindNumber {
@@ -506,7 +554,8 @@ func oneType(sides []side) (common value.Type, ok bool) {
 // fit.
 func decides(sides []side, not int, common value.Type) side {
 	for i, s := range sides {
-		if i != not && s.x.Type().Kind == common.Kind {
+		t := s.x.Type()
+		if i != not && (t.Kind == common.Kind || t.DoubleInDuckDB && common.Kind == value.KindDouble) {
 			return s
 		}
 	}
@@ -541,7 +590,10 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 	default:
 		return nil, diag.Errorf(diag.TypeMismatch, "= ANY looks for a value in a list, and %s is %s: = compares with one value", listText, a(lt)).At(e.List.Pos())
 	}
-	elem, xt := *lt.Elem, x.Type()
+	elem := *lt.Elem
+	x = readBeside(x, elem)
+	out.X = settled(x)
+	xt := x.Type()
 	if err := b.timeAmongMixed(e.Span, "= ANY", side{x, e.X}, side{list, e.List}, func(sought string) string {
 		return sought + " = any(" + listText + ")"
 	}); err != nil {

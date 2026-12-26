@@ -1,0 +1,504 @@
+[
+  {
+    "name": "past-64-bits-above-a-quoted-fraction",
+    "input": [{"n": 10000000000000000000000000000000000000}, {"n": 1}, {"n": 0}],
+    "sql": "select n from stdin where n > '0.5'",
+    "expect": "same"
+  },
+  {
+    "name": "last-of-64-bits-above-a-quoted-fraction",
+    "input": [{"n": -5}, {"n": 18446744073709551615}, {"n": 1}],
+    "sql": "select n from stdin where n > '0.5'",
+    "expect": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "both-signs-above-a-quoted-fraction",
+    "input": [{"n": -5}, {"n": 7}, {"n": 1}],
+    "sql": "select n from stdin where n > '0.5'",
+    "expect": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "bigint-above-a-quoted-fraction",
+    "input": [{"n": 5}, {"n": 7}, {"n": 1}],
+    "sql": "select n from stdin where n > '0.5'",
+    "expect": "differs: D-020",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "past-64-bits-or-a-fraction",
+    "input": [{"n": 10000000000000000000000000000000000000}, {"n": 1}, {"n": 0}],
+    "sql": "select coalesce(n, 0.5) as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "last-of-64-bits-or-a-fraction",
+    "input": [{"n": -5}, {"n": 18446744073709551615}, {"n": 1}],
+    "sql": "select coalesce(n, 0.5) as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "both-signs-or-a-fraction",
+    "input": [{"n": -5}, {"n": 7}, {"n": 1}],
+    "sql": "select coalesce(n, 0.5) as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "bigint-or-a-fraction",
+    "input": [{"n": 5}, {"n": 7}, {"n": 1}],
+    "sql": "select coalesce(n, 0.5) as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-or-a-quoted-fraction",
+    "input": [{"n": 10000000000000000000000000000000000000}, {"n": 1}, {"n": 0}],
+    "sql": "select coalesce(n, '0.5') as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "last-of-64-bits-or-a-quoted-fraction",
+    "input": [{"n": -5}, {"n": 18446744073709551615}, {"n": 1}],
+    "sql": "select coalesce(n, '0.5') as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "both-signs-or-a-quoted-fraction",
+    "input": [{"n": -5}, {"n": 7}, {"n": 1}],
+    "sql": "select coalesce(n, '0.5') as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "bigint-or-a-quoted-fraction",
+    "input": [{"n": 5}, {"n": 7}, {"n": 1}],
+    "sql": "select coalesce(n, '0.5') as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-or-a-quoted-fraction-for-a-null",
+    "input": [{"id": 1, "n": 10000000000000000000000000000000000000}, {"id": 2, "n": null}, {"id": 3, "n": 3}],
+    "sql": "select id, coalesce(n, '0.5') as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-or-a-fraction-for-a-null",
+    "input": [{"id": 1, "n": 10000000000000000000000000000000000000}, {"id": 2, "n": null}, {"id": 3, "n": 3}],
+    "sql": "select id, coalesce(n, 0.5) as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-or-a-quoted-whole-number-for-a-null",
+    "input": [{"id": 1, "n": 10000000000000000000000000000000000000}, {"id": 2, "n": null}, {"id": 3, "n": 3}],
+    "sql": "select id, coalesce(n, '5') as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "both-signs-or-a-quoted-fraction-for-a-null",
+    "input": [{"id": 1, "n": -5}, {"id": 2, "n": null}, {"id": 3, "n": 3}],
+    "sql": "select id, coalesce(n, '0.5') as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "both-signs-or-a-fraction-for-a-null",
+    "input": [{"id": 1, "n": -5}, {"id": 2, "n": null}, {"id": 3, "n": 3}],
+    "sql": "select id, coalesce(n, 0.5) as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-equal-to-a-text-of-the-input",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n = s",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-unequal-to-a-text-of-the-input",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n <> s",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-in-a-text-of-the-input",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n in (s, 5)",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-not-in-a-text-of-the-input",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n not in (s, 5)",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-in-the-list-of-a-text-of-the-input",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where s in (n, 7)",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-and-a-text-in-the-list-of-a-number",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where m in (n, s)",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-list-contains-a-quoted-fraction",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id, list_contains(ns, '0.5') as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-list-contains-a-fraction",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id, list_contains(ns, 0.5) as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-list-contains-a-quoted-whole-number",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id, list_contains(ns, '1') as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-after-a-number-and-a-quoted-fraction",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id, coalesce(m, '0.5', n) as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-before-a-number-and-a-quoted-fraction",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id, coalesce(n, m, '0.5') as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-equal-to-a-boolean",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n = ok",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-in-a-list-with-a-boolean",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n in (ok, 5)",
+    "expect": "same"
+  },
+  {
+    "name": "both-signs-equal-to-a-text-of-the-input",
+    "input": "parity/inputs/numbers-of-both-signs.json",
+    "sql": "select id from stdin where n = s",
+    "expect": "same"
+  },
+  {
+    "name": "both-signs-unequal-to-a-text-of-the-input",
+    "input": "parity/inputs/numbers-of-both-signs.json",
+    "sql": "select id from stdin where n <> s",
+    "expect": "same"
+  },
+  {
+    "name": "both-signs-in-a-text-of-the-input",
+    "input": "parity/inputs/numbers-of-both-signs.json",
+    "sql": "select id from stdin where n in (s, 5)",
+    "expect": "same"
+  },
+  {
+    "name": "both-signs-not-in-a-text-of-the-input",
+    "input": "parity/inputs/numbers-of-both-signs.json",
+    "sql": "select id from stdin where n not in (s, 5)",
+    "expect": "same"
+  },
+  {
+    "name": "both-signs-in-the-list-of-a-text-of-the-input",
+    "input": "parity/inputs/numbers-of-both-signs.json",
+    "sql": "select id from stdin where s in (n, 7)",
+    "expect": "same"
+  },
+  {
+    "name": "both-signs-and-a-text-in-the-list-of-a-number",
+    "input": "parity/inputs/numbers-of-both-signs.json",
+    "sql": "select id from stdin where m in (n, s)",
+    "expect": "same"
+  },
+  {
+    "name": "both-signs-list-contains-a-quoted-fraction",
+    "input": "parity/inputs/numbers-of-both-signs.json",
+    "sql": "select id, list_contains(ns, '0.5') as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "both-signs-list-contains-a-fraction",
+    "input": "parity/inputs/numbers-of-both-signs.json",
+    "sql": "select id, list_contains(ns, 0.5) as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "both-signs-list-contains-a-quoted-whole-number",
+    "input": "parity/inputs/numbers-of-both-signs.json",
+    "sql": "select id, list_contains(ns, '1') as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "both-signs-after-a-number-and-a-quoted-fraction",
+    "input": "parity/inputs/numbers-of-both-signs.json",
+    "sql": "select id, coalesce(m, '0.5', n) as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "both-signs-before-a-number-and-a-quoted-fraction",
+    "input": "parity/inputs/numbers-of-both-signs.json",
+    "sql": "select id, coalesce(n, m, '0.5') as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "both-signs-equal-to-a-boolean",
+    "input": "parity/inputs/numbers-of-both-signs.json",
+    "sql": "select id from stdin where n = ok",
+    "expect": "same"
+  },
+  {
+    "name": "both-signs-in-a-list-with-a-boolean",
+    "input": "parity/inputs/numbers-of-both-signs.json",
+    "sql": "select id from stdin where n in (ok, 5)",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-below-a-boolean",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n < ok",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "both-signs-below-a-boolean",
+    "input": "parity/inputs/numbers-of-both-signs.json",
+    "sql": "select id from stdin where n < ok",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-or-a-boolean",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id, coalesce(n, ok) as c from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "both-signs-or-a-boolean",
+    "input": "parity/inputs/numbers-of-both-signs.json",
+    "sql": "select id, coalesce(n, ok) as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-list-contains-a-boolean",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id, list_contains(ns, ok) as c from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "both-signs-list-contains-a-boolean",
+    "input": "parity/inputs/numbers-of-both-signs.json",
+    "sql": "select id, list_contains(ns, ok) as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-any-equal-to-a-boolean",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where ok = any(ns)",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "past-64-bits-below-a-text-of-the-input",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n < s",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "past-64-bits-any-equal-to-a-text-of-the-input",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where s = any(ns)",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "past-64-bits-or-a-text-of-the-input",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id, coalesce(n, s) as c from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "past-64-bits-distinct-from-a-quoted-fraction",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n is distinct from '0.5'",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-in-a-list-with-a-quoted-fraction",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n in ('0.5', 1)",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-not-in-a-list-with-a-quoted-fraction",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n not in ('0.5', 1)",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-number-in-a-list-with-a-quoted-fraction",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where m in (n, '0.5', 7)",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-any-equal-to-a-quoted-fraction",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where '0.5' = any(ns)",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-any-equal-to-a-quoted-whole-number",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where '1' = any(ns)",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-element-above-a-quoted-fraction",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where ns[1] > '0.5'",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-field-above-a-quoted-fraction",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where o.k > '0.5'",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-with-a-default-above-a-quoted-fraction",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where coalesce(n, 5) > '0.5'",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-sum-above-a-quoted-fraction",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where list_sum(ns) > '2.5'",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-largest-above-a-quoted-fraction",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where list_max(ns) >= '1.5'",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-ordered-by-a-quoted-fraction",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin order by n > '0.5', id",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-below-a-quoted-negative-fraction",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n >= '-0.5'",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-above-a-quoted-fraction-of-many-digits",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n >= '18446744073709551616.5'",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-below-a-quoted-infinity",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n < 'inf' and n > '-Infinity'",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-equal-to-a-quoted-infinity",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n = 'inf'",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-below-a-quoted-nan",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n < 'nan'",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-below-a-quoted-number-past-a-double",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n < '1e400'",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-below-a-quoted-number-past-a-hugeint",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n < '170141183460469231731687303715884105728'",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-equal-to-a-quoted-exponent",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n = '1e37'",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-equal-to-a-quoted-text",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n = 'high'",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "large-ids-equal-to-a-quoted-id",
+    "input": [{"id": 1, "n": 18446744073709551617, "s": "18446744073709551616"}, {"id": 2, "n": 18446744073709551616, "s": "1.8446744073709551616e19"}, {"id": 3, "n": 5, "s": "5.5"}],
+    "sql": "select id from stdin where n = '18446744073709551617'",
+    "expect": "differs: D-011",
+    "returns": {"columns": ["id"], "rows": [[1]]}
+  },
+  {
+    "name": "large-ids-equal-to-a-text-of-the-input",
+    "input": [{"id": 1, "n": 18446744073709551617, "s": "18446744073709551616"}, {"id": 2, "n": 18446744073709551616, "s": "1.8446744073709551616e19"}, {"id": 3, "n": 5, "s": "5.5"}],
+    "sql": "select id from stdin where n = s",
+    "expect": "differs: D-011",
+    "returns": {"columns": ["id"], "rows": [[2]]}
+  },
+  {
+    "name": "large-ids-in-a-text-of-the-input",
+    "input": [{"id": 1, "n": 18446744073709551617, "s": "18446744073709551616"}, {"id": 2, "n": 18446744073709551616, "s": "1.8446744073709551616e19"}, {"id": 3, "n": 5, "s": "5.5"}],
+    "sql": "select id from stdin where n in (s, 5)",
+    "expect": "differs: D-011",
+    "returns": {"columns": ["id"], "rows": [[2], [3]]}
+  },
+  {
+    "name": "large-ids-in-the-list-of-a-text-of-the-input",
+    "input": [{"id": 1, "n": 18446744073709551617, "s": "18446744073709551616"}, {"id": 2, "n": 18446744073709551616, "s": "1.8446744073709551616e19"}, {"id": 3, "n": 5, "s": "5.5"}],
+    "sql": "select id from stdin where s in (n, 5)",
+    "expect": "same"
+  },
+  {
+    "name": "large-ids-above-a-quoted-fraction",
+    "input": [{"id": 1, "n": 18446744073709551617, "s": "18446744073709551616"}, {"id": 2, "n": 18446744073709551616, "s": "1.8446744073709551616e19"}, {"id": 3, "n": 5, "s": "5.5"}],
+    "sql": "select id from stdin where n >= '18446744073709551616.5'",
+    "expect": "same"
+  },
+  {
+    "name": "past-64-bits-equal-to-a-text-that-is-no-number",
+    "input": [{"id": 1, "n": 18446744073709551616, "s": "5"}, {"id": 2, "n": 5, "s": "five"}],
+    "sql": "select id from stdin where n = s",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "past-64-bits-in-a-text-that-is-no-number",
+    "input": [{"id": 1, "n": 18446744073709551616, "s": "5"}, {"id": 2, "n": 5, "s": "five"}],
+    "sql": "select id from stdin where s in (n, 5)",
+    "expect": "same",
+    "error": "conversion"
+  }
+]

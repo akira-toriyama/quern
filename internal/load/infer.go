@@ -50,6 +50,7 @@ const (
 	negative    numberSet = 1 << iota // a whole number with a minus sign, also -0
 	notNegative                       // a whole number without one
 	pastBigInt                        // a whole number that only a HUGEINT holds
+	past64Bits                        // one of those outside 64 bits: 2^64 or more, or below -2^63
 	double                            // a number that no integer type holds
 )
 
@@ -234,9 +235,12 @@ func (p *place) addString(text string, row int) {
 func numberOf(text string) numberSet {
 	digits, sign := text, notNegative
 	bigInt, hugeInt := "9223372036854775807", "170141183460469231731687303715884105727"
+	// No type of 64 bits holds a negative number past BIGINT.
+	in64Bits := "18446744073709551615"
 	if text[0] == '-' {
 		digits, sign = text[1:], negative
 		bigInt, hugeInt = "9223372036854775808", "170141183460469231731687303715884105728"
+		in64Bits = bigInt
 	}
 	// JSON has no 0 in front of a number, so the longer one is the larger one.
 	within := func(most string) bool {
@@ -245,6 +249,8 @@ func numberOf(text string) numberSet {
 	switch {
 	case !isWhole(text), !within(hugeInt):
 		return double
+	case !within(in64Bits):
+		return sign | pastBigInt | past64Bits
 	case !within(bigInt):
 		return sign | pastBigInt
 	}
@@ -277,7 +283,11 @@ func (p *place) infer() value.Type {
 		case p.numbers == negative, p.numbers == notNegative:
 			return value.BigIntType
 		}
-		return value.HugeIntType
+		// DuckDB reads whole numbers as a DOUBLE as soon as one is outside 64
+		// bits (D-011 in docs/duckdb-differences.md).
+		typ := value.HugeIntType
+		typ.DoubleInDuckDB = p.numbers&past64Bits != 0
+		return typ
 	case '"':
 		for f := range formCount {
 			if !p.missed.has(f) && (f != formZoned || p.zoned) {

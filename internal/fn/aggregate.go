@@ -197,6 +197,8 @@ func bindSum(args []value.Type) (*Impl, error) {
 // if they are not numbers.
 func sumOf(name string, t value.Type) *Impl {
 	impl := &Impl{Params: []value.Type{t}, Result: value.HugeIntType}
+	// DuckDB adds a column that it has as a DOUBLE to a DOUBLE.
+	impl.Result.DoubleInDuckDB = t.DoubleInDuckDB
 	switch t.Kind {
 	case value.KindInteger, value.KindBigInt, value.KindHugeInt:
 	case value.KindBoolean, value.KindNull:

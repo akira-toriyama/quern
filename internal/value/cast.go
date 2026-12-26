@@ -122,6 +122,10 @@ func castable(from, to Type) castStatus {
 		if from.Kind == KindBoolean || isNumeric(from.Kind) || from.Kind == KindBigNum {
 			return castOK
 		}
+		if fromString && to.Elem == nil {
+			// A text of the input beside a HUGEINT that DuckDB has as a DOUBLE.
+			return castOK
+		}
 	case KindList:
 		if from.Kind == KindList {
 			return castable(*from.Elem, *to.Elem)
@@ -233,7 +237,8 @@ func missingInDuckDB(from, to Kind) bool {
 // gives the text inside: 10 for the string "10" as well as for the number. To
 // TIMESTAMPTZ it reads a time without an offset in the zone z.
 // KindNumber takes a JSON, a number or a BOOLEAN, and where it stands for a
-// HUGEINT beside a DECIMAL, those two.
+// HUGEINT beside a DECIMAL, those two. Without an Elem it takes a string too,
+// which is read as a string inside a JSON is (parseNumber).
 //
 // The error is a *diag.Error with no Span, for the caller to place: conversion
 // when this value does not convert ('x' to a BIGINT), and what CheckCast
@@ -543,6 +548,11 @@ func castString(s string, to Type, z *Zone) (Value, outcome) {
 		return parseDouble(s)
 	case KindDecimal:
 		return parseDecimal(s, to.Width, to.Scale)
+	case KindNumber:
+		if n, ok := parseNumber(s); ok {
+			return n, converted
+		}
+		return Null, malformed
 	case KindUUID:
 		return parseUUID(s)
 	case KindJSON:

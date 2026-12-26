@@ -52,6 +52,7 @@ const (
 	KindBigInt
 	// KindHugeInt is the signed 128-bit integer. A JSON column that mixes
 	// negative and non-negative integers, or holds one past BIGINT, has it.
+	// Type.DoubleInDuckDB marks the columns that are a DOUBLE in DuckDB.
 	KindHugeInt
 	// KindUHugeInt is the unsigned 128-bit integer: only a literal from 2^127
 	// up has it.
@@ -93,6 +94,9 @@ const (
 	// Elem is HUGEINT where a HUGEINT is compared with a DECIMAL. A value cast
 	// to that one is a DECIMAL with every digit of the number, also past the 38
 	// that a DECIMAL type holds, so neither side is rounded and none fails.
+	//
+	// Without an Elem it is also the type in which a text of the input is
+	// compared with a HUGEINT that DuckDB has as a DOUBLE (Type.DoubleInDuckDB).
 	KindNumber
 )
 
@@ -120,6 +124,13 @@ type Type struct {
 	// it. It rides on the type so that it follows a nested field or a list
 	// element through name resolution without a second tree.
 	Allowed []Value
+	// DoubleInDuckDB marks a HUGEINT that DuckDB has as a DOUBLE: a place of the
+	// input with a whole number outside 64 bits, which is 2^64 or more, or below
+	// -2^63 (D-011 in docs/duckdb-differences.md). The values keep every digit,
+	// and the rules of rules.go bring the type to what a DOUBLE comes to in
+	// DuckDB wherever that is not a whole number. It is not part of the type:
+	// Equal and String ignore it, and no cast looks at it.
+	DoubleInDuckDB bool
 }
 
 // Field is a named, typed member: a field of a STRUCT or a column of a Table.
@@ -204,8 +215,8 @@ func MapOf(key, val Type) Type {
 	return Type{Kind: KindMap, Key: &key, Elem: &val}
 }
 
-// Equal reports whether t and u are the same type. Allowed does not count, and
-// neither do the Fields and the Elem of a JSON.
+// Equal reports whether t and u are the same type. Allowed and DoubleInDuckDB do
+// not count, and neither do the Fields and the Elem of a JSON.
 func (t Type) Equal(u Type) bool {
 	if t.Kind != u.Kind {
 		return false

@@ -56,6 +56,42 @@
     "duckdb": ["n DOUBLE"]
   },
   {
+    "name": "both-ends-of-64-bits",
+    "input": [{"n": -9223372036854775808}, {"n": 18446744073709551615}],
+    "types": ["n HUGEINT"]
+  },
+  {
+    "name": "past-bigint-alone",
+    "input": [{"n": 9223372036854775808}],
+    "types": ["n HUGEINT"]
+  },
+  {
+    "name": "past-64-bits-alone",
+    "input": [{"n": 18446744073709551616}],
+    "types": ["n HUGEINT"],
+    "differs": "D-011",
+    "duckdb": ["n DOUBLE"]
+  },
+  {
+    "name": "past-64-bits-after-a-null",
+    "input": [{"n": 1}, {"n": null}, {"n": 18446744073709551616}],
+    "types": ["n HUGEINT"],
+    "differs": "D-011",
+    "duckdb": ["n DOUBLE"]
+  },
+  {
+    "name": "past-64-bits-in-a-field-and-in-a-list",
+    "input": [{"o": {"k": 18446744073709551616}, "l": [1]}, {"o": {"k": 1}, "l": [-9223372036854775809, 2]}],
+    "types": ["o STRUCT(k HUGEINT)", "l HUGEINT[]"],
+    "differs": "D-011",
+    "duckdb": ["o STRUCT(k DOUBLE)", "l DOUBLE[]"]
+  },
+  {
+    "name": "both-signs-in-a-field-and-in-a-list",
+    "input": [{"o": {"k": 18446744073709551615}, "l": [1]}, {"o": {"k": -1}, "l": [-2, 2]}],
+    "types": ["o STRUCT(k HUGEINT)", "l HUGEINT[]"]
+  },
+  {
     "name": "past-hugeint",
     "input": [{"n": 1}, {"n": 170141183460469231731687303715884105728}],
     "types": ["n DOUBLE"]

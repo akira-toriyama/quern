@@ -658,3 +658,103 @@ func TestBind_LongChainOfConditions(t *testing.T) {
 		t.Errorf("the condition has %d ANDs, want 100000", links)
 	}
 }
+
+// wide is an input with a column of whole numbers of which one is outside 64
+// bits, and a list of such numbers: a HUGEINT that DuckDB has as a DOUBLE
+// (value.Type.DoubleInDuckDB). big is a HUGEINT in DuckDB too.
+func wide() Source {
+	asDouble := value.HugeIntType
+	asDouble.DoubleInDuckDB = true
+	return stdin(
+		field("id", value.VarcharType),
+		field("wide", asDouble),
+		field("wides", value.ListOf(asDouble)),
+		field("big", value.HugeIntType),
+		field("n", value.BigIntType),
+		field("f", value.DoubleType),
+		field("done", value.BooleanType),
+		field("o", value.StructOf(field("k", asDouble))),
+	)
+}
+
+// Beside a HUGEINT that DuckDB has as a DOUBLE, a quoted string that is no whole
+// number is the DOUBLE that DuckDB reads, a text of the input is compared as a
+// number (mixed), and a DECIMAL makes a DOUBLE of the two in coalesce. A whole
+// number keeps the column a HUGEINT.
+func TestBind_HugeIntThatDuckDBHasAsDouble(t *testing.T) {
+	cases := []struct{ sql, want string }{
+		// D-020 does not stop at these: nothing is rounded.
+		{"select id from stdin where wide > '0.5' and '0.5' <> wide and wide is distinct from '-0.5' and wide < 'inf'",
+			"id=id#0:VARCHAR | where ((((wide#1~>DOUBLE > 0.5:DOUBLE) and (0.5:DOUBLE != wide#1~>DOUBLE)) and (wide#1~>DOUBLE is distinct from -0.5:DOUBLE)) and (wide#1~>DOUBLE < inf:DOUBLE))"},
+		{"select id from stdin where wide = '1' and wide = ' 2.0 ' and wide = '18446744073709551617' and wide = 3",
+			"id=id#0:VARCHAR | where ((((wide#1 = 1:HUGEINT) and (wide#1 = 2:HUGEINT)) and (wide#1 = 18446744073709551617:HUGEINT)) and (wide#1 = 3:HUGEINT))"},
+		{"select id from stdin where wide > 0.5 and wide > f and wide = done",
+			"id=id#0:VARCHAR | where (((wide#1 > 0.5:DECIMAL(2,1) mixed) and (wide#1~>DOUBLE > f#5)) and (wide#1 = done#6~>HUGEINT))"},
+		{"select id from stdin where wide = id and id <> wide and wide is not distinct from id",
+			"id=id#0:VARCHAR | where (((wide#1 = id#0 mixed) and (id#0 != wide#1 mixed)) and (wide#1 is not distinct from id#0 mixed))"},
+		{"select id from stdin where o.k > '0.5' and wides[1] >= '1.5' and coalesce(wide, n) > '0.5' and list_max(wides) = '2.5'",
+			"id=id#0:VARCHAR | where ((((o#7.k#0~>DOUBLE > 0.5:DOUBLE) and (wides#2[1]~>DOUBLE >= 1.5:DOUBLE)) and (coalesce(wide#1, n#4~>HUGEINT)~>DOUBLE > 0.5:DOUBLE)) and (list_max(wides#2)~>DOUBLE = 2.5:DOUBLE))"},
+		// IN: each entry as in a comparison of its own, if the left side is the
+		// HUGEINT and a text of the input is an entry.
+		{"select id from stdin where wide in ('0.5', 1) and wide in ('1', 2) and wide not in (0.5, 1)",
+			"id=id#0:VARCHAR | where (((wide#1~>DOUBLE in (0.5:DOUBLE, 1.0:DOUBLE)) and (wide#1 in (1:HUGEINT, 2:HUGEINT))) and (wide#1 not in (0.5:DECIMAL(2,1), 1:INTEGER) mixed))"},
+		{"select id from stdin where wide in (id, 1, 0.5, '0.5', '2', f)",
+			"id=id#0:VARCHAR | where (wide#1 in (id#0, 1:INTEGER, 0.5:DECIMAL(2,1), 0.5:DOUBLE, 2:HUGEINT, f#5) mixed)"},
+		// Every side as the DOUBLE of DuckDB, if the left side is another one.
+		{"select id from stdin where id in (wide, 5) and n in (id, wide) and n in (wide, '0.5') and n in (wide, 5)",
+			"id=id#0:VARCHAR | where ((((id#0~>DOUBLE in (wide#1~>DOUBLE, 5.0:DOUBLE)) and (n#4~>DOUBLE in (id#0~>DOUBLE, wide#1~>DOUBLE))) and (n#4~>DOUBLE in (wide#1~>DOUBLE, 0.5:DOUBLE))) and (n#4~>HUGEINT in (wide#1, 5:HUGEINT)))"},
+		{"select id from stdin where '0.5' = any(wides) and '1' = any(wides) and 0.5 = any(wides) and n = any(wides)",
+			"id=id#0:VARCHAR | where ((((0.5:DOUBLE = any(wides#2~>DOUBLE[])) and (1:HUGEINT = any(wides#2))) and (0.5:DECIMAL(2,1) = any(wides#2) mixed)) and (n#4~>HUGEINT = any(wides#2)))"},
+		{"select coalesce(wide, 0.5), coalesce(wide, '0.5'), coalesce(n, '0.5', wide), coalesce(wide, 5), coalesce(wide, '5'), coalesce(wide, big), coalesce(wide, f) from stdin",
+			"COALESCE(wide, 0.5)=coalesce(wide#1~>DOUBLE, 0.5:DOUBLE):DOUBLE, COALESCE(wide, '0.5')=coalesce(wide#1~>DOUBLE, 0.5:DOUBLE):DOUBLE, COALESCE(n, '0.5', wide)=coalesce(n#4~>DOUBLE, 0.5:DOUBLE, wide#1~>DOUBLE):DOUBLE, COALESCE(wide, 5)=coalesce(wide#1, 5:HUGEINT):HUGEINT, COALESCE(wide, '5')=coalesce(wide#1, 5:HUGEINT):HUGEINT, COALESCE(wide, big)=coalesce(wide#1, big#3):HUGEINT, COALESCE(wide, f)=coalesce(wide#1~>DOUBLE, f#5):DOUBLE"},
+		{"select list_contains(wides, '0.5'), list_contains(wides, 0.5), list_contains(wides, '1'), list_contains(wides, n), list_sum(wides) > '0.5' from stdin",
+			"list_contains(wides, '0.5')=list_contains(wides#2~>DOUBLE[], 0.5:DOUBLE):BOOLEAN, list_contains(wides, 0.5)=list_contains(wides#2~>DOUBLE[], 0.5:DOUBLE):BOOLEAN, list_contains(wides, '1')=list_contains(wides#2, 1:HUGEINT):BOOLEAN, list_contains(wides, n)=list_contains(wides#2, n#4~>HUGEINT):BOOLEAN, (list_sum(wides) > '0.5')=(list_sum(wides#2)~>DOUBLE > 0.5:DOUBLE):BOOLEAN"},
+		// Without the mark, DuckDB has a HUGEINT too.
+		{"select coalesce(big, 0.5), coalesce(big, done), list_contains(wides, wide) from stdin where big = id and big in (id, 5)",
+			"COALESCE(big, 0.5)=coalesce(big#3~>DECIMAL(38,1), 0.5:DECIMAL(38,1)):DECIMAL(38,1), COALESCE(big, done)=coalesce(big#3, done#6~>HUGEINT):HUGEINT, list_contains(wides, wide)=list_contains(wides#2, wide#1):BOOLEAN | where ((big#3 = id#0~>HUGEINT) and (big#3 in (id#0~>HUGEINT, 5:HUGEINT)))"},
+	}
+	for _, c := range cases {
+		t.Run(c.sql, func(t *testing.T) {
+			q, _, err := bindSQL(t, c.sql, wide())
+			if err != nil {
+				t.Fatalf("Bind: %v", err)
+			}
+			if got := dump(q); got != c.want {
+				t.Errorf("Bind(%q)\n got %s\nwant %s", c.sql, got, c.want)
+			}
+		})
+	}
+
+	for _, c := range []struct {
+		sql     string
+		message string
+		hint    string
+	}{
+		// What DuckDB refuses for a DOUBLE.
+		{"«wide < done»", "wide is a HUGEINT, and done is a BOOLEAN: < does not order two values of these types. ::varchar after each compares them as texts", ""},
+		{"«wide >= id»", "wide is a HUGEINT, and id is a text: >= does not order two values of these types. try_cast(id as double) is the number that a text holds, and NULL for any other text", ""},
+		{"«coalesce(wide, done)»", "coalesce cannot mix HUGEINT and BOOLEAN: convert one of them, for example with ::varchar", "coalesce(wide::varchar, done::varchar)"},
+		{"«list_contains(wides, done)»", "list_contains cannot look for the type BOOLEAN in a list of HUGEINT: look for a value of the type of the elements", ""},
+		{"«done = any(wides)»", "done is a BOOLEAN, and wides is a list of HUGEINT: = ANY does not compare values of these types. done::hugeint has the type of the elements", ""},
+		// A text that is no number, as beside any number.
+		{"«wide = 'high'»", "wide is a HUGEINT, and 'high' is not a number", "wide::varchar = 'high'"},
+		// D-020 still stops beside a HUGEINT that DuckDB has too.
+		{"big > «'0.5'»", "big is a HUGEINT, and a HUGEINT cannot hold '0.5', which would be rounded to 1: write the number without quotes", "big > 0.5"},
+	} {
+		sql, hint := "select id from stdin where "+c.sql, c.hint
+		if strings.Contains(c.sql, "coalesce") {
+			sql = "select " + c.sql + " from stdin"
+			if hint != "" {
+				hint = "select " + hint + " from stdin"
+			}
+		} else if hint != "" {
+			hint = "select id from stdin where " + hint
+		}
+		q, _, err := bindSQL(t, unmarked(sql), wide())
+		if err == nil {
+			t.Errorf("Bind(%q) = %s, want an error", unmarked(sql), dump(q))
+			continue
+		}
+		checkError(t, err, sql, diag.TypeMismatch, c.message, hint, nil)
+	}
+}

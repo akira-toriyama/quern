@@ -122,6 +122,76 @@ func TestBind(t *testing.T) {
 	}
 }
 
+// A HUGEINT that DuckDB has as a DOUBLE (value.Type.DoubleInDuckDB) beside the
+// arguments that give another type for a DOUBLE than for a HUGEINT: a quoted
+// string that is no whole number, a DECIMAL and a BOOLEAN. marked says that the
+// result, or the element of a list that is the result, carries the mark on.
+func TestBind_hugeIntThatDuckDBHasAsDouble(t *testing.T) {
+	wide := value.HugeIntType
+	wide.DoubleInDuckDB = true
+	wides, bigs := value.ListOf(wide), value.ListOf(value.HugeIntType)
+	const refused = "coalesce cannot mix HUGEINT and BOOLEAN: convert one of them, for example with ::varchar"
+	for _, c := range []struct {
+		name   string
+		fn     string
+		args   []Operand
+		want   string
+		marked bool
+	}{
+		{"a quoted fraction", "coalesce", []Operand{column(wide), text("0.5")}, "DOUBLE, DOUBLE -> DOUBLE", false},
+		{"a quoted fraction before it", "coalesce", []Operand{column(value.BigIntType), text("0.5"), column(wide)}, "DOUBLE, DOUBLE, DOUBLE -> DOUBLE", false},
+		{"a quoted infinity", "coalesce", []Operand{column(wide), text("inf")}, "DOUBLE, DOUBLE -> DOUBLE", false},
+		{"a DECIMAL", "coalesce", []Operand{column(wide), computed(value.DecimalOf(2, 1))}, "DOUBLE, DOUBLE -> DOUBLE", false},
+		{"a quoted whole number", "coalesce", []Operand{column(wide), text("5")}, "HUGEINT, HUGEINT -> HUGEINT", true},
+		{"a quoted text", "coalesce", []Operand{column(wide), text("none")}, "HUGEINT, HUGEINT -> HUGEINT", true},
+		{"a whole number", "coalesce", []Operand{column(wide), whole(5)}, "HUGEINT, HUGEINT -> HUGEINT", true},
+		{"a HUGEINT of DuckDB after it", "coalesce", []Operand{column(wide), column(value.HugeIntType)}, "HUGEINT, HUGEINT -> HUGEINT", true},
+		{"a HUGEINT of DuckDB before it", "coalesce", []Operand{column(value.HugeIntType), null(), column(wide)}, "HUGEINT, HUGEINT, HUGEINT -> HUGEINT", true},
+		{"a BOOLEAN", "coalesce", []Operand{column(wide), column(value.BooleanType)}, refused, false},
+		// Without the mark, DuckDB has a HUGEINT too.
+		{"a HUGEINT of DuckDB and a quoted fraction", "coalesce", []Operand{column(value.HugeIntType), text("0.5")}, "HUGEINT, HUGEINT -> HUGEINT", false},
+		{"a HUGEINT of DuckDB and a BOOLEAN", "coalesce", []Operand{column(value.HugeIntType), column(value.BooleanType)}, "HUGEINT, HUGEINT -> HUGEINT", false},
+
+		{"a quoted fraction", "list_contains", []Operand{column(wides), text("0.5")}, "DOUBLE[], DOUBLE -> BOOLEAN", false},
+		{"a DECIMAL", "list_contains", []Operand{column(wides), computed(value.DecimalOf(2, 1))}, "DOUBLE[], DOUBLE -> BOOLEAN", false},
+		{"a quoted whole number", "list_contains", []Operand{column(wides), text("1")}, "HUGEINT[], HUGEINT -> BOOLEAN", false},
+		{"a BOOLEAN", "list_contains", []Operand{column(wides), column(value.BooleanType)},
+			"list_contains cannot look for the type BOOLEAN in a list of HUGEINT: look for a value of the type of the elements", false},
+		{"a HUGEINT of DuckDB and a quoted fraction", "list_contains", []Operand{column(bigs), text("0.5")}, "HUGEINT[], HUGEINT -> BOOLEAN", false},
+
+		{"its list", "list_sum", []Operand{column(wides)}, "HUGEINT[] -> HUGEINT", true},
+		{"a list of HUGEINTs of DuckDB", "list_sum", []Operand{column(bigs)}, "HUGEINT[] -> HUGEINT", false},
+		{"its list", "list_max", []Operand{column(wides)}, "HUGEINT[] -> HUGEINT", true},
+		{"its list", "list_min", []Operand{column(wides)}, "HUGEINT[] -> HUGEINT", true},
+		{"its list", "list_sort", []Operand{column(wides)}, "HUGEINT[] -> HUGEINT[]", true},
+		{"its list", "list_distinct", []Operand{column(wides)}, "HUGEINT[] -> HUGEINT[]", true},
+	} {
+		t.Run(c.fn+" of "+c.name, func(t *testing.T) {
+			impl, err := bind(t, c.fn, c.args)
+			if err != nil {
+				if got := err.Error(); got != c.want {
+					t.Errorf("got  %s\nwant %s", got, c.want)
+				}
+				return
+			}
+			var params []string
+			for _, p := range impl.Params {
+				params = append(params, p.String())
+			}
+			if got := strings.Join(params, ", ") + " -> " + impl.Result.String(); got != c.want {
+				t.Errorf("got  %s\nwant %s", got, c.want)
+			}
+			result := impl.Result
+			if result.Kind == value.KindList {
+				result = *result.Elem
+			}
+			if result.DoubleInDuckDB != c.marked {
+				t.Errorf("the result carries the mark of a DOUBLE in DuckDB: %t, want %t", result.DoubleInDuckDB, c.marked)
+			}
+		})
+	}
+}
+
 func TestCoalesce_StopsAtTheFirstValue(t *testing.T) {
 	impl, err := bind(t, "coalesce", []Operand{whole(0), whole(1), whole(2)})
 	if err != nil {
