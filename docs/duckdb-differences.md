@@ -345,11 +345,13 @@ quern   [{"id":"a"}]
 - A `HUGEINT` and a `DECIMAL`, such as `0.5` in the query, are compared without rounding. DuckDB converts both to a
   `DECIMAL` of 38 digits, and stops if a value does not fit.
 - A `HUGEINT` column is one of two kinds: a `HUGEINT` in DuckDB too, or a `DOUBLE` in DuckDB, because a value is 2^64
-  or more, or below -2^63. A column of the second kind gives the result of that `DOUBLE` wherever a `HUGEINT` would
-  give another one. A text with a fraction beside it is not rounded to a whole number: `n > '0.5'` compares with 0.5,
+  or more, or below -2^63. A column of the second kind follows that `DOUBLE` where it is compared, and in `coalesce`
+  and `list_contains`. A text with a fraction beside it is not rounded to a whole number: `n > '0.5'` compares with 0.5,
   and `n = s` compares a text of the input as the number that it shows. `coalesce(n, 0.5)` and `coalesce(n, '0.5')`
   are a `DOUBLE`. `n < ok` and `coalesce(n, ok)` are errors for a `BOOLEAN`. Beside a whole number, both kinds keep
-  every digit.
+  every digit. An `in` with a text of the input is the exception, if such a column is only among its entries, as in
+  `m in (n, s)`: every side is a `DOUBLE` there, as in DuckDB. The text of a value keeps every digit too: `n::varchar`
+  is `1`, and `1.0` in DuckDB. `n = '0x10'` still looks for 16, where DuckDB stops: no `DOUBLE` is written that way.
 
 ```text
 input   [{"n":10000000000000000000000000000000000000},{"n":1},{"n":0}]
