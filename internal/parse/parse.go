@@ -514,13 +514,19 @@ func (p *parser) tableFunction(name token) *diag.Error {
 		}
 		return cannot(name.span, file, `quern "…" < file.json`)
 	case word == "json_each", word == "json_tree":
-		return cannot(name.span, "turn the keys of an object into rows ("+word+")", keysAsRows)
+		return jsonTable(name.span, word)
 	}
 	return cannot(name.span, "call a function as the table ("+word+")", readsInput)
 }
 
-// keysAsRows is the advice for an object whose keys are data.
-const keysAsRows = "use jq, whose to_entries does it, or DuckDB. json_keys(object) gives the keys of each row as a list"
+// jsonTable is the error for json_each or json_tree as a table. json_tree
+// searches every depth, which stays with jq (docs/design.md).
+func jsonTable(at diag.Span, word string) *diag.Error {
+	if word == "json_tree" {
+		return cannot(at, "look at every depth of a JSON (json_tree)", "use jq, whose .. does it, or DuckDB")
+	}
+	return cannot(at, "turn the keys of an object into rows (json_each)", "use jq, whose to_entries does it, or DuckDB. json_keys(object) gives the keys of each row as a list")
+}
 
 // unnestAhead reports that UNNEST is the next table of FROM.
 func (p *parser) unnestAhead() bool {
@@ -534,7 +540,7 @@ func (p *parser) secondTable(at diag.Span, what string) *diag.Error {
 	rest := p.tokens[p.at:]
 	for _, name := range []string{"json_each", "json_tree"} {
 		if slices.ContainsFunc(rest, func(t token) bool { return t.is(name) }) {
-			return cannot(at, "turn the keys of an object into rows ("+name+")", keysAsRows)
+			return jsonTable(at, name)
 		}
 	}
 	return cannot(at, what, "it reads one input, which is one table. Use jq or DuckDB to put two together")
