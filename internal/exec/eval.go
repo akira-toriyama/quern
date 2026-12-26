@@ -402,7 +402,7 @@ func (c compiler) cast(e *plan.Cast) (evaluator, error) {
 			if !constant(e.X) {
 				de.Message = "in " + of + ", " + de.Message
 			}
-			de.Message += otherForm(from, e.To, of)
+			de.Message += otherForm(from, e.To, of, v)
 			de.Hint = c.everyCast(e, tried)
 		case constant(e.X):
 			// The query has a text where the values beside it ask for another type.
@@ -474,18 +474,26 @@ func (c compiler) everyCast(e *plan.Cast, tried string) string {
 }
 
 // otherForm says how to read a text as a date or a time that is not in the form
-// of a cast, and "" for any other conversion. of is the text as the query has it.
-func otherForm(from, to value.Type, of string) string {
+// of a cast, and "" for any other conversion. of is the text as the query has it,
+// and v the value that the cast did not read: the format of the example has its
+// form if one reads it.
+func otherForm(from, to value.Type, of string, v value.Value) string {
 	if from.Kind != value.KindVarchar {
 		return ""
 	}
+	var lead, format string
 	switch to.Kind {
 	case value.KindDate:
-		return ". A cast reads YYYY-MM-DD, and strptime reads any other form, as in strptime(" + of + ", '%d/%m/%Y')"
+		lead, format = ". A cast reads YYYY-MM-DD", exampleFormat
 	case value.KindTimestamp, value.KindTimestampTZ:
-		return ". A cast reads YYYY-MM-DD hh:mm:ss, and strptime reads any other form, as in strptime(" + of + ", '%d/%m/%Y %H:%M')"
+		lead, format = ". A cast reads YYYY-MM-DD hh:mm:ss", exampleFormat+" %H:%M"
+	default:
+		return ""
 	}
-	return ""
+	if like, ok := formatLike(slices.Values([]string{v.Str()})); ok {
+		format = like
+	}
+	return lead + ", and strptime reads any other form, as in strptime(" + of + ", '" + format + "')"
 }
 
 // named reports whether a query can name the type t in a cast. A type that only a

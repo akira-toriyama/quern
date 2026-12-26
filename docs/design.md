@@ -314,7 +314,8 @@ Decided on 2026-12-18, and confirmed on 2026-12-22 by [measuring DuckDB 2.0.1](d
 - Only ISO dates are [read as dates](duckdb-differences.md#d-014-only-iso-dates-are-read-as-dates) (2026-12-22). For any
   other form the query names the format: `strptime(d, '%d/%m/%Y')`. There is no flag for it. If such dates are
   compared as text, the [warning](#warnings) `compared-as-text` says how a query names a format. quern does not choose
-  one, because `01/02/2026` does not say which part is the month (2026-12-23).
+  one, because `01/02/2026` does not say which part is the month (2026-12-23). The example of a format in the warning
+  has the form of the values, such as `%y-%m-%d` for `26-12-16`, and reads them (2026-12-27).
 
 ## Schema
 
