@@ -175,8 +175,9 @@ v0.2.0 and stage 3 is v0.3.0. The order follows how often past `jq` expressions 
 | 4. Strings and conditions | `CASE`, `+`, `-`, `*`, `/`, `//` and `%`, `\|\|`, a list written as `[1, 2]`, `between`, `~`, `round`, `abs`, `floor`, `ceil`, the other forms of `T '…'`, string functions, regular expressions, date and time arithmetic |
 | 5. Combine rows | `JOIN`, `in (select …)`, scalar subqueries that use no column of the outer query, `union` and `union all`, `distinct on`, `row_number() over`, `qualify` |
 
-- A function can come before its stage. Many of those in stages 3 and 4, such as `list_sort`, `json_keys` and
-  `split_part`, are already there. `quern --help` lists the functions of a build, and is made from the code.
+- A function can come before its stage. Many of those in stages 3 and 4, such as `list_sort`, `json_keys`,
+  `split_part` and `date_trunc`, are already there. `quern --help` lists the functions of a build, and is made from
+  the code.
 - The warnings and errors for the [silent traps](#silent-traps) are part of the stage that adds the SQL they are about.
 - The other way to write a lambda, `x -> …`, stops with a hint that shows `lambda x: …`.
 - A path such as `$.a[*].b` can have a `*`, and the result is then a list, as in DuckDB (2026-12-23). One that looks at
@@ -303,6 +304,9 @@ Decided on 2026-12-18, and confirmed on 2026-12-22 by [measuring DuckDB 2.0.1](d
 - The time zone decides more than how a time is printed. A literal without an offset, as in `updated >= '2026-12-14'`,
   is midnight in that time zone, so the same query can return different rows on different machines. A run in which the
   result depends on it says so on stderr: `time zone: Asia/Tokyo, from this machine (set TZ to change it)`.
+- `date_trunc`, `date_diff`, `strftime` and the functions for a part of a time calculate with a `TIMESTAMPTZ` in this
+  time zone, and with a `DATE` or a `TIMESTAMP` as written. A query that uses the time zone in this way has the line
+  `time zone:` too. `strftime` with the format first writes a `TIMESTAMPTZ` in UTC, as DuckDB does.
 - A name in `TZ` that quern does not know is a `usage` error. DuckDB 2.0.1 then uses the time zone of the machine and
   says nothing (measured on 2026-12-24).
 - A computed `TIMESTAMPTZ` is printed in RFC 3339 with the offset of this time zone. A computed `TIMESTAMP` has no

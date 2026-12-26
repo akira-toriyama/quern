@@ -51,6 +51,47 @@ func TestSizeLine(t *testing.T) {
 	}
 }
 
+// The line about the time zone comes only where a function calculated in it or
+// where a computed time is printed in it.
+func TestExecute_TimeZoneOfFunctions(t *testing.T) {
+	const input = `[{"at":"2026-12-16T18:30:00Z","local":"2026-12-16T18:30:00","due":"2026-12-20"}]`
+	for _, zone := range []struct{ name, day, trunc string }{
+		{"UTC", "16", "2026-12-16T00:00:00Z"},
+		{"Asia/Tokyo", "17", "2026-12-17T00:00:00+09:00"},
+		{"America/New_York", "16", "2026-12-16T00:00:00-05:00"},
+	} {
+		t.Setenv("TZ", zone.name)
+		for _, c := range []struct {
+			sql, want string
+			used      bool
+		}{
+			{`select day("at") as v from stdin`, zone.day, true},
+			{`select date_trunc('day', "at") as v from stdin`, zone.trunc, true},
+			{`select strftime("at", '%d') as v from stdin`, zone.day, true},
+			{`select date_diff('day', "at", "at") as v from stdin`, "0", true},
+			{`select date_diff('day', due, "at") as v from stdin where day(due) = 1`, "", false},
+			{`select epoch_ms("at") as v from stdin`, "1797445800000", false},
+			{`select date_diff('second', "at", "at") as v from stdin`, "0", false},
+			{`select day(local) as v from stdin`, "16", false},
+			{`select date_trunc('month', due) as v from stdin`, "2026-12-01T00:00:00", false},
+			{`select strftime(due, '%d/%m') as v from stdin`, "20/12", false},
+			{`select date_diff('day', local, due) as v from stdin`, "4", false},
+		} {
+			var stdout, stderr bytes.Buffer
+			if got := execute([]string{c.sql}, strings.NewReader(input), &stdout, &stderr); got != codeOK {
+				t.Errorf("%s: exit code %d: %s", c.sql, got, stderr.String())
+				continue
+			}
+			if got := strings.TrimSpace(strings.TrimPrefix(stdout.String(), "v\n")); got != c.want {
+				t.Errorf("%s in %s = %q, want %q", c.sql, zone.name, got, c.want)
+			}
+			if got := strings.Contains(stderr.String(), "time zone: "+zone.name+", from TZ\n"); got != c.used {
+				t.Errorf("%s in %s: the line about the time zone is there: %v, want %v", c.sql, zone.name, got, c.used)
+			}
+		}
+	}
+}
+
 // The order of the lines, and the bytes of the ones that a tool may read.
 func TestExecute_Notes(t *testing.T) {
 	t.Setenv("TZ", "Asia/Tokyo")

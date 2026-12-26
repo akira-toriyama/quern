@@ -9,7 +9,7 @@ import (
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
-// This file reads the format of strptime and a text by it, as
+// This file reads the format of strptime and strftime, and a text by it, as
 // StrTimeFormat::ParseFormatSpecifier and StrpTimeFormat::Parse in DuckDB
 // 2.0.1's src/function/scalar/strftime_format.cpp do, and icu-strptime.cpp for
 // %Z. The rules are looser and odder than those of C or Python: a number may
@@ -17,9 +17,11 @@ import (
 // ignored, and which of the directives for a day count depends on their order.
 // test/parity/strptime_test.go holds this file to DuckDB.
 
-// Format is a format of strptime, read once for any number of texts.
+// Format is a format of strptime or strftime, read once for any number of rows.
 type Format struct {
 	text string
+	// function is the one that the format is for, for the errors.
+	function string
 	// literals[i] stands before directives[i], and one more after the last.
 	literals   []string
 	directives []directive
@@ -28,10 +30,13 @@ type Format struct {
 	offset, zone bool
 }
 
-// directive is one % of a format. The letter is the one without the `-`,
-// because %-d and %d read alike, and %h is b.
+// directive is one % of a format. The letter is the one without the `-`, and %h
+// is b.
 type directive struct {
 	letter byte
+	// bare says that there is a `-`: %-d writes no zero before the number, and
+	// reads what %d does.
+	bare bool
 	// at is the place of the letter in the format, or -1 for a part of a
 	// shorthand.
 	at int
@@ -59,11 +64,15 @@ var foreign = map[string]string{
 
 // ParseFormat reads a format of strptime. The error is a *diag.Error with no
 // Span.
-func ParseFormat(text string) (*Format, error) {
+func ParseFormat(text string) (*Format, error) { return parseFormat("strptime", text) }
+
+// parseFormat is ParseFormat for the function, strptime or strftime. The two have
+// the same directives.
+func parseFormat(function, text string) (*Format, error) {
 	if text == "" {
-		return nil, diag.Errorf(diag.SQLSyntax, "the format is empty: strptime needs one such as '%%Y-%%m-%%d'")
+		return nil, diag.Errorf(diag.SQLSyntax, "the format is empty: %s needs one such as '%%Y-%%m-%%d'", function)
 	}
-	f := &Format{text: text}
+	f := &Format{text: text, function: function}
 	literal := ""
 	if err := f.read(text, &literal, false); err != nil {
 		return nil, err
@@ -90,7 +99,8 @@ func (f *Format) read(text string, literal *string, shorthand bool) error {
 			continue
 		}
 		known := strings.IndexByte("aAwudhbBmyYGHIpMSnfgzZjUWVcxXT", letter) >= 0
-		if letter == '-' && i+1 < len(text) {
+		bare := letter == '-' && i+1 < len(text)
+		if bare {
 			i++
 			letter, name = text[i], text[i-2:i+1]
 			known = strings.IndexByte("dmyHIMSj", letter) >= 0
@@ -98,14 +108,14 @@ func (f *Format) read(text string, literal *string, shorthand bool) error {
 		switch sub := shorthands[letter]; {
 		case !known:
 			_, size := utf8.DecodeRuneInString(text[i:])
-			err := diag.Errorf(diag.SQLSyntax, "strptime does not know %s in the format '%s'", name[:len(name)-1]+text[i:i+size], f.text)
+			err := diag.Errorf(diag.SQLSyntax, "%s does not know %s in the format '%s'", f.function, name[:len(name)-1]+text[i:i+size], f.text)
 			if instead, ok := foreign[name]; ok {
 				err.Message += ": write " + instead
 			} else {
 				err.Message += ": '%Y-%m-%d %H:%M:%S' has the parts of most dates"
 			}
 			return err
-		case letter == 'n':
+		case letter == 'n' && f.function == "strptime":
 			return diag.Errorf(diag.UnsupportedSyntax, "quern does not read nanoseconds, the %%n in the format '%s': it keeps a time to the microsecond, which is %%f", f.text)
 		case sub != "":
 			if err := f.read(sub, literal, true); err != nil {
@@ -126,7 +136,7 @@ func (f *Format) read(text string, literal *string, shorthand bool) error {
 			at = -1
 		}
 		f.literals = append(f.literals, *literal)
-		f.directives = append(f.directives, directive{letter: letter, at: at, digits: numberDigits[letter]})
+		f.directives = append(f.directives, directive{letter: letter, bare: bare, at: at, digits: numberDigits[letter]})
 		*literal = ""
 	}
 	return nil

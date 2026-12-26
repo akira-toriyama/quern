@@ -869,7 +869,7 @@ func (c compiler) call(e *plan.Call) (evaluator, error) {
 	ofQuery, slot := !slices.ContainsFunc(e.Args, func(arg plan.Expr) bool { return !constant(arg) }), len(c.run.ofQuery)
 	c.run.ofQuery = append(c.run.ofQuery, nil) // one for all rows: an AND can drop a million rows that fail here
 	// One list for all rows: a call is not inside itself.
-	list := &arguments{evals: args}
+	list := &arguments{evals: args, zone: c.run.zone}
 	return func(row []value.Value) (value.Value, error) {
 		list.row = row
 		v, err := e.Impl.Scalar(list)
@@ -916,9 +916,12 @@ func constantText(e plan.Expr) (string, bool) {
 type arguments struct {
 	evals []evaluator
 	row   []value.Value
+	zone  *value.Zone
 }
 
 func (a *arguments) Len() int { return len(a.evals) }
+
+func (a *arguments) Zone() *value.Zone { return a.zone }
 
 func (a *arguments) Arg(i int) (value.Value, error) { return a.evals[i](a.row) }
 

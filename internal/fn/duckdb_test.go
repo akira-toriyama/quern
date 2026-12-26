@@ -58,7 +58,7 @@ func TestCallCases_DuckDB(t *testing.T) {
 	db := oracle.Open(t)
 	var answered, refused []callCase
 	var cols []string
-	for _, c := range slices.Concat(stringCases, regexpCases) {
+	for _, c := range slices.Concat(stringCases, regexpCases, dateTimeCases) {
 		switch c.fails {
 		case "":
 			answered = append(answered, c)

@@ -57,7 +57,9 @@ func sqlText() string {
 			width = max(width, len(f.Usage))
 		}
 		for _, f := range g.Funcs {
-			fmt.Fprintf(&b, "  %-*s  %s\n", width, f.Usage, f.Summary)
+			if f.Usage != "" {
+				fmt.Fprintf(&b, "  %-*s  %s\n", width, f.Usage, f.Summary)
+			}
 		}
 		if len(g.Funcs) > 0 {
 			b.WriteString("\n")

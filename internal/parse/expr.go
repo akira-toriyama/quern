@@ -901,17 +901,18 @@ func (p *parser) name() (ast.Expr, error) {
 }
 
 // extract is the error for EXTRACT, the token t, which is next. Its advice is
-// about the column of the query where EXTRACT has one, as in extract(year from
-// updated), and else about an example.
+// about the part and the column of the query where EXTRACT has them, as in
+// extract(hour from updated), and else about an example.
 func (p *parser) extract(t token) *diag.Error {
 	instead := ownSyntax["extract"][1]
-	if p.peekAt(3).is("from") && isColumn(p.peekAt(4)) {
+	if part := p.peekAt(2); part.kind == tokWord && p.peekAt(3).is("from") && isColumn(p.peekAt(4)) {
 		last := 4
 		for p.peekAt(last+1).isOp(".") && p.peekAt(last+2).isName() {
 			last += 2
 		}
 		if p.peekAt(last + 1).isOp(")") {
-			instead = strings.ReplaceAll(instead, "due", p.text(p.at+4, p.at+last+1))
+			column := p.text(p.at+4, p.at+last+1)
+			instead = "date_part('" + strings.ToLower(part.text) + "', " + column + ") takes the same part"
 		}
 	}
 	return cannot(t.span, ownSyntax["extract"][0], instead)

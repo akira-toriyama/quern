@@ -108,6 +108,8 @@ type lazyArgs struct {
 
 func (a *lazyArgs) Len() int { return a.n }
 
+func (a *lazyArgs) Zone() *value.Zone { return nil }
+
 func (a *lazyArgs) Arg(i int) (value.Value, error) {
 	a.asked = append(a.asked, i)
 	if i == a.failAt {

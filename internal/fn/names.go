@@ -122,12 +122,13 @@ var replacements = byName(
 	renamed("test", "regexp_matches(text, pattern)", false),
 
 	// Dates. The letters of a format differ from one dialect to the next, so no
-	// call is rewritten.
+	// call with one is rewritten.
+	other("date_sub", "date_diff('day', since, until)", true, "counts how many days start between the two, and date_sub counts the full days"),
+	other("datesub", "date_diff('day', since, until)", true, "counts how many days start between the two, and datesub counts the full days"),
 	other("date_parse", "strptime(text, '%d/%m/%Y')", false, "reads a date by a format, and text::date reads YYYY-MM-DD"),
 	other("parse_date", "strptime(text, '%d/%m/%Y')", false, "reads a date by a format, and text::date reads YYYY-MM-DD"),
 	other("str_to_date", "strptime(text, '%d/%m/%Y')", false, "reads a date by a format, and text::date reads YYYY-MM-DD"),
 	other("to_date", "strptime(text, '%d/%m/%Y')", false, "reads a date by a format, and text::date reads YYYY-MM-DD"),
-	other("to_timestamp", "strptime(text, '%d/%m/%Y')", true, "reads a time by a format, and text::timestamp reads YYYY-MM-DD hh:mm:ss"),
 )
 
 // renamed is a function that Use has under another name, with the same arguments
@@ -173,10 +174,7 @@ type Lack struct {
 const (
 	noChoice  = "coalesce(a, b) puts b in place of a NULL. For any other choice, " + diag.Elsewhere
 	noClock   = "write the day itself, as in due < '2026-12-31'"
-	noPart    = "left({due}::varchar, 4) is the year of a date as a text, and " + compared
-	noMonth   = "substring({due}::varchar, 6, 2) is the month of a date as a text, and " + compared
-	noDay     = "substring({due}::varchar, 9, 2) is the day of a date as a text, and " + compared
-	compared  = "{due} >= '2026-01-01' compares without taking it apart. For the rest, " + diag.Elsewhere
+	noLength  = "date_diff('day', {due}, '2026-12-31') counts the days between two dates. To move a date by some days, " + diag.Elsewhere
 	noJSON    = "print the values as columns, or use jq to build JSON"
 	oneValue  = "compute one value from many rows"
 	noCount   = `the line "rows:" on stderr has the number of rows that a query finds, as "rows: 3 (read 10)"`
@@ -194,22 +192,7 @@ var lacks = map[string]Lack{
 	"current_localtimestamp": {"tell the time", noClock, true}, "get_current_time": {"tell the time", noClock, true},
 	"getdate": {"tell the time", noClock, false}, "sysdate": {"tell the time", noClock, false},
 
-	"year": {"take a part out of a date", noPart, true}, "month": {"take a part out of a date", noMonth, true},
-	"day": {"take a part out of a date", noDay, true}, "hour": {"take a part out of a date", noPart, true},
-	"minute": {"take a part out of a date", noPart, true}, "second": {"take a part out of a date", noPart, true},
-	"date_part": {"take a part out of a date", noPart, true}, "datepart": {"take a part out of a date", noPart, true},
-	"dayofweek": {"take a part out of a date", noPart, true}, "weekday": {"take a part out of a date", noPart, true},
-	"dayofmonth": {"take a part out of a date", noDay, true}, "dayofyear": {"take a part out of a date", noPart, true},
-	"week": {"take a part out of a date", noPart, true}, "quarter": {"take a part out of a date", noPart, true},
-	"epoch": {"take a part out of a date", noPart, true}, "epoch_ms": {"take a part out of a date", noPart, true},
-	"date_trunc": {"cut a time to a unit", "{updated}::date cuts it to the day. For any other unit, " + diag.Elsewhere, true},
-	"datetrunc":  {"cut a time to a unit", "{updated}::date cuts it to the day. For any other unit, " + diag.Elsewhere, true},
-	"strftime":   {"write a time in a format", "left({updated}::varchar, 10) is its day as a text. For any other format, " + diag.Elsewhere, true},
-	"date_diff":  {"calculate with dates", "compare with the day itself, as in due < '2026-12-31'. For a length of time, " + diag.Elsewhere, true},
-	"datediff":   {"calculate with dates", "compare with the day itself, as in due < '2026-12-31'. For a length of time, " + diag.Elsewhere, true},
-	"date_add":   {"calculate with dates", "compare with the day itself, as in due < '2026-12-31'. For a length of time, " + diag.Elsewhere, true},
-	"date_sub":   {"calculate with dates", "compare with the day itself, as in due < '2026-12-31'. For a length of time, " + diag.Elsewhere, true},
-	"age":        {"calculate with dates", "compare with the day itself, as in due < '2026-12-31'. For a length of time, " + diag.Elsewhere, true},
+	"date_add": {"calculate with dates", noLength, true}, "age": {"calculate with dates", noLength, true},
 
 	"to_json": {"build JSON", noJSON, true}, "json": {"build JSON", noJSON, true}, "json_object": {"build JSON", noJSON, true},
 	"json_array": {"build JSON", noJSON, true}, "json_group_array": {"build JSON", noJSON, true}, "json_group_object": {"build JSON", noJSON, true},
@@ -263,11 +246,11 @@ func (l Lack) For(arg string) string {
 }
 
 // LackingArg returns the index of the argument that the advice for the function
-// name is about: the first one, or the second one where a unit or the value to
-// return goes first, as in date_trunc('day', updated) and arg_max(id, n).
+// name is about: the first one, or the second one where the value to return goes
+// first, as in arg_max(id, n).
 func LackingArg(name string) int {
 	switch strings.ToLower(name) {
-	case "date_part", "datepart", "date_trunc", "datetrunc", "arg_min", "arg_max", "min_by", "max_by":
+	case "arg_min", "arg_max", "min_by", "max_by":
 		return 1
 	}
 	return 0

@@ -44,7 +44,9 @@ type Func struct {
 	// Name is how the function is called, in lower case. A call matches it
 	// without regard to case.
 	Name string
-	// Usage is the call as the help text shows it: "coalesce(value, ...)".
+	// Usage is the call as the help text shows it: "coalesce(value, ...)". It is
+	// empty for a function that has no line of its own: another name of one that
+	// has, or one that the Summary of another names.
 	Usage string
 	// Summary is one line saying what the function returns.
 	Summary string
@@ -64,6 +66,10 @@ type Operand struct {
 	// format of strptime has to be one, because it decides the type of the
 	// result.
 	Const *value.Value
+	// Null says that the argument is NULL before any row is read: a NULL, a
+	// place that no row has, or a cast of one of them, such as NULL::DATE. A
+	// function that does what DuckDB does with it calls nullCall.
+	Null bool
 	// Inferred says that the argument is a column of the input, or a field or an
 	// element of one, whose type no schema declares. A date in it was a string in
 	// the JSON (D-022 in docs/duckdb-differences.md).
@@ -107,9 +113,13 @@ type Impl struct {
 type Args interface {
 	Len() int
 	Arg(i int) (value.Value, error)
+	// Zone is the time zone of the query. A function whose result depends on it
+	// takes it into value.Cast, which marks it as used: the reader is then told
+	// which zone it was. A result that is the same in every zone leaves it alone.
+	Zone() *value.Zone
 }
 
-// Values is an Args whose arguments are already computed.
+// Values is an Args whose arguments are already computed, in the time zone UTC.
 type Values []value.Value
 
 // Len returns the number of arguments.
@@ -117,6 +127,9 @@ func (v Values) Len() int { return len(v) }
 
 // Arg returns argument i.
 func (v Values) Arg(i int) (value.Value, error) { return v[i], nil }
+
+// Zone returns nil, which is UTC.
+func (v Values) Zone() *value.Zone { return nil }
 
 // Eager adapts a function that takes all its arguments computed. The first
 // argument that fails ends the call with its error.
@@ -145,6 +158,23 @@ func strict(f func(args []value.Value) (value.Value, error)) func(Args) (value.V
 		}
 		return f(args)
 	})
+}
+
+// nullCall returns impl, made to give NULL, if an argument is NULL before any row
+// is read, and nil if none is. DuckDB makes a call of most functions with such an
+// argument a NULL of the type that the function declares, after it has checked
+// the types and before it reads the other constants
+// (FunctionBinder::BindScalarFunction in src/function/function_binder.cpp): a
+// unit or a format that is wrong is then no error. strptime is one of the
+// functions that read their constants all the same.
+func nullCall(args []Operand, impl *Impl) *Impl {
+	for _, a := range args {
+		if a.Null || a.Type.Kind == value.KindNull || a.Const != nil && a.Const.IsNull() {
+			impl.Scalar = alwaysNull
+			return impl
+		}
+	}
+	return nil
 }
 
 // Mistake is what Bind returns for a constant in the query that no row can make

@@ -143,6 +143,10 @@ func TestBind_Expressions(t *testing.T) {
 			"a='1', b='1' | sort '1' | where ((1:BIGINT < n#2) and ('1' = lane#1))"},
 		{"select coalesce(mix, '-'), coalesce(mix, 0), lower(mix), list_contains(mixes, 'a'), list_contains(mixes, 1), mix::varchar from stdin order by mix",
 			"COALESCE(mix, '-')=coalesce(mix#13~>VARCHAR, '-'):VARCHAR, COALESCE(mix, 0)=coalesce(mix#13, 0:JSON):JSON, lower(mix)=lower(mix#13~>VARCHAR):VARCHAR, list_contains(mixes, 'a')=list_contains(mixes#14~>VARCHAR[], 'a'):BOOLEAN, list_contains(mixes, 1)=list_contains(mixes#14, 1:INTEGER):BOOLEAN, CAST(mix AS VARCHAR)=mix#13::VARCHAR:VARCHAR | sort mix#13"},
+		// A cast of a NULL is NULL before any row, and the function does not read the
+		// unit or the format (fn.Operand.Null).
+		{"select strftime(null::date, '%Q'), date_part('foo', cast(null as timestamp)), date_trunc('foo', try_cast(null as date)), strftime(due, null::varchar) from stdin",
+			"strftime(CAST(NULL AS date), '%Q')=strftime(null:\"NULL\"::DATE, '%Q'):VARCHAR, date_part('foo', CAST(NULL AS TIMESTAMP))=date_part('foo', null:\"NULL\"::TIMESTAMP):DOUBLE, date_trunc('foo', TRY_CAST(NULL AS date))=date_trunc('foo', try(null:\"NULL\"::DATE)):TIMESTAMP, strftime(due, CAST(NULL AS VARCHAR))=strftime(due#5, null:\"NULL\"::VARCHAR):VARCHAR"},
 	}
 	for _, c := range cases {
 		t.Run(c.sql, func(t *testing.T) {
@@ -332,12 +336,12 @@ func TestBind_ExpressionErrors(t *testing.T) {
 			"", nil},
 		{"select id, «lenn»(tags) from stdin", "function-not-found",
 			"there is no function lenn: quern --help lists the functions",
-			"", []string{"len", "length", "left", "coalesce", "contains"}},
+			"", []string{"len", "length", "millennium", "left", "julian"}},
 		{"select id, «uppr»(lane) from stdin", "function-not-found",
 			"there is no function uppr: the closest name is upper",
-			"select id, upper(lane) from stdin", []string{"upper", "substr", "substring", "split_part"}},
-		{"select id, «date_trunc»('day', updated) from stdin", "unsupported-syntax",
-			"quern cannot cut a time to a unit (date_trunc) in this version: updated::date cuts it to the day. For any other unit, use jq or DuckDB",
+			"select id, upper(lane) from stdin", []string{"upper", "substr", "quarter", "datepart", "substring"}},
+		{"select id, «date_add»(updated, 5) from stdin", "unsupported-syntax",
+			"quern cannot calculate with dates (date_add) in this version: date_diff('day', updated, '2026-12-31') counts the days between two dates. To move a date by some days, use jq or DuckDB",
 			"", nil},
 		{"select id, «map_keys»(meta) from stdin", "unsupported-syntax",
 			"quern does not have the function map_keys in this version: use jq or DuckDB",

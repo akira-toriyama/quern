@@ -32,7 +32,7 @@ func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		args[i], operands[i] = x, fn.Operand{Type: x.Type(), Inferred: inferred(x)}
+		args[i], operands[i] = x, fn.Operand{Type: x.Type(), Null: nullConstant(x), Inferred: inferred(x)}
 		if c, ok := x.(*plan.Const); ok {
 			operands[i].Const = &c.Value
 		}
@@ -71,6 +71,23 @@ func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 		args[i] = x
 	}
 	return &plan.Call{Span: e.Span, Func: f, Impl: impl, Args: args}, nil
+}
+
+// nullConstant reports whether x is a NULL that the plan holds as a constant, or
+// a cast of one, such as NULL::DATE. DuckDB computes it before it reads a row,
+// and a function with this argument can then be NULL without reading the others
+// (fn.Operand.Null).
+func nullConstant(x plan.Expr) bool {
+	for {
+		switch e := x.(type) {
+		case *plan.Const:
+			return e.Value.IsNull()
+		case *plan.Cast:
+			x = e.X
+		default:
+			return false
+		}
+	}
 }
 
 // mistake is the error of fn.Func.Bind for the call e of f: at the argument at

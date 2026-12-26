@@ -9,13 +9,13 @@
     "name": "date-trunc",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, date_trunc('day', updated) as d from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "date-trunc-of-a-date",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, date_trunc('month', due) as m from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "extract",
@@ -27,7 +27,7 @@
     "name": "date-diff",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, date_diff('day', due, date '2026-12-22') as days from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "difference-of-dates",
@@ -57,7 +57,25 @@
     "name": "strftime",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, strftime(updated, '%Y-%m') as month from stdin",
-    "expect": "unsupported"
+    "expect": "same"
+  },
+  {
+    "name": "parts-of-dates",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, year(due) as y, week(due) as w, dayname(due) as day, last_day(due) as last, hour(updated) as h, date_part('month', updated) as m from stdin where month(due) = 12",
+    "expect": "same"
+  },
+  {
+    "name": "epoch-and-back",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, epoch(updated) as s, epoch_ms(updated) as ms, to_timestamp(epoch(updated)) = updated as same from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "date-diff-of-a-date-and-a-time",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, date_diff('day', due, updated) as days, date_diff('hour', updated, '2026-12-31') as hours from stdin order by days",
+    "expect": "same"
   },
   {
     "name": "group-by-day",
