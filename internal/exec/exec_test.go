@@ -335,3 +335,56 @@ func TestExecute_Errors(t *testing.T) {
 		})
 	}
 }
+
+// SELECT DISTINCT keeps the first row of each value, in the order of the input,
+// and an ORDER BY above it sorts by what its keys are in that row. A key is
+// computed for every row all the same.
+func TestExecute_DistinctRows(t *testing.T) {
+	in := value.Table{
+		Columns: []value.Field{{Name: "k", Type: value.VarcharType}, {Name: "v", Type: value.VarcharType}},
+		Rows: [][]value.Value{
+			{value.Varchar("a"), value.Varchar("1")},
+			{value.Null, value.Varchar("3")},
+			{value.Varchar("a"), value.Varchar("x")},
+			{value.Varchar("b"), value.Varchar("2")},
+			{value.Null, value.Varchar("0")},
+		},
+	}
+	k := &plan.Column{Index: 0, Name: "k", Typ: value.VarcharType}
+	v := &plan.Column{Index: 1, Name: "v", Typ: value.VarcharType}
+	scan := &plan.Scan{Table: "stdin", Cols: in.Columns}
+	ks := func(input plan.Node) *plan.Project {
+		return &plan.Project{Input: input, Items: []plan.Item{{Name: "k", Expr: k}}}
+	}
+	run := func(root plan.Node) (string, error) {
+		res, err := Execute(&plan.Query{Root: root}, in, nil)
+		if err != nil {
+			return "", err
+		}
+		var out []string
+		for _, row := range res.Table.Rows {
+			out = append(out, row[0].Text())
+		}
+		return strings.Join(out, " "), nil
+	}
+
+	distinct := &plan.DistinctRows{Input: scan, Values: []plan.Expr{k}}
+	if got, err := run(ks(distinct)); err != nil || got != "a NULL b" {
+		t.Errorf("distinct k = %q, %v; want a NULL b", got, err)
+	}
+	both := &plan.DistinctRows{Input: scan, Values: []plan.Expr{k, v}}
+	if got, err := run(ks(both)); err != nil || got != "a NULL a b NULL" {
+		t.Errorf("distinct k, v = %q, %v; want every row", got, err)
+	}
+	sorted := &plan.Sort{Input: distinct, Keys: []plan.SortKey{{Expr: v, Desc: true}}}
+	if got, err := run(ks(sorted)); err != nil || got != "NULL b a" {
+		t.Errorf("distinct k order by v desc = %q, %v; want NULL b a, by the v of the first row of each", got, err)
+	}
+
+	asNumber := &plan.Cast{X: v, To: value.BigIntType}
+	computing := &plan.DistinctRows{Input: scan, Values: []plan.Expr{k}, Computed: []plan.Expr{asNumber}}
+	root := ks(&plan.Sort{Input: computing, Keys: []plan.SortKey{{Expr: asNumber}}})
+	if _, err := run(root); err == nil || !strings.HasPrefix(err.Error(), "row 3 of the input: ") {
+		t.Errorf("error = %v, want one in row 3, which the result leaves out", err)
+	}
+}

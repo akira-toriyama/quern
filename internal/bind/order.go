@@ -18,6 +18,13 @@ func (b *binder) sorted(q *ast.Query, rows plan.Node, items []plan.Item) (plan.N
 	}
 	sort := &plan.Sort{Input: rows}
 	for _, o := range q.OrderBy {
+		if _, all := o.Expr.(*ast.Star); all {
+			// ORDER BY ALL, which is alone in ORDER BY.
+			for _, item := range items {
+				sort.Keys = append(sort.Keys, plan.SortKey{Expr: item.Expr, Desc: o.Desc, NullsFirst: o.Nulls == ast.NullsFirst})
+			}
+			continue
+		}
 		x, err := b.sortKey(o.Expr, items)
 		if err != nil {
 			return nil, err

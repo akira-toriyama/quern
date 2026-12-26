@@ -327,6 +327,15 @@
       }
     },
     {
+      "name": "order-by-all-and-another-column",
+      "input": "keys",
+      "sql": "select id from stdin order by all, id",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "ORDER BY ALL sorts by every column of the result, so nothing can stand beside it: sort by all of them, or name each one"
+      }
+    },
+    {
       "name": "like-one-letter-off-two-ways",
       "input": "keys",
       "sql": "select id from stdin where id ilke 'A%'",

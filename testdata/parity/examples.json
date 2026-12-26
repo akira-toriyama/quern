@@ -399,6 +399,18 @@
     "expect": "same"
   },
   {
+    "name": "distinct-lanes",
+    "input": "parity/inputs/examples/lanes.json",
+    "sql": "select distinct lane from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "distinct-lanes-in-order",
+    "input": "parity/inputs/examples/lanes.json",
+    "sql": "select distinct lane from stdin order by all",
+    "expect": "same"
+  },
+  {
     "name": "count-beside-each-row",
     "input": "parity/inputs/examples/lanes.json",
     "sql": "select id, count(*) over (partition by lane) from stdin",

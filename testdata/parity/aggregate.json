@@ -99,7 +99,7 @@
     "name": "group-by-all",
     "input": "parity/inputs/tasks.json",
     "sql": "select lane, done, count(*) as n from stdin group by all order by all",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "group-by-a-field",
@@ -631,12 +631,162 @@
     "name": "distinct",
     "input": "parity/inputs/tasks.json",
     "sql": "select distinct priority from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "distinct-rows",
     "input": "parity/inputs/tasks.json",
     "sql": "select distinct lane, value from stdin order by lane, value",
+    "expect": "same"
+  },
+  {
+    "name": "distinct-star",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select distinct * exclude (id, title, priority, size, updated) from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "distinct-null-and-a-missing-key-are-one-value",
+    "input": [{"id": 1, "kind": "port", "v": "8080"}, {"id": 2, "kind": "name", "v": "web"}, {"id": 3, "kind": "port", "v": "22"}, {"id": 4, "kind": null, "v": "db"}, {"id": 5}],
+    "sql": "select distinct kind from stdin order by kind",
+    "expect": "same"
+  },
+  {
+    "name": "distinct-sorts-by-a-column-of-the-first-row",
+    "input": [{"id": 1, "kind": "port", "v": "8080"}, {"id": 2, "kind": "name", "v": "web"}, {"id": 3, "kind": "port", "v": "22"}, {"id": 4, "kind": null, "v": "db"}, {"id": 5}],
+    "sql": "select distinct kind from stdin order by v",
+    "expect": "same"
+  },
+  {
+    "name": "distinct-sorts-by-an-expression-of-the-first-row",
+    "input": [{"id": 1, "kind": "port", "v": "8080"}, {"id": 2, "kind": "name", "v": "web"}, {"id": 3, "kind": "port", "v": "22"}, {"id": 4, "kind": null, "v": "db"}, {"id": 5}],
+    "sql": "select distinct kind from stdin order by id desc",
+    "expect": "same"
+  },
+  {
+    "name": "distinct-sorts-by-an-alias-and-a-position",
+    "input": [{"id": 1, "kind": "port", "v": "8080"}, {"id": 2, "kind": "name", "v": "web"}, {"id": 3, "kind": "port", "v": "22"}, {"id": 4, "kind": null, "v": "db"}, {"id": 5}],
+    "sql": "select distinct kind as k, upper(kind) from stdin order by 2 desc, k",
+    "expect": "same"
+  },
+  {
+    "name": "distinct-converts-in-every-row",
+    "input": [{"id": 1, "kind": "port", "v": "8080"}, {"id": 2, "kind": "name", "v": "web"}, {"id": 3, "kind": "port", "v": "22"}, {"id": 4, "kind": null, "v": "db"}, {"id": 5}],
+    "sql": "select distinct v::int as n from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "distinct-converts-a-key-of-order-by-in-every-row",
+    "input": [{"id": 1, "kind": "port", "v": "8080"}, {"id": 2, "kind": "port", "v": "web"}],
+    "sql": "select distinct kind from stdin order by v::int",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "distinct-after-where",
+    "input": [{"id": 1, "kind": "port", "v": "8080"}, {"id": 2, "kind": "name", "v": "web"}, {"id": 3, "kind": "port", "v": "22"}, {"id": 4, "kind": null, "v": "db"}, {"id": 5}],
+    "sql": "select distinct kind from stdin where id <= 3 order by kind",
+    "expect": "same"
+  },
+  {
+    "name": "distinct-and-limit",
+    "input": [{"id": 1, "kind": "port", "v": "8080"}, {"id": 2, "kind": "name", "v": "web"}, {"id": 3, "kind": "port", "v": "22"}, {"id": 4, "kind": null, "v": "db"}, {"id": 5}],
+    "sql": "select distinct kind from stdin order by kind desc limit 2 offset 1",
+    "expect": "same"
+  },
+  {
+    "name": "distinct-groups",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select distinct count(*) as n from stdin group by lane order by n",
+    "expect": "same"
+  },
+  {
+    "name": "distinct-of-one-row-of-aggregates",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select distinct count(*) as n, max(priority) as p from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "distinct-lists-and-structs",
+    "input": [{"id": 1, "tags": ["a", "b"], "o": {"k": 1}}, {"id": 2, "tags": ["a", "b"], "o": {"k": 1}}, {"id": 3, "tags": ["b", "a"], "o": {"k": 2}}, {"id": 4, "tags": [], "o": null}],
+    "sql": "select distinct tags, o from stdin order by tags",
+    "expect": "same"
+  },
+  {
+    "name": "distinct-numbers-in-two-spellings",
+    "input": [{"id": 1, "v": 1.0}, {"id": 2, "v": 1}, {"id": 3, "v": 1.5}, {"id": 4, "v": 1.0}],
+    "sql": "select distinct v from stdin order by v",
+    "expect": "same"
+  },
+  {
+    "name": "distinct-times-in-two-offsets",
+    "input": [{"id": 1, "seen": "2026-12-16T10:00:00+09:00"}, {"id": 2, "seen": "2026-12-16T01:00:00Z"}, {"id": 3, "seen": "2026-12-16T02:00:00Z"}],
+    "sql": "select distinct seen from stdin order by seen",
+    "expect": "differs: D-006",
+    "returns": {"columns": ["seen"], "rows": [["2026-12-16T10:00:00+09:00"], ["2026-12-16T02:00:00Z"]]}
+  },
+  {
+    "name": "distinct-mixed-types",
+    "input": [{"v": 10}, {"v": "10"}, {"v": 10.0}, {"v": "10"}],
+    "sql": "select distinct v from stdin",
+    "expect": "differs: D-013",
+    "returns": {"columns": ["v"], "rows": [["10"], ["\"10\""]]}
+  },
+  {
+    "name": "distinct-on",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select distinct on (lane) lane, id from stdin order by lane, id",
     "expect": "unsupported"
+  },
+  {
+    "name": "order-by-all",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, value, id from stdin order by all",
+    "expect": "same"
+  },
+  {
+    "name": "order-by-all-desc-nulls-first",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, value, id from stdin order by all desc nulls first",
+    "expect": "same"
+  },
+  {
+    "name": "order-by-all-of-a-star",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * exclude (labels, steps) from stdin order by all limit 3",
+    "expect": "same"
+  },
+  {
+    "name": "order-by-all-of-distinct-rows",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select distinct lane, done from stdin order by all",
+    "expect": "same"
+  },
+  {
+    "name": "order-by-all-and-another-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, id from stdin order by all, id",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "group-by-a-field-in-another-case",
+    "input": [{"id": 1, "o": {"a": 1}}, {"id": 2, "o": {"a": 1}}, {"id": 3, "o": {"a": 2}}],
+    "sql": "select o.A, count(*) as n from stdin group by o.A order by n",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-a-field-in-another-case-with-group-by-all",
+    "input": [{"id": 1, "o": {"a": 1}}, {"id": 2, "o": {"a": 1}}, {"id": 3, "o": {"a": 2}}],
+    "sql": "select stdin.o.A, count(*) as n from stdin group by all order by n",
+    "expect": "same"
+  },
+  {
+    "name": "a-group-that-is-a-field-has-no-name-in-order-by",
+    "input": [{"id": 1, "o": {"a": 1}}, {"id": 2, "o": {"a": 1}}, {"id": 3, "o": {"a": 2}}],
+    "sql": "select o.a, count(*) as n from stdin group by o.a order by a",
+    "expect": "same",
+    "error": "column-not-found"
   }
 ]

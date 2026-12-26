@@ -114,9 +114,13 @@ func compared(f *facts) []diag.Warning {
 		inEach(answers{exprs: items, rows: at(f.shown)})
 	}
 	if f.order != nil && readsInput(f.order.Input) {
+		sorted := kept
+		if f.distinct != nil {
+			sorted = at(f.distinct)
+		}
 		for _, key := range f.order.Keys {
-			inEach(answers{exprs: []plan.Expr{key.Expr}, rows: kept})
-			add(c.sortedAsText(key, list, kept))
+			inEach(answers{exprs: []plan.Expr{key.Expr}, rows: sorted})
+			add(c.sortedAsText(key, list, sorted))
 		}
 	}
 	for _, p := range parts {
@@ -225,6 +229,8 @@ func readsInput(n plan.Node) bool {
 		case *plan.Sort:
 			n = x.Input
 		case *plan.Limit:
+			n = x.Input
+		case *plan.DistinctRows:
 			n = x.Input
 		default:
 			return false
@@ -755,6 +761,15 @@ func changed(n plan.Node, change func(plan.Expr) plan.Expr) plan.Node {
 		out := &plan.Project{Input: changed(n.Input, change), Items: slices.Clone(n.Items)}
 		for i, item := range n.Items {
 			out.Items[i].Expr = change(item.Expr)
+		}
+		return out
+	case *plan.DistinctRows:
+		out := &plan.DistinctRows{Input: changed(n.Input, change), Values: slices.Clone(n.Values), Computed: slices.Clone(n.Computed)}
+		for i, x := range n.Values {
+			out.Values[i] = change(x)
+		}
+		for i, x := range n.Computed {
+			out.Computed[i] = change(x)
 		}
 		return out
 	case *plan.Sort:

@@ -191,9 +191,15 @@ func (p *parser) query() (*ast.Query, error) {
 func (p *parser) selectList(q *ast.Query) error {
 	word := p.next()
 	if t := p.peek(); t.is("distinct") {
-		return p.distinctRows(t)
+		if p.peekAt(1).is("on") {
+			return cannot(t.span, "keep one row for each value (DISTINCT ON)",
+				elsewhere+". The rows of each value are next to each other if the query sorts by it")
+		}
+		p.next()
+		q.Distinct = true
+	} else {
+		p.accept("all")
 	}
-	p.accept("all")
 	if t := p.peek(); t.is("from") && !p.usedAsName() || t.kind == tokEOF || t.kind == tokSemicolon {
 		return diag.Errorf(diag.SQLSyntax, "SELECT names no column").
 			At(word.span).
@@ -673,8 +679,14 @@ func (p *parser) clauses(q *ast.Query) error {
 			want = "an operator, AND, OR or the next clause"
 		case "group":
 			want = "a comma or the next clause"
+			if q.GroupByAll {
+				want = "the next clause"
+			}
 		case "order":
 			want = "a comma, ASC, DESC or the next clause"
+			if _, all := q.OrderBy[0].Expr.(*ast.Star); all {
+				want = "ASC, DESC or the next clause"
+			}
 		default:
 			want = "the next clause or the end of the query"
 		}
@@ -774,6 +786,22 @@ func (p *parser) orderBy(q *ast.Query) error {
 	return err
 }
 
+// orderByAll reads ORDER BY ALL, whose ALL is next, and its direction. As in
+// DuckDB, nothing can stand beside it.
+func (p *parser) orderByAll(q *ast.Query, all token) error {
+	p.next()
+	item := ast.OrderItem{Expr: &ast.Star{Span: all.span}}
+	if err := p.direction(&item); err != nil {
+		return err
+	}
+	item.Span = p.since(all.span.Offset)
+	q.OrderBy = []ast.OrderItem{item}
+	if t := p.peek(); t.isOp(",") {
+		return diag.Errorf(diag.SQLSyntax, "ORDER BY ALL sorts by every column of the result, so nothing can stand beside it: sort by all of them, or name each one").At(t.span)
+	}
+	return nil
+}
+
 // orderItems reads the entries of an ORDER BY, whose BY is already read. ofQuery
 // says that it is the one of the query, and not one inside a call.
 func (p *parser) orderItems(ofQuery bool) ([]ast.OrderItem, error) {
@@ -788,23 +816,8 @@ func (p *parser) orderItems(ofQuery bool) ([]ast.OrderItem, error) {
 			p.sorts[column] = true
 		}
 		item := ast.OrderItem{Expr: x}
-		switch t := p.peek(); {
-		case t.is("desc"), t.is("descending"):
-			item.Desc = true
-			p.next()
-		case t.is("asc"), t.is("ascending"):
-			item.Asc = true
-			p.next()
-		}
-		if p.accept("nulls") {
-			switch t := p.next(); {
-			case t.is("first"):
-				item.Nulls = ast.NullsFirst
-			case t.is("last"):
-				item.Nulls = ast.NullsLast
-			default:
-				return nil, p.unexpected(t, "FIRST or LAST after NULLS")
-			}
+		if err := p.direction(&item); err != nil {
+			return nil, err
 		}
 		item.Span = p.since(start)
 		items = append(items, item)
@@ -812,6 +825,30 @@ func (p *parser) orderItems(ofQuery bool) ([]ast.OrderItem, error) {
 			return items, nil
 		}
 	}
+}
+
+// direction reads what follows the expression of an entry of ORDER BY: ASC or
+// DESC, and NULLS FIRST or NULLS LAST.
+func (p *parser) direction(item *ast.OrderItem) error {
+	switch t := p.peek(); {
+	case t.is("desc"), t.is("descending"):
+		item.Desc = true
+		p.next()
+	case t.is("asc"), t.is("ascending"):
+		item.Asc = true
+		p.next()
+	}
+	if p.accept("nulls") {
+		switch t := p.next(); {
+		case t.is("first"):
+			item.Nulls = ast.NullsFirst
+		case t.is("last"):
+			item.Nulls = ast.NullsLast
+		default:
+			return p.unexpected(t, "FIRST or LAST after NULLS")
+		}
+	}
+	return nil
 }
 
 // groupBy reads the entries of GROUP BY, or its ALL.

@@ -38,9 +38,11 @@ type grouping struct {
 	// refs are the columns that stand for the calls. Their Index counts the calls
 	// until every group is known (finish).
 	refs []*plan.Column
-	// made are the columns that read a row of the plan.Aggregate.
-	made  map[*plan.Column]bool
-	above bool
+	// made are the columns that read a row of the plan.Aggregate, and fields
+	// those of them that stand for a field of a row of the input. DuckDB names
+	// such a column as the query writes the field, and finds it by no name.
+	made, fields map[*plan.Column]bool
+	above        bool
 	// all is GROUP BY ALL, which groups by the items of the select list that have
 	// no aggregate. mixes says that the item being bound has one: DuckDB then
 	// takes no column beside it.
@@ -324,7 +326,11 @@ func (b *binder) lifted(x plan.Expr, at diag.Span) (plan.Expr, error) {
 	if depth < len(fields) {
 		name = fields[depth].Name
 	}
-	var out plan.Expr = g.ref(found, at, name)
+	ref := g.ref(found, at, name)
+	if depth == 0 && len(fields) > 0 {
+		g.fields[ref] = true
+	}
+	var out plan.Expr = ref
 	for _, f := range slices.Backward(fields[:depth]) {
 		field := *f
 		field.X = out
@@ -480,9 +486,17 @@ func starOutsideCount(e *ast.Call, f *fn.Func) error {
 // what the query groups by and no aggregate, as conditions on a row of the
 // input: DuckDB tests them before it groups, with the WHERE
 // (src/optimizer/pushdown/pushdown_aggregate.cpp of DuckDB 2.0.1). rest are the
-// other sides, in the order in which DuckDB tests them: those that are no
-// comparison first, as they are written, and then the comparisons, as they are
-// written. Either is nil if no side is of its kind.
+// other sides: those that are no comparison first, as they are written, and then
+// the comparisons, as they are written. Either is nil if no side is of its kind.
+//
+// That order is close to the one in which DuckDB tests the sides, and not the
+// same (FilterCombiner::GenerateFilters in src/optimizer/filter_combiner.cpp).
+// DuckDB counts as a comparison only = and one with a constant on a side, and it
+// tests the comparisons of one expression together, where the first of them is
+// written. Where a side fails to convert in a group, the two can then stop at
+// different queries: DuckDB alone at `count(*) > 2 and max(v)::int >
+// min(v)::int`, and quern alone at `count(*) < 9000 and max(v)::int > 100 and
+// count(*) > 2`. Neither gives another answer than the other when both answer.
 func (b *binder) having(cond ast.Expr) (grouped, rest plan.Expr, err error) {
 	g := b.agg
 	g.having = true
@@ -534,7 +548,8 @@ func sidesOf(cond ast.Expr) []ast.Expr {
 }
 
 // isComparison reports whether a side of HAVING is one of the comparisons that
-// DuckDB tests after the other sides, with or without NOT.
+// quern tests after the other sides, with or without NOT. DuckDB tests most of
+// them there (having).
 func isComparison(e ast.Expr) bool {
 	if not, ok := e.(*ast.Unary); ok && not.Op == ast.OpNot {
 		e = not.X

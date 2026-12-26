@@ -117,6 +117,20 @@ func dump(q *plan.Query) string {
 			}
 			out = append(out, text)
 			node = n.Input
+		case *plan.DistinctRows:
+			var values, computed []string
+			for _, x := range n.Values {
+				values = append(values, dumpExpr(x))
+			}
+			for _, x := range n.Computed {
+				computed = append(computed, dumpExpr(x))
+			}
+			text := "distinct " + strings.Join(values, ", ")
+			if len(computed) > 0 {
+				text += " computing " + strings.Join(computed, ", ")
+			}
+			out = append(out, text)
+			node = n.Input
 		case *plan.Aggregate:
 			var groups, calls []string
 			for _, g := range n.Groups {
@@ -337,6 +351,14 @@ func TestBind(t *testing.T) {
 		{"order by the last alias of a name", board, "select n as a, lane as a from stdin order by a", "a=n#2:BIGINT, a=lane#1:VARCHAR | sort lane#1"},
 		{"order by a column in another case and not the alias before it", board, "select n as id, ID, alias.id as x from stdin order by id", "id=n#2:BIGINT, id=id#0:VARCHAR, x=id#0:VARCHAR | sort id#0"},
 		{"order by an alias and not the column beside it", board, "select id, n as id from stdin order by id", "id=id#0:VARCHAR, id=n#2:BIGINT | sort n#2"},
+		{"order by all", board, "select id, n from stdin order by all desc nulls first",
+			"id=id#0:VARCHAR, n=n#2:BIGINT | sort id#0 desc nulls first, n#2 desc nulls first"},
+		{"order by all of a star", board, "select * exclude (tags, facet, steps, closed, meta) from stdin order by all",
+			"id=id#0:VARCHAR, lane=lane#1:VARCHAR, n=n#2:BIGINT | sort id#0, lane#1, n#2"},
+		{"distinct", board, "select distinct lane, n > 1 from stdin",
+			"lane=lane#1:VARCHAR, (n > 1)=(n#2 > 1:BIGINT):BOOLEAN | distinct lane#1, (n#2 > 1:BIGINT)"},
+		{"distinct computes the keys of order by that are no items", board, "select distinct lane as l from stdin order by l, n desc limit 1",
+			"limit 1 offset 0 | l=lane#1:VARCHAR | sort lane#1, n#2 desc | distinct lane#1 computing n#2"},
 		{"order by a column that the result has twice", board, "select id, stdin.id, ID from stdin order by id, alias.ID", "id=id#0:VARCHAR, id=id#0:VARCHAR, id=id#0:VARCHAR | sort id#0, id#0"},
 		{"a column twice in the result is not behind the word alias", aliasColumn, "select a, a from stdin order by alias.a, alias.A", "a=a#1:BIGINT, a=a#1:BIGINT | sort alias#0.a#0, alias#0.a#0"},
 		{"a column of a star and once more is not behind the word alias", aliasColumn, "select *, a from stdin order by alias.a", "alias=alias#0:STRUCT(a DATE), a=a#1:BIGINT, a=a#1:BIGINT | sort alias#0.a#0"},
@@ -673,6 +695,7 @@ func TestReads(t *testing.T) {
 		{"select a, count(b) from stdin group by a, c having max(d) > e order by min(f)", []string{"a", "b", "f", "a", "c", "d", "e"}},
 		{"select list(a order by b desc) filter (where c > d) from stdin group by all", []string{"a", "b", "c", "d"}},
 		{"select count(*) from stdin", []string{}},
+		{"select distinct a, b from stdin order by all", []string{"a", "b"}},
 	}
 	for _, c := range cases {
 		t.Run(c.sql, func(t *testing.T) {

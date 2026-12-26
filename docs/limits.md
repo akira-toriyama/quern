@@ -115,6 +115,18 @@ quern stops with an error at each of these.
 | A terminal changes color, or characters do not show | A text in TSV has a control character, such as ESC | Nothing | `--json` writes ESC as `\u001b` |
 | The warning `no-rows-matched` does not name every close value | It stops looking after 200,000 pairs of a value and a text of the query, as with 50 titles over 100,000 rows. It also counts the characters, each one of a value with each one of the text, and stops at 400 million: 2,000 texts of 5,000 characters are too long to look among for a text of that length. | The warning says how many of the texts it looked for, or that it did not look | Look for one text at a time, or compare a part: `left(body, 100) = '…'` |
 
+## Counting and grouping
+
+| What happens | When | What quern says | What to do |
+|---|---|---|---|
+| `count(*)` is 1 | The input is one object with the rows inside it, such as `{"total":2,"tasks":[…]}` | `read 1` in the line with the number of rows | `count(*) from stdin.tasks` |
+| `sum(n)` is NULL and not 0 | No row is left, or `n` is NULL in every row, as in DuckDB | Nothing | `coalesce(sum(n), 0)` |
+| `avg(n)` leaves out the NULLs: the average of 10 and NULL is 10 | Always, as in DuckDB | Nothing | `avg(coalesce(n, 0))` if a NULL means 0 |
+| `max(s)` of the texts `"9"` and `"100"` is `"9"` | Numbers arrive as strings, so they are compared as text | Nothing | `max(try_cast(s as double))` |
+| `count(distinct lane)` does not count NULL | Always, as in DuckDB | Nothing | `count(distinct coalesce(lane, '-'))` |
+| `arg_max(ok, day)` is not the `ok` of the last day | It skips the rows where `ok` is NULL, as in DuckDB. That is also what "the last known value" means. | Nothing | `arg_max_null(ok, day)` |
+| `count_if(ok)` is NULL and not 0 | No row has a value for `ok`, or there are no rows, as in DuckDB | Nothing | `count(*) filter (where ok)`, which is 0 |
+
 ## SQL that this build does not run
 
 Each query on the left stops with `unsupported-syntax` in this build. DuckDB runs it, and quern is made to give the same
@@ -122,10 +134,6 @@ answer when it can run it.
 
 | What the answer is in DuckDB | What to write then |
 |---|---|
-| `count(*)` is 1 for an input that is one object with the rows inside it | `count(*) from stdin.tasks` |
-| `avg(n)` leaves out the NULLs: the average of 10 and NULL is 10 | `avg(coalesce(n, 0))` if a NULL means 0 |
-| `max(s)` of the texts `"9"` and `"100"` is `"9"` | `max(try_cast(s as double))` |
-| `count(distinct lane)` does not count NULL | `count(distinct coalesce(lane, '-'))` |
 | A division by 0 gives infinity or NaN, and both pass `> 0.5` | `ok / nullif(total, 0)` |
 | `0.1 + 0.2` is `0.30000000000000004` for values of the input, and not `0.3` | Compare with `round`, or with a range |
 | `xs[1:3]` starts at the first element and includes the third. In `jq`, `.[1:3]` starts at the second. | Count from 1, and include the end |

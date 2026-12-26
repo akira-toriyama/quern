@@ -21,7 +21,7 @@ A different result is a **change**. Look at those first.
 | [D-004](#d-004-a-comparison-with-a-value-outside-the-schemas-list-is-an-error) | A value outside the schema's list is an error | stop | you pass `--schema` |
 | [D-005](#d-005-a-place-0-is-an-error) | `list[0]`, `text[0]`, `split_part(…, 0)` and `substr(text, 0, n)` are errors | stop | the query has the place `0` |
 | [D-006](#d-006-a-value-that-the-query-does-not-change-is-printed-as-the-input-wrote-it) | A value that the query does not change is printed as the input wrote it | change | you print a time, a UUID, a decimal number or a nested value |
-| [D-007](#d-007-rows-have-a-fixed-order-without-order-by) | Rows have a fixed order without `ORDER BY` | add | you group, leave out `ORDER BY`, or call `list_distinct` |
+| [D-007](#d-007-rows-have-a-fixed-order-without-order-by) | Rows have a fixed order without `ORDER BY` | add | you group, leave out `ORDER BY`, call `list_distinct`, or sort `select distinct` by a column that it leaves out |
 | [D-008](#d-008-a-computed-time-is-printed-in-rfc-3339) | A computed time is printed in RFC 3339 | change | you calculate a time |
 | [D-009](#d-009-an-array-or-object-that-is-empty-in-every-row-matches-any-type) | An array or object that is empty in every row matches any type | add | no row has a tag, for example |
 | [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row fits every function, and every list after `in` | add | no row has a value today |
@@ -215,8 +215,9 @@ quern   error zero-index
 - Reason: a value that the query did not touch should come out as it went in, because the next command copies it.
   DuckDB prints it in the form of the inferred type, prints a time in the time zone of the machine, and adds keys that
   the input did not have.
-- The rule covers columns, fields and list elements, and values that pass through `distinct`, `group by`, `min`, `max`
-  or `coalesce`. A value that is calculated, or converted to text, has the form of DuckDB. In a column that mixes
+- The rule covers columns, fields and list elements, and values that pass through `distinct`, `group by`, `min`, `max`,
+  `arg_max`, `arg_min`, `arg_max_null`, `arg_min_null`, `any_value`, `median` of anything but numbers and times, or
+  `coalesce`. A value that is calculated, or converted to text, has the form of DuckDB. In a column that mixes
   types, [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side) applies instead: a number becomes text as
   the input wrote it. Comparing, sorting and grouping use the value and not its spelling, as in DuckDB. A group of equal
   values is printed in the spelling that comes first.
@@ -254,6 +255,8 @@ quern   [{"u":"550E8400-E29B-41D4-A716-446655440000"}]
   [does not keep the order](https://duckdb.org/docs/2.0/sql/functions/list) of the rest.
 - With `ORDER BY`, rows of equal rank keep the order of the input as well. DuckDB can return them in another order when
   the query has a `LIMIT`.
+- `select distinct lane from stdin order by due` sorts each lane by the `due` of the first row that has it. DuckDB takes
+  the `due` of one of those rows, and leaves open which one: on a small input it is the first one, as in quern.
 
 DuckDB gives this order on most runs, and the reverse on about 1 run in 20:
 
@@ -442,7 +445,7 @@ among texts. Numbers and booleans in a list have
 |---|---|
 | A text: `=`, `in`, `like`, `<`, `case`, `\|\|`, `coalesce(v, '…')`, text functions | As text: a number as the input wrote it, and a string without the quotes and escapes of JSON. `1.50` equals `'1.50'` and not `'1.5'`. The number `10` and the string `"10"` both equal `'10'`. |
 | A number or a boolean | As numbers, without rounding. A string is converted. If one cannot be, the query stops, as in DuckDB. |
-| Another value of the column: `order by`, `min`, `max`, `group by`, `distinct` | By type first: false, true, numbers, strings, arrays, objects. `1` and `1.0` are one value. `10` and `"10"` are two. |
+| Another value of the column: `order by`, `min`, `max`, `arg_max` and the like, `median`, `group by`, `distinct` | By type first: false, true, numbers, strings, arrays, objects. `1` and `1.0` are one value. `10` and `"10"` are two. |
 
 `v[1]` is the first element, as in a list. `len` and `length` are the error `type-mismatch`: DuckDB counts the
 characters of the JSON text.

@@ -73,6 +73,10 @@ func TestBind_Groups(t *testing.T) {
 			"limit 2 offset 0 | lane=lane#0:VARCHAR | sort count_star()#1 desc, lane#0 | group lane#1: count():BIGINT"},
 		{"order by an alias of an aggregate", "select lane, sum(n) as s from stdin group by lane order by s",
 			"lane=lane#0:VARCHAR, s=sum(n)#1:HUGEINT | sort sum(n)#1 | group lane#1: sum(n#2):HUGEINT"},
+		{"a group that is a field is named as the query writes it", "select facet.WORKSPACE, count(*) from stdin group by facet.workspace",
+			"WORKSPACE=workspace#0:VARCHAR, count_star()=count_star()#1:BIGINT | group facet#4.workspace#0: count():BIGINT"},
+		{"distinct groups", "select distinct count(*) as c from stdin group by lane order by c",
+			"c=count_star()#1:BIGINT | sort count_star()#1 | distinct count_star()#1 | group lane#1: count():BIGINT"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

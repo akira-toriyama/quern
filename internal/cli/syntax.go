@@ -15,11 +15,13 @@ import (
 const sqlHelp = `SQL:
   This build runs a part of the SQL of DuckDB 2.0.1:
 
-  select      columns, any value or condition below, *, t.*, * exclude (a, b); as gives a name
+  select      columns, any value or condition below, *, t.*, * exclude (a, b); as gives a name;
+              select distinct leaves out the rows that repeat
   from        stdin, stdin as t, or a place in the input: stdin.tasks, stdin.data.items
   where       a condition
   group by    any value, an alias, 2 for the second column, or all; having is a condition on the groups
-  order by    any value, an alias, or 2 for the second column; asc, desc; nulls first, nulls last
+  order by    any value, an alias, 2 for the second column, or all for every column; asc, desc;
+              nulls first, nulls last
   limit       a number; offset 10 skips the first 10 rows
 
   Values      'text', 10, 1.5, true, null, date '2026-12-16', timestamp '2026-12-16 10:00:00'
@@ -33,8 +35,8 @@ const sqlHelp = `SQL:
   Aggregate   count(*), sum(n) and the others below make one row of all the rows, or of each group; also
               count(distinct lane), list(id order by due) and count(*) filter (where done)
 
-  Not yet     select distinct, order by all, unnest, join, with, a query inside a query, case, + - * /, ||,
-              between, slices such as tags[1:3], a list written as [1, 2].
+  Not yet     unnest, join, with, a query inside a query, case, + - * /, ||, between, distinct on, over,
+              slices such as tags[1:3], a list written as [1, 2].
 `
 
 const pitfallHelp = `Easy to get wrong:

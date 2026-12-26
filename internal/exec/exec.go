@@ -117,7 +117,10 @@ type run struct {
 	null    []int
 	passed  int
 	order   *plan.Sort
-	shown   []int
+	// distinct are the rows of the input that a plan.DistinctRows kept, in their
+	// order, or nil.
+	distinct []int
+	shown    []int
 	// ofQuery are the errors of constants, which are not about a row.
 	ofQuery []error
 	// failedInRow says that the error of the run came up while a row was computed
@@ -137,6 +140,8 @@ func (r *run) node(n plan.Node) (rows, error) {
 		return r.aggregate(n)
 	case *plan.Project:
 		return r.project(n)
+	case *plan.DistinctRows:
+		return r.distinctRows(n)
 	case *plan.Sort:
 		return r.sort(n)
 	case *plan.Limit:
@@ -226,6 +231,55 @@ func (r *run) project(n *plan.Project) (rows, error) {
 			}
 		}
 	}
+	return out, nil
+}
+
+// distinctRows keeps the first row of each set of rows with the same values. The
+// rows that the result shows are those rows, so their values are as the first
+// one wrote them (D-006 in docs/duckdb-differences.md), and a key of ORDER BY
+// has its value there.
+func (r *run) distinctRows(n *plan.DistinctRows) (rows, error) {
+	in, err := r.node(n.Input)
+	if err != nil {
+		return rows{}, err
+	}
+	c := r.compiler(n.Input)
+	values := make([]evaluator, len(n.Values))
+	for i, x := range n.Values {
+		if values[i], err = c.compile(x); err != nil {
+			return rows{}, err
+		}
+	}
+	computed := make([]evaluator, len(n.Computed))
+	for i, x := range n.Computed {
+		if computed[i], err = c.compile(x); err != nil {
+			return rows{}, err
+		}
+	}
+	seen := map[string]bool{}
+	var kept []int
+	var key []byte
+	for i, row := range in.vals {
+		key = key[:0]
+		for _, eval := range values {
+			v, err := eval(row)
+			if err != nil {
+				return rows{}, r.inRow(err, in.input(i))
+			}
+			key = v.AppendKey(key)
+		}
+		for _, eval := range computed {
+			if _, err := eval(row); err != nil {
+				return rows{}, r.inRow(err, in.input(i))
+			}
+		}
+		if !seen[string(key)] {
+			seen[string(key)] = true
+			kept = append(kept, i)
+		}
+	}
+	out := in.pick(kept)
+	r.distinct = out.from
 	return out, nil
 }
 

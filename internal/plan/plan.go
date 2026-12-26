@@ -55,8 +55,8 @@ type Scan struct {
 // both are true. Without a WHERE, Cond has those sides and Having is set.
 //
 // A Filter over an Aggregate is the rest of HAVING, with Having set. The sides
-// of its ANDs are in the order in which DuckDB tests them, and the first one
-// that is not true drops the group.
+// of its ANDs are in an order close to the one in which DuckDB tests them, which
+// the binder describes, and the first one that is not true drops the group.
 type Filter struct {
 	Input   Node
 	Cond    Expr
@@ -95,6 +95,23 @@ type AggCall struct {
 	// OrderBy is the order in which the rows of a group are given to the
 	// aggregate. Without it, that is the order of the input.
 	OrderBy []SortKey
+}
+
+// DistinctRows keeps the first row of each set of rows for which every
+// expression of Values gives the same value, where two NULLs are the same: the
+// rows of SELECT DISTINCT, whose Values are the items of the select list. The
+// rows keep the order of the input.
+//
+// Computed are expressions that are computed for every row of the input, and
+// whose values are then left: the keys of the ORDER BY above, which sorts the
+// rows that are kept by what the keys are in them. DuckDB computes a key that is
+// no item for every row, and takes its value in the first row of each set
+// (src/execution/physical_plan/plan_distinct.cpp of DuckDB 2.0.1), so a value
+// that does not convert stops the query in any row.
+type DistinctRows struct {
+	Input    Node
+	Values   []Expr
+	Computed []Expr
 }
 
 // Sort orders the rows by Keys, the first key first. Rows that compare equal
@@ -163,6 +180,9 @@ func (n *Aggregate) name(i int) string {
 	return ""
 }
 
+// Columns returns the input's columns: it leaves out rows, and no column.
+func (n *DistinctRows) Columns() []value.Field { return n.Input.Columns() }
+
 // Columns returns the input's columns: a sort changes no column.
 func (n *Sort) Columns() []value.Field { return n.Input.Columns() }
 
@@ -178,12 +198,13 @@ func (n *Project) Columns() []value.Field {
 	return cols
 }
 
-func (*Scan) node()      {}
-func (*Filter) node()    {}
-func (*Aggregate) node() {}
-func (*Sort) node()      {}
-func (*Limit) node()     {}
-func (*Project) node()   {}
+func (*Scan) node()         {}
+func (*Filter) node()       {}
+func (*Aggregate) node()    {}
+func (*DistinctRows) node() {}
+func (*Sort) node()         {}
+func (*Limit) node()        {}
+func (*Project) node()      {}
 
 // Expr is a typed expression over one input row.
 type Expr interface {

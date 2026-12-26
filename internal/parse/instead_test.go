@@ -26,10 +26,9 @@ func TestParse_OperatorWithoutItsOperand(t *testing.T) {
 func TestParse_SuggestionsInSuggestions(t *testing.T) {
 	many := strings.Repeat("'a' not in b and ", 40)
 	for _, sql := range []string{
-		"select distinct a from stdin where count(*) > 1",
-		"select distinct a from stdin where a = 'b' and count(*) > 1 group by a",
+		"select top 5 from stdin where count(*) > 1 union select 1",
 		"select a from stdin where " + many + "c",
-		"select distinct a || b from stdin where " + many + "count(*) > 1",
+		"select a || b from stdin where " + many + "count(*) > 1",
 		"select " + strings.Repeat("(", 30) + "a" + strings.Repeat(" between 0 and 1)", 30) + " from stdin",
 	} {
 		if _, err := Parse(sql); err == nil {

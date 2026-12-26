@@ -472,6 +472,9 @@ func (c compiler) everyCast(e *plan.Cast, tried string) string {
 				}
 			}
 			n = node.Input
+		case *plan.DistinctRows:
+			// The values and the keys are those of the Project and the Sort above.
+			n = node.Input
 		case *plan.Sort:
 			for _, key := range node.Keys {
 				look(key.Expr)

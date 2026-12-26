@@ -708,6 +708,25 @@ ready	2
 done	1
 ```
 
+### Which lanes are there?
+
+`distinct` leaves out the rows that repeat. Without `order by`, the values keep the order in which they first appear,
+where DuckDB gives them in any order ([D-007](duckdb-differences.md#d-007-rows-have-a-fixed-order-without-order-by)).
+`order by all` sorts by every column of the result.
+
+```console
+$ quern "select distinct lane from stdin" < lanes.json
+rows: 2 (read 3)
+lane
+ready
+done
+$ quern "select distinct lane from stdin order by all" < lanes.json
+rows: 2 (read 3)
+lane
+done
+ready
+```
+
 ## SQL that this build does not run
 
 `quern --help` lists what it runs. At other SQL of DuckDB it stops with `unsupported-syntax`, and the message has another
