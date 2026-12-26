@@ -126,9 +126,11 @@ func keyColumn(q *ast.Query, key ast.Expr, names []string) int {
 			return itemColumn(q, i, names)
 		}
 	}
-	// Then a column of the input, which * has among its columns.
+	// Then a column of the input, which * has among its columns. a.* of a struct a
+	// has its fields instead, which may have the name of a column, so a * with a
+	// name before it finds none.
 	star := stars(q)
-	if name == "" || star < 0 {
+	if name == "" || star < 0 || q.Select[star].Expr.(*ast.Star).Table != nil {
 		return -1
 	}
 	at := -1

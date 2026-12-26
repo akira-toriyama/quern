@@ -82,6 +82,8 @@ func TestQuery_RowsWithTheSameKeys(t *testing.T) {
 			runs, printed("made\tid", "b\t2", "b\t1", "b\t3", "a\t4"), ToFix, "the key abs(id) of ORDER BY is no column"},
 		{"a second key that is no column, and other first keys", "select made, id from stdin order by made desc, abs(id)",
 			runs, printed("made\tid", "a\t4", "b\t1", "b\t2", "b\t3"), ToFix, "the order of the rows differs, from row 1 on\n"},
+		{"a field of a struct that has the name of the key", "select a.* from stdin order by made desc",
+			runs, printed("made\tid", "b\t3", "b\t1", "b\t2", "a\t4"), ToFix, "the key made of ORDER BY is no column"},
 		{"no ORDER BY", "select made, id from stdin",
 			runs, printed("made\tid", "a\t4", "b\t2", "b\t1", "b\t3"), Same, ""},
 	} {
@@ -144,6 +146,7 @@ var keyColumnCases = []struct {
 	// A field has the name of a column, and is another value.
 	{"select a.name from stdin order by name", []string{"name"}, nil, "name"},
 	{"select a.name, * exclude (name) from stdin order by name", []string{"name", "id", "a"}, nil, "name"},
+	{"select a.* from stdin order by name", []string{"name"}, nil, "name"},
 	// Several aliases: DuckDB takes the last, and quern stops (D-015).
 	{"select id as name, upper(name) as NAME from stdin order by name", []string{"name", "NAME"}, nil, "name"},
 	{"select id from stdin order by lower(name), id", []string{"id"}, nil, "lower(name)"},
