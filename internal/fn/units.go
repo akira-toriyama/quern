@@ -27,7 +27,7 @@ var unitFuncs = []*Func{
 	{
 		Name:    "date_part",
 		Usage:   "date_part(unit, time)",
-		Summary: "one part of a time as a number, with the units of date_trunc and the names below; timezone, timezone_hour and timezone_minute are the offset of the time zone",
+		Summary: "one part of a time as a number, with the units of date_trunc and the names below other than nanosecond, dayname and monthname; timezone, timezone_hour and timezone_minute are the offset of the time zone",
 		Bind:    bindDatePart("date_part"),
 	},
 	{Name: "datepart", Bind: bindDatePart("datepart")},
