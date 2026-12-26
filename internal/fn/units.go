@@ -174,19 +174,24 @@ type ofTime = func(v value.Value, zone *value.Zone) (value.Value, error)
 func bindOfTime(name string, result value.Type, u unit, f ofTime) func([]Operand) (*Impl, error) {
 	return func(args []Operand) (*Impl, error) {
 		call := name + "(time)"
-		switch {
-		case len(args) != 1:
+		if len(args) != 1 {
 			return nil, refuse(name, "write "+call, args)
-		case args[0].Type.Kind == value.KindNull:
-			return &Impl{Params: []value.Type{value.NullType}, Result: value.NullType, Scalar: alwaysNull}, nil
-		case !isTime(args[0].Type, true):
+		}
+		switch of := args[0].Type; {
+		case of.Kind == value.KindNull:
+			return nullFor(args, value.NullType), nil
+		case !isTime(of, true):
 			return nil, notTime(name, call, args, 0)
-		case !u.isPartOf(args[0].Type.Kind):
-			lacks := "date"
-			if args[0].Type.Kind == value.KindDate {
-				lacks = "time of day"
-			}
-			return nil, diag.Errorf(diag.TypeMismatch, "%s needs a %s, and a %s has none", name, lacks, args[0].Type)
+		case of.Kind == value.KindTime && !u.isPartOf(of.Kind):
+			return nil, diag.Errorf(diag.TypeMismatch, "%s needs a date, and a TIME has none", name)
+		}
+		// DuckDB has a form of each of these for a DATE, and stops at a part that
+		// a date lacks only where it is not NULL.
+		if null := nullCall(args, result); null != nil {
+			return null, nil
+		}
+		if !u.isPartOf(args[0].Type.Kind) {
+			return nil, diag.Errorf(diag.TypeMismatch, "%s needs a time of day, and a %s has none", name, args[0].Type)
 		}
 		return &Impl{Params: []value.Type{args[0].Type}, Result: result, Scalar: func(args Args) (value.Value, error) {
 			v, err := args.Arg(0)
@@ -257,7 +262,7 @@ func bindDateTrunc(name string) func([]Operand) (*Impl, error) {
 		case len(args) != 2 || !isText(args[0].Type):
 			return nil, wrongUnit(name, call, args)
 		case args[1].Type.Kind == value.KindNull:
-			return &Impl{Params: []value.Type{value.VarcharType, value.NullType}, Result: value.NullType, Scalar: alwaysNull}, nil
+			return nullFor(args, value.NullType), nil
 		case !isTime(args[1].Type, false):
 			return nil, notTime(name, call, args, 1)
 		}
@@ -266,7 +271,7 @@ func bindDateTrunc(name string) func([]Operand) (*Impl, error) {
 		if of.Kind != value.KindTimestampTZ {
 			impl.Result = value.TimestampType
 		}
-		if null := nullCall(args, impl); null != nil {
+		if null := nullCall(args, impl.Result); null != nil {
 			return null, nil
 		}
 		u := newUnit(name, args[0], of, func(u unit) bool { return u.divides(of.Kind) })
@@ -301,14 +306,14 @@ func bindDatePart(name string) func([]Operand) (*Impl, error) {
 		case len(args) != 2 || !isText(args[0].Type):
 			return nil, wrongUnit(name, call, args)
 		case args[1].Type.Kind == value.KindNull:
-			return &Impl{Params: []value.Type{value.VarcharType, value.NullType}, Result: value.NullType, Scalar: alwaysNull}, nil
+			return nullFor(args, value.NullType), nil
 		case !isTime(args[1].Type, true):
 			return nil, notTime(name, call, args, 1)
 		}
 		of := args[1].Type
 		// DuckDB declares a DOUBLE, and makes it a BIGINT for a unit only when it
 		// binds the call.
-		if null := nullCall(args, &Impl{Params: []value.Type{value.VarcharType, of}, Result: value.DoubleType}); null != nil {
+		if null := nullCall(args, value.DoubleType); null != nil {
 			return null, nil
 		}
 		u := newUnit(name, args[0], of, func(u unit) bool { return u.isPartOf(of.Kind) })
@@ -348,8 +353,11 @@ func bindDateDiff(name string) func([]Operand) (*Impl, error) {
 		if err != nil {
 			return nil, err
 		}
-		if of.Kind == value.KindNull {
-			return &Impl{Params: []value.Type{value.VarcharType, value.VarcharType, value.VarcharType}, Result: value.NullType, Scalar: alwaysNull}, nil
+		if of.Kind == value.KindNull { // an argument is NULL, and nothing says which form (D-010)
+			return nullFor(args, value.NullType), nil
+		}
+		if null := nullCall(args, value.BigIntType); null != nil {
+			return null, nil
 		}
 		u := newUnit(name, args[0], of, func(u unit) bool { return u.divides(of.Kind) })
 		return &Impl{Params: []value.Type{value.VarcharType, of, of}, Result: value.BigIntType, Scalar: func(args Args) (value.Value, error) {

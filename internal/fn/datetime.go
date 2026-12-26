@@ -33,6 +33,9 @@ var wholeTimeFuncs = []*Func{
 		Name: "epoch_ms",
 		Bind: func(args []Operand) (*Impl, error) {
 			if len(args) == 1 && isNumber(args[0].Type) {
+				if kind := args[0].Type.Kind; args[0].isNull() && (kind == value.KindInteger || kind == value.KindBigInt) {
+					return nullFor(args, value.TimestampType), nil // DuckDB's epoch_ms(BIGINT) of NULL
+				}
 				return nil, millisToTime(args[0])
 			}
 			return bindEpoch("epoch_ms", func(kind value.Kind, micros int64) (int64, bool) {
@@ -184,21 +187,23 @@ func bindStrftime(args []Operand) (*Impl, error) {
 	case of.Kind == value.KindTime:
 		return nil, diag.Errorf(diag.TypeMismatch, "strftime needs a date, and a TIME has none: time::varchar is its text, as in 09:30:00")
 	case of.Kind == value.KindNull && isText(args[format].Type), isText(of) && args[format].Type.Kind == value.KindNull:
-		impl := &Impl{Params: []value.Type{value.VarcharType, value.VarcharType}, Result: value.VarcharType, Scalar: alwaysNull}
 		if of.Kind == args[format].Type.Kind {
-			impl.Result = value.NullType
+			return nullFor(args, value.NullType), nil
 		}
-		return impl, nil
+		return nullFor(args, value.VarcharType), nil
 	case !isTime(of, false):
 		return nil, notTime("strftime", call, args, at)
 	case !isText(args[format].Type):
 		return nil, refuse("strftime", "write "+call, args)
+	case args[format].Type.Kind == value.KindNull:
+		// A column that is null in every row: DuckDB reads no format of it (D-010).
+		return nullFor(args, value.VarcharType), nil
+	}
+	if null := nullCall(args, value.VarcharType); null != nil {
+		return null, nil
 	}
 	impl := &Impl{Params: []value.Type{of, of}, Result: value.VarcharType}
 	impl.Params[format] = value.VarcharType
-	if null := nullCall(args, impl); null != nil {
-		return null, nil
-	}
 	zoned := of.Kind == value.KindTimestampTZ && at == 0
 	var fixed *Format
 	var wrong error
@@ -248,12 +253,16 @@ func bindStrptime(name string, args []Operand, parse func(*Format, string) (valu
 	case format == nil && args[1].Type.Kind != value.KindNull && !args[1].Null:
 		return nil, diag.Errorf(diag.TypeMismatch, "the format of %s has to be a string in the query, because it decides the type of the result: %s", name, want)
 	case format == nil || format.IsNull():
-		impl.Scalar = func(Args) (value.Value, error) { return value.Null, nil }
-		return impl, nil
+		return nullFor(args, value.TimestampType), nil
 	}
 	f, err := ParseFormat(format.Str())
 	if err != nil {
 		return nil, err
+	}
+	if args[0].isNull() {
+		// DuckDB reads the format, and the result is NULL in every row: no format
+		// makes it wrong then (D-034).
+		return nullFor(args, f.Type()), nil
 	}
 	if err := f.monthForMinute(1); err != nil {
 		return nil, err

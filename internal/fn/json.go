@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"iter"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -69,14 +70,19 @@ func jsonFunc(usage, summary string, result value.Type, read func(node) value.Va
 		if err != nil {
 			return nil, err
 		}
+		var path boundPath
+		if len(args) == 2 {
+			if path, err = bindPath(name, want, needsPath, args); err != nil {
+				return nil, err
+			}
+		}
+		if null := nullCall(args, result); null != nil {
+			return null, nil
+		}
 		impl := &Impl{Params: []value.Type{typ}, Result: result}
 		if len(args) == 1 {
 			impl.Scalar = strict(func(args []value.Value) (value.Value, error) { return read(document(args[0], typ)), nil })
 			return impl, nil
-		}
-		path, err := bindPath(name, want, needsPath, args)
-		if err != nil {
-			return nil, err
 		}
 		impl.Params = append(impl.Params, path.param)
 		if path.fixed != nil && path.fixed.Several {
@@ -154,6 +160,9 @@ type boundPath struct {
 	fixed *Path
 }
 
+// bindPath binds the path, the second of args. It reads a path that the query
+// writes only where no argument is NULL in every row: DuckDB does not read it
+// then (nullCall).
 func bindPath(name, want string, takesIndex bool, args []Operand) (boundPath, error) {
 	a := args[1]
 	switch {
@@ -163,7 +172,7 @@ func bindPath(name, want string, takesIndex bool, args []Operand) (boundPath, er
 		return boundPath{}, diag.Errorf(diag.UnsupportedSyntax, "quern cannot read a list of paths with %s in this version: call it once for each path", name)
 	case !isText(a.Type):
 		return boundPath{}, refuse(name, want, args)
-	case a.Type.Kind != value.KindStringLiteral || a.Const == nil:
+	case a.Type.Kind != value.KindStringLiteral || a.Const == nil || slices.ContainsFunc(args, Operand.isNull):
 		return boundPath{param: value.VarcharType}, nil
 	}
 	if err := unrooted(a.Const.Str()); err != nil {

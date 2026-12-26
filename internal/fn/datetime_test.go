@@ -184,7 +184,9 @@ var dateTimeCases = []callCase{
 func TestDateTimeCases(t *testing.T) { runCallCases(t, dateTimeCases) }
 
 // A column that is null in every row fits every function (D-010 in
-// docs/duckdb-differences.md). DuckDB cannot choose a form of these.
+// docs/duckdb-differences.md). DuckDB cannot choose a form of most of these. Of
+// epoch_ms and last_day it chooses one, and gives a NULL of the type of its
+// result.
 func TestDateTime_NullColumn(t *testing.T) {
 	for _, sql := range []string{
 		"year(none)", "epoch_ms(none)", "last_day(null)", "date_trunc('day', none)", "date_part('day', none)", "date_diff('day', none, none)",

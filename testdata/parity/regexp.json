@@ -40,5 +40,11 @@
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin where regexp_matches(title, 'paint', 'i')",
     "expect": "same"
+  },
+  {
+    "name": "a-null-before-a-group-that-the-pattern-lacks",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, regexp_extract(null::varchar, '(a)', 2) as g, regexp_extract(title, null, 1, 'm') as m from stdin",
+    "expect": "same"
   }
 ]

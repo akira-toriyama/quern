@@ -30,7 +30,7 @@ var stringFuncs = Group{Family: FamilyString, Funcs: []*Func{
 		Name:    "length",
 		Usage:   "length(text or list)",
 		Summary: "the number of characters of a text, or of elements of a list",
-		Bind:    byType(bindLength),
+		Bind:    bindLength,
 	},
 	substringFunc("substring", "the characters from a place on, from 1; a negative start counts from the end"),
 	substringFunc("substr", "another name of substring"),
@@ -51,7 +51,7 @@ var stringFuncs = Group{Family: FamilyString, Funcs: []*Func{
 		Name:    "contains",
 		Usage:   "contains(text, part)",
 		Summary: "whether the text has another in it",
-		Bind:    byType(bindContains),
+		Bind:    bindContains,
 	},
 	{
 		Name:    "concat",
@@ -76,12 +76,13 @@ func substringFunc(name, summary string) *Func {
 
 // noZero is f with an error for a 0 that the query writes as the argument at, a
 // place that counts from 1 (D-005 in docs/duckdb-differences.md). A call with
-// fewer than size arguments may have it. A 0 from the input is as in DuckDB.
+// fewer than size arguments may have it. A 0 from the input is as in DuckDB, and
+// so is a call that is NULL before any row is read (nullCall).
 func noZero(f *Func, at, size int, why string) *Func {
 	bind := f.Bind
 	f.Bind = func(args []Operand) (*Impl, error) {
 		impl, err := bind(args)
-		if err == nil && len(args) >= size && args[at].isZero() {
+		if err == nil && !impl.Null && len(args) >= size && args[at].isZero() {
 			return nil, &Mistake{Err: diag.Errorf(diag.ZeroIndex, "%s", why), Arg: at, Instead: map[int]string{at: "1"}}
 		}
 		return impl, err
@@ -184,13 +185,16 @@ func (s signature) at(i int) param {
 // is the one in usage.
 func textFunc(usage, summary string, result value.Type, sig signature, f func(args []value.Value) (value.Value, error)) *Func {
 	name, _, _ := strings.Cut(usage, "(")
-	return &Func{Name: name, Usage: usage, Summary: summary, Bind: byType(func(args []value.Type) (*Impl, error) {
-		types, ok := sig.types(args)
+	return &Func{Name: name, Usage: usage, Summary: summary, Bind: func(args []Operand) (*Impl, error) {
+		types, ok := sig.types(typesOf(args))
 		if !ok {
-			return nil, sig.mismatch(usage, args)
+			return nil, sig.mismatch(usage, typesOf(args))
+		}
+		if null := nullCall(args, result); null != nil {
+			return null, nil
 		}
 		return &Impl{Params: types, Result: result, Scalar: strict(f)}, nil
-	})}
+	}}
 }
 
 // mismatch is the error for arguments that the function does not take.
@@ -234,8 +238,8 @@ func trimmer(spaces func(string, func(rune) bool) string, set func(s, cutset str
 	}
 }
 
-func bindLength(args []value.Type) (*Impl, error) {
-	sig := params(textParam)
+func bindLength(operands []Operand) (*Impl, error) {
+	sig, args := params(textParam), typesOf(operands)
 	if len(args) != 1 {
 		return nil, sig.mismatch("length(text)", args)
 	}
@@ -255,6 +259,9 @@ func bindLength(args []value.Type) (*Impl, error) {
 		return nil, diag.Errorf(diag.TypeMismatch, "length does not take a column that mixes types: it counts the characters of a text or the elements of a list. json_type tells what a value of the column is")
 	case !textParam.takes(args[0]):
 		return nil, sig.mismatch("length(text)", args)
+	}
+	if null := nullCall(operands, impl.Result); null != nil {
+		return null, nil
 	}
 	return impl, nil
 }
@@ -403,7 +410,8 @@ func bindStringSplit(args []value.Type) (*Impl, error) {
 	})}, nil
 }
 
-func bindContains(args []value.Type) (*Impl, error) {
+func bindContains(operands []Operand) (*Impl, error) {
+	args := typesOf(operands)
 	if len(args) == 2 && (args[0].Kind == value.KindList || args[0].Kind == value.KindMap) {
 		if args[0].Kind == value.KindMap {
 			return nil, diag.Errorf(diag.UnsupportedSyntax, "quern cannot look in a %s with contains in this version: %s", describe(args[0]), diag.Elsewhere)
@@ -415,6 +423,9 @@ func bindContains(args []value.Type) (*Impl, error) {
 	types, ok := sig.types(args)
 	if !ok {
 		return nil, sig.mismatch("contains(text, part)", args)
+	}
+	if null := nullCall(operands, value.BooleanType); null != nil {
+		return null, nil
 	}
 	return &Impl{Params: types, Result: value.BooleanType, Scalar: strict(textTest(strings.Contains))}, nil
 }

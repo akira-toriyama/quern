@@ -135,5 +135,11 @@
     "zone": "America/New_York",
     "sql": "select id, seen::varchar as t from stdin order by id",
     "expect": "same"
+  },
+  {
+    "name": "a-part-of-a-null-that-a-call-computes",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, date_part('foo', coalesce(null, null)::date) as p, timezone_hour(null::date) as h from stdin",
+    "expect": "same"
   }
 ]

@@ -12,6 +12,7 @@ package fn
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -67,8 +68,9 @@ type Operand struct {
 	// result.
 	Const *value.Value
 	// Null says that the argument is NULL before any row is read: a NULL, a
-	// place that no row has, or a cast of one of them, such as NULL::DATE. A
-	// function that does what DuckDB does with it calls nullCall.
+	// place that no row has, a call that is NULL so (Impl.Null), or a cast of one
+	// of them, such as NULL::DATE. A function that does what DuckDB does with it
+	// calls nullCall.
 	Null bool
 	// Inferred says that the argument is a column of the input, or a field or an
 	// element of one, whose type no schema declares. A date in it was a string in
@@ -76,15 +78,25 @@ type Operand struct {
 	Inferred bool
 }
 
+// isNull reports whether the argument is a NULL before any row is read: NULL
+// itself, or one that Null marks. A column of the type "NULL" is none, because
+// it can hold objects without keys (D-009 in docs/duckdb-differences.md).
+func (a Operand) isNull() bool {
+	return a.Null || a.Const != nil && a.Const.IsNull()
+}
+
 // byType is a Bind that needs nothing but the types of the arguments.
 func byType(bind func(args []value.Type) (*Impl, error)) func([]Operand) (*Impl, error) {
-	return func(args []Operand) (*Impl, error) {
-		types := make([]value.Type, len(args))
-		for i, a := range args {
-			types[i] = a.Type
-		}
-		return bind(types)
+	return func(args []Operand) (*Impl, error) { return bind(typesOf(args)) }
+}
+
+// typesOf returns the types of the arguments.
+func typesOf(args []Operand) []value.Type {
+	types := make([]value.Type, len(args))
+	for i, a := range args {
+		types[i] = a.Type
 	}
+	return types
 }
 
 // Impl is a function bound to the arguments of one call. Exactly one of
@@ -104,6 +116,10 @@ type Impl struct {
 	Scalar func(args Args) (value.Value, error)
 	// Aggregate returns the state for one group of rows.
 	Aggregate func() Accumulator
+	// Null says that the call is NULL in every row, which is known before any row
+	// is read. DuckDB makes such a call a constant, so a function of which it is an
+	// argument sees a NULL there (Operand.Null).
+	Null bool
 }
 
 // Args is the argument list of one call. An argument is computed when Arg asks
@@ -160,21 +176,38 @@ func strict(f func(args []value.Value) (value.Value, error)) func(Args) (value.V
 	})
 }
 
-// nullCall returns impl, made to give NULL, if an argument is NULL before any row
-// is read, and nil if none is. DuckDB makes a call of most functions with such an
-// argument a NULL of the type that the function declares, after it has checked
+// nullCall returns a call that is NULL of the type result, if an argument is
+// NULL before any row is read (Operand.isNull), and nil if none is. DuckDB makes
+// a call of most functions with such an argument a NULL constant of the type
+// that the function declares, after it has chosen the form of the function by
 // the types and before it reads the other constants
-// (FunctionBinder::BindScalarFunction in src/function/function_binder.cpp): a
-// unit or a format that is wrong is then no error. strptime is one of the
-// functions that read their constants all the same.
-func nullCall(args []Operand, impl *Impl) *Impl {
-	for _, a := range args {
-		if a.Null || a.Type.Kind == value.KindNull || a.Const != nil && a.Const.IsNull() {
-			impl.Scalar = alwaysNull
-			return impl
+// (FunctionBinder::BindScalarFunction in src/function/function_binder.cpp). A
+// unit, a format, a place or a path that is wrong is then no error, and neither
+// is a stop of quern alone. So a Bind calls it after its checks of the types,
+// and before it reads a constant.
+//
+// The call reads no argument, so none is cast, and none fails in a row. Some
+// functions read their constants all the same, because DuckDB declares them with
+// FunctionNullHandling::SPECIAL_HANDLING: coalesce, concat, concat_ws,
+// string_split, the regexp functions, strptime, try_strptime, list_contains,
+// and the list functions that DuckDB makes of list_aggr.
+func nullCall(args []Operand, result value.Type) *Impl {
+	if !slices.ContainsFunc(args, Operand.isNull) {
+		return nil
+	}
+	return nullFor(args, result)
+}
+
+// nullFor returns a call of args that is NULL of the type result in every row.
+// It reads no argument.
+func nullFor(args []Operand, result value.Type) *Impl {
+	impl := &Impl{Params: typesOf(args), Result: result, Null: true, Scalar: func(Args) (value.Value, error) { return value.Null, nil }}
+	for i, t := range impl.Params {
+		if t.Kind == value.KindStringLiteral {
+			impl.Params[i] = value.VarcharType
 		}
 	}
-	return nil
+	return impl
 }
 
 // Mistake is what Bind returns for a constant in the query that no row can make

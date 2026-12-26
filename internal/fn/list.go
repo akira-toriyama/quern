@@ -84,6 +84,9 @@ func bindLen(args []Operand) (*Impl, error) {
 	default:
 		return nil, refuse("len", want, args)
 	}
+	if null := nullCall(args, impl.Result); null != nil {
+		return null, nil
+	}
 	return impl, nil
 }
 
@@ -248,21 +251,33 @@ func bindListSort(args []Operand) (*Impl, error) {
 		return nil, refuse("list_sort", want, args)
 	}
 	impl := &Impl{Params: []value.Type{args[0].Type}, Result: args[0].Type}
-	null := args[0].Type.Kind == value.KindNull
-	var desc, nullsFirst bool
-	for i, a := range args[1:] {
+	for _, a := range args[1:] {
 		if !isText(a.Type) {
 			return nil, refuse("list_sort", want, args)
 		}
+		impl.Params = append(impl.Params, value.VarcharType)
+	}
+	// DuckDB declares a list of the type of the elements, which it knows only from
+	// a list that is not a NULL of no type.
+	result := args[0].Type
+	if slices.ContainsFunc(args, func(a Operand) bool { return a.Type.Kind == value.KindNull }) {
+		result = value.NullType
+	}
+	if null := nullCall(args, result); null != nil {
+		return null, nil
+	}
+	if args[0].Type.Kind == value.KindNull {
+		return nullFor(args, value.NullType), nil
+	}
+	var desc, nullsFirst bool
+	for i, a := range args[1:] {
 		what := [...]string{"order", "place of the NULLs"}[i]
 		c, err := constantText("list_sort", what, "list_sort(list, 'desc', 'nulls first')", a)
 		if err != nil {
 			return nil, err
 		}
-		impl.Params = append(impl.Params, value.VarcharType)
-		null = null || c.IsNull()
 		switch order := strings.ToUpper(c.Str()); {
-		case c.IsNull(), order == "DEFAULT", order == "ORDER_DEFAULT":
+		case order == "DEFAULT", order == "ORDER_DEFAULT":
 		case i == 0 && (order == "ASC" || order == "ASCENDING"):
 		case i == 0 && (order == "DESC" || order == "DESCENDING"):
 			desc = true
@@ -273,10 +288,6 @@ func bindListSort(args []Operand) (*Impl, error) {
 			choice := [...]string{"'asc' or 'desc'", "'nulls first' or 'nulls last'"}[i]
 			return nil, diag.Errorf(diag.SQLSyntax, "the %s in list_sort is %s, and not '%s'", what, choice, c.Str())
 		}
-	}
-	if null {
-		impl.Result, impl.Scalar = value.NullType, alwaysNull
-		return impl, nil
 	}
 	impl.Scalar = strict(func(args []value.Value) (value.Value, error) {
 		elems := slices.Clone(args[0].Elems())
@@ -290,11 +301,14 @@ func bindListSort(args []Operand) (*Impl, error) {
 // `select distinct` does. The order that DuckDB gives them is that of a hash
 // table.
 func bindListDistinct(args []Operand) (*Impl, error) {
-	switch {
-	case len(args) == 1 && args[0].Type.Kind == value.KindNull:
-		return &Impl{Params: []value.Type{value.NullType}, Result: value.NullType, Scalar: alwaysNull}, nil
-	case len(args) != 1 || args[0].Type.Kind != value.KindList:
+	if len(args) != 1 || args[0].Type.Kind != value.KindList && args[0].Type.Kind != value.KindNull {
 		return nil, refuse("list_distinct", "write list_distinct(list)", args)
+	}
+	if args[0].Type.Kind == value.KindNull {
+		return nullFor(args, value.NullType), nil
+	}
+	if null := nullCall(args, args[0].Type); null != nil {
+		return null, nil
 	}
 	return &Impl{Params: []value.Type{args[0].Type}, Result: args[0].Type, Scalar: strict(func(args []value.Value) (value.Value, error) {
 		seen := map[string]bool{}
@@ -315,6 +329,8 @@ func constantText(name, what, example string, a Operand) (value.Value, error) {
 	switch {
 	case a.Const != nil:
 		return *a.Const, nil
+	case a.isNull():
+		return value.Null, nil
 	case a.Inferred:
 		return value.Null, diag.Errorf(diag.TypeMismatch, "the %s in %s cannot be a column: it has to be a string in the query, as in %s", what, name, example)
 	}
@@ -328,6 +344,11 @@ func bindArrayToString(args []Operand) (*Impl, error) {
 	const example = "array_to_string(list, ', ')"
 	if len(args) != 2 || !isText(args[1].Type) {
 		return nil, refuse("array_to_string", "write "+example, args)
+	}
+	if args[0].isNull() {
+		// The text of a list that is NULL, whatever its type, and whatever the
+		// separator.
+		return nullFor(args, value.VarcharType), nil
 	}
 	c, err := constantText("array_to_string", "separator", example, args[1])
 	if err != nil {
