@@ -150,6 +150,20 @@
     "returns": {"columns": ["id"], "rows": []}
   },
   {
+    "name": "conversion-beside-a-place-in-objects-that-are-all-empty",
+    "input": [{"id": 1, "x": "no", "meta": {}}, {"id": 2, "x": "2026-01-08", "meta": {}}],
+    "sql": "select id, meta.gh = x::date as r from stdin",
+    "expect": "differs: D-009",
+    "returns": {"columns": ["id", "r"], "rows": [[1, null], [2, null]]}
+  },
+  {
+    "name": "conversion-beside-an-element-of-arrays-that-are-all-empty",
+    "input": [{"id": 1, "x": "no", "tags": []}, {"id": 2, "x": "2026-01-08", "tags": []}],
+    "sql": "select id from stdin where tags[1] = x::date",
+    "expect": "differs: D-009",
+    "returns": {"columns": ["id"], "rows": []}
+  },
+  {
     "name": "function-of-an-all-null-column",
     "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
     "sql": "select id, date_trunc('day', closed) as d from stdin",
@@ -1052,6 +1066,13 @@
     "returns": {"columns": ["a", "z", "A"], "rows": [[1, 1, "q"], [2, 2, "p"]]}
   },
   {
+    "name": "column-in-another-case-after-alias-dot",
+    "input": [{"id": 1, "n": 5}, {"id": 2, "n": 6}],
+    "sql": "select n as Id, alias.id as v, ID from stdin",
+    "expect": "differs: D-015",
+    "returns": {"columns": ["Id", "v", "id"], "rows": [[5, 5, 1], [6, 6, 2]]}
+  },
+  {
     "name": "place-by-its-last-name",
     "input": {"total": 2, "tasks": [{"id": "a", "n": 1}, {"id": "b", "n": 2}]},
     "sql": "select tasks.id from stdin.tasks where tasks.n > 1",
@@ -1284,6 +1305,55 @@
     "name": "conversion-before-an-equal-constant-in-where",
     "input": [{"id": "r1", "x": "2026-01-08"}, {"id": "r2", "x": "no"}],
     "sql": "select id from stdin where '2026-01-01'::date in (x::date, '2026-01-01'::date)",
+    "expect": "differs: D-038",
+    "error": "conversion"
+  },
+  {
+    "name": "null-beside-or-at-the-top-of-where",
+    "input": [{"id": "r1", "x": "no", "d": "2026-01-02", "nc": null}, {"id": "r2", "x": "2026-01-08", "d": "2026-01-01", "nc": null}],
+    "sql": "select id from stdin where null or id in ('r1', x::date::varchar)",
+    "expect": "differs: D-038",
+    "error": "conversion"
+  },
+  {
+    "name": "comparison-of-an-all-null-column-beside-or-at-the-top-of-where",
+    "input": [{"id": "r1", "x": "no", "d": "2026-01-02", "nc": null}, {"id": "r2", "x": "2026-01-08", "d": "2026-01-01", "nc": null}],
+    "sql": "select id from stdin where nc like 'a%' or id in ('r1', x::date::varchar)",
+    "expect": "differs: D-038",
+    "error": "conversion"
+  },
+  {
+    "name": "side-that-a-list-after-in-decides-in-the-select-list",
+    "input": [{"id": "r1", "x": "no", "d": "2026-01-02", "nc": null}, {"id": "r2", "x": "2026-01-08", "d": "2026-01-01", "nc": null}],
+    "sql": "select id, (null in (cast('zz' as date)::varchar, 'a')) is null or x::date = '2026-01-08' as r from stdin",
+    "expect": "differs: D-038",
+    "error": "conversion"
+  },
+  {
+    "name": "call-with-an-all-null-column-compared-with-a-conversion",
+    "input": [{"id": "r1", "x": "no", "d": "2026-01-02", "nc": null}, {"id": "r2", "x": "2026-01-08", "d": "2026-01-01", "nc": null}],
+    "sql": "select id from stdin where lower(nc) = x::date::varchar",
+    "expect": "differs: D-038",
+    "error": "conversion"
+  },
+  {
+    "name": "conversion-compared-with-a-constant-that-is-null",
+    "input": [{"id": "r1", "x": "no", "d": "2026-01-02", "nc": null}, {"id": "r2", "x": "2026-01-08", "d": "2026-01-01", "nc": null}],
+    "sql": "select id, x::date = try_cast('zz' as date) as r from stdin",
+    "expect": "differs: D-038",
+    "error": "conversion"
+  },
+  {
+    "name": "conversion-compared-with-a-written-null-on-the-right",
+    "input": [{"id": "r1", "x": "no", "d": "2026-01-02", "nc": null}, {"id": "r2", "x": "2026-01-08", "d": "2026-01-01", "nc": null}],
+    "sql": "select id from stdin where x::date < null",
+    "expect": "differs: D-038",
+    "error": "conversion"
+  },
+  {
+    "name": "condition-that-both-sides-of-or-begin-with",
+    "input": [{"id": "r1", "x": "no", "d": "2026-01-02", "nc": null}, {"id": "r2", "x": "2026-01-08", "d": "2026-01-01", "nc": null}],
+    "sql": "select id from stdin where (id = 'r1' and d in ('2026-01-02', x::date::varchar)) or (id = 'r1' and id = 'r2')",
     "expect": "differs: D-038",
     "error": "conversion"
   },
@@ -1654,5 +1724,54 @@
     "input": [{"id": "a", "s": "123456789012345678901_2", "f": 1.5}, {"id": "b", "s": "93.85371564_5", "f": 93.853715645}],
     "sql": "select '1_000.5'::double as d, '1_23456789012345678901'::double as e from stdin limit 1",
     "expect": "same"
+  },
+  {
+    "name": "expression-twice-in-the-select-list",
+    "input": [{"id": "r1", "x": "no", "nc": null, "o": {"p": null}}, {"id": "r2", "x": "2026-01-08", "nc": null, "o": {"p": null}}],
+    "sql": "select id, nc = x::date as r, nc < x::date as q from stdin",
+    "expect": "differs: D-049",
+    "duckdb": "select id, nc = try_cast(x as date) as r, nc < try_cast(x as date) as q from stdin"
+  },
+  {
+    "name": "two-constant-sides-in-a-run-of-or",
+    "input": [{"id": "r1", "x": "no", "nc": null, "o": {"p": null}}, {"id": "r2", "x": "2026-01-08", "nc": null, "o": {"p": null}}],
+    "sql": "select id from stdin where 1 = 2 or 1 = 2 or id in ('r1', x::date::varchar)",
+    "expect": "differs: D-049",
+    "duckdb": "select id from stdin where 1 = 2 or 1 = 2 or id in ('r1', try_cast(x as date)::varchar)"
+  },
+  {
+    "name": "two-constant-sides-in-a-run-of-and-below-not",
+    "input": [{"id": "r1", "x": "no", "nc": null, "o": {"p": null}}, {"id": "r2", "x": "2026-01-08", "nc": null, "o": {"p": null}}],
+    "sql": "select id from stdin where not (1 = 1 and 1 = 1 and nc in ('r1', x::date::varchar))",
+    "expect": "differs: D-049",
+    "duckdb": "select id from stdin where not (1 = 1 and 1 = 1 and nc in ('r1', try_cast(x as date)::varchar))"
+  },
+  {
+    "name": "five-elements-with-a-call-on-an-all-null-column",
+    "input": [{"id": "r1", "x": "no", "nc": null, "o": {"p": null}}, {"id": "r2", "x": "2026-01-08", "nc": null, "o": {"p": null}}],
+    "sql": "select id from stdin where id in ('r1', 'r2', 'c', lower(nc), cast('zz' as date)::varchar)",
+    "expect": "differs: D-049",
+    "duckdb": "select id from stdin where id in ('r1', 'r2', 'c', lower(nc), try_cast('zz' as date)::varchar)"
+  },
+  {
+    "name": "any-with-a-conversion-in-a-list-after-in",
+    "input": [{"id": "r1", "x": "no", "nc": null, "o": {"p": null}}, {"id": "r2", "x": "2026-01-08", "nc": null, "o": {"p": null}}],
+    "sql": "select id from stdin where id in ('r1', ('a' = any(string_split(x::date::varchar, '-')))::varchar)",
+    "expect": "differs: D-049",
+    "duckdb": "select id from stdin where id in ('r1', ('a' = any(string_split(try_cast(x as date)::varchar, '-')))::varchar)"
+  },
+  {
+    "name": "any-with-a-conversion-beside-or",
+    "input": [{"id": "r1", "x": "no", "nc": null, "o": {"p": null}}, {"id": "r2", "x": "2026-01-08", "nc": null, "o": {"p": null}}],
+    "sql": "select id from stdin where id = 'r1' or 'a' = any(string_split(x::date::varchar, '-'))",
+    "expect": "differs: D-049",
+    "duckdb": "select id from stdin where id = 'r1' or 'a' = any(string_split(try_cast(x as date)::varchar, '-'))"
+  },
+  {
+    "name": "field-of-nulls-beside-five-constants-in-the-select-list",
+    "input": [{"id": "r1", "x": "no", "nc": null, "o": {"p": null}}, {"id": "r2", "x": "2026-01-08", "nc": null, "o": {"p": null}}],
+    "sql": "select id, o.p = x::date::varchar as r, id in ('r1', 'b', 'c', 'd', 'e') as s from stdin",
+    "expect": "differs: D-049",
+    "duckdb": "select id, o.p = try_cast(x as date)::varchar as r, id in ('r1', 'b', 'c', 'd', 'e') as s from stdin"
   }
 ]
