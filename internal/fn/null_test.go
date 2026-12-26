@@ -35,6 +35,9 @@ var nullCases = []callCase{
 	{sql: "timezone(null::date)", want: `null`},
 	{sql: "year(null::time)", fails: diag.TypeMismatch},
 	{sql: "date_diff('foo', day, null::date)", want: `null`},
+	// A format from a column that is null in every row (D-010).
+	{sql: "strftime(day, none)", want: `null`},
+	{sql: "strftime(none, day)", want: `null`},
 	// D-034. DuckDB reads the format all the same.
 	{sql: "strptime(null::varchar, '%Y-%M-%d')", want: `null`},
 	{sql: "try_strptime(null, '%d/%M/%Y')", want: `null`},

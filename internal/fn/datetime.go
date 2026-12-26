@@ -195,6 +195,9 @@ func bindStrftime(args []Operand) (*Impl, error) {
 		return nil, notTime("strftime", call, args, at)
 	case !isText(args[format].Type):
 		return nil, refuse("strftime", "write "+call, args)
+	case args[format].Type.Kind == value.KindNull:
+		// A column that is null in every row: DuckDB reads no format of it (D-010).
+		return nullFor(args, value.VarcharType), nil
 	}
 	if null := nullCall(args, value.VarcharType); null != nil {
 		return null, nil
