@@ -115,6 +115,12 @@ func sharedChanges(t *testing.T, db *oracle.DuckDB, zone string, changes []time.
 			t.Logf("%s: DuckDB has the offsets %s and %s around %s, and Go %d and %d", zone, duck.Rows[i][0], duck.Rows[i][1], next.UTC().Format(layout), before, after)
 		}
 	}
+	// Two versions of the database differ in a few changes. Most of them would say
+	// that the comparison above is broken, and the times around every change would
+	// be left out without a word.
+	if 2*len(out) < len(changes) {
+		t.Fatalf("%s: DuckDB has other offsets than Go around %d of the %d changes of the clocks", zone, len(changes)-len(out), len(changes))
+	}
 	return out
 }
 
