@@ -27,7 +27,7 @@ var unitFuncs = []*Func{
 	{
 		Name:    "date_part",
 		Usage:   "date_part(unit, time)",
-		Summary: "one part of a time as a number, with the units of date_trunc and the names below",
+		Summary: "one part of a time as a number, with the units of date_trunc and the names below; timezone, timezone_hour and timezone_minute are the offset of the time zone",
 		Bind:    bindDatePart("date_part"),
 	},
 	{Name: "datepart", Bind: bindDatePart("datepart")},
@@ -39,12 +39,12 @@ func partFuncs() []*Func {
 		{
 			Name:    "year",
 			Usage:   "year(time)",
-			Summary: "the year. In the same way quarter, month, day, hour, minute, second, millisecond and microsecond, which include the seconds",
+			Summary: "the year. In the same way quarter, month, day, hour, minute, second, decade, century, millennium and era, and millisecond, microsecond and nanosecond, which include the seconds",
 		},
 		{
 			Name:    "week",
 			Usage:   "week(time)",
-			Summary: "the week of ISO 8601, from 1 to 53; isoyear is the year that it belongs to",
+			Summary: "the week of ISO 8601, from 1 to 53; isoyear is the year that it belongs to, and yearweek has both in one number, as in 202601",
 		},
 		{
 			Name:    "dayofweek",
@@ -54,7 +54,7 @@ func partFuncs() []*Func {
 		{
 			Name:    "dayofyear",
 			Usage:   "dayofyear(time)",
-			Summary: "the day of the year, from 1; monthname is a text such as January",
+			Summary: "the day of the year, from 1; monthname is a text such as January, and julian is the Julian day",
 		},
 	}
 	for _, name := range []string{
