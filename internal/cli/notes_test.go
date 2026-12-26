@@ -118,8 +118,11 @@ func TestExecute_Notes(t *testing.T) {
 		{
 			name: "no bytes", args: []string{"select id from stdin"},
 			want: "rows: 0 (read 0)\n" +
-				`{"warning":{"kind":"input-empty","message":"the input is empty, not even an empty JSON array: the command before the pipe found nothing or failed","hint":"run that command alone and check its exit code"}}` + "\n" +
-				`{"warning":{"kind":"columns-unchecked","message":"the input has no rows, so its columns are unknown and the column names in the query were not checked"}}` + "\n",
+				`{"warning":{"kind":"input-empty","message":"the input is empty, not even an empty JSON array: the command before the pipe found nothing or failed","hint":"run that command alone and check its exit code"}}` + "\n",
+		},
+		{
+			name: "null", input: "null", args: []string{"select id from stdin"},
+			want: "rows: 0 (read 0)\n" + `{"warning":{"kind":"input-null","message":"the input is null, which quern reads as no rows"}}` + "\n",
 		},
 	}
 	for _, c := range cases {

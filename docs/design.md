@@ -432,7 +432,7 @@ decided, and come with the SQL that they are about: for `count(*)` over one obje
 |---|---|
 | `input-empty` | Standard input held no bytes |
 | `input-null` | The input is only `null`, which counts as no rows |
-| `columns-unchecked` | The input has no rows, so nothing checked the names in the query |
+| `columns-unchecked` | The input has no rows, so nothing checked the names in the query. Not after `input-empty` or `input-null`: those say that there are no rows, and one cause has one warning (2026-12-27) |
 | `rows-dropped-by-null` | A condition was NULL and [dropped rows](#rows-that-a-null-drops) that were probably meant to stay |
 | `no-rows-matched` | No row met the condition. The message has the values that the columns do hold. |
 | `compared-as-text` | A column of texts was sorted, or compared with a number or a date in quotes, and as numbers or dates the answer can be another one |

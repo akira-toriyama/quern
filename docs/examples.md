@@ -601,13 +601,11 @@ null
 $ quern "select id from stdin where lane = 'ready'" < null.json
 rows: 0 (read 0)
 {"warning":{"kind":"input-null","message":"the input is null, which quern reads as no rows"}}
-{"warning":{"kind":"columns-unchecked","message":"the input has no rows, so its columns are unknown and the column names in the query were not checked"}}
 id
 $ cat empty.json
 $ quern "select id from stdin where lane = 'ready'" < empty.json
 rows: 0 (read 0)
 {"warning":{"kind":"input-empty","message":"the input is empty, not even an empty JSON array: the command before the pipe found nothing or failed","hint":"run that command alone and check its exit code"}}
-{"warning":{"kind":"columns-unchecked","message":"the input has no rows, so its columns are unknown and the column names in the query were not checked"}}
 id
 ```
 
