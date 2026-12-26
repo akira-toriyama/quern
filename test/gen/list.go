@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/test/compare"
 	"github.com/akira-toriyama/quern/test/oracle"
 )
@@ -43,6 +44,8 @@ type Query struct {
 	json, path string
 	// differs is the id in Expect, or "".
 	differs string
+	// sorted is the query that DuckDB runs, as sortedBy reads it.
+	sorted *ast.Query
 }
 
 var differsForm = regexp.MustCompile(`^differs: (D-\d{3})$`)
@@ -131,6 +134,7 @@ func (q *Query) prepare(dir string, files map[string]string) error {
 	default:
 		q.differs = m[1]
 	}
+	q.sorted = sortedBy(q.oracle().SQL)
 	return nil
 }
 
@@ -150,7 +154,9 @@ func (q *Query) oracle() oracle.Query {
 // fails, so each of the two may stop to convert, as in a case of New that has
 // one.
 func (q *Query) expect() expectation {
-	e := expectation{err: q.Error, converts: true, differs: q.differs != "", ordered: compare.EndsInOrderBy(q.SQL)}
+	e := expectation{
+		err: q.Error, converts: true, differs: q.differs != "", ordered: compare.EndsInOrderBy(q.SQL), sorted: q.sorted,
+	}
 	if q.Error != "" {
 		e.stops = q.differs
 	}

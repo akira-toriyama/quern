@@ -103,7 +103,11 @@
 //     unless expect names D-038 or D-029.
 //   - A query that DuckDB refuses needs error. Without it, the query is a mistake
 //     of the list.
-//   - The order of the rows counts if the query ends in an ORDER BY.
+//   - The order of the rows counts if the query ends in an ORDER BY, but not among
+//     rows with the same keys, which DuckDB puts in any order. A key that is no
+//     column of the result (by its place, its alias, the same expression or a
+//     name that * has) hides which rows those are, and the query is "to fix" with
+//     a problem that says so.
 //   - Partition and Dropped need the parts of a query, and do not run.
 //
 // The program prints the first queries that fail, and with -stops the first that

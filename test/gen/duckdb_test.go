@@ -10,11 +10,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/akira-toriyama/quern"
+	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/test/compare"
 	"github.com/akira-toriyama/quern/test/oracle"
 )
@@ -358,4 +360,61 @@ func TestCheckQueries_AsCheckDoes(t *testing.T) {
 	if classes[Same] == 0 || classes[Listed] == 0 {
 		t.Errorf("the cases are in too few classes: %v", classes)
 	}
+}
+
+// keyColumnInput is the input of keyColumnCases. id, name and a.name each put the
+// rows in another order.
+const keyColumnInput = `[{"id":3,"name":"b","a":{"name":"x"}},{"id":1,"name":"c","a":{"name":"y"}},{"id":2,"name":"a","a":{"name":"z"}}]`
+
+// DuckDB sorts the rows by the columns that keyColumns finds, and its results have
+// the columns that keyColumnCases give.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestKeyColumns_AsDuckDBSorts(t *testing.T) {
+	db := oracle.Open(t)
+	queries := make([]oracle.Query, len(keyColumnCases))
+	for i, c := range keyColumnCases {
+		queries[i] = oracle.Query{JSON: keyColumnInput, SQL: c.sql}
+	}
+	results, err := db.RunAll(t.Context(), queries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range keyColumnCases {
+		res := results[i]
+		if res.Err != "" {
+			t.Errorf("%s: %s", c.sql, res.Err)
+			continue
+		}
+		var names []string
+		for _, col := range res.Columns {
+			names = append(names, col.Name)
+		}
+		if !slices.Equal(names, c.names) {
+			t.Errorf("%s: DuckDB has the columns %q, and the case %q", c.sql, names, c.names)
+		}
+		keys := sortedBy(c.sql).OrderBy
+		for r := 1; r < len(res.Rows); r++ {
+			if !keysInOrder(keys, c.at, res.Rows[r-1], res.Rows[r]) {
+				t.Errorf("%s: DuckDB did not sort by the columns %v\n%s", c.sql, c.at, compare.TypedText(res))
+				break
+			}
+		}
+	}
+}
+
+// keysInOrder reports whether the row a of DuckDB may come before b, by the keys
+// in the columns at. The values of a column have one type, and sort as their
+// JSON in keyColumnInput.
+func keysInOrder(keys []ast.OrderItem, at []int, a, b []jsontext.Value) bool {
+	for k, i := range at {
+		c := bytes.Compare(a[i], b[i])
+		if keys[k].Desc {
+			c = -c
+		}
+		if c != 0 {
+			return c < 0
+		}
+	}
+	return true
 }
