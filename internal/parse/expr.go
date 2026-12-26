@@ -535,7 +535,7 @@ func (p *parser) in(start int, left string, x ast.Expr, isNot bool) (ast.Expr, e
 		// No other expression of this package is a list.
 		return nil, cannot(in.span, "read IN without parentheses", "put the value in them").WithHint(p.rewrite(at, "("+text+")"))
 	case p.queryAhead(1):
-		return nil, cannot(open.span, "run a query inside a query", insideAnother)
+		return nil, p.queryInside(0, open.span, "run a query inside a query")
 	case p.peekAt(1).isOp(")"):
 		return nil, cannot(open.span, "read IN with an empty list", "no value is in it, so leave the condition out if it has NOT, and expect no row if it does not")
 	}
@@ -837,7 +837,7 @@ func (p *parser) punctuation() (ast.Expr, error) {
 	}
 	switch {
 	case p.queryAhead(1):
-		return nil, cannot(t.span, "run a query inside a query", insideAnother)
+		return nil, p.queryInside(0, t.span, "run a query inside a query")
 	case p.peekAt(1).isOp(")"):
 		return nil, cannot(t.span, "make a row of values", rowOfValues)
 	}
@@ -883,6 +883,8 @@ func (p *parser) name() (ast.Expr, error) {
 		return p.cast()
 	case word == "extract" && after.isOp("("):
 		return nil, p.extract(t)
+	case word == "exists" && after.isOp("(") && p.queryAhead(2):
+		return nil, p.queryInside(1, t.span, ownSyntax[word][0])
 	case ownSyntax[word][0] != "" && after.isOp("("):
 		return nil, cannot(t.span, ownSyntax[word][0], ownSyntax[word][1])
 	}
@@ -900,19 +902,32 @@ func (p *parser) name() (ast.Expr, error) {
 	return p.column()
 }
 
+// queryInside is the error for a query in the parentheses n tokens ahead, inside
+// an expression. If the inner query stops quern too, it says that as well, as
+// queryInFrom does: else the inner query that a reader runs first stops again.
+func (p *parser) queryInside(n int, at diag.Span, what string) *diag.Error {
+	end := p.skipBrackets(n, "(")
+	if end == n {
+		return cannot(at, what, insideAnother)
+	}
+	inner := p.text(p.at+n+1, p.at+end-1)
+	first, _, stop := p.mended(inner)
+	if after := afterThat(stop); first == "" && after != "" {
+		return cannot(at, what, innerFirst+after+". If the inner query needs the rows of the outer one, "+elsewhere)
+	}
+	return cannot(at, what, insideAnother)
+}
+
 // extract is the error for EXTRACT, the token t, which is next. Its advice is
-// about the part and the column of the query where EXTRACT has them, as in
-// extract(hour from updated), and else about an example.
+// about the part and the value of the query where EXTRACT has them, as in
+// extract(hour from updated::timestamp), and else about an example.
 func (p *parser) extract(t token) *diag.Error {
 	instead := ownSyntax["extract"][1]
-	if part := p.peekAt(2); part.kind == tokWord && p.peekAt(3).is("from") && isColumn(p.peekAt(4)) {
-		last := 4
-		for p.peekAt(last+1).isOp(".") && p.peekAt(last+2).isName() {
-			last += 2
-		}
-		if p.peekAt(last + 1).isOp(")") {
-			column := p.text(p.at+4, p.at+last+1)
-			instead = "date_part('" + strings.ToLower(part.text) + "', " + column + ") takes the same part"
+	if part := p.peekAt(2); part.kind == tokWord && p.peekAt(3).is("from") {
+		// end is after the closing parenthesis, and the value is in front of it.
+		if end := p.skipBrackets(1, "("); end > 5 {
+			of := p.text(p.at+4, p.at+end-1)
+			instead = "date_part('" + strings.ToLower(part.text) + "', " + of + ") takes the same part"
 		}
 	}
 	return cannot(t.span, ownSyntax["extract"][0], instead)

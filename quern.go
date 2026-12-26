@@ -116,8 +116,14 @@ func Run(input io.Reader, sql string, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	about := in.Warnings(rows)
+	if len(about) > 0 {
+		// The input is empty or null: one cause, so one warning. Without rows, no
+		// name in the query changes the answer, and an input with rows checks them.
+		unchecked = slices.DeleteFunc(unchecked, func(w diag.Warning) bool { return w.Kind == diag.ColumnsUnchecked })
+	}
 	out := &Result{
-		Warnings: slices.Concat(in.Warnings(rows), unchecked, res.Warnings),
+		Warnings: slices.Concat(about, unchecked, res.Warnings),
 		Rows:     len(res.Table.Rows),
 		Matched:  res.Matched,
 		Read:     rowsRead,
