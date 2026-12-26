@@ -46,16 +46,23 @@
 //   - D-009, D-010: a value below an empty list or object, and
 //     `contains('text', z)` of a column of nulls, are the word null. So is a
 //     function of a time, such as `date_trunc('day', z)`, of such a value, for
-//     which DuckDB cannot choose a form of the function.
+//     which DuckDB cannot choose a form of the function. Of an aggregate, the form
+//     is `max(null)`, so that the query keeps its one row without GROUP BY.
 //   - D-013: a column that mixes types is read as text or as numbers with ->>, and
 //     ORDER BY gets four keys. A null inside such a value becomes NULL, and a time
-//     without an offset is in the zone of the query.
+//     without an offset is in the zone of the query. min and max of such a column
+//     are arg_min and arg_max by a struct of the four keys, and so is the second
+//     argument of arg_max and its kind. An ORDER BY inside an aggregate gets the
+//     four keys too.
 //   - D-015: the second of two keys that differ only in case has the name of DuckDB.
 //   - D-021: `= any(user)` names the table of the column.
 //   - D-022: coalesce of a date and a text converts the date.
 //   - D-023: `from stdin.tasks` is a subquery with unnest.
 //   - D-035: a number or a boolean is looked for among the elements of its own type,
 //     and equals no element of another type.
+//   - D-042: avg of a DOUBLE or a DECIMAL with GROUP BY, DISTINCT, ORDER BY or
+//     FILTER is `cast(sum(x) as double) / count(x)`, with the same DISTINCT and
+//     FILTER. The last digit of DuckDB's average can differ there.
 //
 // D-006, D-008 and D-027 are about how a value is printed, and package compare
 // knows them.
@@ -79,6 +86,24 @@
 //     form of the conversion.
 //
 // Partition and Dropped leave such a query out.
+//
+// # Groups
+//
+// Three queries in ten have groups: GROUP BY, or aggregates without it. WHERE
+// reads the rows. The keys of GROUP BY are values and conditions that read a
+// column, written as themselves, by the number of an item, by its alias or with
+// ALL. What follows GROUP BY reads the keys, some aggregates and the aliases, and
+// an aggregate reads the rows. The values of a key or an aggregate are known only
+// where they are those of a place, as of min(x); a cast takes TRY elsewhere.
+// ORDER BY ends with every key, so that no two rows tie, and LIMIT comes only after
+// it, or where there is one row. A query that ORDER BY ALL sorts is either DISTINCT,
+// or has every key or the key id among its items. Some other queries have DISTINCT,
+// and their ORDER BY ends with id: the single thread of the oracle gives the first
+// row of each group of DuckDB, as quern does.
+//
+// The mistakes of stage 2 are a column that the query does not group by, an
+// aggregate in WHERE, an aggregate inside another, and the sum of texts. The
+// mistakes of stage 1 go into WHERE there, where no other error comes before them.
 //
 // # A list of queries
 //
@@ -151,12 +176,37 @@
 //     DuckDB answers wrongly where it compares the result:
 //     `date_trunc('hour', d) = timestamp '2026-12-16 00:00:00'` is false for the
 //     date 2026-12-16.
+//   - epoch_ns of a time that the query calculates, which can be outside its years:
+//     date_trunc('millennium', date '1999-12-31') is in 1001.
+//   - A field of a column that has the name of the place of the rows, if the rows
+//     have a column of the name of the field. quern reads that column (D-023).
+//   - list and string_agg with DISTINCT and without ORDER BY. DuckDB puts the values
+//     in another order in each run. They are ordered by their argument.
+//   - GROUP BY ALL beside a key that is a constant in the form for DuckDB, which
+//     DuckDB does not group by, or beside an ORDER BY of a column that mixes types.
+//   - An alias inside `= any(…)` in HAVING, and a key that is an item there, which
+//     DuckDB takes for an alias. DuckDB refuses both.
+//   - A list as an aggregate that something reads: `= any(list(x))`.
+//   - A key that is an AND or an OR as a side of an AND or an OR. DuckDB does not
+//     find it below the same one, and refuses the query.
+//
+// It leaves out these forms too, at which quern does not give the answer of DuckDB
+// today. Each is to fix, and goes back in when quern gives it:
+//
+//   - The same key below the other one: quern refuses
+//     `select (a = 1 or b = 2) and count(*) > 0 from stdin group by a = 1 or b = 2`.
+//   - A HAVING that is a key that is an AND. quern binds each side alone, and
+//     refuses `group by a = 1 and b = 2 having a = 1 and b = 2`.
+//   - An IN with a conversion that fails, beside a column of nulls, in an aggregate
+//     or a key: DuckDB alone stops at `count_if(z in (cast('zz' as date)::varchar, 'a'))`.
+//   - median of an element of a column of nulls, such as z[1]. quern takes it for a
+//     NULL, whose median is a DOUBLE, and DuckDB for a VARCHAR.
 //
 // # A new stage
 //
-// The SQL is that of stage 1 of docs/design.md. For the next one, add rules with
-// stage 2 to the lists operands, conditions, itemRules and the like, clauses to
-// query, and raise the constant stage. A rule of a later stage is there already
+// The SQL is that of stages 1 and 2 of docs/design.md. For the next one, add rules
+// with stage 3 to the lists operands, conditions, itemRules, aggregates and the
+// like, clauses to query, and raise the constant stage. A rule of a later stage is there already
 // where the form was written before its stage: a minus in front of a column is a
 // calculation of stage 4. TestNew_MakesEveryForm lists the forms that have to
 // appear.

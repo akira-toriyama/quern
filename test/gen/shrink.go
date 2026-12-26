@@ -66,7 +66,12 @@ func smaller(c *Case) []*Case {
 }
 
 func (q *query) has(part *node) bool {
-	return q.where.has(part) || slices.ContainsFunc(q.items, func(it item) bool { return it.expr.has(part) })
+	found := false
+	q.each(func(n *node) bool {
+		found = found || n == part
+		return !found
+	})
+	return found
 }
 
 func candidates(c *Case) []*Case {
@@ -89,16 +94,40 @@ func candidates(c *Case) []*Case {
 	if q.offset != "" {
 		try(func(q *query) { q.offset = "" })
 	}
-	if len(q.order) > 0 {
-		try(func(q *query) { q.order = nil })
+	if len(q.order) > 0 || q.orderAll {
+		try(func(q *query) { q.order, q.settle, q.orderAll = nil, 0, false })
 	}
-	// The last key settles the order.
-	for i := range max(0, len(q.order)-1) {
+	// The last keys settle the order.
+	for i := range max(0, len(q.order)-q.settle) {
 		try(func(q *query) { q.order = slices.Delete(slices.Clone(q.order), i, i+1) })
+	}
+	if q.having != nil {
+		try(func(q *query) { q.having = nil })
+	}
+	for _, less := range q.having.smaller() {
+		try(func(q *query) { q.having = less })
+	}
+	if q.distinct {
+		try(func(q *query) { q.distinct = false })
+	}
+	if q.groupAll {
+		try(func(q *query) { q.groupAll = false })
+	}
+	for i, k := range q.group {
+		try(func(q *query) { q.group = slices.Delete(slices.Clone(q.group), i, i+1) })
+		if k.item >= 0 {
+			try(func(q *query) {
+				q.group = slices.Clone(q.group)
+				q.group[i].item = -1
+			})
+		}
 	}
 	for i, it := range q.items {
 		if len(q.items) > 1 && !c.numbered() {
-			try(func(q *query) { q.items = slices.Delete(slices.Clone(q.items), i, i+1) })
+			try(func(q *query) {
+				q.items = slices.Delete(slices.Clone(q.items), i, i+1)
+				q.group = renumber(q.group, i)
+			})
 		}
 		replace := func(changed item) {
 			try(func(q *query) {
@@ -169,6 +198,21 @@ func candidates(c *Case) []*Case {
 	return out
 }
 
+// renumber returns the keys of GROUP BY after the item i is deleted. A key that
+// named the item by its number or its alias becomes its expression.
+func renumber(keys []groupKey, i int) []groupKey {
+	keys = slices.Clone(keys)
+	for j, k := range keys {
+		switch {
+		case k.item == i:
+			keys[j].item, keys[j].byAlias = -1, false
+		case k.item > i:
+			keys[j].item--
+		}
+	}
+	return keys
+}
+
 // numbered reports that a key of ORDER BY is the number of an item.
 func (c *Case) numbered() bool {
 	return slices.ContainsFunc(c.query.order, func(o order) bool { return digits.MatchString(o.expr.form) })
@@ -181,13 +225,9 @@ func (c *Case) uses(key string) bool {
 		named = named || n.reads == key
 		return !named
 	}
+	c.query.each(look)
 	for _, it := range c.query.items {
-		it.expr.all(look)
 		named = named || slices.Contains(it.exclude, key)
-	}
-	c.query.where.all(look)
-	for _, o := range c.query.order {
-		o.expr.all(look)
 	}
 	return named
 }

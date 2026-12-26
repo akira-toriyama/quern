@@ -90,7 +90,7 @@ func TestNew_MakesEveryForm(t *testing.T) {
 	for i := range n {
 		c := New(1, i)
 		sql := strings.ToLower(c.SQL())
-		for _, form := range forms {
+		for _, form := range slices.Concat(forms, groups) {
 			if strings.Contains(sql, form) {
 				made[form]++
 			}
@@ -104,14 +104,17 @@ func TestNew_MakesEveryForm(t *testing.T) {
 		if !c.query.where.all(func(n *node) bool { return !n.place || n.typ.kind != kNull }) {
 			made["a condition that reads a column of nulls"]++
 		}
+		for _, form := range groupForms(c) {
+			made[form]++
+		}
 		made[c.Error]++
 		made[fmt.Sprint("shape ", c.input.shape)]++
 		for _, col := range c.input.columns() {
 			made[fmt.Sprint("kind ", col.typ.kind)]++
 		}
 	}
-	want := slices.Concat(forms, []string{
-		"D-005", "D-009", "D-010", "D-013", "D-015", "D-020", "D-021", "D-022", "D-023", "D-035", "D-044", "D-045", "D-046", "D-047",
+	want := slices.Concat(forms, groups, []string{
+		"D-005", "D-009", "D-010", "D-013", "D-015", "D-020", "D-021", "D-022", "D-023", "D-035", "D-042", "D-044", "D-045", "D-046", "D-047",
 		"column-not-found", "function-not-found", "type-mismatch", "zero-index", "sql-syntax",
 		"shape 0", "shape 1", "shape 2",
 		"fails: a constant", "fails: " + inTheListWithItsValue, "fails: beside a column of nulls",
@@ -131,6 +134,58 @@ func TestNew_MakesEveryForm(t *testing.T) {
 			t.Logf("%5d %s", made[form], form)
 		}
 	}
+}
+
+// groups is the SQL of stage 2, and what groupForms finds.
+var groups = []string{
+	"count(*)", "count(distinct ", "sum(", "min(", "max(", "avg(", "list(", "string_agg(", "arg_max(", "arg_min(",
+	"arg_max_null(", "arg_min_null(", "any_value(", "count_if(", "bool_or(", "bool_and(", "median(", " filter (where ",
+	" group by ", " group by all", " having ", "select distinct ", " order by all",
+	"an aggregate", "groups", "an aggregate with distinct", "an aggregate with order by",
+	"an aggregate of a column that mixes types", "an aggregate of a column of nulls", "an aggregate of a key that some rows lack",
+	"a key that is an expression", "a key by its number", "a key by its alias",
+	"a key of a column that mixes types", "a key of a column of nulls", "a key that some rows lack",
+	"a column outside the groups",
+}
+
+// groupForms are the forms of groups and aggregates in the case.
+func groupForms(c *Case) []string {
+	var out []string
+	add := func(form string, ok bool) {
+		if ok && !slices.Contains(out, form) {
+			out = append(out, form)
+		}
+	}
+	lacked := func(n *node) bool {
+		return n.reads != "" && slices.ContainsFunc(c.input.rows, func(r value) bool {
+			return !slices.ContainsFunc(r.members, func(m member) bool { return m.key == n.reads })
+		})
+	}
+	q := c.query
+	q.each(func(n *node) bool {
+		if a := n.call; a != nil {
+			add("an aggregate", true)
+			add("an aggregate with distinct", a.distinct)
+			add("an aggregate with order by", len(a.order) > 0)
+			for _, arg := range a.args {
+				add("an aggregate of a column that mixes types", arg.typ.kind == kMixed)
+				add("an aggregate of a column of nulls", arg.place && arg.typ.kind == kNull)
+				add("an aggregate of a key that some rows lack", lacked(arg))
+			}
+		}
+		return true
+	})
+	add("groups", len(q.group) > 0)
+	for _, k := range q.group {
+		add("a key that is an expression", k.item < 0 && !q.groupAll)
+		add("a key by its number", k.item >= 0 && !k.byAlias && !q.groupAll)
+		add("a key by its alias", k.byAlias && !q.groupAll)
+		add("a key of a column that mixes types", k.expr.typ.kind == kMixed)
+		add("a key of a column of nulls", k.expr.place && k.expr.typ.kind == kNull)
+		add("a key that some rows lack", lacked(k.expr))
+	}
+	add("a column outside the groups", q.grouped && c.Error == "sql-syntax" && c.bad != nil && c.bad.reads != "" && !c.bad.folds)
+	return out
 }
 
 // forms is the SQL of stage 1.

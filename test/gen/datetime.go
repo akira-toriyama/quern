@@ -204,7 +204,17 @@ func ofTime(n *node, values []value, null bool) operand {
 		return operand{node: n, values: values}
 	}
 	n.typ = scalar(kNull)
-	return operand{node: n.inDuckDB("D-010", "null")}
+	return operand{node: n.inDuckDB("D-010", nullOf(n))}
+}
+
+// nullOf is the form for DuckDB of a NULL in the place of n. Of an aggregate, it
+// is one, without which a query that has no GROUP BY would have a row for each row
+// of the input.
+func nullOf(n *node) string {
+	if n.aggregated() {
+		return "max(null)"
+	}
+	return "null"
 }
 
 func (g *maker) dateTrunc() (operand, bool) {
@@ -316,7 +326,11 @@ func (g *maker) part(p timePart) (operand, bool) {
 		return o, false
 	}
 	k := o.kind()
-	fits := slices.DeleteFunc(slices.Clone(timeParts), func(p timePart) bool { return !unitNamed(p.unit).of(k) })
+	// A time that the query calculates can be outside the years of epoch_ns, as
+	// date_trunc('millennium', date '1999-12-31') is.
+	fits := slices.DeleteFunc(slices.Clone(timeParts), func(p timePart) bool {
+		return !unitNamed(p.unit).of(k) || p.name == "epoch_ns" && !o.node.place
+	})
 	if p.name == "" {
 		p = oneOf(g.r, fits)
 	} else if !slices.Contains(fits, p) {

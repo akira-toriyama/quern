@@ -97,26 +97,33 @@ func TestCheck_FindsWhatIsWrong(t *testing.T) {
 		t.Errorf("a quern that is right gives %v", got)
 	}
 
-	for _, wrong := range []struct{ name, from, to string }{
-		{"NULLs come first", " desc", " desc nulls first"},
-		{"NULLs come last", " nulls first", " nulls last"},
-		{"the order of ORDER BY is ignored", " desc", " asc"},
-		{"like ignores case", " like ", " ilike "},
-		{"the end of a range is left out", " <= ", " < "},
-		{"NULL is distinct from nothing", " is distinct from ", " != "},
-		{"not in is in", " not in (", " in ("},
-		{"or is and", " or ", " and "},
-		{"a NULL is false", " is not true", " is false"},
-		{"the first element is the second", "[1]", "[2]"},
-		{"limit cuts one row more", " limit 2", " limit 1"},
-		{"a date is a time", "::date", "::timestamp"},
-		{"a DOUBLE is a whole number", " as double)", " as bigint)"},
-		{"a DECIMAL loses its scale", " as decimal(5, 2))", " as decimal(5))"},
-		{"coalesce does nothing", "coalesce(", "nullif("},
+	for _, wrong := range []struct {
+		name, from, to string
+		groups         bool
+	}{
+		{"NULLs come first", " desc", " desc nulls first", false},
+		{"NULLs come last", " nulls first", " nulls last", false},
+		{"the order of ORDER BY is ignored", " desc", " asc", false},
+		{"like ignores case", " like ", " ilike ", false},
+		{"the end of a range is left out", " <= ", " < ", false},
+		{"NULL is distinct from nothing", " is distinct from ", " != ", false},
+		{"not in is in", " not in (", " in (", false},
+		{"or is and", " or ", " and ", false},
+		{"a NULL is false", " is not true", " is false", false},
+		{"the first element is the second", "[1]", "[2]", false},
+		{"limit cuts one row more", " limit 2", " limit 1", false},
+		{"a date is a time", "::date", "::timestamp", false},
+		{"a DOUBLE is a whole number", " as double)", " as bigint)", false},
+		{"a DECIMAL loses its scale", " as decimal(5, 2))", " as decimal(5))", false},
+		{"coalesce does nothing", "coalesce(", "nullif(", false},
+		{"max is min", " max(", " min(", true},
+		{"count counts the same value again", "count(distinct ", "count(", true},
+		{"distinct keeps every row", "select distinct ", "select ", true},
 	} {
+		// The wrong part of stage 1 changes the result of groups less often.
 		cases := madeWith(60, func(c *Case) bool {
 			sql := c.DuckDB()
-			return len(c.Differences()) == 0 && strings.Contains(sql, wrong.from) && !strings.Contains(sql, wrong.from+" nulls")
+			return len(c.Differences()) == 0 && c.query.folds() == wrong.groups && strings.Contains(sql, wrong.from) && !strings.Contains(sql, wrong.from+" nulls")
 		})
 		engine := pretend(t, db, cases, func(c *Case) string {
 			return strings.ReplaceAll(c.DuckDB(), wrong.from, wrong.to)
@@ -153,12 +160,14 @@ func TestCheck_ListedDifferences(t *testing.T) {
 // bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestPartition_DuckDB(t *testing.T) {
 	db := oracle.Open(t)
-	cases := madeWith(300, func(c *Case) bool { return c.query.where != nil && len(c.Differences()) == 0 })
+	cases := madeWith(300, func(c *Case) bool { return c.query.where != nil && !c.query.folds() && len(c.Differences()) == 0 })
 	var all []*Case
 	for _, c := range cases {
 		where := c.query.where
 		for _, part := range []*node{nil, where, op(notLevel, where.typ, "not {0}", []int{notLevel}, where), op(testLevel, where.typ, "{0} is null", []int{testLevel}, where)} {
-			all = append(all, c.with(func(q *query) { q.where, q.order, q.limit, q.offset = part, nil, "", "" }))
+			all = append(all, c.with(func(q *query) {
+				q.where, q.order, q.settle, q.orderAll, q.orderTail, q.limit, q.offset = part, nil, 0, false, "", "", ""
+			}))
 		}
 	}
 	engine := pretend(t, db, all, (*Case).SQL)
