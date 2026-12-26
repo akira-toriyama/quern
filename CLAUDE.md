@@ -93,6 +93,10 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。動く SQL の�
   足す。`check.sh` と `build.yml` の両方がそれを呼ぶ。
 - push の前に lint だけを見るなら `sh scripts/lint.sh`。golangci-lint の版は `build.yml` の
   `golangci-lint-version` だけに書く。CI も同じ行を使う。
+- GoReleaser の版は `goreleaser.yml` の `version:` だけに書く。`build.yml` の `release-dryrun` と `check.sh` も、
+  `scripts/goreleaser.sh` を通して同じ行を読む。PATH の goreleaser は使わない。`check.sh` が使う binary は、
+  GoReleaser の GitHub の release から `~/.cache/quern/goreleaser/` に落とす。sandbox の中ではそこに書けないので、
+  初めの 1 回だけ、外で `sh scripts/goreleaser.sh` を打つ。
 - merge の前に `origin/main` を取り込み、`sh scripts/parity.sh` を流す。古い main との組み合わせで緑になった CI は、
   merge の後に job `parity` を赤にしうる。`go test ./...` は突き合わせを流さない（build tag `parity`）。
 - SQL の動きを変えたら、`go run ./test/gen/run -n 100000 -seed <数>` も流す。入力と SQL を作って quern と DuckDB に

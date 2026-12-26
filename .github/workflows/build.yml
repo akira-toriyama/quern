@@ -89,7 +89,8 @@ jobs:
   # .goreleaser.yaml would show up when the release is already public. This job
   # runs the same config as a snapshot on every pull request, with the same
   # toolchain setup, and checks the artifacts with the same script. A snapshot
-  # publishes nothing: no release, no attestation and no push to the tap.
+  # publishes nothing: no release, no attestation and no push to the tap. The
+  # GoReleaser is the one goreleaser.yml names.
   release-dryrun:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -104,10 +105,16 @@ jobs:
           # As in goreleaser.yml (zizmor cache-poisoning).
           cache: false
 
+      - name: the version of GoReleaser that goreleaser.yml names
+        id: goreleaser
+        run: |
+          version="$(sh scripts/goreleaser.sh version)"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
       - name: GoReleaser (snapshot — build, no publish)
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
-          version: "~> 2"
+          version: ${{ steps.goreleaser.outputs.version }}
           args: release --snapshot --clean --skip=publish,announce
 
       - name: assert the artifact shape
