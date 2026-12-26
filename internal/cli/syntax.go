@@ -18,6 +18,7 @@ const sqlHelp = `SQL:
   select      columns, any value or condition below, *, t.*, * exclude (a, b); as gives a name
   from        stdin, stdin as t, or a place in the input: stdin.tasks, stdin.data.items
   where       a condition
+  group by    any value, an alias, 2 for the second column, or all; having is a condition on the groups
   order by    any value, an alias, or 2 for the second column; asc, desc; nulls first, nulls last
   limit       a number; offset 10 skips the first 10 rows
 
@@ -29,9 +30,11 @@ const sqlHelp = `SQL:
   Convert     cast(x as double), x::double, and try_cast(x as double), which is NULL if x does not fit.
               The types: %s
 
-  Not yet     count(*) and the other aggregates, group by, distinct, unnest, join, with, a query inside a
-              query, case, + - * /, ||, between, slices such as tags[1:3], a list written as [1, 2].
-              To count rows, read "rows:" on stderr.
+  Aggregate   count(*), sum(n) and the others below make one row of all the rows, or of each group; also
+              count(distinct lane), list(id order by due) and count(*) filter (where done)
+
+  Not yet     select distinct, order by all, unnest, join, with, a query inside a query, case, + - * /, ||,
+              between, slices such as tags[1:3], a list written as [1, 2].
 `
 
 const pitfallHelp = `Easy to get wrong:

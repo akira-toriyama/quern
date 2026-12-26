@@ -191,6 +191,15 @@ func evalOperands(t *testing.T, f *Func, args []Operand, vals []value.Value) (va
 			return value.Null, value.Type{}, err
 		}
 	}
+	if impl.Aggregate != nil {
+		// An aggregate over the one row.
+		state := impl.Aggregate()
+		if err := state.Step(cast); err != nil {
+			return value.Null, value.Type{}, err
+		}
+		v, err := state.Result()
+		return v, impl.Result, err
+	}
 	v, err := impl.Scalar(inZone{cast, callZone})
 	return v, impl.Result, err
 }

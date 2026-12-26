@@ -1,0 +1,640 @@
+package bind
+
+import (
+	"slices"
+	"strconv"
+
+	"github.com/akira-toriyama/quern/internal/ast"
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/fn"
+	"github.com/akira-toriyama/quern/internal/plan"
+	"github.com/akira-toriyama/quern/internal/value"
+)
+
+// grouping is what the binder keeps for a query that groups its rows: one with
+// GROUP BY or HAVING, or with an aggregate in the select list or in ORDER BY.
+//
+// Such a query is computed in two steps. WHERE, the entries of GROUP BY and what
+// is inside an aggregate read a row of the input. The select list, HAVING and
+// ORDER BY read a row of the plan.Aggregate: the values that the query groups by,
+// and then the results of the aggregates. above says which of the two the
+// expression being bound reads.
+//
+// An expression of the second step is what the query groups by if it is written
+// as an entry of GROUP BY is, as in DuckDB, which compares the two before it
+// looks up a name: lower(lane) is the group of `group by LOWER(stdin.lane)`, and
+// lane = 'a' is not that of `group by 'a' = lane`. A column that is not such an
+// expression, and is in none, has no value for a group, which is an error.
+type grouping struct {
+	// written are the entries of GROUP BY as the query has them, and groups are
+	// the same over a row of the input. A group that `*`, GROUP BY ALL or a name
+	// of HAVING made has no written form.
+	written []ast.Expr
+	groups  []plan.Expr
+	names   []string
+	// calls are the aggregates, and aggregates the same as the query has them.
+	calls      []plan.AggCall
+	aggregates []*ast.Call
+	// refs are the columns that stand for the calls. Their Index counts the calls
+	// until every group is known (finish).
+	refs []*plan.Column
+	// made are the columns that read a row of the plan.Aggregate.
+	made  map[*plan.Column]bool
+	above bool
+	// all is GROUP BY ALL, which groups by the items of the select list that have
+	// no aggregate. mixes says that the item being bound has one: DuckDB then
+	// takes no column beside it.
+	all, mixes bool
+	// having says that HAVING is being bound, where a name is an alias before it
+	// is a column that the query does not group by.
+	having bool
+	// sawCall and sawGroup say what the side of HAVING being bound reads.
+	sawCall, sawGroup bool
+}
+
+// children returns the expressions that e is made of.
+func children(e ast.Expr) []ast.Expr {
+	switch e := e.(type) {
+	case *ast.Field:
+		return []ast.Expr{e.X}
+	case *ast.Index:
+		return []ast.Expr{e.X, e.Index}
+	case *ast.Unary:
+		return []ast.Expr{e.X}
+	case *ast.Binary:
+		return []ast.Expr{e.Left, e.Right}
+	case *ast.IsNull:
+		return []ast.Expr{e.X}
+	case *ast.IsBool:
+		return []ast.Expr{e.X}
+	case *ast.In:
+		return append([]ast.Expr{e.X}, e.List...)
+	case *ast.InText:
+		return []ast.Expr{e.X}
+	case *ast.EqualsAny:
+		return []ast.Expr{e.X, e.List}
+	case *ast.Like:
+		if e.Escape == nil {
+			return []ast.Expr{e.X, e.Pattern}
+		}
+		return []ast.Expr{e.X, e.Pattern, e.Escape}
+	case *ast.Cast:
+		return []ast.Expr{e.X}
+	case *ast.Call:
+		out := slices.Clone(e.Args)
+		for _, o := range e.OrderBy {
+			out = append(out, o.Expr)
+		}
+		if e.Filter != nil {
+			out = append(out, e.Filter)
+		}
+		return out
+	}
+	return nil
+}
+
+// isAggregate reports whether e calls an aggregate.
+func (b *binder) isAggregate(e ast.Expr) bool {
+	call, ok := e.(*ast.Call)
+	if !ok {
+		return false
+	}
+	f, ok := b.funcs.Lookup(call.Name.Name)
+	return ok && b.funcs.Aggregate(f)
+}
+
+// hasAggregate reports whether e has an aggregate in it, or behind an alias that
+// an earlier item of the select list gave.
+func (b *binder) hasAggregate(e ast.Expr) bool {
+	if b.isAggregate(e) {
+		return true
+	}
+	if ref, ok := e.(*ast.ColumnRef); ok && len(ref.Path) == 1 && !b.src.Open {
+		if at, _ := find(fieldNames(b.scan.Cols), ref.Path[0].Name); at >= 0 {
+			return false
+		}
+		for _, o := range slices.Backward(b.outputs) {
+			if o.isAlias && o.written != nil && value.EqualName(o.name, ref.Path[0].Name) {
+				return b.hasAggregate(o.written)
+			}
+		}
+		return false
+	}
+	return slices.ContainsFunc(children(e), b.hasAggregate)
+}
+
+// readsColumn reports whether e has a name in it.
+func readsColumn(e ast.Expr) bool {
+	if _, ok := e.(*ast.ColumnRef); ok {
+		return true
+	}
+	return slices.ContainsFunc(children(e), readsColumn)
+}
+
+// groups reports whether q groups its rows.
+func (b *binder) groups(q *ast.Query) bool {
+	if len(q.GroupBy) > 0 || q.GroupByAll || q.Having != nil {
+		return true
+	}
+	for _, item := range q.Select {
+		if _, star := item.Expr.(*ast.Star); !star && b.hasAggregate(item.Expr) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(q.OrderBy, func(o ast.OrderItem) bool { return b.hasAggregate(o.Expr) })
+}
+
+// perRow binds, with bind, what reads a row of the input in a query that may
+// group: WHERE, an entry of GROUP BY, or what is inside an aggregate. within
+// names it for the error of an aggregate that stands there.
+func (b *binder) perRow(within string, bind func() error) error {
+	was := b.within
+	b.within = within
+	var above bool
+	if b.agg != nil {
+		above, b.agg.above = b.agg.above, false
+	}
+	err := bind()
+	b.within = was
+	if b.agg != nil {
+		b.agg.above = above
+	}
+	return err
+}
+
+// groupBy binds the entries of GROUP BY.
+func (b *binder) groupBy(q *ast.Query) error {
+	for _, entry := range q.GroupBy {
+		written, err := b.groupEntry(q, entry)
+		if err != nil {
+			return err
+		}
+		if err := b.addGroup(written); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addGroup makes written, which reads a row of the input, a group, unless it is
+// one already.
+func (b *binder) addGroup(written ast.Expr) error {
+	g := b.agg
+	return b.perRow("GROUP BY", func() error {
+		x, err := b.expr(written)
+		if err != nil {
+			return err
+		}
+		if g.placeOf(x) < 0 && !slices.ContainsFunc(g.written, func(w ast.Expr) bool { return w != nil && b.same(written, w) }) {
+			g.add(written, x, label(b.sql, written))
+		}
+		return nil
+	})
+}
+
+// groupEntry returns what an entry of GROUP BY groups by: the item of the select
+// list that a number counts to, the item that has the entry as its alias if no
+// column has that name, and else the entry itself.
+func (b *binder) groupEntry(q *ast.Query, entry ast.Expr) (ast.Expr, error) {
+	if lit, ok := entry.(*ast.Literal); ok && lit.Kind == ast.LiteralNumber {
+		n, err := strconv.Atoi(lit.Text)
+		if err != nil {
+			return entry, nil // 1.5 is a constant, by which every row is in one group
+		}
+		if n < 1 || n > len(q.Select) {
+			return nil, diag.Errorf(diag.ColumnNotFound, "GROUP BY %d names no item of the select list, which has %d, counted from 1", n, len(q.Select)).At(lit.Span)
+		}
+		for _, item := range q.Select {
+			if _, star := item.Expr.(*ast.Star); star {
+				return nil, cannot(lit.Span, "count the columns of a * for GROUP BY "+lit.Text, "name what to group by")
+			}
+		}
+		return q.Select[n-1].Expr, nil
+	}
+	ref, ok := entry.(*ast.ColumnRef)
+	if !ok || len(ref.Path) != 1 || b.src.Open {
+		return entry, nil
+	}
+	name := ref.Path[0].Name
+	if at, several := find(fieldNames(b.scan.Cols), name); at >= 0 || len(several) > 0 {
+		return entry, nil
+	}
+	for _, is := range [...]func(alias string) bool{
+		func(alias string) bool { return alias == name },
+		func(alias string) bool { return value.EqualName(alias, name) },
+	} {
+		for _, item := range slices.Backward(q.Select) {
+			if _, star := item.Expr.(*ast.Star); !star && item.Alias != nil && is(item.Alias.Name) {
+				return item.Expr, nil
+			}
+		}
+	}
+	return entry, nil
+}
+
+// add makes x a group and returns its index.
+func (g *grouping) add(written ast.Expr, x plan.Expr, name string) int {
+	g.written, g.groups, g.names = append(g.written, written), append(g.groups, x), append(g.names, name)
+	return len(g.groups) - 1
+}
+
+// placeOf returns the index of the group that is the column or the field x of a
+// row of the input, or -1.
+func (g *grouping) placeOf(x plan.Expr) int {
+	return slices.IndexFunc(g.groups, func(group plan.Expr) bool { return samePlace(x, group) })
+}
+
+// samePlace reports whether x and y are the same column of a row of the input,
+// or the same field in it.
+func samePlace(x, y plan.Expr) bool {
+	switch x := x.(type) {
+	case *plan.Column:
+		y, ok := y.(*plan.Column)
+		return ok && x.Index == y.Index
+	case *plan.Field:
+		y, ok := y.(*plan.Field)
+		return ok && x.Index == y.Index && x.Name == y.Name && samePlace(x.X, y.X)
+	}
+	return false
+}
+
+// ref returns a column that reads group i of a row of the plan.Aggregate.
+func (g *grouping) ref(i int, span diag.Span, name string) *plan.Column {
+	col := &plan.Column{Span: span, Index: i, Name: name, Typ: g.groups[i].Type()}
+	g.made[col], g.sawGroup = true, true
+	return col
+}
+
+// group returns the group that e is written as, as a column of a row of the
+// plan.Aggregate, or nil. A name is not looked at here: lifted has the columns.
+func (b *binder) group(e ast.Expr) plan.Expr {
+	g := b.agg
+	if _, ok := e.(*ast.ColumnRef); ok || g.all && g.mixes {
+		return nil
+	}
+	for i, written := range g.written {
+		if written != nil && b.same(e, written) {
+			return g.ref(i, e.Pos(), label(b.sql, e))
+		}
+	}
+	return nil
+}
+
+// lifted returns x, a column of the input or a field in one, as an expression
+// over a row of the plan.Aggregate: the group that it is, or a field of the group
+// that it is in. at is where the query has it. Anything else is already such an
+// expression: an alias, which is bound for the place where it is used.
+func (b *binder) lifted(x plan.Expr, at diag.Span) (plan.Expr, error) {
+	g := b.agg
+	var fields []*plan.Field
+	bottom := x
+	for {
+		f, ok := bottom.(*plan.Field)
+		if !ok {
+			break
+		}
+		fields, bottom = append(fields, f), f.X
+	}
+	col, ok := bottom.(*plan.Column)
+	if !ok || g.made[col] {
+		return x, nil
+	}
+	// The longest part that the query groups by: the whole of it first.
+	found, depth := -1, 0
+	if !g.all || !g.mixes {
+		part := x
+		for ; depth <= len(fields); depth++ {
+			if found = g.placeOf(part); found >= 0 {
+				break
+			}
+			if depth < len(fields) {
+				part = fields[depth].X
+			}
+		}
+	}
+	switch {
+	case found >= 0:
+	case g.all && g.having:
+		// DuckDB groups by a column that the HAVING of GROUP BY ALL names.
+		found, depth = g.add(nil, x, col.Name), 0
+	default:
+		return nil, b.ungrouped(col, at)
+	}
+	name := col.Name
+	if depth < len(fields) {
+		name = fields[depth].Name
+	}
+	var out plan.Expr = g.ref(found, at, name)
+	for _, f := range slices.Backward(fields[:depth]) {
+		field := *f
+		field.X = out
+		out = &field
+	}
+	return out, nil
+}
+
+// ungrouped is the error for a column that has no value for a group.
+func (b *binder) ungrouped(col *plan.Column, at diag.Span) error {
+	g := b.agg
+	name := written(col.Name)
+	switch {
+	case g.all && g.mixes:
+		return diag.Errorf(diag.SQLSyntax, "GROUP BY ALL groups by the items of the select list that have no aggregate, and this one has %s beside an aggregate: write %s as an item of its own", name, name).At(at)
+	case g.all:
+		return diag.Errorf(diag.SQLSyntax, "GROUP BY ALL groups by the items of the select list, and %s is not one of them, so it has no single value for a group: add it to the select list, or take one of its values with any_value(%s)", name, name).At(at)
+	case len(g.groups) == 0:
+		return diag.Errorf(diag.SQLSyntax, "the query makes one row out of all, with an aggregate, and %s has no single value for it: take one of its values with any_value(%s), or add GROUP BY %s for a row for each of them", name, name, name).At(at)
+	}
+	return diag.Errorf(diag.SQLSyntax, "the query does not group by %s, so it has no single value for a group: add it to GROUP BY, or take one of its values with any_value(%s)", name, name).At(at)
+}
+
+// starGroups makes the items that a `*` gave, and the columns of the result that
+// came with them from outputs[from:], read a row of the plan.Aggregate.
+func (b *binder) starGroups(items []plan.Item, from int) ([]plan.Item, error) {
+	g := b.agg
+	named := b.outputs[from:]
+	for i := range items {
+		if g.all && g.placeOf(items[i].Expr) < 0 {
+			g.add(nil, items[i].Expr, items[i].Name)
+		}
+		x, err := b.lifted(items[i].Expr, items[i].Expr.Pos())
+		if err != nil {
+			return nil, err
+		}
+		items[i].Expr = x
+		if len(named) == len(items) {
+			named[i].expr = x
+		}
+	}
+	return items, nil
+}
+
+// aggregate binds a call of an aggregate, and returns the column of a row of the
+// plan.Aggregate that has its result.
+func (b *binder) aggregate(e *ast.Call, f *fn.Func) (plan.Expr, error) {
+	g := b.agg
+	if g == nil || !g.above {
+		return nil, b.misplaced(e, f)
+	}
+	g.sawCall = true
+	at := slices.IndexFunc(g.aggregates, func(other *ast.Call) bool { return b.same(e, other) })
+	if at < 0 {
+		call, err := b.aggCall(e, f)
+		if err != nil {
+			return nil, err
+		}
+		g.calls, g.aggregates = append(g.calls, *call), append(g.aggregates, e)
+		at = len(g.calls) - 1
+	}
+	col := &plan.Column{Span: e.Span, Index: at, Name: label(b.sql, e), Typ: g.calls[at].Impl.Result}
+	g.refs, g.made[col] = append(g.refs, col), true
+	return col, nil
+}
+
+func (b *binder) aggCall(e *ast.Call, f *fn.Func) (*plan.AggCall, error) {
+	g := b.agg
+	if e.Star && f.Name != "count" {
+		return nil, starOutsideCount(e, f)
+	}
+	if f.Name == "string_agg" && len(e.Args) == 2 && readsColumn(e.Args[1]) {
+		// DuckDB takes one separator for the query, and says so before it runs.
+		return nil, diag.Errorf(diag.TypeMismatch, "string_agg takes one separator for all the rows, and %s has a value for each row: write the separator as a text in quotes, as in string_agg(%s, ', ')",
+			textOf(b.sql, e.Args[1].Pos()), textOf(b.sql, e.Args[0].Pos())).At(e.Args[1].Pos())
+	}
+	call := &plan.AggCall{Span: e.Span, Func: f, Distinct: e.Distinct}
+	having := g.having
+	g.having = false
+	defer func() { g.having = having }()
+	err := b.perRow("aggregate", func() (err error) {
+		if call.Args, call.Impl, err = b.arguments(e, f); err != nil {
+			return err
+		}
+		if call.Impl.Aggregate == nil {
+			return diag.Errorf(diag.Internal, "%s is in the aggregate family and is bound to no aggregate", f.Name).At(e.Span)
+		}
+		for _, o := range e.OrderBy {
+			if c, ok := constant(o.Expr); ok {
+				if kind := c.Typ.Kind; kind != value.KindInteger && kind != value.KindBigInt {
+					return diag.Errorf(diag.SQLSyntax, "ORDER BY %s does nothing: inside an aggregate it takes what to sort the rows of a group by, as in list(id order by due)", textOf(b.sql, c.Span)).At(c.Span)
+				}
+				continue // DuckDB sorts by the number itself, which changes nothing
+			}
+			if e.Distinct && !slices.ContainsFunc(e.Args, func(arg ast.Expr) bool { return b.same(o.Expr, arg) }) {
+				return cannot(o.Expr.Pos(), "sort the values of a DISTINCT aggregate by anything but one of its arguments", "sort by an argument, or leave out DISTINCT")
+			}
+			x, err := b.expr(o.Expr)
+			if err != nil {
+				return err
+			}
+			call.OrderBy = append(call.OrderBy, plan.SortKey{Expr: x, Desc: o.Desc, NullsFirst: o.Nulls == ast.NullsFirst})
+		}
+		return nil
+	})
+	if err != nil || e.Filter == nil {
+		return call, err
+	}
+	err = b.perRow("FILTER", func() (err error) {
+		call.Filter, err = b.condition(e.Filter)
+		return err
+	})
+	return call, err
+}
+
+// misplaced is the error for an aggregate where a row of the input is read.
+func (b *binder) misplaced(e *ast.Call, f *fn.Func) error {
+	switch b.within {
+	case "WHERE":
+		return diag.Errorf(diag.SQLSyntax, "WHERE is tested for each row, before the rows are grouped, so it cannot hold an aggregate (%s): test the aggregate in HAVING", f.Name).At(e.Span)
+	case "GROUP BY":
+		return diag.Errorf(diag.SQLSyntax, "GROUP BY cannot group by an aggregate (%s), which is computed from the groups: group by a column or by an expression of a row", f.Name).At(e.Span)
+	case "FILTER":
+		return diag.Errorf(diag.SQLSyntax, "the FILTER of an aggregate is tested for each row, so it cannot hold an aggregate (%s): test a column there", f.Name).At(e.Span)
+	case "aggregate":
+		return diag.Errorf(diag.SQLSyntax, "an aggregate cannot hold another one (%s): quern has no subquery to compute the inner one first", f.Name).At(e.Span)
+	}
+	return diag.Errorf(diag.SQLSyntax, "an aggregate (%s) cannot stand here: it goes in the select list, HAVING or ORDER BY", f.Name).At(e.Span)
+}
+
+// notAggregate is the error for a call of a function that is no aggregate with
+// what only an aggregate takes.
+func (b *binder) notAggregate(e *ast.Call, f *fn.Func) error {
+	what := "FILTER"
+	switch {
+	case e.Star:
+		return starOutsideCount(e, f)
+	case e.Distinct:
+		what = "DISTINCT"
+	case len(e.OrderBy) > 0:
+		what = "ORDER BY"
+	}
+	return diag.Errorf(diag.SQLSyntax, "%s computes a value for each row, and only an aggregate, which computes one from many rows, takes %s: write the call without it", f.Name, what).At(e.Span)
+}
+
+// starOutsideCount is the error for a * as the arguments of a function that is
+// not count.
+func starOutsideCount(e *ast.Call, f *fn.Func) error {
+	return diag.Errorf(diag.SQLSyntax, "%s takes values, and * is all the columns of a row: only count(*) takes it, to count the rows", f.Name).At(e.Span)
+}
+
+// having binds HAVING, in two parts. grouped are the sides of its ANDs that read
+// what the query groups by and no aggregate, as conditions on a row of the
+// input: DuckDB tests them before it groups, with the WHERE
+// (src/optimizer/pushdown/pushdown_aggregate.cpp of DuckDB 2.0.1). rest are the
+// other sides, in the order in which DuckDB tests them: those that are no
+// comparison first, as they are written, and then the comparisons, as they are
+// written. Either is nil if no side is of its kind.
+func (b *binder) having(cond ast.Expr) (grouped, rest plan.Expr, err error) {
+	g := b.agg
+	g.having = true
+	defer func() { g.having = false }()
+	var first, last []plan.Expr
+	for _, side := range sidesOf(cond) {
+		g.sawCall, g.sawGroup = false, false
+		x, err := b.condition(side)
+		if err != nil {
+			return nil, nil, err
+		}
+		switch {
+		case !g.sawCall && g.sawGroup:
+			if err := b.perRow("HAVING", func() (err error) {
+				x, err = b.condition(side)
+				return err
+			}); err != nil {
+				return nil, nil, err
+			}
+			grouped = allOf(grouped, x)
+		case isComparison(side):
+			last = append(last, x)
+		default:
+			first = append(first, x)
+		}
+	}
+	for _, x := range append(first, last...) {
+		rest = allOf(rest, x)
+	}
+	return grouped, rest, nil
+}
+
+// sidesOf returns the sides of the ANDs at the top of a condition, in the order
+// in which they are written.
+func sidesOf(cond ast.Expr) []ast.Expr {
+	var chain []ast.Expr
+	for {
+		and, ok := cond.(*ast.Binary)
+		if !ok || and.Op != ast.OpAnd {
+			break
+		}
+		chain, cond = append(chain, and.Right), and.Left
+	}
+	sides := []ast.Expr{cond}
+	for _, right := range slices.Backward(chain) {
+		sides = append(sides, sidesOf(right)...)
+	}
+	return sides
+}
+
+// isComparison reports whether a side of HAVING is one of the comparisons that
+// DuckDB tests after the other sides, with or without NOT.
+func isComparison(e ast.Expr) bool {
+	if not, ok := e.(*ast.Unary); ok && not.Op == ast.OpNot {
+		e = not.X
+	}
+	bin, ok := e.(*ast.Binary)
+	return ok && bin.Op >= ast.OpEq && bin.Op <= ast.OpGe
+}
+
+// allOf returns x AND y, or y if x is nil.
+func allOf(x, y plan.Expr) plan.Expr {
+	if x == nil {
+		return y
+	}
+	return &plan.Logic{Span: x.Pos().Cover(y.Pos()), Op: plan.And, Left: x, Right: y}
+}
+
+// finish gives node its groups and calls, when all of the query is bound.
+func (g *grouping) finish(node *plan.Aggregate) {
+	node.Groups, node.Calls = g.groups, g.calls
+	node.Names = slices.Clone(g.names)
+	for i, col := range g.refs {
+		node.Names = append(node.Names, col.Name)
+		g.refs[i].Index += len(g.groups)
+	}
+	g.refs = nil
+}
+
+// same reports whether x and y are written as the same expression: the same
+// operators and functions over the same columns and constants. The names in them
+// need not have the same case, and a column may have its table in front.
+func (b *binder) same(x, y ast.Expr) bool {
+	switch x := x.(type) {
+	case *ast.ColumnRef:
+		y, ok := y.(*ast.ColumnRef)
+		return ok && b.sameRef(x, y)
+	case *ast.Field:
+		y, ok := y.(*ast.Field)
+		return ok && value.EqualName(x.Name.Name, y.Name.Name) && b.same(x.X, y.X)
+	case *ast.Index:
+		y, ok := y.(*ast.Index)
+		return ok && b.same(x.X, y.X) && b.same(x.Index, y.Index)
+	case *ast.Literal:
+		y, ok := y.(*ast.Literal)
+		return ok && x.Kind == y.Kind && x.Text == y.Text
+	case *ast.Unary:
+		y, ok := y.(*ast.Unary)
+		return ok && x.Op == y.Op && b.same(x.X, y.X)
+	case *ast.Binary:
+		y, ok := y.(*ast.Binary)
+		return ok && x.Op == y.Op && b.same(x.Left, y.Left) && b.same(x.Right, y.Right)
+	case *ast.IsNull:
+		y, ok := y.(*ast.IsNull)
+		return ok && x.Not == y.Not && b.same(x.X, y.X)
+	case *ast.IsBool:
+		y, ok := y.(*ast.IsBool)
+		return ok && x.Not == y.Not && x.Value == y.Value && b.same(x.X, y.X)
+	case *ast.In:
+		y, ok := y.(*ast.In)
+		return ok && x.Not == y.Not && b.same(x.X, y.X) && slices.EqualFunc(x.List, y.List, b.same)
+	case *ast.InText:
+		y, ok := y.(*ast.InText)
+		return ok && x.Not == y.Not && x.Text.Text == y.Text.Text && b.same(x.X, y.X)
+	case *ast.EqualsAny:
+		y, ok := y.(*ast.EqualsAny)
+		return ok && b.same(x.X, y.X) && b.same(x.List, y.List)
+	case *ast.Like:
+		y, ok := y.(*ast.Like)
+		return ok && x.Not == y.Not && x.IgnoreCase == y.IgnoreCase && b.same(x.X, y.X) && b.same(x.Pattern, y.Pattern) &&
+			(x.Escape == nil) == (y.Escape == nil) && (x.Escape == nil || b.same(x.Escape, y.Escape))
+	case *ast.Cast:
+		y, ok := y.(*ast.Cast)
+		return ok && x.Try == y.Try && typeText(b.sql, x.Type) == typeText(b.sql, y.Type) && b.same(x.X, y.X)
+	case *ast.Call:
+		y, ok := y.(*ast.Call)
+		return ok && value.EqualName(x.Name.Name, y.Name.Name) && countsRows(x) == countsRows(y) && x.Distinct == y.Distinct &&
+			slices.EqualFunc(x.Args, y.Args, b.same) &&
+			slices.EqualFunc(x.OrderBy, y.OrderBy, func(o, p ast.OrderItem) bool {
+				return o.Desc == p.Desc && o.Nulls == p.Nulls && b.same(o.Expr, p.Expr)
+			}) &&
+			(x.Filter == nil) == (y.Filter == nil) && (x.Filter == nil || b.same(x.Filter, y.Filter))
+	}
+	return false
+}
+
+// sameRef reports whether two names mean the same column or field of a row of
+// the input. Names that are neither, such as an alias, are the same if they are
+// written the same.
+func (b *binder) sameRef(x, y *ast.ColumnRef) bool {
+	var px, py plan.Expr
+	err := b.perRow(b.within, func() (err error) {
+		if px, err = b.ref(x); err != nil {
+			return err
+		}
+		py, err = b.ref(y)
+		return err
+	})
+	if err == nil && samePlace(px, py) {
+		return true
+	}
+	_, isColumn := px.(*plan.Column)
+	_, isField := px.(*plan.Field)
+	return !isColumn && !isField && slices.EqualFunc(x.Path, y.Path, func(a, c ast.Ident) bool { return value.EqualName(a.Name, c.Name) })
+}

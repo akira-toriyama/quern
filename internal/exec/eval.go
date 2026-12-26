@@ -30,6 +30,11 @@ type compiler struct {
 	// The sides of an AND at the top of a condition are each a filter of their
 	// own, and none of them is such a side.
 	notFirst bool
+	// ordered says that the condition is the part of HAVING that is tested for a
+	// group. An AND there stops at the first side that is not true, in the order
+	// that the binder gave the sides (bind's having), as in DuckDB: an error in a
+	// side after it does not count, and one in a side before it does.
+	ordered bool
 }
 
 func (r *run) compiler(input plan.Node) compiler {
@@ -447,6 +452,25 @@ func (c compiler) everyCast(e *plan.Cast, tried string) string {
 		switch node := n.(type) {
 		case *plan.Filter:
 			look(node.Cond)
+			if node.Grouped != nil {
+				look(node.Grouped)
+			}
+			n = node.Input
+		case *plan.Aggregate:
+			for _, group := range node.Groups {
+				look(group)
+			}
+			for _, call := range node.Calls {
+				for _, arg := range call.Args {
+					look(arg)
+				}
+				for _, key := range call.OrderBy {
+					look(key.Expr)
+				}
+				if call.Filter != nil {
+					look(call.Filter)
+				}
+			}
 			n = node.Input
 		case *plan.Sort:
 			for _, key := range node.Keys {
@@ -739,7 +763,8 @@ func (c compiler) part(e plan.Expr, at place) (evaluator, error) {
 	if err != nil {
 		return nil, err
 	}
-	if logic.Op == plan.Or {
+	switch {
+	case logic.Op == plan.Or:
 		return func(row []value.Value) (value.Value, error) {
 			l, err := left(row)
 			if err != nil || !l.IsNull() && l.Bool() {
@@ -751,7 +776,21 @@ func (c compiler) part(e plan.Expr, at place) (evaluator, error) {
 			}
 			return value.Or(l, r), nil
 		}, nil
+	case c.ordered:
+		return func(row []value.Value) (value.Value, error) {
+			l, err := left(row)
+			if err != nil || l.IsNull() || !l.Bool() {
+				return l, err
+			}
+			return right(row)
+		}, nil
 	}
+	return eitherFalse(left, right), nil
+}
+
+// eitherFalse is the AND of two sides of a condition, of which an error counts
+// only if the other side is true (D-029 in docs/duckdb-differences.md).
+func eitherFalse(left, right evaluator) evaluator {
 	return func(row []value.Value) (value.Value, error) {
 		l, lerr := left(row)
 		if lerr == nil && !l.IsNull() && !l.Bool() {
@@ -769,7 +808,7 @@ func (c compiler) part(e plan.Expr, at place) (evaluator, error) {
 			return value.Null, lerr
 		}
 		return value.Null, rerr
-	}, nil
+	}
 }
 
 // in compiles IN. Where its value is wanted, it computes every entry, as DuckDB

@@ -390,18 +390,18 @@
     "name": "count-of-rows",
     "input": "parity/inputs/examples/lanes.json",
     "sql": "select count(*) from stdin where lane = 'ready'",
-    "expect": "unsupported"
-  },
-  {
-    "name": "rows-without-count",
-    "input": "parity/inputs/examples/lanes.json",
-    "sql": "select 1 from stdin where lane = 'ready' limit 1",
     "expect": "same"
   },
   {
     "name": "count-by-lane",
     "input": "parity/inputs/examples/lanes.json",
-    "sql": "select lane, count(*) from stdin group by lane",
+    "sql": "select lane, count(*) as n from stdin group by lane order by n desc",
+    "expect": "same"
+  },
+  {
+    "name": "count-beside-each-row",
+    "input": "parity/inputs/examples/lanes.json",
+    "sql": "select id, count(*) over (partition by lane) from stdin",
     "expect": "unsupported"
   }
 ]

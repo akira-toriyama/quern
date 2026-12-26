@@ -178,78 +178,6 @@ func joined(parts ...string) string {
 	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), " ")
 }
 
-// grouping is the error for a query that groups its rows, at any part of it.
-func (p *parser) grouping(at diag.Span, what string) *diag.Error {
-	parts := p.parts(0, len(p.tokens)-1)
-	instead := elsewhere
-	if by := p.groupedBy(parts); by != "" {
-		sql := joined("select", by, p.clauseText(parts, "from"), p.clauseText(parts, "where"), "order by", by)
-		instead = p.orElse(instead, "Without the groups, this puts the rows of each one next to each other", sql)
-	}
-	return cannot(at, what, instead)
-}
-
-// groupedBy returns what GROUP BY groups by, with the item of the select list in
-// place of its position, its alias or ALL. It is "" if one of them is no column or
-// expression that this package reads.
-func (p *parser) groupedBy(parts map[string][2]int) string {
-	group := parts["group"]
-	if group[1] <= group[0]+2 {
-		return ""
-	}
-	items := p.entries(parts["select"][0]+1, parts["select"][1])
-	aliases := make([]token, len(items))
-	for i, item := range items {
-		if n := item[1] - item[0]; n > 1 {
-			last, before := p.tokens[item[1]-1], p.tokens[item[1]-2]
-			switch {
-			case before.is("as"):
-				aliases[i], items[i][1] = last, item[1]-2
-			case isColumn(last) && (before.kind != tokOp || before.isOp(")") || before.isOp("]")):
-				aliases[i], items[i][1] = last, item[1]-1
-			}
-		}
-	}
-	// A column goes before an alias of the same name.
-	hides := func(i int, name string) bool {
-		for at := items[i][0]; at < items[i][1]; at++ {
-			if t := p.tokens[at]; t.isName() && strings.EqualFold(t.text, name) && !p.tokens[max(at-1, 0)].isOp(".") {
-				return true
-			}
-		}
-		return false
-	}
-	var by []string
-	for _, entry := range p.entries(group[0]+2, group[1]) {
-		text, only := p.text(entry[0], entry[1]), p.tokens[entry[0]]
-		switch {
-		case entry[1] != entry[0]+1:
-		case only.is("all"):
-			for _, item := range items {
-				// What does not run here is an aggregate, and ALL is what is none.
-				if one, _, err := read(joined("select", p.text(item[0], item[1])), p.known, maxNested); err == nil && one.refusedCall() == nil {
-					by = append(by, p.text(item[0], item[1]))
-				}
-			}
-			continue
-		case only.kind == tokNumber:
-			n, err := strconv.Atoi(only.text)
-			if err != nil || n < 1 || n > len(items) {
-				return ""
-			}
-			text = p.text(items[n-1][0], items[n-1][1])
-		case only.isName():
-			for i, alias := range aliases {
-				if alias.isName() && strings.EqualFold(alias.text, only.text) && !hides(i, only.text) {
-					text = p.text(items[i][0], items[i][1])
-				}
-			}
-		}
-		by = append(by, text)
-	}
-	return strings.Join(by, ", ")
-}
-
 // entries cuts the tokens from one index to another at the commas that are in no
 // brackets. Each entry is the indexes of its first token and of the one after its
 // last.
@@ -272,57 +200,6 @@ func (p *parser) entries(from, to int) [][2]int {
 	return found
 }
 
-// counting is the error for count(*), and for the count() and count(1) at at that
-// count the rows too. closing is the index of its closing parenthesis. The line
-// on stderr with the number of rows has the answer, if the query has no groups.
-// The condition of a FILTER after it goes into the WHERE of the query that the
-// message has: without it, that query would count other rows.
-func (p *parser) counting(at diag.Span, closing int) *diag.Error {
-	what := "count rows (" + strings.ToLower(strings.Join(strings.Fields(p.sql[at.Offset:at.End()]), "")) + ")"
-	parts := p.parts(0, len(p.tokens)-1)
-	if _, ok := parts["group"]; ok {
-		return p.grouping(at, what)
-	}
-	const instead = `the line "rows:" on stderr has the number of rows that a query finds, as "rows: 1 of 5, cut by limit 1"`
-	if where, ok := parts["where"]; ok && p.tokens[where[0]].span.Offset < at.Offset && at.Offset < p.tokens[where[1]].span.Offset {
-		// It counts the rows that its own condition finds, which DuckDB refuses too.
-		return cannot(at, what, instead)
-	}
-	where, moved := p.clauseText(parts, "where"), ""
-	if filter := p.filterAfter(closing); filter != "" {
-		moved = ". The condition of FILTER is in its WHERE"
-		if strings.Count(strings.ToLower(p.sql), "filter") > 1 {
-			moved += ", and each FILTER needs a run of its own"
-		}
-		if where != "" {
-			where = "where (" + p.text(parts["where"][0]+1, parts["where"][1]) + ") and (" + filter + ")"
-		} else {
-			where = "where " + filter
-		}
-	}
-	sql := joined("select 1", p.clauseText(parts, "from"), where, "limit 1")
-	fixed, _, stop := p.mended(sql)
-	if fixed == "" || isCommand(fixed) {
-		return cannot(at, what, instead+afterThat(stop))
-	}
-	return cannot(at, what, instead+", after: "+fixed+moved)
-}
-
-// filterAfter returns the condition of the `filter (where …)` that follows the
-// token at index closing, or "".
-func (p *parser) filterAfter(closing int) string {
-	at := func(i int) token { return p.tokens[min(i, len(p.tokens)-1)] }
-	open := closing + 2
-	if !at(closing+1).is("filter") || !at(open).isOp("(") {
-		return ""
-	}
-	first := open + 1
-	if at(first).is("where") {
-		first++
-	}
-	return p.text(first, p.closes(open))
-}
-
 // distinctRows is the error for SELECT DISTINCT. word is the token DISTINCT.
 func (p *parser) distinctRows(word token) *diag.Error {
 	if p.peekAt(1).is("on") {
@@ -331,14 +208,17 @@ func (p *parser) distinctRows(word token) *diag.Error {
 	}
 	const what = "leave out the rows that repeat (DISTINCT)"
 	parts := p.parts(0, len(p.tokens)-1)
-	if _, ok := parts["group"]; ok {
-		return p.grouping(word.span, what)
-	}
 	all := diag.Span{Offset: word.span.Offset, Length: p.peekAt(1).span.Offset - word.span.Offset}
 	leftIn := func() *diag.Error {
 		return cannot(word.span, what, p.orElse(elsewhere, "This leaves them in", p.rewrite(all, "")))
 	}
 	if _, ok := parts["order"]; ok || parts["select"][1] == 0 {
+		return leftIn()
+	}
+	if _, ok := parts["group"]; ok {
+		return leftIn()
+	}
+	if _, ok := parts["having"]; ok {
 		return leftIn()
 	}
 	_, q, err := read(joined("select", p.text(p.at+1, parts["select"][1])), known{}, p.nested+1)
@@ -469,10 +349,6 @@ func quoteString(text string) string { return "'" + strings.ReplaceAll(text, "'"
 func (p *parser) laterClause(t token) *diag.Error {
 	const sorted = elsewhere + ". The rows of a group are next to each other if the query sorts by it"
 	switch strings.ToLower(t.text) {
-	case "group":
-		return p.grouping(t.span, "group rows (GROUP BY)")
-	case "having":
-		return p.grouping(t.span, "group rows (HAVING)")
 	case "window":
 		return cannot(t.span, "compare a row with the rows around it (WINDOW)", sorted)
 	case "qualify":
@@ -631,10 +507,10 @@ func (p *parser) insideCall(open, t token, call string) *diag.Error {
 	last := p.closes(first - 1)
 	whole := at(first - 2).span.Cover(at(last).span)
 	switch {
-	case word == "distinct" && strings.EqualFold(call, "count"):
-		return cannot(t.span, "count the different values (count(distinct …))", elsewhere+". The equal values are next to each other if the query sorts by them")
-	case word == "distinct" || word == "order" || word == "all" || word == "ignore" || word == "respect":
-		return cannot(t.span, "read "+clauseName(word)+" inside a function ("+call+")", elsewhere)
+	case word == "order":
+		return diag.Errorf(diag.SQLSyntax, "ORDER BY stands after the arguments of an aggregate, as in list(id order by due)").At(t.span)
+	case word == "ignore" || word == "respect":
+		return cannot(t.span, "read "+strings.ToUpper(word)+" NULLS inside a function ("+call+")", "an aggregate skips the NULLs or keeps them by its own rule, which quern --help has for each")
 	case strings.EqualFold(call, "trim"):
 		err := cannot(t.span, "read "+strings.ToUpper(word)+" inside TRIM", "trim(a, 'x'), ltrim(a, 'x') and rtrim(a, 'x') take the characters after the text")
 		from, function := first, "trim"

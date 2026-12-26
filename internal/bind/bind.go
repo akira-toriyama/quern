@@ -44,11 +44,17 @@
 // stops the query too: with an ORDER BY, and with an OFFSET unless LIMIT is below
 // limitFirst.
 //
+// A query that groups its rows has an Aggregate above the Filter of WHERE, and a
+// Filter for HAVING above that. Sort, Limit and Project then read the groups.
+// The sides of the ANDs of a HAVING that read nothing but what the query groups
+// by are tested on the rows, in the Filter below the Aggregate, as in DuckDB
+// (group.go).
+//
 // # What it does not bind
 //
 // A part of the syntax tree it cannot bind yet is refused with
-// unsupported-syntax: a function of DuckDB that the table does not have, an
-// aggregate, arithmetic, and a conversion that package value lacks.
+// unsupported-syntax: a function of DuckDB that the table does not have,
+// arithmetic, and a conversion that package value lacks.
 package bind
 
 import (
@@ -101,6 +107,13 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 	} else if place := q.From.Place; len(place) > 0 {
 		b.from = textOf(q.Text, q.From.Name.Span.Cover(place[len(place)-1].Span))
 	}
+	if b.groups(q) {
+		b.agg = &grouping{all: q.GroupByAll, made: map[*plan.Column]bool{}}
+		if err := b.groupBy(q); err != nil {
+			return nil, nil, err
+		}
+		b.agg.above = true
+	}
 	var items []plan.Item
 	for i, item := range q.Select {
 		b.later = q.Select[i:]
@@ -111,18 +124,48 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 		items = append(items, bound...)
 	}
 	b.later = nil
+	if b.agg != nil {
+		b.agg.mixes = false
+	}
 	if len(items) == 0 && !src.Open {
 		return nil, nil, diag.Errorf(diag.SQLSyntax, "the result has no columns, because EXCLUDE leaves out every one: take a column out of EXCLUDE").At(q.Select[0].Span)
 	}
-	var rows plan.Node = b.scan
+	var where plan.Expr
 	if q.Where != nil {
 		// Every alias of the select list is known here, and a column goes before
 		// one of them.
-		cond, err := b.condition(q.Where)
-		if err != nil {
+		if err := b.perRow("WHERE", func() (err error) {
+			where, err = b.condition(q.Where)
+			return err
+		}); err != nil {
 			return nil, nil, err
 		}
-		rows = &plan.Filter{Input: rows, Cond: cond}
+	}
+	var rows plan.Node = b.scan
+	var grouped *plan.Aggregate
+	if b.agg == nil {
+		if where != nil {
+			rows = &plan.Filter{Input: rows, Cond: where}
+		}
+	} else {
+		var before, after plan.Expr
+		if q.Having != nil {
+			var err error
+			if before, after, err = b.having(q.Having); err != nil {
+				return nil, nil, err
+			}
+		}
+		switch {
+		case where != nil:
+			rows = &plan.Filter{Input: rows, Cond: where, Grouped: before}
+		case before != nil:
+			rows = &plan.Filter{Input: rows, Cond: before, Having: true}
+		}
+		grouped = &plan.Aggregate{Input: rows}
+		rows = grouped
+		if after != nil {
+			rows = &plan.Filter{Input: rows, Cond: after, Having: true}
+		}
 	}
 	rows, err := b.sorted(q, rows, items)
 	if err != nil {
@@ -130,6 +173,9 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 	}
 	if rows, err = b.limited(q, rows, items); err != nil {
 		return nil, nil, err
+	}
+	if grouped != nil {
+		b.agg.finish(grouped)
 	}
 	var warnings []diag.Warning
 	if src.Open {
@@ -236,6 +282,14 @@ type binder struct {
 	outputs []output
 	// later is the item being bound and the ones after it.
 	later []ast.SelectItem
+	// agg is there for a query that groups its rows.
+	agg *grouping
+	// within names the part of the query being bound, if it reads a row of the
+	// input and can therefore hold no aggregate (perRow).
+	within string
+	// aliasing are the aliases whose expressions are being bound again, for the
+	// place where their names stand (aliased).
+	aliasing []string
 }
 
 // output is a column of the result: one with an alias, or a column of the input
@@ -248,11 +302,27 @@ type output struct {
 	// the alias, so a quoted string takes its type there: `a < n` is a comparison
 	// of numbers after `select '1' as a`.
 	expr plan.Expr
+	// written is the expression of an alias as the query has it. A query that
+	// groups binds it again where the alias is used, because the same alias reads
+	// a row of the input in WHERE and a group in HAVING.
+	written ast.Expr
 }
 
 func (b *binder) selectItem(item ast.SelectItem) ([]plan.Item, error) {
 	if star, ok := item.Expr.(*ast.Star); ok {
-		return b.star(item, star)
+		from := len(b.outputs)
+		items, err := b.star(item, star)
+		if err != nil || b.agg == nil {
+			return items, err
+		}
+		return b.starGroups(items, from)
+	}
+	if g := b.agg; g != nil && g.all {
+		if g.mixes = b.hasAggregate(item.Expr); !g.mixes && readsColumn(item.Expr) {
+			if err := b.addGroup(item.Expr); err != nil {
+				return nil, err
+			}
+		}
 	}
 	open, err := b.operand(item.Expr)
 	if err != nil {
@@ -262,8 +332,8 @@ func (b *binder) selectItem(item ast.SelectItem) ([]plan.Item, error) {
 	name := label(b.sql, item.Expr)
 	if item.Alias != nil {
 		name = item.Alias.Name
-		b.outputs = append(b.outputs, output{name: name, isAlias: true, expr: open})
-	} else if col, ok := x.(*plan.Column); ok && col.Span == item.Expr.Pos() {
+		b.outputs = append(b.outputs, output{name: name, isAlias: true, expr: open, written: item.Expr})
+	} else if col, ok := x.(*plan.Column); ok && col.Span == item.Expr.Pos() && isName(item.Expr) {
 		// Behind an alias, the column has the span of the place where the alias
 		// was given, and the name is the alias as written.
 		// As in DuckDB, a column written in another case has its own name as an alias.
@@ -271,6 +341,13 @@ func (b *binder) selectItem(item ast.SelectItem) ([]plan.Item, error) {
 		name = col.Name
 	}
 	return []plan.Item{{Span: item.Span, Name: name, Expr: x}}, nil
+}
+
+// isName reports whether e is a name, and not an expression that a group stands
+// for.
+func isName(e ast.Expr) bool {
+	_, ok := e.(*ast.ColumnRef)
+	return ok
 }
 
 // textOf is the part of the query at span.

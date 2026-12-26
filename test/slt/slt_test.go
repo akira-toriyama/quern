@@ -44,6 +44,7 @@ var outcomes = []string{same, refused, unsupported, differs, otherRows, stopped,
 // difference in docs/duckdb-differences.md changes. A query that quern learns to
 // run can need an entry here.
 var listed = map[string]string{
+	"test/sql/aggregate/aggregates/test_minmax.test:18":        "D-005",
 	"test/sql/binder/string_literal_binding.test:26":           "D-020",
 	"test/sql/filter/test_constant_comparisons.test:63":        "D-044",
 	"test/sql/filter/test_constant_comparisons.test:68":        "D-044",

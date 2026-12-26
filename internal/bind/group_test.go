@@ -1,0 +1,113 @@
+package bind
+
+import (
+	"testing"
+
+	"github.com/akira-toriyama/quern/internal/value"
+)
+
+// The plan of a query that groups: the operators from the top, as dump prints
+// them. A column above the Aggregate is one of its groups or of its calls, by
+// its place among them.
+func TestBind_Groups(t *testing.T) {
+	cases := []struct {
+		name string
+		sql  string
+		want string
+	}{
+		{"an aggregate alone makes one group", "select count(*) from stdin",
+			"count_star()=count_star()#0:BIGINT | group : count():BIGINT"},
+		{"count() is count(*)", "select count(), COUNT(*) from stdin",
+			"count_star()=count_star()#0:BIGINT, count_star()=count_star()#0:BIGINT | group : count():BIGINT"},
+		{"the groups go before the calls", "select sum(n), lane from stdin group by lane",
+			"sum(n)=sum(n)#1:HUGEINT, lane=lane#0:VARCHAR | group lane#1: sum(n#2):HUGEINT"},
+		{"a group that the select list leaves out", "select count(n) as c from stdin group by lane, id",
+			"c=count(n)#2:BIGINT | group lane#1, id#0: count(n#2):BIGINT"},
+		{"the same call is computed once", "select max(n), max(N) > 1, max(stdin.n) from stdin having max(n) > 2 order by max(n)",
+			`max(n)=max(n)#0:BIGINT, (max(N) > 1)=(max(N)#0 > 1:BIGINT):BOOLEAN, max("stdin".n)=max("stdin".n)#0:BIGINT | sort max(n)#0 | having (max(n)#0 > 2:BIGINT) | group : max(n#2):BIGINT`},
+		{"calls that differ", "select count(n), count(distinct n), count(n) filter (where n > 1), count(n order by id) from stdin",
+			`count(n)=count(n)#0:BIGINT, count(DISTINCT n)=count(DISTINCT n)#1:BIGINT, count(n) FILTER (WHERE (n > 1))=count(n) FILTER (WHERE (n > 1))#2:BIGINT, count(n ORDER BY id)=count(n ORDER BY id)#3:BIGINT | group : count(n#2):BIGINT, count(distinct n#2):BIGINT, count(n#2 filter (n#2 > 1:BIGINT)):BIGINT, count(n#2 order id#0):BIGINT`},
+		{"the order inside a call", "select list(id order by n desc, lane nulls first, 1) from stdin",
+			"list(id ORDER BY n DESC, lane NULLS FIRST, 1)=list(id ORDER BY n DESC, lane NULLS FIRST, 1)#0:VARCHAR[] | group : list(id#0 order n#2 desc, lane#1 nulls first):VARCHAR[]"},
+		{"an expression of a group", "select upper(lane), count(*) from stdin group by lane",
+			"upper(lane)=upper(lane#0):VARCHAR, count_star()=count_star()#1:BIGINT | group lane#1: count():BIGINT"},
+		{"a group that is an expression", "select upper(lane), lower(UPPER(stdin.lane)) is null from stdin group by upper(LANE)",
+			`upper(lane)=upper(lane)#0:VARCHAR, (lower(upper("stdin".lane)) IS NULL)=(lower(upper("stdin".lane)#0) is null):BOOLEAN | group upper(lane#1): `},
+		{"a group by its position", "select lane, n > 1 as big, count(*) from stdin group by 2, 1",
+			"lane=lane#1:VARCHAR, big=(n > 1)#0:BOOLEAN, count_star()=count_star()#2:BIGINT | group (n#2 > 1:BIGINT), lane#1: count():BIGINT"},
+		{"a group by its alias", "select n > 1 as big from stdin group by big",
+			"big=(n > 1)#0:BOOLEAN | group (n#2 > 1:BIGINT): "},
+		{"a column goes before an alias of its name", "select upper(lane) as lane, id as n from stdin group by lane, id",
+			"lane=upper(lane#0):VARCHAR, n=id#1:VARCHAR | group lane#1, id#0: "},
+		{"a constant is a group", "select count(*) from stdin group by 'x'",
+			"count_star()=count_star()#1:BIGINT | group 'x': count():BIGINT"},
+		{"a field of a group", "select facet.workspace, facet.frame.w from stdin group by facet",
+			"workspace=facet#0.workspace#0:VARCHAR, w=facet#0.frame#2.w#0:DOUBLE | group facet#4: "},
+		{"a group that is a field", "select facet.frame.w, count(*) from stdin group by facet.frame",
+			"w=frame#0.w#0:DOUBLE, count_star()=count_star()#1:BIGINT | group facet#4.frame#2: count():BIGINT"},
+		{"group by all", "select lane, upper(id), count(*), 1, max(n) > 1 from stdin group by all",
+			"lane=lane#0:VARCHAR, upper(id)=upper(id)#1:VARCHAR, count_star()=count_star()#2:BIGINT, 1=1:INTEGER, (max(n) > 1)=(max(n)#3 > 1:BIGINT):BOOLEAN | group lane#1, upper(id#0): count():BIGINT, max(n#2):BIGINT"},
+		{"group by all with no group", "select count(*) from stdin group by all",
+			"count_star()=count_star()#0:BIGINT | group : count():BIGINT"},
+		{"group by all with a star", "select * exclude (tags, facet, steps, closed, meta), count(*) from stdin group by all",
+			"id=id#0:VARCHAR, lane=lane#1:VARCHAR, n=n#2:BIGINT, count_star()=count_star()#3:BIGINT | group id#0, lane#1, n#2: count():BIGINT"},
+		{"having on a group by all adds the group", "select count(*) from stdin group by all having lane = 'a' and count(*) > 1",
+			"count_star()=count_star()#1:BIGINT | having (count_star()#1 > 1:BIGINT) | group lane#1: count():BIGINT | having (lane#1 = 'a')"},
+		{"where and having", "select lane from stdin where n > 1 group by lane having count(*) > 2",
+			"lane=lane#0:VARCHAR | having (count_star()#1 > 2:BIGINT) | group lane#1: count():BIGINT | where (n#2 > 1:BIGINT)"},
+		{"a side of having that reads only groups is tested before", "select lane from stdin where n > 1 group by lane, id having lane = 'a' and count(*) > 2 and id > lane",
+			"lane=lane#0:VARCHAR | having (count_star()#2 > 2:BIGINT) | group lane#1, id#0: count():BIGINT | where (n#2 > 1:BIGINT) having ((lane#1 = 'a') and (id#0 > lane#1))"},
+		{"such a side without a where", "select lane from stdin group by lane having lane = 'a'",
+			"lane=lane#0:VARCHAR | group lane#1:  | having (lane#1 = 'a')"},
+		{"an or is one side", "select lane from stdin group by lane having lane = 'a' or count(*) > 2",
+			"lane=lane#0:VARCHAR | having ((lane#0 = 'a') or (count_star()#1 > 2:BIGINT)) | group lane#1: count():BIGINT"},
+		{"a side without a group stays above", "select lane from stdin group by lane having 1 = 1 and lane = 'a'",
+			"lane=lane#0:VARCHAR | having (1:INTEGER = 1:INTEGER) | group lane#1:  | having (lane#1 = 'a')"},
+		{"the sides that are no comparison go first", "select lane from stdin group by lane having count(*) > 1 and starts_with(max(id), 'a') and not max(n) < 2 and max(id) is not null",
+			"lane=lane#0:VARCHAR | having (((starts_with(max(id)#2, 'a') and (max(id)#2 is not null)) and (count_star()#1 > 1:BIGINT)) and not (max(n)#3 < 2:BIGINT)) | group lane#1: count():BIGINT, max(id#0):VARCHAR, max(n#2):BIGINT"},
+		{"having names an alias", "select lane, count(*) as c from stdin group by lane having c > 1",
+			"lane=lane#0:VARCHAR, c=count_star()#1:BIGINT | having (count_star()#1 > 1:BIGINT) | group lane#1: count():BIGINT"},
+		{"having names a group before an alias", "select count(*) as lane from stdin group by lane having lane = 'a'",
+			"lane=count_star()#1:BIGINT | group lane#1: count():BIGINT | having (lane#1 = 'a')"},
+		{"order by an aggregate and limit", "select lane from stdin group by lane order by count(*) desc, lane limit 2",
+			"limit 2 offset 0 | lane=lane#0:VARCHAR | sort count_star()#1 desc, lane#0 | group lane#1: count():BIGINT"},
+		{"order by an alias of an aggregate", "select lane, sum(n) as s from stdin group by lane order by s",
+			"lane=lane#0:VARCHAR, s=sum(n)#1:HUGEINT | sort sum(n)#1 | group lane#1: sum(n#2):HUGEINT"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			q, warnings, err := bindSQL(t, c.sql, board)
+			if err != nil {
+				t.Fatalf("Bind(%q): %v", c.sql, err)
+			}
+			if len(warnings) != 0 {
+				t.Errorf("warnings = %+v, want none", warnings)
+			}
+			if got := dump(q); got != c.want {
+				t.Errorf("Bind(%q)\n got %s\nwant %s", c.sql, got, c.want)
+			}
+		})
+	}
+}
+
+// The type of a group and of an aggregate is the type of its column above the
+// Aggregate.
+func TestBind_GroupColumns(t *testing.T) {
+	q, _, err := bindSQL(t, "select lane, sum(n), list(tags), count(*) from stdin group by lane", board)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []value.Field{
+		field("lane", value.VarcharType), field("sum(n)", value.HugeIntType),
+		field("list(tags)", value.ListOf(value.ListOf(value.VarcharType))), field("count_star()", value.BigIntType),
+	}
+	got := q.Root.Columns()
+	if len(got) != len(want) {
+		t.Fatalf("Columns() = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i].Name != want[i].Name || !got[i].Type.Equal(want[i].Type) {
+			t.Errorf("column %d = %s %s, want %s %s", i, got[i].Name, got[i].Type, want[i].Name, want[i].Type)
+		}
+	}
+}

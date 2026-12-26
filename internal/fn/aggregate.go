@@ -11,10 +11,7 @@ import (
 )
 
 // aggregateFuncs is the aggregate family: functions that fold the rows of a group into one value, such as count and sum.
-//
-// It is empty because quern cannot group yet: a function in the table is one
-// that the help text lists. Funcs: aggregates adds them all.
-var aggregateFuncs = Group{Family: FamilyAggregate}
+var aggregateFuncs = Group{Family: FamilyAggregate, Funcs: aggregates}
 
 // aggregates are the functions of the aggregate family. The caller of one
 //

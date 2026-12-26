@@ -727,7 +727,30 @@ func canFail(e plan.Expr) bool {
 func changed(n plan.Node, change func(plan.Expr) plan.Expr) plan.Node {
 	switch n := n.(type) {
 	case *plan.Filter:
-		return &plan.Filter{Input: changed(n.Input, change), Cond: change(n.Cond)}
+		out := &plan.Filter{Input: changed(n.Input, change), Cond: change(n.Cond), Having: n.Having}
+		if n.Grouped != nil {
+			out.Grouped = change(n.Grouped)
+		}
+		return out
+	case *plan.Aggregate:
+		out := &plan.Aggregate{Input: changed(n.Input, change), Groups: make([]plan.Expr, len(n.Groups)), Calls: slices.Clone(n.Calls), Names: n.Names}
+		for i, group := range n.Groups {
+			out.Groups[i] = change(group)
+		}
+		for i, call := range n.Calls {
+			out.Calls[i].Args = make([]plan.Expr, len(call.Args))
+			for j, arg := range call.Args {
+				out.Calls[i].Args[j] = change(arg)
+			}
+			out.Calls[i].OrderBy = slices.Clone(call.OrderBy)
+			for j, key := range call.OrderBy {
+				out.Calls[i].OrderBy[j].Expr = change(key.Expr)
+			}
+			if call.Filter != nil {
+				out.Calls[i].Filter = change(call.Filter)
+			}
+		}
+		return out
 	case *plan.Project:
 		out := &plan.Project{Input: changed(n.Input, change), Items: slices.Clone(n.Items)}
 		for i, item := range n.Items {

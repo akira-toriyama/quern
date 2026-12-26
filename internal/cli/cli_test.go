@@ -130,11 +130,11 @@ func TestExecute_Errors(t *testing.T) {
 			},
 		},
 		{
-			name: "SQL outside what this build runs", args: []string{"select lane from stdin group by lane"}, stdin: board, wantCode: codeRejected,
+			name: "SQL outside what this build runs", args: []string{"select lane, count(*) over () from stdin"}, stdin: board, wantCode: codeRejected,
 			want: errorBody{
 				Kind: diag.UnsupportedSyntax, Exit: codeRejected,
-				Message:  "quern cannot group rows (GROUP BY) in this version: use jq or DuckDB. Without the groups, this puts the rows of each one next to each other: select lane from stdin order by lane",
-				Position: &diag.Span{Offset: 23, Length: 5},
+				Message:  "quern cannot compare a row with the rows around it (OVER) in this version: use jq or DuckDB. The rows of a group are next to each other if the query sorts by it",
+				Position: &diag.Span{Offset: 22, Length: 4},
 			},
 		},
 		{
@@ -302,7 +302,7 @@ func TestExecute_StreamFailuresAreInternal(t *testing.T) {
 // A query that cannot be read fails before quern waits for any input.
 func TestExecute_BadQueryDoesNotReadStdin(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	got := execute([]string{"select lane from stdin group by lane"}, failingReader{}, &stdout, &stderr)
+	got := execute([]string{"select lane, count(*) over () from stdin"}, failingReader{}, &stdout, &stderr)
 	if got != codeRejected {
 		t.Fatalf("exit code = %d, want %d (stderr: %q)", got, codeRejected, stderr.String())
 	}

@@ -282,14 +282,15 @@ type Accumulator interface {
 
 // Table is a set of functions, looked up by name.
 type Table struct {
-	groups []Group
-	byName map[string]*Func
+	groups     []Group
+	byName     map[string]*Func
+	aggregates map[*Func]bool
 }
 
 // NewTable joins groups into a Table. A function with no name, a name that is
 // not lower case, no Bind or a name another function has is an error.
 func NewTable(groups ...Group) (*Table, error) {
-	t := &Table{groups: groups, byName: map[string]*Func{}}
+	t := &Table{groups: groups, byName: map[string]*Func{}, aggregates: map[*Func]bool{}}
 	for _, g := range groups {
 		for _, f := range g.Funcs {
 			switch {
@@ -301,6 +302,7 @@ func NewTable(groups ...Group) (*Table, error) {
 				return nil, fmt.Errorf("fn: function %q is declared twice", f.Name)
 			}
 			t.byName[f.Name] = f
+			t.aggregates[f] = g.Family == FamilyAggregate
 		}
 	}
 	return t, nil
@@ -311,6 +313,10 @@ func (t *Table) Lookup(name string) (*Func, bool) {
 	f, ok := t.byName[strings.ToLower(name)]
 	return f, ok
 }
+
+// Aggregate reports whether f is a function of the aggregate family, which
+// computes one value from the rows of a group.
+func (t *Table) Aggregate(f *Func) bool { return t.aggregates[f] }
 
 // Groups returns the families in their declared order, for the help text and
 // for suggesting a name close to a misspelled one.

@@ -60,3 +60,32 @@ func TestColumns_ProjectTakesNameAndTypeFromItems(t *testing.T) {
 		{Name: "coalesce(priority, 2.5)", Type: value.DecimalOf(11, 1)},
 	})
 }
+
+// An Aggregate has a column for each group and then one for each call, with the
+// type of the expression and of what the aggregate returns.
+func TestColumns_AggregateHasGroupsAndThenCalls(t *testing.T) {
+	scan := &Scan{Table: "stdin", Cols: []value.Field{{Name: "lane", Type: value.VarcharType}, {Name: "n", Type: value.BigIntType}}}
+	lane := &Column{Index: 0, Name: "lane", Typ: value.VarcharType}
+	n := &Column{Index: 1, Name: "n", Typ: value.BigIntType}
+	groups := &Aggregate{
+		Input:  scan,
+		Groups: []Expr{lane, &Compare{Op: Gt, Left: n, Right: &Const{Value: value.BigInt(1), Typ: value.BigIntType}}},
+		Calls: []AggCall{
+			{Func: &fn.Func{Name: "sum"}, Impl: &fn.Impl{Result: value.HugeIntType}, Args: []Expr{n}},
+			{Func: &fn.Func{Name: "list"}, Impl: &fn.Impl{Result: value.ListOf(value.BigIntType)}, Args: []Expr{n}},
+		},
+		Names: []string{"lane", "(n > 1)", "sum(n)", "list(n)"},
+	}
+	want := []value.Field{
+		{Name: "lane", Type: value.VarcharType},
+		{Name: "(n > 1)", Type: value.BooleanType},
+		{Name: "sum(n)", Type: value.HugeIntType},
+		{Name: "list(n)", Type: value.ListOf(value.BigIntType)},
+	}
+	sameColumns(t, groups.Columns(), want)
+
+	// A HAVING and an ORDER BY over it change no column.
+	var root Node = &Filter{Input: groups, Cond: &IsNull{X: &Column{Index: 2, Name: "sum(n)", Typ: value.HugeIntType}, Negated: true}, Having: true}
+	root = &Sort{Input: root, Keys: []SortKey{{Expr: &Column{Index: 0, Name: "lane", Typ: value.VarcharType}}}}
+	sameColumns(t, root.Columns(), want)
+}

@@ -3,97 +3,97 @@
     "name": "count-star",
     "input": "parity/inputs/tasks.json",
     "sql": "select count(*) as n from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "count-star-without-an-alias",
     "input": "parity/inputs/tasks.json",
     "sql": "select count(*) from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "count-column",
     "input": "parity/inputs/tasks.json",
     "sql": "select count(value) as n, count(lane) as lanes from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "count-distinct",
     "input": "parity/inputs/tasks.json",
     "sql": "select count(distinct value) as n from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "count-with-where",
     "input": "parity/inputs/tasks.json",
     "sql": "select count(*) as n from stdin where lane = 'done'",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "sum",
     "input": "parity/inputs/tasks.json",
     "sql": "select sum(value) as total, sum(size) as size from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "sum-of-no-rows",
     "input": "parity/inputs/tasks.json",
     "sql": "select sum(value) as total, count(*) as n from stdin where lane = 'redy'",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "min-and-max",
     "input": "parity/inputs/tasks.json",
     "sql": "select min(priority) as low, max(priority) as high, min(title) as first from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "min-and-max-of-times",
     "input": "parity/inputs/tasks.json",
     "sql": "select min(updated) as first, max(due) as last from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "avg",
     "input": "parity/inputs/tasks.json",
     "sql": "select avg(value) as mean, avg(size) as size from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "aggregates-of-a-null-column",
     "input": "parity/inputs/tasks.json",
     "sql": "select count(closed) as n, max(closed) as m, sum(closed) as s from stdin",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "group-by",
     "input": "parity/inputs/tasks.json",
     "sql": "select lane, count(*) as n from stdin group by lane order by lane",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "group-by-without-order",
     "input": "parity/inputs/tasks.json",
     "sql": "select priority, count(*) as n from stdin group by priority",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "group-by-two-columns",
     "input": "jq/furrow/inputs/ls.json",
     "sql": "select lane, priority, count(*) as n from stdin group by lane, priority order by lane, priority",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "group-by-position",
     "input": "parity/inputs/tasks.json",
     "sql": "select lane, sum(priority) as p from stdin group by 1 order by 1",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "group-by-alias",
     "input": "parity/inputs/tasks.json",
     "sql": "select coalesce(lane, '-') as l, count(*) as n from stdin group by l order by l",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "group-by-all",
@@ -105,32 +105,527 @@
     "name": "group-by-a-field",
     "input": "jq/facet/inputs/windows.json",
     "sql": "select facet.workspace as ws, count(*) as n from stdin group by facet.workspace order by ws",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "order-by-the-count",
     "input": "jq/furrow/inputs/ls.json",
     "sql": "select lane, count(*) as n from stdin group by lane order by n desc, lane",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "having",
     "input": "parity/inputs/tasks.json",
     "sql": "select lane, count(*) as n from stdin group by lane having count(*) > 1",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "having-alias",
     "input": "parity/inputs/tasks.json",
     "sql": "select lane, count(*) as n from stdin group by lane having n > 1",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "column-outside-group-by",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, count(*) as n from stdin group by lane",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "sql-syntax"
+  },
+  {
+    "name": "names-of-the-columns",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select count(*), count(), count(distinct lane), sum(n) filter (where lane = 'done'), list(id order by n desc, id), max(n) FILTER (n > 1), string_agg(lane, '-' ORDER BY id ASC NULLS FIRST) from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "sum-of-whole-numbers-is-a-hugeint",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select sum(priority) as s, sum(priority) > 100 as big from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "sum-distinct",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select sum(distinct priority) as s, count(distinct priority) as n, avg(distinct priority) as a from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "list-and-string-agg",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select list(lane) as lanes, list(n order by n desc) as ns, string_agg(lane, ', ' order by id) as s, string_agg(lane) as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "list-distinct-in-order",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select list(distinct lane order by lane) as lanes, list(distinct lane order by lane desc nulls last) as back from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "any-value-and-booleans",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select any_value(due) as d, bool_and(done) as every, bool_or(done) as one, median(priority) as m from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arg-max-and-arg-min",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select arg_max(id, n) as most, arg_min(id, n) as least, arg_max(lane, id) as last, arg_max_null(lane, id) as last_or_null, arg_min_null(n, lane) as n from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "count-if",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select count_if(n > 2) as big, count_if(lane = 'done') as done from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "count-if-of-no-rows",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select count_if(n > 2) as big, count(*) as n, list(id) as ids, string_agg(lane) as s, bool_and(n > 1) as b from stdin where id > 100",
+    "expect": "same"
+  },
+  {
+    "name": "aggregates-of-no-rows-in-groups",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select lane, count(*) as n from stdin where id > 100 group by lane",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-a-constant-of-no-rows",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select count(*) as n from stdin where id > 100 group by 'x'",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-all-of-no-rows",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select count(*) as n, sum(n) as s from stdin where id > 100 group by all",
+    "expect": "same"
+  },
+  {
+    "name": "filter",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select count(*) filter (where lane = 'done') as done, count(*) filter (lane = 'ready') as ready, sum(n) filter (where id > 100) as none, count(*) as n from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "filter-in-groups",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select lane, count(*) filter (where n > 2) as big, list(id order by id) filter (where n is not null) as ids from stdin group by lane order by lane",
+    "expect": "same"
+  },
+  {
+    "name": "filter-computes-the-argument-of-every-row",
+    "input": [{"kind": "port", "v": "8080"}, {"kind": "port", "v": "22"}, {"kind": "name", "v": "web"}, {"kind": "name", "v": "db"}, {"kind": "port", "v": "443"}],
+    "sql": "select sum(v::int) filter (where kind = 'port') as s from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "filter-tests-both-sides-of-and",
+    "input": [{"kind": "port", "v": "8080"}, {"kind": "port", "v": "22"}, {"kind": "name", "v": "web"}, {"kind": "name", "v": "db"}, {"kind": "port", "v": "443"}],
+    "sql": "select count(*) filter (where kind = 'port' and v::int > 100) as n from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "filter-tests-both-sides-of-and-in-either-order",
+    "input": [{"kind": "port", "v": "8080"}, {"kind": "port", "v": "22"}, {"kind": "name", "v": "web"}, {"kind": "name", "v": "db"}, {"kind": "port", "v": "443"}],
+    "sql": "select count(*) filter (where v::int > 100 and kind = 'port') as n from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "null-and-a-missing-key-are-one-group",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select lane, count(*) as n, count(lane) as named from stdin group by lane order by lane nulls first",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-an-expression",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select upper(lane) as l, count(*) as n from stdin group by upper(lane) order by l",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-an-expression-in-another-spelling",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select UPPER(stdin.lane) as l, count(*) as n from stdin group by upper(LANE) order by l",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-a-condition",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select priority > 50 as high, count(*) as n from stdin group by priority > 50 order by high",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-a-condition-with-the-sides-swapped",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select priority > 50 as high, count(*) as n from stdin group by 50 < priority order by high",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "group-by-a-column-and-not-the-alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select upper(lane) as lane, count(*) as n from stdin group by lane order by n desc, lane",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-a-position-and-an-alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane as l, done, count(*) as n from stdin group by 2, l order by l, done",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-all-without-order-by-all",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, done, count(*) as n from stdin group by all order by lane, done",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-all-with-an-expression",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select upper(lane) as l, count(*) > 1 as many from stdin group by all order by l",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-all-and-a-column-beside-an-aggregate",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select n > count(*) as more from stdin group by all",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "group-by-all-and-having-names-a-column",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select count(*) as c from stdin group by all having lane = 'done'",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-all-and-order-by-a-column-outside",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select lane, count(*) as c from stdin group by all order by n",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "group-by-a-struct-and-read-a-field",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select meta.owner as o, count(*) as n from stdin group by meta order by o",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-a-field-and-read-the-struct",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select meta, count(*) as n from stdin group by meta.owner",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "order-by-an-aggregate-outside-the-select-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane from stdin group by lane order by count(*) desc, lane",
+    "expect": "same"
+  },
+  {
+    "name": "order-by-a-column-outside-group-by",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane from stdin group by lane order by id",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "limit-after-the-groups",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, count(*) as n from stdin group by lane order by n desc, lane limit 1 offset 1",
+    "expect": "same"
+  },
+  {
+    "name": "the-same-aggregate-twice",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as a, count(*) as b, lane from stdin group by lane having count(*) > 0 order by count(*), lane",
+    "expect": "same"
+  },
+  {
+    "name": "an-aggregate-inside-a-function",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, coalesce(max(value), 0) as m, upper(min(title)) as t from stdin group by lane order by lane",
+    "expect": "same"
+  },
+  {
+    "name": "having-without-group-by",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as n from stdin having count(*) > 100",
+    "expect": "same"
+  },
+  {
+    "name": "having-a-group",
+    "input": [{"kind": "port", "v": "8080"}, {"kind": "port", "v": "22"}, {"kind": "name", "v": "web"}, {"kind": "name", "v": "db"}, {"kind": "port", "v": "443"}],
+    "sql": "select kind, count(*) as n from stdin group by kind having kind = 'port'",
+    "expect": "same"
+  },
+  {
+    "name": "having-a-column-outside-group-by",
+    "input": [{"kind": "port", "v": "8080"}, {"kind": "port", "v": "22"}, {"kind": "name", "v": "web"}, {"kind": "name", "v": "db"}, {"kind": "port", "v": "443"}],
+    "sql": "select kind from stdin group by kind having v = '22'",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "having-a-group-skips-the-other-rows-in-the-aggregate",
+    "input": [{"kind": "port", "v": "8080"}, {"kind": "port", "v": "22"}, {"kind": "name", "v": "web"}, {"kind": "name", "v": "db"}, {"kind": "port", "v": "443"}],
+    "sql": "select kind, sum(v::int) as s from stdin group by kind having kind = 'port'",
+    "expect": "same"
+  },
+  {
+    "name": "having-a-group-skips-the-other-rows-in-where",
+    "input": [{"kind": "port", "v": "8080"}, {"kind": "port", "v": "22"}, {"kind": "name", "v": "web"}, {"kind": "name", "v": "db"}, {"kind": "port", "v": "443"}],
+    "sql": "select kind, count(*) as n from stdin where v::int > 100 group by kind having kind = 'port'",
+    "expect": "same"
+  },
+  {
+    "name": "having-an-aggregate-does-not-skip-rows",
+    "input": [{"kind": "port", "v": "8080"}, {"kind": "port", "v": "22"}, {"kind": "name", "v": "web"}, {"kind": "name", "v": "db"}, {"kind": "port", "v": "443"}],
+    "sql": "select kind from stdin group by kind having sum(v::int) > 0 and kind = 'port'",
+    "expect": "same"
+  },
+  {
+    "name": "having-an-aggregate-that-fails",
+    "input": [{"kind": "port", "v": "8080"}, {"kind": "port", "v": "22"}, {"kind": "name", "v": "web"}, {"kind": "name", "v": "db"}, {"kind": "port", "v": "443"}],
+    "sql": "select kind from stdin group by kind having sum(v::int) > 0",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "having-tests-the-condition-before-the-comparison",
+    "input": [{"kind": "port", "v": "8080"}, {"kind": "port", "v": "22"}, {"kind": "name", "v": "web"}, {"kind": "name", "v": "db"}, {"kind": "port", "v": "443"}],
+    "sql": "select kind from stdin group by kind having max(v)::int > 100 and starts_with(max(v), '8')",
+    "expect": "same"
+  },
+  {
+    "name": "having-stops-at-the-first-false-side",
+    "input": [{"kind": "port", "v": "8080"}, {"kind": "port", "v": "22"}, {"kind": "name", "v": "web"}, {"kind": "name", "v": "db"}, {"kind": "port", "v": "443"}],
+    "sql": "select kind from stdin group by kind having count(*) > 2 and max(v)::int > 100",
+    "expect": "same"
+  },
+  {
+    "name": "having-fails-in-the-first-side",
+    "input": [{"kind": "port", "v": "8080"}, {"kind": "port", "v": "22"}, {"kind": "name", "v": "web"}, {"kind": "name", "v": "db"}, {"kind": "port", "v": "443"}],
+    "sql": "select kind from stdin group by kind having max(v)::int > 100 and count(*) > 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "having-tests-is-distinct-from-in-the-order-of-the-query",
+    "input": [{"kind": "port", "v": "8080"}, {"kind": "port", "v": "22"}, {"kind": "name", "v": "web"}, {"kind": "name", "v": "db"}, {"kind": "port", "v": "443"}],
+    "sql": "select kind from stdin group by kind having max(v)::int is distinct from 5 and starts_with(max(v), '8')",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "having-tests-not-of-a-comparison-after-the-condition",
+    "input": [{"kind": "port", "v": "8080"}, {"kind": "port", "v": "22"}, {"kind": "name", "v": "web"}, {"kind": "name", "v": "db"}, {"kind": "port", "v": "443"}],
+    "sql": "select kind from stdin group by kind having not max(v)::int = 5 and starts_with(max(v), '8')",
+    "expect": "same"
+  },
+  {
+    "name": "having-an-alias-of-a-group-skips-the-other-rows",
+    "input": [{"kind": "port", "v": "8080"}, {"kind": "port", "v": "22"}, {"kind": "name", "v": "web"}, {"kind": "name", "v": "db"}, {"kind": "port", "v": "443"}],
+    "sql": "select upper(kind) as k from stdin group by upper(kind) having max(v)::int <> 5 and k = 'PORT'",
+    "expect": "same"
+  },
+  {
+    "name": "having-or-is-one-side",
+    "input": [{"kind": "port", "v": "8080"}, {"kind": "port", "v": "22"}, {"kind": "name", "v": "web"}, {"kind": "name", "v": "db"}, {"kind": "port", "v": "443"}],
+    "sql": "select kind from stdin group by kind having kind = 'port' or max(v)::int > 5",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "aggregate-in-where",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where count(*) > 1",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "aggregate-in-group-by",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane from stdin group by count(*)",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "aggregate-in-an-aggregate",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select max(count(*)) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "aggregate-in-filter",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) filter (where max(priority) > 1) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "column-beside-an-aggregate",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, count(*) as n from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "distinct-in-a-function",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select upper(distinct lane) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "order-by-in-a-function",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select upper(lane order by id) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "order-by-a-text-in-an-aggregate",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select list(id order by 'a') from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "order-by-a-number-in-an-aggregate",
+    "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
+    "sql": "select list(id order by 1) as ids from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "star-in-a-function",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select max(*) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "group-by-a-position-outside-the-select-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, count(*) as n from stdin group by 3",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "mixed-types-string-agg",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
+    "sql": "select string_agg(port, '-' order by id) as s from stdin",
+    "expect": "differs: D-013",
+    "returns": {"columns": ["s"], "rows": [["10-9-http-100-10-2.5"]]}
+  },
+  {
+    "name": "mixed-types-median",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
+    "sql": "select median(port) as m from stdin where id < 6",
+    "expect": "differs: D-013",
+    "returns": {"columns": ["m"], "rows": [[100]]}
+  },
+  {
+    "name": "mixed-types-arg-max",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
+    "sql": "select arg_max(id, port) as last, arg_min(id, port) as first from stdin",
+    "expect": "differs: D-013",
+    "returns": {"columns": ["last", "first"], "rows": [[3, 6]]}
+  },
+  {
+    "name": "mixed-types-in-groups",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
+    "sql": "select port, count(*) as n from stdin group by port order by n desc, port",
+    "expect": "differs: D-013",
+    "returns": {"columns": ["port", "n"], "rows": [[2.5, 1], [9, 1], [10, 1], [100, 1], ["\"10\"", 1], ["\"http\"", 1]]}
+  },
+  {
+    "name": "string-agg-with-a-column-as-the-separator",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select string_agg(lane, id) from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "string-agg-with-a-computed-separator",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select string_agg(lane, upper('a')) from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "string-agg-with-a-null-separator",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select string_agg(lane, null) as s from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "mixed-types-sum",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
+    "sql": "select sum(port) as s from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "mixed-types-avg",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
+    "sql": "select avg(port) as a from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "mixed-types-min",
+    "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
+    "sql": "select min(port) as m from stdin",
+    "expect": "differs: D-013",
+    "returns": {"columns": ["m"], "rows": [[2.5]]}
+  },
+  {
+    "name": "group-by-a-null-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select closed, count(*) as n, count(closed) as c from stdin group by closed",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-a-number-in-two-spellings",
+    "input": [{"id": 1, "v": 1.0}, {"id": 2, "v": 1}, {"id": 3, "v": 1.5}, {"id": 4, "v": 1.0}],
+    "sql": "select v, count(*) as n from stdin group by v order by v",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-a-time-in-two-offsets",
+    "input": [{"id": 1, "seen": "2026-12-16T10:00:00+09:00"}, {"id": 2, "seen": "2026-12-16T01:00:00Z"}, {"id": 3, "seen": "2026-12-16T02:00:00Z"}],
+    "sql": "select seen, count(*) as n from stdin group by seen order by seen",
+    "expect": "differs: D-006",
+    "returns": {"columns": ["seen", "n"], "rows": [["2026-12-16T10:00:00+09:00", 2], ["2026-12-16T02:00:00Z", 1]]}
+  },
+  {
+    "name": "group-by-a-list-and-a-struct",
+    "input": [{"id": 1, "tags": ["a", "b"], "o": {"k": 1}}, {"id": 2, "tags": ["a", "b"], "o": {"k": 1}}, {"id": 3, "tags": ["b", "a"], "o": {"k": 2}}, {"id": 4, "tags": [], "o": null}],
+    "sql": "select tags, o, count(*) as n from stdin group by tags, o order by n desc, tags",
+    "expect": "same"
+  },
+  {
+    "name": "max-and-min-of-a-list",
+    "input": [{"id": 1, "tags": ["a", "b"]}, {"id": 2, "tags": ["a", "c"]}, {"id": 3, "tags": []}, {"id": 4, "tags": null}],
+    "sql": "select max(tags) as most, min(tags) as least, count(tags) as n from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "count-distinct-of-two-columns-is-not-there",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(distinct lane, done) from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
   },
   {
     "name": "distinct",

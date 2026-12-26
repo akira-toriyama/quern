@@ -954,35 +954,55 @@ func (p *parser) column() (ast.Expr, error) {
 	return ref, nil
 }
 
-// call reads a function and its arguments.
+// call reads a function and its arguments, with what only an aggregate takes:
+// DISTINCT in front of them, ORDER BY after them, a * in their place, and a
+// FILTER after the call. Whether the function is an aggregate is the binder's
+// question.
 func (p *parser) call() (ast.Expr, error) {
 	t := p.next()
 	open := p.next()
 	call := &ast.Call{Name: t.ident()}
 	switch arg := p.peek(); {
-	case arg.is("distinct"), arg.is("all") && !p.peekAt(1).isOp("("), arg.is("both"), arg.is("leading"), arg.is("trailing"),
+	case arg.is("distinct"):
+		p.next()
+		call.Distinct = true
+	case arg.is("all") && !p.peekAt(1).isOp("("):
+		// ALL is what a call does without DISTINCT.
+		p.next()
+	}
+	switch arg := p.peek(); {
+	case arg.is("both"), arg.is("leading"), arg.is("trailing"),
 		arg.kind == tokWord && inCall[strings.ToLower(arg.text)] && !p.usedAsName() && !isColumn(arg):
 		return nil, p.insideCall(open, arg, t.text)
-	case arg.isOp("*") && p.peekAt(1).isOp(")"):
-		at := t.span.Cover(p.peekAt(1).span)
-		if t.is("count") {
-			return nil, p.counting(at, p.at+1)
+	case arg.isOp("*"):
+		// DuckDB reads a * here only as all there is between the parentheses.
+		if after := p.peekAt(1); call.Distinct || !after.isOp(")") {
+			return nil, diag.Errorf(diag.SQLSyntax, "a * stands alone in a call, as in count(*), which counts the rows: name a column to count its values, as in count(distinct lane)").At(arg.span)
 		}
-		return nil, cannot(at, "read a function of * ("+t.text+"(*))", columnByColumn)
-	case t.is("count") && arg.isOp(")"):
-		// DuckDB counts the rows for count() too.
-		return nil, p.counting(t.span.Cover(arg.span), p.at)
-	case t.is("count") && arg.kind == tokNumber && p.peekAt(1).isOp(")"):
-		// A number is never NULL, so count(1) counts the rows.
-		return nil, p.counting(t.span.Cover(p.peekAt(1).span), p.at+1)
+		p.next()
+		p.next()
+		call.Star = true
 	case p.acceptOp(")"):
 		if t.is("coalesce") || t.is("nullif") {
 			return nil, diag.Errorf(diag.SQLSyntax, "%s needs an argument: write the values in the parentheses, as in %s(a, b)", t.text, strings.ToLower(t.text)).At(p.since(t.span.Offset))
 		}
 	default:
-		var err error
-		if call.Args, err = p.list(open, t.text); err != nil {
+		if err := p.arguments(open, call); err != nil {
 			return nil, err
+		}
+	}
+	call.ArgsEnd = p.end
+	if p.peek().is("filter") && p.peekAt(1).isOp("(") {
+		p.next()
+		inner := p.next()
+		// DuckDB reads the condition without WHERE too.
+		p.accept("where")
+		var err error
+		if call.Filter, err = p.expr(); err != nil {
+			return nil, err
+		}
+		if after := p.peek(); !p.acceptOp(")") {
+			return nil, p.unclosed(inner, after, ")")
 		}
 	}
 	call.Span = p.since(t.span.Offset)
@@ -993,6 +1013,40 @@ func (p *parser) call() (ast.Expr, error) {
 		}
 	}
 	return call, nil
+}
+
+// arguments reads the arguments of call up to its closing parenthesis, and the
+// ORDER BY that may stand after them. open, the opening parenthesis, is already
+// read. The last argument may have a comma after it.
+func (p *parser) arguments(open token, call *ast.Call) error {
+	for {
+		x, err := p.expr()
+		if err != nil {
+			return err
+		}
+		call.Args = append(call.Args, x)
+		comma := p.acceptOp(",")
+		t := p.peek()
+		switch {
+		case p.acceptOp(")"):
+			return nil
+		case comma:
+			continue
+		case t.is("order") && p.peekAt(1).is("by"):
+			p.next()
+			p.next()
+			if call.OrderBy, err = p.orderItems(false); err != nil {
+				return err
+			}
+			if after := p.peek(); !p.acceptOp(")") {
+				return p.unclosed(open, after, "a comma, ASC, DESC or )")
+			}
+			return nil
+		case t.kind == tokWord && inCall[strings.ToLower(t.text)]:
+			return p.insideCall(open, t, call.Name.Name)
+		}
+		return p.unclosed(open, t, "a comma or )")
+	}
 }
 
 // castTo reads `::type`. x started at start.

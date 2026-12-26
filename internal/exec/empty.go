@@ -20,7 +20,7 @@ func empty(f *facts) []diag.Warning {
 	if f.where == nil {
 		return nil
 	}
-	return unmatched(f.run, f.where, f.in.Rows, len(f.kept))
+	return unmatched(f.run, f.where, f.in.Rows, f.passed)
 }
 
 // unmatched says why a filter kept none of the rows that it read. There is a

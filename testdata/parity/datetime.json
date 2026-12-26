@@ -81,13 +81,13 @@
     "name": "group-by-day",
     "input": "parity/inputs/tasks.json",
     "sql": "select updated::date as d, count(*) as n from stdin group by d order by d",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "group-by-day-of-furrow-ls",
     "input": "jq/furrow/inputs/ls.json",
     "sql": "select created::date as d, count(*) as n from stdin group by all order by d",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "now",

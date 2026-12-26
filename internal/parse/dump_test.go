@@ -24,16 +24,21 @@ func dump(q *ast.Query) string {
 	if q.Where != nil {
 		out = append(out, "where "+dumpExpr(q.Where))
 	}
-	if len(q.OrderBy) > 0 {
+	if q.GroupByAll {
+		out = append(out, "group all")
+	}
+	if len(q.GroupBy) > 0 {
 		items = nil
-		for _, item := range q.OrderBy {
-			s := dumpExpr(item.Expr)
-			if item.Desc {
-				s += " desc"
-			}
-			items = append(items, s+[]string{"", " nulls first", " nulls last"}[item.Nulls])
+		for _, entry := range q.GroupBy {
+			items = append(items, dumpExpr(entry))
 		}
-		out = append(out, "order "+strings.Join(items, ", "))
+		out = append(out, "group "+strings.Join(items, ", "))
+	}
+	if q.Having != nil {
+		out = append(out, "having "+dumpExpr(q.Having))
+	}
+	if len(q.OrderBy) > 0 {
+		out = append(out, "order "+dumpOrder(q.OrderBy))
 	}
 	if q.Limit != nil {
 		out = append(out, "limit "+dumpExpr(q.Limit))
@@ -42,6 +47,18 @@ func dump(q *ast.Query) string {
 		out = append(out, "offset "+dumpExpr(q.Offset))
 	}
 	return strings.Join(out, " | ")
+}
+
+func dumpOrder(order []ast.OrderItem) string {
+	var items []string
+	for _, item := range order {
+		s := dumpExpr(item.Expr)
+		if item.Desc {
+			s += " desc"
+		}
+		items = append(items, s+[]string{"", " nulls first", " nulls last"}[item.Nulls])
+	}
+	return strings.Join(items, ", ")
 }
 
 func dumpAlias(alias *ast.Ident) string {
@@ -149,7 +166,21 @@ func dumpExpr(x ast.Expr) string {
 		}
 		return list(name+" "+typ, false, n.X)
 	case *ast.Call:
-		return list("call "+dumpIdent(n.Name), false, n.Args...)
+		name := "call " + dumpIdent(n.Name)
+		if n.Star {
+			name += " *"
+		}
+		if n.Distinct {
+			name += " distinct"
+		}
+		out := list(name, false, n.Args...)
+		if len(n.OrderBy) > 0 {
+			out = strings.TrimSuffix(out, ")") + " order " + dumpOrder(n.OrderBy) + ")"
+		}
+		if n.Filter != nil {
+			out = "(filter " + out + " " + dumpExpr(n.Filter) + ")"
+		}
+		return out
 	}
 	return fmt.Sprintf("<%T>", x)
 }

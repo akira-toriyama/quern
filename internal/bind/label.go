@@ -95,7 +95,31 @@ func (p *printer) expr(e ast.Expr) {
 	case *ast.Cast:
 		p.write(choose(e.Try, "TRY_CAST(", "CAST("), e.X, " AS ", typeText(p.sql, e.Type), ")")
 	case *ast.Call:
-		p.write(callText(e.Name), "(", e.Args, ")")
+		p.call(e)
+	}
+}
+
+// countsRows reports whether a call is count(*), which DuckDB also reads count()
+// as.
+func countsRows(e *ast.Call) bool {
+	return e.Star || lower(e.Name.Name) == "count" && len(e.Args) == 0
+}
+
+// call writes a call. DuckDB has a name of its own for count(*) and count(), and
+// writes what an aggregate takes besides its arguments in capitals.
+func (p *printer) call(e *ast.Call) {
+	if countsRows(e) {
+		p.write("count_star()")
+	} else {
+		p.write(callText(e.Name), "(", choose(e.Distinct, "DISTINCT ", ""), e.Args)
+		for i, o := range e.OrderBy {
+			p.write(choose(i == 0, " ORDER BY ", ", "), o.Expr, choose(o.Desc, " DESC", ""), choose(o.Asc, " ASC", ""),
+				choose(o.Nulls == ast.NullsFirst, " NULLS FIRST", ""), choose(o.Nulls == ast.NullsLast, " NULLS LAST", ""))
+		}
+		p.write(")")
+	}
+	if e.Filter != nil {
+		p.write(" FILTER (WHERE ", e.Filter, ")")
 	}
 }
 

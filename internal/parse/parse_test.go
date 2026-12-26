@@ -232,6 +232,17 @@ func TestParse_Trees(t *testing.T) {
 		{"offset and limit", "from stdin offset 2 rows limit 5", "select * | from stdin | limit 5 | offset 2"},
 		{"limit all", "from stdin limit all", "select * | from stdin"},
 		{"everything", "select id, facet.w as w from stdin where done order by id limit 1 offset 2;", "select id, facet.w as w | from stdin | where done | order id | limit 1 | offset 2"},
+
+		{"group by", "select lane, count(*) from stdin group by lane, lower(id), 2", "select lane, (call count *) | from stdin | group lane, (call lower id), 2"},
+		{"group by all", "select lane, count(*) from stdin group by all order by 1", "select lane, (call count *) | from stdin | group all | order 1"},
+		{"having", "select lane from stdin where done group by lane having count(*) > 1 and lane = 'a' order by lane limit 2", "select lane | from stdin | where done | group lane | having (and (> (call count *) 1) (= lane 'a')) | order lane | limit 2"},
+		{"having without group by", "select 1 from stdin having max(n) > 1", "select 1 | from stdin | having (> (call max n) 1)"},
+		{"a trailing comma in group by", "select lane from stdin group by lane, order by lane", "select lane | from stdin | group lane | order lane"},
+		{"count", "select count(*), count(), count( * ), count(all id), count(distinct id) from stdin", "select (call count *), (call count), (call count *), (call count id), (call count distinct id) | from stdin"},
+		{"order by in a call", "select list(id order by due desc nulls first, id), string_agg(id, ',' order by id asc) from stdin", "select (call list id order due desc nulls first, id), (call string_agg id ',' order id) | from stdin"},
+		{"filter", "select count(*) filter (where done), sum(n) filter (n > 1) from stdin", "select (filter (call count *) done), (filter (call sum n) (> n 1)) | from stdin"},
+		{"all that an aggregate takes", "select list(distinct lane order by lane) filter (where id <> 'z') as lanes from stdin", "select (filter (call list distinct lane order lane) (!= id 'z')) as lanes | from stdin"},
+		{"filter as an alias", "select count(*) as filter from stdin", "select (call count *) as filter | from stdin"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -516,7 +527,7 @@ func TestParse_WrongSQL(t *testing.T) {
 		{"select id from stdin order by id «dsc»", "expected a comma, ASC, DESC or the next clause after `by id`, found `dsc`. `dsc` is close to ASC and DESC", ""},
 		// One more mistake comes after the word, and the word is still named.
 		{"select id from stdin where n = 1 «annd» id = 'a' order by id dsc", "expected an operator, AND, OR or the next clause after `= 1`, found `annd`. `annd` is close to AND", ""},
-		{"select id from stdin wher «n» = 1 order by id dsc", "expected WHERE, ORDER BY, LIMIT or the end of the query after `stdin wher`, found `n`. `wher` is close to WHERE", ""},
+		{"select id from stdin wher «n» = 1 order by id dsc", "expected WHERE, GROUP BY, ORDER BY, LIMIT or the end of the query after `stdin wher`, found `n`. `wher` is close to WHERE", ""},
 		{"select id from stdin where done «is» nott null order by id dsc", "IS compares only with NULL, TRUE, FALSE and DISTINCT FROM. `nott` is close to NOT", ""},
 		// Of two such words, it is the one with which the query is read further.
 		{"select id from stdin where note «annd» n = 1 order by id dsc", "expected an operator, AND, OR or the next clause after `where note`, found `annd`. `annd` is close to AND", ""},
@@ -575,9 +586,9 @@ func TestParse_WrongSQL(t *testing.T) {
 		{"select id from stdin limit 1 -- one\n «where» n = 1 offset 2", "WHERE goes before LIMIT", "select id from stdin where n = 1 limit 1 offset 2"},
 		{"select id where n = 1 «from» stdin", "FROM goes before WHERE", "select id from stdin where n = 1"},
 		{"select id from stdin «from» stdin", "the query has FROM twice", ""},
-		{"select id from stdin «and» n = 1", "expected WHERE, ORDER BY, LIMIT or the end of the query after `from stdin`, found `and`", ""},
+		{"select id from stdin «and» n = 1", "expected WHERE, GROUP BY, ORDER BY, LIMIT or the end of the query after `from stdin`, found `and`", ""},
 		{"select id from stdin as «where» n = 1", "expected a name after AS, found `where`", ""},
-		{"select id from stdin «for» update", "expected WHERE, ORDER BY, LIMIT or the end of the query after `from stdin`, found `for`", ""},
+		{"select id from stdin «for» update", "expected WHERE, GROUP BY, ORDER BY, LIMIT or the end of the query after `from stdin`, found `for`", ""},
 		{"from stdin where n = 1 «select» id", "SELECT goes at the start of the query, or right after FROM", ""},
 		{"from stdin «select»", "SELECT names no column", "from stdin select *"},
 		{"«id», lane from stdin", "a query starts with SELECT, not with `id`", "select id, lane from stdin"},
@@ -621,12 +632,11 @@ func TestWithColumns(t *testing.T) {
 func TestParse_UnsupportedSQL(t *testing.T) {
 	checkErrors(t, diag.UnsupportedSyntax, []errorCase{
 		{"select «distinct» lane from stdin", "quern cannot leave out the rows that repeat (DISTINCT)", ""},
-		{"select lane from stdin «group» by lane", "quern cannot group rows (GROUP BY)", ""},
-		{"select lane from stdin «having» true", "quern cannot group rows (HAVING)", ""},
-		{"select «count(*)» from stdin", "quern cannot count rows (count(*))", ""},
-		{"select count(«distinct» lane) from stdin", "quern cannot count the different values (count(distinct …))", ""},
-		{"select string_agg(id, ',' «order» by id) from stdin", "quern cannot read ORDER BY inside a function (string_agg)", ""},
-		{"select count(id) «filter» (where done) from stdin", "quern cannot count or add up some of the rows (FILTER)", ""},
+		{"select lane, count(*) from stdin group by «rollup» (lane)", "quern cannot group rows in several ways at once (ROLLUP)", ""},
+		{"select lane, count(*) from stdin group by «cube» (lane)", "quern cannot group rows in several ways at once (CUBE)", ""},
+		{"select lane, count(*) from stdin group by «grouping sets» ((lane), ())", "quern cannot group rows in several ways at once (GROUPING SETS)", ""},
+		{"select string_agg(id, ',') «within» group (order by id) from stdin", "quern cannot sort the rows of a group after the call (WITHIN GROUP)", ""},
+		{"select count(*) «over» () from stdin", "quern cannot compare a row with the rows around it (OVER)", ""},
 		{"select id from stdin order by «all»", "quern cannot sort by all the columns at once (ORDER BY ALL)", "select id from stdin order by 1"},
 		{"select id, repo.x from stdin, «unnest»(repos) u(repo)", "quern cannot open a list as rows (UNNEST)", ""},
 		{"select id, «unnest»(repos) from stdin", "quern cannot open a list as rows (UNNEST)", ""},
