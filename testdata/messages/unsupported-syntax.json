@@ -866,6 +866,15 @@
       }
     },
     {
+      "name": "every-depth-as-rows",
+      "input": "tasks",
+      "sql": "select t.value from stdin, json_tree(stdin) as t where t.key = 'id'",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot look at every depth of a JSON (json_tree) in this version: use jq, whose .. does it, or DuckDB"
+      }
+    },
+    {
       "name": "order-by-all",
       "input": "tasks",
       "sql": "select lane, id from stdin order by all desc",
