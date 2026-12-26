@@ -26,8 +26,11 @@ func QuernWarnings(input io.Reader, sql string) (out *Output, warnings []quern.W
 }
 
 // QuernIn returns QuernWarnings for the time zone of this name, in which DuckDB
-// then has to run too (oracle.Query.Zone).
+// then has to run too (oracle.Query.Zone). "" is oracle.Zone, as it is there.
 func QuernIn(name string) (func(input io.Reader, sql string) (*Output, []quern.Warning), error) {
+	if name == "" {
+		name = oracle.Zone
+	}
 	loc, err := time.LoadLocation(name)
 	if err != nil {
 		return nil, err
