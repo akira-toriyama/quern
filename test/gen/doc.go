@@ -5,6 +5,8 @@
 //	go run ./test/gen/run -n 100000 -seed 7            # a long run: some minutes
 //	go run ./test/gen/run -seed 7 -from 4711 -n 1      # one case again
 //	go run ./test/gen/run -seed 7 -from 4711 -n 1 -print   # its input and SQL
+//	go run ./test/gen/run -stops 5                     # and 5 that stop quern alone
+//	go run ./test/gen/run -queries list.json           # the queries of a list
 //
 // The seed and the number of a case make it, as long as this package does not
 // change. The exit code is 1 if a case failed, and 2 if there was no answer. go run
@@ -20,7 +22,9 @@
 // "unsupported-syntax": the SQL is that of the stages that quern has.
 //
 // The program makes the first failures smaller and prints them in the form of
-// testdata/parity, so that one can be pasted there. Give it a name.
+// testdata/parity, so that one can be pasted there. Give it a name. With -stops it
+// also prints the SQL and the input of the first cases that stop in quern alone,
+// one of each form first, as they were made.
 //
 // Two more checks need quern alone. Partition compares the three parts of a WHERE
 // with the whole, which is known as ternary logic partitioning. Dropped compares
@@ -69,6 +73,42 @@
 //     form of the conversion.
 //
 // Partition and Dropped leave such a query out.
+//
+// # A list of queries
+//
+// With -queries, the program checks queries that someone wrote, by hand or with a
+// script, instead of making cases, and counts them in the same classes. Use it
+// rather than a test that calls oracle.Run for each query: it asks DuckDB up to a
+// thousand queries in one process, as it does for the cases. 2,536 queries take
+// some ten seconds, and three and a half minutes with oracle.Run for each.
+//
+// A list is a JSON array of objects, or one object after another, as `jq -c`
+// writes them. An object has the keys of a case of testdata/parity, but for name,
+// which may be left out:
+//
+//	{"input": "tasks.json", "sql": "select id from stdin where n = 1 order by id"}
+//	{"input": [{"n": 1}], "sql": "select nope from stdin", "error": "column-not-found"}
+//	{"input": [{"tags": ["a"]}], "sql": "select tags[0] from stdin", "error": "zero-index", "expect": "differs: D-005"}
+//	{"input": {"tasks": [{"id": 1}]}, "sql": "select id from stdin.tasks", "expect": "differs: D-023",
+//	 "duckdb": "select id from (select unnest(r) from (select unnest(tasks) as r from stdin)) as stdin"}
+//
+// input is the path of a file, from the directory of the list, or the JSON itself.
+// expect is "same" if it is left out, or a listed difference. Then duckdb is the SQL
+// that has quern's result in DuckDB, or error is the kind of quern's error. A list
+// knows less of a query than this package knows of a case:
+//
+//   - It does not say whether a conversion fails. So either of the two may stop to
+//     convert, as in a case that has one: a query at which quern alone stops is
+//     "stops in quern alone", and one at which DuckDB alone stops is "to fix",
+//     unless expect names D-038 or D-029.
+//   - A query that DuckDB refuses needs error. Without it, the query is a mistake
+//     of the list.
+//   - The order of the rows counts if the query ends in an ORDER BY.
+//   - Partition and Dropped need the parts of a query, and do not run.
+//
+// The program prints the first queries that fail, and with -stops the first that
+// stop in quern alone, as they are in the list and with their number in it, from
+// 0 as in jq's .[n]. It does not make them smaller.
 //
 // # What it does not make
 //

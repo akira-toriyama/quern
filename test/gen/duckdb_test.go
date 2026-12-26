@@ -3,8 +3,14 @@
 package gen
 
 import (
+	"bytes"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -278,4 +284,78 @@ func first(t *testing.T, db *oracle.DuckDB, json, sql string) string {
 		out = append(out, string(row[0]))
 	}
 	return fmt.Sprint(out)
+}
+
+// asQuery writes c as a query of a list. An input of one object on each line goes
+// to a file in dir, which the list names, as do the inputs of every other case
+// with an odd number.
+func asQuery(t *testing.T, c *Case, dir string) Query {
+	t.Helper()
+	q := Query{Input: jsontext.Value(c.Input()), SQL: c.SQL(), Error: c.Error}
+	if c.input.shape == lines || c.Index%2 == 1 {
+		path := filepath.Join(dir, fmt.Sprintf("%d.json", c.Index/perInput))
+		if err := os.WriteFile(path, []byte(c.Input()), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		q.Input = jsontext.Value(strconv.Quote(filepath.Base(path)))
+	}
+	if sql := c.DuckDB(); sql != c.SQL() {
+		q.DuckDB = sql
+	}
+	switch ids := c.Differences(); {
+	case c.Error != "" && c.stops != "":
+		q.Expect = "differs: " + c.stops
+	case c.Error == "" && len(ids) > 0:
+		q.Expect = "differs: " + ids[0]
+	}
+	return q
+}
+
+// A case of New, written to a list and read again, has the verdict that Check
+// gives it, if no conversion in it fails: a list does not say so.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestCheckQueries_AsCheckDoes(t *testing.T) {
+	db := oracle.Open(t)
+	dir := t.TempDir()
+	var cases []*Case
+	var list bytes.Buffer
+	for i := 0; len(cases) < 400; i++ {
+		c := New(1, i)
+		if c.Failing() != "" {
+			continue
+		}
+		cases = append(cases, c)
+		line, err := json.Marshal(asQuery(t, c, dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		list.Write(append(line, '\n'))
+	}
+	path := filepath.Join(dir, "list.json")
+	if err := os.WriteFile(path, list.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	queries, err := ReadQueries(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := Check(t.Context(), db, compare.QuernWarnings, cases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := CheckQueries(t.Context(), db, compare.QuernWarnings, queries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	classes := map[Class]int{}
+	for i, c := range cases {
+		classes[want[i].Class]++
+		if got[i] != want[i] {
+			t.Errorf("case %d of seed 1: %+v from the list, and %+v from Check", c.Index, got[i], want[i])
+		}
+	}
+	if classes[Same] == 0 || classes[Listed] == 0 {
+		t.Errorf("the cases are in too few classes: %v", classes)
+	}
 }

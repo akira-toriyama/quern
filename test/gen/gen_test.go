@@ -287,7 +287,7 @@ func TestJudge(t *testing.T) {
 		{"a conversion that does not fail stops DuckDB", plain, converts, stop("conversion"), Mistake},
 	}
 	for _, c := range cases {
-		v := judge(c.c, c.right, c.got)
+		v := judge(c.c.expect(), c.right, c.got)
 		if v.Class != c.want {
 			t.Errorf("%s: %s (%s), want %s", c.name, v.Class, v.Problem, c.want)
 		}

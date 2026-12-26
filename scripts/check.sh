@@ -7,9 +7,12 @@
 #   + gofmt               (CI has no format step)
 #   - go-bite             (needs a pull request's base and head)
 #   - the other OS        (CI runs Linux and macOS)
-#   - govulncheck and goreleaser when they are not installed: each is skipped
-#     with a line that says so. `nix develop` has both.
+#   - govulncheck when it is not installed: it is skipped with a line that says
+#     so. `nix develop` has it.
+#   - the release dry run when scripts/goreleaser.sh cannot provide GoReleaser
+#     here: it is skipped with a line that says why.
 # golangci-lint is never skipped: lint.sh builds the version that CI runs.
+# GoReleaser is the build that the release runs, from scripts/goreleaser.sh.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -61,17 +64,33 @@ case "$(bin/quern --version)" in
 esac
 sh scripts/smoke.sh bin/quern
 
-if command -v goreleaser >/dev/null 2>&1; then
-  echo "→ release dry run (goreleaser snapshot, then the artifact checks)"
-  log="$(mktemp)"
-  if ! goreleaser release --snapshot --clean --skip=publish,announce >"$log" 2>&1; then
-    cat "$log" >&2
-    rm -f "$log"
+# The GoReleaser of the release, from scripts/goreleaser.sh. Its exit status 3
+# says that it cannot be provided here, and its last line says why.
+# macOS mktemp needs a template to use $TMPDIR, which a sandbox can write.
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/quern-check.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+goreleaser_version="$(sh scripts/goreleaser.sh version)"
+status=0
+goreleaser="$(sh scripts/goreleaser.sh 2>"$tmp/provide")" || status=$?
+case "$status" in
+  0)
+    cat "$tmp/provide" >&2
+    echo "→ release dry run (GoReleaser $goreleaser_version snapshot, then the artifact checks)"
+    if ! "$goreleaser" release --snapshot --clean --skip=publish,announce >"$tmp/log" 2>&1; then
+      cat "$tmp/log" >&2
+      exit 1
+    fi
+    sh scripts/check-release-artifacts.sh dist
+    ;;
+  3)
+    echo "→ release dry run (skipped — $(tail -n 1 "$tmp/provide" | sed 's/^goreleaser\.sh: //'); CI runs it)"
+    ;;
+  *)
+    cat "$tmp/provide" >&2
     exit 1
-  fi
-  rm -f "$log"
-  sh scripts/check-release-artifacts.sh dist
-else
-  echo "→ release dry run (skipped — goreleaser not installed; CI runs it)"
-fi
+    ;;
+esac
 echo "✓ all checks passed"

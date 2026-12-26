@@ -37,7 +37,8 @@ import (
 )
 
 // ShortWidth is how many characters Format.Short keeps of a cell that has more. A
-// character is a Unicode code point. 40 stands until it is measured on real output.
+// character is a Unicode code point. It was measured on real output on 2026-12-26:
+// docs/design.md says why it is 40.
 const ShortWidth = 40
 
 // Format says how a table is written. The zero value is TSV.

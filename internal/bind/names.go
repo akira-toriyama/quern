@@ -2,6 +2,7 @@ package bind
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -260,6 +261,12 @@ func (b *binder) alias(name ast.Ident) (plan.Expr, error) {
 func (b *binder) lastAlias(name ast.Ident, is func(alias string) bool) (plan.Expr, error) {
 	for _, item := range b.later {
 		if !b.src.Open && item.Alias != nil && is(item.Alias.Name) {
+			if !slices.ContainsFunc(b.outputs, func(o output) bool { return o.isAlias && value.EqualName(o.name, name.Name) }) {
+				// No earlier item has the alias in any case, so another name for it would not help.
+				err := b.missing(name)
+				err.Message += fmt.Sprintf(". Only the items after the one with the alias %q can use that alias", item.Alias.Name)
+				return nil, err
+			}
 			return nil, diag.Errorf(diag.ColumnNotFound, "%q means the last alias of that name, which only the items after it can use, and there is no column of that name: give that alias another name", name.Name).
 				At(name.Span).
 				WithCandidates(similar(b.names(), name.Name)...)

@@ -18,6 +18,18 @@ package value
 // side is a non-negative integer literal and the other is a UHUGEINT that is
 // not a literal: DuckDB then compares as UHUGEINT, and these rules as the
 // type of the pair (BIGINT, HUGEINT or DOUBLE).
+//
+// A HUGEINT that DuckDB has as a DOUBLE (Type.DoubleInDuckDB) follows the rules
+// of a DOUBLE wherever those give another answer than the rules of a HUGEINT:
+//
+//   - Mixed with a DECIMAL or a BIGNUM it is a DOUBLE, and it does not mix
+//     with a BOOLEAN or order against one.
+//   - A text of the input is equal to it as a number, with every digit of both
+//     (KindNumber). DuckDB reads the text as a DOUBLE; as a HUGEINT, '0.5' would
+//     be 1.
+//   - A quoted string beside it is the DOUBLE that it shows (DoubleBeside).
+//
+// Beside a whole number it stays a HUGEINT, and the result keeps the mark.
 
 // MixType returns the type that values of a and b have where they share one
 // place: the arguments of coalesce, the branches of CASE, the entries of a
@@ -44,6 +56,13 @@ func CompareType(a, b Type, ordering bool) (Type, bool) {
 	if !ok {
 		return Type{}, false
 	}
+	if k, l := a.Kind, b.Kind; k == KindHugeInt && l == KindDecimal || k == KindDecimal && l == KindHugeInt {
+		// DuckDB compares the two as DECIMAL(38, scale), which holds no
+		// HUGEINT past its digits before the point. But a column of whole
+		// numbers is a HUGEINT here where DuckDB reads a DOUBLE (D-011 in
+		// docs/duckdb-differences.md), and there no value fails.
+		return Type{Kind: KindNumber, Elem: &HugeIntType}, true
+	}
 	switch res.Kind {
 	case KindJSON:
 		other := a
@@ -64,14 +83,6 @@ func CompareType(a, b Type, ordering bool) (Type, bool) {
 			res = VarcharType
 		}
 	case KindDecimal:
-		if a.Kind == KindHugeInt || b.Kind == KindHugeInt {
-			// DuckDB compares the two as DECIMAL(38, scale), which holds no
-			// HUGEINT past its digits before the point. But a column of whole
-			// numbers is a HUGEINT here where DuckDB reads a DOUBLE (D-011 in
-			// docs/duckdb-differences.md), and there no value fails.
-			res = Type{Kind: KindNumber, Elem: &HugeIntType}
-			break
-		}
 		// Wide enough for the digits before the point and after it of both.
 		aw, as, aok := decimalDigits(a)
 		bw, bs, bok := decimalDigits(b)
@@ -82,14 +93,43 @@ func CompareType(a, b Type, ordering bool) (Type, bool) {
 		}
 	case KindVarchar:
 		// A string compared with a number or a time is read as one.
-		if switchesFromString(a.Kind) {
+		switch {
+		case a.DoubleInDuckDB || b.DoubleInDuckDB:
+			// DuckDB reads the string as a DOUBLE and rounds the HUGEINT to one.
+			// As numbers, both keep their digits.
+			res = Type{Kind: KindNumber}
+		case switchesFromString(a.Kind):
 			res = a
-		} else if switchesFromString(b.Kind) {
+		case switchesFromString(b.Kind):
 			res = b
 		}
 	}
 	res.Allowed = nil
 	return res, true
+}
+
+// DoubleBeside returns the DOUBLE that the quoted string s is beside a value of
+// the type t, and false where s takes the type of t, as MixType and CompareType
+// say for a quoted string.
+//
+// It is a DOUBLE beside a HUGEINT that DuckDB has as a DOUBLE, where DuckDB
+// reads it as one. A whole number that the HUGEINT holds is none: it keeps
+// every digit, as an integer in the query does. Neither is a text that is no
+// number, which the conversion to HUGEINT refuses.
+func DoubleBeside(s string, t Type) (Value, bool) {
+	if t.Kind != KindHugeInt || !t.DoubleInDuckDB {
+		return Null, false
+	}
+	d, how := parseDouble(s)
+	if how != converted {
+		return Null, false
+	}
+	if _, how := parseInteger(s, KindHugeInt); how == converted {
+		if change, _ := ChangeIn(s, t); change == Unchanged {
+			return Null, false
+		}
+	}
+	return d, true
 }
 
 func switchesFromString(k Kind) bool {
@@ -150,6 +190,8 @@ func tryMaxType(a, b Type, force bool) (Type, bool) {
 			scale = maxDecimalWidth - before
 		}
 		return DecimalOf(before+scale, scale), true
+	case KindHugeInt:
+		a.DoubleInDuckDB = a.DoubleInDuckDB || b.DoubleInDuckDB
 	case KindList:
 		elem, ok := maxType(*a.Elem, *b.Elem, force)
 		return ListOf(elem), ok
@@ -201,6 +243,18 @@ func maxStruct(a, b Type, force bool) (Type, bool) {
 // maxUnequal joins two types of different kinds, neither of them NULL, JSON
 // or a string literal.
 func maxUnequal(a, b Type) (Type, bool) {
+	for _, pair := range [...][2]Type{{a, b}, {b, a}} {
+		if !pair[0].DoubleInDuckDB {
+			continue
+		}
+		// The rules of the DOUBLE that DuckDB has there.
+		switch pair[1].Kind {
+		case KindDecimal, KindBigNum:
+			return DoubleType, true
+		case KindBoolean:
+			return Type{}, false
+		}
+	}
 	ab, ba := implicitCost(a.Kind, b.Kind), implicitCost(b.Kind, a.Kind)
 	switch {
 	case ab >= 0 && (ab < ba || ba < 0):

@@ -2,7 +2,9 @@
 
 quern gives the result of DuckDB 2.0.1 for the same SQL, except in the places on this page. A difference that is not
 here is a bug in quern. The user decided each one on the date in its entry, and the rule for adding one is in
-[CLAUDE.md](../CLAUDE.md).
+[CLAUDE.md](../CLAUDE.md). One kind is added without asking, as the user decided on 2026-12-26: a form that people
+seldom write, in which a conversion that fails stops only one of the two, and both give the same rows whenever both
+answer.
 
 SQL that quern cannot run stops with `unsupported-syntax` and never gives another result. `quern --help` lists what it
 runs. What no JSON tool can do, and what quern leaves out on purpose, is in [limits.md](limits.md).
@@ -61,6 +63,7 @@ A different result is a **change**. Look at those first.
 | [D-046](#d-046-a-column-name-in-single-quotes-is-an-error) | A column name in single quotes is an error in a condition | stop | you write `'lane' = 'ready'` |
 | [D-047](#d-047-a-date-is-not-looked-for-among-values-that-mix-types) | A date or a time is not looked for among values that mix types | stop | you write `due = any(marks)`, and `marks` holds `["2026-12-16",1]` |
 | [D-048](#d-048-a-_-between-digits-never-counts-as-a-digit) | A `_` between the digits of a number never counts as a digit | change, add | a text such as `'123456789012345678901_2'` or `'93.85371564_5'` becomes a `DOUBLE` |
+| [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb) | A conversion that DuckDB computes ahead stops only DuckDB, and one after `offset` only quern | add, stop | a conversion fails in an item written twice, in a long list after `in`, in `= any`, or near the rows that a `limit` of 8192 or more keeps |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -80,9 +83,9 @@ the stronger the reason has to be:
 
 ## The examples
 
-The quern lines are what `quern --json` prints, measured on 2026-12-24. For a query that quern does not run yet, the line
-follows from the rules instead, and quern stops with `unsupported-syntax`. The examples of D-002, D-003 and D-004 follow
-from the rules too: they need [`--schema`](design.md#schema), which is not in this version.
+The quern lines are what `quern --json` prints, measured on 2026-12-24 and 2026-12-26. For a query that quern does not
+run yet, the line follows from the rules instead, and quern stops with `unsupported-syntax`. The examples of D-002,
+D-003 and D-004 follow from the rules too: they need [`--schema`](design.md#schema), which is not in this version.
 
 Each entry has cases in `testdata/parity/`, which the comparison tests check as soon as quern runs the query. The
 exceptions are D-025, D-026, D-027 and D-028: the tests compare values, read quern's TSV and keep their inputs in the
@@ -94,10 +97,10 @@ D-012 leave them out.
 The type of a column is compared as well, for the inputs in `testdata/infer/`. A type that differs names its entry on
 this page.
 
-The DuckDB lines are the output of DuckDB 2.0.1, measured on 2026-12-23 and 2026-12-24 in the time zone
-`Asia/Tokyo`, without its line breaks. Both sides are shown as JSON. An `input` that starts with `$` is a command that
-prints the input. With the input in `input.json`, this runs an example on DuckDB. The header of
-[`scripts/duckdb.sh`](../scripts/duckdb.sh) explains the options:
+The DuckDB lines are the output of DuckDB 2.0.1, measured on 2026-12-23, 2026-12-24 and 2026-12-26 in the time zone
+`Asia/Tokyo`, without its line breaks. Both sides are shown as JSON, and `…` stands for rows left out. An `input` that
+starts with `$` is a command that prints the input. With the input in `input.json`, this runs an example on DuckDB. The
+header of [`scripts/duckdb.sh`](../scripts/duckdb.sh) explains the options:
 
 ```sh
 TZ=Asia/Tokyo "$(sh scripts/duckdb.sh)" -no-init -json \
@@ -290,12 +293,15 @@ quern   [{"id":"a","updated":"2026-12-16T17:10:00+09:00"},{"id":"b","updated":"2
 ## D-009 An array or object that is empty in every row matches any type
 
 - Kind: add
-- Date: 2026-12-22
+- Date: 2026-12-22, and 2026-12-26 for a conversion beside a place in such a value
 - Reason: the same query should not stop on the day when no row has an element. The type of the elements is then
   unknown. DuckDB reads them as JSON, and stops because the text in the query is not JSON. quern gives them the type
   `"NULL"`, which can be compared with anything. It is the type that DuckDB gives the elements of an empty list written
   in SQL.
 - The value itself is not NULL. An empty object is printed as `{}`, and `meta is null` is false, as in DuckDB.
+- A place in such a value, as `meta.gh`, `tags[1]` or `tags[1].name`, is NULL in every row. A comparison of it with a
+  conversion after it is NULL, and quern does not convert, as both do beside a column that is null in every row. DuckDB
+  converts here, and stops at a row that fails.
 
 ```text
 input   [{"id":1,"tags":[]},{"id":2,"tags":[]}]
@@ -307,6 +313,11 @@ input   [{"id":1,"meta":{}},{"id":2,"meta":{}}]
 query   select id from stdin where meta.gh = 'x'
 DuckDB  Conversion Error: Malformed JSON at byte 0 of input: unexpected character.  Input: "x"
 quern   []
+
+input   [{"id":1,"x":"no","meta":{}},{"id":2,"x":"2026-01-08","meta":{}}]
+query   select id, meta.gh = x::date as r from stdin
+DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
+quern   [{"id":1,"r":null},{"id":2,"r":null}]
 ```
 
 ## D-010 A column that is null in every row fits every function
@@ -336,7 +347,7 @@ quern   [{"id":"a"}]
 ## D-011 Whole numbers keep every digit below 2^127
 
 - Kind: change, add
-- Date: 2026-12-22, and 2026-12-23 for the comparison with a decimal number
+- Date: 2026-12-22, 2026-12-23 for the comparison with a decimal number, and 2026-12-25 for the two kinds of `HUGEINT`
 - Reason: large whole numbers in JSON are ids. DuckDB rounds the whole column when one value is 2^64 or more, or below
   -2^63, and different ids become equal.
 - A column of whole numbers is a `BIGINT` in the same cases as in DuckDB, and otherwise a `HUGEINT`. A column with a
@@ -344,8 +355,21 @@ quern   [{"id":"a"}]
   [become equal](limits.md#numbers).
 - A `HUGEINT` and a `DECIMAL`, such as `0.5` in the query, are compared without rounding. DuckDB converts both to a
   `DECIMAL` of 38 digits, and stops if a value does not fit.
+- A `HUGEINT` column is one of two kinds: a `HUGEINT` in DuckDB too, or a `DOUBLE` in DuckDB, because a value is 2^64
+  or more, or below -2^63. A column of the second kind follows that `DOUBLE` where it is compared, and in `coalesce`
+  and `list_contains`. A text with a fraction beside it is not rounded to a whole number: `n > '0.5'` compares with 0.5,
+  and `n = s` compares a text of the input as the number that it shows. `coalesce(n, 0.5)` and `coalesce(n, '0.5')`
+  are a `DOUBLE`. `n < ok` and `coalesce(n, ok)` are errors for a `BOOLEAN`. Beside a whole number, both kinds keep
+  every digit. An `in` with a text of the input is the exception, if such a column is only among its entries, as in
+  `m in (n, s)`: every side is a `DOUBLE` there, as in DuckDB. The text of a value keeps every digit too: `n::varchar`
+  is `1`, and `1.0` in DuckDB. `n = '0x10'` still looks for 16, where DuckDB stops: no `DOUBLE` is written that way.
 
 ```text
+input   [{"n":10000000000000000000000000000000000000},{"n":1},{"n":0}]
+query   select n from stdin where n > '0.5'
+DuckDB  [{"n":1e37},{"n":1.0}]
+quern   [{"n":10000000000000000000000000000000000000},{"n":1}]
+
 input   [{"id":18446744073709551617,"x":1},{"id":18446744073709551616,"x":2},{"id":5,"x":3}]
 query   select x from stdin where id = 18446744073709551617
 DuckDB  [{"x":1},{"x":2}]
@@ -542,7 +566,7 @@ quern   [{"id":1}]
 ## D-015 A key with the same spelling is found first
 
 - Kind: change, add, stop
-- Date: 2026-12-22, and 2026-12-23 for an alias of an earlier item
+- Date: 2026-12-22, 2026-12-23 for an alias of an earlier item, and 2026-12-26 for a column in another case after it
 - Reason: keys that differ only in case are different keys in JSON. DuckDB gives the value of the first one for both,
   and refuses every query when a nested object has such keys. Its
   [documentation](https://duckdb.org/docs/2.0/sql/dialect/keywords_and_identifiers) promises no particular one.
@@ -554,6 +578,9 @@ quern   [{"id":1}]
 - It also applies to an alias that `where` or a later item of the select list uses, so `a` finds the same alias there as
   in `order by`. If several aliases differ from the name only in case, the last one counts there, as in DuckDB, and
   `order by` stops.
+- DuckDB also counts a column that an item names in another case than its key as an alias, as `ID` for the key `id`. If
+  such an item comes after `alias.id`, as in `select ID, alias.id, ID`, it is the last one, and DuckDB stops because it
+  comes later. quern counts only the aliases written as such there, and takes the item before (add).
 - `* exclude (id, ID)` leaves out both keys if the input has both (add). If it has only one of them, the second name is
   a duplicate, which is an error as in DuckDB.
 - If rows spell a key differently, `id` is NULL in the rows that have `ID`, and quern
@@ -590,6 +617,11 @@ input   [{"id":1,"x":"q"},{"id":2,"x":"p"}]
 query   select x as a, id as "A", a as z from stdin order by id
 DuckDB  [{"a":"q","A":1,"z":1},{"a":"p","A":2,"z":2}]
 quern   [{"a":"q","A":1,"z":"q"},{"a":"p","A":2,"z":"p"}]
+
+input   [{"id":1,"n":5},{"id":2,"n":6}]
+query   select n as Id, alias.id as v, ID from stdin
+DuckDB  Binder Error: Column "id" referenced that exists in the SELECT clause - but this column cannot be referenced before it is defined
+quern   [{"Id":5,"v":5,"id":1},{"Id":6,"v":6,"id":2}]
 ```
 
 ## D-016 Arrays of objects one after another give all their elements
@@ -673,7 +705,8 @@ quern   error input-parse
   column in the [time zone](design.md#dates-and-times) of the query.
 - `'2.0'`, `' 2 '`, `'2026/12/16'`, `'2026-1-6'` and `'2026-12-16 00:00:00'` pass, and so does a date beside times:
   `t <= '2026-12-16'`. So do texts with more digits than the type keeps, such as a time with nanoseconds, and an offset
-  beside times that have one.
+  beside times that have one. A text with a fraction passes beside whole numbers that DuckDB reads as a `DOUBLE`
+  ([D-011](#d-011-whole-numbers-keep-every-digit-below-2127)): it is compared as that fraction.
 - It does not cover a column that is
   [null in every row](#d-010-a-column-that-is-null-in-every-row-fits-every-function), a column that
   [mixes types](#d-013-a-column-that-mixes-types-compares-by-the-other-side), empty input, a text that comes from the
@@ -903,7 +936,8 @@ quern   [{"total":1}]
 - In `WHERE`, a conversion that fails in one side of an `AND` stops the query only for a row for which the other side is
   true. A row for which the other side is false or NULL is dropped, in either order of the two sides.
 - It does not apply to an `AND` below `NOT` or in the select list, which stops as in DuckDB. An `OR` stops at the first
-  side that is true, as in DuckDB.
+  side that is true, as in DuckDB, except beside an `= any` that fails
+  ([D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb)).
 
 ```text
 input   [{"id":1,"v":"2026-01-02","tags":["a"]},{"id":2,"v":"web","tags":[]}]
@@ -1079,17 +1113,37 @@ quern   [{"t":null}]
 ## D-038 A condition is not simplified before it runs
 
 - Kind: stop
-- Date: 2026-12-23
+- Date: 2026-12-23, and 2026-12-26 for the parts after the first two
 - Reason: DuckDB removes a part of a condition that cannot change the result, and never tries a conversion in it. There
   is no reason to write such a part, so quern does not look for one.
 - quern stops with `conversion` if a row fails there. With `try_cast`, as the hint shows, the query gives the result of
-  DuckDB.
+  DuckDB. Where both give a result, it has the same rows.
 - One such part is the `and` in `(a and b) or a`. Another is the rest of a list after `in`, if the value and one element
   are the same constant. If that `in` is the condition of `WHERE` and the constant stands before the conversion, quern
   runs the query too: `in` stops there at the first element that is equal, as in DuckDB.
+- A NULL beside `or` at the top of `WHERE`, where it keeps the same rows as FALSE: `null`, `cast(null as boolean)`,
+  `(null and true)`, and a comparison or a `like` of a column that is null in every row, as `nc like 'a%'` and `nc[1] <>
+  'a'`. That `or` may also be a side of an `and` at the top. DuckDB takes the NULL out, so a list after `in` on the
+  other side stops at the first element that is equal. quern leaves it, and computes every element. Below `not` and in
+  the select list, DuckDB leaves it too.
+- A side that a list after `in` makes the same in every row, as `(null in ('a', x)) is null`, where it decides an `or`
+  or an `and` of the select list. DuckDB finds that out once it has written the `in` as comparisons.
+- A comparison that is NULL whatever the row is: of a call with a column that is null in every row among its arguments,
+  as `lower(nc) = x::date::varchar` and `contains(nc, x::date::varchar)`, or of a constant that is NULL once it is
+  computed, as `x::date = try_cast('zz' as date)`. DuckDB does not compute the other side. With the conversion on the
+  left, so is a comparison with a written `null` or with a place in a column that is null in every row, as
+  `x::date < null` and `x::date::varchar = nc.owner`. With the NULL on the left, quern does not compute the other side
+  either.
+- A call that is NULL whatever the row is, because a field or an element among its arguments is null in every row, as
+  `contains(o.p, x::date::varchar)`, or because the pattern of a `like` is, as `x::date::varchar like nc`.
+- The condition that both sides of an `or` begin with, as `id = 'r1'` in
+  `(id = 'r1' and d in (…)) or (id = 'r1' and id = 'r2')`. DuckDB takes it out in front of the `or`. The `in` is then
+  the first side of the `or` that is left, and stops at the first element that is equal. quern keeps the condition as it
+  is written, where the `in` computes every element.
 - A side of `and` or `or` that reads no column and is TRUE or FALSE is not such a part: quern takes it out as DuckDB
   does. If it decides the result, as in `x or true` and `x and false`, the other side is not computed, and a conversion
-  in it does not stop the query.
+  in it does not stop the query. DuckDB takes only one such side out of a run of `or` or of `and`, and quern takes
+  every one: [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb).
 
 ```text
 input   [{"id":"r1","x":"2026-01-08"},{"id":"r2","x":"no"}]
@@ -1098,6 +1152,23 @@ DuckDB  [{"id":"r2"}]
 quern   error conversion
 query   select id, '2026-01-01'::date in ('2026-01-01'::date, x::date) as hit from stdin
 DuckDB  [{"id":"r1","hit":true},{"id":"r2","hit":true}]
+quern   error conversion
+
+input   [{"id":"r1","x":"no","d":"2026-01-02","nc":null},{"id":"r2","x":"2026-01-08","d":"2026-01-01","nc":null}]
+query   select id from stdin where null or id in ('r1', x::date::varchar)
+DuckDB  [{"id":"r1"}]
+quern   error conversion
+query   select id, (null in (cast('zz' as date)::varchar, 'a')) is null or x::date = '2026-01-08' as r from stdin
+DuckDB  [{"id":"r1","r":true},{"id":"r2","r":true}]
+quern   error conversion
+query   select id from stdin where lower(nc) = x::date::varchar
+DuckDB  []
+quern   error conversion
+query   select id, x::date = try_cast('zz' as date) as r from stdin
+DuckDB  [{"id":"r1","r":null},{"id":"r2","r":null}]
+quern   error conversion
+query   select id from stdin where (id = 'r1' and d in ('2026-01-02', x::date::varchar)) or (id = 'r1' and id = 'r2')
+DuckDB  [{"id":"r1"}]
 quern   error conversion
 ```
 
@@ -1318,4 +1389,62 @@ quern   [{"id":"a","d":1.2345678901234568e+21}]
 query   select id, s::double as d from stdin where id = 'b'
 DuckDB  Conversion Error: Could not convert string '93.85371564_5' to DOUBLE when casting from source column s
 quern   [{"id":"b","d":93.853715645}]
+```
+
+## D-049 A conversion that DuckDB computes ahead stops only DuckDB
+
+- Kind: add, stop
+- Date: 2026-12-26
+- Reason: in a few forms, DuckDB computes a part of the query for more rows or more elements than the result needs, and
+  stops if a conversion fails there. In these forms quern computes a part only where the result needs it, and gives the
+  result that DuckDB gives with `try_cast`. Where both give a result, it has the same rows.
+- An expression that the select list has twice, or the select list and `order by`, as `x::date` in
+  `nc = x::date as r, nc < x::date as q`, where `nc` is null in every row. DuckDB computes it once for every row, before
+  the rest. If the two items are the same, it does not.
+- A run of `or` with two sides that read no column and are TRUE or FALSE, as in
+  `1 = 2 or 1 = 2 or id in ('r1', x::date::varchar)`, and such a run of `and` below `not`. DuckDB takes only one of them
+  out, so the list after `in` is no first side, and DuckDB computes every element of it. quern takes both out, and
+  computes the `in` as if neither were there.
+- A list after `in` of five elements or more, one of which fails, where the only element that reads a column is a call
+  with a column that is null in every row, as `lower(nc)`. DuckDB counts the call as the constant NULL and looks the
+  value up among all the elements, which it computes first. quern computes the elements in their order.
+- `= any` with a conversion in its list, in `WHERE`. DuckDB computes it for every row first, so it stops also where an
+  `or`, or a list after `in` that holds the `= any`, has its answer before it.
+- A comparison of a field that is null in every row with a conversion, beside a list after `in` of five constants or
+  more in the same select list, as `o.p = x::date::varchar as r, id in ('r1', 'b', 'c', 'd', 'e') as s`. With four
+  constants, or with the column `nc` or the element `l[1]` instead of `o.p`, DuckDB gives the result too. Why DuckDB
+  computes the conversion there is not known.
+- A `limit` of 8192 or more without `offset`. DuckDB computes the select list for blocks of 2,048 rows until it has the
+  last row that it needs, so a row after that one in the same block stops it. quern gives the rows that the `limit`
+  keeps. With an `offset` it is the other way round (stop): DuckDB computes the rows that `offset` skips and the block
+  of the last row that it needs, and quern computes the select list for every row, so a row after that block stops only
+  quern. Below a `limit` of 8192, a row after the last one that it keeps stops neither.
+
+```text
+input   [{"id":"r1","x":"no","nc":null,"o":{"p":null}},{"id":"r2","x":"2026-01-08","nc":null,"o":{"p":null}}]
+query   select id, nc = x::date as r, nc < x::date as q from stdin
+DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
+quern   [{"id":"r1","r":null,"q":null},{"id":"r2","r":null,"q":null}]
+query   select id from stdin where 1 = 2 or 1 = 2 or id in ('r1', x::date::varchar)
+DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
+quern   [{"id":"r1"}]
+query   select id from stdin where id in ('r1', 'r2', 'c', lower(nc), cast('zz' as date)::varchar)
+DuckDB  Conversion Error: invalid date field format: "zz", expected format is (YYYY-MM-DD)
+quern   [{"id":"r1"},{"id":"r2"}]
+query   select id from stdin where id in ('r1', ('a' = any(string_split(x::date::varchar, '-')))::varchar)
+DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
+quern   [{"id":"r1"}]
+query   select id, o.p = x::date::varchar as r, id in ('r1', 'b', 'c', 'd', 'e') as s from stdin
+DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
+quern   [{"id":"r1","r":null,"s":true},{"id":"r2","r":null,"s":false}]
+
+input   $ jq -cn '[range(1; 8195) | {id: ., x: (if . == 8194 then "no" else "2026-01-01" end)}]'
+query   select id, x::date as d from stdin limit 8193
+DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
+quern   [{"id":1,"d":"2026-01-01"},…,{"id":8193,"d":"2026-01-01"}]
+
+input   $ jq -cn '[range(1; 10242) | {id: ., x: (if . == 10241 then "no" else "2026-01-01" end)}]'
+query   select id, x::date as d from stdin limit 8192 offset 1
+DuckDB  [{"id":2,"d":"2026-01-01"},…,{"id":8193,"d":"2026-01-01"}]
+quern   error conversion
 ```
