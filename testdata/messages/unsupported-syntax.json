@@ -1290,7 +1290,16 @@
       "sql": "select id, extract(year from meta.size) from stdin",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot take a part out of a date (EXTRACT) in this version: left(meta.size::varchar, 4) is the year of a date as a text, and meta.size >= '2026-01-01' compares without taking it apart. For the rest, use jq or DuckDB"
+        "message": "quern cannot take a part out of a date (EXTRACT) in this version: date_part('year', meta.size) takes the same part"
+      }
+    },
+    {
+      "name": "extract-of-an-expression",
+      "input": "tasks",
+      "sql": "select id, extract(HOUR from updated::timestamp) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot take a part out of a date (EXTRACT) in this version: date_part('year', due) takes the same part, and year(due) is another way to write it"
       }
     },
     {
