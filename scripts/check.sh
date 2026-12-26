@@ -12,7 +12,7 @@
 #   - the release dry run when scripts/goreleaser.sh cannot provide GoReleaser
 #     here: it is skipped with a line that says why.
 # golangci-lint is never skipped: lint.sh builds the version that CI runs.
-# GoReleaser is the version of the release, built by scripts/goreleaser.sh.
+# GoReleaser is the build that the release runs, from scripts/goreleaser.sh.
 set -eu
 cd "$(dirname "$0")/.."
 
