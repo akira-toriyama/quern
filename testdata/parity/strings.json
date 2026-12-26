@@ -313,5 +313,11 @@
     "sql": "select id, contains('x', closed) as found from stdin",
     "expect": "differs: D-010",
     "returns": {"columns": ["id", "found"], "rows": [["a", null], ["b", null]]}
+  },
+  {
+    "name": "a-null-before-a-part-that-is-no-number",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, split_part(null::varchar, ',', 'x') as p, substring(lower(null), 0, 2) as s from stdin",
+    "expect": "same"
   }
 ]

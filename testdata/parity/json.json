@@ -128,5 +128,11 @@
     "input": "parity/inputs/tasks.json",
     "sql": "select id, json_keys(closed) as k, json_type(closed) as t, json_extract_string(closed, '$.a') as s from stdin",
     "expect": "same"
+  },
+  {
+    "name": "a-path-without-a-dollar-of-a-null",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, json_extract_string(null::varchar, 'owner.name') as n from stdin",
+    "expect": "same"
   }
 ]

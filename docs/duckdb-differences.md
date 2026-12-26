@@ -188,6 +188,8 @@ quern   error value-not-in-schema, candidate ready
 - Only a `0` written in the query is an error. DuckDB counts from 0 on a column that
   [mixes types](#d-013-a-column-that-mixes-types-compares-by-the-other-side). quern counts from 1 there too, so `[0]` is
   the same error.
+- A call of `split_part`, `substr` or `substring` with an argument that the query makes NULL before any row is read,
+  such as `NULL::VARCHAR` or `lower(NULL)`, is NULL as in DuckDB, and the `0` is no error there.
 
 ```text
 input   [{"id":"a","repos":["x","y"]},{"id":"b","repos":[]}]
@@ -961,6 +963,8 @@ quern   [{"id":1}]
   text, as in DuckDB.
 - `(?m)` at the start of the pattern matches at every line in both. The option `p` passes, because it leaves
   `^` and `$` as they are in PostgreSQL too.
+- A call whose text, pattern or replacement the query makes NULL before any row is read, such as `NULL::VARCHAR` or
+  `lower(NULL)`, is NULL as in DuckDB. The group and the options are no error there.
 
 ```text
 input   [{"id":1,"title":"fix: tab"}]
@@ -1003,6 +1007,8 @@ quern   [{"id":1,"t":null},{"id":2,"t":"NULL"}]
   does the same with `'.owner.name'`, the form of `jq`.
 - It covers a path in the query that starts with neither `$` nor `/` and has a `.` or a `[` in it. `'owner'` is a key,
   as in DuckDB, and so is any path from the input. For a key with a dot in its name, write `'$."k.x"'`.
+- A call whose document the query makes NULL before any row is read, such as `NULL::VARCHAR` or `lower(NULL)`, is NULL
+  as in DuckDB, whatever the path.
 
 ```text
 input   [{"meta":{"owner":{"name":"bo"}}}]
@@ -1035,6 +1041,8 @@ quern   error sql-syntax
 - A format of `strptime` or `try_strptime` is an error in two cases: it has a year and `%M`, and nothing that says the
   month (`%m`, `%b`, `%B`, the day of the year or a week), or it has an hour and two `%m`, and no `%M`. `'%M:%S'` alone
   is a format of minutes and seconds.
+- A call whose text the query makes NULL before any row is read, such as `NULL::VARCHAR` or `lower(NULL)`, is NULL as
+  in DuckDB, whatever the format.
 
 ```text
 input   [{"d":"2026-12-16 09:05"}]

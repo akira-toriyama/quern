@@ -33,6 +33,10 @@ func bindCoalesce(args []Operand) (*Impl, error) {
 	for range args {
 		impl.Params = append(impl.Params, common)
 	}
+	// DuckDB computes a call whose arguments are all constants before it reads a
+	// row, and a function of it then sees a NULL (Impl.Null). A column is no
+	// constant, also where it has the type "NULL".
+	impl.Null = !slices.ContainsFunc(args, func(a Operand) bool { return !a.isNull() })
 	return impl, nil
 }
 

@@ -198,6 +198,7 @@ func evalOperands(t *testing.T, f *Func, args []Operand, vals []value.Value) (va
 // castTypes are the types that a cast in these tests converts to.
 var castTypes = map[ast.TypeKind]value.Type{
 	ast.TypeVarchar:     value.VarcharType,
+	ast.TypeBigInt:      value.BigIntType,
 	ast.TypeDate:        value.DateType,
 	ast.TypeTime:        value.TimeType,
 	ast.TypeTimestamp:   value.TimestampType,

@@ -147,6 +147,9 @@ func TestBind_Expressions(t *testing.T) {
 		// unit or the format (fn.Operand.Null).
 		{"select strftime(null::date, '%Q'), date_part('foo', cast(null as timestamp)), date_trunc('foo', try_cast(null as date)), strftime(due, null::varchar) from stdin",
 			"strftime(CAST(NULL AS date), '%Q')=strftime(null:\"NULL\"::DATE, '%Q'):VARCHAR, date_part('foo', CAST(NULL AS TIMESTAMP))=date_part('foo', null:\"NULL\"::TIMESTAMP):DOUBLE, date_trunc('foo', TRY_CAST(NULL AS date))=date_trunc('foo', try(null:\"NULL\"::DATE)):TIMESTAMP, strftime(due, CAST(NULL AS VARCHAR))=strftime(due#5, null:\"NULL\"::VARCHAR):VARCHAR"},
+		// So is a call that DuckDB computes to NULL before any row (fn.Impl.Null).
+		{"select date_part('foo', coalesce(null, null)::date), regexp_extract(lower(null::varchar), '(a)', 2), split_part(lane, upper(null), 0) from stdin",
+			"date_part('foo', CAST(COALESCE(NULL, NULL) AS date))=date_part('foo', coalesce(null:\"NULL\", null:\"NULL\")::DATE):DOUBLE, regexp_extract(lower(CAST(NULL AS VARCHAR)), '(a)', 2)=regexp_extract(lower(null:\"NULL\"::VARCHAR), '(a)', 2:INTEGER):VARCHAR, split_part(lane, upper(NULL), 0)=split_part(lane#1, upper(null:\"NULL\"), 0:INTEGER):VARCHAR"},
 	}
 	for _, c := range cases {
 		t.Run(c.sql, func(t *testing.T) {

@@ -117,6 +117,13 @@ func bindRegexp(f regexpFunc, usage string, args []Operand) (*Impl, error) {
 		return nil, sig.mismatch(usage, given)
 	}
 	c := &compiler{literal: given[1].Kind == value.KindStringLiteral}
+	// DuckDB reads the pattern, the options and the group of these functions also
+	// where a text is NULL in every row, and the result is NULL then. The stops of
+	// quern alone (D-030) are for a result that is not.
+	null := false
+	for i, p := range f.params {
+		null = null || p == textParam && args[i].isNull()
+	}
 	if len(args) == n+1 {
 		if given[n].Kind != value.KindStringLiteral {
 			return nil, diag.Errorf(diag.TypeMismatch, "the options of %s are letters in quotes in the query, such as 'i': write %s", f.name, usage)
@@ -126,12 +133,12 @@ func bindRegexp(f regexpFunc, usage string, args []Operand) (*Impl, error) {
 		if c.options, err = f.readOptions(args[n].Const.Str()); err != nil {
 			return nil, err
 		}
-		if err := f.everyLine(args); err != nil {
+		if err := f.everyLine(args); err != nil && !null {
 			return nil, err
 		}
 	}
 	if n == 3 && f.params[2] == smallCountParam {
-		if err := c.checkGroup(args); err != nil {
+		if err := c.checkGroup(args, null); err != nil {
 			return nil, err
 		}
 	}
@@ -225,8 +232,9 @@ func (f regexpFunc) everyLine(args []Operand) error {
 
 // checkGroup stops at a group that the query writes and that the function or
 // the pattern does not have. With a number or a pattern from the input, a group
-// that is not there gives an empty text, as in DuckDB.
-func (c *compiler) checkGroup(args []Operand) error {
+// that is not there gives an empty text, as in DuckDB. null says that a text is
+// NULL in every row, and so is the result: only DuckDB's own check stops then.
+func (c *compiler) checkGroup(args []Operand, null bool) error {
 	if args[2].Const == nil || args[2].Const.IsNull() {
 		return nil
 	}
@@ -234,7 +242,7 @@ func (c *compiler) checkGroup(args []Operand) error {
 	if group < 0 || group > 9 {
 		return noGroup(group)
 	}
-	if !c.literal {
+	if !c.literal || null {
 		return nil
 	}
 	p, err := c.program(args[1].Const.Str())

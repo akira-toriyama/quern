@@ -73,15 +73,18 @@ func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 	return &plan.Call{Span: e.Span, Func: f, Impl: impl, Args: args}, nil
 }
 
-// nullConstant reports whether x is a NULL that the plan holds as a constant, or
-// a cast of one, such as NULL::DATE. DuckDB computes it before it reads a row,
-// and a function with this argument can then be NULL without reading the others
-// (fn.Operand.Null).
+// nullConstant reports whether x is a NULL that the plan holds as a constant, a
+// call that is NULL before any row is read (fn.Impl.Null), or a cast of one of
+// them, such as NULL::DATE or coalesce(NULL, NULL)::DATE. DuckDB computes it
+// before it reads a row, and a function with this argument can then be NULL
+// without reading the others (fn.Operand.Null).
 func nullConstant(x plan.Expr) bool {
 	for {
 		switch e := x.(type) {
 		case *plan.Const:
 			return e.Value.IsNull()
+		case *plan.Call:
+			return e.Impl.Null
 		case *plan.Cast:
 			x = e.X
 		default:
