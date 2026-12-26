@@ -92,7 +92,7 @@ func (v Verdict) summary() string {
 func Check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case) ([]Verdict, error) {
 	queries := make([]oracle.Query, len(cases))
 	for i, c := range cases {
-		queries[i] = oracle.Query{JSON: c.Input(), SQL: c.DuckDB()}
+		queries[i] = oracle.Query{JSON: c.Input(), SQL: c.DuckDB(), Zone: c.zone}
 	}
 	right, err := db.RunAll(ctx, queries)
 	if err != nil {

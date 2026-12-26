@@ -115,7 +115,7 @@ func TestNew_MakesEveryForm(t *testing.T) {
 		"column-not-found", "function-not-found", "type-mismatch", "zero-index", "sql-syntax",
 		"shape 0", "shape 1", "shape 2",
 		"fails: a constant", "fails: " + inTheListWithItsValue, "fails: beside a column of nulls",
-		"fails: beside a place in a column of nulls", "fails: of a column",
+		"fails: beside a place in a column of nulls", "fails: of a column", "fails: to_timestamp of a column",
 		"a condition that reads a column of nulls",
 	})
 	for k := kNull; k <= kMixed; k++ {
@@ -143,6 +143,8 @@ var forms = []string{
 	"::date", "::timestamp", "::timestamptz", "::varchar", "::double", "::bigint", "::integer", "::hugeint", "::decimal(", "::numeric",
 	"::boolean", "::time ", "::uuid", " as double)", " as int)", " as decimal(", " as bool)", " as time)", " as uuid)", " as datetime)",
 	"date '", "time '", "timestamp '", "cast(", "try_cast(", " strptime(", "try_strptime(",
+	"date_trunc(", "datetrunc(", "date_diff(", "datediff(", "date_part(", "datepart(", "strftime(", "to_timestamp(",
+	"dayofmonth(", "nanosecond(", "yearweek(", "isodow(", "julian(", "timezone_minute(", "epoch_ns(", "last_day(", "monthname(",
 	" order by ", " desc", " nulls first", " nulls last", " limit ", " offset ",
 	"1 = 1", "1 = 2", "'a' = 'a'", "cast(null as boolean)",
 }

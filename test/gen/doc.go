@@ -6,10 +6,14 @@
 //	go run ./test/gen/run -seed 7 -from 4711 -n 1      # one case again
 //	go run ./test/gen/run -seed 7 -from 4711 -n 1 -print   # its input and SQL
 //	go run ./test/gen/run -stops 5                     # and 5 that stop quern alone
+//	go run ./test/gen/run -zone America/New_York       # in another time zone
 //	go run ./test/gen/run -queries list.json           # the queries of a list
 //
 // The seed and the number of a case make it, as long as this package does not
-// change. The exit code is 1 if a case failed, and 2 if there was no answer. go run
+// change. DuckDB and quern run in the time zone of -zone, which is oracle.Zone,
+// Asia/Tokyo, if it is left out. TZ does not change it. A change to dates and
+// times needs runs in UTC and America/New_York too: their days start at other
+// instants, and the clocks of New York change in summer. The exit code is 1 if a case failed, and 2 if there was no answer. go run
 // makes 1 of both; the program of go build does not. The tests of this package check
 // the generator and not quern. Those with the build tag parity need DuckDB.
 // scripts/parity.sh runs 5,000 cases of the seed 1, and so does CI.
@@ -40,7 +44,9 @@
 //   - D-005, D-020, D-033, D-044, D-045, D-046, D-047: quern has to stop, and DuckDB
 //     may run the query.
 //   - D-009, D-010: a value below an empty list or object, and
-//     `contains('text', z)` of a column of nulls, are the word null.
+//     `contains('text', z)` of a column of nulls, are the word null. So is a
+//     function of a time, such as `date_trunc('day', z)`, of such a value, for
+//     which DuckDB cannot choose a form of the function.
 //   - D-013: a column that mixes types is read as text or as numbers with ->>, and
 //     ORDER BY gets four keys. A null inside such a value becomes NULL, and a time
 //     without an offset is in the zone of the query.
@@ -139,8 +145,12 @@
 //     is different in every row. LIMIT without ORDER BY is there only if DuckDB
 //     keeps the order of the input.
 //   - An alias of `= any(…)` that another item uses. DuckDB does not support it (D-041).
-//   - What quern refuses on purpose although DuckDB runs it: `a = any(b) = any(c)`
-//     and `limit 50%`.
+//   - What quern refuses on purpose although DuckDB runs it: `a = any(b) = any(c)`,
+//     `limit 50%` and `epoch_ms` of a number.
+//   - date_trunc of a DATE by a unit of the clock, such as 'hour' or 'epoch'.
+//     DuckDB answers wrongly where it compares the result:
+//     `date_trunc('hour', d) = timestamp '2026-12-16 00:00:00'` is false for the
+//     date 2026-12-16.
 //
 // # A new stage
 //

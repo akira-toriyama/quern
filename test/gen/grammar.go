@@ -65,6 +65,9 @@ type maker struct {
 	scope []operand
 	// hidden are the columns whose names ORDER BY reads as an alias.
 	hidden []string
+	// inTime says that a function of a time is being made, whose time is not
+	// another such function then.
+	inTime bool
 }
 
 // places returns the columns and everything inside them.
@@ -443,6 +446,7 @@ var operands = []rule[operand]{
 		}
 		return operand{node: call(scalar(kStamp), f+"({0}, "+format+")", o.node)}, true
 	}},
+	{1, 22, "a function of a time", (*maker).timeFunction},
 }
 
 func dayFirst(s string) bool {

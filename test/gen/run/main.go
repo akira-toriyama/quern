@@ -25,6 +25,7 @@ func run() int {
 	flag.IntVar(&plan.Count, "n", 5000, "how many cases to make")
 	flag.IntVar(&plan.Shrink, "shrink", 10, "how many failures to make smaller and print (of a list: to print)")
 	flag.IntVar(&plan.Stops, "stops", 0, "how many cases that stop in quern alone to print")
+	flag.StringVar(&plan.Zone, "zone", oracle.Zone, "the time zone of the cases, such as UTC or America/New_York")
 	show := flag.Bool("print", false, "print the cases and run nothing")
 	list := flag.String("queries", "", "check the queries of this list instead of making cases")
 	flag.Parse()
@@ -32,7 +33,7 @@ func run() int {
 	if *list != "" {
 		var made []string
 		flag.Visit(func(f *flag.Flag) {
-			if slices.Contains([]string{"seed", "from", "n", "print"}, f.Name) {
+			if slices.Contains([]string{"seed", "from", "n", "print", "zone"}, f.Name) {
 				made = append(made, "-"+f.Name)
 			}
 		})
@@ -53,12 +54,17 @@ func run() int {
 		return 0
 	}
 
+	// TZ does not change the zone: DuckDB and quern are both given this one.
+	engine, err := compare.QuernIn(plan.Zone)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "run: no time zone %q: %v\n", plan.Zone, err)
+		return 2
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	start := time.Now()
 	var queries []*gen.Query
 	if *list != "" {
-		var err error
 		if queries, err = gen.ReadQueries(*list); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 2
@@ -73,7 +79,7 @@ func run() int {
 	if *list != "" {
 		report, err = gen.RunQueries(ctx, db, compare.QuernWarnings, queries, plan.Shrink, plan.Stops)
 	} else {
-		report, err = gen.Run(ctx, db, compare.QuernWarnings, plan)
+		report, err = gen.Run(ctx, db, engine, plan)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -82,7 +88,7 @@ func run() int {
 	if *list != "" {
 		fmt.Printf("%d queries of %s, in %s\n", len(queries), *list, time.Since(start).Round(time.Second))
 	} else {
-		fmt.Printf("%d cases, seed %d, from %d, in %s\n", plan.Count, plan.Seed, plan.From, time.Since(start).Round(time.Second))
+		fmt.Printf("%d cases, seed %d, from %d, zone %s, in %s\n", plan.Count, plan.Seed, plan.From, plan.Zone, time.Since(start).Round(time.Second))
 	}
 	report.Write(os.Stdout)
 	if report.Failed() {

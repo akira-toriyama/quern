@@ -293,11 +293,15 @@ func Export(ctx context.Context, db *oracle.DuckDB, c *Case) (string, error) {
 		Expect string         `json:"expect"`
 		DuckDB string         `json:"duckdb,omitempty"`
 		Error  string         `json:"error,omitempty"`
+		Zone   string         `json:"zone,omitempty"`
 	}{
 		Name:   fmt.Sprintf("generated-%d-%d", c.Seed, c.Index),
 		SQL:    c.SQL(),
 		Expect: "same",
 		Error:  c.Error,
+	}
+	if c.zone != oracle.Zone {
+		out.Zone = c.zone
 	}
 	in := *c.input
 	if in.shape == lines {
@@ -305,7 +309,7 @@ func Export(ctx context.Context, db *oracle.DuckDB, c *Case) (string, error) {
 	}
 	out.Input = jsontext.Value(in.json())
 
-	plain, err := db.Run(ctx, oracle.Query{JSON: in.json(), SQL: c.SQL()})
+	plain, err := db.Run(ctx, oracle.Query{JSON: in.json(), SQL: c.SQL(), Zone: c.zone})
 	if err != nil {
 		return "", err
 	}
@@ -313,7 +317,7 @@ func Export(ctx context.Context, db *oracle.DuckDB, c *Case) (string, error) {
 		differs := plain.Err == ""
 		if c.Error == "" {
 			// A listed difference may not show with this input.
-			right, err := db.Run(ctx, oracle.Query{JSON: in.json(), SQL: c.DuckDB()})
+			right, err := db.Run(ctx, oracle.Query{JSON: in.json(), SQL: c.DuckDB(), Zone: c.zone})
 			if err != nil {
 				return "", err
 			}
