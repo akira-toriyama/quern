@@ -22,6 +22,7 @@ func writeFile(t *testing.T, path, text string) {
 // list, a file anywhere, or the JSON itself, and quern and DuckDB get the same.
 func TestReadQueries(t *testing.T) {
 	dir := t.TempDir()
+	t.Chdir(dir) // the list is named from here, and DuckDB starts elsewhere
 	rows := `[{"id":1}]`
 	writeFile(t, filepath.Join(dir, "rows.json"), rows)
 	other := filepath.Join(t.TempDir(), "other.json")
@@ -39,7 +40,7 @@ func TestReadQueries(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			path := filepath.Join(dir, "list.json")
 			writeFile(t, path, c.list)
-			queries, err := ReadQueries(path)
+			queries, err := ReadQueries("list.json")
 			if err != nil {
 				t.Fatal(err)
 			}

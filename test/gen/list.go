@@ -78,9 +78,14 @@ func ReadQueries(path string) ([]*Query, error) {
 	if len(queries) == 0 {
 		return nil, fmt.Errorf("%s: the list has no query", path)
 	}
+	// DuckDB starts a relative path at the root of the repository, not here.
+	dir, err := filepath.Abs(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
 	files := map[string]string{}
 	for i, q := range queries {
-		if err := q.prepare(filepath.Dir(path), files); err != nil {
+		if err := q.prepare(dir, files); err != nil {
 			return nil, fmt.Errorf("query %d of %s: %w", i, path, err)
 		}
 	}
