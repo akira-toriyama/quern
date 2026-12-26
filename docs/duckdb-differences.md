@@ -300,7 +300,7 @@ quern   [{"id":"a","updated":"2026-12-16T17:10:00+09:00"},{"id":"b","updated":"2
   in SQL.
 - The value itself is not NULL. An empty object is printed as `{}`, and `meta is null` is false, as in DuckDB.
 - A place in such a value, as `meta.gh`, `tags[1]` or `tags[1].name`, is NULL in every row. A comparison of it with a
-  conversion is then NULL, and quern does not convert, as both do beside a column that is null in every row. DuckDB
+  conversion after it is NULL, and quern does not convert, as both do beside a column that is null in every row. DuckDB
   converts here, and stops at a row that fails.
 
 ```text
@@ -1134,6 +1134,8 @@ quern   [{"t":null}]
   left, so is a comparison with a written `null` or with a place in a column that is null in every row, as
   `x::date < null` and `x::date::varchar = nc.owner`. With the NULL on the left, quern does not compute the other side
   either.
+- A call that is NULL whatever the row is, because a field or an element among its arguments is null in every row, as
+  `contains(o.p, x::date::varchar)`, or because the pattern of a `like` is, as `x::date::varchar like nc`.
 - The condition that both sides of an `or` begin with, as `id = 'r1'` in
   `(id = 'r1' and d in (…)) or (id = 'r1' and id = 'r2')`. DuckDB takes it out in front of the `or`. The `in` is then
   the first side of the `or` that is left, and stops at the first element that is equal. quern keeps the condition as it
