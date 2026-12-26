@@ -98,6 +98,9 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。動く SQL の�
 - SQL の動きを変えたら、`go run ./test/gen/run -n 100000 -seed <数>` も流す。入力と SQL を作って quern と DuckDB に
   流し、直すべき違いを数える。`scripts/parity.sh` と CI が流すのは、seed 1 の 5,000 件だけ。数の読み方と、作らない形の
   理由は、package `test/gen` の doc comment にある。
+- 手で書いた query の一覧を DuckDB と比べるときは、`oracle.Run` を 1 本ずつ呼ぶ test を書かずに、
+  `go run ./test/gen/run -queries <一覧>` で流す。生成器と同じ分類で数え、違った query を出す。一覧の形は、package
+  `test/gen` の doc comment の「A list of queries」にある。
 - release は、glyph が書いた draft を publish して切る。tag は手で push しない: tag だけでは binary が作られない。
 - 本体の依存は 0 を保つ（cgo も使わない）。`go.mod` に `require` を足さない。
 - error は stderr に、payload だけを stdout に出す。

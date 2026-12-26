@@ -55,6 +55,15 @@ func (c Class) String() string {
 	}[c]
 }
 
+// name is the name of the class in a report: of a list if list is set, and else
+// of the cases that New made.
+func (c Class) name(list bool) string {
+	if list && c == Mistake {
+		return "mistake of the list"
+	}
+	return c.String()
+}
+
 // Verdict is the class of a case. Problem says what is wrong in a case that
 // fails the run: one that is ToFix, Unsupported or a Mistake.
 type Verdict struct {
@@ -91,16 +100,42 @@ func Check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case)
 	verdicts := make([]Verdict, len(cases))
 	for i, c := range cases {
 		got, _ := engine(strings.NewReader(queries[i].JSON), c.SQL())
-		verdicts[i] = judge(c, right[i], got)
+		verdicts[i] = judge(c.expect(), right[i], got)
 	}
 	return verdicts, nil
 }
 
-// judge compares what quern did with right, the result of DuckDB for c.DuckDB().
-func judge(c *Case, right *oracle.Result, got *compare.Output) Verdict {
+// expectation is what judge knows of a query besides the two results: what New
+// put into a case, or what a list says of a query.
+type expectation struct {
+	// err is the kind of the error that quern has to stop with, or "", and stops
+	// is the difference that lets DuckDB run the query then, or "".
+	err, stops string
+	// converts says that a conversion in the query may fail, which may stop
+	// either of the two.
+	converts bool
+	// listedStop returns the difference by which only one of the two stops at a
+	// conversion that fails: only quern if quern is set, else only DuckDB.
+	listedStop func(quern bool) string
+	// differs says that a listed difference applies.
+	differs bool
+	// ordered says that the query settles the order of the rows.
+	ordered bool
+}
+
+func (c *Case) expect() expectation {
+	return expectation{
+		err: c.Error, stops: c.stops, converts: c.Failing() != "", listedStop: c.listedStop,
+		differs: len(c.Differences()) > 0, ordered: c.Ordered(),
+	}
+}
+
+// judge compares what quern did with right, the result of DuckDB for the query in
+// the form for DuckDB.
+func judge(e expectation, right *oracle.Result, got *compare.Output) Verdict {
 	v := Verdict{Class: ToFix, Kind: got.Kind, Empty: right.Err == "" && len(right.Rows) == 0}
 	// A conversion that fails may stop either of the two, and no other error may.
-	open := c.Error == "" && c.Failing() != "" && got.Broken == ""
+	open := e.err == "" && e.converts && got.Broken == ""
 	converts := strings.HasPrefix(right.Err, "Conversion Error")
 	unsupported := "quern does not support the query\n" + got.Stderr
 	switch {
@@ -109,26 +144,26 @@ func judge(c *Case, right *oracle.Result, got *compare.Output) Verdict {
 	case open && converts && got.Kind == string(diag.Conversion):
 		v.Class = Same
 	case open && converts && got.Kind == "":
-		if v.Stop = c.listedStop(false); v.Stop != "" {
+		if v.Stop = e.listedStop(false); v.Stop != "" {
 			v.Class = Listed
 		} else {
 			v.Problem = "quern runs the query, and DuckDB stops to convert\n" + right.Err
 		}
 	case open && right.Err == "" && got.Kind == string(diag.Conversion):
-		if v.Class, v.Stop = QuernStops, c.listedStop(true); v.Stop != "" {
+		if v.Class, v.Stop = QuernStops, e.listedStop(true); v.Stop != "" {
 			v.Class = Listed
 		}
-	case right.Err != "" && c.Error == "":
+	case right.Err != "" && e.err == "":
 		v.Class, v.Problem = Mistake, "DuckDB refuses the query: "+right.Err
-	case right.Err == "" && c.Error != "" && c.stops == "":
-		v.Class, v.Problem = Mistake, "DuckDB runs the query, and the generator expected "+c.Error
+	case right.Err == "" && e.err != "" && e.stops == "":
+		v.Class, v.Problem = Mistake, "DuckDB runs the query, which expects the error "+e.err
 	case got.Broken != "":
 		v.Problem = "quern broke the contract of its output\n" + got.Broken
 	case got.Kind == string(diag.UnsupportedSyntax):
 		v.Class, v.Problem = Unsupported, unsupported
-	case c.Error != "" && got.Kind != c.Error:
-		v.Problem = "quern " + got.Did() + ", and the right answer is the error " + c.Error
-	case c.Error != "":
+	case e.err != "" && got.Kind != e.err:
+		v.Problem = "quern " + got.Did() + ", and the right answer is the error " + e.err
+	case e.err != "":
 		v.Class = Same
 		if right.Err == "" {
 			v.Class = Listed
@@ -136,12 +171,12 @@ func judge(c *Case, right *oracle.Result, got *compare.Output) Verdict {
 	case got.Kind != "":
 		v.Problem = "quern " + got.Did() + ", and DuckDB runs the query\n" + got.Stderr
 	default:
-		problem := compare.Results(right, got, c.Ordered())
+		problem := compare.Results(right, got, e.ordered)
 		switch {
 		case problem != "":
 			summary, _, _ := strings.Cut(problem, ":")
 			v.Problem = summary + "\n" + problem
-		case len(c.Differences()) > 0:
+		case e.differs:
 			v.Class = Listed
 		default:
 			v.Class = Same
