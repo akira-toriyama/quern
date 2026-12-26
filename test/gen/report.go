@@ -20,6 +20,9 @@ type Plan struct {
 	From, Count int
 	// Shrink is how many failures Run makes smaller and prints. It counts all.
 	Shrink int
+	// Stops is how many cases that stop in quern alone Run prints, first one of
+	// each form. It counts all.
+	Stops int
 }
 
 // Report is what Run counted.
@@ -38,8 +41,17 @@ type Report struct {
 	Partitions, Warnings int
 	// WrongPartitions and WrongWarnings are how many of them had a problem.
 	WrongPartitions, WrongWarnings int
-	// Failures describe the first cases that failed, in the order of their numbers.
-	Failures []string
+	// Failures describe the first cases that failed, in the order of their numbers,
+	// and Stopped the first that stop in quern alone.
+	Failures, Stopped []string
+
+	// list says that the queries came from a list, which has no Partition and no
+	// Dropped.
+	list bool
+}
+
+func newReport() *Report {
+	return &Report{Kinds: map[string]int{}, Problems: map[string]int{}, Stops: map[string]int{}}
 }
 
 // Failed reports that a case showed a mistake in quern or in this package.
@@ -50,11 +62,13 @@ func (r *Report) Failed() bool {
 // Write writes the counts and the failures.
 func (r *Report) Write(w io.Writer) {
 	for class, n := range r.Classes {
-		fmt.Fprintf(w, "%-24s %7d\n", Class(class), n)
+		fmt.Fprintf(w, "%-24s %7d\n", Class(class).name(r.list), n)
 	}
 	fmt.Fprintf(w, "%-24s %7d\n", "results without a row", r.Empty)
-	fmt.Fprintf(w, "%-24s %7d, %d wrong\n", "WHERE in three parts", r.Partitions, r.WrongPartitions)
-	fmt.Fprintf(w, "%-24s %7d, %d wrong\n", "warnings about NULL", r.Warnings, r.WrongWarnings)
+	if !r.list {
+		fmt.Fprintf(w, "%-24s %7d, %d wrong\n", "WHERE in three parts", r.Partitions, r.WrongPartitions)
+		fmt.Fprintf(w, "%-24s %7d, %d wrong\n", "warnings about NULL", r.Warnings, r.WrongWarnings)
+	}
 	for _, kind := range slices.Sorted(maps.Keys(r.Kinds)) {
 		fmt.Fprintf(w, "quern's error %-22s %7d\n", kind, r.Kinds[kind])
 	}
@@ -64,8 +78,8 @@ func (r *Report) Write(w io.Writer) {
 	for _, problem := range slices.SortedFunc(maps.Keys(r.Problems), func(a, b string) int { return r.Problems[b] - r.Problems[a] }) {
 		fmt.Fprintf(w, "%7d x %s\n", r.Problems[problem], problem)
 	}
-	for _, failure := range r.Failures {
-		fmt.Fprintf(w, "\n%s\n", failure)
+	for _, text := range slices.Concat(r.Failures, r.Stopped) {
+		fmt.Fprintf(w, "\n%s\n", text)
 	}
 }
 
@@ -77,62 +91,90 @@ type failure struct {
 	problem string
 }
 
-// Run makes the cases of the plan and checks them all. Each of its workers has a
-// DuckDB of its own, with one thread.
+// Run makes the cases of the plan and checks them all.
 func Run(ctx context.Context, db *oracle.DuckDB, engine Engine, plan Plan) (*Report, error) {
-	const perProcess = 1000
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	report := &Report{Kinds: map[string]int{}, Problems: map[string]int{}, Stops: map[string]int{}}
-	var failures []failure
-	var failed error
+	report := newReport()
+	var failures, stopped []failure
 	var mu sync.Mutex
-	starts := make(chan int)
-	var workers sync.WaitGroup
-	for range min(4, max(1, runtime.NumCPU()/2)) {
-		workers.Go(func() {
-			for start := range starts {
-				var cases []*Case
-				for i := start; i < min(start+perProcess, plan.From+plan.Count); i++ {
-					cases = append(cases, New(plan.Seed, i))
-				}
-				part, bad, err := check(ctx, db, engine, cases)
-				mu.Lock()
-				if err != nil {
-					if failed == nil {
-						failed = err
-					}
-					cancel()
-				} else {
-					report.add(part)
-					failures = append(failures, bad...)
-				}
-				mu.Unlock()
-			}
-		})
-	}
-	for start := plan.From; start < plan.From+plan.Count && ctx.Err() == nil; start += perProcess {
-		starts <- start
-	}
-	close(starts)
-	workers.Wait()
-	if failed != nil {
-		return nil, failed
-	}
-	if err := ctx.Err(); err != nil {
+	err := inParts(ctx, plan.From, plan.From+plan.Count, func(ctx context.Context, start, end int) error {
+		var cases []*Case
+		for i := start; i < end; i++ {
+			cases = append(cases, New(plan.Seed, i))
+		}
+		part, bad, stops, err := check(ctx, db, engine, cases)
+		if err != nil {
+			return err
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		report.add(part)
+		failures = append(failures, bad...)
+		stopped = append(stopped, stops...)
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 
-	slices.SortFunc(failures, func(a, b failure) int { return a.c.Index - b.c.Index })
-	for _, f := range pickFailures(failures, plan.Shrink) {
+	byNumber := func(a, b failure) int { return a.c.Index - b.c.Index }
+	slices.SortFunc(failures, byNumber)
+	for _, f := range firstOfEach(failures, plan.Shrink, failure.key) {
 		text, err := f.describe(ctx, db, engine)
 		if err != nil {
 			return nil, err
 		}
 		report.Failures = append(report.Failures, text)
 	}
+	slices.SortFunc(stopped, byNumber)
+	for _, f := range firstOfEach(stopped, plan.Stops, func(f failure) string { return f.c.Failing() }) {
+		report.Stopped = append(report.Stopped, f.describeStop(engine))
+	}
 	return report, nil
+}
+
+// inParts calls do for each part of the numbers from first up to end, of up to
+// perProcess numbers, in a few workers at a time. Each part is a process of
+// DuckDB, with one thread. inParts returns the first error, and starts no part
+// after it.
+func inParts(ctx context.Context, first, end int, do func(ctx context.Context, start, end int) error) error {
+	const perProcess = 1000
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var failed error
+	var once sync.Once
+	starts := make(chan int)
+	var workers sync.WaitGroup
+	for range min(4, max(1, runtime.NumCPU()/2)) {
+		workers.Go(func() {
+			for start := range starts {
+				if err := do(ctx, start, min(start+perProcess, end)); err != nil {
+					once.Do(func() { failed = err })
+					cancel()
+				}
+			}
+		})
+	}
+	for start := first; start < end && ctx.Err() == nil; start += perProcess {
+		starts <- start
+	}
+	close(starts)
+	workers.Wait()
+	if failed != nil {
+		return failed
+	}
+	return ctx.Err()
+}
+
+// count adds a verdict to the class, to the results without a row and to the
+// kinds of quern's errors.
+func (r *Report) count(v Verdict) {
+	r.Classes[v.Class]++
+	if v.Empty {
+		r.Empty++
+	}
+	if v.Kind != "" {
+		r.Kinds[v.Kind]++
+	}
 }
 
 func (r *Report) add(other *Report) {
@@ -155,22 +197,18 @@ func (r *Report) add(other *Report) {
 	r.WrongWarnings += other.WrongWarnings
 }
 
-func check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case) (*Report, []failure, error) {
+// check returns what it counted, the cases that failed and those that stop in
+// quern alone.
+func check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case) (*Report, []failure, []failure, error) {
 	verdicts, err := Check(ctx, db, engine, cases)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	report := &Report{Kinds: map[string]int{}, Problems: map[string]int{}, Stops: map[string]int{}}
-	var failures []failure
+	report := newReport()
+	var failures, stopped []failure
 	for i, c := range cases {
 		v := verdicts[i]
-		report.Classes[v.Class]++
-		if v.Empty {
-			report.Empty++
-		}
-		if v.Kind != "" {
-			report.Kinds[v.Kind]++
-		}
+		report.count(v)
 		if v.Class == ToFix || v.Class == Mistake || v.Class == Unsupported {
 			failures = append(failures, failure{c: c, verdict: v})
 			report.Problems[v.Class.String()+": "+v.summary()]++
@@ -178,6 +216,7 @@ func check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case)
 		}
 		if v.Class == QuernStops {
 			report.Stops[v.Class.String()+": "+c.Failing()]++
+			stopped = append(stopped, failure{c: c, verdict: v})
 			continue
 		}
 		if v.Stop != "" {
@@ -199,25 +238,38 @@ func check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case)
 			failures = append(failures, failure{c: c, problem: problem})
 		}
 	}
-	return report, failures, nil
+	return report, failures, stopped, nil
 }
 
-// pickFailures returns up to n of them, first one of each kind of problem.
-func pickFailures(failures []failure, n int) []failure {
-	var first, again []failure
+// firstOfEach returns up to n of the items, first one of each key, and then the
+// rest, each in the order they are given.
+func firstOfEach[T any](items []T, n int, key func(T) string) []T {
+	var first, again []T
 	seen := map[string]bool{}
-	for _, f := range failures {
-		about, _, _ := strings.Cut(f.problem, "\n")
-		key := about + f.verdict.summary() + f.verdict.Kind
-		if seen[key] {
-			again = append(again, f)
+	for _, item := range items {
+		if k := key(item); !seen[k] {
+			seen[k] = true
+			first = append(first, item)
 			continue
 		}
-		seen[key] = true
-		first = append(first, f)
+		again = append(again, item)
 	}
 	all := append(first, again...)
-	return all[:min(n, len(all))]
+	return all[:min(max(n, 0), len(all))]
+}
+
+// key is the kind of problem of a failure.
+func (f failure) key() string {
+	about, _, _ := strings.Cut(f.problem, "\n")
+	return about + f.verdict.summary() + f.verdict.Kind
+}
+
+// describeStop says where quern alone stopped and how to repeat it.
+func (f failure) describeStop(engine Engine) string {
+	c := f.c
+	got, _ := engine(strings.NewReader(c.Input()), c.SQL())
+	said, _, _ := strings.Cut(got.Stderr, "\n")
+	return fmt.Sprintf("case %d of seed %d: %s at %s: %s\n  sql    %s\n  input  %s\n", c.Index, c.Seed, f.verdict.Class, c.Failing(), said, c.SQL(), c.Input())
 }
 
 // describe makes the case smaller and says how to repeat it.

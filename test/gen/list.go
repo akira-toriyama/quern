@@ -1,0 +1,258 @@
+package gen
+
+import (
+	"bytes"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/akira-toriyama/quern/test/compare"
+	"github.com/akira-toriyama/quern/test/oracle"
+)
+
+// Query is a query of a list, which someone wrote instead of this package. Its
+// keys are those of a case of testdata/parity, so that a query can move there.
+type Query struct {
+	// Name may be left out.
+	Name string `json:"name,omitempty"`
+	// Input is the path of a file with the JSON if it is a string, and the JSON
+	// itself if it is anything else. A relative path starts at the directory of
+	// the list.
+	Input jsontext.Value `json:"input"`
+	SQL   string         `json:"sql"`
+	// Expect is "same", which it is if it is left out, or "differs: D-005" for a
+	// difference of docs/duckdb-differences.md. Then DuckDB or Error says what
+	// quern does, unless DuckDB gives the result of quern for the same SQL, or
+	// only one of the two stops to convert (D-029, D-038).
+	Expect string `json:"expect,omitempty"`
+	// DuckDB is the SQL that has the result of quern in DuckDB.
+	DuckDB string `json:"duckdb,omitempty"`
+	// Error is the kind of the error that quern has to stop with.
+	Error string `json:"error,omitempty"`
+
+	// json is the input itself, and path the file it is in, or "".
+	json, path string
+	// differs is the id in Expect, or "".
+	differs string
+}
+
+var differsForm = regexp.MustCompile(`^differs: (D-\d{3})$`)
+
+// ReadQueries reads a list: a JSON array of queries, or one query after another,
+// one on each line as `jq -c` writes them.
+func ReadQueries(path string) ([]*Query, error) {
+	text, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	dec := jsontext.NewDecoder(bytes.NewReader(text))
+	strict := json.RejectUnknownMembers(true)
+	var queries []*Query
+	if dec.PeekKind() == jsontext.KindBeginArray {
+		if err := json.UnmarshalDecode(dec, &queries, strict); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	for dec.PeekKind() == jsontext.KindBeginObject {
+		q := &Query{}
+		if err := json.UnmarshalDecode(dec, q, strict); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		queries = append(queries, q)
+	}
+	if token, err := dec.ReadToken(); err != io.EOF {
+		if err == nil {
+			err = fmt.Errorf("a %s at byte %d", token.Kind(), dec.InputOffset())
+		}
+		return nil, fmt.Errorf("%s: a list is an array of objects, or one object after another: %w", path, err)
+	}
+	if len(queries) == 0 {
+		return nil, fmt.Errorf("%s: the list has no query", path)
+	}
+	files := map[string]string{}
+	for i, q := range queries {
+		if err := q.prepare(filepath.Dir(path), files); err != nil {
+			return nil, fmt.Errorf("query %d of %s: %w", i, path, err)
+		}
+	}
+	return queries, nil
+}
+
+// prepare checks q and reads its input. files holds the inputs read already.
+func (q *Query) prepare(dir string, files map[string]string) error {
+	switch {
+	case q == nil:
+		return errors.New("it is null, and not an object")
+	case strings.TrimSpace(q.SQL) == "":
+		return errors.New("it has no sql")
+	}
+	switch q.Input.Kind() {
+	case jsontext.KindInvalid, jsontext.KindNull:
+		return errors.New("it has no input: a path, or the JSON itself")
+	case jsontext.KindString:
+		var path string
+		if err := json.Unmarshal(q.Input, &path); err != nil {
+			return err
+		}
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(dir, path)
+		}
+		text, ok := files[path]
+		if !ok {
+			read, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			text = string(read)
+			files[path] = text
+		}
+		q.json, q.path = text, path
+	default:
+		q.json = string(q.Input)
+	}
+	switch m := differsForm.FindStringSubmatch(q.Expect); {
+	case q.Expect == "" || q.Expect == "same":
+	case m == nil:
+		return fmt.Errorf("expect is %q: a list takes \"same\" or \"differs: D-005\", and the rest of what a case of testdata/parity takes belongs there", q.Expect)
+	default:
+		q.differs = m[1]
+	}
+	return nil
+}
+
+// oracle is q in the form for DuckDB.
+func (q *Query) oracle() oracle.Query {
+	sql := q.SQL
+	if q.DuckDB != "" {
+		sql = q.DuckDB
+	}
+	if q.path != "" {
+		return oracle.Query{Input: q.path, SQL: sql}
+	}
+	return oracle.Query{JSON: q.json, SQL: sql}
+}
+
+// expect says what the list says of q. Nothing says whether a conversion in it
+// fails, so each of the two may stop to convert, as in a case of New that has
+// one.
+func (q *Query) expect() expectation {
+	e := expectation{err: q.Error, converts: true, differs: q.differs != "", ordered: compare.EndsInOrderBy(q.SQL)}
+	if q.Error != "" {
+		e.stops = q.differs
+	}
+	e.listedStop = func(quern bool) string {
+		if quern && q.differs == "D-038" || !quern && q.differs == "D-029" {
+			return q.differs
+		}
+		return ""
+	}
+	return e
+}
+
+// listed is a query of a list that failed or that stopped in quern alone.
+type listed struct {
+	at      int
+	q       *Query
+	verdict Verdict
+	// said is the first line of quern's error, or "".
+	said string
+}
+
+// key groups what quern said, without names and values.
+func (l listed) key() string { return names.ReplaceAllString(l.said, "…") }
+
+// RunQueries checks the queries of a list as Run checks the cases that it makes:
+// up to a thousand at a time in each process of DuckDB. Partition and Dropped need
+// the parts of a query, which a list does not have. failures is how many of those
+// that fail RunQueries prints, first one of each kind of problem, and stops is how
+// many of those that stop in quern alone. The queries are printed as they are,
+// and not made smaller.
+func RunQueries(ctx context.Context, db *oracle.DuckDB, engine Engine, queries []*Query, failures, stops int) (*Report, error) {
+	report := newReport()
+	report.list = true
+	var bad, stopped []listed
+	var mu sync.Mutex
+	err := inParts(ctx, 0, len(queries), func(ctx context.Context, start, end int) error {
+		verdicts, err := CheckQueries(ctx, db, engine, queries[start:end])
+		if err != nil {
+			return err
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		for i, v := range verdicts {
+			report.count(v)
+			l := listed{at: start + i, q: queries[start+i], verdict: v}
+			switch {
+			case v.Class == ToFix || v.Class == Mistake || v.Class == Unsupported:
+				report.Problems[v.Class.name(true)+": "+v.summary()]++
+				bad = append(bad, l)
+			case v.Class == QuernStops:
+				got, _ := engine(strings.NewReader(l.q.json), l.q.SQL)
+				l.said, _, _ = strings.Cut(got.Stderr, "\n")
+				report.Stops[v.Class.String()+": "+l.key()]++
+				stopped = append(stopped, l)
+			case v.Stop != "":
+				report.Stops["listed as "+v.Stop]++
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	byNumber := func(a, b listed) int { return a.at - b.at }
+	slices.SortFunc(bad, byNumber)
+	for _, l := range firstOfEach(bad, failures, func(l listed) string { return l.verdict.summary() + l.verdict.Kind }) {
+		report.Failures = append(report.Failures, l.describe())
+	}
+	slices.SortFunc(stopped, byNumber)
+	for _, l := range firstOfEach(stopped, stops, listed.key) {
+		report.Stopped = append(report.Stopped, l.describe())
+	}
+	return report, nil
+}
+
+// CheckQueries runs the queries of a list on DuckDB and on quern, as Check runs
+// cases.
+func CheckQueries(ctx context.Context, db *oracle.DuckDB, engine Engine, queries []*Query) ([]Verdict, error) {
+	asked := make([]oracle.Query, len(queries))
+	for i, q := range queries {
+		asked[i] = q.oracle()
+	}
+	right, err := db.RunAll(ctx, asked)
+	if err != nil {
+		return nil, err
+	}
+	verdicts := make([]Verdict, len(queries))
+	for i, q := range queries {
+		got, _ := engine(strings.NewReader(q.json), q.SQL)
+		verdicts[i] = judge(q.expect(), right[i], got)
+	}
+	return verdicts, nil
+}
+
+// describe says what became of the query, and writes it as in the list.
+func (l listed) describe() string {
+	about := l.verdict.Problem
+	if l.verdict.Class == QuernStops {
+		about = l.said
+	}
+	name := ""
+	if l.q.Name != "" {
+		name = " (" + l.q.Name + ")"
+	}
+	q := *l.q
+	q.Input = q.Input.Clone()
+	_ = q.Input.Compact()
+	text, _ := json.Marshal(q)
+	return fmt.Sprintf("query %d%s: %s: %s\n  %s\n", l.at, name, l.verdict.Class.name(true), about, text)
+}
