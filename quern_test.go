@@ -84,16 +84,28 @@ func TestRun_ErrorsAreTyped(t *testing.T) {
 	}
 }
 
+// An input without rows has one warning: input-empty and input-null say that
+// there are no rows, so columns-unchecked comes only after an empty array.
 func TestRun_EmptyInputReturnsNoRowsAndWarnings(t *testing.T) {
-	result, err := Run(strings.NewReader(""), "select id from stdin", Options{})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if result.Rows != 0 {
-		t.Errorf("Rows = %d, want 0", result.Rows)
-	}
-	if len(result.Warnings) != 2 || result.Warnings[0].Kind != "input-empty" || result.Warnings[1].Kind != "columns-unchecked" {
-		t.Errorf("Warnings = %+v, want input-empty and columns-unchecked", result.Warnings)
+	for _, c := range []struct{ name, input, sql, want string }{
+		{"no bytes", "", "select id from stdin", "input-empty"},
+		{"null", "null", "select id from stdin", "input-null"},
+		{"null at a place", `{"tasks":null}`, "select id from stdin.tasks", "input-null"},
+		{"an empty array", "[]", "select id from stdin", "columns-unchecked"},
+		{"an empty array at a place", `{"tasks":[]}`, "select id from stdin.tasks", "columns-unchecked"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			result, err := Run(strings.NewReader(c.input), c.sql, Options{})
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if result.Rows != 0 {
+				t.Errorf("Rows = %d, want 0", result.Rows)
+			}
+			if len(result.Warnings) != 1 || string(result.Warnings[0].Kind) != c.want {
+				t.Errorf("Warnings = %+v, want one %s", result.Warnings, c.want)
+			}
+		})
 	}
 }
 

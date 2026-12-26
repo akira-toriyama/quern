@@ -1,5 +1,15 @@
 {
   "inputs": {
+    "forms": [
+      {
+        "id": 1,
+        "seen": "16.12.2026 10:30"
+      },
+      {
+        "id": 2,
+        "seen": "30.11.2026 09:00"
+      }
+    ],
     "texts": [
       {
         "id": "1",
@@ -76,6 +86,16 @@
         "kind": "conversion",
         "message": "row 1 of the input: in day, the string '20/12/2026' cannot be converted to DATE. A cast reads YYYY-MM-DD, and strptime reads any other form, as in strptime(day, '%d/%m/%Y')",
         "hint": "select try_cast(day as date) from stdin"
+      }
+    },
+    {
+      "name": "cast-to-a-time-in-another-form",
+      "input": "forms",
+      "sql": "select id, seen::timestamp from stdin",
+      "error": {
+        "kind": "conversion",
+        "message": "row 1 of the input: in seen, the string '16.12.2026 10:30' cannot be converted to TIMESTAMP. A cast reads YYYY-MM-DD hh:mm:ss, and strptime reads any other form, as in strptime(seen, '%d.%m.%Y %H:%M')",
+        "hint": "select id, try_cast(seen as timestamp) from stdin"
       }
     },
     {

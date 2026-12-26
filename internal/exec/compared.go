@@ -15,8 +15,9 @@ import (
 )
 
 // compared reports the comparisons and the sort keys that worked on dates or
-// numbers as text (diag.ComparedAsText). It never guesses the format of a date:
-// it says that the column is a text, and how a query names the format.
+// numbers as text (diag.ComparedAsText). It never chooses the format of a date:
+// it says that the column is a text, and how a query names the format, with an
+// example in the form of the texts (formatLike).
 //
 // There is a warning only if this run may have got another answer because of it.
 // `=` and IN have none: a value that is written in another way is not found, and
@@ -482,7 +483,7 @@ func (c compiler) warning(found count, with []*textual, a answers) *diag.Warning
 			constant = "'YYYY-MM-DD'"
 		}
 		w.Message += " The answer can be wrong" + found.String() +
-			" To compare dates, name their format: " + c.beside(t, withFormat(name), constant) + anyFormat
+			" To compare dates, name their format: " + c.beside(t, withFormat(name), constant) + anyFormat(t.unread(found.text, a.rows))
 		return w
 	}
 	if stop := c.stops(with); stop != nil {
@@ -794,9 +795,35 @@ func (n *count) String() string {
 
 func withFormat(name string) string { return "strptime(" + name + ", '…')" }
 
-// anyFormat ends a sentence with a format. It is an example: quern does not choose
-// one, because 01/02/2026 does not say which part is the month.
-const anyFormat = ", with a format such as '%d/%m/%Y'."
+// anyFormat ends a sentence with a format in the form of texts. It is an example:
+// quern does not choose one, because 01/02/2026 does not say which part is the
+// month.
+func anyFormat(texts iter.Seq[string]) string {
+	format, ok := formatLike(texts)
+	if !ok {
+		format = exampleFormat
+	}
+	return ", with a format such as '" + format + "'."
+}
+
+// unread are the texts of the column that a cast does not read as a date, first
+// the one that a message shows: those that need the format.
+func (t *textual) unread(shown string, rows inputRows) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		if _, reads := dateText.read(shown, t.zone); !reads && !yield(shown) {
+			return
+		}
+		for _, row := range rows {
+			v, err := t.column(row)
+			if err != nil || v.IsNull() {
+				continue
+			}
+			if _, reads := dateText.read(v.Str(), t.zone); !reads && !yield(v.Str()) {
+				return
+			}
+		}
+	}
+}
 
 // sortedAsText returns the warning for a sort key that is a text of the input, or
 // nil.
@@ -808,13 +835,18 @@ func (c compiler) sortedAsText(key plan.SortKey, list *plan.Project, rows inputR
 	if err != nil {
 		return nil
 	}
+	texts := func(yield func(string) bool) {
+		for _, row := range rows {
+			if v, err := column(row); err == nil && !v.IsNull() && !yield(v.Str()) {
+				return
+			}
+		}
+	}
 	n := 0
 	as, before, after := textOrder(func(yield func(string) bool) {
-		for _, row := range rows {
-			if v, err := column(row); err == nil && !v.IsNull() {
-				if n++; !yield(v.Str()) {
-					return
-				}
+		for text := range texts {
+			if n++; !yield(text) {
+				return
 			}
 		}
 	}, c.run.zone)
@@ -834,7 +866,7 @@ func (c compiler) sortedAsText(key plan.SortKey, list *plan.Project, rows inputR
 	if as == numberText {
 		w.Hint = "try_cast(" + name + " as double)"
 	} else {
-		w.Message += " To sort by date, name the format: " + withFormat(name) + anyFormat
+		w.Message += " To sort by date, name the format: " + withFormat(name) + anyFormat(texts)
 	}
 	return w
 }

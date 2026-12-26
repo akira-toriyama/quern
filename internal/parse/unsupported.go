@@ -89,7 +89,8 @@ var ownSyntax = map[string][2]string{
 
 // What to do instead, for more than one construct.
 const (
-	insideAnother = "run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). If it needs the rows of the outer one, " + elsewhere
+	insideAnother = innerFirst + ". If it needs the rows of the outer one, " + elsewhere
+	innerFirst    = "run the inner query first, and write its result into the outer one, as in id in ('a', 'b')"
 	datePart      = "date_part('year', due) takes the same part, and year(due) is another way to write it"
 	rowOfValues   = "compare the columns one by one, as in id = 'a' and lane = 'ready'"
 	timeSpan      = "write the date itself, as in due < '2026-12-31'"

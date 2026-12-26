@@ -132,7 +132,8 @@ const (
 	// InputNull: the input is only null, which counts as no rows.
 	InputNull WarningKind = "input-null"
 	// ColumnsUnchecked: the input has no rows, so its columns are unknown and
-	// nothing checked the names in the query.
+	// nothing checked the names in the query. It does not follow InputEmpty or
+	// InputNull, which say that there are no rows.
 	ColumnsUnchecked WarningKind = "columns-unchecked"
 
 	// About the rows that a condition dropped or kept.

@@ -122,6 +122,46 @@ func TestCompared(t *testing.T) {
 	}
 }
 
+// formRows has dates in other forms than that of 22/12/2026.
+const formRows = `[
+{"id":1,"short":"26-12-16","clock":"16/12/2026 10:30","us":"01/02/2026","word":"16 Dec 2026"},
+{"id":2,"short":"26-11-30","clock":"30/11/2026 09:00","us":"12/13/2026","word":"30 Nov 2026"},
+{"id":3,"short":"27-01-05","clock":"05/01/2027 23:59","us":"11/30/2026","word":"5 Jan 2027"}
+]`
+
+// The example of a format has the form of the texts, and else is '%d/%m/%Y'.
+func TestCompared_FormatOfTheTexts(t *testing.T) {
+	for _, tt := range []struct {
+		name, sql string
+		want      warning
+	}{
+		{"a year of two digits", "select id from stdin where short > '2026-12-01'", warning{"short > '2026-12-01'",
+			"short is a text, so short > '2026-12-01'" + asDates + " The answer can be wrong in 3 rows. The first is row 1 of the input, with '26-12-16'." +
+				" To compare dates, name their format: strptime(short, '…') > '2026-12-01', with a format such as '%y-%m-%d'.",
+			nil, ""}},
+		{"a time behind the date", "select id from stdin where clock > '2026-12-01'", warning{"clock > '2026-12-01'",
+			"clock is a text, so clock > '2026-12-01'" + asDates + " The answer can be wrong in 3 rows. The first is row 1 of the input, with '16/12/2026 10:30'." +
+				" To compare dates, name their format: strptime(clock, '…') > '2026-12-01', with a format such as '%d/%m/%Y %H:%M'.",
+			nil, ""}},
+		{"the order of dates with a time", "select id from stdin order by clock", warning{"clock",
+			"clock is a text, so ORDER BY clock" + sortedDates + " '05/01/2027 23:59' is before '30/11/2026 09:00'." +
+				" To sort by date, name the format: strptime(clock, '…'), with a format such as '%d/%m/%Y %H:%M'.",
+			nil, ""}},
+		{"the order of dates with the month first", "select id from stdin order by us", warning{"us",
+			"us is a text, so ORDER BY us" + sortedDates + " '01/02/2026' is before '12/13/2026'." +
+				" To sort by date, name the format: strptime(us, '…'), with a format such as '%m/%d/%Y'.",
+			nil, ""}},
+		{"a month in words", "select id from stdin where word > '2026-12-01'", warning{"word > '2026-12-01'",
+			"word is a text, so word > '2026-12-01'" + asDates + " The answer can be wrong in 3 rows. The first is row 1 of the input, with '16 Dec 2026'." +
+				" To compare dates, name their format: strptime(word, '…') > '2026-12-01'" + format,
+			nil, ""}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			expect(t, tt.sql, warned(t, formRows, tt.sql, diag.ComparedAsText), tt.want)
+		})
+	}
+}
+
 // Queries over the same rows that compare no numbers or dates as text, or for which
 // that makes no difference.
 func TestCompared_NoDifference(t *testing.T) {

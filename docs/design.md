@@ -314,7 +314,8 @@ Decided on 2026-12-18, and confirmed on 2026-12-22 by [measuring DuckDB 2.0.1](d
 - Only ISO dates are [read as dates](duckdb-differences.md#d-014-only-iso-dates-are-read-as-dates) (2026-12-22). For any
   other form the query names the format: `strptime(d, '%d/%m/%Y')`. There is no flag for it. If such dates are
   compared as text, the [warning](#warnings) `compared-as-text` says how a query names a format. quern does not choose
-  one, because `01/02/2026` does not say which part is the month (2026-12-23).
+  one, because `01/02/2026` does not say which part is the month (2026-12-23). The example of a format in the warning
+  has the form of the values, such as `%y-%m-%d` for `26-12-16`, and reads them (2026-12-27).
 
 ## Schema
 
@@ -432,7 +433,7 @@ decided, and come with the SQL that they are about: for `count(*)` over one obje
 |---|---|
 | `input-empty` | Standard input held no bytes |
 | `input-null` | The input is only `null`, which counts as no rows |
-| `columns-unchecked` | The input has no rows, so nothing checked the names in the query |
+| `columns-unchecked` | The input has no rows, so nothing checked the names in the query. Not after `input-empty` or `input-null`: those say that there are no rows, and one cause has one warning (2026-12-27) |
 | `rows-dropped-by-null` | A condition was NULL and [dropped rows](#rows-that-a-null-drops) that were probably meant to stay |
 | `no-rows-matched` | No row met the condition. The message has the values that the columns do hold. |
 | `compared-as-text` | A column of texts was sorted, or compared with a number or a date in quotes, and as numbers or dates the answer can be another one |

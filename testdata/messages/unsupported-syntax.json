@@ -289,6 +289,42 @@
       }
     },
     {
+      "name": "query-in-from-that-stops-too",
+      "input": "tasks",
+      "sql": "select column_name from (describe stdin)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query inside a query in this version: run the inner query first, and the outer one on its result. After that, quern cannot describe a table (DESCRIBE) in this version: select * from stdin limit 1 shows the columns, with a value of each"
+      }
+    },
+    {
+      "name": "query-in-the-select-list-that-stops-too",
+      "input": "tasks",
+      "sql": "select id, (select list(column_name) from (describe stdin)) as keys from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query inside a query in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). After that, quern cannot run a query inside a query in this version: run the inner query first, and the outer one on its result. After that, quern cannot describe a table (DESCRIBE) in this version: select * from stdin limit 1 shows the columns, with a value of each. If the inner query needs the rows of the outer one, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "query-in-in-that-stops-too",
+      "input": "tasks",
+      "sql": "select id from stdin where id in (select lane || title from stdin)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query inside a query in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). After that, quern cannot join texts with || in this version: concat(a, b) joins texts, but leaves out a NULL where || gives NULL. With it: select concat(lane, title) from stdin. If the inner query needs the rows of the outer one, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "exists-that-stops-too",
+      "input": "tasks",
+      "sql": "select id from stdin where exists (select 1 from (describe stdin))",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query inside a query (EXISTS) in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). After that, quern cannot run a query inside a query in this version: run the inner query first, and the outer one on its result. After that, quern cannot describe a table (DESCRIBE) in this version: select * from stdin limit 1 shows the columns, with a value of each. If the inner query needs the rows of the outer one, use jq or DuckDB"
+      }
+    },
+    {
       "name": "count",
       "input": "tasks",
       "sql": "select count(*) from stdin where lane = 'ready'",
@@ -1299,7 +1335,7 @@
       "sql": "select id, extract(HOUR from updated::timestamp) from stdin",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot take a part out of a date (EXTRACT) in this version: date_part('year', due) takes the same part, and year(due) is another way to write it"
+        "message": "quern cannot take a part out of a date (EXTRACT) in this version: date_part('hour', updated::timestamp) takes the same part"
       }
     },
     {
