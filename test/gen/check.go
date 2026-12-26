@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/akira-toriyama/quern"
+	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/test/compare"
 	"github.com/akira-toriyama/quern/test/oracle"
@@ -121,6 +122,10 @@ type expectation struct {
 	differs bool
 	// ordered says that the query settles the order of the rows.
 	ordered bool
+	// sorted is the query of a list that DuckDB runs, if it has an ORDER BY that
+	// sortedBy reads: rows with the same keys may then be in any order. It is nil
+	// for a case of New, whose last key differs in every row.
+	sorted *ast.Query
 }
 
 func (c *Case) expect() expectation {
@@ -171,7 +176,10 @@ func judge(e expectation, right *oracle.Result, got *compare.Output) Verdict {
 	case got.Kind != "":
 		v.Problem = "quern " + got.Did() + ", and DuckDB runs the query\n" + got.Stderr
 	default:
-		problem := compare.Results(right, got, e.ordered)
+		problem := compare.Results(right, got, e.ordered && e.sorted == nil)
+		if problem == "" && e.ordered && e.sorted != nil {
+			problem = inOrder(e.sorted, right, got)
+		}
 		switch {
 		case problem != "":
 			summary, _, _ := strings.Cut(problem, ":")
