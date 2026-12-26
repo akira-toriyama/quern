@@ -70,7 +70,8 @@ Decided on 2026-12-16, except where a date is given.
   paths of `jq` (`.[0].title`) wait until someone asks for them. They could be told apart by the first
   character, because no SQL statement starts with `.` or `[`. Only following a path would be added, not the
   filters and pipes of `jq`.
-- **It is one binary**, and it should start about as fast as `jq` (median 31 ms, measured on 2026-12-16).
+- **It is one binary**, and it should start about as fast as `jq` (median 31 ms, measured on 2026-12-16). It does:
+  [Speed](#speed).
 - **The SQL engine is a library.** Other commands can call it without the command line.
 - **A schema is optional.** JSON without one, such as the output of `gh --json`, works too.
 - **It is neutral to every producer of JSON** (2026-12-22). No code looks at the name, the keys or the output of one
@@ -217,8 +218,8 @@ Claude Code needs five things from it, and an output choice is judged by them:
   form of DuckDB.
 - The form does not depend on whether stdout is a terminal.
 - `--short` cuts each long cell to a fixed number of characters and ends it with `…`. It never drops a row: that
-  is what `LIMIT` is for. Nothing is cut without `--short`. The width is 40 characters until it is measured on
-  real output.
+  is what `LIMIT` is for. Nothing is cut without `--short`. The width is
+  [40 characters](#the-width-of---short) (2026-12-26).
 - Output without a header, CSV and drawn tables wait until someone asks for them.
 
 ### stderr: everything else
@@ -235,6 +236,28 @@ is longer than about 30,000, so a line after the rows would not be seen.
 | `still reading after 10 s: 12.0 MB so far; …` | The input has not ended after 10 seconds |
 
 Everything else is one line of JSON (2026-12-23): a [warning](#warnings) or an [error](#errors).
+
+### The width of `--short`
+
+Measured on 2026-12-26 on real JSON: a task board of 1,931 tasks (`furrow ls`, `epic ls`, `search` and `next` with
+`--json`) and `gh pr list --json` (51 pull requests). A character is a code point.
+
+| Width | `select id, title` over 578 open tasks | `select *` over 1,931 tasks | Cells of JSON that it cuts there |
+|---|---|---|---|
+| 30 | 22,385 characters | 321,329 | 769 |
+| **40** | **27,789** | **345,921** | **541** |
+| 50 | 32,592 | 367,991 | 370 |
+| 60 | 36,694 | 386,307 | 241 |
+| none | 49,578 | 482,465 | 0 |
+
+- **It keeps the values that a first look reads whole.** Ids have 6 characters, lanes at most 11, times 20, a list of
+  labels at most 37, a branch name at most 29 and a list of one repository about 25.
+- **It cuts the text.** 94% of the titles of tasks are longer than 40 (median 80), and at 60 still 74% are, so no
+  width keeps them. 40 keeps the part of a title before its first ` — ` in a third of them.
+- **A wider cut loses the point.** Beyond about 30,000 characters Claude Code shows only the start of an output. At 40,
+  the id and title of every open task stay under that; at 50 they do not.
+- What 40 gives up: a list of two repositories has 49 characters, so 14% of the lists of repositories are cut, and so
+  are long lists of ids.
 
 ## Silent traps
 
@@ -410,6 +433,30 @@ decided, and come with the SQL that they are about: for `count(*)` over one obje
 | `no-rows-matched` | No row met the condition. The message has the values that the columns do hold. |
 | `compared-as-text` | A column of texts was sorted, or compared with a number or a date in quotes, and as numbers or dates the answer can be another one |
 | `clipped` | `--short` cut cells |
+
+## Speed
+
+Measured on 2026-12-26 for v0.1.0 on an Apple silicon Mac, against `jq` 1.8.2. Each run is the whole command, with
+stdout to `/dev/null`.
+
+Start-up: quern and `jq` take turns, 200 runs each. The median, and the 10th and 90th percentiles.
+
+| Input | Query | quern | `jq` |
+|---|---|---|---|
+| 2 rows | `select a from stdin`, `.[].a` | 10.5 ms (6.9–17.2) | 11.1 ms (7.2–17.6) |
+| 1 task, 7 KB | `select id, title … where lane = …` | 9.6 ms (6.3–16.1) | 10.5 ms (6.6–15.9) |
+| 578 tasks, 356 KB | `select id, lane … where lane = 'ready'` | 14.2 ms (9.1–35.8) | 23.5 ms (15.9–52.1) |
+| 1,931 tasks, 1.2 MB | the same | 15.2 ms (10.4–25.5) | 40.5 ms (29.6–69.4) |
+
+100 MB of rows (333,749 objects of 10 keys, made up), every id printed. The median of 3 runs: time, CPU time and the
+peak memory footprint of `/usr/bin/time -l`.
+
+| Input | quern | `jq` | DuckDB 2.0.1 |
+|---|---|---|---|
+| An array: `select id from stdin`, `.[].id` | 0.44 s, 0.37 s, 82 MB | 2.05 s, 1.46 s, 799 MB | 1.19 s, 0.78 s, 171 MB |
+| `{"items": […]}`: `select id from stdin.items`, `.items[].id` | 0.39 s, 0.36 s, 81 MB | 2.36 s, 1.53 s, 800 MB | 15.76 s, 2.66 s, 668 MB |
+
+DuckDB read the second with `select unnest(items).id`.
 
 ## DuckDB in the tests
 
