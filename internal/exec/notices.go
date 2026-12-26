@@ -22,8 +22,10 @@ type facts struct {
 	// passed is the number of rows for which the WHERE was true: more than
 	// len(kept) where a side of HAVING, which is tested with it, dropped a row.
 	passed int
-	// order is the ORDER BY, or nil.
-	order *plan.Sort
+	// order is the ORDER BY, or nil. distinct are the rows of the input that
+	// SELECT DISTINCT kept, which ORDER BY sorts, or nil.
+	order    *plan.Sort
+	distinct []int
 	// matched is Result.Matched, and rows the number of rows of the result. The
 	// two differ in a query with a LIMIT, and from len(kept) in one that groups.
 	matched, rows int
@@ -39,7 +41,7 @@ type facts struct {
 func (r *run) facts(rows int) *facts {
 	return &facts{
 		query: r.query, in: r.in,
-		where: r.where, kept: r.kept, null: r.null, passed: r.passed, order: r.order,
+		where: r.where, kept: r.kept, null: r.null, passed: r.passed, order: r.order, distinct: r.distinct,
 		matched: r.matched, rows: rows, shown: r.shown,
 		run: r,
 	}

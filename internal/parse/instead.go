@@ -3,7 +3,6 @@ package parse
 import (
 	"errors"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/akira-toriyama/quern/internal/ast"
@@ -200,49 +199,6 @@ func (p *parser) entries(from, to int) [][2]int {
 	return found
 }
 
-// distinctRows is the error for SELECT DISTINCT. word is the token DISTINCT.
-func (p *parser) distinctRows(word token) *diag.Error {
-	if p.peekAt(1).is("on") {
-		return cannot(word.span, "keep one row for each value (DISTINCT ON)",
-			elsewhere+". The rows of each value are next to each other if the query sorts by it")
-	}
-	const what = "leave out the rows that repeat (DISTINCT)"
-	parts := p.parts(0, len(p.tokens)-1)
-	all := diag.Span{Offset: word.span.Offset, Length: p.peekAt(1).span.Offset - word.span.Offset}
-	leftIn := func() *diag.Error {
-		return cannot(word.span, what, p.orElse(elsewhere, "This leaves them in", p.rewrite(all, "")))
-	}
-	if _, ok := parts["order"]; ok || parts["select"][1] == 0 {
-		return leftIn()
-	}
-	if _, ok := parts["group"]; ok {
-		return leftIn()
-	}
-	if _, ok := parts["having"]; ok {
-		return leftIn()
-	}
-	_, q, err := read(joined("select", p.text(p.at+1, parts["select"][1])), known{}, p.nested+1)
-	if err != nil {
-		return leftIn()
-	}
-	// The values as they are written, without their aliases.
-	var by []string
-	for i, item := range q.Select {
-		switch item.Expr.(type) {
-		case *ast.Star:
-			return leftIn()
-		case *ast.ColumnRef:
-			at := item.Expr.Pos()
-			by = append(by, q.Text[at.Offset:at.End()])
-		default:
-			by = append(by, strconv.Itoa(i+1))
-		}
-	}
-	sql := joined("select", p.text(p.at+1, parts["select"][1]), p.clauseText(parts, "from"), p.clauseText(parts, "where"),
-		"order by", strings.Join(by, ", "))
-	return cannot(word.span, what, p.orElse(elsewhere, "This leaves them in, next to each other", sql))
-}
-
 // combined is the error for UNION, EXCEPT and INTERSECT, the token at which the
 // first query ends.
 func (p *parser) combined(word token) *diag.Error {
@@ -374,29 +330,6 @@ func (p *parser) fetch(t token) *diag.Error {
 		return err.WithHint(p.rewrite(t.span.Cover(only.span), "limit "+count))
 	}
 	return err
-}
-
-// orderByAll is the error for ORDER BY ALL, whose ALL is next. The places of the
-// columns say the same, if the select list shows how many there are.
-func (p *parser) orderByAll(q *ast.Query, all token) *diag.Error {
-	err := cannot(all.span, "sort by all the columns at once (ORDER BY ALL)", "write them one by one, as in order by 1, 2")
-	p.next()
-	how := p.end
-	for t := p.peek(); t.is("asc") || t.is("desc") || t.is("nulls") || t.is("first") || t.is("last"); t = p.peek() {
-		p.next()
-	}
-	direction := p.sql[how:p.end]
-	var places []string
-	for i, item := range q.Select {
-		if _, star := item.Expr.(*ast.Star); star {
-			return err
-		}
-		places = append(places, strconv.Itoa(i+1)+direction)
-	}
-	if places == nil {
-		return err
-	}
-	return err.WithHint(p.rewrite(p.since(all.span.Offset), strings.Join(places, ", ")))
 }
 
 // otherQuantifier is the error for a comparison with ANY, SOME or ALL that is not

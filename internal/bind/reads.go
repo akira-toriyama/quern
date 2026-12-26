@@ -65,7 +65,9 @@ func newReads(q *ast.Query, table string) *reads {
 		r.expr(item.Expr)
 	}
 	for _, o := range q.OrderBy {
-		r.expr(o.Expr)
+		if _, all := o.Expr.(*ast.Star); !all { // ORDER BY ALL reads the select list
+			r.expr(o.Expr)
+		}
 	}
 	r.exprs(q.GroupBy...)
 	for _, x := range []ast.Expr{q.Where, q.Having, q.Limit, q.Offset} {

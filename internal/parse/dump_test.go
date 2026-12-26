@@ -17,7 +17,11 @@ func dump(q *ast.Query) string {
 	for _, item := range q.Select {
 		items = append(items, dumpExpr(item.Expr)+dumpAlias(item.Alias))
 	}
-	out := []string{"select " + strings.Join(items, ", ")}
+	distinct := ""
+	if q.Distinct {
+		distinct = "distinct "
+	}
+	out := []string{"select " + distinct + strings.Join(items, ", ")}
 	if q.From != nil {
 		out = append(out, "from "+dumpPath(append([]ast.Ident{q.From.Name}, q.From.Place...))+dumpAlias(q.From.Alias))
 	}

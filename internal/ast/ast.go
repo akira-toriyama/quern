@@ -22,8 +22,10 @@ type Query struct {
 	Span diag.Span
 	// Text is the SQL as given. Every Span in the tree indexes into it.
 	Text string
-	// Select is never empty.
-	Select []SelectItem
+	// Select is never empty. Distinct is SELECT DISTINCT, which leaves out the
+	// rows of the result that repeat.
+	Select   []SelectItem
+	Distinct bool
 	// From is the one table the query reads, or nil when FROM is absent.
 	From *TableRef
 	// Where is the condition after WHERE, or nil.
@@ -35,7 +37,10 @@ type Query struct {
 	GroupByAll bool
 	Grouping   diag.Span
 	// Having is the condition after HAVING, or nil.
-	Having  Expr
+	Having Expr
+	// OrderBy are the entries of ORDER BY. ORDER BY ALL is one entry whose Expr is
+	// a Star, as DuckDB reads it: it sorts by every column of the result, the
+	// first one first, with its direction and its NULLS.
 	OrderBy []OrderItem
 	// Limit and Offset are the expressions after LIMIT and OFFSET, or nil.
 	Limit  Expr
@@ -101,7 +106,8 @@ type Expr interface {
 }
 
 // Star is `*` or `table.*` in the select list, with the columns that EXCLUDE
-// leaves out of it, or nil. An excluded column is a name, or a dotted run of
+// leaves out of it, or nil. In ORDER BY it is the ALL of ORDER BY ALL, without a
+// Table and an Exclude. An excluded column is a name, or a dotted run of
 // names as in a ColumnRef. No two of them are spelled the same, but `id` and
 // `ID` can be: whether they are one column is the binder's question, because an
 // input can have both keys. DuckDB refuses to exclude one column twice.

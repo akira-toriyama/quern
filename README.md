@@ -55,7 +55,7 @@ are not the same:
    - A value that the query does not change is printed as the input wrote it: `12.50` stays `12.50`.
    - `tags[0]` and `lane in 'ready'` are errors. DuckDB returns NULL for the first, and for the second it looks for the
      lane inside the text `ready`.
-2. **quern cannot run all of the SQL yet.** It filters, sorts and prints. It does not count, group, unnest or join.
+2. **quern cannot run all of the SQL yet.** It filters, sorts, counts, groups and prints. It does not unnest or join.
    `quern --help` lists what it can run. All other SQL of DuckDB stops with `unsupported-syntax` and never gives another
    result.
 3. **quern is not a database.** It reads one input into memory, opens no files and has no tables of its own.
@@ -65,7 +65,7 @@ are not the same:
 
 ## When quern fits
 
-- Use quern to pick, filter and sort values in JSON whose keys you know, such as the output of `gh --json`.
+- Use quern to pick, filter, sort and count values in JSON whose keys you know, such as the output of `gh --json`.
 - Use `jq` to search JSON whose shape you do not know, to change one part of a document, or to build nested JSON.
 - Use DuckDB for SQL that quern cannot run, for files, and for inputs that do not fit into memory.
 

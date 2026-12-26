@@ -38,11 +38,13 @@
 //
 // # The order of the operators
 //
-// From the input: Scan, Filter (WHERE), Sort (ORDER BY), Limit, Project. The
-// Project is below the Limit where DuckDB computes the select list for every row
-// before it cuts, so that a conversion error in a row that the result leaves out
-// stops the query too: with an ORDER BY, and with an OFFSET unless LIMIT is below
-// limitFirst.
+// From the input: Scan, Filter (WHERE), DistinctRows (SELECT DISTINCT), Sort
+// (ORDER BY), Limit, Project. The Project is below the Limit where DuckDB
+// computes the select list for every row before it cuts, so that a conversion
+// error in a row that the result leaves out stops the query too: with an ORDER
+// BY, and with an OFFSET unless LIMIT is below limitFirst. DistinctRows computes
+// the select list for every row in any case, as DuckDB does, and the Project
+// computes it again for the rows that are kept.
 //
 // A query that groups its rows has an Aggregate above the Filter of WHERE, and a
 // Filter for HAVING above that. Sort, Limit and Project then read the groups.
@@ -59,6 +61,7 @@ package bind
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -108,7 +111,7 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 		b.from = textOf(q.Text, q.From.Name.Span.Cover(place[len(place)-1].Span))
 	}
 	if b.groups(q) {
-		b.agg = &grouping{all: q.GroupByAll, made: map[*plan.Column]bool{}}
+		b.agg = &grouping{all: q.GroupByAll, made: map[*plan.Column]bool{}, fields: map[*plan.Column]bool{}}
 		if err := b.groupBy(q); err != nil {
 			return nil, nil, err
 		}
@@ -167,9 +170,24 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 			rows = &plan.Filter{Input: rows, Cond: after, Having: true}
 		}
 	}
+	var distinct *plan.DistinctRows
+	if q.Distinct {
+		distinct = &plan.DistinctRows{Input: rows}
+		for _, item := range items {
+			distinct.Values = append(distinct.Values, item.Expr)
+		}
+		rows = distinct
+	}
 	rows, err := b.sorted(q, rows, items)
 	if err != nil {
 		return nil, nil, err
+	}
+	if sort, ok := rows.(*plan.Sort); ok && distinct != nil {
+		for _, key := range sort.Keys {
+			if !slices.Contains(distinct.Values, key.Expr) {
+				distinct.Computed = append(distinct.Computed, key.Expr)
+			}
+		}
 	}
 	if rows, err = b.limited(q, rows, items); err != nil {
 		return nil, nil, err
@@ -333,9 +351,10 @@ func (b *binder) selectItem(item ast.SelectItem) ([]plan.Item, error) {
 	if item.Alias != nil {
 		name = item.Alias.Name
 		b.outputs = append(b.outputs, output{name: name, isAlias: true, expr: open, written: item.Expr})
-	} else if col, ok := x.(*plan.Column); ok && col.Span == item.Expr.Pos() && isName(item.Expr) {
+	} else if col, ok := x.(*plan.Column); ok && col.Span == item.Expr.Pos() && isName(item.Expr) && (b.agg == nil || !b.agg.fields[col]) {
 		// Behind an alias, the column has the span of the place where the alias
-		// was given, and the name is the alias as written.
+		// was given, and the name is the alias as written. A group that is a field
+		// keeps the name that label gives it, as the field does.
 		// As in DuckDB, a column written in another case has its own name as an alias.
 		b.outputs = append(b.outputs, output{name: col.Name, isAlias: name != col.Name, expr: x})
 		name = col.Name

@@ -326,42 +326,6 @@
       }
     },
     {
-      "name": "distinct",
-      "input": "tasks",
-      "sql": "select distinct lane from stdin",
-      "try": [
-        "select lane from stdin order by lane"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot leave out the rows that repeat (DISTINCT) in this version: use jq or DuckDB. This leaves them in, next to each other: select lane from stdin order by lane"
-      }
-    },
-    {
-      "name": "distinct-in-an-order",
-      "input": "tasks",
-      "sql": "select distinct lane, n from stdin order by n",
-      "try": [
-        "select lane, n from stdin order by n"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot leave out the rows that repeat (DISTINCT) in this version: use jq or DuckDB. This leaves them in: select lane, n from stdin order by n"
-      }
-    },
-    {
-      "name": "distinct-star",
-      "input": "tasks",
-      "sql": "select distinct * from stdin",
-      "try": [
-        "select * from stdin"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot leave out the rows that repeat (DISTINCT) in this version: use jq or DuckDB. This leaves them in: select * from stdin"
-      }
-    },
-    {
       "name": "distinct-on",
       "input": "tasks",
       "sql": "select distinct on (lane) lane, id from stdin",
@@ -783,16 +747,6 @@
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern cannot look at every depth of a JSON (json_tree) in this version: use jq, whose .. does it, or DuckDB"
-      }
-    },
-    {
-      "name": "order-by-all",
-      "input": "tasks",
-      "sql": "select lane, id from stdin order by all desc",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot sort by all the columns at once (ORDER BY ALL) in this version: write them one by one, as in order by 1, 2",
-        "hint": "select lane, id from stdin order by 1 desc, 2 desc"
       }
     },
     {
