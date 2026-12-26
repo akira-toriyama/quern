@@ -155,9 +155,14 @@ func operandsOf(t *testing.T, call *ast.Call, columns map[string]callColumn) (*F
 			continue
 		}
 		args[i].Type, vals[i] = callArgument(t, arg, columns)
-		if _, ok := arg.(*ast.ColumnRef); ok {
+		switch arg.(type) {
+		case *ast.ColumnRef:
 			args[i].Inferred = true
-		} else {
+		case *ast.Cast:
+			// As the binder has it: a cast is no literal, and one of a NULL is NULL
+			// before any row.
+			args[i].Null = vals[i].IsNull()
+		default:
 			args[i].Const = &vals[i]
 		}
 	}
@@ -190,6 +195,15 @@ func evalOperands(t *testing.T, f *Func, args []Operand, vals []value.Value) (va
 	return v, impl.Result, err
 }
 
+// castTypes are the types that a cast in these tests converts to.
+var castTypes = map[ast.TypeKind]value.Type{
+	ast.TypeVarchar:     value.VarcharType,
+	ast.TypeDate:        value.DateType,
+	ast.TypeTime:        value.TimeType,
+	ast.TypeTimestamp:   value.TimestampType,
+	ast.TypeTimestampTZ: value.TimestampTZType,
+}
+
 func callArgument(t *testing.T, e ast.Expr, columns map[string]callColumn) (value.Type, value.Value) {
 	t.Helper()
 	switch e := e.(type) {
@@ -203,6 +217,20 @@ func callArgument(t *testing.T, e ast.Expr, columns map[string]callColumn) (valu
 		typ, v := callArgument(t, e.X, columns)
 		v, typ = value.NegateLiteral(v, typ)
 		return typ, v
+	case *ast.Cast:
+		to, ok := castTypes[e.Type.Kind]
+		if !ok {
+			t.Fatalf("no cast to %s in these tests", e.Type.Digits)
+		}
+		from, v := callArgument(t, e.X, columns)
+		if from.Kind == value.KindStringLiteral {
+			from = value.VarcharType
+		}
+		v, err := value.Cast(v, from, to, callZone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return to, v
 	case *ast.Literal:
 		switch e.Kind {
 		case ast.LiteralNull:

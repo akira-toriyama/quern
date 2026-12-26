@@ -262,13 +262,17 @@ func bindDateTrunc(name string) func([]Operand) (*Impl, error) {
 			return nil, notTime(name, call, args, 1)
 		}
 		of := args[1].Type
-		u := newUnit(name, args[0], of, func(u unit) bool { return u.divides(of.Kind) })
 		impl := &Impl{Params: []value.Type{value.VarcharType, of}, Result: of}
 		if of.Kind != value.KindTimestampTZ {
+			impl.Result = value.TimestampType
+		}
+		if null := nullCall(args, impl); null != nil {
+			return null, nil
+		}
+		u := newUnit(name, args[0], of, func(u unit) bool { return u.divides(of.Kind) })
+		if u.err != nil && of.Kind != value.KindTimestampTZ {
 			// DuckDB looks at the unit of the others before any row.
-			if impl.Result = value.TimestampType; u.err != nil {
-				return nil, u.err
-			}
+			return nil, u.err
 		}
 		impl.Scalar = func(args Args) (value.Value, error) {
 			vals, err := present(args)
@@ -302,6 +306,11 @@ func bindDatePart(name string) func([]Operand) (*Impl, error) {
 			return nil, notTime(name, call, args, 1)
 		}
 		of := args[1].Type
+		// DuckDB declares a DOUBLE, and makes it a BIGINT for a unit only when it
+		// binds the call.
+		if null := nullCall(args, &Impl{Params: []value.Type{value.VarcharType, of}, Result: value.DoubleType}); null != nil {
+			return null, nil
+		}
 		u := newUnit(name, args[0], of, func(u unit) bool { return u.isPartOf(of.Kind) })
 		if u.err != nil {
 			return nil, u.err

@@ -196,13 +196,13 @@ func bindStrftime(args []Operand) (*Impl, error) {
 	}
 	impl := &Impl{Params: []value.Type{of, of}, Result: value.VarcharType}
 	impl.Params[format] = value.VarcharType
+	if null := nullCall(args, impl); null != nil {
+		return null, nil
+	}
 	zoned := of.Kind == value.KindTimestampTZ && at == 0
 	var fixed *Format
 	var wrong error
 	switch c := args[format].Const; {
-	case args[format].Type.Kind == value.KindNull || c != nil && c.IsNull():
-		impl.Scalar = alwaysNull
-		return impl, nil
 	case c != nil:
 		if fixed, wrong = parseFormat("strftime", c.Str()); wrong != nil && !zoned {
 			return nil, wrong
@@ -245,7 +245,7 @@ func bindStrptime(name string, args []Operand, parse func(*Format, string) (valu
 	}
 	format := args[1].Const
 	switch {
-	case format == nil && args[1].Type.Kind != value.KindNull:
+	case format == nil && args[1].Type.Kind != value.KindNull && !args[1].Null:
 		return nil, diag.Errorf(diag.TypeMismatch, "the format of %s has to be a string in the query, because it decides the type of the result: %s", name, want)
 	case format == nil || format.IsNull():
 		impl.Scalar = func(Args) (value.Value, error) { return value.Null, nil }
