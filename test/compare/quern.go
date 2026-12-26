@@ -22,12 +22,26 @@ func Quern(input io.Reader, sql string) *Output {
 
 // QuernWarnings is Quern with the warnings of the query.
 func QuernWarnings(input io.Reader, sql string) (out *Output, warnings []quern.Warning) {
+	return quernIn(input, sql, zone())
+}
+
+// QuernIn returns QuernWarnings for the time zone of this name, in which DuckDB
+// then has to run too (oracle.Query.Zone).
+func QuernIn(name string) (func(input io.Reader, sql string) (*Output, []quern.Warning), error) {
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return nil, err
+	}
+	return func(input io.Reader, sql string) (*Output, []quern.Warning) { return quernIn(input, sql, loc) }, nil
+}
+
+func quernIn(input io.Reader, sql string, loc *time.Location) (out *Output, warnings []quern.Warning) {
 	defer func() {
 		if cause := recover(); cause != nil {
 			out, warnings = &Output{Broken: fmt.Sprintf("it panics: %v", cause)}, nil
 		}
 	}()
-	res, err := quern.Run(input, sql, quern.Options{Zone: zone()})
+	res, err := quern.Run(input, sql, quern.Options{Zone: loc})
 	if err != nil {
 		failed, ok := errors.AsType[*quern.Error](err)
 		if !ok {

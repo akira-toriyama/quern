@@ -23,6 +23,9 @@ type Plan struct {
 	// Stops is how many cases that stop in quern alone Run prints, first one of
 	// each form. It counts all.
 	Stops int
+	// Zone is the time zone in which DuckDB runs the queries, or "" for
+	// oracle.Zone. The engine has to run quern in the same one.
+	Zone string
 }
 
 // Report is what Run counted.
@@ -99,7 +102,9 @@ func Run(ctx context.Context, db *oracle.DuckDB, engine Engine, plan Plan) (*Rep
 	err := inParts(ctx, plan.From, plan.From+plan.Count, func(ctx context.Context, start, end int) error {
 		var cases []*Case
 		for i := start; i < end; i++ {
-			cases = append(cases, New(plan.Seed, i))
+			c := New(plan.Seed, i)
+			c.zone = plan.Zone
+			cases = append(cases, c)
 		}
 		part, bad, stops, err := check(ctx, db, engine, cases)
 		if err != nil {

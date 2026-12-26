@@ -13,6 +13,8 @@ type Case struct {
 	// Error is the kind of the error that quern has to stop with, or "".
 	Error string
 
+	// zone is the time zone of the query, or "" for oracle.Zone.
+	zone  string
 	input *input
 	query *query
 	// bad is what quern has to stop at if there is an Error, and stops is the
@@ -421,6 +423,14 @@ func (g *maker) spoil(c *Case) {
 				return o.kind() == kText || o.kind() == kList && o.node.typ.elem.kind != kNull
 			})
 			return mistake{op(primaryLevel, scalar(kNull), "{0}[0]", []int{primaryLevel}, o.node), "zero-index", "D-005"}, ok
+		}},
+		{1, 8, "a function of a time", func(g *maker) (mistake, bool) {
+			n, err, ok := g.timeMistake()
+			return mistake{n, err, ""}, ok
+		}},
+		{1, 3, "a function of a time, in a row", func(g *maker) (mistake, bool) {
+			n, err, ok := g.rowMistake(c.query, c.Failing() != "")
+			return mistake{n, err, ""}, ok
 		}},
 		{1, 2, "a list without parentheses", func(g *maker) (mistake, bool) {
 			o, ok := g.words()
