@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"math/rand/v2"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -29,8 +30,9 @@ var dateTimeUnits = strings.Fields(`year quarter month week day hour minute seco
 	isoyear yearweek decade century millennium era epoch julian timezone timezone_hour timezone_minute`)
 
 // moments returns instants, as texts that every cast reads: the edges of the
-// calendar, times around each change of the clocks in the zone, and random ones.
-func moments(t *testing.T, zone string) []string {
+// calendar, times around each change of the clocks in the zone that DuckDB has
+// too, and random ones.
+func moments(t *testing.T, db *oracle.DuckDB, zone string) []string {
 	t.Helper()
 	loc, err := time.LoadLocation(zone)
 	if err != nil {
@@ -52,18 +54,66 @@ func moments(t *testing.T, zone string) []string {
 	for range 150 {
 		out = append(out, between(day(1), day(1800)).Format(layout), between(day(1800), day(1970)).Format(layout), between(day(1970), day(2050)).Format(layout))
 	}
-	// The databases of the two agree on the past.
+	var changes []time.Time
 	for at := time.Date(1850, 1, 1, 0, 0, 0, 0, loc); at.Year() < 2020; {
 		_, next := at.ZoneBounds()
 		if next.IsZero() {
 			break
 		}
 		if next.Year() < 1970 || next.Year() > 2005 || next.Year()%7 == 0 {
-			for _, off := range [...]time.Duration{-25 * time.Hour, -time.Hour, -30 * time.Minute, -time.Microsecond, 0, 29 * time.Minute, 59 * time.Minute, 61 * time.Minute, 26 * time.Hour} {
-				out = append(out, next.Add(off).UTC().Format(layout))
-			}
+			changes = append(changes, next)
 		}
 		at = next
+	}
+	for _, next := range sharedChanges(t, db, zone, changes) {
+		for _, off := range [...]time.Duration{-25 * time.Hour, -time.Hour, -30 * time.Minute, -time.Microsecond, 0, 29 * time.Minute, 59 * time.Minute, 61 * time.Minute, 26 * time.Hour} {
+			out = append(out, next.Add(off).UTC().Format(layout))
+		}
+	}
+	return out
+}
+
+// sharedChanges returns the changes of the clocks in the zone at which DuckDB has
+// the offsets that Go has, just before and at the change. The time zone database
+// of Go comes from the machine, or else from Go itself, and that of DuckDB from
+// its build, so the two can be of different versions. The tzdata 2026d of macOS
+// and the database of Go 1.27.5 end the summer time of America/Sao_Paulo a day
+// earlier in 1965 and an hour earlier in 1966 than DuckDB 2.0.1 does (measured
+// on 2026-12-27). A calculation near such a change would compare the two
+// databases, and not quern with DuckDB.
+func sharedChanges(t *testing.T, db *oracle.DuckDB, zone string, changes []time.Time) []time.Time {
+	t.Helper()
+	if len(changes) == 0 { // DuckDB finds no columns in []
+		return nil
+	}
+	const layout = "2006-01-02 15:04:05.999999+00"
+	rows := make([]string, len(changes))
+	for i, next := range changes {
+		// The first character keeps the columns texts in DuckDB, which reads a time
+		// after a minus as a time before the year 1.
+		rows[i] = fmt.Sprintf(`{"b":"x%s","a":"x%s"}`, next.Add(-time.Microsecond).UTC().Format(layout), next.UTC().Format(layout))
+	}
+	q := oracle.Query{
+		JSON: "[" + strings.Join(rows, ",\n") + "]",
+		SQL:  "select date_part('timezone', substr(b, 2)::timestamptz) as ob, date_part('timezone', substr(a, 2)::timestamptz) as oa from stdin",
+		Zone: zone,
+	}
+	duck, err := db.Run(t.Context(), q)
+	if err != nil || duck.Err != "" {
+		t.Fatalf("DuckDB: %v %s", err, duck.Err)
+	}
+	if len(duck.Rows) != len(changes) {
+		t.Fatalf("DuckDB gives %d rows, want %d", len(duck.Rows), len(changes))
+	}
+	var out []time.Time
+	for i, next := range changes {
+		_, before := next.Add(-time.Microsecond).Zone()
+		_, after := next.Zone()
+		if string(duck.Rows[i][0]) == strconv.Itoa(before) && string(duck.Rows[i][1]) == strconv.Itoa(after) {
+			out = append(out, next)
+		} else {
+			t.Logf("%s: DuckDB has the offsets %s and %s around %s, and Go %d and %d", zone, duck.Rows[i][0], duck.Rows[i][1], next.UTC().Format(layout), before, after)
+		}
 	}
 	return out
 }
@@ -183,7 +233,7 @@ func TestDateTime(t *testing.T) {
 	})
 	for _, zone := range dateTimeZones {
 		c := comparer{db, zone}
-		times := moments(t, zone)
+		times := moments(t, db, zone)
 		var rows, pairs []string
 		random := rand.New(rand.NewPCG(3, 4)) // #nosec G404 -- the same pairs in every run
 		for i, text := range times {
