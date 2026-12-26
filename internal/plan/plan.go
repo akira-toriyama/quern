@@ -105,9 +105,11 @@ type AggCall struct {
 // Computed are expressions that are computed for every row of the input, and
 // whose values are then left: the keys of the ORDER BY above, which sorts the
 // rows that are kept by what the keys are in them. DuckDB computes a key that is
-// no item for every row, and takes its value in the first row of each set
-// (src/execution/physical_plan/plan_distinct.cpp of DuckDB 2.0.1), so a value
-// that does not convert stops the query in any row.
+// no item for every row, and takes its value in one row of each set with
+// first() (src/execution/physical_plan/plan_distinct.cpp of DuckDB 2.0.1): the
+// first row when one thread reads the input, and it can be another one when
+// several do (D-007 in docs/duckdb-differences.md). A value that does not
+// convert stops the query in any row.
 type DistinctRows struct {
 	Input    Node
 	Values   []Expr
