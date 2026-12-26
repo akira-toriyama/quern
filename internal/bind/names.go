@@ -261,8 +261,8 @@ func (b *binder) alias(name ast.Ident) (plan.Expr, error) {
 func (b *binder) lastAlias(name ast.Ident, is func(alias string) bool) (plan.Expr, error) {
 	for _, item := range b.later {
 		if !b.src.Open && item.Alias != nil && is(item.Alias.Name) {
-			if !slices.ContainsFunc(b.outputs, func(o output) bool { return o.isAlias && is(o.name) }) {
-				// No earlier item has the alias, so another name for it would not help.
+			if !slices.ContainsFunc(b.outputs, func(o output) bool { return o.isAlias && value.EqualName(o.name, name.Name) }) {
+				// No earlier item has the alias in any case, so another name for it would not help.
 				err := b.missing(name)
 				err.Message += fmt.Sprintf(". Only the items after the one with the alias %q can use that alias", item.Alias.Name)
 				return nil, err
