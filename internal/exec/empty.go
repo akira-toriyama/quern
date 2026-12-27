@@ -16,25 +16,77 @@ import (
 // empty reports which condition matched nothing, when no row passed
 // (diag.NoRowsMatched). That is not the same as a result without rows: count(*)
 // gives one row for no input, and LIMIT 0 none for all of it.
+//
+// Below a GROUP BY that is the WHERE, then the sides of HAVING that read what the
+// query groups by, which are tested before the rows are grouped, and then the rest
+// of HAVING, over the groups.
 func empty(f *facts) []diag.Warning {
-	if f.where == nil {
-		return nil
+	if f.where != nil && f.passed == 0 {
+		return f.ofNoRows(unmatched(f.run, "row", f.where, f.in.Rows, f.passed))
 	}
-	return unmatched(f.run, f.where, f.in.Rows, f.passed)
+	if f.grouped != nil && f.agg != nil && len(f.aggIn.vals) == 0 {
+		cond := f.grouped.Grouped
+		if f.grouped.Having {
+			cond = f.grouped.Cond
+		}
+		rows := make([][]value.Value, len(f.toGroup))
+		for i, at := range f.toGroup {
+			rows[i] = f.in.Rows[at]
+		}
+		return f.ofNoRows(unmatched(f.run, "row", &plan.Filter{Input: f.grouped.Input, Cond: cond}, rows, 0))
+	}
+	if f.having != nil {
+		return unmatched(f.run, "group", f.having, f.groups, f.havingKept)
+	}
+	return nil
 }
 
-// unmatched says why a filter kept none of the rows that it read. There is a
+// ofNoRows begins the first warning with what the aggregates are, if the query
+// aggregates all rows and no row is left: the result still has its one row, so
+// the number of rows does not show it.
+func (f *facts) ofNoRows(out []diag.Warning) []diag.Warning {
+	if len(out) == 0 || f.agg == nil || len(f.agg.Groups) > 0 || len(f.agg.Calls) == 0 || f.having != nil && f.havingKept == 0 {
+		return out
+	}
+	const most = 3
+	c := f.run.quiet(f.agg.Input)
+	var parts []string
+	for i, call := range f.agg.Calls {
+		if i == most {
+			parts = append(parts, fmt.Sprintf("%d more", len(f.agg.Calls)-most))
+			break
+		}
+		v, err := call.Impl.Aggregate().Result()
+		if err != nil {
+			return out
+		}
+		shown := "NULL"
+		if !v.IsNull() {
+			shown = (&valueCounts{typ: call.Impl.Result, zone: c.run.zone}).literal(v)
+		}
+		parts = append(parts, c.quoted(call.Span)+" is "+shown)
+	}
+	list := strings.Join(parts, ", ")
+	if n := len(parts); n > 1 {
+		list = strings.Join(parts[:n-1], ", ") + " and " + parts[n-1]
+	}
+	out[0].Message = "No row is left to aggregate, so " + list + " in the one row of the result. " + out[0].Message
+	return out
+}
+
+// unmatched says why a filter kept none of the rows that it read, which are
+// rows of the input or groups (unit). There is a
 // warning for each condition between the ANDs that is true for no row, with the
 // values that its columns do have. If each of them is true for some row, there is
 // one warning, with the number of rows for each.
 //
 // A condition is computed for every row here, so also for those that another one
 // had dropped. A row for which that fails does not match.
-func unmatched(r *run, filter *plan.Filter, rows [][]value.Value, kept int) []diag.Warning {
+func unmatched(r *run, unit string, filter *plan.Filter, rows [][]value.Value, kept int) []diag.Warning {
 	if kept > 0 || len(rows) == 0 {
 		return nil
 	}
-	s := &search{c: r.quiet(filter.Input), rows: rows}
+	s := &search{c: r.quiet(filter.Input), rows: rows, unit: unit}
 	conds := chain(filter.Cond, plan.And)
 	counts := make([]int, len(conds))
 	for i, cond := range conds {
@@ -87,6 +139,9 @@ func chain(e plan.Expr, op plan.LogicOp) []plan.Expr {
 type search struct {
 	c    compiler
 	rows [][]value.Value
+	// unit is what a row of rows is to the reader: "row", or "group" above a
+	// GROUP BY.
+	unit string
 }
 
 // count returns for how many rows a condition is true.
@@ -116,14 +171,14 @@ func (s *search) apart(whole plan.Expr, conds []plan.Expr, counts []int) diag.Wa
 	var parts, columns []string
 	for i, cond := range conds {
 		if i < most {
-			parts = append(parts, fmt.Sprintf("%s (%s)", s.c.quoted(cond.Pos()), many(counts[i], "row")))
+			parts = append(parts, fmt.Sprintf("%s (%s)", s.c.quoted(cond.Pos()), many(counts[i], s.unit)))
 		}
 		columns = append(columns, s.c.columns(cond)...)
 	}
 	if more := len(conds) - most; more > 0 {
 		parts = append(parts, fmt.Sprintf("%d more", more))
 	}
-	return s.warning(whole, "Every condition matches some row, but no row matches all of them: "+strings.Join(parts, ", ")+".", columns)
+	return s.warning(whole, "Every condition matches some "+s.unit+", but no "+s.unit+" matches all of them: "+strings.Join(parts, ", ")+".", columns)
 }
 
 func (s *search) warning(cond plan.Expr, message string, columns []string) diag.Warning {
@@ -148,10 +203,10 @@ func (s *search) missed(cond plan.Expr) diag.Warning {
 		// titles of 40 characters stay below it.
 		steps = 400_000_000
 	)
-	message := []string{"No row matches " + s.c.quoted(cond.Pos()) + "."}
+	message := []string{"No " + s.unit + " matches " + s.c.quoted(cond.Pos()) + "."}
 	subjects := s.subjects(cond)
 	if len(subjects) == 0 {
-		message[0] = "No row matches " + s.c.quoted(cond.Pos()) + ", which is " + s.always(cond) + " whatever the row is."
+		message[0] = "No " + s.unit + " matches " + s.c.quoted(cond.Pos()) + ", which is " + s.always(cond) + " whatever the " + s.unit + " is."
 	}
 	var about, candidates []string
 	var swaps []swap
@@ -352,6 +407,7 @@ func written(e plan.Expr) plan.Expr {
 // valueCounts are the different values of a subject.
 type valueCounts struct {
 	subject *subject
+	unit    string
 	// typ is the type of the values, and as the one in which they are compared.
 	typ, as value.Type
 	zone    *value.Zone
@@ -370,7 +426,7 @@ type valueCount struct {
 }
 
 func (s *search) tally(sub *subject) *valueCounts {
-	t := &valueCounts{subject: sub, typ: sub.expr.Type(), as: sub.compared.Type(), zone: s.c.run.zone, rows: len(s.rows)}
+	t := &valueCounts{subject: sub, typ: sub.expr.Type(), as: sub.compared.Type(), zone: s.c.run.zone, rows: len(s.rows), unit: s.unit}
 	if sub.elems {
 		t.typ, t.as = elementType(t.typ), elementType(t.as)
 	}
@@ -435,21 +491,21 @@ func (t *valueCounts) String() string {
 	}
 	switch {
 	case t.failed == t.rows:
-		return name + " cannot be computed for any row."
+		return name + " cannot be computed for any " + t.unit + "."
 	case t.nulls == t.rows && t.subject.elems:
-		return name + " has no element in any row."
+		return name + " has no element in any " + t.unit + "."
 	case t.nulls == t.rows:
-		return name + " is NULL in every row."
+		return name + " is NULL in every " + t.unit + "."
 	}
 	var parts []string
 	if len(t.values) > 0 {
 		parts = append(parts, t.list())
 	}
 	if t.nulls > 0 {
-		parts = append(parts, null+" in "+many(t.nulls, "row"))
+		parts = append(parts, null+" in "+many(t.nulls, t.unit))
 	}
 	if t.failed > 0 {
-		parts = append(parts, "cannot be computed for "+many(t.failed, "row"))
+		parts = append(parts, "cannot be computed for "+many(t.failed, t.unit))
 	}
 	return name + " " + strings.Join(parts, ", and ") + "."
 }
@@ -473,7 +529,7 @@ func (t *valueCounts) list() string {
 			switch {
 			case byRows[0].rows == 1: // so is every other one
 			case i == 0:
-				text += " (" + many(c.rows, "row") + ")"
+				text += " (" + many(c.rows, t.unit) + ")"
 			default:
 				text += fmt.Sprintf(" (%d)", c.rows)
 			}
@@ -694,7 +750,7 @@ func (s *search) ilike(e *plan.Like) (says []string, instead []swap) {
 		last := words[len(words)-1]
 		instead = []swap{{diag.Span{Offset: e.Span.Offset + last[0], Length: last[1] - last[0]}, "ilike"}}
 	}
-	return []string{"Without regard to upper and lower case, it matches " + many(n, "row") + "."}, instead
+	return []string{"Without regard to upper and lower case, it matches " + many(n, s.unit) + "."}, instead
 }
 
 // swap is another text for a part of the query.

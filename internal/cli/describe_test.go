@@ -97,7 +97,7 @@ func TestProcess_Describe(t *testing.T) {
 		{"a board", tasks, []string{"--describe"}, "places: 15 (read 4 rows)\n", tasksPlaces},
 		{"a board, with the place stdin after the flag", tasks, []string{"--describe", "stdin"}, "places: 15 (read 4 rows)\n", tasksPlaces},
 		{"an envelope with its place", envelope, []string{"stdin.tasks", "--describe"}, "places: 15 (read 4 rows)\n", tasksPlaces},
-		{"an envelope without it", envelope, []string{"--describe"}, "places: 18 (read 1 row)\n", append([]string{
+		{"an envelope without it", envelope, []string{"--describe"}, "places: 18 (read 1 row; the 4 objects inside may be the rows: quern --describe stdin.tasks)\n", append([]string{
 			"total\tBIGINT\t1\t0\t0\t0\t4 (1)\t",
 			"tasks\tSTRUCT[]\t1\t0\t0\t0\t\t",
 			"tasks[]\tSTRUCT\t4\t0\t0\t0\t\t",

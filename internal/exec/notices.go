@@ -32,6 +32,24 @@ type facts struct {
 	// shown are the rows of the input that the rows of the result were made from, in
 	// the order of the result: the ones that a LIMIT left of kept.
 	shown []int
+	// grouped is the filter over the input that tests sides of HAVING, which read
+	// what the query groups by, and toGroup the rows of the input that reached them.
+	grouped *plan.Filter
+	toGroup []int
+	// agg is the GROUP BY or the aggregate over all rows, or nil. aggIn are the rows
+	// that it read, groupOf has the group of each, and first the row of the input
+	// that each group first had (noRow for a group without a row).
+	agg     *plan.Aggregate
+	aggIn   rows
+	groupOf []int
+	first   []int
+	// having is the filter over the groups, or nil. groups are the rows that it
+	// read, havingNull those for which it was NULL, and havingKept the number that
+	// it kept.
+	having     *plan.Filter
+	groups     [][]value.Value
+	havingNull []int
+	havingKept int
 
 	run *run
 }
@@ -43,6 +61,9 @@ func (r *run) facts(rows int) *facts {
 		query: r.query, in: r.in,
 		where: r.where, kept: r.kept, null: r.null, passed: r.passed, order: r.order, distinct: r.distinct,
 		matched: r.matched, rows: rows, shown: r.shown,
+		grouped: r.grouped, toGroup: r.toGroup,
+		agg: r.agg, aggIn: r.aggIn, groupOf: r.groupOf, first: r.first,
+		having: r.having, groups: r.groups, havingNull: r.havingNull, havingKept: r.havingKept,
 		run: r,
 	}
 }
@@ -50,7 +71,7 @@ func (r *run) facts(rows int) *facts {
 // notices runs once, when the rows of the result are known.
 func notices(f *facts) []diag.Warning {
 	var out []diag.Warning
-	for _, notice := range [...]func(*facts) []diag.Warning{dropped, compared, empty} {
+	for _, notice := range [...]func(*facts) []diag.Warning{dropped, compared, empty, aggregated} {
 		out = append(out, notice(f)...)
 	}
 	return out

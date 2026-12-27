@@ -121,6 +121,23 @@ type run struct {
 	// order, or nil.
 	distinct []int
 	shown    []int
+	// grouped is the filter over the scan that tests sides of HAVING
+	// (plan.Filter.Grouped, or Cond where Having is set), and toGroup the rows of
+	// the input that reached those sides: the ones for which the WHERE was true.
+	grouped *plan.Filter
+	toGroup []int
+	// agg is the plan.Aggregate, with the rows that it read and the group of each.
+	// first is the row of the input that each group first had, or noRow.
+	agg     *plan.Aggregate
+	aggIn   rows
+	groupOf []int
+	first   []int
+	// having is the filter over the groups, the groups that it read, those for
+	// which it was NULL, and how many it kept.
+	having     *plan.Filter
+	groups     [][]value.Value
+	havingNull []int
+	havingKept int
 	// ofQuery are the errors of constants, which are not about a row.
 	ofQuery []error
 	// failedInRow says that the error of the run came up while a row was computed
@@ -178,7 +195,7 @@ func (r *run) filter(n *plan.Filter) (rows, error) {
 		}
 		cond = eitherFalse(where, grouped)
 	}
-	var kept, null []int
+	var kept, null, toGroup []int
 	passed := 0
 	for i, row := range in.vals {
 		v, err := cond(row)
@@ -187,6 +204,7 @@ func (r *run) filter(n *plan.Filter) (rows, error) {
 		}
 		if !v.IsNull() && v.Bool() {
 			kept = append(kept, i)
+			toGroup = append(toGroup, i)
 			passed++
 			continue
 		}
@@ -199,12 +217,27 @@ func (r *run) filter(n *plan.Filter) (rows, error) {
 		case v.IsNull():
 			null = append(null, i)
 		case v.Bool():
+			toGroup = append(toGroup, i)
 			passed++
 		}
 	}
 	out := in.pick(kept)
-	if _, ok := n.Input.(*plan.Scan); ok && !n.Having {
+	_, overScan := n.Input.(*plan.Scan)
+	switch {
+	case overScan && n.Having:
+		r.grouped, r.toGroup = n, nil
+		for i := range in.vals {
+			r.toGroup = append(r.toGroup, i)
+		}
+	case overScan:
 		r.where, r.kept, r.null, r.passed = n, out.from, null, passed
+		if n.Grouped != nil {
+			r.grouped, r.toGroup = n, toGroup
+		}
+	default:
+		if _, ok := n.Input.(*plan.Aggregate); ok {
+			r.having, r.groups, r.havingNull, r.havingKept = n, in.vals, null, len(kept)
+		}
 	}
 	return out, nil
 }

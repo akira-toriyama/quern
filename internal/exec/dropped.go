@@ -14,20 +14,142 @@ import (
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
-// dropped reports the rows that the WHERE lost because of a NULL
-// (diag.RowsDroppedByNull).
+// dropped reports the rows that the WHERE, HAVING or a FILTER of an aggregate lost
+// because of a NULL (diag.RowsDroppedByNull).
 func dropped(f *facts) []diag.Warning {
-	if f.where == nil {
+	var out []diag.Warning
+	if f.where != nil {
+		out = append(out, droppedByNull(f.run, "WHERE", ofInput, f.where, f.in.Rows, f.null)...)
+	}
+	if f.grouped != nil && f.agg != nil {
+		cond := f.grouped.Grouped
+		if f.grouped.Having {
+			cond = f.grouped.Cond
+		}
+		filter := &plan.Filter{Input: f.grouped.Input, Cond: cond}
+		reps := f.groupRows(f.toGroup)
+		rows := make([][]value.Value, len(reps))
+		for i, at := range reps {
+			rows[i] = f.in.Rows[at]
+		}
+		out = append(out, droppedByNull(f.run, "HAVING", among{"group", func(at int) string { return f.groupName(reps[at]) }}, filter, rows, nullFor(f.run, filter, rows))...)
+	}
+	if f.having != nil {
+		out = append(out, droppedByNull(f.run, "HAVING", f.ofGroups(), f.having, f.groups, f.havingNull)...)
+	}
+	if f.agg != nil {
+		for i := range f.agg.Calls {
+			call := &f.agg.Calls[i]
+			if call.Filter == nil {
+				continue
+			}
+			filter := &plan.Filter{Input: f.agg.Input, Cond: call.Filter}
+			out = append(out, droppedByNull(f.run, "FILTER", among{"row", func(at int) string { return ofInput.name(f.aggIn.input(at)) }}, filter, f.aggIn.vals, nullFor(f.run, filter, f.aggIn.vals))...)
+		}
+	}
+	return out
+}
+
+// among is what the rows that a notice looks at are to its reader: rows of the
+// input, or groups. name names the one at a position.
+type among struct {
+	unit string
+	name func(at int) string
+}
+
+// ofInput is among for the rows of the input.
+var ofInput = among{"row", func(at int) string { return "row " + itoa(at+1) + " of the input" }}
+
+// ofGroups is among for the groups of the query.
+func (f *facts) ofGroups() among {
+	return among{"group", func(at int) string { return f.groupName(f.first[at]) }}
+}
+
+// groupName names the group of a row of the input by what the query groups by:
+// the group where lane = 'ready'.
+func (f *facts) groupName(row int) string {
+	switch {
+	case row == noRow:
+		return "the group of no row"
+	case len(f.agg.Groups) == 0:
+		return "the group of all rows"
+	}
+	c := f.run.quiet(f.agg.Input)
+	var parts []string
+	for _, g := range f.agg.Groups {
+		eval, err := c.compile(g)
+		if err != nil {
+			return "the group of row " + itoa(row+1) + " of the input"
+		}
+		v, err := eval(f.in.Rows[row])
+		if err != nil {
+			return "the group of row " + itoa(row+1) + " of the input"
+		}
+		if v.IsNull() {
+			parts = append(parts, c.quoted(g.Pos())+" is NULL")
+			continue
+		}
+		parts = append(parts, c.quoted(g.Pos())+" = "+(&valueCounts{typ: g.Type(), zone: c.run.zone}).literal(v))
+	}
+	return "the group where " + strings.Join(parts, " and ")
+}
+
+// groupRows returns of the rows of the input at the positions, one for each group:
+// the first one. The groups are those of the GROUP BY, which can have no rows
+// yet, because a side of HAVING dropped them before.
+func (f *facts) groupRows(positions []int) []int {
+	if len(f.agg.Groups) == 0 {
+		return positions[:min(len(positions), 1)]
+	}
+	c := f.run.quiet(f.agg.Input)
+	keys := make([]evaluator, len(f.agg.Groups))
+	for i, g := range f.agg.Groups {
+		var err error
+		if keys[i], err = c.compile(g); err != nil {
+			return nil
+		}
+	}
+	seen := map[string]bool{}
+	var out []int
+	var text []byte
+	for _, at := range positions {
+		text = text[:0]
+		for _, key := range keys {
+			v, err := key(f.in.Rows[at])
+			if err != nil {
+				return nil
+			}
+			text = v.AppendKey(text)
+		}
+		if !seen[string(text)] {
+			seen[string(text)] = true
+			out = append(out, at)
+		}
+	}
+	return out
+}
+
+// nullFor returns the positions of the rows for which the condition of a filter is
+// NULL, as the query computes it.
+func nullFor(r *run, filter *plan.Filter, rows [][]value.Value) []int {
+	cond, err := r.quiet(filter.Input).condition(filter.Cond)
+	if err != nil {
 		return nil
 	}
-	return droppedByNull(f.run, "WHERE", f.where, f.in.Rows, f.null)
+	var null []int
+	for i, row := range rows {
+		if v, err := cond(row); err == nil && v.IsNull() {
+			null = append(null, i)
+		}
+	}
+	return null
 }
 
 // droppedByNull reports the rows that a filter dropped although its condition
 // would have been true with the empty value of the type in the place of each
 // NULL: "Rows that a NULL drops" in docs/design.md. clause is what the message
-// calls the filter, rows are the rows that it read, and null has the positions of
-// those for which the condition was NULL, in ascending order.
+// calls the filter, rows are the rows that it read, of, what they are, and null has
+// the positions of those for which the condition was NULL, in ascending order.
 //
 // A warning keeps two promises, which test/gen checks (Dropped): the query with
 // Hint in the place of Span runs, and it has exactly Rows more rows. So there is
@@ -35,7 +157,7 @@ func dropped(f *facts) []diag.Warning {
 // that some row needs changed together share one. Where no rewrite keeps the
 // promises, there is no warning. They end at the condition: the select list can
 // still fail for a row that is back, and that error names the row.
-func droppedByNull(r *run, clause string, filter *plan.Filter, rows [][]value.Value, null []int) []diag.Warning {
+func droppedByNull(r *run, clause string, of among, filter *plan.Filter, rows [][]value.Value, null []int) []diag.Warning {
 	if len(null) == 0 {
 		return nil
 	}
@@ -68,7 +190,7 @@ func droppedByNull(r *run, clause string, filter *plan.Filter, rows [][]value.Va
 			t.fixes = t.fixes[1:]
 		}
 	}
-	return d.warnings(clause, rows)
+	return d.warnings(clause, of, rows)
 }
 
 // drops looks for the rows that one condition dropped.
@@ -1032,7 +1154,7 @@ func (d *drops) exact(tests []*test, rows [][]value.Value) bool {
 
 // warnings makes a warning for each test that has its own, and for the ones that
 // share one.
-func (d *drops) warnings(clause string, rows [][]value.Value) []diag.Warning {
+func (d *drops) warnings(clause string, of among, rows [][]value.Value) []diag.Warning {
 	shared := map[*test][]*test{}
 	for _, t := range d.tests {
 		if t.counts {
@@ -1074,7 +1196,7 @@ func (d *drops) warnings(clause string, rows [][]value.Value) []diag.Warning {
 		at := d.root.around(edits)
 		out = append(out, diag.Warning{
 			Kind:    diag.RowsDroppedByNull,
-			Message: message(clause, count, first, unique(origins)),
+			Message: message(clause, of, count, first, unique(origins)),
 			Span:    &at,
 			Rows:    count,
 			Columns: unique(columns),
@@ -1133,7 +1255,7 @@ func (p *part) around(edits []edit) diag.Span {
 }
 
 // message says what happened. first is the position of a row, from 0.
-func message(clause string, rows, first int, origins []string) string {
+func message(clause string, of among, rows, first int, origins []string) string {
 	const most = 3
 	names := origins
 	if len(names) > most {
@@ -1144,7 +1266,7 @@ func message(clause string, rows, first int, origins []string) string {
 		what = strings.Join(names[:n-1], ", ") + " or " + names[n-1]
 	}
 	if rows == 1 {
-		return fmt.Sprintf("%s dropped 1 row because of a NULL in %s, which makes the condition NULL and not true. It is row %d of the input.", clause, what, first+1)
+		return fmt.Sprintf("%s dropped 1 %s because of a NULL in %s, which makes the condition NULL and not true. It is %s.", clause, of.unit, what, of.name(first))
 	}
-	return fmt.Sprintf("%s dropped %d rows because of a NULL in %s, which makes the condition NULL and not true. The first is row %d of the input.", clause, rows, what, first+1)
+	return fmt.Sprintf("%s dropped %d %ss because of a NULL in %s, which makes the condition NULL and not true. The first is %s.", clause, rows, of.unit, what, of.name(first))
 }

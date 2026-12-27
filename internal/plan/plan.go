@@ -118,9 +118,13 @@ type DistinctRows struct {
 
 // Sort orders the rows by Keys, the first key first. Rows that compare equal
 // on every key keep the order of the input.
+//
+// All is the entry of ORDER BY ALL, with its direction and its NULLS, whose keys
+// are the items of the select list. It has no length for any other ORDER BY.
 type Sort struct {
 	Input Node
 	Keys  []SortKey
+	All   diag.Span
 }
 
 // SortKey is one ORDER BY entry. NullsFirst is always decided: the binder

@@ -118,9 +118,9 @@ func compared(f *facts) []diag.Warning {
 		if f.distinct != nil {
 			sorted = at(f.distinct)
 		}
-		for _, key := range f.order.Keys {
+		for i, key := range f.order.Keys {
 			inEach(answers{exprs: []plan.Expr{key.Expr}, rows: sorted})
-			add(c.sortedAsText(key, list, sorted))
+			add(c.sortedAsText(f.order, i, list, sorted))
 		}
 	}
 	for _, p := range parts {
@@ -863,9 +863,11 @@ func (t *textual) unread(shown string, rows inputRows) iter.Seq[string] {
 	}
 }
 
-// sortedAsText returns the warning for a sort key that is a text of the input, or
-// nil.
-func (c compiler) sortedAsText(key plan.SortKey, list *plan.Project, rows inputRows) *diag.Warning {
+// sortedAsText returns the warning for the sort key at a position that is a text
+// of the input, or nil. Of ORDER BY ALL, the warning is about the ALL, and its hint
+// writes out the keys.
+func (c compiler) sortedAsText(sort *plan.Sort, at int, list *plan.Project, rows inputRows) *diag.Warning {
+	key := sort.Keys[at]
 	if key.Expr.Type().Kind != value.KindVarchar || !fromInput(key.Expr) {
 		return nil
 	}
@@ -899,11 +901,30 @@ func (c compiler) sortedAsText(key plan.SortKey, list *plan.Project, rows inputR
 	if at := key.Expr.Pos(); at.Length > 0 && at.Offset >= endOfItems(list) {
 		w.Span = &at // and not what an alias or a number stands for
 	}
-	w.Message = name + " is a text, so ORDER BY " + name + " compared texts, character by character, and not " + as.plural() +
+	by := "ORDER BY " + name
+	if sort.All.Length > 0 {
+		by = "ORDER BY ALL"
+	}
+	w.Message = name + " is a text, so " + by + " compared texts, character by character, and not " + as.plural() +
 		": " + literal(before) + " is before " + literal(after) + "."
-	if as == numberText {
+	switch {
+	case as == numberText && sort.All.Length > 0:
+		entry := c.text(sort.All)
+		if len(entry) < len("all") {
+			break
+		}
+		keys := make([]string, len(sort.Keys))
+		for i, k := range sort.Keys {
+			keys[i] = c.named(k.Expr)
+			if i == at {
+				keys[i] = "try_cast(" + name + " as double)"
+			}
+			keys[i] += entry[len("all"):]
+		}
+		w.Span, w.Hint = &sort.All, strings.Join(keys, ", ")
+	case as == numberText:
 		w.Hint = "try_cast(" + name + " as double)"
-	} else {
+	default:
 		w.Message += " To sort by date, name the format: " + withFormat(name) + anyFormat(texts)
 	}
 	return w
