@@ -50,6 +50,12 @@ func (b *binder) operand(e ast.Expr) (plan.Expr, error) {
 			return nil, err
 		}
 		return b.element(x, e)
+	case *ast.Slice:
+		x, err := b.expr(e.X)
+		if err != nil {
+			return nil, err
+		}
+		return b.slice(x, e)
 	case *ast.Literal:
 		return literal(e)
 	case *ast.Unary:

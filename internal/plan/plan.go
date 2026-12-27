@@ -330,6 +330,17 @@ type Element struct {
 	Typ   value.Type
 }
 
+// Slice is a part of a list or of a text X: from the element Begin to the
+// element End, both counted from 1 and both in it. A negative bound counts from
+// the end, -1 being the last element, and a bound past an end stops there. A
+// bound that the query leaves out is nil. Typ is the type of X.
+type Slice struct {
+	Span       diag.Span
+	X          Expr
+	Begin, End Expr
+	Typ        value.Type
+}
+
 // Cast converts X to the type To. Implicit marks a conversion the binder added
 // to make two types agree, which the query did not write. Try marks TRY_CAST: a
 // value that cannot be converted is NULL, where a Cast stops the query.
@@ -493,6 +504,7 @@ func (e *Field) Type() value.Type { return e.Typ }
 
 // Type returns the element's type.
 func (e *Element) Type() value.Type { return e.Typ }
+func (e *Slice) Type() value.Type   { return e.Typ }
 
 // Type returns the type the cast converts to.
 func (e *Cast) Type() value.Type { return e.To }
@@ -535,6 +547,7 @@ func (e *Field) Pos() diag.Span { return e.Span }
 
 // Pos returns the expression's span.
 func (e *Element) Pos() diag.Span { return e.Span }
+func (e *Slice) Pos() diag.Span   { return e.Span }
 
 // Pos returns the expression's span.
 func (e *Cast) Pos() diag.Span { return e.Span }
@@ -570,6 +583,7 @@ func (*Column) expr()    {}
 func (*Const) expr()     {}
 func (*Field) expr()     {}
 func (*Element) expr()   {}
+func (*Slice) expr()     {}
 func (*Cast) expr()      {}
 func (*Compare) expr()   {}
 func (*Logic) expr()     {}

@@ -693,11 +693,9 @@ func (p *parser) primary() (ast.Expr, error) {
 			}
 			x = &ast.Field{Span: p.since(start), X: x, Name: name}
 		case t.isOp("["):
-			index, err := p.index()
-			if err != nil {
+			if x, err = p.index(start, x); err != nil {
 				return nil, err
 			}
-			x = &ast.Index{Span: p.since(start), X: x, Index: index}
 		case t.isOp("::"):
 			if x, err = p.castTo(start, x); err != nil {
 				return nil, err
@@ -739,27 +737,41 @@ func (p *parser) method(start int, left diag.Span, name ast.Ident) error {
 		WithHint(p.rewrite(at.Cover(open.span), call))
 }
 
-const slicing = "substring(title, 1, 3) gives the characters of title[1:3]. For a part of a list, " + elsewhere
-
-// index reads `[i]`.
-func (p *parser) index() (ast.Expr, error) {
+// index reads `[i]` after x, which starts at start, or a slice: `[a:b]`, `[a:]`,
+// `[:b]` or `[:]`.
+func (p *parser) index(start int, x ast.Expr) (ast.Expr, error) {
 	open := p.next()
-	switch t := p.peek(); {
-	case t.isOp("]"):
+	if t := p.peek(); t.isOp("]") {
 		return nil, diag.Errorf(diag.SQLSyntax, "the brackets need an index, and the first element is [1]").At(open.span.Cover(t.span))
+	}
+	var begin ast.Expr
+	if !p.peek().isOp(":") {
+		var err error
+		if begin, err = p.expr(); err != nil {
+			return nil, err
+		}
+		if t := p.peek(); !t.isOp(":") {
+			if !p.acceptOp("]") {
+				return nil, p.unclosed(open, t, "]")
+			}
+			return &ast.Index{Span: p.since(start), X: x, Index: begin}, nil
+		}
+	}
+	p.next() // the colon
+	var end ast.Expr
+	if t := p.peek(); !t.isOp("]") && !t.isOp(":") {
+		var err error
+		if end, err = p.expr(); err != nil {
+			return nil, err
+		}
+	}
+	switch t := p.peek(); {
 	case t.isOp(":"):
-		return nil, cannot(t.span, "read a slice ([a:b])", slicing)
-	}
-	x, err := p.expr()
-	if err != nil {
-		return nil, err
-	}
-	if t := p.peek(); t.isOp(":") {
-		return nil, cannot(t.span, "read a slice ([a:b])", slicing)
-	} else if !p.acceptOp("]") {
+		return nil, cannot(t.span, "take every other element of a slice ([a:b:step])", "write the slice without a step, as in tags[1:3]. For the rest, "+elsewhere)
+	case !p.acceptOp("]"):
 		return nil, p.unclosed(open, t, "]")
 	}
-	return x, nil
+	return &ast.Slice{Span: p.since(start), X: x, Begin: begin, End: end}, nil
 }
 
 func (p *parser) value() (ast.Expr, error) {

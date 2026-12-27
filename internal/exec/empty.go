@@ -869,6 +869,14 @@ func operands(e plan.Expr) []plan.Expr {
 		return []plan.Expr{e.X}
 	case *plan.Element:
 		return []plan.Expr{e.X, e.Index}
+	case *plan.Slice:
+		out := []plan.Expr{e.X}
+		for _, bound := range []plan.Expr{e.Begin, e.End} {
+			if bound != nil {
+				out = append(out, bound)
+			}
+		}
+		return out
 	case *plan.Cast:
 		return []plan.Expr{e.X}
 	case *plan.Compare:

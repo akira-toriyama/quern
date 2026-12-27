@@ -115,6 +115,13 @@ func (r *reads) expr(e ast.Expr) {
 		r.expr(e.X)
 	case *ast.Index:
 		r.exprs(e.X, e.Index)
+	case *ast.Slice:
+		r.expr(e.X)
+		for _, bound := range []ast.Expr{e.Begin, e.End} {
+			if bound != nil {
+				r.expr(bound)
+			}
+		}
 	case *ast.Unary:
 		r.expr(e.X)
 	case *ast.Binary:

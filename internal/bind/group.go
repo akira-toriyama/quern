@@ -61,6 +61,14 @@ func children(e ast.Expr) []ast.Expr {
 		return []ast.Expr{e.X}
 	case *ast.Index:
 		return []ast.Expr{e.X, e.Index}
+	case *ast.Slice:
+		out := []ast.Expr{e.X}
+		for _, bound := range []ast.Expr{e.Begin, e.End} {
+			if bound != nil {
+				out = append(out, bound)
+			}
+		}
+		return out
 	case *ast.Unary:
 		return []ast.Expr{e.X}
 	case *ast.Binary:
@@ -651,6 +659,10 @@ func (b *binder) same(x, y ast.Expr) bool {
 	case *ast.Index:
 		y, ok := y.(*ast.Index)
 		return ok && b.same(x.X, y.X) && b.same(x.Index, y.Index)
+	case *ast.Slice:
+		y, ok := y.(*ast.Slice)
+		bound := func(x, y ast.Expr) bool { return x == nil && y == nil || x != nil && y != nil && b.same(x, y) }
+		return ok && b.same(x.X, y.X) && bound(x.Begin, y.Begin) && bound(x.End, y.End)
 	case *ast.Literal:
 		y, ok := y.(*ast.Literal)
 		return ok && x.Kind == y.Kind && x.Text == y.Text

@@ -58,6 +58,8 @@ func (c compiler) compile(e plan.Expr) (evaluator, error) {
 		return c.field(e)
 	case *plan.Element:
 		return c.element(e)
+	case *plan.Slice:
+		return c.slice(e)
 	case *plan.Cast:
 		return c.cast(e)
 	case *plan.Compare:
@@ -155,6 +157,8 @@ func foldable(e plan.Expr) bool {
 		return all(e.X)
 	case *plan.Element:
 		return all(e.X, e.Index)
+	case *plan.Slice:
+		return all(e.X) && (e.Begin == nil || all(e.Begin)) && (e.End == nil || all(e.End))
 	case *plan.Cast:
 		return all(e.X)
 	case *plan.Compare:
@@ -362,6 +366,71 @@ func (c compiler) element(e *plan.Element) (evaluator, error) {
 
 // character returns character n of s, counting from 1, or from the end when n is
 // negative, and "" when there is none.
+// slice is a part of a list or of a text (plan.Slice). DuckDB counts as
+// list_slice does: a bound of 0 is the place before the first element, a negative
+// one counts from the end, and the part is empty if it ends before it begins.
+func (c compiler) slice(e *plan.Slice) (evaluator, error) {
+	x, err := c.compile(e.X)
+	if err != nil {
+		return nil, err
+	}
+	bound := func(b plan.Expr) (evaluator, error) {
+		if b == nil {
+			return nil, nil
+		}
+		return c.compile(b)
+	}
+	begin, err := bound(e.Begin)
+	if err != nil {
+		return nil, err
+	}
+	end, err := bound(e.End)
+	if err != nil {
+		return nil, err
+	}
+	text := e.Typ.Kind == value.KindVarchar
+	return func(row []value.Value) (value.Value, error) {
+		v, err := x(row)
+		if err != nil || v.IsNull() {
+			return value.Null, err
+		}
+		var runes []rune
+		var elems []value.Value
+		n := int64(0)
+		if text {
+			runes = []rune(v.Str())
+			n = int64(len(runes))
+		} else {
+			elems = v.Elems()
+			n = int64(len(elems))
+		}
+		from, to := int64(1), n
+		for _, b := range [...]struct {
+			eval evaluator
+			at   *int64
+		}{{begin, &from}, {end, &to}} {
+			if b.eval == nil {
+				continue
+			}
+			w, err := b.eval(row)
+			if err != nil || w.IsNull() {
+				return value.Null, err
+			}
+			if *b.at = w.Int64(); *b.at < 0 {
+				*b.at += n + 1
+			}
+		}
+		from, to = max(from, 1), min(to, n)
+		if to < from {
+			from, to = 1, 0
+		}
+		if text {
+			return value.Varchar(string(runes[from-1 : to])), nil
+		}
+		return value.List(elems[from-1 : to : to]), nil
+	}, nil
+}
+
 func character(s string, n int64) string {
 	if n < 0 {
 		n += int64(utf8.RuneCountInString(s)) + 1
