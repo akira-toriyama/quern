@@ -81,6 +81,7 @@ quern stops with an error at each of these.
 | What happens | When | What quern says | What to do |
 |---|---|---|---|
 | Rows disappear from a condition | A value is NULL, so the condition is NULL | Warning `rows-dropped-by-null`: [how many rows](design.md#rows-that-a-null-drops), and the condition that keeps them | `lane is distinct from 'done'` |
+| Rows disappear after `unnest` | The list is `[]` or NULL, so it has no element to make a row of, as in DuckDB | Warning `rows-dropped-by-unnest`: how many rows had `[]` and how many NULL, and the table that keeps them. Not where the result reads only the elements, as `select distinct unnest(tags)`, and not for the rows that the `WHERE` drops then. | `left join unnest(tags) as t(tag) on true` |
 | Rows disappear, and there is no warning | An empty value (`0`, `''`, `[]`) in place of the NULL would not have kept them either, or the NULL is a date | Nothing: most such rows were meant to go | `due is null or due < '2027-01-01'` |
 | The same | No condition that quern can suggest brings back exactly these rows. Most often, two elements that are lists are compared, as in `a[1] <> a[2]`. | Nothing | Add `or a[2] is null` |
 | `n = null` is an error | A comparison with a written NULL is never true in SQL, and `not in (1, null)` is not either. [DuckDB finds nothing](duckdb-differences.md#d-044-a-comparison-with-a-written-null-is-an-error). | Error `sql-syntax`, with the query that tests for NULL | `n is null` |
@@ -104,6 +105,8 @@ quern stops with an error at each of these.
 | Two texts look the same and are different | One has an invisible space, or `é` is written in two ways | Nothing | `quern --json "…" \| jq -a .` shows such characters as `\u200b` |
 | The end of a line is missing from the query | Everything after `--` is a comment, so `n = 5--1` compares `n` with 5 | Nothing: it is a correct comment | Put a space between two minus signs |
 | The query is not the one that was typed | The shell ran what is between backticks | Nothing: quern sees only the finished query | Quote names with `"`, and the query with `'` if it has a backtick |
+| `xs[1:3]` has the first three elements, and `jq` gives two with `.[1:3]` | A slice counts from 1 and includes its end, as in DuckDB. `xs[-2:]` is the last two. | Nothing | Count from 1, and include the end |
+| `unnest(tags)` after `unnest(steps) as s` opens the list of the row, and not that of the step | A name without a table is a column of the input first, as in DuckDB, also where each step has a key `tags` too. quern does not tell: a query that means the column of the input is written the same way. | Nothing | `unnest(s.tags)` |
 
 ## Output
 
@@ -141,5 +144,4 @@ answer when it can run it.
 |---|---|
 | A division by 0 gives infinity or NaN, and both pass `> 0.5` | `ok / nullif(total, 0)` |
 | `0.1 + 0.2` is `0.30000000000000004` for values of the input, and not `0.3` | Compare with `round`, or with a range |
-| `xs[1:3]` starts at the first element and includes the third. In `jq`, `.[1:3]` starts at the second. | Count from 1, and include the end |
 | `'cl' in labels` searches inside a text if `labels` is a text and not a list | `'cl' = any(labels)`, which stops if `labels` is a text |
