@@ -288,7 +288,9 @@ priority. So quern counts a dropped row only if it would have stayed with an emp
 as equal to nothing.
 
 This covers `WHERE`, `HAVING` and `filter (where …)`. Of three rows with `done` as `true`, `false` and missing,
-`where not done` returns the second, and quern reports the third.
+`where not done` returns the second, and quern reports the third. `HAVING` counts groups, and names the first by what
+the query groups by: `the group where lane is NULL`. `count(*) filter (where not done)` counts the rows that it did not
+count.
 
 quern tries the condition that it suggests on every row first. If no form of it brings back exactly the rows that were
 counted, there is [no warning](limits.md#missing-values-and-types).
@@ -484,19 +486,21 @@ Set on 2026-12-23. A warning is one line of JSON on stderr. It never changes the
 
 Only `kind` and `message` are always there.
 
-This list of kinds is closed too. The user set it to these seven on 2026-12-23. A warning is for what most often leads
-to a wrong answer. The other surprises are errors, or are in [limits.md](limits.md) alone. Two more warnings are
-decided, and come with the SQL that they are about: for `count(*)` over one object with the rows inside it in
-[stage 2](#the-range-of-sql), and for the rows that `unnest` drops in stage 3.
+This list of kinds is closed too. The user set it to seven on 2026-12-23, and added `arg-skipped-null` on 2026-12-24.
+A warning is for what most often leads to a wrong answer. The other surprises are errors, or are in
+[limits.md](limits.md) alone. Two more warnings are decided, and come with the SQL that they are about: for `count(*)`
+over one object with the rows inside it in [stage 2](#the-range-of-sql), and for the rows that `unnest` drops in
+stage 3.
 
 | `kind` | Meaning |
 |---|---|
 | `input-empty` | Standard input held no bytes |
 | `input-null` | The input is only `null`, which counts as no rows |
 | `columns-unchecked` | The input has no rows, so nothing checked the names in the query. Not after `input-empty` or `input-null`: those say that there are no rows, and one cause has one warning (2026-12-27) |
-| `rows-dropped-by-null` | A condition was NULL and [dropped rows](#rows-that-a-null-drops) that were probably meant to stay |
-| `no-rows-matched` | No row met the condition. The message has the values that the columns do hold. |
-| `compared-as-text` | A column of texts was sorted, or compared with a number or a date in quotes, and as numbers or dates the answer can be another one |
+| `rows-dropped-by-null` | A condition of `WHERE`, `HAVING` or `filter (where …)` was NULL and [dropped rows](#rows-that-a-null-drops), or groups, that were probably meant to stay |
+| `no-rows-matched` | No row met the `WHERE`, or no group the `HAVING`. The message has the values that the columns do hold. Where the query aggregates all rows, its one row is of no rows, and the message begins with what the aggregates are there: `count(*)` is 0 and `sum(n)` is NULL. |
+| `compared-as-text` | A column of texts was sorted, compared with a number or a date in quotes, or passed to `min` or `max`, and as numbers or dates the answer can be another one |
+| `arg-skipped-null` | `arg_max` or `arg_min` skipped the row with the largest or the smallest order, because its value is NULL, and took another row. The message names `arg_max_null`, which keeps it. Not where every value of the group is NULL, or where the row that it skipped has the same order as the one it took. |
 | `clipped` | `--short` cut cells |
 
 ## Speed

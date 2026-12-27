@@ -1,0 +1,190 @@
+package exec_test
+
+import (
+	"testing"
+
+	"github.com/akira-toriyama/quern/internal/diag"
+)
+
+// groupRows are runs of workflows: a NULL conclusion, a NULL lane and numbers and
+// dates in texts.
+const groupRows = `[
+{"wf":"ci","lane":"ready","t":"2026-12-01","c":"success","n":1,"ok":true,"s":"9","d":"22/12/2026"},
+{"wf":"ci","lane":"ready","t":"2026-12-03","c":null,"n":null,"ok":false,"s":"100","d":"03/01/2027"},
+{"wf":"lint","lane":"done","t":"2026-12-02","c":null,"n":3,"ok":null,"s":"5","d":"01/01/2026"},
+{"wf":"lint","lane":null,"t":"2026-12-01","c":"failure","n":null,"ok":null,"s":"7","d":null}
+]`
+
+// The WHERE keeps no row: the aggregates of the one row are those of no rows, and
+// the warning says so before it says which condition matched nothing.
+func TestAggregated_NoRowsLeft(t *testing.T) {
+	for _, tt := range []struct {
+		sql  string
+		want []warning
+	}{
+		{"select count(*), sum(n) from stdin where lane = 'redy'", []warning{{
+			"lane = 'redy'",
+			"No row is left to aggregate, so count(*) is 0 and sum(n) is NULL in the one row of the result. No row matches lane = 'redy'. lane has 2 values: 'ready' (2 rows), 'done' (1), and is NULL in 1 row.",
+			[]string{"ready"}, "lane = 'ready'",
+		}}},
+		{"select count(*) as n, count_if(ok), list(wf), min(t) from stdin where n > 5", []warning{{
+			"n > 5",
+			"No row is left to aggregate, so count(*) is 0, count_if(ok) is NULL, list(wf) is NULL and 1 more in the one row of the result. No row matches n > 5. n has 2 values: 1, 3, and is NULL in 2 rows.",
+			nil, "",
+		}}},
+		// The number of rows says it: a GROUP BY has no group.
+		{"select lane, count(*) from stdin where lane = 'redy' group by lane", []warning{{
+			"lane = 'redy'", "No row matches lane = 'redy'. lane has 2 values: 'ready' (2 rows), 'done' (1), and is NULL in 1 row.",
+			[]string{"ready"}, "lane = 'ready'",
+		}}},
+		// Rows are left.
+		{"select count(*) from stdin where lane = 'ready'", nil},
+	} {
+		expect(t, tt.sql, warned(t, groupRows, tt.sql, diag.NoRowsMatched), tt.want...)
+	}
+}
+
+// HAVING keeps no group: the sides that read what the query groups by are tested
+// for the rows that the WHERE kept, and the rest for the groups.
+func TestAggregated_HavingMatchesNothing(t *testing.T) {
+	for _, tt := range []struct {
+		sql  string
+		want []warning
+	}{
+		{"select lane, count(*) from stdin group by lane having lane = 'redy'", []warning{{
+			"lane = 'redy'", "No row matches lane = 'redy'. lane has 2 values: 'ready' (2 rows), 'done' (1), and is NULL in 1 row.",
+			[]string{"ready"}, "lane = 'ready'",
+		}}},
+		{"select lane, count(*) from stdin where n > 0 group by lane having lane = 'redy'", []warning{{
+			"lane = 'redy'", "No row matches lane = 'redy'. lane has 2 values: 'ready', 'done'.",
+			[]string{"ready"}, "",
+		}}},
+		{"select wf, count(*) from stdin group by wf having count(*) > 5", []warning{{
+			"count(*) > 5", "No group matches count(*) > 5. count(*) has 1 value: 2 (2 groups).", nil, "",
+		}}},
+		{"select count(*) from stdin having count(*) > 5", []warning{{
+			"count(*) > 5", "No group matches count(*) > 5. count(*) has 1 value: 4.", nil, "",
+		}}},
+		// A group is left, or the WHERE left none to group.
+		{"select wf, count(*) from stdin group by wf having count(*) > 1 and wf = 'ci'", nil},
+		{"select wf from stdin where n > 9 group by wf having count(*) > 5", []warning{{
+			"n > 9", "No row matches n > 9. n has 2 values: 1, 3, and is NULL in 2 rows.", nil, "",
+		}}},
+	} {
+		expect(t, tt.sql, warned(t, groupRows, tt.sql, diag.NoRowsMatched), tt.want...)
+	}
+}
+
+// HAVING and FILTER (WHERE …) report the groups and the rows that a NULL dropped,
+// as the WHERE does.
+func TestAggregated_DroppedByNull(t *testing.T) {
+	for _, tt := range []struct {
+		sql  string
+		want []warning
+	}{
+		{"select lane, sum(n) from stdin group by lane having sum(n) < 2", []warning{{
+			"sum(n) < 2", "HAVING dropped 1 group because of a NULL in sum(n), which makes the condition NULL and not true. It is the group where lane is NULL.",
+			nil, "coalesce(sum(n), 0) < 2",
+		}}},
+		{"select lane, count(*) from stdin group by lane having lane <> 'done'", []warning{{
+			"lane <> 'done'", "HAVING dropped 1 group because of a NULL in lane, which makes the condition NULL and not true. It is the group where lane is NULL.",
+			nil, "lane is distinct from 'done'",
+		}}},
+		{"select wf, count(*) filter (where not ok) as failed from stdin group by wf", []warning{{
+			"not ok", "FILTER dropped 2 rows because of a NULL in ok, which makes the condition NULL and not true. The first is row 3 of the input.",
+			nil, "ok is not true",
+		}}},
+		// The WHERE dropped the row first.
+		{"select count(*) filter (where not ok) from stdin where wf = 'ci'", nil},
+		// It would not have counted with false either.
+		{"select count(*) filter (where ok) from stdin", nil},
+		{"select lane, sum(n) from stdin group by lane having sum(n) > 2", nil},
+	} {
+		expect(t, tt.sql, warned(t, groupRows, tt.sql, diag.RowsDroppedByNull), tt.want...)
+	}
+}
+
+// min and max of texts that are numbers, or dates in a form that quern does not
+// read, compared texts.
+func TestAggregated_ExtremeOfTexts(t *testing.T) {
+	for _, tt := range []struct {
+		sql  string
+		want []warning
+	}{
+		{"select max(s) from stdin", []warning{{
+			"s", "s is a text, so max(s) compared texts, character by character, and not numbers: it is '9', and as a number '100' is larger.",
+			nil, "try_cast(s as double)",
+		}}},
+		{"select wf, min(s) from stdin group by wf", []warning{{
+			"s", "s is a text, so min(s) compared texts, character by character, and not numbers: in 1 group, the group where wf = 'ci', it is '100', and as a number '9' is smaller.",
+			nil, "try_cast(s as double)",
+		}}},
+		{"select wf, max(d) from stdin group by wf", []warning{{
+			"", "d is a text, so max(d) compared texts, character by character, and not dates: in 1 group, the group where wf = 'ci', as a date, the answer can be another one. To compare them as dates, name the format: strptime(d, '…'), with a format such as '%d/%m/%Y'.",
+			nil, "",
+		}}},
+		// As numbers the answer is the same, a text is no number, or there is one date.
+		{"select max(s) from stdin where wf = 'lint'", nil},
+		{"select max(wf) from stdin", nil},
+		{"select max(d) from stdin where wf = 'lint'", nil},
+		{"select max(try_cast(s as double)) from stdin", nil},
+	} {
+		expect(t, tt.sql, warned(t, groupRows, tt.sql, diag.ComparedAsText), tt.want...)
+	}
+}
+
+// ORDER BY ALL compares each column, and its hint writes out the keys.
+func TestAggregated_OrderByAll(t *testing.T) {
+	for _, tt := range []struct {
+		sql  string
+		want []warning
+	}{
+		{"select distinct wf, s from stdin where wf = 'ci' order by all", []warning{{
+			"all", "s is a text, so ORDER BY ALL compared texts, character by character, and not numbers: '100' is before '9'.",
+			nil, "wf, try_cast(s as double)",
+		}}},
+		{"select wf, s from stdin where wf = 'ci' order by all desc", []warning{{
+			"all desc", "s is a text, so ORDER BY ALL compared texts, character by character, and not numbers: '9' is before '100'.",
+			nil, "wf desc, try_cast(s as double) desc",
+		}}},
+		{"select wf, s from stdin where wf = 'lint' order by all", nil},
+	} {
+		expect(t, tt.sql, warned(t, groupRows, tt.sql, diag.ComparedAsText), tt.want...)
+	}
+}
+
+// arg_max and arg_min skipped the row at the end, because its value is NULL.
+func TestAggregated_ArgSkippedNull(t *testing.T) {
+	for _, tt := range []struct {
+		sql  string
+		want []warning
+	}{
+		{"select wf, arg_max(c, t) from stdin group by wf", []warning{{
+			"arg_max", "arg_max: in 2 groups, the first the group where wf = 'ci', the row with the largest t has a NULL c and was skipped; arg_max_null(c, t) keeps it.",
+			nil, "arg_max_null",
+		}}},
+		{"select arg_max(c, t) from stdin", []warning{{
+			"arg_max", "arg_max: the row with the largest t has a NULL c and was skipped; arg_max_null(c, t) keeps it.",
+			nil, "arg_max_null",
+		}}},
+		{"select arg_max(c, t) filter (where wf = 'ci') from stdin", []warning{{
+			"arg_max", "arg_max: the row with the largest t has a NULL c and was skipped; arg_max_null(c, t) filter (where wf = 'ci') keeps it.",
+			nil, "arg_max_null",
+		}}},
+		// The row that it skipped is not at the end, has the same order, or has no
+		// order; every value is NULL; or NULL counts.
+		{"select arg_min(c, t) from stdin", nil},
+		{"select arg_max(c, n) from stdin where wf = 'ci'", nil},
+		{"select arg_max(c, t) from stdin where c is null", nil},
+		{"select wf, arg_max_null(c, t) from stdin group by wf", nil},
+	} {
+		expect(t, tt.sql, warned(t, groupRows, tt.sql, diag.ArgSkippedNull), tt.want...)
+	}
+}
+
+// Two rows of one group have the same largest order, and the first one counts.
+func TestAggregated_ArgSkippedNull_Ties(t *testing.T) {
+	const input = `[{"g":1,"v":null,"o":2},{"g":1,"v":"x","o":2},{"g":1,"v":"y","o":1}]`
+	sql := "select arg_max(v, o) from stdin"
+	expect(t, sql, warned(t, input, sql, diag.ArgSkippedNull))
+}

@@ -120,7 +120,7 @@ func (e *Error) WithHint(hint string) *Error {
 type WarningKind string
 
 // The warning kinds. A warning never changes the result: it reports something
-// that this run did and its result does not show. There are only these seven, for
+// that this run did and its result does not show. There are only these eight, for
 // what misleads a reader most. What else can surprise is in docs/limits.md, or it
 // is an error that says what to type.
 const (
@@ -150,6 +150,12 @@ const (
 	// or a number, or was sorted, and as dates or numbers the answer can be
 	// another one.
 	ComparedAsText WarningKind = "compared-as-text"
+
+	// About what an aggregate did.
+
+	// ArgSkippedNull: arg_max or arg_min skipped the row with the largest or the
+	// smallest order because its value is NULL, and took another row.
+	ArgSkippedNull WarningKind = "arg-skipped-null"
 
 	// About the cells of the output.
 

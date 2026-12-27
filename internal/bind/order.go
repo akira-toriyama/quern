@@ -20,6 +20,7 @@ func (b *binder) sorted(q *ast.Query, rows plan.Node, items []plan.Item) (plan.N
 	for _, o := range q.OrderBy {
 		if _, all := o.Expr.(*ast.Star); all {
 			// ORDER BY ALL, which is alone in ORDER BY.
+			sort.All = o.Span
 			for _, item := range items {
 				sort.Keys = append(sort.Keys, plan.SortKey{Expr: item.Expr, Desc: o.Desc, NullsFirst: o.Nulls == ast.NullsFirst})
 			}
