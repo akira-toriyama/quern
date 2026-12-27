@@ -31,6 +31,10 @@ const sqlHelp = `SQL:
               row around it, which reads its columns too. In the place of a value, it gives one value,
               or NULL without a row: (select s.text from unnest(steps) as s where s.done); a second
               row is the error too-many-rows
+  lambda      list_filter(labels, lambda x: x.name = 'bug') keeps the elements of a list that the
+              condition is true for, and list_transform(labels, lambda x: x.name) takes a value from
+              each. lambda x, i: also names the place of the element, from 1. The lambda reads the
+              columns of the row too. Give x a name that no column has: x.name can mean that column
   group by    any value, an alias, 2 for the second column, or all; having is a condition on the groups
   order by    any value, an alias, 2 for the second column, or all for every column; asc, desc;
               nulls first, nulls last

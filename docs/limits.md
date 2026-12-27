@@ -138,6 +138,21 @@ quern stops with an error at each of these.
 | `select distinct (lane), state` is distinct over both columns | The parentheses are those of an expression, and not of `distinct on`, as in DuckDB | Nothing | `select distinct lane` for one column |
 | `sum(x)` of `0.1` and `0.2` is `0.30000000000000004` | The column is a `DOUBLE`, whose sums are not exact, as in DuckDB | Nothing | Compare with a range: `having sum(x) between 0.29 and 0.31` |
 
+## A lambda
+
+`list_filter(labels, lambda x: x.name = 'bug')` and `list_transform(labels, lambda x: x.name)` compute an expression
+for each element of a list. The lambda reads its parameter, the place of the element (`lambda x, i:`) and the columns
+of the row, as in DuckDB.
+
+| What happens | When | What quern says | What to do |
+|---|---|---|---|
+| `x.name` after `lambda x:` reads a column of the row, and not the element | The input has a column `x`, and the lambda stands in the select list, `GROUP BY`, `HAVING` or `ORDER BY`. DuckDB 2.0.1 resolves a name with a dot to a column there before it binds the lambda, and quern gives the same answer. In `WHERE` and in `FROM` the same `x.name` reads the element. `x` alone is always the element. | Nothing, if the column is an object with that key. Else an error about the column | Give the parameter a name that no column has |
+| A lambda with an arrow stops | `list_filter(tags, x -> x = 'web')` is the older way to write one, which DuckDB 2.0.1 refuses too | Error `sql-syntax`, with the query rewritten with `lambda x:` | Run the hint |
+| Another name of the two functions stops | `filter` and `array_filter` for `list_filter`; `apply`, `list_apply`, `array_apply` and `array_transform` for `list_transform`. DuckDB runs them. | Error `unsupported-syntax`, with the query rewritten | Run the hint |
+| A lambda stops for what it holds | A query (`exists (select …)`), an `unnest`, or an aggregate that reads the parameter, as in DuckDB | Error `sql-syntax` | Open the list in `FROM` with `unnest`, where each element is a row |
+| No warning about what a lambda compares | The warnings take a call with a lambda as one value, and do not look into the lambda: not at a text compared with a number there, nor at a condition that is true for no element | Nothing | Open the list in `FROM` with `unnest` to see the warnings for its elements |
+| `list_reduce` does not run | quern has `list_filter` and `list_transform` only | Error `unsupported-syntax` | `list_sum`, `list_min`, `list_max` and `array_to_string` compute one value from a list |
+
 ## A query in a query
 
 `from (select …) as t` and `with t as (select …)` make the result of one query the table of another. DuckDB computes of
