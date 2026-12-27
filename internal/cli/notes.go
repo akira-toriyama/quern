@@ -31,19 +31,38 @@ func rowsLine(r *quern.Result) string {
 	return b.String()
 }
 
+// placesLine is rowsLine for the list of --describe: how many places it has, and
+// how many rows the input has. Its words differ from those of a query, so that
+// neither number is taken for the other.
+func placesLine(r *quern.Result) string {
+	rows := "rows"
+	if r.Read == 1 {
+		rows = "row"
+	}
+	return fmt.Sprintf("places: %d (read %d %s)\n", r.Rows, r.Read, rows)
+}
+
 // shownWhole is how many characters of output Claude Code shows in full. Of a
 // longer one it shows the first 2,000.
 const shownWhole = 30_000
 
 // sizeLine says how large the output is, if that is more than shownWhole, and
-// otherwise nothing.
-func sizeLine(size render.Size, short bool) string {
+// otherwise nothing. The list of --describe has a row for each place, so it is
+// long if the rows have many places, and one place inside them has fewer.
+func sizeLine(size render.Size, short, describe bool) string {
 	if size.Characters <= shownWhole {
 		return ""
 	}
-	next := "select fewer columns, add a limit or use --short"
-	if short {
+	var next string
+	switch {
+	case describe && short:
+		next = "describe a place inside the rows, as quern --describe stdin.items does"
+	case describe:
+		next = "describe a place inside the rows, as quern --describe stdin.items does, or use --short"
+	case short:
 		next = "select fewer columns or add a limit"
+	default:
+		next = "select fewer columns, add a limit or use --short"
 	}
 	return fmt.Sprintf("output: %s, %d%% of it in %s; to read less, %s\n",
 		bytesText(size.Bytes), size.InColumn*100/size.Bytes, keyword.Shown(size.Column), next)
@@ -62,7 +81,7 @@ func bytesText(n int64) string {
 }
 
 // clipped is the warning about the cells that --short cut, if it cut any.
-func clipped(r render.Report) []quern.Warning {
+func clipped(r render.Report, describe bool) []quern.Warning {
 	cut := r.Clipped
 	if cut.Count == 0 {
 		return nil
@@ -71,12 +90,16 @@ func clipped(r render.Report) []quern.Warning {
 	if cut.Count > 1 {
 		cells = fmt.Sprintf("%d cells to their", cut.Count)
 	}
+	next := "to read a cell in full, select its column and row without --short"
+	if describe {
+		next = "to read a cell in full, describe without --short"
+	}
 	return []quern.Warning{{
 		Kind:    diag.Clipped,
 		Message: fmt.Sprintf("--short cut %s first %d characters", cells, render.ShortWidth),
 		Cells:   cut.Count,
 		Columns: cut.Columns,
-		Hint:    "to read a cell in full, select its column and row without --short",
+		Hint:    next,
 	}}
 }
 

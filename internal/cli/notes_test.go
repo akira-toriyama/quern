@@ -35,18 +35,21 @@ func TestRowsLine(t *testing.T) {
 }
 
 func TestSizeLine(t *testing.T) {
+	long := render.Size{Bytes: 143_900, Characters: 30_001, Column: "values", InColumn: 103_700}
 	cases := []struct {
-		size  render.Size
-		short bool
-		want  string
+		size            render.Size
+		short, describe bool
+		want            string
 	}{
-		{render.Size{Bytes: 90_000, Characters: 30_000, Column: "title", InColumn: 80_000}, false, ""},
-		{render.Size{Bytes: 143_900, Characters: 30_001, Column: "title", InColumn: 103_700}, false, "output: 143 KB, 72% of it in title; to read less, select fewer columns, add a limit or use --short\n"},
-		{render.Size{Bytes: 2_560_000, Characters: 2_560_000, Column: "a\nb", InColumn: 2_559_999}, true, `output: 2.6 MB, 99% of it in "a\nb"; to read less, select fewer columns or add a limit` + "\n"},
+		{render.Size{Bytes: 90_000, Characters: 30_000, Column: "title", InColumn: 80_000}, false, false, ""},
+		{render.Size{Bytes: 143_900, Characters: 30_001, Column: "title", InColumn: 103_700}, false, false, "output: 143 KB, 72% of it in title; to read less, select fewer columns, add a limit or use --short\n"},
+		{render.Size{Bytes: 2_560_000, Characters: 2_560_000, Column: "a\nb", InColumn: 2_559_999}, true, false, `output: 2.6 MB, 99% of it in "a\nb"; to read less, select fewer columns or add a limit` + "\n"},
+		{long, false, true, "output: 143 KB, 72% of it in values; to read less, describe a place inside the rows, as quern --describe stdin.items does, or use --short\n"},
+		{long, true, true, "output: 143 KB, 72% of it in values; to read less, describe a place inside the rows, as quern --describe stdin.items does\n"},
 	}
 	for _, c := range cases {
-		if got := sizeLine(c.size, c.short); got != c.want {
-			t.Errorf("sizeLine(%+v, %v) = %q, want %q", c.size, c.short, got, c.want)
+		if got := sizeLine(c.size, c.short, c.describe); got != c.want {
+			t.Errorf("sizeLine(%+v, %v, %v) = %q, want %q", c.size, c.short, c.describe, got, c.want)
 		}
 	}
 }

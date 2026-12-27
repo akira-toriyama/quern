@@ -182,6 +182,13 @@ func TestTable_TypesOfSeveralKeys(t *testing.T) {
 			t.Errorf("%s = %q, want %q", name, got, want)
 		}
 	}
+	// The reason for a text is a value of a key that is text: a key of TIMESTAMP has
+	// values that the format of a DATE does not read.
+	three := cells(t, `[{"1":{"d":"2026-12-16T08:00:00"},"2":{"d":"2026-12-16"},"3":{"d":"2026-12-16"}},
+		{"1":{"d":"2026-12-17T08:00:00"},"2":{"d":"2026-12-17"},"3":{"d":"soon"}}]`)["{}.d"]
+	if got, want := [2]string{three["type"], three["note"]}, [2]string{"TIMESTAMP or DATE or VARCHAR", "text because of 'soon' in row 2: 3 of 6 fit %Y-%m-%d"}; got != want {
+		t.Errorf("{}.d = %q, want %q", got, want)
+	}
 	mixed := cells(t, `{"1":{"d":[1,"2026-12-16"]},"2":{"d":[1]}}`)["{}.d[]"]
 	if want := "mixes 1 text, 2 numbers; the first of another type is '2026-12-16' in row 1"; mixed["note"] != want {
 		t.Errorf("the note on %s is %q, want %q", mixed["type"], mixed["note"], want)

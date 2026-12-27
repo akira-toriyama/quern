@@ -10,12 +10,15 @@
 package quern
 
 import (
+	"errors"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/bind"
+	"github.com/akira-toriyama/quern/internal/describe"
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/exec"
 	"github.com/akira-toriyama/quern/internal/fn"
@@ -48,12 +51,13 @@ type Options struct {
 	limit int64
 }
 
-// Result is what a query returned.
+// Result is what a query returned, or the list of Describe.
 type Result struct {
 	// Warnings are in the order the stages raised them.
 	Warnings []Warning
 	// Rows is the number of rows in the result, Matched is what it was before
-	// LIMIT and OFFSET, and Read is the number of rows of the input.
+	// LIMIT and OFFSET, and Read is the number of rows of the input. In the list
+	// of Describe, a row is a place.
 	Rows, Matched, Read int
 	// Limit and Offset are those of the query. Without them, HasLimit is false
 	// and Offset is 0.
@@ -63,8 +67,9 @@ type Result struct {
 	// zoneUsed says that a time was read or converted in the time zone.
 	zoneUsed bool
 	table    value.Table
-	query    *ast.Query
-	plan     *plan.Query
+	// query and plan are nil in the list of Describe.
+	query *ast.Query
+	plan  *plan.Query
 	// again binds another query over the same input, for the hint of Render.
 	again binding
 }
@@ -80,7 +85,7 @@ type Output = render.Output
 // Render makes the text of the result. The error is that JSON cannot have two
 // columns of one name.
 func (r *Result) Render(f Format) (*Output, error) {
-	if f.JSON {
+	if f.JSON && r.plan != nil {
 		if err := bind.DuplicateColumn(r.query, r.plan); err != nil {
 			return nil, afterRender(err, r)
 		}
@@ -137,6 +142,192 @@ func Run(input io.Reader, sql string, opts Options) (*Result, error) {
 		out.Limit, out.HasLimit, out.Offset = l.Count, l.HasCount, l.Offset
 	}
 	return out, nil
+}
+
+// Describe reads all of input as JSON and lists what its rows hold, so that a
+// query can be written without guessing: a row for each column and for each
+// place inside one, with its type, how many of its values are missing, null or
+// empty, which values there are, and a note. Package describe says what the
+// columns hold and where a cell is cut.
+//
+// at is where the rows are, as a query writes it after FROM: stdin.tasks, or ""
+// for stdin. The list is a Result like that of a query: Rows is the number of
+// places, and Read the number of rows of the input. An input without rows has no
+// place, and the warning input-empty or input-null where one of them applies.
+//
+// A place that the input does not have, or another table, is the error of a
+// query that reads it, with the position in at. Anything else in at is the
+// error usage. Only the first of these needs the input.
+func Describe(input io.Reader, at string, opts Options) (*Result, error) {
+	query, err := described(at)
+	if err != nil {
+		return nil, err
+	}
+	keys := place(query)
+	in, err := load.Read(input, load.Options{Place: keys, Limit: opts.limit})
+	if err != nil {
+		return nil, tooLargeToDescribe(err, query)
+	}
+	if in.NoPlace != nil {
+		return nil, aboutPlace(bind.PlaceNotFound(query, in.NoPlace.Depth, in.NoPlace.Keys), query, in.NoPlace.Depth)
+	}
+	list := describe.Table(in.Table)
+	return &Result{
+		Warnings: in.Warnings(keys),
+		Rows:     len(list.Rows),
+		Matched:  len(list.Rows),
+		Read:     len(in.Table.Rows),
+		table:    list,
+	}, nil
+}
+
+// readPlace is the query that Describe reads a place with: what follows is the
+// place.
+const readPlace = "select * from "
+
+// described returns the query that reads the place at, which has to be the table
+// stdin, perhaps with a place in the input after it, and nothing else.
+func described(at string) (*ast.Query, error) {
+	at = strings.TrimSpace(at)
+	if at == "" {
+		at = Input
+	}
+	if q, err := parse.Parse(at); err == nil {
+		next := describeCommand(Input)
+		if q.From != nil {
+			next = describeCommand(fromText(q))
+		}
+		return nil, diag.Errorf(diag.Usage, "quern --describe takes the place of the rows, as FROM writes it, and not a query").WithHint(next)
+	}
+	query, err := parse.Parse(readPlace + at)
+	if err != nil {
+		de := asError(err)
+		return nil, notAPlace(at, ": "+de.Message, de.Span)
+	}
+	switch start, place := query.From.Name.Span.Offset, fromText(query); {
+	case start != len(readPlace):
+		return nil, notAPlace(at, "", nil) // a comment in front of it
+	case start+len(place) != len(query.Text):
+		// Words after the place, such as an alias or WHERE.
+		end := start + len(place)
+		err := notAPlace(at, "", &diag.Span{Offset: end, Length: len(query.Text) - end})
+		if value.EqualName(query.From.Name.Name, Input) {
+			err.Hint = describeCommand(place)
+		}
+		return nil, err
+	}
+	// The binder tells another table from stdin, and main.stdin from both.
+	if _, _, err := bind.Bind(query, bind.Source{Name: Input, Open: true}, fn.Builtins()); err != nil {
+		return nil, aboutPlace(err, query, -1)
+	}
+	return query, nil
+}
+
+// notAPlace is the error for an argument of --describe that is no place. why goes
+// on with the reason of the parser, and at is where it is in the query of
+// readPlace.
+func notAPlace(arg, why string, at *diag.Span) *diag.Error {
+	de := diag.Errorf(diag.Usage, "quern --describe takes the place of the rows, as FROM writes it, such as stdin.tasks, and %s is not one%s", shellArg(arg), why).
+		WithHint(describeCommand(Input))
+	de.Span = shifted(at)
+	return de
+}
+
+// aboutPlace makes an error of the query that Describe reads with into one about
+// the place: its position counts from the start of the place, and a query in it
+// is the command that describes the place of that query. depth is that of the
+// error of bind.PlaceNotFound, whose message has such a query, and -1 for any
+// other error.
+func aboutPlace(err error, query *ast.Query, depth int) error {
+	de, ok := errors.AsType[*diag.Error](err)
+	if !ok {
+		return err
+	}
+	out := *de
+	out.Span = shifted(de.Span)
+	switch rest, ok := strings.CutPrefix(de.Hint, readPlace); {
+	case ok:
+		out.Hint = describeCommand(rest)
+	case !isCommand(de.Hint):
+		out.Hint = ""
+	}
+	if depth > 0 {
+		// The message ends with two runs if the place before is a list: one opens it
+		// and the next reads the place after it, which the run of --describe does.
+		names := query.From.Place
+		inner := query.Text[query.From.Name.Span.Offset:query.From.Name.Span.End()] + "." +
+			query.Text[names[depth].Span.Offset:names[len(names)-1].Span.End()]
+		out.Message = strings.Replace(out.Message, "| quern "+shellQuote(readPlace+inner), "| "+describeCommand(inner), 1)
+	}
+	return &out
+}
+
+// shifted returns a position in the query of readPlace as one in the place, or
+// nil for one before it.
+func shifted(at *diag.Span) *diag.Span {
+	if at == nil || at.Offset < len(readPlace) {
+		return nil
+	}
+	return &diag.Span{Offset: at.Offset - len(readPlace), Length: at.Length}
+}
+
+// fromText returns the table of a query and the place after it, as written.
+func fromText(q *ast.Query) string {
+	from := q.From
+	end := from.Name.Span.End()
+	if n := len(from.Place); n > 0 {
+		end = from.Place[n-1].Span.End()
+	}
+	return q.Text[from.Name.Span.Offset:end]
+}
+
+// describeCommand returns the command that describes a place.
+func describeCommand(place string) string {
+	return "quern --describe " + shellArg(place)
+}
+
+// shellArg returns a word for a POSIX shell: as it is if no character in it means
+// something there, and otherwise in quotes.
+func shellArg(word string) string {
+	if word != "" && strings.Trim(word, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") == "" {
+		return word
+	}
+	return shellQuote(word)
+}
+
+// shellQuote returns a text in the quotes of a POSIX shell, as package bind
+// writes a query in a message: in double ones, unless it has a character that
+// they do not keep.
+func shellQuote(text string) string {
+	if !strings.ContainsAny(text, "\"$`\\!") {
+		return `"` + text + `"`
+	}
+	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
+}
+
+// tooLargeToDescribe gives the error of the loader for values that take too much
+// memory the next steps that --describe has. The loader says that a query can
+// leave out a column, and --describe keeps every one of them.
+func tooLargeToDescribe(err error, query *ast.Query) error {
+	const uses = "the columns that the query uses take more"
+	de, ok := errors.AsType[*diag.Error](err)
+	if !ok || de.Kind != diag.InputTooLarge || !strings.Contains(de.Message, uses) {
+		return err
+	}
+	out := *de
+	out.Message = strings.Replace(de.Message, uses, "all the columns, which --describe keeps, take more", 1)
+	columns := "<columns>"
+	if name, ok := strings.CutPrefix(de.Hint, "leave out "); ok {
+		if name, _, ok = strings.Cut(name, ", filter the input before the pipe"); ok {
+			columns = "* exclude (" + name + ")"
+		}
+	}
+	from := fromText(query)
+	out.Hint = "keep fewer rows before the pipe, or select fewer columns: quern " + shellQuote("select "+columns+" from "+from)
+	if len(query.From.Place) == 0 {
+		out.Hint = "name the place of the rows, as " + describeCommand(Input+".items") + " does, " + out.Hint
+	}
+	return &out
 }
 
 // innerKeys passes on what load found inside the columns that the query leaves

@@ -43,17 +43,20 @@ const docs = "https://github.com/akira-toriyama/quern/blob/main/docs/"
 const usageHelp = `quern runs one SQL query over the JSON on standard input.
 
   gh pr list --json number,title,author | quern "select number, title, author.login from stdin"
+  gh pr list --json number,title,author | quern --describe
   gh api repos/cli/cli/actions/runs | quern "select id, name from stdin.workflow_runs limit 5"
   quern --json "select id, title from stdin where 'web' = any(tags) order by due" < tasks.json
 
 Usage:
   quern [--json] [--short] "<query>"
+  quern --describe [--json] [--short] [stdin.<place>]
   quern --help
   quern --version
 
   The query is one argument, so quote all of it. A flag can stand before or after it.
 
 Flags:
+  --describe      In place of a query, list every column and every place inside one: see Describe
   --json          Print one JSON array with an object per row, one row per line
   --short         Cut each cell to its first %d characters and end it with "…"
   -h, --help      Print this help
@@ -63,6 +66,30 @@ Input:
   A JSON array of objects, one object, or objects one after another, as in newline-delimited JSON. The
   query calls it stdin: each object is a row, and each key is a column. If the rows are in the array
   tasks of an outer object, write from stdin.tasks.
+`
+
+const describeHelp = `Describe:
+  quern --describe lists what the input holds, to write a query without guessing: a row for each column
+  and for each place inside one, in the order in which they first appear, printed as the result of a
+  query. quern --describe stdin.tasks lists the rows in tasks. The columns:
+
+    name     the place, as a query writes it. tags[] is any element of the list tags: tags[1] in a query.
+             days{} is the value of any key of days, if the keys are data such as dates or paths. A name
+             with {} is no SQL, and its note has the keys.
+    type     its type. A STRUCT has no fields here, because they have rows of their own.
+    count    how many values there can be: the rows for a column, the objects for a key in them, the
+             elements for []
+    missing  of those, how many have no such key
+    nulls    how many are null
+    empty    how many are '', [] or {}
+    values   the values and how often each is there, the most frequent first: 'done' (12). Where they
+             are many: how many different ones, and the smallest and the largest, or 3 of them.
+    note     what the type does not say: why a column of dates is text, which types are mixed, a key
+             that differs only in case, whole numbers that a DOUBLE rounds
+
+  A text in a cell has at most 40 characters, and a cell about 400. A query can read the list too:
+
+    <command> | quern --describe --json | quern "select name, type from stdin where nulls > 0"
 `
 
 const differenceHelp = `Differences from DuckDB:
@@ -108,6 +135,9 @@ Notes:
         always: the rows of the result, and the rows that arrived. Compare "read" with what you expect.
         A producer may stop at a limit of its own, as gh pr list does at 30, and newline-delimited JSON
         that is cut off between two lines looks complete.
+    places: 29 (read 1391 rows)
+        in place of that line with --describe: the rows of the list, one for each place, and the rows
+        that arrived
     time zone: Asia/Tokyo, from this machine (set TZ to change it)
         if another time zone could give another result. TZ takes a name.
     output: 143 KB, 72%% of it in title; ...
@@ -146,6 +176,7 @@ func usage() string {
 	return strings.Join([]string{
 		fmt.Sprintf(usageHelp, render.ShortWidth),
 		sqlText(),
+		describeHelp,
 		differenceHelp,
 		limitHelp,
 		fmt.Sprintf(outputHelp, shownWhole, patience.Seconds(), codeOK, codeRejected, codeInternal),
@@ -190,9 +221,10 @@ func execute(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 // command is what the arguments ask for.
 type command struct {
-	help, version bool
-	format        quern.Format
-	sql           string
+	help, version, describe bool
+	format                  quern.Format
+	// sql is the query, or the place to describe.
+	sql string
 }
 
 // parseArgs reads the arguments. A flag can be anywhere, and --help wins, then
@@ -212,6 +244,8 @@ func parseArgs(args []string) (command, error) {
 			c.format.JSON = true
 		case arg == "--short":
 			c.format.Short = true
+		case arg == "--describe":
+			c.describe = true
 		case strings.HasPrefix(arg, "-") && !strings.ContainsFunc(arg, unicode.IsSpace):
 			if unknown == "" {
 				unknown = arg
@@ -223,18 +257,22 @@ func parseArgs(args []string) (command, error) {
 	switch {
 	case c.help || c.version:
 		return c, nil
+	case len(queries) > 1 && c.describe:
+		return c, usageErr("quern --describe takes one argument, the place of the rows, and got %d", len(queries)).
+			WithHint("quern --describe stdin")
 	case len(queries) > 1:
 		// It goes before an unknown flag, which can be a part of the query: n = -1.
 		return c, usageErr("quern takes one SQL argument and got %d: quote the whole query with double quotes", len(queries)).
 			WithHint(`quern "select id from stdin"`)
 	case unknown != "":
-		return c, usageErr("quern has no flag %s: it has --json, --short, --help and --version", unknown).
+		return c, usageErr("quern has no flag %s: it has --json, --short, --describe, --help and --version", unknown).
 			WithHint("quern --help")
-	case len(queries) == 0:
+	case len(queries) == 0 && !c.describe:
 		return c, usageErr("quern needs a query, the one argument that it takes: quern --help has the SQL that it reads").
 			WithHint(`quern "select * from stdin limit 5"`)
+	case len(queries) == 1:
+		c.sql = queries[0]
 	}
-	c.sql = queries[0]
 	return c, nil
 }
 
@@ -251,21 +289,35 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	return query(c, stdin, stdout, stderr)
 }
 
-// query runs the query over stdin. Everything that can fail but the writing
-// itself comes before the first byte on stdout, so that a query that fails
-// leaves it empty. The notes on stderr go before it too: a reader who gets only
-// the start of a long output has to see them.
+// query runs the query over stdin, or describes stdin. Everything that can fail
+// but the writing itself comes before the first byte on stdout, so that a query
+// that fails leaves it empty. The notes on stderr go before it too: a reader who
+// gets only the start of a long output has to see them.
 func query(c command, stdin io.Reader, stdout, stderr io.Writer) error {
 	if isDevice(stdin) {
+		next := `<command> | quern "select id from stdin"`
+		if c.describe {
+			next = "<command> | quern --describe"
+		}
 		return usageErr("no input: quern reads JSON from a pipe or a redirected file, and standard input is neither").
-			WithHint(`<command> | quern "select id from stdin"`)
+			WithHint(next)
 	}
-	zone, err := findZone(os.Getenv("TZ"), localtime)
-	if err != nil {
-		return err
+	// The list of --describe has no time in it that depends on the time zone.
+	var zone zone
+	if !c.describe {
+		var err error
+		if zone, err = findZone(os.Getenv("TZ"), localtime); err != nil {
+			return err
+		}
 	}
 	input := watch(stdin, stderr, patience)
-	result, err := quern.Run(input, c.sql, quern.Options{Zone: zone.loc})
+	var result *quern.Result
+	var err error
+	if c.describe {
+		result, err = quern.Describe(input, c.sql, quern.Options{})
+	} else {
+		result, err = quern.Run(input, c.sql, quern.Options{Zone: zone.loc})
+	}
 	input.stop()
 	if err != nil {
 		return err
@@ -274,12 +326,16 @@ func query(c command, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprint(stderr, rowsLine(result))
+	if c.describe {
+		fmt.Fprint(stderr, placesLine(result))
+	} else {
+		fmt.Fprint(stderr, rowsLine(result))
+	}
 	if out.ZoneUsed {
 		fmt.Fprint(stderr, zone.line())
 	}
-	fmt.Fprint(stderr, sizeLine(out.Size, c.format.Short))
-	for _, w := range append(result.Warnings, clipped(out.Report)...) {
+	fmt.Fprint(stderr, sizeLine(out.Size, c.format.Short, c.describe))
+	for _, w := range append(result.Warnings, clipped(out.Report, c.describe)...) {
 		writeWarning(stderr, w)
 	}
 	return written(0, out.Write(stdout))

@@ -51,24 +51,35 @@ func (p *place) mixes() string {
 
 // reading says in which format dates are read, or why a place where most of the
 // texts are dates, times or UUIDs is text all the same.
+//
+// Under the mark {}, the keys have types of their own, and only those that are
+// VARCHAR are text. The value that the note names as the reason is from one of
+// them: a key of DATE has values that a TIMESTAMP does not read, and they are
+// no reason for a text.
 func (p *place) reading() string {
 	strs, text := 0, false
 	var readings []value.Reading
+	var textMissed []*value.Example
 	var offsets []string
 	for _, s := range p.sources {
 		if s.seen.Strings == 0 || s.typ.Kind == value.KindJSON {
 			continue // a column that mixes types has no dates
 		}
 		strs += s.seen.Strings
-		text = text || s.typ.Kind == value.KindVarchar
+		isText := s.typ.Kind == value.KindVarchar
+		text = text || isText
 		if readings == nil {
 			readings = make([]value.Reading, len(s.seen.Readings))
+			textMissed = make([]*value.Example, len(s.seen.Readings))
 		}
 		for i, r := range s.seen.Readings {
 			sum := &readings[i]
 			sum.Kind, sum.Format = r.Kind, r.Format
 			sum.Count += r.Count
 			sum.Missed = earlier(sum.Missed, r.Missed)
+			if isText {
+				textMissed[i] = earlier(textMissed[i], r.Missed)
+			}
 		}
 		for _, offset := range s.seen.Offsets {
 			if !slices.Contains(offsets, offset) {
@@ -77,9 +88,12 @@ func (p *place) reading() string {
 		}
 	}
 	var best value.Reading
-	for _, r := range readings {
+	for i, r := range readings {
 		if r.Count > best.Count {
 			best = r
+			if textMissed[i] != nil {
+				best.Missed = textMissed[i]
+			}
 		}
 	}
 	switch {
@@ -87,10 +101,11 @@ func (p *place) reading() string {
 		// Under the mark {}, the keys have types of their own: DATE or TIMESTAMP,
 		// JSON or BIGINT.
 	case best.Count == 0 || best.Count*2 < strs-p.blank:
-		if p.values.likeDates() {
-			return "these look like dates, but quern compares them as text: only YYYY-MM-DD is read as a date"
-		}
+		return p.lookAlike()
 	case best.Count < strs:
+		if best.Missed == nil {
+			return "" // no text that the format does not read; a bug, but it costs only the note
+		}
 		form := best.Format
 		if form == "" {
 			form = value.Type{Kind: best.Kind}.String()
@@ -104,20 +119,60 @@ func (p *place) reading() string {
 	return ""
 }
 
-// likeDates reports whether at least half of the different texts are dates in a
-// form that is not read as one, such as 22/12/2026 or 26-12-16.
-func (t *tally) likeDates() bool {
-	like, others := 0, 0
+// lookAlike says that the texts look like dates or times in a form that is not
+// read as one, and how a query reads them. It does not say which format, because
+// 01/02/2026 does not say which part is the month.
+func (p *place) lookAlike() string {
+	strptime := "strptime"
+	if !strings.ContainsAny(p.name, "[{") {
+		strptime = "strptime(" + p.name + ", '…')"
+	}
+	switch p.values.looks() {
+	case looksLikeDates:
+		return "these look like dates, but quern compares them as text: only YYYY-MM-DD is read as a date, and " + strptime + " reads others"
+	case looksLikeTimes:
+		return "these look like times, but quern compares them as text: a time is read in forms such as 2026-12-16 10:00:00, and " + strptime + " reads others"
+	}
+	return ""
+}
+
+// What most of the different texts of a place look like.
+const (
+	looksLikeText = iota
+	looksLikeDates
+	looksLikeTimes
+)
+
+// looks returns what at least half of the different texts are: dates in a form
+// that is not read as one, such as 22/12/2026 or 26-12-16, or a date in the form
+// YYYY-MM-DD with a time that is not read, such as 2026-12-14 10:00.
+func (t *tally) looks() int {
+	dates, times, others := 0, 0, 0
 	for _, c := range t.values {
-		switch {
-		case c.value.Kind() != value.KindVarchar || c.value.Str() == "":
-		case likeDate(c.value.Str()):
-			like++
-		default:
+		switch s := c.value.Str(); {
+		case c.value.Kind() != value.KindVarchar || s == "":
+		case !likeDate(s):
 			others++
+		case isoWithTime(s):
+			times++
+		default:
+			dates++
 		}
 	}
-	return like > 0 && like >= others
+	switch {
+	case dates+times == 0 || dates+times < others:
+		return looksLikeText
+	case times > dates:
+		return looksLikeTimes
+	}
+	return looksLikeDates
+}
+
+// isoWithTime reports whether a text that likeDate takes for a date begins with
+// one in the form YYYY-MM-DD, and a time follows it after a T or a space.
+func isoWithTime(s string) bool {
+	return len(s) > len("2026-12-16T0") && s[4] == '-' && s[7] == '-' && (s[10] == 'T' || s[10] == ' ') &&
+		'0' <= s[11] && s[11] <= '9'
 }
 
 // likeDate reports whether a text begins with three numbers that can be a day, a

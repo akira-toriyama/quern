@@ -115,6 +115,23 @@ if [ "$out" != "$want" ]; then
   exit 1
 fi
 
+# --describe lists every column and every place inside one, and says on stderr
+# how many places there are and how many rows it read. A place picks the rows
+# inside an object, as FROM does.
+echo "→ smoke: --describe lists the places of the rows"
+want="$(printf 'name\ttype\tcount\tmissing\tnulls\tempty\tvalues\tnote\nid\tVARCHAR\t2\t0\t0\t0\t%s\t\nlane\tVARCHAR\t2\t0\t0\t0\t%s\t' \
+  "'t-1' (1), 't-2' (1)" "'ready' (1), 'done' (1)")"
+out="$(printf '%s' "$BOARD" | "$BIN" --describe 2>/dev/null)"
+if [ "$out" != "$want" ]; then
+  echo "  'quern --describe' printed: $out" >&2
+  exit 1
+fi
+out="$(printf '{"total":2,"tasks":%s}' "$BOARD" | "$BIN" --describe stdin.tasks 2>&1)"
+if [ "$out" != "$(printf 'places: 2 (read 2 rows)\n%s' "$want")" ]; then
+  echo "  'quern --describe stdin.tasks' printed, with stderr: $out" >&2
+  exit 1
+fi
+
 # SQL that this build does not run stops with exit 2, an empty stdout and one
 # line of JSON on stderr that names the kind.
 echo "→ smoke: unsupported SQL exits 2 with a JSON error on stderr"

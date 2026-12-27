@@ -2,10 +2,18 @@ package quern
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/parse"
+	"github.com/akira-toriyama/quern/internal/value"
 )
 
 const board = `[{"id":"t-1","labels":["cli"],"n":1},{"id":"t-2","labels":[],"n":2}]`
@@ -282,5 +290,267 @@ func TestRender_HintForTwoColumnsKeepsTheOrder(t *testing.T) {
 		if got, want := values(run(c.input, c.hint)), values(res); !slices.Equal(got, want) {
 			t.Errorf("%s: the hint %s has the rows\n%s\nwant\n%s", c.sql, c.hint, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
+	}
+}
+
+// describeText returns the list of Describe as TSV.
+func describeText(t *testing.T, input, at string) (*Result, string) {
+	t.Helper()
+	result, err := Describe(strings.NewReader(input), at, Options{})
+	if err != nil {
+		t.Fatalf("Describe(%q): %v", at, err)
+	}
+	return result, text(t, result, Format{})
+}
+
+const envelope = `{"total":2,"tasks":[{"id":"t-1","labels":["cli"],"meta":{"by":"ann"}},{"id":"t-2","labels":[],"meta":null}]}`
+
+func TestDescribe(t *testing.T) {
+	const tasks = "name\ttype\tcount\tmissing\tnulls\tempty\tvalues\tnote\n" +
+		"id\tVARCHAR\t2\t0\t0\t0\t't-1' (1), 't-2' (1)\t\n" +
+		"labels\tVARCHAR[]\t2\t0\t0\t1\t\t\n" +
+		"labels[]\tVARCHAR\t1\t0\t0\t0\t'cli' (1)\t\n" +
+		"meta\tSTRUCT\t2\t0\t1\t0\t\t\n" +
+		"meta.by\tVARCHAR\t1\t0\t0\t0\t'ann' (1)\t\n"
+	for _, c := range []struct {
+		name, input, at string
+		places, read    int
+		want            string
+	}{
+		{"the rows", `[{"id":"t-1","labels":["cli"],"meta":{"by":"ann"}},{"id":"t-2","labels":[],"meta":null}]`, "", 5, 2, tasks},
+		{"a place", envelope, "stdin.tasks", 5, 2, tasks},
+		{"a place in quotes, and another case", envelope, `STDIN."Tasks"`, 5, 2, tasks},
+		{"white space around it", envelope, " stdin.tasks\n", 5, 2, tasks},
+		{"the outer object", envelope, "stdin", 8, 1, "name\ttype\tcount\tmissing\tnulls\tempty\tvalues\tnote\n" +
+			"total\tBIGINT\t1\t0\t0\t0\t2 (1)\t\n" +
+			"tasks\tSTRUCT[]\t1\t0\t0\t0\t\t\n" +
+			"tasks[]\tSTRUCT\t2\t0\t0\t0\t\t\n" +
+			"tasks[].id\tVARCHAR\t2\t0\t0\t0\t't-1' (1), 't-2' (1)\t\n" +
+			"tasks[].labels\tVARCHAR[]\t2\t0\t0\t1\t\t\n" +
+			"tasks[].labels[]\tVARCHAR\t1\t0\t0\t0\t'cli' (1)\t\n" +
+			"tasks[].meta\tSTRUCT\t2\t0\t1\t0\t\t\n" +
+			"tasks[].meta.by\tVARCHAR\t1\t0\t0\t0\t'ann' (1)\t\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			result, got := describeText(t, c.input, c.at)
+			if got != c.want {
+				t.Errorf("TSV =\n%s\nwant\n%s", got, c.want)
+			}
+			if result.Rows != c.places || result.Read != c.read || len(result.Warnings) != 0 {
+				t.Errorf("Rows = %d, Read = %d, Warnings = %+v, want %d places of %d rows and no warning", result.Rows, result.Read, result.Warnings, c.places, c.read)
+			}
+		})
+	}
+	// The list has a column of numbers, and two of one name are never in it.
+	result, _ := describeText(t, envelope, "stdin.tasks")
+	if got := text(t, result, Format{JSON: true}); !strings.HasPrefix(got, `[{"name":"id","type":"VARCHAR","count":2,"missing":0,"nulls":0,"empty":0,"values":"'t-1' (1), 't-2' (1)","note":""},`) {
+		t.Errorf("JSON = %s", got)
+	}
+}
+
+// An input without rows lists nothing. The warning says why, where there is one.
+func TestDescribe_NoRows(t *testing.T) {
+	const header = "name\ttype\tcount\tmissing\tnulls\tempty\tvalues\tnote\n"
+	for _, c := range []struct{ name, input, at, want string }{
+		{"no bytes", "", "", "input-empty"},
+		{"white space", " \n", "", "input-empty"},
+		{"null", "null", "", "input-null"},
+		{"null at a place", `{"tasks":null}`, "stdin.tasks", "input-null"},
+		{"an empty array", "[]", "", ""},
+		{"an empty array at a place", `{"tasks":[]}`, "stdin.tasks", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			result, got := describeText(t, c.input, c.at)
+			if got != header || result.Rows != 0 || result.Read != 0 {
+				t.Errorf("TSV = %q, %d places of %d rows, want the header alone", got, result.Rows, result.Read)
+			}
+			var kinds []string
+			for _, w := range result.Warnings {
+				kinds = append(kinds, string(w.Kind))
+			}
+			if want := strings.Fields(c.want); !slices.Equal(kinds, want) {
+				t.Errorf("warnings = %v, want %v", kinds, want)
+			}
+		})
+	}
+}
+
+// shortType is the type of a column as the list writes it.
+func shortType(typ value.Type) string {
+	switch typ.Kind {
+	case value.KindList:
+		return shortType(*typ.Elem) + "[]"
+	case value.KindStruct:
+		return "STRUCT"
+	}
+	return typ.String()
+}
+
+// A name of the list, with [1] for [], is a column that a query over the same
+// place reads, and it has the type of the list. A type that a cast can name is
+// one that :: takes, and the cast gives it. The mark {} is no SQL, and quern
+// cannot name the empty key.
+func TestDescribe_NamesAreSQL(t *testing.T) {
+	type input struct{ name, text, at string }
+	inputs := []input{
+		{"envelope", envelope, "stdin.tasks"},
+		{"envelope", envelope, ""},
+		{"ids", `[{"id":"6f1c2d3e-0000-4000-8000-000000000001","n":170141183460469231731687303715884105727}]`, ""},
+	}
+	files, err := filepath.Glob("internal/describe/testdata/*.json")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no inputs: %v", err)
+	}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inputs = append(inputs, input{filepath.Base(file), string(data), ""})
+	}
+	cast := map[string]bool{}
+	names := 0
+	for _, in := range inputs {
+		list, err := Describe(strings.NewReader(in.text), in.at, Options{})
+		if err != nil {
+			t.Fatalf("%s: %v", in.name, err)
+		}
+		from := cmp.Or(in.at, Input)
+		for _, row := range list.table.Rows {
+			name, typ := row[0].Text(), row[1].Text()
+			if strings.Contains(name, "{}") || name == `""` || strings.HasSuffix(name, `.""`) {
+				continue
+			}
+			names++
+			column := strings.ReplaceAll(name, "[]", "[1]")
+			sql := "select " + column + " from " + from
+			result, err := Run(strings.NewReader(in.text), sql, Options{})
+			if err != nil {
+				t.Errorf("%s: %s: %v", in.name, sql, err)
+				continue
+			}
+			if got := shortType(result.table.Columns[0].Type); got != typ {
+				t.Errorf("%s: %s has the type %s, and the list says %s", in.name, sql, got, typ)
+			}
+			sql = "select " + column + "::" + typ + " from " + from
+			if _, err := parse.Parse(sql); err != nil {
+				continue // a type that :: does not take, such as STRUCT or VARCHAR[]
+			}
+			result, err = Run(strings.NewReader(in.text), sql, Options{})
+			if err != nil {
+				t.Errorf("%s: %s: %v", in.name, sql, err)
+				continue
+			}
+			if got := shortType(result.table.Columns[0].Type); got != typ {
+				t.Errorf("%s: %s has the type %s", in.name, sql, got)
+			}
+			cast[typ] = true
+		}
+	}
+	if names < 100 {
+		t.Errorf("only %d names were run", names)
+	}
+	for _, typ := range []string{"VARCHAR", "BIGINT", "DOUBLE", "BOOLEAN", "DATE", "TIME", "TIMESTAMP", "TIMESTAMP WITH TIME ZONE", "UUID", "HUGEINT"} {
+		if !cast[typ] {
+			t.Errorf("no name of the type %s was cast", typ)
+		}
+	}
+}
+
+// A place that the input does not have is the error of a query that reads it:
+// its kind, message and candidates, with the position in the place.
+func TestDescribe_PlaceNotFound(t *testing.T) {
+	for _, at := range []string{"stdin.taks", "stdin.total.n", "stdin.tasks.id", "stdin.Total"} {
+		input := envelope
+		if at == "stdin.Total" {
+			input = `{"total":1,"TOTAL":2}`
+		}
+		_, err := Describe(strings.NewReader(input), at, Options{})
+		got, ok := errors.AsType[*Error](err)
+		if !ok {
+			t.Fatalf("%s: error = %v, want a *quern.Error", at, err)
+		}
+		_, err = Run(strings.NewReader(input), "select * from "+at, Options{})
+		want, _ := errors.AsType[*Error](err)
+		wantMessage := strings.Replace(want.Message, `| quern "select * from `, `| quern --describe `, 1)
+		if strings.Contains(wantMessage, "--describe") {
+			wantMessage = strings.TrimSuffix(wantMessage, `"`)
+		}
+		if got.Kind != want.Kind || got.Message != wantMessage || !slices.Equal(got.Candidates, want.Candidates) || got.Hint != "" {
+			t.Errorf("%s: error = %+v, want %+v", at, got, want)
+		}
+		if got.Span == nil || want.Span == nil || got.Span.Offset != want.Span.Offset-len("select * from ") || got.Span.Length != want.Span.Length {
+			t.Errorf("%s: position %+v, want that of %+v in the place", at, got.Span, want.Span)
+		}
+	}
+}
+
+// What is no place stops before the input is read, with the command to type.
+func TestDescribe_NotAPlace(t *testing.T) {
+	for _, c := range []struct {
+		at, kind, message string
+		position          *diag.Span
+		hint              string
+	}{
+		{"tasks", "table-not-found", `table "tasks" not found: the input is the table stdin`, &diag.Span{Offset: 0, Length: 5}, "quern --describe stdin"},
+		{"main.stdin", "unsupported-syntax", "quern cannot read a schema in front of the table in this version: it has one table, stdin", &diag.Span{Offset: 0, Length: 10}, "quern --describe stdin"},
+		{"select id from stdin.tasks where id = 1", "usage", "quern --describe takes the place of the rows, as FROM writes it, and not a query", nil, "quern --describe stdin.tasks"},
+		{"stdin.tasks as t", "usage", `quern --describe takes the place of the rows, as FROM writes it, such as stdin.tasks, and "stdin.tasks as t" is not one`, &diag.Span{Offset: 11, Length: 5}, "quern --describe stdin.tasks"},
+		{"stdin where 1", "usage", `quern --describe takes the place of the rows, as FROM writes it, such as stdin.tasks, and "stdin where 1" is not one`, &diag.Span{Offset: 5, Length: 8}, "quern --describe stdin"},
+		{"tasks t", "usage", `quern --describe takes the place of the rows, as FROM writes it, such as stdin.tasks, and "tasks t" is not one`, &diag.Span{Offset: 5, Length: 2}, "quern --describe stdin"},
+		{"stdin.", "usage", "quern --describe takes the place of the rows, as FROM writes it, such as stdin.tasks, and stdin. is not one: the query ends: expected a name after the dot", &diag.Span{Offset: 6, Length: 0}, "quern --describe stdin"},
+		{`stdin."a key"`, "column-not-found", `stdin has no key "a key". Its keys are: total, tasks`, &diag.Span{Offset: 6, Length: 7}, ""},
+	} {
+		t.Run(c.at, func(t *testing.T) {
+			input := strings.NewReader(envelope)
+			if c.kind != "column-not-found" {
+				input = strings.NewReader("") // read only for a place
+			}
+			_, err := Describe(input, c.at, Options{})
+			e, ok := errors.AsType[*Error](err)
+			if !ok {
+				t.Fatalf("error = %v, want a *quern.Error", err)
+			}
+			if string(e.Kind) != c.kind || e.Message != c.message || e.Hint != c.hint || !reflect.DeepEqual(e.Span, c.position) {
+				t.Errorf("error = %s %q %+v %q, want %s %q %+v %q", e.Kind, e.Message, e.Span, e.Hint, c.kind, c.message, c.position, c.hint)
+			}
+		})
+	}
+}
+
+// --describe keeps every column, so the next step for an input that is too large
+// is another than for a query: a place, fewer rows, or a query.
+func TestDescribe_TooLarge(t *testing.T) {
+	body := `"body":"` + strings.Repeat("x", 100_000) + `"`
+	for _, c := range []struct{ name, input, at, message, hint string }{
+		{"the rows", `[{"id":1,` + body + `},{"id":2,"body":null}]`, "",
+			"quern cannot keep values that take more than 50000 bytes of memory, and all the columns, which --describe keeps, take more: it stopped at row 1, and 97% of that is body",
+			`name the place of the rows, as quern --describe stdin.items does, keep fewer rows before the pipe, or select fewer columns: quern "select * exclude (body) from stdin"`},
+		{"a place", `{"tasks":[{"id":1,` + body + `}]}`, "stdin.tasks",
+			"quern cannot keep values that take more than 50000 bytes of memory, and all the columns, which --describe keeps, take more: it stopped at row 1, and 97% of that is body",
+			`keep fewer rows before the pipe, or select fewer columns: quern "select * exclude (body) from stdin.tasks"`},
+		{"a name in quotes", `[{"id":1,"a, b":"` + strings.Repeat("x", 100_000) + `"}]`, "",
+			`quern cannot keep values that take more than 50000 bytes of memory, and all the columns, which --describe keeps, take more: it stopped at row 1, and 97% of that is "a, b"`,
+			`name the place of the rows, as quern --describe stdin.items does, keep fewer rows before the pipe, or select fewer columns: quern 'select * exclude ("a, b") from stdin'`},
+		{"rows of different keys", strings.Repeat(`{"a":1}{"b":1}{"c":1}{"d":1}{"e":1}{"f":1}{"g":1}{"h":1}{"i":1}{"j":1}`, 10), "",
+			"quern cannot keep values that take more than 50000 bytes of memory, and all the columns, which --describe keeps, take more: each of the 100 rows has a place for all 10 columns",
+			`name the place of the rows, as quern --describe stdin.items does, keep fewer rows before the pipe, or select fewer columns: quern "select <columns> from stdin"`},
+		{"too deep", strings.Repeat("[", 200), "", "", "flatten the input first, for example with jq"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := Describe(strings.NewReader(c.input), c.at, Options{limit: 50_000})
+			e, ok := errors.AsType[*Error](err)
+			if !ok || e.Kind != "input-too-large" {
+				t.Fatalf("error = %v, want input-too-large", err)
+			}
+			if c.message != "" && e.Message != c.message || e.Hint != c.hint {
+				t.Errorf("error = %q\nhint %q\nwant %q\nhint %q", e.Message, e.Hint, c.message, c.hint)
+			}
+		})
+	}
+	// The query of the hint runs.
+	result, err := Run(strings.NewReader(`[{"id":1,`+body+`},{"id":2,"body":null}]`), "select * exclude (body) from stdin", Options{limit: 50_000})
+	if err != nil || result.Rows != 2 {
+		t.Errorf("the query of the hint: %v", err)
 	}
 }
