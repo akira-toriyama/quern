@@ -191,7 +191,8 @@
 //     find it below the same one, and refuses the query.
 //
 // It leaves out these forms too, at which quern does not give the answer of DuckDB
-// today. Each is to fix, and goes back in when quern gives it:
+// today. Each goes back in when quern gives that answer, or when
+// docs/duckdb-differences.md lists the difference:
 //
 //   - The same key below the other one: quern refuses
 //     `select (a = 1 or b = 2) and count(*) > 0 from stdin group by a = 1 or b = 2`.
@@ -201,6 +202,8 @@
 //     or a key: DuckDB alone stops at `count_if(z in (cast('zz' as date)::varchar, 'a'))`.
 //   - median of an element of a column of nulls, such as z[1]. quern takes it for a
 //     NULL, whose median is a DOUBLE, and DuckDB for a VARCHAR.
+//   - GROUP BY ALL with no key: of `select 1 as k from stdin group by all`, quern
+//     gives one row, and DuckDB one for each row of the input.
 //
 // # A new stage
 //
