@@ -524,27 +524,123 @@ func (c compiler) cast(e *plan.Cast) (evaluator, error) {
 }
 
 // everyCast returns the query with tried in place of e, and of every other cast
-// that converts the same text to the same type in the same way, written or not.
-// The value that stops one of them stops the next, so a query with only the first
-// one corrected would stop again. It is "" when the query has no such text.
+// that converts the same value to the same type in the same way, written or not:
+// one with the same text, or one over the same column of the same row, however
+// the query names it (`v::int` and `stdin.v::int`). The value that stops one of
+// them stops the next, so a query with only the first one corrected would stop
+// again. Each other cast keeps its own name of the column. It is "" when the
+// query has no such text.
+//
+// Above the groups, the query writes what it groups by and its aggregates once
+// more, and the plan reads their values there (bind's grouping): `t::int` in
+// `select t::int as k … group by t::int` is no cast, but the column of the group.
+// Such an expression takes the new text of its group or aggregate, or it would
+// no longer be written as one, and the query of the hint would not bind.
 func (c compiler) everyCast(e *plan.Cast, tried string) string {
 	text := c.text(e.Span)
 	if text == "" {
 		return ""
 	}
-	at := []diag.Span{e.Span}
+	g := castsOf(c.run.query.Root)
+	// column is the column or the field of a row of the input that x reads, and
+	// nil for anything else. A name of a query in FROM stands for what that query
+	// computes (pos), which is compared by its text.
+	column := func(x plan.Expr, above bool) plan.Expr {
+		if c.isNamed(x) {
+			return nil
+		}
+		if x = g.input(x, above); c.isNamed(x) {
+			return nil
+		}
+		return x
+	}
+	var place plan.Expr
+	for _, s := range g.casts {
+		if s.cast == e {
+			place = column(e.X, s.above)
+			break
+		}
+	}
+	edits := []edit{{e.Span, tried}}
+	for _, s := range g.casts {
+		cast := s.cast
+		if cast.Implicit != e.Implicit || cast.Try || c.literal(cast.X) || cast.To.String() != e.To.String() || overlaps(edits, cast.Span) {
+			continue
+		}
+		name := c.text(c.at(cast.X))
+		sameText := text == c.text(cast.Span) && name == c.text(c.at(e.X))
+		sameColumn := place != nil && samePlace(column(cast.X, s.above), place)
+		if name != "" && (sameText || sameColumn) {
+			edits = append(edits, edit{cast.Span, "try_cast(" + name + " as " + strings.ToLower(cast.To.String()) + ")"})
+		}
+	}
+	if g.agg != nil {
+		edits = c.regrouped(edits, g.agg, g.refs)
+	}
+	return c.spliced(diag.Span{Offset: 0, Length: len(c.run.query.SQL)}, edits)
+}
+
+// hintable are the expressions of a query that a hint can change, as castsOf finds
+// them.
+type hintable struct {
+	casts []castAt
+	// agg is the Aggregate of a query that groups, and refs are the columns that
+	// read its rows: the groups and the aggregates that the query wrote above it.
+	agg  *plan.Aggregate
+	refs []*plan.Column
+}
+
+// input returns x as an expression over a row of the input. Where above is set,
+// x reads a row of the Aggregate, and only a group (or a field in one) is such an
+// expression there: the group itself. Anything else above the groups is nil.
+func (h hintable) input(x plan.Expr, above bool) plan.Expr {
+	if !above {
+		return x
+	}
+	switch x := x.(type) {
+	case *plan.Column:
+		if h.agg != nil && x.Index >= 0 && x.Index < len(h.agg.Groups) {
+			return h.agg.Groups[x.Index]
+		}
+	case *plan.Field:
+		if in := h.input(x.X, true); in != nil {
+			field := *x
+			field.X = in
+			return &field
+		}
+	}
+	return nil
+}
+
+// castAt is a cast, and whether it reads a row of the Aggregate (above) or one
+// of the input.
+type castAt struct {
+	cast  *plan.Cast
+	above bool
+}
+
+// castsOf returns the casts of the query whose plan is root, and the columns of
+// the groups above them. A query in FROM is a run of its own, and a query inside
+// an expression and the body of a lambda are left out.
+func castsOf(root plan.Node) hintable {
+	var out hintable
+	// Everything over the Aggregate reads its rows, if the query has one.
+	above := true
 	var look func(x plan.Expr)
 	look = func(x plan.Expr) {
-		if cast, ok := x.(*plan.Cast); ok && cast.Implicit == e.Implicit && !cast.Try && !c.literal(cast.X) &&
-			cast.To.String() == e.To.String() && c.text(cast.Span) == text && c.text(c.at(cast.X)) == c.text(c.at(e.X)) &&
-			!slices.Contains(at, cast.Span) {
-			at = append(at, cast.Span)
+		switch x := x.(type) {
+		case *plan.Cast:
+			out.casts = append(out.casts, castAt{x, above})
+		case *plan.Column:
+			if above {
+				out.refs = append(out.refs, x)
+			}
 		}
 		for _, part := range operands(x) {
 			look(part)
 		}
 	}
-	for n := c.run.query.Root; n != nil; {
+	for n := root; n != nil; {
 		switch node := n.(type) {
 		case *plan.Unnest:
 			for _, list := range node.Lists {
@@ -558,6 +654,7 @@ func (c compiler) everyCast(e *plan.Cast, tried string) string {
 			}
 			n = node.Input
 		case *plan.Aggregate:
+			out.agg, above = node, false
 			for _, group := range node.Groups {
 				look(group)
 			}
@@ -592,13 +689,87 @@ func (c compiler) everyCast(e *plan.Cast, tried string) string {
 			n = nil
 		}
 	}
-	// The last one first, so that the places of the others stay right.
-	slices.SortFunc(at, func(a, b diag.Span) int { return b.Offset - a.Offset })
-	sql := c.run.query.SQL
-	for _, span := range at {
-		sql = sql[:span.Offset] + tried + sql[span.End():]
+	if out.agg == nil {
+		for i := range out.casts {
+			out.casts[i].above = false
+		}
+		out.refs = nil
 	}
-	return sql
+	return out
+}
+
+// regrouped returns edits with one more for each column of refs, over a row of
+// agg, that the query wrote as a group or an aggregate that the edits change:
+// the column takes the new text of the group or the aggregate, so that it stays
+// written as that one. A column with the place of a group, as the select list
+// has where the query groups by its number or by its alias, is changed there.
+func (c compiler) regrouped(edits []edit, agg *plan.Aggregate, refs []*plan.Column) []edit {
+	written := make([]diag.Span, 0, len(agg.Groups)+len(agg.Calls))
+	for _, group := range agg.Groups {
+		// A column of a query in FROM is written as its name (pos).
+		written = append(written, c.at(group))
+	}
+	for _, call := range agg.Calls {
+		written = append(written, call.Span)
+	}
+	casts := len(edits)
+	for _, ref := range refs {
+		if ref.Index < 0 || ref.Index >= len(written) || c.text(ref.Span) == "" || overlaps(edits, ref.Span) {
+			continue
+		}
+		at := written[ref.Index]
+		var inside []edit
+		for _, cast := range edits[:casts] {
+			if at.Offset <= cast.at.Offset && cast.at.End() <= at.End() {
+				inside = append(inside, cast)
+			}
+		}
+		if len(inside) > 0 && c.text(at) != "" {
+			edits = append(edits, edit{ref.Span, c.spliced(at, inside)})
+		}
+	}
+	return edits
+}
+
+// samePlace reports whether x and y read the same column of a row, or the same
+// field in it.
+func samePlace(x, y plan.Expr) bool {
+	switch x := x.(type) {
+	case *plan.Column:
+		y, ok := y.(*plan.Column)
+		return ok && x.Index == y.Index && x.Name == y.Name
+	case *plan.Field:
+		y, ok := y.(*plan.Field)
+		return ok && x.Index == y.Index && x.Name == y.Name && samePlace(x.X, y.X)
+	}
+	return false
+}
+
+// An edit is another text for a part of the query.
+type edit struct {
+	at   diag.Span
+	text string
+}
+
+// overlaps reports whether an edit has a part of the span at.
+func overlaps(edits []edit, at diag.Span) bool {
+	return slices.ContainsFunc(edits, func(e edit) bool { return e.at.Offset < at.End() && at.Offset < e.at.End() })
+}
+
+// spliced returns the text at a span with the edits made, which are inside it and
+// do not overlap.
+func (c compiler) spliced(at diag.Span, edits []edit) string {
+	edits = slices.Clone(edits)
+	slices.SortStableFunc(edits, func(a, b edit) int { return a.at.Offset - b.at.Offset })
+	var b strings.Builder
+	from := at.Offset
+	for _, e := range edits {
+		b.WriteString(c.text(diag.Span{Offset: from, Length: e.at.Offset - from}))
+		b.WriteString(e.text)
+		from = e.at.End()
+	}
+	b.WriteString(c.text(diag.Span{Offset: from, Length: at.End() - from}))
+	return b.String()
 }
 
 // otherForm says how to read a text as a date or a time that is not in the form
