@@ -621,7 +621,11 @@ func asksAnAlias(n *node, items []item, isItem bool) bool {
 // `0 = any(l)` is false for the group of 1 of [1, 0] (measured in the select
 // list, HAVING and ORDER BY, with the key by its alias, by its number and as
 // itself). It compares with the whole list inside an aggregate, beside unlist(l),
-// with IN, and for another list, as a slice of l.
+// with IN, and for another list, as a slice of l. It does so in WHERE too, and
+// beside an unnest of FROM, which the generator still makes. quern compares
+// with the whole list in each of these. No listed difference counts a wrong
+// answer of DuckDB, so the generator makes no such query (where DuckDB reads it
+// so: src/parser/peg/transformer/transform_expression.cpp).
 func (g *maker) asksTheUnnested(n *node) bool {
 	if g.unnested == nil || n.folds {
 		return false
