@@ -118,7 +118,7 @@ func TestNew_MakesEveryForm(t *testing.T) {
 		"column-not-found", "function-not-found", "type-mismatch", "zero-index", "sql-syntax",
 		"shape 0", "shape 1", "shape 2",
 		"fails: a constant", "fails: " + inTheListWithItsValue, "fails: beside a column of nulls",
-		"fails: beside a place in a column of nulls", "fails: of a column", "fails: to_timestamp of a column",
+		"fails: beside a place in a column of nulls", "fails: of a column", "fails: to_timestamp of a column", "fails: " + inAFold,
 		"a condition that reads a column of nulls",
 	})
 	for k := kNull; k <= kMixed; k++ {
@@ -145,7 +145,7 @@ var groups = []string{
 	"an aggregate of a column that mixes types", "an aggregate of a column of nulls", "an aggregate of a key that some rows lack",
 	"a key that is an expression", "a key by its number", "a key by its alias",
 	"a key of a column that mixes types", "a key of a column of nulls", "a key that some rows lack",
-	"a column outside the groups",
+	"a column outside the groups", "group by all of constants alone", "a key below the other of and and or", "a having that is a key",
 }
 
 // groupForms are the forms of groups and aggregates in the case.
@@ -185,6 +185,16 @@ func groupForms(c *Case) []string {
 		add("a key that some rows lack", lacked(k.expr))
 	}
 	add("a column outside the groups", q.grouped && c.Error == "sql-syntax" && c.bad != nil && c.bad.reads != "" && !c.bad.folds)
+	add("group by all of constants alone", q.groupAll && len(q.group) == 0 && q.having == nil &&
+		!slices.ContainsFunc(q.items, func(it item) bool { return it.expr.aggregated() }))
+	isKey := func(n *node) bool { return slices.ContainsFunc(q.group, func(k groupKey) bool { return k.expr == n }) }
+	q.each(func(n *node) bool {
+		add("a key below the other of and and or", logic(n) && slices.ContainsFunc(n.kids, func(kid *node) bool {
+			return logic(kid) && kid.form != n.form && isKey(kid)
+		}))
+		return true
+	})
+	add("a having that is a key", q.having != nil && logic(q.having) && isKey(q.having))
 	return out
 }
 
@@ -296,6 +306,7 @@ func TestJudge(t *testing.T) {
 	fails := caseOf(bad("a constant"))
 	failsInAnd := caseOf(op(andLevel, scalar(kBool), "{0} and {1}", []int{andLevel}, bad("a constant"), leaf(scalar(kBool), "id > 1")))
 	failsInIn := caseOf(bad(inTheListWithItsValue))
+	failsInAFold := caseOf(bad(inAFold))
 	converts := &oracle.Result{Err: "Conversion Error: invalid date field format"}
 
 	right := &oracle.Result{Columns: []oracle.Column{{Name: "id", Type: "BIGINT"}}}
@@ -336,6 +347,8 @@ func TestJudge(t *testing.T) {
 		{"only quern stops to convert, in a side of an AND", failsInAnd, right, stop("conversion"), QuernStops},
 		{"only quern stops to convert in a list with its value", failsInIn, right, stop("conversion"), Listed},
 		{"only DuckDB stops to convert in a list with its value", failsInIn, converts, result("1", "2"), ToFix},
+		{"only DuckDB stops to convert in a list in a fold", failsInAFold, converts, result("1", "2"), Listed},
+		{"only quern stops to convert in a list in a fold", failsInAFold, right, stop("conversion"), QuernStops},
 		{"quern stops for another reason than to convert", fails, right, stop("type-mismatch"), ToFix},
 		{"quern does not support a query with a conversion", fails, converts, stop("unsupported-syntax"), Unsupported},
 		{"quern stops for another reason, and DuckDB to convert", fails, converts, stop("type-mismatch"), Mistake},
@@ -483,6 +496,36 @@ func TestSmaller_LimitCutsTheSameRows(t *testing.T) {
 			if d.query.unsettled() {
 				t.Fatalf("case %d: %s\nbecame %s", i, c.SQL(), d.SQL())
 			}
+		}
+	}
+}
+
+func TestJoinsAKey(t *testing.T) {
+	truth := scalar(kBool)
+	x, y, z := leaf(truth, "x"), leaf(truth, "y"), leaf(truth, "z")
+	key := op(orLevel, truth, "{0} or {1}", []int{orLevel, orLevel + 1}, x, y)
+	inParentheses := *key
+	inParentheses.extra = true
+	or := func(a, b *node) *node { return op(orLevel, truth, "{0} or {1}", []int{orLevel, orLevel + 1}, a, b) }
+	and := func(a, b *node) *node { return op(andLevel, truth, "{0} and {1}", []int{andLevel, andLevel + 1}, a, b) }
+	g := &maker{keys: []operand{{node: key}}}
+	cases := []struct {
+		n    *node
+		want bool
+	}{
+		{or(key, z), true},
+		{or(z, key), true},
+		{or(&inParentheses, z), true},
+		{and(or(key, z), z), true},
+		{and(key, z), false},
+		{and(z, &inParentheses), false},
+		{or(x, y), false},
+		{or(or(x, y), z), true},
+		{or(x, z), false},
+	}
+	for _, c := range cases {
+		if got := g.joinsAKey(c.n); got != c.want {
+			t.Errorf("joinsAKey(%s) = %v, want %v", c.n.sql(anyLevel, false), got, c.want)
 		}
 	}
 }

@@ -1762,5 +1762,26 @@
     "sql": "select id, o.p = x::date::varchar as r, id in ('r1', 'b', 'c', 'd', 'e') as s from stdin",
     "expect": "differs: D-049",
     "duckdb": "select id, o.p = try_cast(x as date)::varchar as r, id in ('r1', 'b', 'c', 'd', 'e') as s from stdin"
+  },
+  {
+    "name": "list-after-in-of-nulls-inside-an-aggregate",
+    "input": [{"id": "r1", "x": "no", "nc": null, "o": {"p": null}}, {"id": "r2", "x": "2026-01-08", "nc": null, "o": {"p": null}}],
+    "sql": "select count_if(nc in (x::date::varchar, 'a')) as c from stdin",
+    "expect": "differs: D-049",
+    "duckdb": "select count_if(nc in (try_cast(x as date)::varchar, 'a')) as c from stdin"
+  },
+  {
+    "name": "list-after-not-in-of-nulls-in-a-filter",
+    "input": [{"id": "r1", "x": "no", "nc": null, "o": {"p": null}}, {"id": "r2", "x": "2026-01-08", "nc": null, "o": {"p": null}}],
+    "sql": "select count(*) filter (where o.p not in ('a', x::date::varchar)) as c from stdin",
+    "expect": "differs: D-049",
+    "duckdb": "select count(*) filter (where o.p not in ('a', try_cast(x as date)::varchar)) as c from stdin"
+  },
+  {
+    "name": "list-after-in-of-nulls-in-a-key",
+    "input": [{"id": "r1", "x": "no", "nc": null, "o": {"p": null}}, {"id": "r2", "x": "2026-01-08", "nc": null, "o": {"p": null}}],
+    "sql": "select count(*) as c from stdin group by nc in (x::date::varchar, 'a')",
+    "expect": "differs: D-049",
+    "duckdb": "select count(*) as c from stdin group by nc in (try_cast(x as date)::varchar, 'a')"
   }
 ]

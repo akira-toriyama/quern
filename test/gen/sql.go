@@ -348,14 +348,14 @@ func (c *Case) sql(forDuckDB bool) string {
 
 // groupBy writes the keys of GROUP BY, or "" if there are none.
 func (q *query) groupBy(forDuckDB bool) string {
-	if len(q.group) == 0 {
-		return ""
-	}
 	if q.groupAll {
 		if q.upper {
 			return "ALL"
 		}
 		return "all"
+	}
+	if len(q.group) == 0 {
+		return ""
 	}
 	var keys []string
 	for _, k := range q.group {

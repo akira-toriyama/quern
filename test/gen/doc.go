@@ -76,8 +76,10 @@
 // stops, it is:
 //
 //   - a listed difference for D-029 (only DuckDB stops, and the query has an AND
-//     in its WHERE) and for D-038 (only quern stops, and the value of an IN is an
-//     element of its list after the conversion);
+//     in its WHERE), for D-038 (only quern stops, and the value of an IN is an
+//     element of its list after the conversion) and for D-049 (only DuckDB stops,
+//     and the value of an IN with the conversion in its list is null in every
+//     row, in an aggregate or a key);
 //   - "to fix" if only DuckDB stops in any other form. Nothing says that the
 //     answer of quern is right there, and a quern that left a conversion out
 //     would give one;
@@ -92,8 +94,11 @@
 // Three queries in ten have groups: GROUP BY, or aggregates without it. WHERE
 // reads the rows. The keys of GROUP BY are values and conditions that read a
 // column, written as themselves, by the number of an item, by its alias or with
-// ALL. What follows GROUP BY reads the keys, some aggregates and the aliases, and
-// an aggregate reads the rows. The values of a key or an aggregate are known only
+// ALL. Some keys are an AND or an OR, which HAVING can be, and which the select
+// list and HAVING hold as a side of the other one. What follows GROUP BY reads the
+// keys, some aggregates and the aliases, and an aggregate reads the rows. A few
+// queries without keys group BY ALL items that are constants, which makes no
+// group: they have a row for each row of the input. The values of a key or an aggregate are known only
 // where they are those of a place, as of min(x); a cast takes TRY elsewhere.
 // ORDER BY ends with every key, so that no two rows tie, and LIMIT comes only after
 // it, or where there is one row. A query that ORDER BY ALL sorts is either DISTINCT,
@@ -187,23 +192,16 @@
 //   - An alias inside `= any(…)` in HAVING, and a key that is an item there, which
 //     DuckDB takes for an alias. DuckDB refuses both.
 //   - A list as an aggregate that something reads: `= any(list(x))`.
-//   - A key that is an AND or an OR as a side of an AND or an OR. DuckDB does not
-//     find it below the same one, and refuses the query.
+//   - A key that is an AND or an OR as a side of another of the same. DuckDB
+//     takes the sides of both for one list, does not find the key there, and
+//     refuses the query.
 //
 // It leaves out these forms too, at which quern does not give the answer of DuckDB
 // today. Each goes back in when quern gives that answer, or when
 // docs/duckdb-differences.md lists the difference:
 //
-//   - The same key below the other one: quern refuses
-//     `select (a = 1 or b = 2) and count(*) > 0 from stdin group by a = 1 or b = 2`.
-//   - A HAVING that is a key that is an AND. quern binds each side alone, and
-//     refuses `group by a = 1 and b = 2 having a = 1 and b = 2`.
-//   - An IN with a conversion that fails, beside a column of nulls, in an aggregate
-//     or a key: DuckDB alone stops at `count_if(z in (cast('zz' as date)::varchar, 'a'))`.
 //   - median of an element of a column of nulls, such as z[1]. quern takes it for a
 //     NULL, whose median is a DOUBLE, and DuckDB for a VARCHAR.
-//   - GROUP BY ALL with no key: of `select 1 as k from stdin group by all`, quern
-//     gives one row, and DuckDB one for each row of the input.
 //
 // # A new stage
 //
