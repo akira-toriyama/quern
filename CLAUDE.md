@@ -25,7 +25,8 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。動く SQL の�
   作る。`exec` は `plan` を行に流し、知らせを出す。`render` は結果を TSV か JSON にする。
 - 部品: `fn` は関数の表、`value` は型と値、`diag` はエラーと知らせの種類、`hint` は近い名前と値の候補、`keyword` は
   DuckDB の予約語。
-- `internal/describe` と `internal/jsonschema` — `--describe` と `--schema` の部品。まだ CLI につないでいない。
+- `internal/describe` — `--describe` の一覧を作る部品。`quern.go` の `Describe` がつなぐ。
+- `internal/jsonschema` — `--schema` の部品。まだ CLI につないでいない。
 - `internal/version` — build の版（ldflags で注入し、無ければ VCS の stamp）。
 - `test/` — DuckDB との突き合わせ。事例は `testdata/` にある。
 - `build.sh` — checkout から `bin/quern` を作る。版は git から刻む。
