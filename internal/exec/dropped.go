@@ -93,6 +93,7 @@ func (f *facts) groupNameOf(vals []value.Value, row int) string {
 		return "the group of no row"
 	}
 	c := f.run.quiet(f.agg.Input)
+	names := namesOf(f.agg.Input)
 	var parts []string
 	for _, g := range f.agg.Groups {
 		eval, err := c.compile(g)
@@ -103,11 +104,12 @@ func (f *facts) groupNameOf(vals []value.Value, row int) string {
 		if err != nil {
 			return "the group of " + f.run.rowName(row)
 		}
+		at, _ := posIn(names, g)
 		if v.IsNull() {
-			parts = append(parts, c.quoted(g.Pos())+" is NULL")
+			parts = append(parts, c.quoted(at)+" is NULL")
 			continue
 		}
-		parts = append(parts, c.quoted(g.Pos())+" = "+(&valueCounts{typ: g.Type(), zone: c.run.zone}).literal(v))
+		parts = append(parts, c.quoted(at)+" = "+(&valueCounts{typ: g.Type(), zone: c.run.zone}).literal(v))
 	}
 	return "the group where " + strings.Join(parts, " and ")
 }
@@ -181,8 +183,9 @@ func droppedByNull(r *run, clause string, of among, filter *plan.Filter, rows []
 	}
 	quiet := *r // as in facts.eval
 	quiet.zone = &value.Zone{Loc: r.zone.Loc}
-	d := &drops{c: compiler{run: &quiet, width: len(filter.Input.Columns())}, groups: map[string]*lost{}}
-	root, err := d.part(filter.Cond, filter.Cond.Pos(), true, spot{place: split})
+	d := &drops{c: compiler{run: &quiet, width: len(filter.Input.Columns())}, groups: map[string]*lost{}, names: namesOf(filter.Input)}
+	at, named := d.pos(filter.Cond)
+	root, err := d.part(filter.Cond, at, !named, spot{place: split})
 	if err != nil {
 		return nil // a bug, because the filter has compiled; it costs only the notice
 	}
@@ -216,6 +219,9 @@ type drops struct {
 	c     compiler
 	root  *part
 	tests []*test
+	// names are the names of the expressions that the condition reads of a query
+	// in FROM (plan.Scan.Names).
+	names map[plan.Expr]diag.Span
 	// groups are the rows that count, together where the same tests would keep
 	// them. The key names those tests.
 	groups map[string]*lost
@@ -394,8 +400,9 @@ func (d *drops) part(e plan.Expr, at diag.Span, own bool, where spot) (*part, er
 // side adds e to the parts of p. whole is the text that e is in, and alias finds
 // the name that stands for e there.
 func (d *drops) side(p *part, e plan.Expr, whole diag.Span, where spot, alias func() diag.Span) error {
-	at, own := e.Pos(), true
-	if !within(at, whole) {
+	at, named := d.pos(e)
+	own := !named
+	if own && !within(at, whole) {
 		at, own = alias(), false
 	}
 	side, err := d.part(e, at, own, where)
@@ -411,6 +418,39 @@ func (d *drops) side(p *part, e plan.Expr, whole diag.Span, where spot, alias fu
 
 func within(at, whole diag.Span) bool {
 	return at.Length > 0 && at.Offset >= whole.Offset && at.End() <= whole.End()
+}
+
+// pos returns where the query has e, and whether that is a name that stands for
+// it: the name of a column of a query in FROM whose select list the outer query
+// computes (plan.Scan.Names). A notice treats such an expression as the column
+// that the outer query sees.
+func (d *drops) pos(e plan.Expr) (at diag.Span, named bool) {
+	return posIn(d.names, e)
+}
+
+// posIn is drops.pos with the names of a scan (namesOf).
+func posIn(names map[plan.Expr]diag.Span, e plan.Expr) (at diag.Span, named bool) {
+	if at, named = names[e]; named {
+		return at, true
+	}
+	return e.Pos(), false
+}
+
+// namesOf returns the names of the scan below n, over which a condition stands
+// (plan.Scan.Names).
+func namesOf(n plan.Node) map[plan.Expr]diag.Span {
+	for {
+		switch x := n.(type) {
+		case *plan.Scan:
+			return x.Names
+		case *plan.Filter:
+			n = x.Input
+		case *plan.Unnest:
+			n = x.Input
+		default:
+			return nil
+		}
+	}
 }
 
 // An alias has the span of what it stands for, in the select list. These find the
@@ -519,12 +559,13 @@ type reading struct {
 }
 
 func (d *drops) reading(e plan.Expr) (*reading, error) {
-	r := &reading{expr: e, constant: foldable(e), place: isPlace(e)}
+	_, named := d.pos(e)
+	r := &reading{expr: e, constant: foldable(e), place: d.isPlace(e)}
 	empty, ok := emptyValue(e.Type())
 	r.nothing, r.unlike = empty, !ok
 	var err error
-	if r.eval, err = d.c.compile(e); err != nil || r.constant {
-		return r, err
+	if r.eval, err = d.c.compile(e); err != nil || r.constant || named {
+		return r, err // the column of a query in FROM is empty as a whole
 	}
 	over := rebuilt(e, func(kid plan.Expr) plan.Expr {
 		var k *reading
@@ -543,8 +584,13 @@ func (d *drops) reading(e plan.Expr) (*reading, error) {
 	return r, err
 }
 
-func isPlace(e plan.Expr) bool {
+// isPlace reports whether e is a column of the input, or a field or an element
+// of one. The column of a query in FROM that has a name is one too.
+func (d *drops) isPlace(e plan.Expr) bool {
 	for {
+		if _, named := d.pos(e); named {
+			return true
+		}
 		switch at := e.(type) {
 		case *plan.Column:
 			return true
@@ -627,17 +673,19 @@ func (r *reading) filled(row []value.Value) (v value.Value, unlike bool, err err
 	if written {
 		return value.Null, false, nil
 	}
-	switch e := r.expr.(type) {
-	case *plan.Logic, *plan.Not:
-		return value.Null, false, nil
-	case *plan.Compare:
-		return value.Boolean(e.Op == plan.Ne), false, nil
-	case *plan.In:
-		return value.Boolean(e.Negated), false, nil
-	case *plan.Like:
-		return value.Boolean(e.Negated), false, nil
-	case *plan.EqualsAny:
-		return value.Boolean(false), false, nil
+	if !r.place { // a column of a query in FROM is empty as a whole, as any place
+		switch e := r.expr.(type) {
+		case *plan.Logic, *plan.Not:
+			return value.Null, false, nil
+		case *plan.Compare:
+			return value.Boolean(e.Op == plan.Ne), false, nil
+		case *plan.In:
+			return value.Boolean(e.Negated), false, nil
+		case *plan.Like:
+			return value.Boolean(e.Negated), false, nil
+		case *plan.EqualsAny:
+			return value.Boolean(false), false, nil
+		}
 	}
 	if derived && r.nothing.Kind() != value.KindBoolean {
 		return value.Null, true, nil
@@ -880,7 +928,7 @@ func (d *drops) rewrite(t *test) {
 				x := t.empty.kids[i].expr
 				span := d.operand(t, i)
 				operand := d.c.text(span)
-				if span == x.Pos() {
+				if at, named := d.pos(x); span == at && !named {
 					operand = grouped(x, operand)
 				}
 				if operand != "" {
@@ -958,7 +1006,7 @@ func besideBool(e *plan.Compare) (other int, is, ok bool) {
 // that is an alias at a place where this cannot find it.
 func (d *drops) operand(t *test, i int) diag.Span {
 	at := t.part.at
-	if span := t.empty.kids[i].expr.Pos(); within(span, at) {
+	if span, _ := d.pos(t.empty.kids[i].expr); within(span, at) {
 		return span
 	}
 	if e, ok := t.expr.(*plan.Compare); ok && i == 1 {
@@ -1026,7 +1074,7 @@ func (d *drops) inner(t *test) (diag.Span, string, plan.Expr) {
 		if !r.place || !r.null {
 			return !r.place
 		}
-		span := r.expr.Pos()
+		span, _ := d.pos(r.expr)
 		as, literal := coalesced(r.expr)
 		if as == nil || !within(span, at) {
 			ok = false
@@ -1205,7 +1253,8 @@ func (d *drops) warnings(clause string, of among, rows [][]value.Value) []diag.W
 					origins = append(origins, d.origin(r))
 					r.each(func(r *reading) bool {
 						if r.place {
-							columns = append(columns, d.c.text(r.expr.Pos()))
+							at, _ := d.pos(r.expr)
+							columns = append(columns, d.c.text(at))
 						}
 						return !r.place
 					})
@@ -1243,10 +1292,12 @@ func (d *drops) warnings(clause string, of among, rows [][]value.Value) []diag.W
 
 // origin is what the message says has the NULL.
 func (d *drops) origin(r *reading) string {
-	if e, ok := r.expr.(*plan.EqualsAny); ok {
-		return d.c.text(e.List.Pos()) // an element of it is NULL
+	e := r.expr
+	if x, ok := e.(*plan.EqualsAny); ok && !r.place {
+		e = x.List // an element of it is NULL
 	}
-	return d.c.text(r.expr.Pos())
+	at, _ := d.pos(e)
+	return d.c.text(at)
 }
 
 // unique returns names without the ones that are there twice, in the same order.
