@@ -19,7 +19,7 @@ import (
 func dropped(f *facts) []diag.Warning {
 	var out []diag.Warning
 	if f.where != nil {
-		out = append(out, droppedByNull(f.run, "WHERE", ofInput, f.where, f.in.Rows, f.null)...)
+		out = append(out, droppedByNull(f.run, "WHERE", f.run.ofInput(), f.where, f.in.Rows, f.null)...)
 	}
 	if f.grouped != nil && f.agg != nil {
 		cond := f.grouped.Grouped
@@ -44,7 +44,7 @@ func dropped(f *facts) []diag.Warning {
 				continue
 			}
 			filter := &plan.Filter{Input: f.agg.Input, Cond: call.Filter}
-			out = append(out, droppedByNull(f.run, "FILTER", among{"row", func(at int) string { return ofInput.name(f.aggIn.input(at)) }}, filter, f.aggIn.vals, nullFor(f.run, filter, f.aggIn.vals))...)
+			out = append(out, droppedByNull(f.run, "FILTER", among{"row", func(at int) string { return f.run.ofInput().name(f.aggIn.input(at)) }}, filter, f.aggIn.vals, nullFor(f.run, filter, f.aggIn.vals))...)
 		}
 	}
 	return out
@@ -57,8 +57,11 @@ type among struct {
 	name func(at int) string
 }
 
-// ofInput is among for the rows of the input.
-var ofInput = among{"row", func(at int) string { return "row " + itoa(at+1) + " of the input" }}
+// ofInput is among for the rows of the input. A row that an UNNEST of FROM made
+// has the number of the row that it came from.
+func (r *run) ofInput() among {
+	return among{"row", func(at int) string { return "row " + itoa(r.inputRow(at)+1) + " of the input" }}
+}
 
 // ofGroups is among for the groups of the query.
 func (f *facts) ofGroups() among {
@@ -80,11 +83,11 @@ func (f *facts) groupName(row int) string {
 	for _, g := range f.agg.Groups {
 		eval, err := c.compile(g)
 		if err != nil {
-			return "the group of row " + itoa(row+1) + " of the input"
+			return "the group of row " + itoa(f.run.inputRow(row)+1) + " of the input"
 		}
 		v, err := eval(f.in.Rows[row])
 		if err != nil {
-			return "the group of row " + itoa(row+1) + " of the input"
+			return "the group of row " + itoa(f.run.inputRow(row)+1) + " of the input"
 		}
 		if v.IsNull() {
 			parts = append(parts, c.quoted(g.Pos())+" is NULL")

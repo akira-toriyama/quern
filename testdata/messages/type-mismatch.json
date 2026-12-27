@@ -408,6 +408,51 @@
         "kind": "type-mismatch",
         "message": "list_sum adds numbers and booleans, and the elements of this list have the type VARCHAR. quern cannot convert the elements of a list in this version: use jq or DuckDB"
       }
+    },
+    {
+      "name": "unnest-of-a-text",
+      "input": "tasks",
+      "sql": "select id, x from stdin, unnest(price) as t(x)",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "unnest makes rows of the elements of a list, and price is a text: string_split(price, ',') makes a list of a text"
+      }
+    },
+    {
+      "name": "unnest-of-a-number",
+      "input": "tasks",
+      "sql": "select id, unnest(n) from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "unnest makes rows of the elements of a list, and n is a BIGINT"
+      }
+    },
+    {
+      "name": "unnest-of-an-object-in-from",
+      "input": "tasks",
+      "sql": "select id, x from stdin, unnest(meta) as t(x)",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "unnest in FROM makes rows of the elements of a list, and meta is an object: meta.* in the select list is a column for each of its keys"
+      }
+    },
+    {
+      "name": "unnest-of-a-column-that-mixes-types",
+      "input": "notes",
+      "sql": "select id, unnest(v) from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "unnest makes rows of the elements of a list, and v is a list in some rows and another value in others: jq opens such a value"
+      }
+    },
+    {
+      "name": "unnest-of-a-column-that-mixes-types-in-from",
+      "input": "notes",
+      "sql": "select id, x from stdin, unnest(v) as t(x)",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "unnest makes rows of the elements of a list, and v is a list in some rows and another value in others: jq opens such a value"
+      }
     }
   ]
 }

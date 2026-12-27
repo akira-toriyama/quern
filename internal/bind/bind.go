@@ -15,7 +15,8 @@
 //
 //   - `a.b` is the column b of the table a, or else the field b of the column a.
 //     The table has up to three names (tableNames), and the longest that fits
-//     goes first.
+//     goes first. An UNNEST of FROM is one more table, with one column
+//     (unnest.go).
 //   - In the select list, a column goes before the alias of an earlier item.
 //   - In ORDER BY, `x` and `alias.x` go to the columns of the result first
 //     (output). Inside a larger expression they mean what they mean in the select
@@ -38,13 +39,19 @@
 //
 // # The order of the operators
 //
-// From the input: Scan, Filter (WHERE), DistinctRows (SELECT DISTINCT), Sort
-// (ORDER BY), Limit, Project. The Project is below the Limit where DuckDB
-// computes the select list for every row before it cuts, so that a conversion
-// error in a row that the result leaves out stops the query too: with an ORDER
-// BY, and with an OFFSET unless LIMIT is below limitFirst. DistinctRows computes
-// the select list for every row in any case, as DuckDB does, and the Project
-// computes it again for the rows that are kept.
+// From the input: Scan, an Unnest for each UNNEST of FROM, Filter (WHERE), an
+// Unnest for the calls of unnest in the select list, DistinctRows (SELECT
+// DISTINCT), Sort (ORDER BY), Limit, Project. The Project is below the Limit
+// where DuckDB computes the select list for every row before it cuts, so that a
+// conversion error in a row that the result leaves out stops the query too:
+// with an ORDER BY, and with an OFFSET unless LIMIT is below limitFirst.
+// DistinctRows computes the select list for every row in any case, as DuckDB
+// does, and the Project computes it again for the rows that are kept.
+//
+// The rows of the UNNESTs of FROM are the rows that everything above reads: a
+// WHERE tests the elements, and a GROUP BY groups them. The calls of unnest in
+// the select list make their rows after the WHERE, as in DuckDB, and only in a
+// query that does not group (unnest.go).
 //
 // A query that groups its rows has an Aggregate above the Filter of WHERE, and a
 // Filter for HAVING above that. Sort, Limit and Project then read the groups.
@@ -110,6 +117,9 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 	} else if place := q.From.Place; len(place) > 0 {
 		b.from = textOf(q.Text, q.From.Name.Span.Cover(place[len(place)-1].Span))
 	}
+	if err := b.unnests(q); err != nil {
+		return nil, nil, err
+	}
 	if b.groups(q) {
 		b.agg = &grouping{all: q.GroupByAll, made: map[*plan.Column]bool{}, fields: map[*plan.Column]bool{}}
 		if err := b.groupBy(q); err != nil {
@@ -144,12 +154,13 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 			return nil, nil, err
 		}
 	}
-	var rows plan.Node = b.scan
+	rows := b.fromRows()
 	var grouped *plan.Aggregate
 	if b.agg == nil {
 		if where != nil {
 			rows = &plan.Filter{Input: rows, Cond: where}
 		}
+		rows = b.besideRows(rows)
 	} else {
 		var before, after plan.Expr
 		if q.Having != nil {
@@ -195,6 +206,7 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 	if grouped != nil {
 		b.agg.finish(grouped)
 	}
+	b.place()
 	var warnings []diag.Warning
 	if src.Open {
 		warnings = append(warnings, diag.Warning{
@@ -308,6 +320,15 @@ type binder struct {
 	// aliasing are the aliases whose expressions are being bound again, for the
 	// place where their names stand (aliased).
 	aliasing []string
+	// lists are the UNNESTs of FROM, in their order, and beside the lists that the
+	// calls of unnest in the select list open, with those calls (unnest.go). added
+	// are the columns that read what they add to a row, over an open source.
+	// opening counts the lists of an unnest that are being bound.
+	lists       []*listTable
+	beside      []plan.Expr
+	besideCalls []*ast.Call
+	added       []added
+	opening     int
 }
 
 // output is a column of the result: one with an alias, or a column of the input

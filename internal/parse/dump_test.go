@@ -25,6 +25,16 @@ func dump(q *ast.Query) string {
 	if q.From != nil {
 		out = append(out, "from "+dumpPath(append([]ast.Ident{q.From.Name}, q.From.Place...))+dumpAlias(q.From.Alias))
 	}
+	for _, u := range q.Unnests {
+		text := "unnest " + dumpExpr(u.List) + dumpAlias(u.Alias)
+		if u.Left {
+			text = "left " + text
+		}
+		if len(u.Columns) > 0 {
+			text += " (" + dumpPath(u.Columns) + ")"
+		}
+		out = append(out, text)
+	}
 	if q.Where != nil {
 		out = append(out, "where "+dumpExpr(q.Where))
 	}
@@ -240,6 +250,9 @@ func roots(q *ast.Query) []ast.Expr {
 	var out []ast.Expr
 	for _, item := range q.Select {
 		out = append(out, item.Expr)
+	}
+	for _, u := range q.Unnests {
+		out = append(out, u.List)
 	}
 	for _, item := range q.OrderBy {
 		out = append(out, item.Expr)

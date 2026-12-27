@@ -25,24 +25,118 @@ type rows struct {
 	table bool
 }
 
-const noUnnest = "open a list as rows (UNNEST)"
+// afterInput is the advice for an UNNEST that does not stand after the table of
+// the input.
+const afterInput = "write it after the table of the input, as in from " + input + ", unnest(tags) as t(tag)"
 
-// anyList is the advice where the query shows no place to name.
-const anyList = "from stdin.tasks reads the objects in tasks as rows, for a query that uses nothing outside them. For any other, " + elsewhere
-
-// unnesting is the error for a FROM with an UNNEST in it, which is the next table.
-// from is the index of the token FROM.
-func (p *parser) unnesting(from int) *diag.Error {
-	p.betweenTables()
-	at := p.peek().span
-	p.at = from + 1
-	r, ok := p.openRows(nil)
-	if !ok {
-		return cannot(at, noUnnest, anyList)
+// unnestTable reads the next table of FROM if it is an UNNEST, with the comma or
+// the join in front of it: `, unnest(tags) as t(tag)` or `left join unnest(tags)
+// as t(tag) on true`. It returns nil, and reads nothing, for anything else.
+//
+// The joins are those that DuckDB takes for a table that reads the row in front
+// of it: a comma, CROSS JOIN, JOIN and LEFT JOIN, each with or without LATERAL.
+// JOIN and LEFT JOIN need their ON, and this package reads ON TRUE alone.
+func (p *parser) unnestTable() (*ast.Unnest, error) {
+	at, end := p.at, p.end
+	join := p.peek()
+	left, on := false, false
+	words := 1
+	switch {
+	case join.isOp(","):
+	case join.is("cross") && p.peekAt(1).is("join"):
+		words = 2
+	case join.is("inner") && p.peekAt(1).is("join"):
+		words, on = 2, true
+	case join.is("left") && p.peekAt(1).is("outer") && p.peekAt(2).is("join"):
+		words, left, on = 3, true, true
+	case join.is("left") && p.peekAt(1).is("join"):
+		words, left, on = 2, true, true
+	case join.is("join"):
+		on = true
+	default:
+		return nil, nil
 	}
-	return p.opened(r, at, noUnnest, func(table string) string {
-		return p.sql[:p.tokens[from+1].span.Offset] + table + p.sql[p.end:]
-	})
+	for range words {
+		p.next()
+	}
+	lateral := p.peek()
+	if p.accept("lateral") && !p.peek().is("unnest") {
+		return nil, cannot(lateral.span, "run a query for each row (LATERAL)", "it opens a list for each row with unnest, as in from "+input+", unnest(tags) as t(tag). For a query there, "+elsewhere)
+	}
+	name := p.peek()
+	if !name.is("unnest") || !p.peekAt(1).isOp("(") {
+		p.at, p.end = at, end
+		return nil, nil
+	}
+	p.next()
+	open := p.next()
+	u := &ast.Unnest{Left: left}
+	if empty := p.peek(); empty.isOp(")") {
+		return nil, diag.Errorf(diag.SQLSyntax, "UNNEST needs a list between its parentheses, as in unnest(tags)").At(name.span.Cover(empty.span))
+	}
+	var err error
+	if u.List, err = p.expr(); err != nil {
+		return nil, err
+	}
+	switch t := p.peek(); {
+	case t.isOp(","):
+		// DuckDB has no such function: in FROM, unnest takes the list and no more.
+		return nil, diag.Errorf(diag.SQLSyntax, "UNNEST in FROM takes one list and nothing else: write one for each list, as in unnest(a) as t(x), unnest(b) as u(y)").At(t.span)
+	case !p.acceptOp(")"):
+		return nil, p.unclosed(open, t, ")")
+	}
+	u.Call = p.since(name.span.Offset)
+	if t := p.peek(); t.is("with") && p.peekAt(1).is("ordinality") {
+		return nil, cannot(t.span.Cover(p.peekAt(1).span), "number the elements of a list (WITH ORDINALITY)", elsewhere)
+	}
+	as := p.accept("as")
+	switch t := p.peek(); {
+	case isColumn(t), as && t.kind == tokString:
+		alias := p.next().ident()
+		u.Alias = &alias
+	case as:
+		return nil, p.unexpected(t, "a name after AS")
+	}
+	if inner := p.peek(); u.Alias != nil && p.acceptOp("(") {
+		for {
+			t := p.peek()
+			if !isColumn(t) {
+				return nil, p.expected(t, "the name of the column")
+			}
+			u.Columns = append(u.Columns, p.next().ident())
+			if p.acceptOp(")") {
+				break
+			}
+			if t := p.peek(); !p.acceptOp(",") {
+				return nil, p.unclosed(inner, t, "a comma or )")
+			}
+		}
+	}
+	u.Span = p.since(name.span.Offset)
+	if !on {
+		return u, nil
+	}
+	word := p.peek()
+	if !p.accept("on") {
+		kind := strings.ToUpper(p.sql[join.span.Offset:name.span.Offset])
+		kind = strings.Join(strings.Fields(strings.TrimSuffix(strings.TrimSpace(kind), "LATERAL")), " ")
+		return nil, diag.Errorf(diag.SQLSyntax, "%s needs ON after its table: write on true, or a comma in the place of the join", kind).
+			At(join.span.Cover(p.tokens[p.at-1].span)).
+			WithHint(p.rewrite(diag.Span{Offset: p.end}, " on true"))
+	}
+	start := p.peek().span.Offset
+	cond, err := p.expr()
+	if err != nil {
+		return nil, err
+	}
+	if lit, ok := cond.(*ast.Literal); !ok || lit.Kind != ast.LiteralBoolean || lit.Text != "true" {
+		instead := "write on true, and the condition in WHERE"
+		if left {
+			instead = "write on true, which keeps a row whose list is empty. A condition in WHERE then tests the elements, and drops such a row. For anything else, " + elsewhere
+		}
+		return nil, cannot(word.span.Cover(p.since(start)), "join on a condition (ON)", instead)
+	}
+	return u, nil
 }
 
 // opened is the error for the table r. query returns the query with another table

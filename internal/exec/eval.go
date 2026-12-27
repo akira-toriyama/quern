@@ -450,6 +450,11 @@ func (c compiler) everyCast(e *plan.Cast, tried string) string {
 	}
 	for n := c.run.query.Root; n != nil; {
 		switch node := n.(type) {
+		case *plan.Unnest:
+			for _, list := range node.Lists {
+				look(list)
+			}
+			n = node.Input
 		case *plan.Filter:
 			look(node.Cond)
 			if node.Grouped != nil {

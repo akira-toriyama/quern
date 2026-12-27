@@ -85,7 +85,7 @@ var ownSyntax = map[string][2]string{
 	"row":     {"make a row of values (ROW)", rowOfValues}, "grouping": {"tell apart the ways in which ROLLUP groups (GROUPING)", elsewhere}, "grouping_id": {"tell apart the ways in which ROLLUP groups (GROUPING_ID)", elsewhere},
 	"columns":  {"choose columns by a pattern (COLUMNS)", "write the columns one by one. select * from stdin limit 1 shows their names"},
 	"interval": {"calculate with a length of time (INTERVAL)", timeSpan}, "struct": {"make an object (STRUCT)", makeJSON}, "tuple": {"make an object (TUPLE)", makeJSON}, "union": {"make a value of the type UNION", elsewhere},
-	"operator": {"name an operator (OPERATOR)", "write the operator alone, as in a = b"}, "array": {"make a list (ARRAY)", makeList}, "unnest": {noUnnest, anyList}, "unpack": {"spread a list over several arguments (UNPACK)", "write the arguments one by one"},
+	"operator": {"name an operator (OPERATOR)", "write the operator alone, as in a = b"}, "array": {"make a list (ARRAY)", makeList}, "unpack": {"spread a list over several arguments (UNPACK)", "write the arguments one by one"},
 }
 
 // What to do instead, for more than one construct.

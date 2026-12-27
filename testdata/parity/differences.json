@@ -172,8 +172,7 @@
     "name": "unnest-of-an-all-null-column",
     "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
     "sql": "select id, t from stdin, unnest(closed) as u(t)",
-    "expect": "unsupported",
-    "then": "differs: D-010",
+    "expect": "differs: D-010",
     "returns": {"columns": ["id", "t"], "rows": []}
   },
   {
@@ -942,8 +941,7 @@
     "name": "user-that-is-a-list-inside-unnest",
     "input": [{"id": 1, "user": ["web"]}, {"id": 2, "user": ["b"]}],
     "sql": "select id, u from stdin, unnest(user) as t(u)",
-    "expect": "unsupported",
-    "then": "differs: D-021",
+    "expect": "differs: D-021",
     "duckdb": "select id, u from stdin, unnest(stdin.user) as t(u)"
   },
   {

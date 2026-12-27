@@ -112,7 +112,7 @@ func (b *binder) hasAggregate(e ast.Expr) bool {
 		return true
 	}
 	if ref, ok := e.(*ast.ColumnRef); ok && len(ref.Path) == 1 && !b.src.Open {
-		if at, _ := find(fieldNames(b.scan.Cols), ref.Path[0].Name); at >= 0 {
+		if found, _ := b.isNamed(ref.Path[0].Name); found {
 			return false
 		}
 		for _, o := range slices.Backward(b.outputs) {
@@ -147,7 +147,7 @@ func (b *binder) readsInput(e ast.Expr, before []ast.SelectItem) bool {
 		return true
 	}
 	name := ref.Path[0].Name
-	if at, several := find(fieldNames(b.scan.Cols), name); at >= 0 || len(several) > 0 {
+	if found, several := b.isNamed(name); found || several {
 		return true
 	}
 	if i := lastWithAlias(before, name); i >= 0 {
@@ -253,7 +253,7 @@ func (b *binder) groupEntry(q *ast.Query, entry ast.Expr) (ast.Expr, error) {
 		return entry, nil
 	}
 	name := ref.Path[0].Name
-	if at, several := find(fieldNames(b.scan.Cols), name); at >= 0 || len(several) > 0 {
+	if found, several := b.isNamed(name); found || several {
 		return entry, nil
 	}
 	if i := lastWithAlias(q.Select, name); i >= 0 {
