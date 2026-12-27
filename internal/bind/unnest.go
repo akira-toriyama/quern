@@ -34,8 +34,8 @@ import (
 // # What stops
 //
 // What DuckDB runs and this file does not bind is unsupported-syntax: a call of
-// unnest in a query that groups, in ORDER BY, or of an object, and two tables of
-// one name. What DuckDB refuses too is sql-syntax or type-mismatch.
+// unnest in a query that groups by something else than the call, in ORDER BY, or
+// of an object, and two tables of one name. What DuckDB refuses too is sql-syntax or type-mismatch.
 
 // unnestName is the name that DuckDB gives the table and the column of an UNNEST
 // that the query gives none.
@@ -327,8 +327,8 @@ func hasUnnest(e ast.Expr) bool {
 
 // unnestCall binds a call of unnest in an expression. It stands for the column
 // that has an element of the list in each row above the plan.Unnest of the select
-// list, so only an item of the select list can hold it, and only in a query that
-// does not group.
+// list, so only an item of the select list can hold it, and in a query that
+// groups, only one that it groups by.
 func (b *binder) unnestCall(e *ast.Call) (plan.Expr, error) {
 	inFrom := "open the list in FROM, as in from " + b.tableText() + ", unnest(tags) as t(tag)"
 	switch {

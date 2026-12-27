@@ -138,11 +138,13 @@ type run struct {
 	grouped *plan.Filter
 	toGroup []int
 	// agg is the plan.Aggregate, with the rows that it read and the group of each.
-	// first is the row of the input that each group first had, or noRow.
+	// first is the row of the input that each group first had, or noRow, and
+	// firstIn the same row among those that it read.
 	agg     *plan.Aggregate
 	aggIn   rows
 	groupOf []int
 	first   []int
+	firstIn []int
 	// having is the filter over the groups, the groups that it read, those for
 	// which it was NULL, and how many it kept.
 	having     *plan.Filter

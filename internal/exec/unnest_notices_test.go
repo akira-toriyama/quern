@@ -34,6 +34,42 @@ func warningsOf(t *testing.T, input, sql string, kind diag.WarningKind) []quern.
 
 // A warning counts the rows that an UNNEST of FROM made, and names the row of
 // the input that the first of them came from.
+// The WHERE of a query that groups by an unnest of the select list tests the
+// rows of the input, as in DuckDB, and the warning counts them: one row, and not
+// the three rows of its elements.
+func TestUnnest_GroupedUnnestCountsTheRowsOfTheInput(t *testing.T) {
+	input := `[{"id":1,"lane":null,"tags":["a","b","c"]},{"id":2,"lane":"x","tags":["a"]},{"id":3,"lane":"y","tags":["b"]}]`
+	sql := "select unnest(tags) as tag, count(*) as n from stdin where lane <> 'x' group by tag"
+	found := warningsOf(t, input, sql, diag.RowsDroppedByNull)
+	want := "WHERE dropped 1 row because of a NULL in lane, which makes the condition NULL and not true. It is row 1 of the input."
+	if len(found) != 1 || found[0].Rows != 1 || found[0].Message != want {
+		t.Errorf("%s: warnings %+v, want one of 1 row: %s", sql, found, want)
+	}
+}
+
+// The notices about the groups of a query that groups by an unnest of the select
+// list read the rows that the unnest made, and name the groups by them.
+func TestUnnest_GroupedNoticesNameTheGroups(t *testing.T) {
+	input := `[{"id":1,"s":"9","ok":null,"day":"2026-01-02","tags":["a","b"],"n":null},{"id":2,"s":"100","ok":true,"day":"2026-01-01","tags":["a"],"n":2}]`
+	for _, c := range []struct {
+		sql     string
+		kind    diag.WarningKind
+		message string
+	}{
+		{"select unnest(tags) as tag, max(s) as m from stdin group by tag", diag.ComparedAsText,
+			"s is a text, so max(s) compared texts, character by character, and not numbers: in 1 group, the group where unnest(tags) = 'a', it is '9', and as a number '100' is larger."},
+		{"select unnest(tags) as tag, arg_max(ok, day) as last from stdin group by tag", diag.ArgSkippedNull,
+			"arg_max: in 1 group, the group where unnest(tags) = 'a', the row with the largest day has a NULL ok and was skipped; arg_max_null(ok, day) keeps it."},
+		{"select unnest(tags) as tag, count(*) as c from stdin group by tag having sum(n) < 5", diag.RowsDroppedByNull,
+			"HAVING dropped 1 group because of a NULL in sum(n), which makes the condition NULL and not true. It is the group where unnest(tags) = 'b'."},
+	} {
+		found := warningsOf(t, input, c.sql, c.kind)
+		if len(found) != 1 || found[0].Message != c.message {
+			t.Errorf("%s: warnings %+v, want one: %s", c.sql, found, c.message)
+		}
+	}
+}
+
 func TestUnnest_Warnings(t *testing.T) {
 	for _, c := range []struct {
 		name, sql string
@@ -65,6 +101,12 @@ func TestUnnest_Warnings(t *testing.T) {
 			// The values are those of the rows that the UNNEST made, and not of the input.
 			"no value of the input matches", "select id from stdin, unnest(sizes) as u(size) where id = 3",
 			diag.NoRowsMatched, 0, "No row matches id = 3. id has 3 values: 1 (2 rows), 2 (1), 4 (1). These are the rows that unnest(sizes) made, which left out 1 row whose list is [] or NULL.",
+		},
+		{
+			// An unnest of the select list makes its rows after the WHERE, also where
+			// the query groups by it.
+			"no row of the input matches in a query that groups by an unnest", "select unnest(marks) as mark, count(*) as n from stdin where id = 9 group by mark",
+			diag.NoRowsMatched, 0, "No row matches id = 9. id has 4 values: 1, 2, 3, 4.",
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {

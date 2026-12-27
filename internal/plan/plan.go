@@ -55,15 +55,14 @@ type Scan struct {
 //
 //   - A table of FROM (`stdin, unnest(tags) as t(tag)`), with FromTable set. It
 //     has one list, and stands over the Scan or over another such Unnest, below
-//     the WHERE. The calls of unnest in the select list of a query that groups by
-//     them stand there too, side by side, with FromTable set. A row whose list has no element is left out, unless Outer is
+//     the WHERE. A row whose list has no element is left out, unless Outer is
 //     set, for LEFT JOIN … ON TRUE: then it is there once, with NULL in the place
 //     of the element.
 //   - The calls of unnest in the select list (`select id, unnest(tags)`), which
 //     stand side by side: row i has element i of each list, and NULL for a list
 //     that has fewer. A row whose lists are all without an element is left out.
 //     The node stands over the WHERE, and below everything that reads the select
-//     list.
+//     list. In a query that groups by them, it stands below the Aggregate.
 //
 // A list whose type is "NULL" has no element in any row.
 type Unnest struct {

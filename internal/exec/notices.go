@@ -43,6 +43,7 @@ type facts struct {
 	aggIn   rows
 	groupOf []int
 	first   []int
+	firstIn []int
 	// having is the filter over the groups, or nil. groups are the rows that it
 	// read, havingNull those for which it was NULL, and havingKept the number that
 	// it kept.
@@ -62,7 +63,7 @@ func (r *run) facts(rows int) *facts {
 		where: r.where, kept: r.kept, null: r.null, passed: r.passed, order: r.order, distinct: r.distinct,
 		matched: r.matched, rows: rows, shown: r.shown,
 		grouped: r.grouped, toGroup: r.toGroup,
-		agg: r.agg, aggIn: r.aggIn, groupOf: r.groupOf, first: r.first,
+		agg: r.agg, aggIn: r.aggIn, groupOf: r.groupOf, first: r.first, firstIn: r.firstIn,
 		having: r.having, groups: r.groups, havingNull: r.havingNull, havingKept: r.havingKept,
 		run: r,
 	}

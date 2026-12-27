@@ -556,6 +556,10 @@ func starOutsideCount(e *ast.Call, f *fn.Func) error {
 // min(v)::int`, and quern alone at `count(*) < 9000 and max(v)::int > 100 and
 // count(*) > 2`. Neither gives another answer than the other when both answer.
 //
+// In a query that groups by an unnest of the select list, every side is tested
+// on the groups: the Filter below the Aggregate has the rows of the input, from
+// before the unnest made its rows.
+//
 // A HAVING that is written as a group is one side: DuckDB looks the whole of it
 // up among the groups before its parts, as anywhere above the groups, and runs
 // `group by a = 1 and b = 2 having a = 1 and b = 2`.
@@ -575,7 +579,7 @@ func (b *binder) having(cond ast.Expr) (grouped, rest plan.Expr, err error) {
 			return nil, nil, err
 		}
 		switch {
-		case !g.sawCall && g.sawGroup:
+		case !g.sawCall && g.sawGroup && len(b.beside) == 0:
 			if err := b.perRow("HAVING", func() (err error) {
 				x, err = b.condition(side)
 				return err

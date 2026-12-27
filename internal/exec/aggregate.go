@@ -44,9 +44,13 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 		index  int
 	}
 	var groups []*group
-	r.agg, r.aggIn, r.groupOf, r.first = n, in, make([]int, len(in.vals)), nil
-	add := func(key []value.Value, at int) *group {
-		r.first = append(r.first, at)
+	r.agg, r.aggIn, r.groupOf, r.first, r.firstIn = n, in, make([]int, len(in.vals)), nil, nil
+	add := func(key []value.Value, i int) *group {
+		at := noRow
+		if i != noRow {
+			at = in.input(i)
+		}
+		r.first, r.firstIn = append(r.first, at), append(r.firstIn, i)
 		g := &group{key: key, states: make([]aggState, len(calls)), index: len(groups)}
 		for i, call := range calls {
 			g.states[i].acc = call.plan.Impl.Aggregate()
@@ -55,11 +59,11 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 		return g
 	}
 	if len(keys) == 0 {
-		at := noRow
+		i := noRow
 		if len(in.vals) > 0 {
-			at = in.input(0)
+			i = 0
 		}
-		add(nil, at) // all rows are one group, which is there without a row too
+		add(nil, i) // all rows are one group, which is there without a row too
 	}
 	index := map[string]*group{}
 	var text []byte
@@ -77,7 +81,7 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 				text = key[j].AppendKey(text)
 			}
 			if g = index[string(text)]; g == nil {
-				g = add(key, in.input(i))
+				g = add(key, i)
 				index[string(text)] = g
 			}
 		}

@@ -50,14 +50,15 @@
 //
 // The rows of the UNNESTs of FROM are the rows that everything above reads: a
 // WHERE tests the elements, and a GROUP BY groups them. The calls of unnest in
-// the select list make their rows after the WHERE, as in DuckDB, and only in a
-// query that does not group (unnest.go).
+// the select list make their rows after the WHERE, as in DuckDB. A query that
+// groups can hold them only where it groups by them, and the groups then read
+// their rows (unnest.go).
 //
 // A query that groups its rows has an Aggregate above the Filter of WHERE, and a
 // Filter for HAVING above that. Sort, Limit and Project then read the groups.
 // The sides of the ANDs of a HAVING that read nothing but what the query groups
 // by are tested on the rows, in the Filter below the Aggregate, as in DuckDB
-// (group.go).
+// (group.go), unless the query groups by an unnest of the select list.
 //
 // # What it does not bind
 //
@@ -162,12 +163,6 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 		}
 		rows = b.besideRows(rows)
 	} else {
-		if beside, ok := b.besideRows(rows).(*plan.Unnest); ok {
-			// The calls of unnest that the query groups by make their rows before the
-			// WHERE, as an UNNEST of FROM does: the WHERE cannot read them, so it keeps
-			// the same rows, and the groups then read the rows that they made.
-			beside.FromTable, rows = true, beside
-		}
 		var before, after plan.Expr
 		if q.Having != nil {
 			var err error
@@ -181,6 +176,9 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 		case before != nil:
 			rows = &plan.Filter{Input: rows, Cond: before, Having: true}
 		}
+		// The calls of unnest that the query groups by make their rows after the
+		// WHERE, as in DuckDB, and the groups read those rows.
+		rows = b.besideRows(rows)
 		grouped = &plan.Aggregate{Input: rows}
 		rows = grouped
 		if after != nil {

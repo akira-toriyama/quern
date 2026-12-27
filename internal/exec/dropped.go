@@ -65,12 +65,26 @@ func (r *run) ofInput() among {
 
 // ofGroups is among for the groups of the query.
 func (f *facts) ofGroups() among {
-	return among{"group", func(at int) string { return f.groupName(f.first[at]) }}
+	return among{"group", func(at int) string {
+		if i := f.firstIn[at]; i != noRow {
+			return f.groupNameOf(f.aggIn.vals[i], f.first[at])
+		}
+		return f.groupName(noRow)
+	}}
 }
 
 // groupName names the group of a row of the input by what the query groups by:
 // the group where lane = 'ready'.
 func (f *facts) groupName(row int) string {
+	if row == noRow {
+		return f.groupNameOf(nil, row)
+	}
+	return f.groupNameOf(f.in.Rows[row], row)
+}
+
+// groupNameOf names the group of vals, a row that the plan.Aggregate read, which
+// came from row of the input.
+func (f *facts) groupNameOf(vals []value.Value, row int) string {
 	switch {
 	case len(f.agg.Groups) == 0:
 		// Also where no row is left: the query aggregates all of them.
@@ -85,7 +99,7 @@ func (f *facts) groupName(row int) string {
 		if err != nil {
 			return "the group of row " + itoa(f.run.inputRow(row)+1) + " of the input"
 		}
-		v, err := eval(f.in.Rows[row])
+		v, err := eval(vals)
 		if err != nil {
 			return "the group of row " + itoa(f.run.inputRow(row)+1) + " of the input"
 		}
