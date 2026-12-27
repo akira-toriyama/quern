@@ -281,3 +281,129 @@ func TestDerived_NoticesNameTheColumn(t *testing.T) {
 		}
 	}
 }
+
+// Where the outer query computes a column of a query in FROM, an error that a
+// value does not convert speaks of the column as that query wrote it: the message
+// and the hint have the name, and the query of the hint runs. A cast that the
+// inner query wrote stays its own. Each error is the one that the query has where
+// the outer one reads the rows of the inner one, as it does below a LIMIT there.
+// A constant of the inner query is in no row of the input, and the error names
+// none.
+func TestDerived_ErrorNamesTheColumn(t *testing.T) {
+	type failure struct{ at, message, hint string }
+	const mixed = `[{"id":1,"o":{"k":7}},{"id":2,"o":{"k":"web"}},{"id":3,"o":{"k":9}}]`
+	const web = "the string 'WEB' cannot be converted to INTEGER"
+	run := func(in, sql string) failure {
+		t.Helper()
+		_, err := quern.Run(strings.NewReader(in), sql, quern.Options{})
+		failed, ok := errors.AsType[*quern.Error](err)
+		if !ok || failed.Kind != diag.Conversion || failed.Span == nil {
+			t.Fatalf("%s: %v, want an error that a value does not convert", sql, err)
+		}
+		if failed.Hint != "" {
+			if _, err := quern.Run(strings.NewReader(in), failed.Hint, quern.Options{}); err != nil {
+				t.Errorf("%s\n    the hint stops: %s: %v", sql, failed.Hint, err)
+			}
+		}
+		return failure{sql[failed.Span.Offset:failed.Span.End()], failed.Message, failed.Hint}
+	}
+	for _, c := range []struct {
+		in, sql string
+		want    failure
+	}{
+		{"", "select s.u::int as n from (select upper(v) as u from stdin) as s", failure{
+			"s.u::int", "row 2 of the input: in s.u, " + web,
+			"select try_cast(s.u as integer) as n from (select upper(v) as u from stdin) as s",
+		}},
+		{"", "select id from (select id, upper(v) as u from stdin) as s where s.u::int > 100", failure{
+			"s.u::int", "row 2 of the input: in s.u, " + web,
+			"select id from (select id, upper(v) as u from stdin) as s where try_cast(s.u as integer) > 100",
+		}},
+		{"", "select id from (select id, upper(v) as u from stdin) as s order by s.u::int", failure{
+			"s.u::int", "row 2 of the input: in s.u, " + web,
+			"select id from (select id, upper(v) as u from stdin) as s order by try_cast(s.u as integer)",
+		}},
+		{"", "select sum(s.u::int) as m from (select upper(v) as u from stdin) as s", failure{
+			"s.u::int", "row 2 of the input: in s.u, " + web,
+			"select sum(try_cast(s.u as integer)) as m from (select upper(v) as u from stdin) as s",
+		}},
+		{"", "select count(*) as c from (select upper(v) as u from stdin) as s group by s.u::int", failure{
+			"s.u::int", "row 2 of the input: in s.u, " + web,
+			"select count(*) as c from (select upper(v) as u from stdin) as s group by try_cast(s.u as integer)",
+		}},
+		// The same cast elsewhere stops at the same value, and the hint corrects both.
+		{"", "select max(s.u::int) filter (where s.u::int > 0) as m from (select upper(v) as u from stdin) as s", failure{
+			"s.u::int", "row 2 of the input: in s.u, " + web,
+			"select max(try_cast(s.u as integer)) filter (where try_cast(s.u as integer) > 0) as m from (select upper(v) as u from stdin) as s",
+		}},
+		{"", "with w as (select upper(v) as u from stdin) select u::int as n from w", failure{
+			"u::int", "row 2 of the input: in u, " + web,
+			"with w as (select upper(v) as u from stdin) select try_cast(u as integer) as n from w",
+		}},
+		{"", "with w as (select upper(v) as u from stdin) select w.u::int as n from w", failure{
+			"w.u::int", "row 2 of the input: in w.u, " + web,
+			"with w as (select upper(v) as u from stdin) select try_cast(w.u as integer) as n from w",
+		}},
+		{"", "select u::int as n from (select upper(v) as u from stdin)", failure{
+			"u::int", "row 2 of the input: in u, " + web,
+			"select try_cast(u as integer) as n from (select upper(v) as u from stdin)",
+		}},
+		{"", `select "upper(v)"::int as n from (select upper(v) from stdin)`, failure{
+			`"upper(v)"::int`, `row 2 of the input: in "upper(v)", ` + web,
+			`select try_cast("upper(v)" as integer) as n from (select upper(v) from stdin)`,
+		}},
+		{"", "select x.u::int as n from (select s.u from (select upper(v) as u from stdin) as s) as x", failure{
+			"x.u::int", "row 2 of the input: in x.u, " + web,
+			"select try_cast(x.u as integer) as n from (select s.u from (select upper(v) as u from stdin) as s) as x",
+		}},
+		{"", "select s.u::int as n from (select upper(v) as u from (select v from stdin) as i) as s", failure{
+			"s.u::int", "row 2 of the input: in s.u, " + web,
+			"select try_cast(s.u as integer) as n from (select upper(v) as u from (select v from stdin) as i) as s",
+		}},
+		// A conversion that the query did not write.
+		{"", "select id from (select id, upper(v) as u from stdin) as s where s.u = 8080", failure{
+			"s.u", "row 2 of the input: in s.u, " + web + ", the type that the query needs there",
+			"select id from (select id, upper(v) as u from stdin) as s where try_cast(s.u as integer) = 8080",
+		}},
+		{mixed, "select id from (select id, o.k as w from stdin) as s where s.w > 1", failure{
+			"s.w", "row 2 of the input: in s.w, the string 'web' cannot be converted to a number: try_cast(s.w as double) is NULL where the value is no number", "",
+		}},
+		// The other form that the message names is written with the name too.
+		{"", "select s.u::date as d from (select upper(v) as u from stdin) as s", failure{
+			"s.u::date", "row 1 of the input: in s.u, the string '8080' cannot be converted to DATE. A cast reads YYYY-MM-DD, and strptime reads any other form, as in strptime(s.u, '%d/%m/%Y')",
+			"select try_cast(s.u as date) as d from (select upper(v) as u from stdin) as s",
+		}},
+		{"", "select strptime(s.u, '%Y') as d from (select upper(v) as u from stdin) as s", failure{
+			"strptime(s.u, '%Y')", "row 2 of the input: in s.u, the string 'WEB' does not fit the format '%Y': at 'WEB', there is no number for %Y",
+			"select try_strptime(s.u, '%Y') as d from (select upper(v) as u from stdin) as s",
+		}},
+		{"", "select s.c::int as n from (select 'web' as c from stdin) as s", failure{
+			"s.c::int", "in s.c, the string 'web' cannot be converted to INTEGER",
+			"select try_cast(s.c as integer) as n from (select 'web' as c from stdin) as s",
+		}},
+		{"", "select s.n from (select v::int as n from stdin) as s", failure{
+			"v::int", "row 2 of the input: in v, the string 'web' cannot be converted to INTEGER",
+			"select s.n from (select try_cast(v as integer) as n from stdin) as s",
+		}},
+	} {
+		in := c.in
+		if in == "" {
+			in = derivedRows
+		}
+		got := run(in, c.sql)
+		if got != c.want {
+			t.Errorf("%s\n got %q\nwant %q", c.sql, got, c.want)
+		}
+		read := strings.Replace(c.sql, "from stdin)", "from stdin limit 100)", 1)
+		if read == c.sql {
+			t.Fatalf("%s: no query in FROM to put a LIMIT in", c.sql)
+		}
+		if !strings.HasPrefix(got.message, "row ") {
+			continue
+		}
+		want := failure{got.at, got.message, strings.Replace(got.hint, "from stdin)", "from stdin limit 100)", 1)}
+		if rows := run(in, read); rows != want {
+			t.Errorf("%s\n got %q\nwith the rows of the query in FROM\n    %q", c.sql, want, rows)
+		}
+	}
+}
