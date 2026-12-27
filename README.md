@@ -59,7 +59,7 @@ are not the same:
    - A value that the query does not change is printed as the input wrote it: `12.50` stays `12.50`.
    - `tags[0]` and `lane in 'ready'` are errors. DuckDB returns NULL for the first, and for the second it looks for the
      lane inside the text `ready`.
-2. **quern cannot run all of the SQL yet.** It filters, sorts, counts, groups, unnests and prints. It does not join two tables.
+2. **quern cannot run all of the SQL yet.** It filters, sorts, counts, groups, opens lists with `unnest` and prints. It does not join two tables.
    `quern --help` lists what it can run. All other SQL of DuckDB stops with `unsupported-syntax` and never gives another
    result.
 3. **quern is not a database.** It reads one input into memory, opens no files and has no tables of its own.
