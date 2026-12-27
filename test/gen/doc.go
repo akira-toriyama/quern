@@ -149,11 +149,20 @@
 //     column of the result (by its place, its alias, the same expression or a
 //     name that * has) hides which rows those are, and the query is "to fix" with
 //     a problem that says so.
+//   - A LIMIT that cuts the rows with the same keys at the end of the result keeps
+//     any of them in DuckDB, and so does an OFFSET at the start. A query whose
+//     rows differ only there is "cut among the same keys": the two have as many
+//     rows, the same keys in the same order, and the same rows with every other
+//     keys. A LIMIT of more rows than the result has, and OFFSET 0, cut nothing.
+//     Such a query fails no run, but a row of quern may still be wrong in a column
+//     that is no key, so the program prints it with the failures. Rows that
+//     differ anywhere else are "to fix", and so are those of a key that is no
+//     column, with a problem that says that they may differ only there.
 //   - Partition and Dropped need the parts of a query, and do not run.
 //
-// The program prints the first queries that fail, and with -stops the first that
-// stop in quern alone, as they are in the list and with their number in it, from
-// 0 as in jq's .[n]. It does not make them smaller.
+// The program prints the first queries that fail or are cut among the same keys,
+// and with -stops the first that stop in quern alone, as they are in the list and
+// with their number in it, from 0 as in jq's .[n]. It does not make them smaller.
 //
 // # What it does not make
 //

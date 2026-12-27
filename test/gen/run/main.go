@@ -62,7 +62,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.Uint64Var(&plan.Seed, "seed", 1, "the seed of the cases")
 	flags.IntVar(&plan.From, "from", 0, "the number of the first case")
 	flags.IntVar(&plan.Count, "n", 5000, "how many cases to make")
-	flags.IntVar(&plan.Shrink, "shrink", 10, "how many failures to make smaller and print (of a list: to print)")
+	flags.IntVar(&plan.Shrink, "shrink", 10, "how many failures to make smaller and print (of a list: to print, with those cut among the same keys)")
 	flags.IntVar(&plan.Stops, "stops", 0, "how many cases that stop in quern alone to print")
 	flags.StringVar(&plan.Zone, "zone", oracle.Zone, "the time zone of the cases, such as UTC or America/New_York")
 	show := printNothing

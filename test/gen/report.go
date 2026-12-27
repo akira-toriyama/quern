@@ -35,17 +35,19 @@ type Report struct {
 	// comparisons say little.
 	Empty int
 	// Kinds counts the errors of quern by their kind, and Problems the cases that
-	// failed by what is wrong. Stops counts the cases at which only one of the two
-	// stopped to convert and that did not fail: by the listed difference, or by the
-	// form of the conversion where quern alone stopped.
+	// failed, and the queries of a list that are CutTies, by what is wrong. Stops
+	// counts the cases at which only one of the two stopped to convert and that did
+	// not fail: by the listed difference, or by the form of the conversion where
+	// quern alone stopped.
 	Kinds, Problems, Stops map[string]int
 	// Partitions is how many cases Partition ran on, and Warnings how many warnings
 	// Dropped checked.
 	Partitions, Warnings int
 	// WrongPartitions and WrongWarnings are how many of them had a problem.
 	WrongPartitions, WrongWarnings int
-	// Failures describe the first cases that failed, in the order of their numbers,
-	// and Stopped the first that stop in quern alone.
+	// Failures describe the first cases that failed, and the first queries of a
+	// list that are CutTies, in the order of their numbers, and Stopped the first
+	// that stop in quern alone.
 	Failures, Stopped []string
 
 	// list says that the queries came from a list, which has no Partition and no
@@ -65,6 +67,10 @@ func (r *Report) Failed() bool {
 // Write writes the counts and the failures.
 func (r *Report) Write(w io.Writer) {
 	for class, n := range r.Classes {
+		// Only a query of a list can be CutTies.
+		if Class(class) == CutTies && !r.list {
+			continue
+		}
 		fmt.Fprintf(w, "%-24s %7d\n", Class(class).name(r.list), n)
 	}
 	fmt.Fprintf(w, "%-24s %7d\n", "results without a row", r.Empty)

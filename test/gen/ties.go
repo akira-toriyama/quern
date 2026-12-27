@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"fmt"
+	"iter"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,30 +36,133 @@ func inOrder(sorted *ast.Query, right *oracle.Result, got *compare.Output) strin
 	if problem == "" {
 		return ""
 	}
-	names := make([]string, len(right.Columns))
-	for i, col := range right.Columns {
-		names[i] = col.Name
-	}
-	at, hidden := keyColumns(sorted, names)
-	// DuckDB has sorted its rows, so the rows with the same keys are next to each
-	// other.
-	start := 0
-	for end := 1; end <= len(right.Rows); end++ {
-		if end < len(right.Rows) && sameKeys(right.Rows[start], right.Rows[end], at) {
-			continue
-		}
-		part := &oracle.Result{Columns: right.Columns, Rows: right.Rows[start:end]}
-		mine := &compare.Output{Columns: got.Columns, Rows: got.Rows[start:end]}
-		if compare.Results(part, mine, false) != "" {
+	at, hidden := keyColumns(sorted, columnNames(right))
+	for start, end := range sameKeysGroups(right.Rows, at) {
+		if !sameRows(right, got, start, end) {
 			return problem
 		}
-		start = end
 	}
 	if hidden == "" {
 		return ""
 	}
 	return fmt.Sprintf("%s, and maybe only among rows with the same keys: the key %s of ORDER BY is no column of the result, so which rows have the same keys is not known\n"+
 		"    with the key in the select list, or a last key that differs in every row, the order can be compared", problem, hidden)
+}
+
+// paged compares the rows of a query of a list that has LIMIT or OFFSET, after
+// Results found other rows in the two: problem. A LIMIT that cuts the rows with
+// the same keys of ORDER BY at the end of the result lets DuckDB keep any of them,
+// and so does an OFFSET at the start. cut says that the two differ only there:
+// they have as many rows, the same keys in the same order, and the same rows
+// with all other keys. Rows with the same keys may differ in a column that is no
+// key, so a row of quern may still be wrong there. A key that is no column of the
+// result hides which rows have the same keys: then cut is false, and the problem
+// says that the rows may differ only there. It returns the problem.
+func paged(sorted *ast.Query, right *oracle.Result, got *compare.Output, problem string) (_ string, cut bool) {
+	names := columnNames(right)
+	if sorted.Limit == nil && sorted.Offset == nil || len(right.Rows) != len(got.Rows) || !slices.Equal(names, got.Columns) {
+		return problem, false
+	}
+	at, hidden := keyColumns(sorted, names)
+	if wantKeys, gotKeys := keysOf(right, got, at); compare.Results(wantKeys, gotKeys, true) != "" {
+		return problem, false
+	}
+	// A LIMIT of n cuts nothing if the result has fewer rows, and an OFFSET of 0
+	// cuts nothing. A LIMIT or an OFFSET that is no number may cut.
+	limits := sorted.Limit != nil && wholeNumber(sorted.Limit) <= len(right.Rows)
+	offsets := sorted.Offset != nil && wholeNumber(sorted.Offset) != 0
+	var limited, offset bool
+	for start, end := range sameKeysGroups(right.Rows, at) {
+		if sameRows(right, got, start, end) {
+			continue
+		}
+		atStart, atEnd := start == 0 && offsets, end == len(right.Rows) && limits
+		if !atStart && !atEnd {
+			return problem, false
+		}
+		offset, limited = offset || atStart, limited || atEnd
+	}
+	where := "LIMIT cuts"
+	switch {
+	case !offset && !limited: // no group differs: Results did not compare rows
+		return problem, false
+	case offset && limited:
+		where = "OFFSET and LIMIT cut"
+	case offset:
+		where = "OFFSET cuts"
+	}
+	_, rows, _ := strings.Cut(problem, "\n")
+	if hidden != "" {
+		return fmt.Sprintf("the rows differ, and maybe only among rows with the same keys where %s them: the key %s of ORDER BY is no column of the result, so which rows have the same keys is not known\n"+
+			"    with the key in the select list, or a last key that differs in every row, the rows can be compared\n%s", where, hidden, rows), false
+	}
+	return fmt.Sprintf("the rows differ only among rows with the same keys of ORDER BY where %s them: DuckDB keeps any of them, and quern may have kept others, or a row of quern may be wrong in a column that is no key\n%s", where, rows), true
+}
+
+// wholeNumber returns the value of a whole number that is written as one, and -1
+// for anything else.
+func wholeNumber(e ast.Expr) int {
+	if lit, ok := e.(*ast.Literal); ok && lit.Kind == ast.LiteralNumber {
+		if n, err := strconv.Atoi(lit.Text); err == nil {
+			return n
+		}
+	}
+	return -1
+}
+
+// columnNames returns the names of the columns of DuckDB's result.
+func columnNames(right *oracle.Result) []string {
+	names := make([]string, len(right.Columns))
+	for i, col := range right.Columns {
+		names[i] = col.Name
+	}
+	return names
+}
+
+// sameKeysGroups yields the start and the end of each group of rows of DuckDB
+// that have the same values in the columns at. DuckDB has sorted its rows, so the
+// rows with the same keys are next to each other.
+func sameKeysGroups(rows [][]jsontext.Value, at []int) iter.Seq2[int, int] {
+	return func(yield func(int, int) bool) {
+		start := 0
+		for end := 1; end <= len(rows); end++ {
+			if end < len(rows) && sameKeys(rows[start], rows[end], at) {
+				continue
+			}
+			if !yield(start, end) {
+				return
+			}
+			start = end
+		}
+	}
+}
+
+// sameRows reports whether the rows from start up to end are the same rows in
+// both, in any order.
+func sameRows(right *oracle.Result, got *compare.Output, start, end int) bool {
+	part := &oracle.Result{Columns: right.Columns, Rows: right.Rows[start:end]}
+	mine := &compare.Output{Columns: got.Columns, Rows: got.Rows[start:end]}
+	return compare.Results(part, mine, false) == ""
+}
+
+// keysOf returns the columns at of the two results, which have as many rows.
+func keysOf(right *oracle.Result, got *compare.Output, at []int) (*oracle.Result, *compare.Output) {
+	keys, mine := &oracle.Result{}, &compare.Output{}
+	for _, i := range at {
+		keys.Columns = append(keys.Columns, right.Columns[i])
+		mine.Columns = append(mine.Columns, got.Columns[i])
+	}
+	for r := range right.Rows {
+		var row []jsontext.Value
+		var cells []string
+		for _, i := range at {
+			row = append(row, right.Rows[r][i])
+			cells = append(cells, got.Rows[r][i])
+		}
+		keys.Rows = append(keys.Rows, row)
+		mine.Rows = append(mine.Rows, cells)
+	}
+	return keys, mine
 }
 
 // sameKeys reports whether two rows of DuckDB have the same values in the columns
