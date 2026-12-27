@@ -360,6 +360,15 @@ func TestDerived_ErrorNamesTheColumn(t *testing.T) {
 			"s.u::int", "row 2 of the input: in s.u, " + web,
 			"select try_cast(s.u as integer) as n from (select upper(v) as u from (select v from stdin) as i) as s",
 		}},
+		// A cast that a query in FROM wrote over a column of its own query in FROM.
+		{"", "select x.n from (select s.u::int as n from (select upper(v) as u from stdin) as s) as x", failure{
+			"s.u::int", "row 2 of the input: in s.u, " + web,
+			"select x.n from (select try_cast(s.u as integer) as n from (select upper(v) as u from stdin) as s) as x",
+		}},
+		{"", "with a as (select upper(v) as u from stdin), b as (select u::int as n from a) select n from b", failure{
+			"u::int", "row 2 of the input: in u, " + web,
+			"with a as (select upper(v) as u from stdin), b as (select try_cast(u as integer) as n from a) select n from b",
+		}},
 		// A conversion that the query did not write.
 		{"", "select id from (select id, upper(v) as u from stdin) as s where s.u = 8080", failure{
 			"s.u", "row 2 of the input: in s.u, " + web + ", the type that the query needs there",
@@ -367,6 +376,9 @@ func TestDerived_ErrorNamesTheColumn(t *testing.T) {
 		}},
 		{mixed, "select id from (select id, o.k as w from stdin) as s where s.w > 1", failure{
 			"s.w", "row 2 of the input: in s.w, the string 'web' cannot be converted to a number: try_cast(s.w as double) is NULL where the value is no number", "",
+		}},
+		{mixed, "with a as (select id, o.k as w from stdin), b as (select id, w > 1 as g from a) select id, g from b", failure{
+			"w", "row 2 of the input: in w, the string 'web' cannot be converted to a number: try_cast(w as double) is NULL where the value is no number", "",
 		}},
 		// The other form that the message names is written with the name too.
 		{"", "select s.u::date as d from (select upper(v) as u from stdin) as s", failure{
