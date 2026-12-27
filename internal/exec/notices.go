@@ -71,7 +71,7 @@ func (r *run) facts(rows int) *facts {
 // notices runs once, when the rows of the result are known.
 func notices(f *facts) []diag.Warning {
 	var out []diag.Warning
-	for _, notice := range [...]func(*facts) []diag.Warning{dropped, compared, empty, aggregated} {
+	for _, notice := range [...]func(*facts) []diag.Warning{unnested, dropped, compared, empty, aggregated} {
 		out = append(out, notice(f)...)
 	}
 	return out

@@ -157,6 +157,8 @@ func TestBind_UnnestErrors(t *testing.T) {
 		{"select «unnest» from stdin, unnest(tags) as a, unnest(grid) as b", diag.ColumnNotFound, `"unnest" could be a column of a or of b: write the table in front of it, as in a.unnest`, names("a.unnest", "b.unnest")},
 		{"select t.«unnest» from stdin, unnest(tags) as t(tag)", diag.ColumnNotFound, `the UNNEST t has no column "unnest": its column is tag`, names("tag")},
 		{"select t.«id» from stdin, unnest(tags) as t(tag)", diag.ColumnNotFound, `the UNNEST t has no column "id": its column is tag`, names("tag")},
+		// A misspelled name is compared with the columns of the UNNESTs too.
+		{"select id from stdin, unnest(tags) as u(t) where «tt» = 'x'", diag.ColumnNotFound, `stdin has no column "tt". Its keys are: id, tags, steps, grid, meta, closed, none, mix, u. The UNNEST u has the column t`, names("t", "meta", "tags", "steps")},
 		{"select id from stdin, unnest(«s».text) as t(tag), unnest(steps) as s", diag.ColumnNotFound, `stdin has no column "s". Its keys are: id, tags, steps, grid, meta, closed, none, mix, u`, names("steps")},
 		{"select tags as t, x from stdin, unnest(«t») as l(x)", diag.ColumnNotFound, `stdin has no column "t". Its keys are: id, tags, steps, grid, meta, closed, none, mix, u`, names("tags", "steps")},
 		{"select x from stdin, unnest(«id») as t(x)", diag.TypeMismatch, "unnest makes rows of the elements of a list, and id is a text: string_split(id, ',') makes a list of a text", nil},

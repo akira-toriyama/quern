@@ -2,9 +2,11 @@ package bind
 
 import (
 	"slices"
+	"strconv"
 
 	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/keyword"
 	"github.com/akira-toriyama/quern/internal/plan"
 	"github.com/akira-toriyama/quern/internal/value"
 )
@@ -138,7 +140,10 @@ func (b *binder) opens(x plan.Expr, arg ast.Expr, inFrom bool) error {
 func (b *binder) fromRows() plan.Node {
 	var rows plan.Node = b.scan
 	for _, t := range b.lists {
-		rows = &plan.Unnest{Input: rows, Lists: []plan.Expr{t.list}, Names: []string{t.column}, Outer: t.from.Left, FromTable: true}
+		rows = &plan.Unnest{
+			Input: rows, Lists: []plan.Expr{t.list}, Names: []string{t.column}, Outer: t.from.Left, FromTable: true,
+			Calls: []diag.Span{t.from.Call}, Keep: "left join " + textOf(b.sql, t.from.Span) + " on true",
+		}
 	}
 	return rows
 }
@@ -152,8 +157,48 @@ func (b *binder) besideRows(rows plan.Node) plan.Node {
 	node := &plan.Unnest{Input: rows, Lists: b.beside}
 	for _, e := range b.besideCalls {
 		node.Names = append(node.Names, label(b.sql, e))
+		node.Calls = append(node.Calls, e.Span)
+	}
+	if len(b.besideCalls) == 1 {
+		node.Keep, node.KeepAs = b.keepTable(b.besideCalls[0])
 	}
 	return node
+}
+
+// keepTable returns the UNNEST of FROM that keeps the rows that the call of
+// unnest in the select list leaves out, and the name of its column, which the
+// select list then reads in the place of the call. The column has the alias of the
+// call where the select list gives it one and no table of FROM has the name.
+func (b *binder) keepTable(call *ast.Call) (table, column string) {
+	taken := func(name string) bool {
+		at, _ := find(fieldNames(b.scan.Cols), name)
+		named, _ := find(b.src.Names, name)
+		return at >= 0 || named >= 0 || len(b.listColumns(name)) > 0 || b.listTable(name) != nil || b.isTable(ast.Ident{Name: name})
+	}
+	column = ""
+	for _, item := range b.query.Select {
+		if item.Expr == ast.Expr(call) && item.Alias != nil && keyword.Quote(item.Alias.Name) == item.Alias.Name && !taken(item.Alias.Name) {
+			column = item.Alias.Name
+		}
+	}
+	for i := 0; column == ""; i++ {
+		if name := "x" + itoaIf(i); !taken(name) {
+			column = name
+		}
+	}
+	name := "u"
+	for i := 0; taken(name) || value.EqualName(name, column); i++ {
+		name = "u" + itoaIf(i+1)
+	}
+	return "left join " + textOf(b.sql, call.Span) + " as " + name + "(" + column + ") on true", column
+}
+
+// itoaIf is the number i, or "" for 0.
+func itoaIf(i int) string {
+	if i == 0 {
+		return ""
+	}
+	return strconv.Itoa(i)
 }
 
 // listTable returns the UNNEST of FROM whose table is called name, or nil.

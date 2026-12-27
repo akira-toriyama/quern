@@ -166,7 +166,17 @@ func (b *binder) missing(name ast.Ident) *diag.Error {
 		if b.src.InnerCut {
 			err.Message += ". It can still be inside one of them: not all of what they hold was searched"
 		}
-		return err.WithCandidates(similar(names, name.Name)...)
+		var columns []string
+		for _, t := range b.lists {
+			columns = append(columns, t.column)
+		}
+		switch {
+		case len(columns) == 1:
+			err.Message += ". The UNNEST " + written(b.lists[0].table) + " has the column " + written(columns[0])
+		case len(columns) > 1:
+			err.Message += keysText("The UNNESTs have the columns", "", columns)
+		}
+		return err.WithCandidates(similar(append(slices.Clone(names), columns...), name.Name)...)
 	}
 	if b.inOuterObject(err, name, places) {
 		return err

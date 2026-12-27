@@ -269,7 +269,7 @@ appears only when this run dropped rows, not on every run. The traps that stop t
 | Trap | What quern does |
 |---|---|
 | A condition is NULL for a row, and the row drops out | Prints one line for each condition: the number of rows, the column, and the condition that keeps them, such as `lane is distinct from 'done'` or `done is not true`. It [counts only](#rows-that-a-null-drops) the rows that were probably meant to stay. |
-| `unnest` of an empty array drops its row | Prints the number of rows, and the form that keeps them: `left join unnest(…) on true` |
+| `unnest` of an empty array or of NULL drops its row | Prints the number of rows, and the form that keeps them: `left join unnest(…) on true` |
 | The result has zero rows | Besides `rows: 0`, prints each condition that no row met, the values that its column does hold, and the nearest ones |
 | Numbers or dates are in strings, and the query compares or sorts them (2026-12-23) | Says that it compared texts, and how to convert the column. It does not choose the format of a date. |
 | `list[0]`, with the 0 written in the query | Stops with an error that says lists start at 1 |
@@ -492,7 +492,7 @@ Only `kind` and `message` are always there.
 This list of kinds is closed too. The user set it to seven on 2026-12-23, and added `arg-skipped-null` on 2026-12-24.
 `single-object` was decided with them, and came with `count(*)` in [stage 2](#the-range-of-sql) (2026-12-27). A warning
 is for what most often leads to a wrong answer. The other surprises are errors, or are in [limits.md](limits.md) alone.
-One more warning is decided, and comes with the SQL that it is about: for the rows that `unnest` drops in stage 3.
+`rows-dropped-by-unnest` was decided with them too, and came with `unnest` in stage 3 (2026-12-27).
 
 | `kind` | Meaning |
 |---|---|
@@ -500,6 +500,7 @@ One more warning is decided, and comes with the SQL that it is about: for the ro
 | `input-null` | The input is only `null`, which counts as no rows |
 | `columns-unchecked` | The input has no rows, so nothing checked the names in the query. Not after `input-empty` or `input-null`: those say that there are no rows, and one cause has one warning (2026-12-27) |
 | `rows-dropped-by-null` | A condition of `WHERE`, `HAVING` or `filter (where …)` was NULL and [dropped rows](#rows-that-a-null-drops), or groups, that were probably meant to stay |
+| `rows-dropped-by-unnest` | `unnest` left out rows whose list is `[]` or NULL, as DuckDB does. The message counts each, and names the table that keeps them, `left join unnest(…) on true`; for an `unnest` of the select list, that table and the column to select in its place. Only where the result reads more of such a row than the elements, so not for `select distinct unnest(tags)`, and only the rows that the table brings back: not those that the `WHERE`, or a second `unnest` of FROM, drops then. Calls of `unnest` side by side in the select list have no such table, and the message says only how many rows (2026-12-27). |
 | `no-rows-matched` | No row met the `WHERE`, or no group the `HAVING`. The message has the values that the columns do hold. Where the query aggregates all rows, its one row is of no rows, and the message begins with what the aggregates are there: `count(*)` is 0 and `sum(n)` is NULL. |
 | `compared-as-text` | A column of texts was sorted, compared with a number or a date in quotes, or passed to `min` or `max`, and as numbers or dates the answer can be another one |
 | `arg-skipped-null` | `arg_max` or `arg_min` skipped the row with the largest or the smallest order, because its value is NULL, and took another row. The message names `arg_max_null`, which keeps it. Not where every value of the group is NULL, or where the row that it skipped has the same order as the one it took. |

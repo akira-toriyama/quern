@@ -72,6 +72,15 @@ type Unnest struct {
 	Names     []string
 	Outer     bool
 	FromTable bool
+	// Calls are the spans of the calls of unnest, one for each list:
+	// `unnest(tags)`, without an alias.
+	Calls []diag.Span
+	// Keep is the table of FROM that keeps the rows whose lists have no element,
+	// for a warning that counts them: `left join unnest(tags) as t(tag) on true`.
+	// For the call of unnest in the select list, KeepAs is then the column of that
+	// table, which the select list reads in the place of the call. Keep is "" where
+	// no table keeps the same rows: for the calls of unnest side by side.
+	Keep, KeepAs string
 }
 
 // Filter keeps the rows for which Cond is true, and drops those for which it

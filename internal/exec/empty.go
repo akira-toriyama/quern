@@ -22,7 +22,7 @@ import (
 // of HAVING, over the groups.
 func empty(f *facts) []diag.Warning {
 	if f.where != nil && f.passed == 0 {
-		return f.ofNoRows(unmatched(f.run, "row", f.where, f.in.Rows, f.passed))
+		return f.ofNoRows(f.run.ofUnnests(unmatched(f.run, "row", f.where, f.in.Rows, f.passed)))
 	}
 	if f.grouped != nil && f.agg != nil && len(f.aggIn.vals) == 0 {
 		cond := f.grouped.Grouped
@@ -33,12 +33,45 @@ func empty(f *facts) []diag.Warning {
 		for i, at := range f.toGroup {
 			rows[i] = f.in.Rows[at]
 		}
-		return f.ofNoRows(unmatched(f.run, "row", &plan.Filter{Input: f.grouped.Input, Cond: cond}, rows, 0))
+		return f.ofNoRows(f.run.ofUnnests(unmatched(f.run, "row", &plan.Filter{Input: f.grouped.Input, Cond: cond}, rows, 0)))
 	}
 	if f.having != nil {
 		return unmatched(f.run, "group", f.having, f.groups, f.havingKept)
 	}
 	return nil
+}
+
+// ofUnnests ends each warning about the rows that the UNNESTs of FROM made with
+// what those rows are, since the values that it counts are of them: These are the
+// rows that unnest(tags) made, which left out 3 rows whose list is [] or NULL.
+func (r *run) ofUnnests(out []diag.Warning) []diag.Warning {
+	var calls []string
+	left := 0
+	for _, gone := range r.unnested {
+		if !gone.node.FromTable || len(gone.node.Calls) == 0 {
+			continue
+		}
+		calls = append(calls, r.compiler(gone.node.Input).text(gone.node.Calls[0]))
+		left += len(gone.rows)
+	}
+	if len(calls) == 0 {
+		return out
+	}
+	made := calls[0]
+	if n := len(calls); n > 1 {
+		made = strings.Join(calls[:n-1], ", ") + " and " + calls[n-1]
+	}
+	end := " These are the rows that " + made + " made"
+	switch {
+	case left == 1:
+		end += ", which left out 1 row whose list is [] or NULL"
+	case left > 1:
+		end += ", which left out " + itoa(left) + " rows whose list is [] or NULL"
+	}
+	for i := range out {
+		out[i].Message += end + "."
+	}
+	return out
 }
 
 // ofNoRows begins the first warning with what the aggregates are, if the query

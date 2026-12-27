@@ -59,7 +59,12 @@ func TestUnnest_Warnings(t *testing.T) {
 		},
 		{
 			"no element matches", "select id from stdin, unnest(marks) as u(mark) where mark = 9",
-			diag.NoRowsMatched, 0, "No row matches mark = 9. mark has 4 values: 1, 2, 3, 4, and is NULL in 1 row.",
+			diag.NoRowsMatched, 0, "No row matches mark = 9. mark has 4 values: 1, 2, 3, 4, and is NULL in 1 row. These are the rows that unnest(marks) made, which left out 1 row whose list is [] or NULL.",
+		},
+		{
+			// The values are those of the rows that the UNNEST made, and not of the input.
+			"no value of the input matches", "select id from stdin, unnest(sizes) as u(size) where id = 3",
+			diag.NoRowsMatched, 0, "No row matches id = 3. id has 3 values: 1 (2 rows), 2 (1), 4 (1). These are the rows that unnest(sizes) made, which left out 1 row whose list is [] or NULL.",
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -97,8 +102,11 @@ func TestUnnest_SelectListHasNoWarningAboutItsRows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", sql, err)
 	}
-	if len(res.Warnings) != 0 {
-		t.Errorf("%s: warnings %+v, want none", sql, res.Warnings)
+	// Only rows-dropped-by-unnest, which counts the rows that the unnest left out.
+	for _, w := range res.Warnings {
+		if w.Kind != diag.RowsDroppedByUnnest {
+			t.Errorf("%s: warning %+v, want none about the rows", sql, w)
+		}
 	}
 	// The WHERE below them reads rows of the input, and still tells.
 	if found := warningsOf(t, unnestRows, "select id, unnest(sizes) as size from stdin where lane <> 'done'", diag.RowsDroppedByNull); len(found) != 1 {
@@ -119,6 +127,138 @@ func TestUnnest_ErrorNamesTheRowOfTheInput(t *testing.T) {
 		failed, ok := errors.AsType[*quern.Error](err)
 		if !ok || failed.Kind != diag.Conversion || failed.Message != want {
 			t.Errorf("%s\n got %v\nwant %s", sql, err, want)
+		}
+	}
+}
+
+// rows-dropped-by-unnest counts the rows that an unnest left out, and says how
+// many had [] and how many NULL.
+func TestUnnest_LeftOutRows(t *testing.T) {
+	for _, c := range []struct {
+		sql     string
+		rows    int
+		message string
+	}{
+		{
+			"select id, mark from stdin, unnest(marks) as u(mark)", 1,
+			"unnest(marks): 1 row is not in the result: marks is NULL in row 4 of the input. To keep it: left join unnest(marks) as u(mark) on true",
+		},
+		{
+			"select * from stdin cross join lateral unnest(sizes) as size", 1,
+			"unnest(sizes): 1 row is not in the result: sizes is [] in row 3 of the input. To keep it: left join unnest(sizes) as size on true",
+		},
+		{
+			"select id, unnest(sizes) as size from stdin", 1,
+			"unnest(sizes): 1 row is not in the result: sizes is [] in row 3 of the input. To keep it, open the list in FROM with left join unnest(sizes) as u(size) on true, and select size in the place of unnest(sizes).",
+		},
+		{
+			// The alias is a column of the input, so the column of the table is another.
+			"select id, unnest(marks) as lane from stdin", 1,
+			"unnest(marks): 1 row is not in the result: marks is NULL in row 4 of the input. To keep it, open the list in FROM with left join unnest(marks) as u(x) on true, and select x in the place of unnest(marks).",
+		},
+		{
+			"select lane, count(*) as n from stdin, unnest(marks) as u(mark) group by lane", 1,
+			"unnest(marks): 1 row is not aggregated: marks is NULL in row 4 of the input. To keep it: left join unnest(marks) as u(mark) on true",
+		},
+		{
+			// Side by side, no table of FROM keeps the same rows.
+			"select id, unnest(sizes), unnest(marks) from stdin where id > 2", 0, "",
+		},
+		{
+			"select id, unnest(sizes) as size, unnest(sizes) as again from stdin", 1,
+			"unnest(sizes), unnest(sizes): 1 row is not in the result: none of the lists has an element in row 3 of the input.",
+		},
+	} {
+		found := warningsOf(t, unnestRows, c.sql, diag.RowsDroppedByUnnest)
+		if c.rows == 0 {
+			if len(found) != 0 {
+				t.Errorf("%s: warnings %+v, want none", c.sql, found)
+			}
+			continue
+		}
+		if len(found) != 1 {
+			t.Errorf("%s: warnings %+v, want one", c.sql, found)
+			continue
+		}
+		if w := found[0]; w.Message != c.message || w.Rows != c.rows {
+			t.Errorf("%s\n got %d rows: %s\nwant %d rows: %s", c.sql, w.Rows, w.Message, c.rows, c.message)
+		}
+	}
+}
+
+// There is no warning where no row that the unnest left out is missed: the result
+// reads only the elements, the WHERE drops the row with LEFT JOIN too, or the
+// query has LEFT JOIN already.
+func TestUnnest_LeftOutRowsThatAreNotMissed(t *testing.T) {
+	for _, sql := range []string{
+		"select distinct unnest(sizes) as size from stdin",
+		"select distinct size from stdin, unnest(sizes) as u(size)",
+		"select count(*) as n from stdin, unnest(marks) as u(mark)",
+		"select id, mark from stdin, unnest(marks) as u(mark) where mark > 1",
+		"select id, mark from stdin, unnest(marks) as u(mark) where id < 4",
+		"select id, mark from stdin left join unnest(marks) as u(mark) on true",
+	} {
+		if found := warningsOf(t, unnestRows, sql, diag.RowsDroppedByUnnest); len(found) != 0 {
+			t.Errorf("%s: warnings %+v, want none", sql, found)
+		}
+	}
+}
+
+// listsRows is an input whose lists hold lists.
+const listsRows = `[
+{"id":1,"lists":[["a"],[]]},
+{"id":2,"lists":[]},
+{"id":3,"lists":[null,["b","c"]]}
+]`
+
+// Of two UNNESTs where the second opens an element of the first, each counts the
+// rows that it left out. LEFT JOIN of the first alone would not bring back row 2,
+// whose second list is then NULL, so the first says nothing.
+func TestUnnest_LeftOutRowsOfTwoUnnests(t *testing.T) {
+	const sql = "select id, x from stdin, unnest(lists) as u(list), unnest(list) as v(x)"
+	found := warningsOf(t, listsRows, sql, diag.RowsDroppedByUnnest)
+	const want = "unnest(list): 2 rows are not in the result: list is [] in 1 row and NULL in 1 row. The first is row 1 of the input. To keep them: left join unnest(list) as v(x) on true"
+	if len(found) != 1 || found[0].Message != want || found[0].Rows != 2 {
+		t.Errorf("%s: warnings %+v, want one: %s", sql, found, want)
+	}
+	res, _ := quern.Run(strings.NewReader(listsRows), sql, quern.Options{})
+	kept, err := quern.Run(strings.NewReader(listsRows), "select id, x from stdin, unnest(lists) as u(list) left join unnest(list) as v(x) on true", quern.Options{})
+	if err != nil || res == nil || kept.Rows-res.Rows != 2 {
+		t.Errorf("LEFT JOIN of the second: %v, want 2 more rows", err)
+	}
+}
+
+// The rows that rows-dropped-by-unnest counts are those that its hint keeps: with
+// the table of the hint, the result has that many more rows.
+func TestUnnest_LeftOutRowsComeBackWithTheHint(t *testing.T) {
+	for sql, keep := range map[string]string{
+		"select id, mark from stdin, unnest(marks) as u(mark)":                                 "select id, mark from stdin left join unnest(marks) as u(mark) on true",
+		"select id, size from stdin cross join unnest(sizes) as u(size) where lane = 'done'":   "select id, size from stdin left join unnest(sizes) as u(size) on true where lane = 'done'",
+		"select * from stdin, unnest(sizes) as size order by id desc":                          "select * from stdin left join unnest(sizes) as size on true order by id desc",
+		"select id, size, mark from stdin, unnest(sizes) as u(size), unnest(marks) as v(mark)": "select id, size, mark from stdin, unnest(sizes) as u(size) left join unnest(marks) as v(mark) on true",
+		"select id, unnest(sizes) as size from stdin":                                          "select id, size from stdin left join unnest(sizes) as u(size) on true",
+		"select lane, unnest(marks) from stdin where id > 1":                                   "select lane, x from stdin left join unnest(marks) as u(x) on true where id > 1",
+	} {
+		res, err := quern.Run(strings.NewReader(unnestRows), sql, quern.Options{})
+		if err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+		kept, err := quern.Run(strings.NewReader(unnestRows), keep, quern.Options{})
+		if err != nil {
+			t.Fatalf("%s: %v", keep, err)
+		}
+		var found []quern.Warning
+		for _, w := range res.Warnings {
+			if w.Kind == diag.RowsDroppedByUnnest && strings.Contains(keep, w.Hint) {
+				found = append(found, w)
+			}
+		}
+		if len(found) != 1 {
+			t.Errorf("%s: warnings %+v, want one with a hint in %s", sql, res.Warnings, keep)
+			continue
+		}
+		if more := kept.Rows - res.Rows; found[0].Rows != more {
+			t.Errorf("%s: the warning counts %d rows, and %s has %d more", sql, found[0].Rows, keep, more)
 		}
 	}
 }
