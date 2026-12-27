@@ -169,10 +169,14 @@ func (r *run) leftOutWarning(gone leftOut, empty, null []int) diag.Warning {
 		if count == 1 {
 			why = []string{strings.TrimSuffix(why[0], "1 row") + "row " + itoa(first+1) + " of " + r.of}
 		}
-		b.WriteString(c.text(list.Pos()) + " is " + strings.Join(why, " and "))
+		at, place := c.pos(list) // the column of a query in FROM is a place
+		b.WriteString(c.text(at) + " is " + strings.Join(why, " and "))
 		switch list.(type) {
 		case *plan.Column, *plan.Field:
-			columns = []string{c.text(list.Pos())}
+			place = true
+		}
+		if place {
+			columns = []string{c.text(at)}
 		}
 	} else if count == 1 {
 		fmt.Fprintf(&b, "none of the lists has an element in row %d of %s", first+1, r.of)

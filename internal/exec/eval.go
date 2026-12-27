@@ -670,6 +670,30 @@ func (c compiler) text(at diag.Span) string {
 	return sql[at.Offset:at.End()]
 }
 
+// pos returns where the query has e, and whether that is a name that stands for
+// it: the name of a column of a query in FROM whose select list this query
+// computes (run.names). A notice treats such an expression as that column, which
+// is all that the query can write: it speaks of the name, and does not look into
+// the expression.
+func (c compiler) pos(e plan.Expr) (at diag.Span, named bool) {
+	if at, named = c.run.names[e]; named {
+		return at, true
+	}
+	return e.Pos(), false
+}
+
+// at is where pos says the query has e.
+func (c compiler) at(e plan.Expr) diag.Span {
+	at, _ := c.pos(e)
+	return at
+}
+
+// isNamed reports whether the query has a name for e (pos).
+func (c compiler) isNamed(e plan.Expr) bool {
+	_, named := c.run.names[e]
+	return named
+}
+
 // instead returns the query with another text at a span, for a hint, or "" when
 // the query has no such span.
 func (c compiler) instead(at diag.Span, change func(string) string) string {

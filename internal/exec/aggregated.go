@@ -94,7 +94,7 @@ func (f *facts) inGroups(groups []int) string {
 // date stops at one that is no such date. Neither is offered then, and the
 // message says why.
 func (f *facts) extremeText(c compiler, call *plan.AggCall) *diag.Warning {
-	if len(call.Args) != 1 || call.Args[0].Type().Kind != value.KindVarchar || !fromInput(call.Args[0]) {
+	if len(call.Args) != 1 || call.Args[0].Type().Kind != value.KindVarchar || !c.fromInput(call.Args[0]) {
 		return nil
 	}
 	sign := 1
@@ -171,7 +171,7 @@ func (f *facts) extremeText(c compiler, call *plan.AggCall) *diag.Warning {
 		if other, ok := firstOf(texts, func(text string) bool { _, isNumber := numberText.read(text, c.run.zone); return !isNumber }); ok {
 			// The cast would make NULL of a text in another group, and change its answer.
 			w.Message += " Not every text that it reads is a number, as " + literal(other) + " is not, and " + cast + " makes those NULL."
-		} else if at := arg.Pos(); at.Length > 0 {
+		} else if at := c.at(arg); at.Length > 0 {
 			w.Span, w.Hint = &at, cast
 		}
 	case len(dates) > 0:
@@ -263,8 +263,8 @@ func (f *facts) skippedNull(c compiler, call *plan.AggCall) *diag.Warning {
 	at := diag.Span{Offset: call.Span.Offset, Length: len(word)}
 	return &diag.Warning{
 		Kind: diag.ArgSkippedNull,
-		Message: call.Func.Name + ": " + f.inGroups(skipped) + "the row with the " + largest + " " + c.quoted(call.Args[1].Pos()) +
-			" has a NULL " + c.quoted(call.Args[0].Pos()) + " and was skipped; " + instead + text[len(word):] + " keeps it.",
+		Message: call.Func.Name + ": " + f.inGroups(skipped) + "the row with the " + largest + " " + c.quoted(c.at(call.Args[1])) +
+			" has a NULL " + c.quoted(c.at(call.Args[0])) + " and was skipped; " + instead + text[len(word):] + " keeps it.",
 		Span: &at,
 		Rows: len(skipped),
 		Hint: instead,

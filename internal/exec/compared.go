@@ -289,12 +289,12 @@ type textual struct {
 // textual returns the comparison e as one of a text with a number or a date, or nil
 // if it is none. The rows of a decide whether a cast reads the column.
 func (c compiler) textual(e *plan.Compare, a answers) *textual {
-	x, lit, ok := textAndConstant(e)
+	x, lit, ok := c.textAndConstant(e)
 	if !ok {
 		return nil
 	}
 	wanted := lit.Value.Str()
-	t := &textual{e: e, lit: lit, place: written(x), as: kindOfText(wanted), zone: c.run.zone}
+	t := &textual{e: e, lit: lit, place: c.written(x), as: kindOfText(wanted), zone: c.run.zone}
 	if t.as == plainText {
 		return nil
 	}
@@ -492,7 +492,7 @@ func (c compiler) warning(found count, with []*textual, a answers) *diag.Warning
 	}
 	w.Message = name + is + ", so " + c.quoted(t.e.Span) + " compared texts, character by character, and not " + t.as.plural() + "."
 	if !t.castable {
-		constant := c.text(t.lit.Span)
+		constant := c.text(c.at(t.lit))
 		if t.as != dateText {
 			constant = "'YYYY-MM-DD'"
 		}
@@ -561,7 +561,7 @@ func around(exprs []plan.Expr, spans []diag.Span) diag.Span {
 // withCast returns a comparison as a hint has it: with a cast of the text, and with
 // a number without its quotes.
 func (c compiler) withCast(t *textual) string {
-	constant := c.text(t.lit.Span)
+	constant := c.text(c.at(t.lit))
 	if number, ok := plainNumber(t.lit.Value.Str()); ok && t.as == numberText {
 		constant = number
 	}
@@ -803,7 +803,7 @@ func changed(n plan.Node, change func(plan.Expr) plan.Expr) plan.Node {
 
 // textAndConstant returns the two sides of a comparison if one is a text of the
 // input, or a value of a column that mixes types, and the other a quoted string.
-func textAndConstant(e *plan.Compare) (x plan.Expr, constant *plan.Const, ok bool) {
+func (c compiler) textAndConstant(e *plan.Compare) (x plan.Expr, constant *plan.Const, ok bool) {
 	x = e.Left
 	if constant, ok = e.Right.(*plan.Const); !ok {
 		x = e.Right
@@ -811,13 +811,13 @@ func textAndConstant(e *plan.Compare) (x plan.Expr, constant *plan.Const, ok boo
 			return nil, nil, false
 		}
 	}
-	return x, constant, constant.Typ.Kind == value.KindVarchar && !constant.Value.IsNull() && fromInput(written(x))
+	return x, constant, constant.Typ.Kind == value.KindVarchar && !constant.Value.IsNull() && c.fromInput(c.written(x))
 }
 
 // named is a place of the input as a query names it. One that ORDER BY takes from
 // a * has the * as its text.
 func (c compiler) named(place plan.Expr) string {
-	text := c.text(place.Pos())
+	text := c.text(c.at(place))
 	if col, ok := place.(*plan.Column); ok && (text == "" || strings.Contains(text, "*")) {
 		return keyword.Quote(col.Name)
 	}
@@ -885,7 +885,7 @@ func (t *textual) unread(shown string, rows inputRows) iter.Seq[string] {
 // writes out the keys.
 func (c compiler) sortedAsText(sort *plan.Sort, at int, list *plan.Project, rows inputRows) *diag.Warning {
 	key := sort.Keys[at]
-	if key.Expr.Type().Kind != value.KindVarchar || !fromInput(key.Expr) {
+	if key.Expr.Type().Kind != value.KindVarchar || !c.fromInput(key.Expr) {
 		return nil
 	}
 	column, err := c.compile(key.Expr)
@@ -915,7 +915,7 @@ func (c compiler) sortedAsText(sort *plan.Sort, at int, list *plan.Project, rows
 	}
 	name := c.named(key.Expr)
 	w := &diag.Warning{Kind: diag.ComparedAsText, Rows: n, Columns: []string{name}}
-	if at := key.Expr.Pos(); at.Length > 0 && at.Offset >= endOfItems(list) {
+	if at := c.at(key.Expr); at.Length > 0 && at.Offset >= endOfItems(list) {
 		w.Span = &at // and not what an alias or a number stands for
 	}
 	by := "ORDER BY " + name

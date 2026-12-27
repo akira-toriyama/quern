@@ -3,6 +3,7 @@ package exec_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -159,6 +160,124 @@ func TestDerived_EachQueryHasItsWarnings(t *testing.T) {
 		}
 		if !same {
 			t.Errorf("%s\n got %q\nwant %q", c.sql, got, c.want)
+		}
+	}
+}
+
+// The outer query sees a column of a query in FROM or in WITH by its name. Where
+// it computes the select list of that query itself (plan.Scan.Whole), a notice
+// still speaks of that name, and not of the expression behind it, which the outer
+// query cannot write: the message, the columns and the hint have the name, and the
+// query of the hint runs. A column computed in that query is a column of the
+// outer query, so each notice is the one that the query has where the outer one
+// reads the rows of the inner one, as it does below a LIMIT there.
+func TestDerived_NoticesNameTheColumn(t *testing.T) {
+	type warning struct {
+		kind                diag.WarningKind
+		at, message         string
+		columns, candidates []string
+		hint                string
+	}
+	const (
+		lanes  = " has 2 values: 'READY' (2 rows), 'DONE' (1), and is NULL in 1 row."
+		asText = " compared texts, character by character, and not numbers"
+	)
+	run := func(sql string) []warning {
+		t.Helper()
+		res, err := quern.Run(strings.NewReader(derivedRows), sql, quern.Options{})
+		if err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+		var out []warning
+		for _, w := range res.Warnings {
+			at := ""
+			if w.Span != nil {
+				at = sql[w.Span.Offset:w.Span.End()]
+				// The hint of an UNNEST is a join for FROM, and not a text for the span.
+				if w.Hint != "" && w.Kind != diag.RowsDroppedByUnnest {
+					fixed := sql[:w.Span.Offset] + w.Hint + sql[w.Span.End():]
+					if _, err := quern.Run(strings.NewReader(derivedRows), fixed, quern.Options{}); err != nil {
+						t.Errorf("%s\n    the hint stops: %s: %v", sql, fixed, err)
+					}
+				}
+			}
+			out = append(out, warning{w.Kind, at, w.Message, w.Columns, w.Candidates, w.Hint})
+		}
+		return out
+	}
+	for _, c := range []struct {
+		sql  string
+		want []warning
+	}{
+		{"select l from (select upper(lane) as l from stdin) as sub where sub.l = 'ready'", []warning{{
+			diag.NoRowsMatched, "sub.l = 'ready'", "No row matches sub.l = 'ready'. sub.l" + lanes + " 'READY' differs from 'ready' only in upper and lower case.",
+			[]string{"sub.l"}, []string{"READY"}, "sub.l = 'READY'",
+		}}},
+		{`select l from (select upper(lane) as l from stdin) as sub where sub.l = '\N'`, []warning{{
+			diag.NoRowsMatched, `sub.l = '\N'`, `No row matches sub.l = '\N'. sub.l` + lanes + ` quern prints NULL as \N.`,
+			[]string{"sub.l"}, nil, "sub.l is null",
+		}}},
+		{"select l from (select upper(lane) as l from stdin) as sub where sub.l like 'r%'", []warning{{
+			diag.NoRowsMatched, "sub.l like 'r%'", "No row matches sub.l like 'r%'. sub.l" + lanes + " Without regard to upper and lower case, it matches 2 rows.",
+			[]string{"sub.l"}, nil, "sub.l ilike 'r%'",
+		}}},
+		{"with w as (select id, upper(lane) as l from stdin) select id from w where w.l = 'ready'", []warning{{
+			diag.NoRowsMatched, "w.l = 'ready'", "No row matches w.l = 'ready'. w.l" + lanes + " 'READY' differs from 'ready' only in upper and lower case.",
+			[]string{"w.l"}, []string{"READY"}, "w.l = 'READY'",
+		}}},
+		{"select l, count(*) as c from (select upper(lane) as l from stdin) as s group by s.l having s.l = 'x'", []warning{{
+			diag.NoRowsMatched, "s.l = 'x'", "No row matches s.l = 'x'. s.l" + lanes, []string{"s.l"}, nil, "",
+		}}},
+		// A condition of the inner select list is a column too, and so is a side of an
+		// AND that is one.
+		{"select id from (select id, n > 50 as big from stdin) where big", []warning{{
+			diag.NoRowsMatched, "big", "No row matches big. big has 1 value: false (3 rows), and is NULL in 1 row.", []string{"big"}, nil, "",
+		}}},
+		{"select id from (select id, n > 5 and n < 9 as mid from stdin) where mid and id = 1", []warning{{
+			diag.NoRowsMatched, "mid and id = 1", "Every condition matches some row, but no row matches all of them: mid (1 row), id = 1 (1 row).",
+			[]string{"mid", "id"}, nil, "",
+		}}},
+		{"select id from (select id, tags[1:5] as t from stdin) as s where list_contains(s.t, 'A')", []warning{{
+			diag.NoRowsMatched, "list_contains(s.t, 'A')", "No row matches list_contains(s.t, 'A'). s.t has 3 elements: 'a', 'b', 'c', and has no element in 2 rows. 'a' differs from 'A' only in upper and lower case.",
+			[]string{"s.t"}, []string{"a"}, "list_contains(s.t, 'a')",
+		}}},
+		{"select id from (select id, upper(lane) as l from stdin) as t where t.l <> 'DONE'", []warning{{
+			diag.RowsDroppedByNull, "t.l <> 'DONE'", "WHERE dropped 1 row because of a NULL in t.l, which makes the condition NULL and not true. It is row 2 of the input.",
+			[]string{"t.l"}, nil, "t.l is distinct from 'DONE'",
+		}}},
+		{"select id from (select id, upper(size) as s from stdin) as t where t.s > '50'", []warning{{
+			diag.ComparedAsText, "t.s > '50'", "t.s is a text, so t.s > '50'" + asText + ". As a number, the answer is another one in 2 rows. The first is row 2 of the input, with '9'.",
+			[]string{"t.s"}, nil, "try_cast(t.s as double) > 50",
+		}}},
+		{"select id, t.s > '50' as big from (select id, upper(size) as s from stdin) as t", []warning{{
+			diag.ComparedAsText, "t.s > '50'", "t.s is a text, so t.s > '50'" + asText + ". As a number, the answer is another one in 2 rows. The first is row 2 of the input, with '9'.",
+			[]string{"t.s"}, nil, "try_cast(t.s as double) > 50",
+		}}},
+		{"select id from (select id, upper(size) as s from stdin) as t order by t.s", []warning{{
+			diag.ComparedAsText, "t.s", "t.s is a text, so ORDER BY t.s" + asText + ": '100' is before '25'.", []string{"t.s"}, nil, "try_cast(t.s as double)",
+		}}},
+		{"select t.b, max(t.s) as m from (select id > 1 as b, upper(size) as s from stdin) as t group by t.b", []warning{{
+			diag.ComparedAsText, "t.s", "t.s is a text, so max(t.s)" + asText + ": in 1 group, the group where t.b = true, it is '9', and as a number '100' is larger.",
+			[]string{"t.s"}, nil, "try_cast(t.s as double)",
+		}}},
+		{"select arg_max(t.l, t.n) as a from (select upper(lane) as l, n::double as n from stdin) as t", []warning{{
+			diag.ArgSkippedNull, "arg_max", "arg_max: the row with the largest t.n has a NULL t.l and was skipped; arg_max_null(t.l, t.n) keeps it.", nil, nil, "arg_max_null",
+		}}},
+		{"select id, unnest(t.l) as x from (select id, tags[1:5] as l from stdin) as t", []warning{{
+			diag.RowsDroppedByUnnest, "unnest(t.l)", "unnest(t.l): 2 rows are not in the result: t.l is [] in 1 row and NULL in 1 row. The first is row 2 of the input. To keep them, open the list in FROM with left join unnest(t.l) as u(x) on true, and select x in the place of unnest(t.l).",
+			[]string{"t.l"}, nil, "left join unnest(t.l) as u(x) on true",
+		}}},
+	} {
+		got := run(c.sql)
+		if fmt.Sprintf("%q", got) != fmt.Sprintf("%q", c.want) {
+			t.Errorf("%s\n got %q\nwant %q", c.sql, got, c.want)
+		}
+		read := strings.Replace(c.sql, "from stdin)", "from stdin limit 100)", 1)
+		if read == c.sql {
+			t.Fatalf("%s: no query in FROM to put a LIMIT in", c.sql)
+		}
+		if rows := run(read); fmt.Sprintf("%q", rows) != fmt.Sprintf("%q", got) {
+			t.Errorf("%s\n got %q\nwith the rows of the query in FROM\n    %q", c.sql, got, rows)
 		}
 	}
 }
