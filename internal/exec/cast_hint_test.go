@@ -79,6 +79,16 @@ func TestCastHint_correctsWhatTheQueryWroteAgain(t *testing.T) {
 			"select try_cast(s.k as integer) as n from (select upper(t) as k from stdin) as s group by try_cast(s.k as integer) order by try_cast(s.k as integer)"},
 		{"select k, c from (select t::int as k, count(*) as c from stdin group by t::int) as s",
 			"select k, c from (select try_cast(t as integer) as k, count(*) as c from stdin group by try_cast(t as integer)) as s"},
+		// A column that a query in FROM computes, named in two ways, below the groups
+		// and above them.
+		{"select s.k::int as a, k::int as b from (select upper(t) as k from stdin) as s",
+			"select try_cast(s.k as integer) as a, try_cast(k as integer) as b from (select upper(t) as k from stdin) as s"},
+		{"select s.k::int as a from (select upper(t) as k from stdin) as s where k::int > 0",
+			"select try_cast(s.k as integer) as a from (select upper(t) as k from stdin) as s where try_cast(k as integer) > 0"},
+		{"select s.k::int as a, count(*) as c from (select upper(t) as k from stdin) as s group by s.k having k::int > 0",
+			"select try_cast(s.k as integer) as a, count(*) as c from (select upper(t) as k from stdin) as s group by s.k having try_cast(k as integer) > 0"},
+		{"select s.f.v::int as a, f.v::int as b from (select o as f from stdin) as s",
+			"select try_cast(s.f.v as integer) as a, try_cast(f.v as integer) as b from (select o as f from stdin) as s"},
 	} {
 		_, err := quern.Run(strings.NewReader(castRows), c.sql, quern.Options{})
 		failed, ok := errors.AsType[*quern.Error](err)

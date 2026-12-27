@@ -526,7 +526,8 @@ func (c compiler) cast(e *plan.Cast) (evaluator, error) {
 // everyCast returns the query with tried in place of e, and of every other cast
 // that converts the same value to the same type in the same way, written or not:
 // one with the same text, or one over the same column of the same row, however
-// the query names it (`v::int` and `stdin.v::int`). The value that stops one of
+// the query names it (`v::int` and `stdin.v::int`, or `s.k::int` and `k::int`
+// for a column that a query in FROM computes). The value that stops one of
 // them stops the next, so a query with only the first one corrected would stop
 // again. Each other cast keeps its own name of the column. It is "" when the
 // query has no such text.
@@ -542,22 +543,10 @@ func (c compiler) everyCast(e *plan.Cast, tried string) string {
 		return ""
 	}
 	g := castsOf(c.run.query.Root)
-	// column is the column or the field of a row of the input that x reads, and
-	// nil for anything else. A name of a query in FROM stands for what that query
-	// computes (pos), which is compared by its text.
-	column := func(x plan.Expr, above bool) plan.Expr {
-		if c.isNamed(x) {
-			return nil
-		}
-		if x = g.input(x, above); c.isNamed(x) {
-			return nil
-		}
-		return x
-	}
 	var place plan.Expr
 	for _, s := range g.casts {
 		if s.cast == e {
-			place = column(e.X, s.above)
+			place = g.input(e.X, s.above)
 			break
 		}
 	}
@@ -569,7 +558,7 @@ func (c compiler) everyCast(e *plan.Cast, tried string) string {
 		}
 		name := c.text(c.at(cast.X))
 		sameText := text == c.text(cast.Span) && name == c.text(c.at(e.X))
-		sameColumn := place != nil && samePlace(column(cast.X, s.above), place)
+		sameColumn := place != nil && c.samePlace(g.input(cast.X, s.above), place)
 		if name != "" && (sameText || sameColumn) {
 			edits = append(edits, edit{cast.Span, "try_cast(" + name + " as " + strings.ToLower(cast.To.String()) + ")"})
 		}
@@ -732,15 +721,20 @@ func (c compiler) regrouped(edits []edit, agg *plan.Aggregate, refs []*plan.Colu
 }
 
 // samePlace reports whether x and y read the same column of a row, or the same
-// field in it.
-func samePlace(x, y plan.Expr) bool {
+// field in it. A name of a query in FROM is the same as another one for what
+// that query computes in the same item of its select list (pos): each name has a
+// copy of the item, with the place where the query wrote it.
+func (c compiler) samePlace(x, y plan.Expr) bool {
+	if c.isNamed(x) || c.isNamed(y) {
+		return c.isNamed(x) && c.isNamed(y) && x.Pos() == y.Pos()
+	}
 	switch x := x.(type) {
 	case *plan.Column:
 		y, ok := y.(*plan.Column)
 		return ok && x.Index == y.Index && x.Name == y.Name
 	case *plan.Field:
 		y, ok := y.(*plan.Field)
-		return ok && x.Index == y.Index && x.Name == y.Name && samePlace(x.X, y.X)
+		return ok && x.Index == y.Index && x.Name == y.Name && c.samePlace(x.X, y.X)
 	}
 	return false
 }
