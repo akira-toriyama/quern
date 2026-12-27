@@ -62,7 +62,16 @@ type maker struct {
 	// table is the name in front of a qualified column.
 	table string
 	// scope is every place in a row that an expression can read, and the aliases.
+	// In a query with groups, it is what the select list can read after GROUP BY:
+	// the keys, some aggregates and the aliases.
 	scope []operand
+	// rows are the places in a row, which an aggregate and WHERE read.
+	rows []operand
+	// keys are those of GROUP BY, and grouping says that there are some.
+	keys     []operand
+	grouping bool
+	// folding says that what is made is a key of GROUP BY or in an aggregate.
+	folding bool
 	// hidden are the columns whose names ORDER BY reads as an alias.
 	hidden []string
 	// inTime says that a function of a time is being made, whose time is not
@@ -99,6 +108,15 @@ func (g *maker) places() []operand {
 }
 
 func nothing(value) value { return null }
+
+// tableColumn reports that quern reads the field of column n as a column of the
+// table: the rows are at a place of the input with the name of n, and have a
+// column of the name of the field (D-023). The form for DuckDB names the table
+// stdin, so DuckDB reads the field.
+func (g *maker) tableColumn(n *node, field string) bool {
+	return len(n.kids) == 0 && n.reads != "" && len(g.in.place) > 0 && strings.EqualFold(n.reads, g.in.place[len(g.in.place)-1]) &&
+		slices.ContainsFunc(g.cols, func(c column) bool { return strings.EqualFold(c.name, field) })
+}
 
 // noNull is the form for a value inside a JSON. There DuckDB keeps the null of
 // JSON apart from NULL.
@@ -145,10 +163,15 @@ func (g *maker) expand(o operand, depth int, out *[]operand) {
 			inside(".owner", "null", "D-009", scalar(kNull), nothing)
 		}
 		for _, f := range t.fields {
-			inside("."+name(f.name), "", "", f.typ, func(v value) value { return v.get(f.name) })
+			if !g.tableColumn(o.node, f.name) {
+				inside("."+name(f.name), "", "", f.typ, func(v value) value { return v.get(f.name) })
+			}
 		}
 	case kMixed:
 		for _, f := range t.fields {
+			if g.tableColumn(o.node, f.name) {
+				continue
+			}
 			form := "." + name(f.name)
 			inside(form, noNull(form), "D-013", f.typ, func(v value) value { return v.get(f.name) })
 		}
@@ -652,7 +675,7 @@ func init() {
 			}
 			n := call(truth, "contains({1}, {0})", o.node, leaf(scalar(kText), oneOf(g.r, []string{"'ready or done'", "'10'", "'webweb'", "''"})))
 			if o.kind() == kNull {
-				n.inDuckDB("D-010", "null")
+				n.inDuckDB("D-010", nullOf(n))
 			}
 			return n, true
 		}},
@@ -725,7 +748,12 @@ func (g *maker) failing() (*node, bool) {
 			if !ok {
 				return nil, false
 			}
-			form := oneOf(g.r, []string{"{0} = {1}", "{0} <> {1}", "{1} = {0}", "{0} in ({1}, 'a')", "{0} not in ('a', {1})", "{0} like {1}"})
+			forms := []string{"{0} = {1}", "{0} <> {1}", "{1} = {0}", "{0} in ({1}, 'a')", "{0} not in ('a', {1})", "{0} like {1}"}
+			if g.folding {
+				// DuckDB converts the elements of an IN there, and stops.
+				forms = slices.DeleteFunc(forms, func(f string) bool { return strings.Contains(f, " in ") })
+			}
+			form := oneOf(g.r, forms)
 			level, slots := comparisonLevel, []int{memberLevel}
 			if strings.Contains(form, " in ") || strings.Contains(form, " like ") {
 				level, slots = memberLevel, []int{anyOfLevel, anyLevel}

@@ -226,10 +226,11 @@ func Partition(engine Engine, c *Case) (problem string, ran bool) {
 }
 
 // partition returns the query without its WHERE, and that query for the rows of
-// each of the three parts. It is nil if the case has no WHERE to test.
+// each of the three parts. It is nil if the case has no WHERE to test, and if a
+// row of the result is no row of the input: of groups or of distinct rows.
 func (c *Case) partition() []string {
 	where := c.query.where
-	if where == nil || c.Error != "" {
+	if where == nil || c.Error != "" || c.query.folds() {
 		return nil
 	}
 	truth := scalar(kBool)
@@ -241,7 +242,7 @@ func (c *Case) partition() []string {
 		op(testLevel, truth, "{0} is null", []int{testLevel}, where),
 	} {
 		sqls = append(sqls, c.with(func(q *query) {
-			q.where, q.order, q.limit, q.offset = condition, nil, "", ""
+			q.where, q.order, q.settle, q.orderAll, q.orderTail, q.limit, q.offset = condition, nil, 0, false, "", "", ""
 		}).SQL())
 	}
 	return sqls
@@ -253,8 +254,9 @@ func (c *Case) partition() []string {
 // checked, and 0 if quern does not run the query.
 func Dropped(engine Engine, c *Case) (problem string, warnings int) {
 	// The query of a warning keeps more rows, so a conversion that fails in the
-	// select list can stop it.
-	if c.query.where == nil || c.Error != "" || c.Failing() != "" {
+	// select list can stop it. Of groups and of distinct rows, the result does not
+	// have a row more for each row of the input.
+	if c.query.where == nil || c.Error != "" || c.Failing() != "" || c.query.folds() {
 		return "", 0
 	}
 	sql := c.with(func(q *query) { q.limit, q.offset = "", "" }).SQL()
@@ -284,6 +286,10 @@ func Dropped(engine Engine, c *Case) (problem string, warnings int) {
 	}
 	return "", warnings
 }
+
+// folds reports that a row of the result is no row of the input, but a group or
+// a distinct row.
+func (q *query) folds() bool { return q.grouped || q.distinct }
 
 // with returns a copy of c with another query.
 func (c *Case) with(change func(*query)) *Case {

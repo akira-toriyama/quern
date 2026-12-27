@@ -1,0 +1,599 @@
+package gen
+
+import (
+	"slices"
+	"strings"
+)
+
+// This file makes the SQL of stage 2 of docs/design.md: the aggregates, with
+// DISTINCT, FILTER and ORDER BY inside them, GROUP BY, HAVING, SELECT DISTINCT and
+// ORDER BY ALL.
+
+// aggCall is the call of an aggregate, which build writes.
+type aggCall struct {
+	name string
+	args []*node
+	// distinct and order are DISTINCT and the keys of ORDER BY inside the call, and
+	// filter is the condition of FILTER (WHERE …), or nil.
+	distinct bool
+	order    []order
+	filter   *node
+	typ      *typ
+	values   []value
+	// mixed is the number of the argument that is a value of a column that mixes
+	// types, which min, max and the like order by type, and DuckDB as JSON text
+	// (D-013). It is -1 if there is none.
+	mixed int
+	// average says that DuckDB computes the call as quern does only as
+	// sum(x) / count(x) (D-042).
+	average bool
+}
+
+// build writes the call, and the form that has its result in DuckDB.
+func (a *aggCall) build() operand {
+	var kids []*node
+	at := func(n *node) string {
+		kids = append(kids, n)
+		return "{" + itoa(len(kids)-1) + "}"
+	}
+	args := make([]string, len(a.args))
+	for i, x := range a.args {
+		args[i] = at(x)
+	}
+	var keys, duckKeys []string
+	for _, o := range a.order {
+		p := at(o.expr)
+		keys = append(keys, strings.TrimSpace(p+" "+o.tail))
+		if o.expr.typ.kind != kMixed {
+			duckKeys = append(duckKeys, strings.TrimSpace(p+" "+o.tail))
+			continue
+		}
+		for _, k := range mixedKeys("(" + p + ")") {
+			duckKeys = append(duckKeys, strings.TrimSpace(k+" "+o.tail))
+		}
+	}
+	filter := ""
+	if a.filter != nil {
+		filter = " filter (where " + at(a.filter) + ")"
+	}
+	write := func(name string, distinct bool, args, keys []string) string {
+		s := name + "("
+		if distinct {
+			s += "distinct "
+		}
+		s += strings.Join(args, ", ")
+		if len(keys) > 0 {
+			s += " order by " + strings.Join(keys, ", ")
+		}
+		return s + ")" + filter
+	}
+	form := write(a.name, a.distinct, args, keys)
+	duck, diff := write(a.name, a.distinct, args, duckKeys), "D-013"
+	if a.name == "count(*)" {
+		form = "count(*)" + filter
+		duck = form
+	}
+	n := call(a.typ, form, kids...)
+	n.folds, n.call = true, a
+	switch {
+	case a.average:
+		sum := write("sum", a.distinct, args, nil)
+		duck, diff = "(cast("+sum+" as double) / "+write("count", a.distinct, args, nil)+")", "D-042"
+	case a.mixed >= 0 && (a.name == "min" || a.name == "max"):
+		duck = write("arg_"+a.name, false, []string{args[0], typeKey("(" + args[0] + ")")}, duckKeys)
+	case a.mixed >= 0:
+		duckArgs := slices.Clone(args)
+		duckArgs[a.mixed] = typeKey("(" + args[a.mixed] + ")")
+		duck = write(a.name, a.distinct, duckArgs, duckKeys)
+	}
+	if duck != form {
+		n.inDuckDB(diff, duck)
+	}
+	return operand{node: n, values: a.values}
+}
+
+// plainer returns the call n without one of FILTER, ORDER BY and DISTINCT, for
+// shrinking. The kids of n may be smaller than those of the call that made it.
+func (n *node) plainer() []*node {
+	a := n.call
+	if a == nil {
+		return nil
+	}
+	now := *a
+	now.args = n.kids[:len(a.args)]
+	now.order = slices.Clone(a.order)
+	for i := range now.order {
+		now.order[i].expr = n.kids[len(a.args)+i]
+		now.order[i].value = now.order[i].expr
+	}
+	if a.filter != nil {
+		now.filter = n.kids[len(n.kids)-1]
+	}
+	var out []*node
+	less := func(change func(*aggCall)) {
+		b := now
+		change(&b)
+		out = append(out, b.build().node)
+	}
+	if now.filter != nil {
+		less(func(b *aggCall) { b.filter = nil })
+	}
+	if len(now.order) > 0 && (!now.distinct || now.name != "list" && now.name != "string_agg") {
+		less(func(b *aggCall) { b.order = nil })
+	}
+	if now.distinct {
+		less(func(b *aggCall) { b.distinct = false })
+	}
+	return out
+}
+
+// typeKey is a value by which DuckDB orders the values v of a column that mixes
+// types as quern does (D-013), and which is NULL where v is: false, true, numbers,
+// strings.
+func typeKey(v string) string {
+	k := mixedKeys(v)
+	return "case when " + v + " is null then null else struct_pack(t := " + k[0] + ", d := coalesce(" + k[1] + ", 0), h := coalesce(" + k[2] + ", 0), s := coalesce(" + k[3] + ", '')) end"
+}
+
+// aggregate makes the call of an aggregate over the rows of a group.
+func (g *maker) aggregate() (operand, bool) {
+	saved, depth, folding := g.scope, g.depth, g.folding
+	g.scope, g.depth, g.folding = g.rows, 2, true
+	defer func() { g.scope, g.depth, g.folding = saved, depth, folding }()
+	a, ok := choose(g, aggregates)
+	if !ok {
+		return operand{}, false
+	}
+	return a.build(), true
+}
+
+// nullElement reports that n is an element of a column of nulls, such as x[1].
+func nullElement(n *node) bool {
+	return n.place && n.typ.kind == kText && len(n.kids) == 1 && n.kids[0].typ.kind == kNull
+}
+
+// known returns the values of o if they are those of the rows, and nil if they
+// are not known. A value of min, max and any_value is one of them.
+func known(o operand) []value {
+	if o.node.place {
+		return o.values
+	}
+	return nil
+}
+
+// counts are values that a count may have.
+func (g *maker) counts() []value {
+	return numbers([]string{"0", "1", "2", "3", itoa(len(g.in.rows))})
+}
+
+// argument picks a value of the rows that fits an aggregate.
+func (g *maker) argument(fits func(operand) bool) (operand, bool) {
+	for range 4 {
+		if o, ok := choose(g, operands); ok && fits(o) {
+			return o, true
+		}
+	}
+	return g.find(fits)
+}
+
+func ofKinds(kinds ...kind) func(operand) bool {
+	return func(o operand) bool { return slices.Contains(kinds, o.kind()) }
+}
+
+// orderable says that min, max and ORDER BY can order the values of o alike in
+// quern and in DuckDB: by their type, or by type first where they mix types.
+func orderable(o operand) bool {
+	return o.node.typ.plain() || o.kind() == kMixed && !o.node.typ.deep
+}
+
+// truthful is a condition for count_if, bool_or, bool_and and FILTER: a BOOLEAN,
+// which no `= any(…)` holds. DuckDB plans that as a join.
+func (g *maker) truthful() (*node, bool) {
+	for range 4 {
+		if n, ok := g.condition(); ok && (n.typ.kind == kBool || n.typ.kind == kNull) && !n.asks() {
+			return n, true
+		}
+	}
+	return nil, false
+}
+
+// aggregates are the calls that fold the rows of a group.
+var aggregates = []rule[*aggCall]{
+	{2, 10, "count(*)", func(g *maker) (*aggCall, bool) {
+		return g.modify(&aggCall{name: "count(*)", typ: scalar(kInt), values: g.counts(), mixed: -1}), true
+	}},
+	{2, 6, "count", func(g *maker) (*aggCall, bool) {
+		o, ok := g.argument(func(operand) bool { return true })
+		if !ok {
+			return nil, false
+		}
+		a := &aggCall{name: "count", args: []*node{o.node}, typ: scalar(kInt), values: g.counts(), mixed: -1}
+		a.distinct = chance(g.r, 0.35)
+		return g.modify(a), true
+	}},
+	{2, 7, "sum", func(g *maker) (*aggCall, bool) {
+		o, ok := g.argument(ofKinds(kInt, kHuge, kDouble, kDecimal, kBool, kNull))
+		if !ok {
+			return nil, false
+		}
+		t := scalar(kHuge)
+		if k := o.kind(); k == kDouble || k == kDecimal {
+			t = scalar(k)
+		}
+		a := &aggCall{name: "sum", args: []*node{o.node}, typ: t, mixed: -1}
+		a.distinct = chance(g.r, 0.1)
+		return g.modify(a), true
+	}},
+	{2, 6, "avg", func(g *maker) (*aggCall, bool) {
+		o, ok := g.argument(ofKinds(kInt, kHuge, kDouble, kDecimal, kNull, kTime, kStamp, kStampTZ))
+		if !ok {
+			return nil, false
+		}
+		t := scalar(kDouble)
+		if k := o.kind(); k == kTime || k == kStamp || k == kStampTZ {
+			t = scalar(k)
+		}
+		a := &aggCall{name: "avg", args: []*node{o.node}, typ: t, mixed: -1}
+		a.distinct = chance(g.r, 0.1)
+		a = g.modify(a)
+		// DuckDB computes the average of a DECIMAL in another way with GROUP BY
+		// and with any of these, and the last digit can differ.
+		k := o.kind()
+		a.average = (k == kDouble || k == kDecimal) && (g.grouping || a.distinct || a.filter != nil || len(a.order) > 0)
+		return a, true
+	}},
+	{2, 10, "min or max", func(g *maker) (*aggCall, bool) {
+		o, ok := g.argument(orderable)
+		if !ok {
+			return nil, false
+		}
+		a := &aggCall{name: oneOf(g.r, []string{"min", "max"}), args: []*node{o.node}, typ: o.node.typ, values: known(o), mixed: -1}
+		if o.kind() == kMixed {
+			a.mixed = 0
+		} else {
+			a.distinct = chance(g.r, 0.1)
+		}
+		return g.modify(a), true
+	}},
+	{2, 6, "list", func(g *maker) (*aggCall, bool) {
+		o, ok := g.argument(func(operand) bool { return true })
+		if !ok {
+			return nil, false
+		}
+		return g.modify(&aggCall{name: "list", args: []*node{o.node}, typ: &typ{kind: kList, elem: o.node.typ}, mixed: -1}), true
+	}},
+	{2, 5, "string_agg", func(g *maker) (*aggCall, bool) {
+		o, ok := g.argument(func(o operand) bool { return isScalar(o.kind()) || o.kind() == kMixed && !o.node.typ.deep })
+		if !ok {
+			return nil, false
+		}
+		arg := o.node
+		if o.kind() == kMixed {
+			// quern writes a string of the column without its quotes.
+			arg = asText(arg)
+		}
+		a := &aggCall{name: "string_agg", args: []*node{arg}, typ: scalar(kText), mixed: -1}
+		switch sep := g.r.IntN(10); {
+		case sep < 4:
+		case sep == 4:
+			a.args = append(a.args, g.nullLiteral())
+		default:
+			a.args = append(a.args, leaf(scalar(kText), oneOf(g.r, []string{"','", "', '", "'-'", "''", "' | '"})))
+		}
+		return g.modify(a), true
+	}},
+	{2, 4, "arg_max and the like", func(g *maker) (*aggCall, bool) {
+		x, ok := g.argument(func(operand) bool { return true })
+		if !ok {
+			return nil, false
+		}
+		by, ok := g.argument(orderable)
+		if !ok {
+			return nil, false
+		}
+		a := &aggCall{name: oneOf(g.r, []string{"arg_max", "arg_min", "arg_max_null", "arg_min_null"}), args: []*node{x.node, by.node}, typ: x.node.typ, values: known(x), mixed: -1}
+		if by.kind() == kMixed {
+			a.mixed = 1
+		}
+		return g.modify(a), true
+	}},
+	{2, 3, "any_value", func(g *maker) (*aggCall, bool) {
+		o, ok := g.argument(func(operand) bool { return true })
+		return g.modify(&aggCall{name: "any_value", args: []*node{o.node}, typ: o.node.typ, values: known(o), mixed: -1}), ok
+	}},
+	{2, 3, "count_if", func(g *maker) (*aggCall, bool) {
+		x, ok := g.truthful()
+		return g.modify(&aggCall{name: "count_if", args: []*node{x}, typ: scalar(kHuge), values: g.counts(), mixed: -1}), ok
+	}},
+	{2, 3, "bool_or and bool_and", func(g *maker) (*aggCall, bool) {
+		x, ok := g.truthful()
+		return g.modify(&aggCall{name: oneOf(g.r, []string{"bool_or", "bool_and"}), args: []*node{x}, typ: scalar(kBool), mixed: -1}), ok
+	}},
+	{2, 3, "median", func(g *maker) (*aggCall, bool) {
+		o, ok := g.argument(ofKinds(kInt, kHuge, kDouble, kDecimal, kNull, kDate, kStamp, kStampTZ, kTime, kText, kUUID))
+		// The element of a NULL is a VARCHAR to DuckDB, and a NULL to quern, whose
+		// median is a DOUBLE.
+		if !ok || nullElement(o.node) {
+			return nil, false
+		}
+		t := o.node.typ
+		switch o.kind() {
+		case kInt, kHuge, kDouble, kNull:
+			t = scalar(kDouble)
+		case kDate:
+			t = scalar(kStamp)
+		}
+		return g.modify(&aggCall{name: "median", args: []*node{o.node}, typ: t, mixed: -1}), true
+	}},
+}
+
+// modify adds FILTER and ORDER BY to some calls. A list or a string_agg with
+// DISTINCT is ordered by its value: DuckDB puts the values in any order without
+// ORDER BY, and takes only the argument after it.
+func (g *maker) modify(a *aggCall) *aggCall {
+	if a == nil {
+		return a
+	}
+	if chance(g.r, 0.15) {
+		a.filter, _ = g.truthful()
+	}
+	switch {
+	case a.name == "count(*)":
+		return a
+	case a.distinct && (a.name == "list" || a.name == "string_agg"):
+		o := operand{node: a.args[0]}
+		if a.name == "string_agg" && a.args[0].duck != "" || !orderable(o) || o.kind() == kMixed || !sortable(o.node) {
+			a.distinct = false
+			break
+		}
+		a.order = []order{{expr: a.args[0], value: a.args[0], tail: g.direction()}}
+		return a
+	case a.distinct:
+		return a
+	}
+	if chance(g.r, 0.4) && (a.name == "list" || a.name == "string_agg") || chance(g.r, 0.05) {
+		for range g.r.IntN(2) {
+			if o, ok := g.find(orderable); ok && sortable(o.node) {
+				a.order = append(a.order, order{expr: o.node, value: o.node, tail: g.direction()})
+			}
+		}
+		id := operandNamed(g.rows, uniqueKey)
+		a.order = append(a.order, order{expr: id, value: id, tail: g.direction()})
+	}
+	return a
+}
+
+// groupedItemRules are what the select list of a query with groups holds: the
+// keys, aggregates, and values and conditions that are made of them.
+var groupedItemRules = []rule[item]{
+	{2, 25, "key", func(g *maker) (item, bool) {
+		if len(g.keys) == 0 {
+			return item{}, false
+		}
+		return item{expr: oneOf(g.r, g.keys).node}, true
+	}},
+	{2, 40, "aggregate", func(g *maker) (item, bool) {
+		o, ok := g.aggregate()
+		return item{expr: o.node}, ok
+	}},
+	{2, 12, "value", func(g *maker) (item, bool) {
+		o, ok := choose(g, operands)
+		return item{expr: o.node}, ok && !g.joinsAKey(o.node)
+	}},
+	{2, 10, "condition", func(g *maker) (item, bool) {
+		g.depth = 1
+		defer func() { g.depth = 0 }()
+		n, ok := g.condition()
+		return item{expr: n}, ok && !g.joinsAKey(n)
+	}},
+	{2, 2, "literal", func(g *maker) (item, bool) {
+		return item{expr: oneOf(g.r, []*node{leaf(scalar(kText), "'x'"), leaf(scalar(kInt), "1"), leaf(scalar(kBool), "true")})}, true
+	}},
+}
+
+// groupKeys are the keys of GROUP BY: values and conditions that read a column.
+func (g *maker) groupKeys() []operand {
+	var keys []operand
+	for range oneOf(g.r, []int{0, 1, 1, 1, 2, 2}) {
+		var o operand
+		ok := false
+		g.folding = true
+		if chance(g.r, 0.15) {
+			g.depth = 2
+			o.node, ok = g.condition()
+			g.depth = 0
+		} else {
+			o, ok = choose(g, operands)
+		}
+		g.folding = false
+		if !ok || o.node.all(func(n *node) bool { return n.reads == "" }) || o.node.asks() ||
+			slices.ContainsFunc(keys, func(k operand) bool { return k.node == o.node }) {
+			continue
+		}
+		keys = append(keys, o)
+	}
+	return keys
+}
+
+// grouped makes a query that folds its rows into groups: an aggregate over all
+// rows, or GROUP BY.
+func (g *maker) grouped(q *query) {
+	q.grouped = true
+	if chance(g.r, 0.6) {
+		q.where, _ = g.condition()
+	}
+	g.keys = g.groupKeys()
+	g.grouping = len(g.keys) > 0
+	// What follows GROUP BY reads the keys, the aggregates and the aliases. The
+	// values of a key that is no place are not known: those of a coalesce are of
+	// its first argument.
+	g.scope = slices.Clone(g.keys)
+	for i, k := range g.scope {
+		if !k.node.place {
+			g.scope[i].values = nil
+		}
+	}
+	for range 1 + g.r.IntN(3) {
+		if a, ok := g.aggregate(); ok && a.kind() != kList {
+			g.scope = append(g.scope, a)
+		}
+	}
+	q.items = g.items(groupedItemRules, false)
+	if len(g.keys) == 0 && !slices.ContainsFunc(q.items, func(it item) bool { return !it.star && it.expr.aggregated() }) {
+		// The name of a column without an alias is its SQL, which differs in the
+		// form for DuckDB.
+		if a, ok := g.aggregate(); ok {
+			first := item{expr: a.node}
+			if a.node.differs() || chance(g.r, 0.5) {
+				first.alias = "agg"
+			}
+			q.items = append([]item{first}, q.items...)
+		}
+	}
+	for _, k := range g.keys {
+		key := groupKey{expr: k.node, item: slices.IndexFunc(q.items, func(it item) bool { return it.expr == k.node })}
+		switch n := g.r.IntN(5); {
+		case key.item < 0 || n < 3:
+			key.item = -1
+		case n == 3 && q.items[key.item].alias != "":
+			key.byAlias = true
+		}
+		q.group = append(q.group, key)
+	}
+	// DuckDB does not group by a constant beside GROUP BY ALL, and a listed
+	// difference can make a key one in the form for DuckDB.
+	q.groupAll = len(g.keys) > 0 && g.everyKeyAnItem(q) && chance(g.r, 0.2) &&
+		!slices.ContainsFunc(g.keys, func(k operand) bool { return k.node.fixed() })
+	if chance(g.r, 0.3) {
+		g.depth = 1
+		// DuckDB refuses an alias inside `= any(…)` in HAVING, and takes a key that
+		// is an item for one.
+		if n, ok := g.condition(); ok && (!n.asks() || !n.aliased() && !readsAnItem(n, q.items)) && !g.splitsAKey(n) && !g.joinsAKey(n) {
+			q.having = n
+		}
+		g.depth = 0
+	}
+	q.distinct = chance(g.r, 0.05)
+	g.sort(q)
+}
+
+// everyKeyAnItem reports that the items without an aggregate are the keys of
+// GROUP BY, and that every key is an item: then GROUP BY ALL groups by the same.
+// An item with an aggregate reads no key outside it, which DuckDB refuses beside
+// GROUP BY ALL.
+func (g *maker) everyKeyAnItem(q *query) bool {
+	for _, it := range q.items {
+		if it.expr.aggregated() && g.outside(it.expr) || !it.expr.aggregated() && !slices.ContainsFunc(g.keys, func(k operand) bool { return k.node == it.expr }) {
+			return false
+		}
+	}
+	for _, k := range g.keys {
+		if !slices.ContainsFunc(q.items, func(it item) bool { return it.expr == k.node }) {
+			return false
+		}
+	}
+	return true
+}
+
+// splitsAKey reports that a key of GROUP BY that is an AND is a side of the ANDs
+// at the top of n. quern binds each side of those ANDs alone, and refuses a side
+// of the key, which reads a column that the query does not group by. DuckDB finds
+// the key in HAVING, and runs the query.
+func (g *maker) splitsAKey(n *node) bool {
+	if n == nil || n.form != "{0} and {1}" {
+		return false
+	}
+	if slices.ContainsFunc(g.keys, func(k operand) bool { return k.node == n }) {
+		return true
+	}
+	return slices.ContainsFunc(n.kids, g.splitsAKey)
+}
+
+// readsAnItem reports that n reads the expression of an item.
+func readsAnItem(n *node, items []item) bool {
+	return !n.all(func(n *node) bool { return !slices.ContainsFunc(items, func(it item) bool { return it.expr == n }) })
+}
+
+// joinsAKey reports that a key of GROUP BY that is an AND or an OR is a side of an
+// AND or an OR in n. Below another of the same, DuckDB takes the sides of both for
+// one list, in which it does not find the key, and refuses the columns that the
+// key reads. Below the other one, quern does not find the key, and refuses them.
+func (g *maker) joinsAKey(n *node) bool {
+	if n == nil {
+		return false
+	}
+	if logic(n) && slices.ContainsFunc(n.kids, func(kid *node) bool {
+		return logic(kid) && slices.ContainsFunc(g.keys, func(k operand) bool { return k.node == kid })
+	}) {
+		return true
+	}
+	return slices.ContainsFunc(n.kids, g.joinsAKey)
+}
+
+// logic reports that n is an AND or an OR.
+func logic(n *node) bool { return n.form == "{0} and {1}" || n.form == "{0} or {1}" }
+
+// outside reports that n reads a column, a key or an alias outside its aggregates.
+func (g *maker) outside(n *node) bool {
+	switch {
+	case n.folds:
+		return false
+	case n.reads != "" || slices.ContainsFunc(g.scope, func(o operand) bool { return o.node == n }):
+		return true
+	}
+	return slices.ContainsFunc(n.kids, g.outside)
+}
+
+// sort adds ORDER BY, LIMIT and OFFSET to a query with groups. The keys of GROUP BY
+// settle the order of the groups, and ORDER BY ends with them. Without an order
+// that they settle, LIMIT and OFFSET would cut the groups anywhere (D-007).
+func (g *maker) sort(q *query) {
+	var keys []*node
+	for _, k := range g.keys {
+		keys = append(keys, k.node)
+	}
+	switch {
+	case chance(g.r, 0.5):
+	case (chance(g.r, 0.25) || q.distinct) && g.sortsAll(q):
+		q.orderAll, q.orderTail = true, g.direction()
+	case q.distinct:
+	// Beside GROUP BY ALL, DuckDB refuses the keys that order a column that mixes
+	// types as quern does (D-013).
+	case !slices.ContainsFunc(keys, func(n *node) bool { return !sortable(n) || q.groupAll && n.typ.kind == kMixed }):
+		q.order, q.settle = g.order(q.items, keys, q.groupAll), len(keys)
+	}
+	if len(keys) > 0 && !q.ordered() {
+		return
+	}
+	g.cut(q)
+}
+
+// cut adds LIMIT and OFFSET.
+func (g *maker) cut(q *query) {
+	if chance(g.r, 0.25) {
+		q.limit = oneOf(g.r, []string{"0", "1", "2", "2", "3", "3", "5", "5", "100", "100"})
+	}
+	if chance(g.r, 0.08) {
+		q.offset = oneOf(g.r, []string{"0", "1", "1", "1", "2", "2", "20"})
+	}
+}
+
+// sortsAll reports that ORDER BY ALL puts the rows in one order, the same in quern
+// and DuckDB: every item sorts alike in both, and the items tell every two rows
+// apart. A column that mixes types sorts otherwise in DuckDB (D-013).
+func (g *maker) sortsAll(q *query) bool {
+	for _, it := range q.items {
+		if it.star || it.expr.typ.kind == kMixed || !it.expr.typ.plain() {
+			return false
+		}
+	}
+	switch {
+	case q.distinct:
+		return true
+	case q.grouped:
+		return !slices.ContainsFunc(g.keys, func(k operand) bool {
+			return !slices.ContainsFunc(q.items, func(it item) bool { return it.expr == k.node })
+		})
+	}
+	return slices.ContainsFunc(q.items, func(it item) bool { return it.expr.reads == uniqueKey && len(it.expr.kids) == 0 })
+}
