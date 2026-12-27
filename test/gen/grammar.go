@@ -77,6 +77,8 @@ type maker struct {
 	// inTime says that a function of a time is being made, whose time is not
 	// another such function then.
 	inTime bool
+	// from are the tables of unnest in FROM.
+	from []*opened
 }
 
 // places returns the columns and everything inside them.
@@ -470,6 +472,13 @@ var operands = []rule[operand]{
 		return operand{node: call(scalar(kStamp), f+"({0}, "+format+")", o.node)}, true
 	}},
 	{1, 22, "a function of a time", (*maker).timeFunction},
+	{3, 4, "slice", func(g *maker) (operand, bool) {
+		o, ok := g.find(sliceable)
+		if !ok {
+			return o, false
+		}
+		return g.slice(o), true
+	}},
 }
 
 func dayFirst(s string) bool {
@@ -681,6 +690,7 @@ func init() {
 		}},
 		{1, 9, "= any", func(g *maker) (*node, bool) { return g.contains("{0} = any({1})", anyOfLevel) }},
 		{1, 7, "list_contains", func(g *maker) (*node, bool) { return g.contains("list_contains({1}, {0})", primaryLevel) }},
+		{3, 6, "in a list", func(g *maker) (*node, bool) { return g.contains("{0} in {1}", memberLevel) }},
 		{1, 12, "flag", func(g *maker) (*node, bool) {
 			o, ok := g.ofKind(kBool, kNull)
 			return o.node, ok
@@ -810,8 +820,10 @@ func (g *maker) both(form string, level int) (*node, bool) {
 
 // contains makes a test for a value in a list. {1} in form is the list.
 func (g *maker) contains(form string, level int) (*node, bool) {
+	// DuckDB finds no function for IN with a NULL without parentheses.
+	bare := strings.HasSuffix(form, " in {1}")
 	l, ok := g.find(func(o operand) bool {
-		return o.kind() == kNull || o.kind() == kList && isScalar(o.node.typ.elem.kind) || o.kind() == kList && o.node.typ.elem.kind == kMixed
+		return o.kind() == kNull && !bare || o.kind() == kList && isScalar(o.node.typ.elem.kind) || o.kind() == kList && o.node.typ.elem.kind == kMixed
 	})
 	if !ok {
 		return nil, false
@@ -866,7 +878,7 @@ func (g *maker) contains(form string, level int) (*node, bool) {
 		}
 	}
 	n := op(level, scalar(kBool), form, []int{signLevel, anyLevel}, x, listed)
-	if n.asks() {
+	if n.asks() || bare {
 		n.kids[1] = listed.change(g.qualifyUser)
 	}
 	return n, true

@@ -144,7 +144,7 @@ func (g *maker) aggregate() (operand, bool) {
 	g.scope, g.depth, g.folding = g.rows, 2, true
 	defer func() { g.scope, g.depth, g.folding = saved, depth, folding }()
 	a, ok := choose(g, aggregates)
-	if !ok {
+	if !ok || a == nil {
 		return operand{}, false
 	}
 	return a.build(), true
@@ -337,6 +337,12 @@ func (g *maker) modify(a *aggCall) *aggCall {
 	if a == nil {
 		return a
 	}
+	// Of two tables of unnest, DuckDB makes the rows in another order than quern,
+	// which these aggregates show: they take the first value, or all in order.
+	last, settles := g.rowKeys()
+	if len(g.from) > 1 && (strings.HasPrefix(a.name, "arg_") || a.name == "any_value") {
+		return nil
+	}
 	if chance(g.r, 0.15) {
 		a.filter, _ = g.truthful()
 	}
@@ -354,14 +360,20 @@ func (g *maker) modify(a *aggCall) *aggCall {
 	case a.distinct:
 		return a
 	}
-	if chance(g.r, 0.4) && (a.name == "list" || a.name == "string_agg") || chance(g.r, 0.05) {
+	ordered := a.name == "list" || a.name == "string_agg"
+	if len(g.from) > 1 && ordered && !settles {
+		return nil
+	}
+	// The keys last tell the rows apart.
+	if settles && (chance(g.r, 0.4) && ordered || len(g.from) > 1 && ordered || chance(g.r, 0.05)) {
 		for range g.r.IntN(2) {
 			if o, ok := g.find(orderable); ok && sortable(o.node) {
 				a.order = append(a.order, order{expr: o.node, value: o.node, tail: g.direction()})
 			}
 		}
-		id := operandNamed(g.rows, uniqueKey)
-		a.order = append(a.order, order{expr: id, value: id, tail: g.direction()})
+		for _, n := range last {
+			a.order = append(a.order, order{expr: n, value: n, tail: g.direction()})
+		}
 	}
 	return a
 }
@@ -443,8 +455,14 @@ func (g *maker) grouped(q *query) {
 	if chance(g.r, 0.6) {
 		q.where, _ = g.condition()
 	}
+	// An unnest in the select list that GROUP BY names: the first item.
+	var unnested item
+	opens := false
+	if g.stage >= 3 && chance(g.r, 0.2) {
+		unnested, opens = g.groupedUnnest()
+	}
 	g.keys = g.groupKeys()
-	g.grouping = len(g.keys) > 0
+	g.grouping = len(g.keys) > 0 || opens
 	// What follows GROUP BY reads the keys, the aggregates and the aliases. The
 	// values of a key that is no place are not known: those of a coalesce are of
 	// its first argument.
@@ -461,13 +479,13 @@ func (g *maker) grouped(q *query) {
 	}
 	// GROUP BY ALL of items that read nothing makes no group, and gives a row for
 	// each row of the input: `select 1 as k from stdin group by all`.
-	plain := len(g.keys) == 0 && chance(g.r, 0.05)
+	plain := len(g.keys) == 0 && !opens && chance(g.r, 0.05)
 	if plain {
 		q.items, q.groupAll = g.items([]rule[item]{literalItem}, false), true
 	} else {
 		q.items = g.items(groupedItemRules, false)
 	}
-	if !plain && len(g.keys) == 0 && !slices.ContainsFunc(q.items, func(it item) bool { return !it.star && it.expr.aggregated() }) {
+	if !plain && len(g.keys) == 0 && !opens && !slices.ContainsFunc(q.items, func(it item) bool { return !it.star && it.expr.aggregated() }) {
 		// The name of a column without an alias is its SQL, which differs in the
 		// form for DuckDB.
 		if a, ok := g.aggregate(); ok {
@@ -477,6 +495,9 @@ func (g *maker) grouped(q *query) {
 			}
 			q.items = append([]item{first}, q.items...)
 		}
+	}
+	if opens {
+		q.items = append([]item{unnested}, q.items...)
 	}
 	for _, k := range g.keys {
 		key := groupKey{expr: k.node, item: slices.IndexFunc(q.items, func(it item) bool { return it.expr == k.node })}
@@ -488,9 +509,24 @@ func (g *maker) grouped(q *query) {
 		}
 		q.group = append(q.group, key)
 	}
+	if opens {
+		// By the alias, by the number or as the expression.
+		key := groupKey{expr: unnested.expr, item: 0}
+		switch g.r.IntN(3) {
+		case 0:
+			key.item = -1
+		case 1:
+			key.byAlias = true
+		}
+		at := g.r.IntN(len(q.group) + 1)
+		q.group = slices.Insert(q.group, at, key)
+		// HAVING and ORDER BY read the alias.
+		g.scope = append(g.scope, operand{node: aliasKey(unnested), column: unnested.alias})
+	}
 	// DuckDB does not group by a constant beside GROUP BY ALL, and a listed
-	// difference can make a key one in the form for DuckDB.
-	q.groupAll = q.groupAll || g.everyKeyAnItem(q) && chance(g.r, 0.2) &&
+	// difference can make a key one in the form for DuckDB. Nor does it group by
+	// ALL beside an unnest.
+	q.groupAll = q.groupAll || !opens && g.everyKeyAnItem(q) && chance(g.r, 0.2) &&
 		!slices.ContainsFunc(g.keys, func(k operand) bool { return k.node.fixed() })
 	if chance(g.r, 0.3) {
 		g.depth = 1
@@ -651,6 +687,11 @@ func (g *maker) sort(q *query) {
 	for _, k := range g.keys {
 		keys = append(keys, k.node)
 	}
+	for _, it := range q.items {
+		if !it.star && it.expr.opened() {
+			keys = append(keys, aliasKey(it))
+		}
+	}
 	switch {
 	case chance(g.r, 0.5):
 	case (chance(g.r, 0.25) || q.distinct) && g.sortsAll(q):
@@ -694,5 +735,6 @@ func (g *maker) sortsAll(q *query) bool {
 			return !slices.ContainsFunc(q.items, func(it item) bool { return it.expr == k.node })
 		})
 	}
-	return slices.ContainsFunc(q.items, func(it item) bool { return it.expr.reads == uniqueKey && len(it.expr.kids) == 0 })
+	// The unique key tells the rows apart, unless a list is opened.
+	return !q.unnests() && slices.ContainsFunc(q.items, func(it item) bool { return it.expr.reads == uniqueKey && len(it.expr.kids) == 0 })
 }

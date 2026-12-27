@@ -90,7 +90,7 @@ func TestNew_MakesEveryForm(t *testing.T) {
 	for i := range n {
 		c := New(1, i)
 		sql := strings.ToLower(c.SQL())
-		for _, form := range slices.Concat(forms, groups) {
+		for _, form := range slices.Concat(forms, groups, unnests) {
 			if strings.Contains(sql, form) {
 				made[form]++
 			}
@@ -107,13 +107,16 @@ func TestNew_MakesEveryForm(t *testing.T) {
 		for _, form := range groupForms(c) {
 			made[form]++
 		}
+		for _, form := range unnestForms(c) {
+			made[form]++
+		}
 		made[c.Error]++
 		made[fmt.Sprint("shape ", c.input.shape)]++
 		for _, col := range c.input.columns() {
 			made[fmt.Sprint("kind ", col.typ.kind)]++
 		}
 	}
-	want := slices.Concat(forms, groups, []string{
+	want := slices.Concat(forms, groups, unnests, opensForms, []string{
 		"D-005", "D-009", "D-010", "D-013", "D-015", "D-020", "D-021", "D-022", "D-023", "D-035", "D-042", "D-044", "D-045", "D-046", "D-047",
 		"column-not-found", "function-not-found", "type-mismatch", "zero-index", "sql-syntax",
 		"shape 0", "shape 1", "shape 2",
@@ -574,4 +577,84 @@ func TestAsksAnAlias(t *testing.T) {
 	if asksAnAlias(in(web, upper), []item{{expr: upper, alias: "k"}}, false) {
 		t.Error("asksAnAlias counts an item of MARKS with an alias")
 	}
+}
+
+// unnests is the SQL of stage 3 that opens a list, and opensForms what unnestForms
+// finds.
+var unnests = []string{
+	"unnest(", "unlist(", ", unnest(", " cross join unnest(", " join unnest(", " inner join unnest(", " left join unnest(",
+	" left outer join unnest(", "lateral unnest(", " on true", ") as u(", ") u(", ") as elem", "[2:3]", "[2:]", "[:-2]", "[1:2]", "[-2:]",
+}
+
+var opensForms = []string{
+	"an unnest in from", "an unnest in the select list", "a group by of an unnest", "an unnest after another of a place inside it",
+	"an unnest of a list of objects", "an unnest of a list of lists", "an unnest of a list that mixes types", "an unnest of a column of nulls",
+	"an unnest of lists that are empty in every row", "an unnest of lists with a null", "an unnest of a column that some rows lack",
+	"two unnests in the select list", "a field of an unnest in the select list", "an unnest of a slice", "a table of unnest without an alias",
+	"in with a list", "a slice of a text", "a warning about unnest that is checked",
+}
+
+// unnestForms are the forms of stage 3 that open a list in the case.
+func unnestForms(c *Case) []string {
+	var out []string
+	add := func(form string, ok bool) {
+		if ok && !slices.Contains(out, form) {
+			out = append(out, form)
+		}
+	}
+	q := c.query
+	opensList := func(n *node) {
+		list := n.kids[0]
+		add("an unnest of a list of objects", list.typ.kind == kList && list.typ.elem.kind == kStruct)
+		add("an unnest of a list of lists", list.typ.kind == kList && list.typ.elem.kind == kList)
+		add("an unnest of a list that mixes types", list.typ.kind == kList && list.typ.elem.kind == kMixed)
+		add("an unnest of a column of nulls", list.typ.kind == kNull && list.reads != "")
+		add("an unnest of lists that are empty in every row", list.typ.kind == kList && list.typ.elem.kind == kNull)
+		add("an unnest of a slice", strings.Contains(list.form, ":"))
+		if list.reads == "" {
+			return
+		}
+		for _, row := range c.input.rows {
+			at := slices.IndexFunc(row.members, func(m member) bool { return m.key == list.reads })
+			add("an unnest of a column that some rows lack", at < 0)
+			add("an unnest of lists with a null", at >= 0 && slices.ContainsFunc(row.members[at].value.list, value.isNull))
+		}
+	}
+	for i, u := range q.from {
+		if u.elem == nil {
+			continue
+		}
+		add("an unnest in from", true)
+		add("a table of unnest without an alias", u.alias == noAlias)
+		opensList(u.call)
+		for _, earlier := range q.from[:i] {
+			add("an unnest after another of a place inside it", earlier.elem != nil && !u.call.all(func(n *node) bool { return n.reads != earlier.column }))
+		}
+	}
+	opened := 0
+	for _, it := range q.items {
+		if it.star || !it.expr.opened() {
+			continue
+		}
+		opened++
+		add("an unnest in the select list", true)
+		add("a field of an unnest in the select list", !it.expr.opens)
+		it.expr.all(func(n *node) bool {
+			if n.opens {
+				opensList(n)
+			}
+			return true
+		})
+	}
+	add("two unnests in the select list", opened > 1)
+	add("a group by of an unnest", slices.ContainsFunc(q.group, func(k groupKey) bool { return k.expr.opened() }))
+	q.each(func(n *node) bool {
+		add("in with a list", strings.HasSuffix(n.form, " in {1}"))
+		add("a slice of a text", strings.Contains(n.form, "{0}[") && strings.Contains(n.form, ":") && n.typ.kind == kText)
+		return true
+	})
+	if _, checked := Unnested(compare.QuernWarnings, c); checked > 0 {
+		add("a warning about unnest that is checked", true)
+	}
+	return out
 }

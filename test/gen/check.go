@@ -274,7 +274,8 @@ func Dropped(engine Engine, c *Case) (problem string, warnings int) {
 	// The query of a warning keeps more rows, so a conversion that fails in the
 	// select list can stop it. Of groups and of distinct rows, the result does not
 	// have a row more for each row of the input.
-	if c.query.where == nil || c.Error != "" || c.Failing() != "" || c.query.folds() {
+	// An unnest in the select list makes no row, or several, of a row of the input.
+	if c.query.where == nil || c.Error != "" || c.Failing() != "" || c.query.folds() || c.query.opensItems() {
 		return "", 0
 	}
 	sql := c.with(func(q *query) { q.limit, q.offset = "", "" }).SQL()

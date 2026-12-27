@@ -28,7 +28,7 @@ type Case struct {
 const perInput = 20
 
 // stage is the last stage of docs/design.md whose SQL is made.
-const stage = 2
+const stage = 3
 
 // New makes the case with this number. The same seed and the same number always
 // make the same case.
@@ -115,6 +115,9 @@ func (c *Case) failures() []string {
 
 // each calls note for every node of the query, as all does.
 func (q *query) each(note func(*node) bool) {
+	for _, u := range q.from {
+		u.call.all(note)
+	}
 	for _, it := range q.items {
 		it.expr.all(note)
 	}
@@ -169,6 +172,7 @@ func (g *maker) query() *query {
 		q.table, g.table = "t", "t"
 	}
 	g.scope = g.places()
+	g.fromUnnests(q)
 	columns := len(g.scope)
 	g.rows = g.scope[:columns:columns]
 	if g.stage >= 2 && chance(g.r, 0.3) {
@@ -181,16 +185,23 @@ func (g *maker) query() *query {
 		q.where, _ = g.condition()
 	}
 	g.scope = g.scope[:columns]
-	id := operandNamed(g.scope, uniqueKey)
+	// Without keys that tell every two rows apart, the rows stay in any order.
+	last, settles := g.settlers(q)
+	if !settles {
+		return q
+	}
 	switch {
 	case g.stage >= 2 && chance(g.r, 0.04) && g.sortsAll(q):
 		q.orderAll, q.orderTail = true, g.direction()
 	case chance(g.r, 0.5):
-		q.order, q.settle = g.order(q.items, []*node{id}, false), 1
+		q.order, q.settle = g.order(q.items, last, false), len(last)
 	}
 	g.cut(q)
 	if q.unsettled() {
-		q.order, q.settle = []order{{expr: id, value: id}}, 1
+		q.order, q.settle = nil, len(last)
+		for _, n := range last {
+			q.order = append(q.order, order{expr: n, value: n})
+		}
 	}
 	return q
 }
@@ -203,7 +214,7 @@ func (q *query) unsettled() bool {
 	switch {
 	case q.ordered() || q.limit+q.offset == "":
 		return false
-	case q.distinct || len(q.group) > 0:
+	case q.distinct || len(q.group) > 0 || q.unnests():
 		return true
 	}
 	return q.where.asks() || slices.ContainsFunc(q.items, func(it item) bool { return it.expr.asks() })
@@ -230,8 +241,9 @@ func (g *maker) items(rules []rule[item], hide bool) []item {
 			if c := oneOf(g.r, g.cols); hide && chance(g.r, 0.08) && c.name != uniqueKey && !twins(g.cols) && !slices.Contains(g.hidden, c.name) {
 				it.alias = c.name
 				g.hidden = append(g.hidden, c.name)
-			} else if !it.expr.asks() {
-				// DuckDB does not let another item use an alias of a subquery.
+			} else if !it.expr.asks() && !it.expr.opened() {
+				// DuckDB does not let another item use an alias of a subquery, and
+				// WHERE reads no alias of an unnest.
 				alias := leaf(it.expr.typ, name(it.alias))
 				alias.place, alias.alias = it.expr.place, true
 				g.scope = append(g.scope, operand{node: alias, column: it.alias})
@@ -275,6 +287,7 @@ var itemRules = []rule[item]{
 			g.nullLiteral(), leaf(scalar(kText), "'x'"), leaf(scalar(kInt), "1"), leaf(scalar(kDouble), "2.5"), leaf(scalar(kBool), "true"),
 		})}, true
 	}},
+	{3, 9, "unnest", (*maker).unnestItem},
 }
 
 // order makes the keys of ORDER BY. The keys last come at the end, so that there
@@ -294,7 +307,9 @@ func (g *maker) order(items []item, last []*node, itemsOnly bool) []order {
 			}},
 			{1, 15, "alias", func(g *maker) (order, bool) {
 				it := oneOf(g.r, items)
-				if it.alias == "" {
+				// DuckDB would order a column that mixes types by an unnest in
+				// its form (D-013).
+				if it.alias == "" || it.expr.opened() && it.expr.typ.kind == kMixed {
 					return order{}, false
 				}
 				return order{expr: leaf(it.expr.typ, name(it.alias)), value: it.expr}, true
@@ -302,7 +317,7 @@ func (g *maker) order(items []item, last []*node, itemsOnly bool) []order {
 			{1, 10, "number", func(g *maker) (order, bool) {
 				// A star before it would move the number.
 				i := g.r.IntN(len(items))
-				if slices.ContainsFunc(items[:i+1], func(it item) bool { return it.star }) {
+				if slices.ContainsFunc(items[:i+1], func(it item) bool { return it.star }) || items[i].expr.opened() && items[i].expr.typ.kind == kMixed {
 					return order{}, false
 				}
 				return order{expr: leaf(items[i].expr.typ, itoa(i+1)), value: items[i].expr}, true
@@ -368,6 +383,7 @@ func (g *maker) spoil(c *Case) {
 		inItems
 		inWhere
 		inHaving
+		inFrom
 	)
 	place := anywhere
 	m, ok := choose(g, []rule[mistake]{
@@ -544,6 +560,42 @@ func (g *maker) spoil(c *Case) {
 			n, err, ok := g.rowMistake(c.query, c.Failing() != "")
 			return mistake{n, err, ""}, ok
 		}},
+		{3, 3, "unnest of a value that is no list", func(g *maker) (mistake, bool) {
+			o, ok := g.find(func(o operand) bool {
+				// quern reads a value that is null in every row as a NULL.
+				k := o.kind()
+				return o.node.place && k != kList && k != kStruct && k != kNull && slices.ContainsFunc(o.values, func(v value) bool { return !v.isNull() })
+			})
+			if !ok {
+				return mistake{}, false
+			}
+			// In the select list of a query with groups, the unnest of no key
+			// is another mistake.
+			place = inFrom
+			if !q.grouped && chance(g.r, 0.4) {
+				place = inItems
+			}
+			return mistake{call(scalar(kNull), "unnest({0})", o.node), "type-mismatch", ""}, true
+		}},
+		{3, 2, "unnest in WHERE", func(g *maker) (mistake, bool) {
+			o, ok := g.find(func(o operand) bool { return opens(o) && o.kind() == kList })
+			if !ok {
+				return mistake{}, false
+			}
+			place = inWhere
+			n := call(elemType(o.node.typ), "unnest({0})", o.node)
+			return mistake{op(testLevel, scalar(kBool), "{0} is not null", []int{testLevel}, n), "sql-syntax", ""}, true
+		}},
+		{3, 1, "unnest in an aggregate", func(g *maker) (mistake, bool) {
+			o, ok := g.find(func(o operand) bool { return opens(o) && o.kind() == kList })
+			if !ok || !q.grouped {
+				return mistake{}, false
+			}
+			place = inItems
+			n := call(scalar(kInt), oneOf(g.r, []string{"count(unnest({0}))", "max(unnest({0}))", "list(unnest({0}))"}), o.node)
+			n.folds = true
+			return mistake{n, "sql-syntax", ""}, true
+		}},
 		{1, 2, "a list without parentheses", func(g *maker) (mistake, bool) {
 			o, ok := g.words()
 			form := oneOf(g.r, []string{"{0} in 'ready'", "{0} not in 'ready'"})
@@ -562,6 +614,8 @@ func (g *maker) spoil(c *Case) {
 		return op(testLevel, truth, "{0} is null", []int{testLevel}, m.node)
 	}
 	switch {
+	case place == inFrom:
+		q.from = append(slices.Clone(q.from), &opened{call: m.node, table: "z", column: "z_elem"})
 	case place == inHaving:
 		n := op(testLevel, truth, "{0} is null", []int{testLevel}, m.node)
 		if q.having != nil {

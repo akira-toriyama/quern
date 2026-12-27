@@ -33,10 +33,14 @@
 // also prints the SQL and the input of the first cases that stop in quern alone,
 // one of each form first, as they were made.
 //
-// Two more checks need quern alone. Partition compares the three parts of a WHERE
-// with the whole, which is known as ternary logic partitioning. Dropped compares
-// the number in the warning rows-dropped-by-null with the query that the warning
-// suggests.
+// Three more checks need quern alone. Partition compares the three parts of a
+// WHERE with the whole, which is known as ternary logic partitioning. Dropped
+// compares the number in the warning rows-dropped-by-null with the query that the
+// warning suggests. Unnested compares the number in the warning
+// rows-dropped-by-unnest about the last unnest of FROM with the query that has
+// LEFT JOIN … ON TRUE there, without LIMIT and OFFSET. It leaves out the queries
+// in which a row of the input does not count once for each element: of groups, of
+// distinct rows, and with an unnest in the select list.
 //
 // # Listed differences
 //
@@ -50,7 +54,10 @@
 //     `contains('text', z)` of a column of nulls, are the word null. So is a
 //     function of a time, such as `date_trunc('day', z)`, of such a value, for
 //     which DuckDB cannot choose a form of the function. Of an aggregate, the form
-//     is `max(null)`, so that the query keeps its one row without GROUP BY.
+//     is `max(null)`, so that the query keeps its one row without GROUP BY. An
+//     unnest of FROM of such a value is `unnest([])`, and an unnest of a list
+//     that is empty in every row makes its elements NULLs with list_transform,
+//     which DuckDB reads as JSON.
 //   - D-013: a column that mixes types is read as text or as numbers with ->>, and
 //     ORDER BY gets four keys. A null inside such a value becomes NULL, and a time
 //     without an offset is in the zone of the query. min and max of such a column
@@ -58,7 +65,8 @@
 //     argument of arg_max and its kind. An ORDER BY inside an aggregate gets the
 //     four keys too.
 //   - D-015: the second of two keys that differ only in case has the name of DuckDB.
-//   - D-021: `= any(user)` names the table of the column.
+//   - D-021: `= any(user)`, `x in user` and an unnest of FROM of user name the
+//     table of the column.
 //   - D-022: coalesce of a date and a text converts the date.
 //   - D-023: `from stdin.tasks` is a subquery with unnest.
 //   - D-035: a number or a boolean is looked for among the elements of its own type,
@@ -114,6 +122,33 @@
 // The mistakes of stage 2 are a column that the query does not group by, an
 // aggregate in WHERE, an aggregate inside another, and the sum of texts. The
 // mistakes of stage 1 go into WHERE there, where no other error comes before them.
+//
+// # Lists that are opened
+//
+// Some queries open a list, as stage 3 does. An unnest of FROM follows the input
+// with a comma, CROSS JOIN, JOIN … ON TRUE or LEFT JOIN … ON TRUE, and sometimes
+// LATERAL. It names its table and its column as u(elem), as elem, or not at all,
+// which is unnest for both. A second one can open a list inside the elements of
+// the first. Its column is a column of the rows, which every clause reads. An
+// unnest of the select list opens a list after WHERE; two of them stand side by
+// side. In a query with groups, the first item is an unnest that GROUP BY names,
+// and HAVING and ORDER BY read its alias. The lists are places of the input, or a
+// slice of one: a list that is empty or null in every row, one of objects, of
+// lists, or of values that mix types. Slices, as `tags[2:3]` and `title[:-2]`,
+// and `'web' in tags` are values and conditions anywhere.
+//
+// The rows of an opened list do not differ in the key id. ORDER BY then ends with
+// id, the column of each unnest of FROM and the alias of each unnest of the select
+// list. Where one of them sorts otherwise in DuckDB, or has no alias, the query
+// has no ORDER BY and no LIMIT. Of two unnests of FROM, DuckDB makes the rows in
+// another order than quern: list and string_agg are ordered by the same keys
+// there, and arg_max, arg_min and any_value are left out.
+//
+// The mistakes are an unnest of a value that is no list, in FROM or in the select
+// list, an unnest in WHERE and one inside an aggregate.
+//
+// A to-fix case with an unnest of FROM says so in the count: DuckDB can compute a
+// conversion for a row that the unnest leaves out, and quern does not.
 //
 // # A list of queries
 //
@@ -224,7 +259,8 @@
 //
 // # A new stage
 //
-// The SQL is that of stages 1 and 2 of docs/design.md. For the next one, add rules
+// The SQL is that of stages 1 and 2 of docs/design.md, and the part of stage 3
+// that opens a list. For the next one, add rules
 // with stage 3 to the lists operands, conditions, itemRules, aggregates and the
 // like, clauses to query, and raise the constant stage. A rule of a later stage is there already
 // where the form was written before its stage: a minus in front of a column is a
