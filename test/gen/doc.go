@@ -89,10 +89,16 @@
 // stops, it is:
 //
 //   - a listed difference for D-029 (only DuckDB stops, and the query has an AND
-//     in its WHERE), for D-038 (only quern stops, and the value of an IN is an
-//     element of its list after the conversion) and for D-049 (only DuckDB stops,
-//     and the value of an IN with the conversion in its list is null in every
-//     row, in an aggregate or a key);
+//     in its WHERE or its HAVING, or a HAVING that reads keys beside a WHERE),
+//     for D-038 (only quern stops, and the value of an IN is an element of its
+//     list after the conversion) and for D-049 (only DuckDB stops, and the value
+//     of an IN with the conversion in its list is null in every row, in an
+//     aggregate or a key, or the conversion is in a side of an AND at the top of
+//     WHERE that reads no column of the last unnest of FROM). A column of an
+//     unnest that DuckDB is given as unnest([]) counts as none there: DuckDB
+//     knows that it is NULL. Beside such an unnest alone, a side of HAVING that
+//     reads keys alone is D-009 or D-010, whichever gives DuckDB unnest([]):
+//     DuckDB computes the side before it, and refuses the SQL of quern;
 //   - "to fix" if only DuckDB stops in any other form. Nothing says that the
 //     answer of quern is right there, and a quern that left a conversion out
 //     would give one;
@@ -152,7 +158,8 @@
 // finds only in a row is not made beside an unnest, which can leave no row.
 //
 // A to-fix case with an unnest of FROM says so in the count: DuckDB can compute a
-// conversion for a row that the unnest leaves out, and quern does not.
+// conversion for a row that the unnest leaves out, and quern does not, in more
+// forms than those that D-049 lists.
 //
 // # A list of queries
 //

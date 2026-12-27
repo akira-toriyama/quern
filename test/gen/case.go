@@ -76,19 +76,126 @@ func (c *Case) Failing() string {
 //   - D-029, only DuckDB: the conversion is in one side of an AND of the WHERE.
 //     quern drops a row that the other side does not keep. An AND of the select
 //     list counts if the WHERE names its alias, so any AND in the query does here.
+//     So does an AND of HAVING, and HAVING beside a WHERE (andInHaving).
 //   - D-049, only DuckDB: the conversion is in a list after IN whose value is
 //     null in every row, in an aggregate or a key (inAFold). quern computes no
 //     element there.
+//   - D-049, only DuckDB: the conversion is in a side of WHERE that DuckDB
+//     computes before the last unnest of FROM (beforeTheUnnest). quern computes
+//     it for the rows that the unnest makes.
+//   - D-009 or D-010, only DuckDB: the conversion is in a side of HAVING that
+//     DuckDB computes before an unnest that it is given as unnest([])
+//     (havingBeforeTheUnnest). It refuses the query that quern runs.
 func (c *Case) listedStop(quern bool) string {
 	switch q := c.query; {
 	case quern && slices.Contains(c.failures(), inTheListWithItsValue):
 		return "D-038"
 	case !quern && q.where != nil && strings.Contains(strings.ToLower(c.andText()), " and "):
 		return "D-029"
+	case !quern && q.andInHaving():
+		return "D-029"
 	case !quern && slices.Contains(c.failures(), inAFold):
 		return "D-049"
+	case !quern && q.beforeTheUnnest():
+		return "D-049"
+	case !quern && q.havingBeforeTheUnnest():
+		return q.from[0].call.diff
 	}
 	return ""
+}
+
+// andInHaving reports that HAVING has an AND, also in an item whose alias it
+// reads, or that a side of HAVING reads keys of GROUP BY beside a WHERE. quern
+// tests such a side on the rows, as one side of an AND with the WHERE, and the
+// sides of HAVING one after another, and stops at the first that is false (D-029).
+func (q *query) andInHaving() bool {
+	if q.having == nil {
+		return false
+	}
+	and := !q.through(q.having, func(n *node) bool { return n.form != "{0} and {1}" })
+	return and || q.where != nil && slices.ContainsFunc(sides(q.having), q.readsKeysAlone)
+}
+
+// beforeTheUnnest reports that a conversion fails in a side of an AND at the top
+// of WHERE that reads no column of the last unnest of FROM. DuckDB computes such a
+// side before that unnest, also for a row that the unnest leaves out, and quern
+// for the rows that the unnest makes (D-049). A column of an unnest that DuckDB is
+// given as unnest([]) is NULL in every row there, and DuckDB can take out what
+// reads it, so reading it counts as reading none.
+func (q *query) beforeTheUnnest() bool {
+	if len(q.from) == 0 {
+		return false
+	}
+	last := q.from[len(q.from)-1]
+	return slices.ContainsFunc(sides(q.where), func(side *node) bool {
+		fails := false
+		before := q.through(side, func(n *node) bool {
+			fails = fails || n.fails != ""
+			return n.reads != last.column || last.emptyInDuckDB()
+		})
+		return fails && before
+	})
+}
+
+// havingBeforeTheUnnest reports that a conversion fails in a side of HAVING that
+// reads keys of GROUP BY alone, where the only unnest of FROM is one that DuckDB
+// is given as unnest([]). DuckDB computes the side for each row of the input
+// before it. DuckDB 2.0.1 does not beside unnest(tags), nor beside two unnests,
+// and quern computes the side for the rows that the unnest makes.
+func (q *query) havingBeforeTheUnnest() bool {
+	if len(q.from) != 1 || !q.from[0].emptyInDuckDB() || q.from[0].join.outer() || len(q.group) == 0 {
+		return false
+	}
+	return slices.ContainsFunc(sides(q.having), func(side *node) bool {
+		return q.readsKeysAlone(side) && !q.through(side, func(n *node) bool { return n.fails == "" })
+	})
+}
+
+// emptyInDuckDB reports that DuckDB is given the unnest as unnest([]), for a
+// listed difference.
+func (u *opened) emptyInDuckDB() bool { return strings.HasSuffix(u.call.duck, "([])") }
+
+// readsKeysAlone reports that a side of HAVING reads a column of the input and no
+// aggregate, also in the items whose aliases it reads. Such a side reads keys of
+// GROUP BY alone.
+func (q *query) readsKeysAlone(side *node) bool {
+	reads := false
+	alone := q.through(side, func(n *node) bool {
+		reads = reads || n.reads != "" && !n.alias
+		return !n.folds && !n.opens
+	})
+	return reads && alone
+}
+
+// sides are the sides of the run of ANDs at the top of n, which DuckDB tests as
+// filters of their own, also where parentheses group them.
+func sides(n *node) []*node {
+	switch {
+	case n == nil:
+		return nil
+	case n.form == "{0} and {1}":
+		return append(sides(n.kids[0]), sides(n.kids[1])...)
+	}
+	return []*node{n}
+}
+
+// through calls note for n and everything below it, as all does, and for the
+// expression of each item whose alias it meets.
+func (q *query) through(n *node, note func(*node) bool) bool {
+	return n.all(func(n *node) bool {
+		if !note(n) {
+			return false
+		}
+		if !n.alias {
+			return true
+		}
+		for _, it := range q.items {
+			if !it.star && it.alias != "" && name(it.alias) == n.form {
+				return q.through(it.expr, note)
+			}
+		}
+		return true
+	})
 }
 
 // andText is the part of the query in which an AND counts for D-029: the WHERE of

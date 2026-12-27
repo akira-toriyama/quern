@@ -579,6 +579,89 @@ func TestAsksAnAlias(t *testing.T) {
 	}
 }
 
+// Only DuckDB stops at a conversion in a side of WHERE that it computes before the
+// last unnest of FROM (D-049), at one in a side of HAVING that it computes before
+// unnest([]) (D-010), and at one beside an AND of HAVING or between WHERE and
+// HAVING (D-029). The forms only close to those stay to fix.
+func TestListedStop_OnlyDuckDBStops(t *testing.T) {
+	truth := scalar(kBool)
+	place := func(form, key string, k kind) *node {
+		n := leaf(scalar(k), form)
+		n.reads, n.place = key, true
+		return n
+	}
+	id, tags, elem, part := place("id", "id", kText), place("tags", "tags", kList), place("elem", "elem", kText), place("part", "part", kText)
+	tags.typ = &typ{kind: kList, elem: scalar(kText)}
+	nc := place("nc", "nc", kNull)
+	bad := func(of *node) *node {
+		cast := op(primaryLevel, scalar(kNull), "{0}::bigint", []int{primaryLevel}, of)
+		n := op(testLevel, truth, "{0} is null", []int{testLevel}, cast)
+		n.fails = "of a column"
+		return n
+	}
+	is := func(of *node) *node {
+		return op(comparisonLevel, truth, "{0} = 'a'", []int{memberLevel}, of)
+	}
+	and := func(a, b *node) *node { return op(andLevel, truth, "{0} and {1}", []int{andLevel, notLevel}, a, b) }
+	or := func(a, b *node) *node { return op(orLevel, truth, "{0} or {1}", []int{orLevel, andLevel}, a, b) }
+	count := call(scalar(kInt), "count(*)")
+	count.folds = true
+	many := op(comparisonLevel, truth, "{0} > 1", []int{memberLevel}, count)
+	biggest := call(scalar(kText), "max({0})", id)
+	biggest.folds = true
+	flag := leaf(truth, "flag")
+	flag.alias = true
+	unnest := &opened{call: call(scalar(kText), "unnest({0})", tags), elem: elem, table: "u", column: "elem"}
+	before := &opened{call: call(scalar(kText), "unnest({0})", tags), elem: part, table: "w", column: "part"}
+	empty := &opened{call: call(scalar(kNull), "unnest({0})", nc).inDuckDB("D-010", "unnest([])"), elem: elem, table: "u", column: "elem"}
+	left := *empty
+	left.join = leftJoin
+
+	cases := []struct {
+		name  string
+		where *node
+		// having is HAVING beside GROUP BY id, if items is not nil.
+		having *node
+		items  []item
+		from   []*opened
+		want   string
+	}{
+		{"WHERE reads the input beside an unnest", bad(id), nil, nil, []*opened{unnest}, "D-049"},
+		{"a side of an AND reads the input", and(is(elem), bad(id)), nil, nil, []*opened{unnest}, "D-029"},
+		{"WHERE reads an element", bad(elem), nil, nil, []*opened{unnest}, ""},
+		{"an OR reads an element too", or(bad(id), is(elem)), nil, nil, []*opened{unnest}, ""},
+		{"WHERE reads the element of an unnest before the last", or(bad(part), is(id)), nil, nil, []*opened{before, unnest}, "D-049"},
+		{"WHERE reads the element of the last unnest", or(bad(id), is(part)), nil, nil, []*opened{unnest, before}, ""},
+		{"WHERE reads the element of unnest([])", or(bad(id), is(elem)), nil, nil, []*opened{empty}, "D-049"},
+		{"WHERE without an unnest", bad(id), nil, nil, nil, ""},
+		{"HAVING reads a key beside unnest([])", nil, bad(id), []item{{expr: id}}, []*opened{empty}, "D-010"},
+		{"HAVING reads an item of a key beside unnest([])", nil, flag, []item{{expr: bad(id), alias: "flag"}}, []*opened{empty}, "D-010"},
+		{"HAVING reads a key beside an unnest of a list", nil, bad(id), []item{{expr: id}}, []*opened{unnest}, ""},
+		{"HAVING reads a key beside two unnests", nil, bad(id), []item{{expr: id}}, []*opened{before, empty}, ""},
+		{"HAVING reads a key beside a left join of unnest([])", nil, bad(id), []item{{expr: id}}, []*opened{&left}, ""},
+		{"HAVING reads an aggregate beside unnest([])", nil, bad(biggest), []item{{expr: id}}, []*opened{empty}, ""},
+		{"HAVING reads a key beside a WHERE", is(id), bad(id), []item{{expr: id}}, nil, "D-029"},
+		{"WHERE beside a HAVING that reads a key", bad(id), is(id), []item{{expr: id}}, nil, "D-029"},
+		{"an AND of HAVING", nil, and(many, bad(id)), []item{{expr: id}}, nil, "D-029"},
+		{"WHERE beside a HAVING of an aggregate", bad(id), many, []item{{expr: id}}, nil, ""},
+	}
+	for _, tc := range cases {
+		c := caseOf(tc.where)
+		q := c.query
+		if tc.items != nil {
+			q.items, q.grouped, q.having = tc.items, true, tc.having
+			q.group = []groupKey{{expr: id, item: -1}}
+		}
+		q.from = tc.from
+		if got := c.listedStop(false); got != tc.want {
+			t.Errorf("%s: listedStop(false) = %q for %s, want %q", tc.name, got, c.SQL(), tc.want)
+		}
+		if got := c.listedStop(true); got != "" {
+			t.Errorf("%s: listedStop(true) = %q for %s, want none", tc.name, got, c.SQL())
+		}
+	}
+}
+
 // unnests is the SQL of stage 3 that opens a list, and opensForms what unnestForms
 // finds.
 var unnests = []string{
