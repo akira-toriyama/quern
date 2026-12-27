@@ -110,19 +110,24 @@ func TestNew_MakesEveryForm(t *testing.T) {
 		for _, form := range unnestForms(c) {
 			made[form]++
 		}
+		for _, form := range subqueryForms(c) {
+			made[form]++
+		}
 		made[c.Error]++
 		made[fmt.Sprint("shape ", c.input.shape)]++
 		for _, col := range c.input.columns() {
 			made[fmt.Sprint("kind ", col.typ.kind)]++
 		}
 	}
-	want := slices.Concat(forms, groups, unnests, opensForms, []string{
+	want := slices.Concat(forms, groups, unnests, opensForms, subqueries, []string{
 		"D-005", "D-009", "D-010", "D-013", "D-015", "D-020", "D-021", "D-022", "D-023", "D-035", "D-042", "D-044", "D-045", "D-046", "D-047",
 		"column-not-found", "function-not-found", "type-mismatch", "zero-index", "sql-syntax",
 		"shape 0", "shape 1", "shape 2",
 		"fails: a constant", "fails: " + inTheListWithItsValue, "fails: beside a column of nulls",
 		"fails: beside a place in a column of nulls", "fails: of a column", "fails: to_timestamp of a column", "fails: " + inAFold,
 		"a condition that reads a column of nulls",
+		"fails: " + unreadColumn, "fails: " + droppedRow, "fails: " + unreadWith, "fails: " + existsList,
+		"planted: " + unreadColumn, "planted: " + droppedRow, "planted: " + unreadWith, "planted: " + existsList,
 	})
 	for k := kNull; k <= kMixed; k++ {
 		want = append(want, fmt.Sprint("kind ", k))
@@ -311,6 +316,12 @@ func TestJudge(t *testing.T) {
 	failsInIn := caseOf(bad(inTheListWithItsValue))
 	failsInAFold := caseOf(bad(inAFold))
 	converts := &oracle.Result{Err: "Conversion Error: invalid date field format"}
+	// A query of WITH that no query reads, with a conversion that fails, which
+	// neither has to compute, and one beside a constant that fails.
+	unread := caseOf(nil)
+	unread.query.with = []*withQuery{{name: "base", query: &query{items: []item{{expr: bad(unreadWith), alias: "p"}}}}}
+	unreadAndMore := caseOf(bad("a constant"))
+	unreadAndMore.query.with = unread.query.with
 
 	right := &oracle.Result{Columns: []oracle.Column{{Name: "id", Type: "BIGINT"}}}
 	for _, n := range []string{"1", "2"} {
@@ -358,6 +369,11 @@ func TestJudge(t *testing.T) {
 		{"DuckDB refuses a query with a conversion", fails, refused, stop("conversion"), Mistake},
 		{"a conversion that does not fail stops quern", plain, right, stop("conversion"), ToFix},
 		{"a conversion that does not fail stops DuckDB", plain, converts, stop("conversion"), Mistake},
+		{"neither computes a conversion that it need not", unread, right, result("1", "2"), Same},
+		{"only quern computes a conversion that it need not", unread, right, stop("conversion"), ToFix},
+		{"only DuckDB computes a conversion that it need not", unread, converts, result("1", "2"), ToFix},
+		{"both compute a conversion that they need not", unread, converts, stop("conversion"), Same},
+		{"only quern stops beside another conversion", unreadAndMore, right, stop("conversion"), QuernStops},
 	}
 	for _, c := range cases {
 		v := judge(c.c.expect(), c.right, c.got)
@@ -619,6 +635,18 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 	left.join = leftJoin
 	leftList := *before
 	leftList.join = leftJoin
+	e := place("e", "e", kText)
+	// exists is a query inside an expression over the list with the WHERE.
+	exists := func(list, where *node) *node {
+		lq := &listQuery{unnest: call(scalar(kText), "unnest({0})", list), alias: " as e", column: "e", where: where}
+		if list.typ.kind == kNull {
+			lq.unnest.inDuckDB("D-010", "unnest([])")
+		}
+		var kids []*node
+		n := call(truth, "exists "+lq.write("1", false, "", &kids), kids...)
+		n.subquery = lq
+		return n
+	}
 
 	cases := []struct {
 		name  string
@@ -657,6 +685,11 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 		{"an AND of HAVING", nil, and(many, bad(id)), []item{{expr: id}}, nil, "D-029"},
 		{"HAVING reads an item that is an AND", nil, flag, []item{{expr: and(many, bad(id)), alias: "flag"}}, nil, ""},
 		{"WHERE beside a HAVING of an aggregate", bad(id), many, []item{{expr: id}}, nil, ""},
+		{"a query inside an expression reads the row", exists(tags, bad(id)), nil, nil, nil, ""},
+		{"a query inside an expression reads an element", exists(tags, bad(e)), nil, nil, nil, ""},
+		{"an AND inside a query inside an expression", exists(tags, and(is(e), bad(id))), nil, nil, nil, "D-029"},
+		{"a query inside an expression over unnest([]) reads the row", exists(nc, bad(id)), nil, nil, nil, "D-010"},
+		{"a query inside an expression over unnest([]) reads an element", exists(nc, or(bad(e), is(id))), nil, nil, nil, "D-010"},
 	}
 	for _, tc := range cases {
 		c := caseOf(tc.where)
@@ -673,6 +706,14 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 			t.Errorf("%s: listedStop(true) = %q for %s, want none", tc.name, got, c.SQL())
 		}
 	}
+	// A query of WITH that no query reads, with all of D-029, D-010 and D-023
+	// in it, counts for none: neither computes it.
+	unread := caseOf(bad(id))
+	unread.input.shape, unread.input.place = nested, []string{"tasks"}
+	unread.query.with = []*withQuery{{name: "base", query: &query{items: []item{{expr: bad(id), alias: "p"}}, where: and(is(id), exists(nc, bad(id)))}}}
+	if got := unread.listedStop(false); got != "" {
+		t.Errorf("a query of WITH that no query reads: listedStop(false) = %q for %s, want none", got, unread.SQL())
+	}
 }
 
 // unnests is the SQL of stage 3 that opens a list, and opensForms what unnestForms
@@ -688,6 +729,81 @@ var opensForms = []string{
 	"an unnest of lists that are empty in every row", "an unnest of lists with a null", "an unnest of a column that some rows lack",
 	"two unnests in the select list", "a field of an unnest in the select list", "an unnest of a slice", "a table of unnest without an alias",
 	"in with a list", "a slice of a text", "a warning about unnest that is checked",
+}
+
+// subqueries are the forms of stage 3 that put a query in a query, and what
+// subqueryForms finds.
+var subqueries = []string{
+	"a query in FROM", "a query in FROM without AS", "a query in FROM without an alias", "a query in FROM named stdin",
+	"new names of the columns", "a query of WITH", "a query of WITH over another", "a query of WITH named stdin",
+	"a query of WITH that no query reads", "not materialized", "a query in FROM in a query in FROM",
+	"an inner query with ORDER BY", "an inner query with LIMIT", "an inner query with OFFSET", "an inner query with DISTINCT",
+	"an inner query with *", "an inner query with * exclude", "an inner query with an alias of the outer one",
+	"the name of another column", "a column that the inner query calculates", "a guard in the outer WHERE",
+	"exists", "a query in the place of a value", "a query inside an expression of an inner query",
+	"a query inside an expression inside another", "a column of the row in a query inside an expression",
+	"unnest as the column", "from first in a query inside an expression",
+}
+
+// subqueryForms are the forms of stage 3 that put a query in a query in the case.
+func subqueryForms(c *Case) []string {
+	var out []string
+	add := func(form string, ok bool) {
+		if ok && !slices.Contains(out, form) {
+			out = append(out, form)
+		}
+	}
+	q := c.query
+	sql := c.SQL()
+	if c.planted() != "" {
+		add("planted: "+c.planted(), true)
+	}
+	if s := q.source; s != nil {
+		add("a query in FROM", s.query != nil)
+		add("a query in FROM without AS", s.query != nil && s.alias != "" && s.bare)
+		add("a query in FROM without an alias", s.query != nil && s.alias == "")
+		add("a query in FROM named stdin", s.query != nil && s.alias == "stdin")
+		add("a query of WITH", s.with != nil)
+		add("a query of WITH named stdin", s.with != nil && s.with.name == "stdin")
+		add("new names of the columns", len(s.columns) > 0 || slices.ContainsFunc(q.with, func(w *withQuery) bool { return len(w.columns) > 0 }))
+		add("a query in FROM in a query in FROM", s.query != nil && s.query.source != nil)
+	}
+	add("a query of WITH over another", slices.ContainsFunc(q.with, func(w *withQuery) bool { return w.query.source != nil }))
+	add("a query of WITH that no query reads", slices.ContainsFunc(q.with, func(w *withQuery) bool { return !q.readsWith(w) }))
+	add("not materialized", slices.ContainsFunc(q.with, func(w *withQuery) bool { return w.notMaterialized }))
+	for _, inner := range q.allInner() {
+		add("an inner query with ORDER BY", len(inner.order) > 0)
+		add("an inner query with LIMIT", inner.limit != "")
+		add("an inner query with OFFSET", inner.offset != "")
+		add("an inner query with DISTINCT", inner.distinct)
+		add("an inner query with an alias of the outer one", inner.table != "" && inner.table == q.table)
+		add("an inner query with an alias of the outer one", inner.table != "" && q.source != nil && inner.table == q.source.alias)
+		for _, it := range inner.items {
+			add("an inner query with *", it.star && len(it.exclude) == 0)
+			add("an inner query with * exclude", it.star && len(it.exclude) > 0)
+			add("the name of another column", !it.star && it.alias != "" && slices.ContainsFunc(c.input.columns(), func(col column) bool { return col.name == it.alias }))
+			add("a column that the inner query calculates", !it.star && !it.expr.place && it.expr.fails == "" && it.alias != "")
+		}
+		add("a query inside an expression of an inner query", strings.Contains(c.write(inner, false), " from unnest("))
+	}
+	add("a guard in the outer WHERE", q.source != nil && c.planted() == droppedRow)
+	q.each(func(n *node) bool {
+		if n.subquery != nil {
+			add("exists", strings.HasPrefix(n.form, "exists "))
+			add("a query in the place of a value", strings.HasPrefix(n.form, "("))
+			add("a query inside an expression inside another", slices.ContainsFunc(n.kids, func(k *node) bool {
+				return !k.all(func(m *node) bool { return m.subquery == nil })
+			}))
+			lq := n.subquery
+			add("a column of the row in a query inside an expression", !lq.where.all(func(m *node) bool {
+				return !m.place || len(m.kids) > 0 || m.reads == "" || slices.Contains(askedColumns, m.reads) || m.reads == "unnest"
+			}))
+			add("from first in a query inside an expression", strings.Contains(n.form, "(from "))
+		}
+		return true
+	})
+	add("unnest as the column", strings.Contains(sql, "where unnest") || strings.Contains(sql, "(unnest)"))
+	return out
 }
 
 // unnestForms are the forms of stage 3 that open a list in the case.

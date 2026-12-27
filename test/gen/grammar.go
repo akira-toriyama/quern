@@ -79,6 +79,27 @@ type maker struct {
 	inTime bool
 	// from are the tables of unnest in FROM.
 	from []*opened
+	// key is the column with another value in each row: uniqueKey, or the name
+	// that a query in FROM gives it.
+	key string
+	// queries says that a query inside an expression may be made here. opened
+	// says that the select list opens a list, and asked that such a query was
+	// made: quern runs none beside an unnest of the select list. nest is how many
+	// such queries are around what is made.
+	queries, opened, asked bool
+	nest                   int
+	// levels is how many queries are around the one that is made: 1 for a query
+	// in FROM or of WITH.
+	levels int
+	// guard is a condition on the key that the WHERE of the query has to hold, or
+	// nil, and watch is the column that it guards.
+	guard *node
+	watch string
+	// nullIn says that a list after IN beside a column of nulls holds a
+	// conversion that fails. DuckDB computes such a list in a query with a query
+	// inside an expression, which docs/duckdb-differences.md does not list, so
+	// the query has none.
+	nullIn bool
 }
 
 // places returns the columns and everything inside them.
@@ -90,6 +111,9 @@ func (g *maker) places() []operand {
 		for _, row := range g.in.rows {
 			values = append(values, row.get(c.name))
 		}
+		if c.unknown {
+			values = nil
+		}
 		form := name(c.name)
 		switch {
 		case both:
@@ -100,7 +124,7 @@ func (g *maker) places() []operand {
 			form = g.table + "." + form
 		}
 		n := leaf(c.typ, form)
-		n.reads, n.place = c.name, true
+		n.reads, n.place = c.name, !c.made
 		if both {
 			n.inDuckDB("D-015", g.table+"."+quoted(c.duck))
 		}
@@ -479,6 +503,7 @@ var operands = []rule[operand]{
 		}
 		return g.slice(o), true
 	}},
+	{3, 4, "a query over a list", (*maker).valueQuery},
 }
 
 func dayFirst(s string) bool {
@@ -724,6 +749,7 @@ func init() {
 		}},
 		{1, 11, "and", func(g *maker) (*node, bool) { return g.both("{0} and {1}", andLevel) }},
 		{1, 15, "or", func(g *maker) (*node, bool) { return g.both("{0} or {1}", orLevel) }},
+		{3, 5, "exists", (*maker).exists},
 	}
 }
 
@@ -767,6 +793,12 @@ func (g *maker) failing() (*node, bool) {
 			level, slots := comparisonLevel, []int{memberLevel}
 			if strings.Contains(form, " in ") || strings.Contains(form, " like ") {
 				level, slots = memberLevel, []int{anyOfLevel, anyLevel}
+			}
+			if strings.Contains(form, " in ") && !g.folding {
+				if g.asked {
+					return nil, false
+				}
+				g.nullIn = true
 			}
 			n := op(level, truth, form, slots, o.node, text)
 			switch {
@@ -911,11 +943,15 @@ func (g *maker) qualifyUser(n *node) *node {
 }
 
 // pattern makes a pattern that has a chance to match one of the values, and says
-// whether it needs an ESCAPE.
+// whether it needs an ESCAPE. Half of the patterns have the letters of the value
+// in the other case, which LIKE tells apart and ILIKE does not.
 func (g *maker) pattern(values []value) (string, bool) {
 	s := oneOf(g.r, []string{"web", "a%b", "done"})
 	if len(values) > 0 {
 		s = oneOf(g.r, values).text
+	}
+	if chance(g.r, 0.5) {
+		s = otherCase(s)
 	}
 	runes := []rune(s)
 	escape := chance(g.r, 0.15)
@@ -949,3 +985,17 @@ func (g *maker) pattern(values []value) (string, bool) {
 }
 
 var beforeWildcard = regexp.MustCompile(`\\+([%_])`)
+
+// otherCase writes the letters a to z of s in the other case. LIKE then tells the
+// pattern from the value, and ILIKE does not.
+func otherCase(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case 'a' <= r && r <= 'z':
+			return r - 'a' + 'A'
+		case 'A' <= r && r <= 'Z':
+			return r - 'A' + 'a'
+		}
+		return r
+	}, s)
+}

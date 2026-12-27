@@ -494,7 +494,7 @@ func (g *maker) timeMistake() (*node, string, bool) {
 // out, and its time is not null in a row. No conversion may fail before it
 // (failing).
 func (g *maker) rowMistake(q *query, failing bool) (*node, string, bool) {
-	if q.where != nil || q.limit != "" || q.offset != "" || failing || len(q.from) > 0 || q.opensItems() {
+	if q.where != nil || q.limit != "" || q.offset != "" || failing || len(q.from) > 0 || q.opensItems() || q.source != nil {
 		return nil, "", false
 	}
 	o, ok := g.find(func(o operand) bool {

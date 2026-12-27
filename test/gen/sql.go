@@ -62,6 +62,10 @@ type node struct {
 	alias bool
 	// opens says that the node is an unnest of the select list.
 	opens bool
+	// subquery is the FROM and the WHERE of the query, if the node is a query
+	// inside an expression: exists (select … from unnest(tags) …), or (select …
+	// from unnest(tags) …).
+	subquery *listQuery
 }
 
 var placeholder = regexp.MustCompile(`\{(\d)(\+?)\}`)
@@ -142,9 +146,10 @@ func (n *node) aggregated() bool {
 	return !n.all(func(n *node) bool { return !n.folds })
 }
 
-// asks reports that n tests a list with `= any(…)`, which is a subquery to DuckDB.
+// asks reports that n tests a list with `= any(…)`, which is a subquery to DuckDB,
+// or holds a query inside an expression.
 func (n *node) asks() bool {
-	return !n.all(func(n *node) bool { return !strings.Contains(n.form, "= any(") })
+	return !n.all(func(n *node) bool { return n.subquery == nil && !strings.Contains(n.form, "= any(") })
 }
 
 // asksFor reports that the list of a `= any(…)` in n reads one of the columns
@@ -289,10 +294,14 @@ type query struct {
 	groupAll      bool
 	having        *node
 	limit, offset string
-	// table is the alias of the table, or "". from are the tables of unnest
+	// table is the alias of the input, or "". from are the tables of unnest
 	// after it.
 	table string
 	from  []*opened
+	// source is the table that FROM reads in the place of the input, or nil.
+	// with are the queries of WITH in front of the query.
+	source *fromQuery
+	with   []*withQuery
 	// fromFirst puts FROM in front of SELECT.
 	fromFirst bool
 	// comma ends the select list with a comma.
@@ -306,11 +315,26 @@ type clause struct {
 	text  strings.Builder
 }
 
-func (c *clause) word(words string) {
+func (c *clause) word(words string) { c.raw(c.spell(words)) }
+
+// spell writes keywords in capitals if the query has them so.
+func (c *clause) spell(words string) string {
 	if c.upper {
-		words = strings.ToUpper(words)
+		return strings.ToUpper(words)
 	}
-	c.raw(words)
+	return words
+}
+
+// tableColumns writes the names of the columns of a table, (a, b), or "".
+func tableColumns(columns []string) string {
+	if len(columns) == 0 {
+		return ""
+	}
+	var out []string
+	for _, c := range columns {
+		out = append(out, name(c))
+	}
+	return "(" + strings.Join(out, ", ") + ")"
 }
 
 func (c *clause) raw(text string) {
@@ -321,12 +345,26 @@ func (c *clause) raw(text string) {
 }
 
 // sql writes the query for quern, or the one that has its result in DuckDB.
-func (c *Case) sql(forDuckDB bool) string {
-	q := c.query
+func (c *Case) sql(forDuckDB bool) string { return c.write(c.query, forDuckDB) }
+
+// write writes q, the query of the case or a query inside it.
+func (c *Case) write(q *query, forDuckDB bool) string {
 	w := &clause{upper: q.upper}
+	if len(q.with) > 0 {
+		w.word("with")
+		var parts []string
+		for _, wq := range q.with {
+			part := name(wq.name) + tableColumns(wq.columns) + w.spell(" as ")
+			if wq.notMaterialized {
+				part += w.spell("not materialized ")
+			}
+			parts = append(parts, part+"("+c.write(wq.query, forDuckDB)+")")
+		}
+		w.raw(strings.Join(parts, ", "))
+	}
 	from := func() {
 		w.word("from")
-		w.raw(c.from(forDuckDB))
+		w.raw(c.from(q, forDuckDB))
 	}
 	if q.fromFirst {
 		from()
@@ -435,26 +473,42 @@ func mixedKeys(v string) []string {
 	}
 }
 
-// from is the table, and the tables of unnest after it. DuckDB has no `from
+// from is the table of q, and the tables of unnest after it. DuckDB has no `from
 // stdin.tasks` (D-023).
-func (c *Case) from(forDuckDB bool) string {
+func (c *Case) from(q *query, forDuckDB bool) string {
 	table := "stdin"
-	if c.input.shape == nested {
+	w := &clause{upper: q.upper}
+	switch s := q.source; {
+	case s != nil:
+		if s.with != nil {
+			table = name(s.with.name)
+		} else {
+			table = "(" + c.write(s.query, forDuckDB) + ")"
+		}
+		switch {
+		case s.alias == "":
+		case s.bare:
+			table += " " + name(s.alias)
+		default:
+			table += w.spell(" as ") + name(s.alias)
+		}
+		table += tableColumns(s.columns)
+	case c.input.shape == nested:
 		var place []string
 		for _, key := range c.input.place {
 			place = append(place, name(key))
 		}
 		if forDuckDB {
-			table = "(select unnest(r) from (select unnest(" + strings.Join(place, ".") + ") as r from stdin)) as " + cmpOr(c.query.table, "stdin")
+			table = "(select unnest(r) from (select unnest(" + strings.Join(place, ".") + ") as r from stdin)) as " + cmpOr(q.table, "stdin")
 		} else {
 			table += "." + strings.Join(place, ".")
 		}
 	}
-	if c.query.table != "" && (c.input.shape != nested || !forDuckDB) {
-		table += " as " + c.query.table
+	if q.source == nil && q.table != "" && (c.input.shape != nested || !forDuckDB) {
+		table += " as " + q.table
 	}
-	for _, u := range c.query.from {
-		table += u.sql(c.query.upper, forDuckDB)
+	for _, u := range q.from {
+		table += u.sql(q.upper, forDuckDB)
 	}
 	return table
 }
