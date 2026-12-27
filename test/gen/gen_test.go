@@ -714,6 +714,108 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 	if got := unread.listedStop(false); got != "" {
 		t.Errorf("a query of WITH that no query reads: listedStop(false) = %q for %s, want none", got, unread.SQL())
 	}
+	// Nor does D-038 in it, and another form for DuckDB there changes no answer.
+	same := op(memberLevel, truth, "'a' in ({0}, 'a')", []int{anyLevel}, leaf(scalar(kText), "cast('zz' as date)::varchar"))
+	same.fails = inTheListWithItsValue
+	other := leaf(truth, "nc = 'a'").inDuckDB("D-010", "null")
+	unread = caseOf(bad(id))
+	unread.query.with = []*withQuery{{name: "base", query: &query{items: []item{{expr: id}}, where: and(same, other)}}}
+	if got := unread.listedStop(true); got != "" {
+		t.Errorf("a query of WITH that no query reads: listedStop(true) = %q for %s, want none", got, unread.SQL())
+	}
+	if got := unread.Differences(); len(got) > 0 {
+		t.Errorf("a query of WITH that no query reads: Differences() = %v for %s, want none", got, unread.SQL())
+	}
+	read := caseOf(and(same, other))
+	if got := read.listedStop(true); got != "D-038" {
+		t.Errorf("listedStop(true) = %q for %s, want D-038", got, read.SQL())
+	}
+	if got := read.Differences(); !slices.Equal(got, []string{"D-010"}) {
+		t.Errorf("Differences() = %v for %s, want [D-010]", got, read.SQL())
+	}
+}
+
+// Only DuckDB stops at a conversion in a side of HAVING that reads other keys
+// alone, in a query that groups by an unnest of the select list (D-049), and at
+// one in a side that DuckDB makes of `not (a or b)`, there and beside unnest([])
+// (D-010) and beside a WHERE (D-029). A NOT whose OR converts outside the keys
+// stays one side, and so does a NOT of an AND: such a query stays to fix.
+func TestListedStop_HavingSides(t *testing.T) {
+	truth := scalar(kBool)
+	place := func(form, key string, k kind) *node {
+		n := leaf(scalar(k), form)
+		n.reads, n.place = key, true
+		return n
+	}
+	id, s, tags, nc := place("id", "id", kInt), place("s", "s", kText), place("tags", "tags", kList), place("nc", "nc", kNull)
+	tags.typ = &typ{kind: kList, elem: scalar(kText)}
+	bad := func(of *node) *node {
+		cast := op(primaryLevel, scalar(kNull), "{0}::bigint", []int{primaryLevel}, of)
+		n := op(testLevel, truth, "{0} is null", []int{testLevel}, cast)
+		n.fails = "of a column"
+		return n
+	}
+	zz := op(comparisonLevel, truth, "'zz'::date = date '2026-12-16'", nil)
+	zz.fails = "a constant"
+	is := func(of *node) *node { return op(comparisonLevel, truth, "{0} = 'a'", []int{memberLevel}, of) }
+	and := func(a, b *node) *node { return op(andLevel, truth, "{0} and {1}", []int{andLevel, notLevel}, a, b) }
+	or := func(a, b *node) *node { return op(orLevel, truth, "{0} or {1}", []int{orLevel, andLevel}, a, b) }
+	not := func(n *node) *node { return op(notLevel, truth, "not {0}", []int{notLevel}, n) }
+	alias := func(form string) *node {
+		n := leaf(truth, form)
+		n.reads, n.alias = form, true
+		return n
+	}
+	count := call(scalar(kInt), "count(*)")
+	count.folds = true
+	many := op(comparisonLevel, truth, "{0} > 1", []int{memberLevel}, count)
+	opens := call(scalar(kText), "unnest({0})", tags)
+	opens.opens = true
+	empty := &opened{call: call(scalar(kNull), "unnest({0})", nc).inDuckDB("D-010", "unnest([])"), elem: place("elem", "elem", kText), table: "u", column: "elem"}
+	key := bad(s)
+	// tag is the unnest that GROUP BY names, flag the item of key, and other an
+	// item that converts and is no key.
+	items := []item{{expr: opens, alias: "tag"}, {expr: key, alias: "flag"}, {expr: bad(id), alias: "other"}}
+	tag, flag, otherItem := alias("tag"), alias("flag"), alias("other")
+	byTag := groupKey{expr: opens, item: 0, byAlias: true}
+	byKey := groupKey{expr: key, item: -1}
+	byS := groupKey{expr: s, item: -1}
+
+	cases := []struct {
+		name   string
+		where  *node
+		having *node
+		group  []groupKey
+		from   []*opened
+		want   string
+	}{
+		{"HAVING is a key beside an unnest of the select list", nil, bad(s), []groupKey{byTag, byKey}, nil, "D-049"},
+		{"HAVING reads the alias of a key", nil, flag, []groupKey{byKey, byTag}, nil, "D-049"},
+		{"an OR of HAVING reads a key and a constant", nil, or(zz, is(s)), []groupKey{byTag, byS}, nil, "D-049"},
+		{"an OR of HAVING reads a key and the unnest", nil, or(bad(s), is(tag)), []groupKey{byTag, byKey}, nil, ""},
+		{"HAVING reads a constant alone", nil, zz, []groupKey{byTag, byS}, nil, ""},
+		{"HAVING reads an aggregate", nil, or(many, bad(s)), []groupKey{byTag, byKey}, nil, ""},
+		{"HAVING is a key without an unnest of the select list", nil, bad(s), []groupKey{byKey}, nil, ""},
+		{"not (a or b) whose b is a key", nil, not(or(many, bad(s))), []groupKey{byTag, byKey}, nil, "D-049"},
+		{"not (a or b) whose b reads the alias of a key", nil, not(or(many, flag)), []groupKey{byTag, byKey}, nil, "D-049"},
+		{"not (a or (b or c))", nil, not(or(many, or(is(s), flag))), []groupKey{byTag, byKey}, nil, "D-049"},
+		{"not (not (a and b))", nil, not(not(and(many, flag))), []groupKey{byTag, byKey}, nil, "D-049"},
+		{"not (a or b) whose b converts outside the keys", nil, not(or(many, bad(s))), []groupKey{byTag, byS}, nil, ""},
+		{"not (a or b) whose b reads an item that is no key", nil, not(or(many, and(is(s), otherItem))), []groupKey{byTag, byS}, nil, ""},
+		{"not (a and b)", nil, not(and(many, bad(s))), []groupKey{byTag, byKey}, nil, ""},
+		{"not (a or b) beside unnest([])", nil, not(or(many, flag)), []groupKey{byKey}, []*opened{empty}, "D-010"},
+		{"not (a or b) that converts outside the keys beside unnest([])", nil, not(or(many, bad(s))), []groupKey{byS}, []*opened{empty}, ""},
+		{"not (a or b) beside a WHERE", is(s), not(or(many, bad(s))), []groupKey{byKey}, nil, "D-029"},
+		{"not (a and b) beside a WHERE", is(s), not(and(many, bad(s))), []groupKey{byKey}, nil, ""},
+	}
+	for _, tc := range cases {
+		c := caseOf(tc.where)
+		q := c.query
+		q.items, q.grouped, q.group, q.having, q.from = items, true, tc.group, tc.having, tc.from
+		if got := c.listedStop(false); got != tc.want {
+			t.Errorf("%s: listedStop(false) = %q for %s, want %q", tc.name, got, c.SQL(), tc.want)
+		}
+	}
 }
 
 // unnests is the SQL of stage 3 that opens a list, and opensForms what unnestForms

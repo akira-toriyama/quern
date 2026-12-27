@@ -1781,5 +1781,19 @@
     "sql": "select count(*) as c from stdin group by nc in (x::date::varchar, 'a')",
     "expect": "differs: D-049",
     "duckdb": "select count(*) as c from stdin group by nc in (try_cast(x as date)::varchar, 'a')"
+  },
+  {
+    "name": "having-on-a-key-beside-a-group-by-of-unnest",
+    "input": [{"id": 1, "c": ["x"], "s": "2026-01-01"}, {"id": 2, "c": null, "s": "no"}],
+    "sql": "select s::date as x from stdin group by unnest(c), s::date having x > '2000-01-01'",
+    "expect": "differs: D-049",
+    "duckdb": "select try_cast(s as date) as x from stdin group by unnest(c), try_cast(s as date) having x > '2000-01-01'"
+  },
+  {
+    "name": "not-of-or-in-having-beside-a-group-by-of-unnest",
+    "input": [{"id": 1, "c": ["x"], "s": "2026-01-01"}, {"id": 2, "c": null, "s": "no"}],
+    "sql": "select count(*) as n from stdin group by unnest(c), s::date having not (count(*) > 5 or s::date < '2000-01-01')",
+    "expect": "differs: D-049",
+    "duckdb": "select count(*) as n from stdin group by unnest(c), try_cast(s as date) having not (count(*) > 5 or try_cast(s as date) < '2000-01-01')"
   }
 ]
