@@ -889,7 +889,7 @@ func (p *parser) name() (ast.Expr, error) {
 		return &ast.Literal{Span: t.span, Kind: ast.LiteralBoolean, Text: word}, nil
 	case word == "case" && !p.usedAsName():
 		return nil, cannot(t.span, "choose between values (CASE)", "coalesce(a, b) puts b in place of a NULL. For any other choice, "+elsewhere)
-	case word == "lambda" && after.isName() && !p.usedAsName():
+	case word == "lambda" && after.isName() && (isColumn(after) || !p.usedAsName()):
 		return p.lambda()
 	case word == "map" && after.isOp("{"):
 		return nil, cannot(t.span, "make an object (MAP)", makeJSON)
@@ -1018,7 +1018,7 @@ func (p *parser) lambda() (ast.Expr, error) {
 	l := &ast.Lambda{}
 	for {
 		name := p.peek()
-		if !name.isName() {
+		if !isColumn(name) { // DuckDB 2.0.1 takes the keywords that can be a column (2026-12-27)
 			return nil, p.expected(name, "the name of a parameter")
 		}
 		p.next()

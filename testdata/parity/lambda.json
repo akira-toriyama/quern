@@ -490,7 +490,7 @@
       {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
       {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
     ],
-    "sql": "select id, list_transform(sizes, lambda x, i, : i) as r, list_filter(sizes, lambda x, : x > 0) as f from stdin",
+    "sql": "select id, list_transform(sizes, lambda x, i, : i) as r, list_filter(sizes, lambda between, : between > 0) as f from stdin",
     "expect": "same"
   },
   {

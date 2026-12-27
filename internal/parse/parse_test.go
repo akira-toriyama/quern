@@ -140,6 +140,7 @@ func TestParse_Trees(t *testing.T) {
 		{"qualified columns", "select stdin.id, stdin.facet.w from stdin", "select stdin.id, stdin.facet.w | from stdin"},
 		{"a lambda", "select list_filter(repos, lambda x: x = 'x' or x is null), list_transform(meta.a, LAMBDA \"X\", i: i) from stdin where len(list_filter(a, lambda e: list_filter(e, lambda f: f)[1])) > 0", "select (call list_filter repos (lambda x: (or (= x 'x') (null? x)))), (call list_transform meta.a (lambda X i: i)) | from stdin | where (> (call len (call list_filter a (lambda e: (index (call list_filter e (lambda f: f)) 1)))) 0)"},
 		{"a lambda with a comma after its names", "select list_filter(a, lambda x, i, : i > 1) from stdin", "select (call list_filter a (lambda x i: (> i 1))) | from stdin"},
+		{"a lambda whose parameter is a keyword", "select list_filter(a, lambda between: between > 1) from stdin", "select (call list_filter a (lambda between: (> between 1))) | from stdin"},
 		{"stars", "select *, t.*, id from stdin t", "select *, t.*, id | from stdin as t"},
 		{"stars with columns left out", `select * exclude (id, "a b", facet.w,), t.* exclude lane, * except (id), * except 'a b' from stdin t`, `select (* without id "a b" facet.w), (t.* without lane), (* without id), (* without "a b") | from stdin as t`},
 		// DuckDB refuses this one. An input can have both keys, so the binder decides.
@@ -498,6 +499,7 @@ func TestParse_WrongSQL(t *testing.T) {
 		{`select Apply(repos, «("X", i) ->» i) from stdin`, `a lambda starts with LAMBDA, as in apply(tags, lambda x: x = 'web'). The arrow is the older way to write one, which DuckDB 2.0.1 refuses too: write lambda "X", i: in its place`, `select Apply(repos, lambda "X", i: i) from stdin`},
 		{"select list_filter(repos, lambda x «y»: x) from stdin", "expected a colon and the expression of the lambda after `lambda x`, found `y`", ""},
 		{"select list_filter(repos, lambda x, «1»: x) from stdin", "expected the name of a parameter after `x,`, found `1`", ""},
+		{"select list_filter(repos, lambda «select»: x) from stdin", "expected the name of a parameter after `, lambda`, found `select`", ""},
 		{"«select»", "SELECT names no column", "select *"},
 		{"select id from«»", "FROM names no table", "select id from stdin"},
 		{"select id from stdin «join unnest(tags) as t(tag)» where tag = 'x'", "JOIN needs ON after its table: write on true, or a comma in the place of the join", "select id from stdin join unnest(tags) as t(tag) on true where tag = 'x'"},
