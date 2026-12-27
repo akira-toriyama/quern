@@ -162,6 +162,12 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 		}
 		rows = b.besideRows(rows)
 	} else {
+		if beside, ok := b.besideRows(rows).(*plan.Unnest); ok {
+			// The calls of unnest that the query groups by make their rows before the
+			// WHERE, as an UNNEST of FROM does: the WHERE cannot read them, so it keeps
+			// the same rows, and the groups then read the rows that they made.
+			beside.FromTable, rows = true, beside
+		}
 		var before, after plan.Expr
 		if q.Having != nil {
 			var err error

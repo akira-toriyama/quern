@@ -190,7 +190,7 @@ func (r *run) leftOutWarning(gone leftOut, empty, null []int) diag.Warning {
 	}
 	switch {
 	case n.Keep == "":
-	case n.FromTable:
+	case n.KeepAs == "":
 		fmt.Fprintf(&b, " To keep %s: %s", them, n.Keep)
 	default:
 		fmt.Fprintf(&b, " To keep %s, open the list in FROM with %s, and select %s in the place of %s.", them, n.Keep, n.KeepAs, calls[0])

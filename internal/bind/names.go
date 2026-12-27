@@ -311,6 +311,11 @@ func (b *binder) aliased(o output) (plan.Expr, error) {
 	if slices.Contains(b.aliasing, o.name) {
 		return nil, nil
 	}
+	if i := b.groupOf(o.written); i >= 0 && !b.agg.above && hasUnnest(o.written) {
+		// The group that an unnest makes, over a row: that unnest has bound it, and
+		// another would open the list once more.
+		return b.agg.groups[i], nil
+	}
 	b.aliasing = append(b.aliasing, o.name)
 	x, err := b.operand(o.written)
 	b.aliasing = b.aliasing[:len(b.aliasing)-1]

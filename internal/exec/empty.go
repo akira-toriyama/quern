@@ -51,7 +51,9 @@ func (r *run) ofUnnests(out []diag.Warning) []diag.Warning {
 		if !gone.node.FromTable || len(gone.node.Calls) == 0 {
 			continue
 		}
-		calls = append(calls, r.compiler(gone.node.Input).text(gone.node.Calls[0]))
+		for _, at := range gone.node.Calls {
+			calls = append(calls, r.compiler(gone.node.Input).text(at))
+		}
 		left += len(gone.rows)
 	}
 	if len(calls) == 0 {
