@@ -341,7 +341,66 @@ furrow ls --json | quern --schema <(furrow schema ls) "select id from stdin wher
 
 ## `--describe`
 
-Lists the columns, their types and their values, so that a query can be written without guessing (2026-12-16).
+Lists the columns, their types and their values, so that a query can be written without guessing (2026-12-16). It
+also stands in for `json_tree`, which quern does not add. It is part of v0.2.0 (2026-12-27):
+
+```sh
+gh pr list --json number,title,author | quern --describe
+gh api repos/cli/cli/actions/runs | quern --describe stdin.workflow_runs
+quern --describe --json < tasks.json
+```
+
+- **The argument is the place of the rows**, as `FROM` writes it: `stdin`, which is the default, or
+  `stdin.workflow_runs`. Nothing else may follow it, such as an alias or `WHERE`, and a whole query is not one: both
+  are the error `usage`, with the command that describes the place. A place that the input does not have is the error
+  of a query that reads it, `column-not-found` with the keys that are there, and another table is `table-not-found`.
+  Their position is in the argument. Everything but a missing place stops before the input is read.
+- **It reads every column.** The list is a table, printed as the result of a query: TSV, or JSON with `--json`, and
+  `--short` cuts its cells. `quern --describe --json | quern "…"` queries it.
+- **One row for each place**, in the order in which the places first appear, each followed by those inside it. A
+  place that only some objects have is there, and so is one that is null in every row. The name of a place goes into
+  a query as it is, with quotes where it needs them, except for two marks:
+  - `tags[]` is any element of the list `tags`. In a query it is `tags[1]`.
+  - `days{}` is the value of any key of the object `days`, where one row stands for all keys because they are data,
+    such as the paths in a lock file or the days of a report. Its note has the keys. A name with `{}` is no SQL.
+    [`keysAreData`](../internal/describe/keys.go) says when the keys are data. Keys of one shape that look like names
+    each keep a row, because a query needs their names.
+
+| Column | What it holds |
+|---|---|
+| `name` | The place |
+| `type` | Its type. A `STRUCT` has no fields here, because they have rows of their own. Under `{}`, the types of all keys: `DATE or VARCHAR`. |
+| `count` | How many values there can be: the rows for a column, the objects for a key in them, the elements for `[]`, and the entries for `{}` |
+| `missing`, `nulls`, `empty` | Of those, how many have no such key, are `null`, or are `''`, `[]` or `{}`. A row that is `null` has no key at all. |
+| `values` | The values that are no lists or objects, as SQL writes them, each with how often it is there, the most frequent first: `'done' (12)`. Where they are many, how many different ones there are, and for numbers, dates and times the smallest and the largest, or else 3 of them. |
+| `note` | What the type does not say and the next query may depend on: the format of the dates, why a column of dates or times is text, which types are mixed and where that began, a key that differs from another only in case, and whole numbers that a `DOUBLE` rounds |
+
+None of the column names needs quotes in a query over the list. `null` is a keyword, so the column is `nulls`.
+
+- **A note on dates names no format.** For texts that look like dates or times in a form that quern does not read, it
+  says so and names `strptime(due, '…')`, as the warning `compared-as-text` does. It does not choose a format,
+  because `01/02/2026` does not say which part is the month.
+- **A cell is short.** Claude Code shows only the start of an output of more than about 30,000 characters. A text in a
+  cell has at most 40 characters, and the values of a place about 400. The values are all there if they fit and are 5
+  or fewer, or occur twice or more on average. A place counts up to 10,000 different values, and then says
+  `over 10000 different`. The number of rows has no limit, because a place that is left out would be taken for one
+  that does not exist. The package comment of [`describe.go`](../internal/describe/describe.go) has the rules.
+- **On stderr** are the lines of a query, with two changes. The line with the counts is
+  `places: 29 (read 1391 rows)`: the rows of the list, one for each place, and the rows of the input, in other words
+  than those of a query so that neither is taken for the other. And the next steps of `output:` and of the warning
+  `clipped` are those of `--describe`: to describe a place inside the rows, or to leave out `--short`. An input without
+  bytes or with only `null` has its warning, `input-empty` or `input-null`, and an empty array lists nothing without
+  one. No line names the time zone, because nothing in the list depends on it.
+- **An input that is too large** stops with `input-too-large` as a query does. `--describe` keeps every column, so the
+  hint is to name the place of the rows, to keep fewer rows before the pipe, or to run a query that leaves out the
+  column that takes the most: `quern "select * exclude (body) from stdin"`.
+- It does not change a result, so it is not on [the list of differences](duckdb-differences.md).
+
+Measured on 2026-12-23, after the input is read: a task board of 1,557 rows gives a list of 3,900 characters in
+0.01 s, and an array of 100 MB with the same keys (416,741 rows) one of 1,100 characters in 0.20 s.
+
+With [`--schema`](#schema), the list will also have the values that `enum` allows, and the keywords that quern does not
+check.
 
 ## Errors
 

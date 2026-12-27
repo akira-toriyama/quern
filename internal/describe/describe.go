@@ -32,8 +32,11 @@
 //     each with how often it is there. The most frequent is first: 'done' (12).
 //     Lists and objects are not values here. The next section says what is cut.
 //   - note: what the type does not say and the next query may depend on: the
-//     format of a date, why a column of dates is text, which types are mixed, a
-//     key that differs only in case, and whole numbers that a DOUBLE rounded.
+//     format of a date, why a column of dates or times is text, which types are
+//     mixed, a key that differs only in case, and whole numbers that a DOUBLE
+//     rounded. Where texts look like dates or times in a form that is not read,
+//     it names strptime and no format, because 01/02/2026 does not say which
+//     part is the month.
 //
 // None of the column names needs quotes in a query over the list.
 //

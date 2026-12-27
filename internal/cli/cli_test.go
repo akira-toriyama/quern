@@ -109,7 +109,7 @@ func TestExecute_Errors(t *testing.T) {
 		},
 		{
 			name: "unknown flag", args: []string{"--yaml"}, wantCode: codeRejected,
-			want: errorBody{Kind: diag.Usage, Exit: codeRejected, Message: "quern has no flag --yaml: it has --json, --short, --help and --version", Hint: "quern --help"},
+			want: errorBody{Kind: diag.Usage, Exit: codeRejected, Message: "quern has no flag --yaml: it has --json, --short, --describe, --help and --version", Hint: "quern --help"},
 		},
 		{
 			name: "a query without quotes", args: []string{"select", "id", "from", "stdin", "where", "priority", "=", "-1"}, wantCode: codeRejected,

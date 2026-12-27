@@ -20,7 +20,11 @@ The result goes to stdout, and the line with the number of rows to stderr. NULL 
 quern "select id from stdin where 'web' = any(tags)" < tasks.json       # the rows whose array has a value
 quern --json "select id, tags[1] as first_tag from stdin" < tasks.json  # JSON, for the next command
 gh api repos/cli/cli/actions/runs | quern "select id, name from stdin.workflow_runs limit 5"  # rows inside an object
+quern --describe < tasks.json                                           # each column, its type and its values
 ```
+
+`quern --describe` lists every column and every place inside one before a query is written: its type, how many values
+are missing, null or empty, the values that are there, and a note where the type alone would mislead.
 
 ## What quern stands for
 
@@ -66,6 +70,7 @@ are not the same:
 ## When quern fits
 
 - Use quern to pick, filter, sort and count values in JSON whose keys you know, such as the output of `gh --json`.
+  `quern --describe` shows the keys of JSON that you do not know yet.
 - Use `jq` to search JSON whose shape you do not know, to change one part of a document, or to build nested JSON.
 - Use DuckDB for SQL that quern cannot run, for files, and for inputs that do not fit into memory.
 
