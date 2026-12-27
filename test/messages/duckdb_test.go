@@ -47,3 +47,48 @@ func TestSuggestions_haveTheAnswerOfDuckDB(t *testing.T) {
 		}
 	}
 }
+
+// The query that an error that a value does not convert stops DuckDB too, and
+// the query of its hint has the answer that DuckDB gives to it.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestConversionHints_haveTheAnswerOfDuckDB(t *testing.T) {
+	db := oracle.Open(t)
+	files, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		for _, c := range file.Cases {
+			if c.Error.Kind != "conversion" || c.Error.Hint == "" {
+				continue
+			}
+			t.Run(c.Name, func(t *testing.T) {
+				input := string(file.Inputs[c.Input])
+				query := oracle.Query{JSON: input, SQL: c.SQL}
+				duck, err := db.Run(t.Context(), query)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if duck.Err == "" {
+					t.Errorf("DuckDB runs %s\n%s", c.SQL, db.Command(query))
+				}
+				sql, err := suggested(c.Error.Hint)
+				if err != nil {
+					t.Fatal(err)
+				}
+				query.SQL = sql
+				if duck, err = db.Run(t.Context(), query); err != nil {
+					t.Fatal(err)
+				}
+				if duck.Err != "" {
+					t.Fatalf("DuckDB does not run the hint %s: %s", sql, duck.Err)
+				}
+				got := compare.Quern(strings.NewReader(input), sql)
+				if problem := compare.Results(duck, got, strings.Contains(sql, "order by")); problem != "" {
+					t.Errorf("%s\n%s\n%s", sql, problem, db.Command(query))
+				}
+			})
+		}
+	}
+}

@@ -79,6 +79,46 @@
       }
     },
     {
+      "name": "cast-that-the-query-groups-by",
+      "input": "texts",
+      "sql": "select price::double as p, count(*) as n from stdin group by price::double",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of the input: in price, the string 'n/a' cannot be converted to DOUBLE",
+        "hint": "select try_cast(price as double) as p, count(*) as n from stdin group by try_cast(price as double)"
+      }
+    },
+    {
+      "name": "cast-that-the-query-groups-by-in-an-order-and-having",
+      "input": "texts",
+      "sql": "select count(*) as n from stdin group by price::double having price::double > 1 or count(*) > 1 order by price::double",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of the input: in price, the string 'n/a' cannot be converted to DOUBLE",
+        "hint": "select count(*) as n from stdin group by try_cast(price as double) having try_cast(price as double) > 1 or count(*) > 1 order by try_cast(price as double)"
+      }
+    },
+    {
+      "name": "cast-in-an-aggregate-written-again",
+      "input": "texts",
+      "sql": "select flag, max(price::double) as top from stdin group by flag order by max(price::double)",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of the input: in price, the string 'n/a' cannot be converted to DOUBLE",
+        "hint": "select flag, max(try_cast(price as double)) as top from stdin group by flag order by max(try_cast(price as double))"
+      }
+    },
+    {
+      "name": "cast-of-a-column-named-two-ways",
+      "input": "texts",
+      "sql": "select id, price::double as p from stdin where stdin.price::double > 1",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of the input: in stdin.price, the string 'n/a' cannot be converted to DOUBLE",
+        "hint": "select id, try_cast(price as double) as p from stdin where try_cast(stdin.price as double) > 1"
+      }
+    },
+    {
       "name": "cast-to-a-date",
       "input": "texts",
       "sql": "select day::date from stdin",

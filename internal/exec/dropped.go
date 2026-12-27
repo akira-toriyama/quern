@@ -1027,7 +1027,7 @@ func (d *drops) operands(t *test) (diag.Span, string, plan.Expr) {
 	if !ok || len(edits) == 0 {
 		return at, "", nil
 	}
-	return at, d.spliced(at, edits), as
+	return at, d.c.spliced(at, edits), as
 }
 
 // inner is the test with coalesce around each column, field or element that is
@@ -1061,7 +1061,7 @@ func (d *drops) inner(t *test) (diag.Span, string, plan.Expr) {
 		}
 		return rebuilt(e, fill)
 	}
-	return at, d.spliced(at, edits), fill(t.expr)
+	return at, d.c.spliced(at, edits), fill(t.expr)
 }
 
 // coalesced returns `coalesce(x, literal)` as the binder makes it, for the x that
@@ -1116,27 +1116,6 @@ func coalesced(e plan.Expr) (plan.Expr, string) {
 		return nil, ""
 	}
 	return out, literal
-}
-
-// An edit is another text for a part of the query.
-type edit struct {
-	at   diag.Span
-	text string
-}
-
-// spliced returns the text at a span with the edits made, which are inside it and
-// do not overlap.
-func (d *drops) spliced(at diag.Span, edits []edit) string {
-	slices.SortStableFunc(edits, func(a, b edit) int { return a.at.Offset - b.at.Offset })
-	var b strings.Builder
-	from := at.Offset
-	for _, e := range edits {
-		b.WriteString(d.c.text(diag.Span{Offset: from, Length: e.at.Offset - from}))
-		b.WriteString(e.text)
-		from = e.at.End()
-	}
-	b.WriteString(d.c.text(diag.Span{Offset: from, Length: at.End() - from}))
-	return b.String()
 }
 
 // right reports whether the first fix of a test keeps the promises of
@@ -1245,7 +1224,7 @@ func (d *drops) warnings(clause string, of among, rows [][]value.Value) []diag.W
 			Span:    &at,
 			Rows:    count,
 			Columns: unique(columns),
-			Hint:    d.spliced(at, edits),
+			Hint:    d.c.spliced(at, edits),
 		})
 	}
 	slices.SortStableFunc(out, func(a, b diag.Warning) int {
