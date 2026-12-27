@@ -134,6 +134,10 @@ type run struct {
 	// listAbove says that the query above this one computes its select list
 	// (plan.Scan.Whole), so the notices about the items are those of that query.
 	listAbove bool
+	// names are the plan.Scan.Names of the query in FROM whose select list this
+	// query computes. A notice speaks of such an expression by its name
+	// (compiler.pos).
+	names map[plan.Expr]diag.Span
 	// inside says that the run is a query inside an expression of another run
 	// (subquery.go), whose row an error names: its own rows are not named.
 	inside bool

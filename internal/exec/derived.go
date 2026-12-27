@@ -55,6 +55,7 @@ func (r *run) derived(n *plan.Scan) (rows, error) {
 		}
 	}
 	r.in, r.base, r.of = value.Table{Columns: n.Cols, Rows: vals, Zone: r.in.Zone}, base, "the input"
+	r.names = n.Names
 	if !traced {
 		r.base, r.of = nil, n.Table
 		if n.Table == unnamedQuery {
