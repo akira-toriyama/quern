@@ -71,6 +71,14 @@ func (q *query) inner() []*query {
 	return out
 }
 
+// computed is q without the queries of WITH that no query reads, which neither
+// program computes (unreadWith): no listed stop is in them.
+func (q *query) computed() *query {
+	read := *q
+	read.with = slices.DeleteFunc(slices.Clone(q.with), func(w *withQuery) bool { return !q.readsWith(w) })
+	return &read
+}
+
 // allInner returns the queries in q, at every depth.
 func (q *query) allInner() []*query {
 	var out []*query
@@ -188,7 +196,7 @@ func (c *Case) inside() string {
 // list that is empty in some rows alone, DuckDB computes it for no such row.
 func (q *query) emptyAsked() string {
 	diff := ""
-	q.each(func(n *node) bool {
+	q.computed().each(func(n *node) bool {
 		lq := n.subquery
 		if lq != nil && strings.HasSuffix(lq.unnest.duck, "([])") && !lq.where.all(func(m *node) bool { return m.fails == "" }) {
 			diff = lq.unnest.diff
@@ -201,7 +209,7 @@ func (q *query) emptyAsked() string {
 // innerFails reports that the select list of a query in FROM or of WITH holds a
 // conversion that fails.
 func (q *query) innerFails() bool {
-	return slices.ContainsFunc(q.allInner(), func(inner *query) bool {
+	return slices.ContainsFunc(q.computed().allInner(), func(inner *query) bool {
 		return slices.ContainsFunc(inner.items, func(it item) bool {
 			return !it.star && !it.expr.all(func(n *node) bool { return n.fails == "" })
 		})

@@ -253,18 +253,19 @@ func (q *query) through(n *node, note func(*node) bool) bool {
 }
 
 // andText is the part of the query in which an AND counts for D-029: the WHERE of
-// a query with groups, whose aliases WHERE cannot name, and else all of it.
+// a query with groups, whose aliases WHERE cannot name, and else all of it but a
+// query of WITH that no query reads.
 func (c *Case) andText() string {
 	if c.query.grouped {
 		return c.query.where.sql(anyLevel, false)
 	}
-	return c.SQL()
+	return c.write(c.query.computed(), false)
 }
 
 // innerAnd reports that a query in FROM or of WITH has a WHERE and an AND, which
 // counts for D-029 as one of the query does.
 func (c *Case) innerAnd() bool {
-	return slices.ContainsFunc(c.query.inner(), func(q *query) bool {
+	return slices.ContainsFunc(c.query.computed().inner(), func(q *query) bool {
 		return q.where != nil && strings.Contains(strings.ToLower(c.write(q, false)), " and ")
 	})
 }

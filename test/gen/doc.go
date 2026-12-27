@@ -220,7 +220,8 @@
 // conversion in the WHERE of a query inside an expression whose unnest DuckDB is
 // given as unnest([]) is D-009 or D-010, as the unnest is, when DuckDB alone
 // stops: DuckDB computes that WHERE, although there is no element. Over a list
-// that is empty in some rows alone, it does not compute it for those rows.
+// that is empty in some rows alone, it does not compute it for those rows. A
+// query of WITH that no query reads counts for none of these: neither computes it.
 //
 // # A list of queries
 //

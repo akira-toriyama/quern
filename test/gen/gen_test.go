@@ -706,6 +706,14 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 			t.Errorf("%s: listedStop(true) = %q for %s, want none", tc.name, got, c.SQL())
 		}
 	}
+	// A query of WITH that no query reads, with all of D-029, D-010 and D-023
+	// in it, counts for none: neither computes it.
+	unread := caseOf(bad(id))
+	unread.input.shape, unread.input.place = nested, []string{"tasks"}
+	unread.query.with = []*withQuery{{name: "base", query: &query{items: []item{{expr: bad(id), alias: "p"}}, where: and(is(id), exists(nc, bad(id)))}}}
+	if got := unread.listedStop(false); got != "" {
+		t.Errorf("a query of WITH that no query reads: listedStop(false) = %q for %s, want none", got, unread.SQL())
+	}
 }
 
 // unnests is the SQL of stage 3 that opens a list, and opensForms what unnestForms
