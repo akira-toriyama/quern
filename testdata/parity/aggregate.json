@@ -814,6 +814,12 @@
     "expect": "same"
   },
   {
+    "name": "order-by-alias-dot-a-group-in-another-case",
+    "input": [{"n": 1, "id": "b"}, {"n": 2, "id": "a"}, {"n": 3, "id": "c"}],
+    "sql": "select id from stdin where n > 0 group by id order by alias.ID desc",
+    "expect": "same"
+  },
+  {
     "name": "group-by-all-of-a-constant-makes-no-group",
     "input": [{"id": 1}, {"id": 2}, {"id": 3}],
     "sql": "select 1 as k from stdin group by all",
