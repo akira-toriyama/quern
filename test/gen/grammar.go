@@ -88,6 +88,9 @@ type maker struct {
 	// such queries are around what is made.
 	queries, opened, asked bool
 	nest                   int
+	// unnested is the list whose unnest in the select list GROUP BY names
+	// (asksTheUnnested), or nil.
+	unnested *node
 	// levels is how many queries are around the one that is made: 1 for a query
 	// in FROM or of WITH.
 	levels int

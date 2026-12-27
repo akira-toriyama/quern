@@ -552,7 +552,7 @@ func (g *maker) grouped(q *query) {
 				n, ok = g.aroundAKey()
 			}
 		}
-		if ok && (!n.asks() || !n.aliased() && !readsAnItem(n, q.items)) && !g.joinsAKey(n) {
+		if ok && (!n.asks() || !n.aliased() && !readsAnItem(n, q.items)) && !g.joinsAKey(n) && !g.asksTheUnnested(n) {
 			q.having = n
 		}
 		g.depth = 0
@@ -612,6 +612,29 @@ func asksAnAlias(n *node, items []item, isItem bool) bool {
 	}
 	return n.asksFor(respelled) ||
 		isItem && n.respelled() && slices.ContainsFunc(items, func(it item) bool { return !it.star && it.expr.asksFor([]string{n.reads}) })
+}
+
+// asksTheUnnested reports that a `= any(…)` in n, outside an aggregate, tests the
+// list whose unnest in the select list GROUP BY names: the same SQL for DuckDB.
+// DuckDB 2.0.1 reads `x = any(l)` as `x = any((select unnest(l)))`, takes that
+// unnest(l) for the key, and compares x with the element of the group alone:
+// `0 = any(l)` is false for the group of 1 of [1, 0] (measured in the select
+// list, HAVING and ORDER BY, with the key by its alias, by its number and as
+// itself). It compares with the whole list inside an aggregate, beside unlist(l),
+// with IN, and for another list, as a slice of l. It does so in WHERE too, and
+// beside an unnest of FROM, which the generator still makes. quern compares
+// with the whole list in each of these. No listed difference counts a wrong
+// answer of DuckDB, so the generator makes no such query (where DuckDB reads it
+// so: src/parser/peg/transformer/transform_expression.cpp).
+func (g *maker) asksTheUnnested(n *node) bool {
+	if g.unnested == nil || n.folds {
+		return false
+	}
+	if at := strings.Index(n.form, "= any({"); at >= 0 &&
+		strings.EqualFold(n.kids[n.form[at+7]-'0'].sql(anyLevel, true), g.unnested.sql(anyLevel, true)) {
+		return true
+	}
+	return slices.ContainsFunc(n.kids, g.asksTheUnnested)
 }
 
 // joinsAKey reports that a key of GROUP BY that is an AND or an OR is a side of
