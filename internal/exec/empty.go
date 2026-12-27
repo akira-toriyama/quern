@@ -122,7 +122,7 @@ func unmatched(r *run, unit string, filter *plan.Filter, rows [][]value.Value, k
 		return nil
 	}
 	s := &search{c: r.quiet(filter.Input), rows: rows, unit: unit}
-	conds := chain(filter.Cond, plan.And)
+	conds := s.c.sides(filter.Cond, plan.And)
 	counts := make([]int, len(conds))
 	for i, cond := range conds {
 		n, ok := s.count(cond)
@@ -153,11 +153,20 @@ func (r *run) quiet(input plan.Node) compiler {
 
 // chain returns the conditions that a run of ANDs or of ORs joins, in the order of
 // the query. The tree of a long run is as deep to the left as the run is long.
-func chain(e plan.Expr, op plan.LogicOp) []plan.Expr {
+func chain(e plan.Expr, op plan.LogicOp) []plan.Expr { return chainOf(e, op, nil) }
+
+// sides is chain for a notice: the column of a query in FROM is one condition,
+// whatever its expression is (pos).
+func (c compiler) sides(e plan.Expr, op plan.LogicOp) []plan.Expr {
+	return chainOf(e, op, c.isNamed)
+}
+
+// chainOf is chain, but an expression for which whole is true is one condition.
+func chainOf(e plan.Expr, op plan.LogicOp, whole func(plan.Expr) bool) []plan.Expr {
 	var rights []plan.Expr
 	for {
 		l, ok := e.(*plan.Logic)
-		if !ok || l.Op != op {
+		if !ok || l.Op != op || whole != nil && whole(e) {
 			break
 		}
 		rights = append(rights, l.Right)
@@ -165,7 +174,7 @@ func chain(e plan.Expr, op plan.LogicOp) []plan.Expr {
 	}
 	out := []plan.Expr{e}
 	for _, right := range slices.Backward(rights) {
-		out = append(out, chain(right, op)...)
+		out = append(out, chainOf(right, op, whole)...)
 	}
 	return out
 }
@@ -206,7 +215,7 @@ func (s *search) apart(whole plan.Expr, conds []plan.Expr, counts []int) diag.Wa
 	var parts, columns []string
 	for i, cond := range conds {
 		if i < most {
-			parts = append(parts, fmt.Sprintf("%s (%s)", s.c.quoted(cond.Pos()), many(counts[i], s.unit)))
+			parts = append(parts, fmt.Sprintf("%s (%s)", s.c.quoted(s.c.at(cond)), many(counts[i], s.unit)))
 		}
 		columns = append(columns, s.c.columns(cond)...)
 	}
@@ -218,7 +227,7 @@ func (s *search) apart(whole plan.Expr, conds []plan.Expr, counts []int) diag.Wa
 
 func (s *search) warning(cond plan.Expr, message string, columns []string) diag.Warning {
 	w := diag.Warning{Kind: diag.NoRowsMatched, Message: message, Columns: once(columns)}
-	if at := cond.Pos(); at.Length > 0 {
+	if at := s.c.at(cond); at.Length > 0 {
 		w.Span = &at
 	}
 	return w
@@ -238,10 +247,11 @@ func (s *search) missed(cond plan.Expr) diag.Warning {
 		// titles of 40 characters stay below it.
 		steps = 400_000_000
 	)
-	message := []string{"No " + s.unit + " matches " + s.c.quoted(cond.Pos()) + "."}
+	at, named := s.c.pos(cond)
+	message := []string{"No " + s.unit + " matches " + s.c.quoted(at) + "."}
 	subjects := s.subjects(cond)
 	if len(subjects) == 0 {
-		message[0] = "No " + s.unit + " matches " + s.c.quoted(cond.Pos()) + ", which is " + s.always(cond) + " whatever the " + s.unit + " is."
+		message[0] = "No " + s.unit + " matches " + s.c.quoted(at) + ", which is " + s.always(cond) + " whatever the " + s.unit + " is."
 	}
 	var about, candidates []string
 	var swaps []swap
@@ -272,13 +282,13 @@ func (s *search) missed(cond plan.Expr) diag.Warning {
 			swaps = append(swaps, found.swaps...)
 		}
 	}
-	if like, ok := cond.(*plan.Like); ok {
+	if like, ok := cond.(*plan.Like); ok && !named {
 		says, instead := s.ilike(like)
 		about, swaps = append(about, says...), append(swaps, instead...)
 	}
 	w := s.warning(cond, strings.Join(append(message, about...), " "), s.c.columns(cond))
 	w.Candidates = once(candidates)
-	w.Hint = s.c.swapped(cond.Pos(), swaps)
+	w.Hint = s.c.swapped(at, swaps)
 	return w
 }
 
@@ -348,8 +358,8 @@ func (s *search) subjects(cond plan.Expr) []*subject {
 		if foldable(compared) {
 			return
 		}
-		expr := written(compared)
-		name := s.c.quoted(expr.Pos())
+		expr := s.c.written(compared)
+		name := s.c.quoted(s.c.at(expr))
 		i := slices.IndexFunc(out, func(o *subject) bool { return o.name == name && o.elems == elems })
 		if i < 0 {
 			i = len(out)
@@ -367,9 +377,13 @@ func (s *search) subjects(cond plan.Expr) []*subject {
 	}
 	var look func(e plan.Expr, negated bool)
 	look = func(e plan.Expr, negated bool) {
+		if s.c.isNamed(e) {
+			add(e, false, false) // a column of a query in FROM, as the query sees it
+			return
+		}
 		switch e := e.(type) {
 		case *plan.Logic:
-			for _, side := range chain(e, e.Op) {
+			for _, side := range s.c.sides(e, e.Op) {
 				look(side, negated)
 			}
 		case *plan.Not:
@@ -429,13 +443,13 @@ func (s *search) subjects(cond plan.Expr) []*subject {
 }
 
 // written returns e without the casts that the query did not write.
-func written(e plan.Expr) plan.Expr {
+func (c compiler) written(e plan.Expr) plan.Expr {
 	for {
-		c, ok := e.(*plan.Cast)
-		if !ok || !c.Implicit {
+		cast, ok := e.(*plan.Cast)
+		if !ok || !cast.Implicit || c.isNamed(e) {
 			return e
 		}
-		e = c.X
+		e = cast.X
 	}
 }
 
@@ -699,7 +713,7 @@ func (s *search) nearText(t *valueCounts, w want, written string, alone bool, le
 		}
 		out := finding{says: []string{`quern prints NULL as \N.`}}
 		if isCompare {
-			out.swaps = []swap{{compare.Span, s.c.text(t.subject.expr.Pos()) + " is null"}}
+			out.swaps = []swap{{compare.Span, s.c.text(s.c.at(t.subject.expr)) + " is null"}}
 		}
 		return out, true
 	}
@@ -738,9 +752,9 @@ func (s *search) nearText(t *valueCounts, w want, written string, alone bool, le
 		return out, true
 	}
 	if pattern, ok := hint.Pattern(best); !ok {
-		out.swaps = []swap{{w.constant.Pos(), quote(best)}}
+		out.swaps = []swap{{s.c.at(w.constant), quote(best)}}
 	} else if isCompare {
-		out.swaps = []swap{{compare.Span, s.c.text(t.subject.expr.Pos()) + " like " + quote(pattern)}}
+		out.swaps = []swap{{compare.Span, s.c.text(s.c.at(t.subject.expr)) + " like " + quote(pattern)}}
 	}
 	return out, true
 }
@@ -780,7 +794,7 @@ func (s *search) ilike(e *plan.Like) (says []string, instead []swap) {
 	if !ok || n == 0 {
 		return nil, nil
 	}
-	before := s.c.text(diag.Span{Offset: e.Span.Offset, Length: e.Pattern.Pos().Offset - e.Span.Offset})
+	before := s.c.text(diag.Span{Offset: e.Span.Offset, Length: s.c.at(e.Pattern).Offset - e.Span.Offset})
 	if words := likeWord.FindAllStringIndex(before, -1); len(words) > 0 {
 		last := words[len(words)-1]
 		instead = []swap{{diag.Span{Offset: e.Span.Offset + last[0], Length: last[1] - last[0]}, "ilike"}}
@@ -829,23 +843,30 @@ func (c compiler) quoted(at diag.Span) string {
 // columns returns the places of the input that an expression reads: a column, or a
 // field or an element of one.
 func (c compiler) columns(e plan.Expr) []string {
-	if fromInput(e) {
-		if text := c.text(e.Pos()); text != "" {
+	if c.fromInput(e) {
+		if text := c.text(c.at(e)); text != "" {
 			return []string{text}
 		}
 		return nil
 	}
+	parts := operands(e)
+	if l, ok := e.(*plan.Logic); ok {
+		parts = c.sides(e, l.Op)
+	}
 	var out []string
-	for _, operand := range operands(e) {
+	for _, operand := range parts {
 		out = append(out, c.columns(operand)...)
 	}
 	return out
 }
 
 // fromInput reports whether e is a column of the input, or a field or an element of
-// one.
-func fromInput(e plan.Expr) bool {
+// one. The column of a query in FROM is one, whatever its expression is (pos).
+func (c compiler) fromInput(e plan.Expr) bool {
 	for {
+		if c.isNamed(e) {
+			return true
+		}
 		switch x := e.(type) {
 		case *plan.Column:
 			return true

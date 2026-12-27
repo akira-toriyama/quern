@@ -93,7 +93,6 @@ func (f *facts) groupNameOf(vals []value.Value, row int) string {
 		return "the group of no row"
 	}
 	c := f.run.quiet(f.agg.Input)
-	names := namesOf(f.agg.Input)
 	var parts []string
 	for _, g := range f.agg.Groups {
 		eval, err := c.compile(g)
@@ -104,7 +103,7 @@ func (f *facts) groupNameOf(vals []value.Value, row int) string {
 		if err != nil {
 			return "the group of " + f.run.rowName(row)
 		}
-		at, _ := posIn(names, g)
+		at := c.at(g)
 		if v.IsNull() {
 			parts = append(parts, c.quoted(at)+" is NULL")
 			continue
@@ -183,7 +182,7 @@ func droppedByNull(r *run, clause string, of among, filter *plan.Filter, rows []
 	}
 	quiet := *r // as in facts.eval
 	quiet.zone = &value.Zone{Loc: r.zone.Loc}
-	d := &drops{c: compiler{run: &quiet, width: len(filter.Input.Columns())}, groups: map[string]*lost{}, names: namesOf(filter.Input)}
+	d := &drops{c: compiler{run: &quiet, width: len(filter.Input.Columns())}, groups: map[string]*lost{}}
 	at, named := d.pos(filter.Cond)
 	root, err := d.part(filter.Cond, at, !named, spot{place: split})
 	if err != nil {
@@ -219,9 +218,6 @@ type drops struct {
 	c     compiler
 	root  *part
 	tests []*test
-	// names are the names of the expressions that the condition reads of a query
-	// in FROM (plan.Scan.Names).
-	names map[plan.Expr]diag.Span
 	// groups are the rows that count, together where the same tests would keep
 	// them. The key names those tests.
 	groups map[string]*lost
@@ -420,38 +416,9 @@ func within(at, whole diag.Span) bool {
 	return at.Length > 0 && at.Offset >= whole.Offset && at.End() <= whole.End()
 }
 
-// pos returns where the query has e, and whether that is a name that stands for
-// it: the name of a column of a query in FROM whose select list the outer query
-// computes (plan.Scan.Names). A notice treats such an expression as the column
-// that the outer query sees.
-func (d *drops) pos(e plan.Expr) (at diag.Span, named bool) {
-	return posIn(d.names, e)
-}
-
-// posIn is drops.pos with the names of a scan (namesOf).
-func posIn(names map[plan.Expr]diag.Span, e plan.Expr) (at diag.Span, named bool) {
-	if at, named = names[e]; named {
-		return at, true
-	}
-	return e.Pos(), false
-}
-
-// namesOf returns the names of the scan below n, over which a condition stands
-// (plan.Scan.Names).
-func namesOf(n plan.Node) map[plan.Expr]diag.Span {
-	for {
-		switch x := n.(type) {
-		case *plan.Scan:
-			return x.Names
-		case *plan.Filter:
-			n = x.Input
-		case *plan.Unnest:
-			n = x.Input
-		default:
-			return nil
-		}
-	}
-}
+// pos is compiler.pos: the column of a query in FROM is a column of the outer
+// query here, as a place.
+func (d *drops) pos(e plan.Expr) (at diag.Span, named bool) { return d.c.pos(e) }
 
 // An alias has the span of what it stands for, in the select list. These find the
 // alias itself as the first or the last name in a text.
