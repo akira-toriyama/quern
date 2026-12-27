@@ -140,14 +140,17 @@ func (c *Case) listedStop(quern bool) string {
 // sides, or that a side of HAVING reads keys of GROUP BY beside a WHERE. quern
 // tests such a side on the rows, as one side of an AND with the WHERE, and the
 // sides of HAVING one after another, and stops at the first that is false (D-029).
-// DuckDB puts such a side into the AND of the WHERE as well, also one that it
-// makes of `not (a or b)` (havingSides).
+// DuckDB puts such a side into the AND of the WHERE as well, and also one that it
+// makes of `not (a or b)` (havingSides). quern computes that one for the groups,
+// after the whole WHERE, so it counts only if it holds a conversion that fails
+// (failsOnKeys): DuckDB computes that also for a row that the WHERE drops.
 func (q *query) andInHaving() bool {
 	if q.having == nil {
 		return false
 	}
 	and := len(sides(q.having)) > 1
-	return and || q.where != nil && slices.ContainsFunc(q.havingSides(), q.readsKeysAlone)
+	return and || q.where != nil && (slices.ContainsFunc(sides(q.having), q.readsKeysAlone) ||
+		slices.ContainsFunc(q.havingSides(), q.failsOnKeys))
 }
 
 // beforeTheUnnest reports that a conversion fails in a side of an AND at the top
@@ -250,7 +253,11 @@ func (q *query) filters(side *node) []*node {
 // failsAboveTheKeys reports that a conversion that fails is in n where HAVING
 // computes it: outside the keys of GROUP BY, which DuckDB computes below the
 // groups, and binds HAVING to where it names them as they are or by the alias of
-// their item. An alias of another item stands for its expression.
+// their item. An alias of another item stands for its expression. DuckDB leaves
+// `not (a or b)` as it is also for a cast that can throw and does not fail here,
+// as `max(n)::int` (measured), which filters splits: DuckDB then computes the
+// side above the groups, as quern does, and a count by such a side could list a
+// stop at another part of the query.
 func (q *query) failsAboveTheKeys(n *node) bool {
 	switch {
 	case q.isKey(n):

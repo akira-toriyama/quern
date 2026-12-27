@@ -90,7 +90,9 @@
 // stops, it is:
 //
 //   - a listed difference for D-029 (only DuckDB stops, and the query has an AND
-//     in its WHERE or its HAVING, or a HAVING that reads keys beside a WHERE),
+//     in its WHERE or its HAVING, or a HAVING that reads keys beside a WHERE,
+//     or a side of HAVING beside a WHERE that reads keys and holds the
+//     conversion),
 //     for D-038 (only quern stops, and the value of an IN is an element of its
 //     list after the conversion) and for D-049 (only DuckDB stops, and the value
 //     of an IN with the conversion in its list is null in every row, in an

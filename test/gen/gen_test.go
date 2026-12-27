@@ -739,7 +739,9 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 // alone, in a query that groups by an unnest of the select list (D-049), and at
 // one in a side that DuckDB makes of `not (a or b)`, there and beside unnest([])
 // (D-010) and beside a WHERE (D-029). A NOT whose OR converts outside the keys
-// stays one side, and so does a NOT of an AND: such a query stays to fix.
+// stays one side, and so does a NOT of an AND: such a query stays to fix. So
+// does one beside a WHERE whose side converts nothing: quern computes the WHERE
+// for every row there.
 func TestListedStop_HavingSides(t *testing.T) {
 	truth := scalar(kBool)
 	place := func(form, key string, k kind) *node {
@@ -806,6 +808,7 @@ func TestListedStop_HavingSides(t *testing.T) {
 		{"not (a or b) beside unnest([])", nil, not(or(many, flag)), []groupKey{byKey}, []*opened{empty}, "D-010"},
 		{"not (a or b) that converts outside the keys beside unnest([])", nil, not(or(many, bad(s))), []groupKey{byS}, []*opened{empty}, ""},
 		{"not (a or b) beside a WHERE", is(s), not(or(many, bad(s))), []groupKey{byKey}, nil, "D-029"},
+		{"not (a or b) whose b converts nothing beside a WHERE", is(s), not(or(many, is(s))), []groupKey{byS}, nil, ""},
 		{"not (a and b) beside a WHERE", is(s), not(and(many, bad(s))), []groupKey{byKey}, nil, ""},
 	}
 	for _, tc := range cases {
