@@ -139,12 +139,23 @@ var logicOps = map[ast.BinaryOp]plan.LogicOp{ast.OpAnd: plan.And, ast.OpOr: plan
 // logic binds AND and OR. The parser makes a run of them a tree that is as deep
 // to the left as the run is long, so this goes down the left sides in a loop:
 // a WHERE of 100,000 conditions is bound without a call for each.
+//
+// Above the groups, the loop stops at a left side that the query groups by, if it
+// is an AND below an OR or an OR below an AND: DuckDB looks up each side of a run
+// among the groups, and after `group by a = 1 or b = 2` finds the group in `(a = 1
+// or b = 2) and count(*) > 0`. A left side below the same one is a part of the run
+// (sidesOf), which neither looks up: both refuse `(a = 1 or b = 2) or count(*) >
+// 0` there.
 func (b *binder) logic(e *ast.Binary) (plan.Expr, error) {
 	var chain []*ast.Binary
 	var first ast.Expr = e
+	above := b.agg != nil && b.agg.above
 	for {
 		link, ok := first.(*ast.Binary)
 		if !ok || logicOps[link.Op] == 0 {
+			break
+		}
+		if above && link != e && link.Op != chain[len(chain)-1].Op && b.groupOf(link) >= 0 {
 			break
 		}
 		chain = append(chain, link)

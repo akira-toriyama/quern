@@ -788,5 +788,97 @@
     "sql": "select o.a, count(*) as n from stdin group by o.a order by a",
     "expect": "same",
     "error": "column-not-found"
+  },
+  {
+    "name": "group-by-all-of-a-constant-makes-no-group",
+    "input": [{"id": 1}, {"id": 2}, {"id": 3}],
+    "sql": "select 1 as k from stdin group by all",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-all-of-null-makes-no-group",
+    "input": [{"id": 1}, {"id": 2}, {"id": 3}],
+    "sql": "select null as k from stdin group by all",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-all-of-an-alias-of-a-constant",
+    "input": [{"id": 1}, {"id": 2}, {"id": 3}],
+    "sql": "select 1 as k, k = 1 as j from stdin group by all",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-all-of-a-constant-and-order-by",
+    "input": [{"id": 1}, {"id": 2}, {"id": 3}],
+    "sql": "select 'x' as k from stdin group by all order by id desc limit 2",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-all-of-a-constant-and-an-aggregate",
+    "input": [{"id": 1}, {"id": 2}, {"id": 3}],
+    "sql": "select null as k, count(*) as c from stdin where id > 9 group by all",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-all-of-a-constant-and-having",
+    "input": [{"id": 1}, {"id": 2}, {"id": 3}],
+    "sql": "select 1 as k from stdin group by all having count(*) > 2",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-all-of-a-constant-and-order-by-an-aggregate",
+    "input": [{"id": 1}, {"id": 2}, {"id": 3}],
+    "sql": "select 1 as k from stdin group by all order by count(*)",
+    "expect": "same"
+  },
+  {
+    "name": "a-key-that-is-an-or-below-an-and",
+    "input": [{"a": 1, "b": 2}, {"a": 3, "b": 5}, {"a": 1, "b": 5}],
+    "sql": "select (a = 1 or b = 2) and count(*) > 1 as x from stdin group by a = 1 or b = 2",
+    "expect": "same"
+  },
+  {
+    "name": "a-key-that-is-an-and-below-an-or",
+    "input": [{"a": 1, "b": 2}, {"a": 3, "b": 5}, {"a": 1, "b": 5}],
+    "sql": "select a = 1 and b = 2 or count(*) > 1 as x from stdin group by a = 1 and b = 2",
+    "expect": "same"
+  },
+  {
+    "name": "order-by-a-key-that-is-an-or-below-an-and",
+    "input": [{"a": 1, "b": 2}, {"a": 3, "b": 5}, {"a": 1, "b": 5}],
+    "sql": "select count(*) as c from stdin group by a = 1 or b = 2 order by (a = 1 or b = 2) and count(*) > 0",
+    "expect": "same"
+  },
+  {
+    "name": "a-key-that-is-an-or-in-a-run-of-or",
+    "input": [{"a": 1, "b": 2}, {"a": 3, "b": 5}, {"a": 1, "b": 5}],
+    "sql": "select count(*) as c from stdin group by a = 1 or b = 2 having (a = 1 or b = 2) or count(*) > 5",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "a-key-that-is-a-run-in-other-parentheses",
+    "input": [{"a": 1, "b": 2}, {"a": 3, "b": 5}, {"a": 1, "b": 5}],
+    "sql": "select a = 1 or b = 2 or a = 3 as x, count(*) as c from stdin group by a = 1 or (b = 2 or a = 3)",
+    "expect": "same"
+  },
+  {
+    "name": "having-that-is-a-key-that-is-an-and",
+    "input": [{"id": 1, "g": "a"}, {"id": 2, "g": "a"}, {"id": 3, "g": "b"}],
+    "sql": "select count(*) as c from stdin group by g = 'a' and id < 3 having g = 'a' and id < 3",
+    "expect": "same"
+  },
+  {
+    "name": "having-in-parentheses-that-is-a-key",
+    "input": [{"id": 1, "g": "a"}, {"id": 2, "g": "a"}, {"id": 3, "g": "b"}],
+    "sql": "select count(*) as c from stdin group by g = 'a' and id < 3 having (g = 'a' and id < 3)",
+    "expect": "same"
+  },
+  {
+    "name": "having-a-key-that-is-an-and-in-a-run-of-and",
+    "input": [{"id": 1, "g": "a"}, {"id": 2, "g": "a"}, {"id": 3, "g": "b"}],
+    "sql": "select count(*) as c from stdin group by g = 'a' and id < 3 having (g = 'a' and id < 3) and count(*) > 1",
+    "expect": "same",
+    "error": "sql-syntax"
   }
 ]
