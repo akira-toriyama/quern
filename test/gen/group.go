@@ -632,12 +632,14 @@ func (g *maker) joinsAKey(n *node) bool {
 // isKey reports that n is written as a key of GROUP BY, also in parentheses that
 // it does not need: condition puts some nodes in them, which is a copy.
 func (g *maker) isKey(n *node) bool {
-	bare := func(n *node) string {
-		plain := *n
-		plain.extra = false
-		return plain.sql(anyLevel, false)
-	}
-	return slices.ContainsFunc(g.keys, func(k operand) bool { return k.node == n || bare(k.node) == bare(n) })
+	return slices.ContainsFunc(g.keys, func(k operand) bool { return k.node == n || plainSQL(k.node) == plainSQL(n) })
+}
+
+// plainSQL is the SQL of n without the parentheses that it does not need.
+func plainSQL(n *node) string {
+	plain := *n
+	plain.extra = false
+	return plain.sql(anyLevel, false)
 }
 
 // logicalKey returns a key of GROUP BY that is an AND or an OR.

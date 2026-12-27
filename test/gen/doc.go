@@ -90,17 +90,25 @@
 // stops, it is:
 //
 //   - a listed difference for D-029 (only DuckDB stops, and the query has an AND
-//     in its WHERE or its HAVING, or a HAVING that reads keys beside a WHERE),
+//     in its WHERE or its HAVING, or a HAVING that reads keys beside a WHERE,
+//     or a side of HAVING beside a WHERE that reads keys and holds the
+//     conversion),
 //     for D-038 (only quern stops, and the value of an IN is an element of its
 //     list after the conversion) and for D-049 (only DuckDB stops, and the value
 //     of an IN with the conversion in its list is null in every row, in an
 //     aggregate or a key, or the conversion is in a side of an AND at the top of
-//     WHERE that reads no column of the last unnest of FROM). A column of an
-//     unnest that DuckDB is given as unnest([]) counts as none there: DuckDB
-//     knows that it is NULL. Beside the first one with no outer join, after the
-//     last unnest that DuckDB is given as it is, a side of HAVING that reads keys
-//     alone is D-009 or D-010, whichever gives DuckDB unnest([]): DuckDB computes
-//     the side before it, and refuses the SQL of quern;
+//     WHERE that reads no column of the last unnest of FROM, or in a side of
+//     HAVING that reads other keys alone in a query that groups by an unnest of
+//     the select list). A column of an unnest that DuckDB is given as unnest([])
+//     counts as none there: DuckDB knows that it is NULL. Beside the first one
+//     with no outer join, after the last unnest that DuckDB is given as it is, a
+//     side of HAVING that reads keys alone is D-009 or D-010, whichever gives
+//     DuckDB unnest([]): DuckDB computes the side before it, and refuses the SQL
+//     of quern. A side of HAVING is one of an AND at its top, or `not b` of
+//     `not (a or b)`, which DuckDB writes as `not a and not b` where no
+//     conversion that fails is in a or b outside the keys. A query of WITH that
+//     no query reads holds no listed stop and no listed difference: neither
+//     program computes it;
 //   - "to fix" if only DuckDB stops in any other form. Nothing says that the
 //     answer of quern is right there, and a quern that left a conversion out
 //     would give one;

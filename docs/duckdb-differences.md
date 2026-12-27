@@ -63,7 +63,7 @@ A different result is a **change**. Look at those first.
 | [D-046](#d-046-a-column-name-in-single-quotes-is-an-error) | A column name in single quotes is an error in a condition | stop | you write `'lane' = 'ready'` |
 | [D-047](#d-047-a-date-is-not-looked-for-among-values-that-mix-types) | A date or a time is not looked for among values that mix types | stop | you write `due = any(marks)`, and `marks` holds `["2026-12-16",1]` |
 | [D-048](#d-048-a-_-between-digits-never-counts-as-a-digit) | A `_` between the digits of a number never counts as a digit | change, add | a text such as `'123456789012345678901_2'` or `'93.85371564_5'` becomes a `DOUBLE` |
-| [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb) | A conversion that DuckDB computes ahead stops only DuckDB, and one after `offset` only quern | add, stop | a conversion fails in an item written twice, in a long list after `in` or one inside an aggregate, in `= any`, in a `where` beside an unnest, or near the rows that a `limit` of 8192 or more keeps |
+| [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb) | A conversion that DuckDB computes ahead stops only DuckDB, and one after `offset` only quern | add, stop | a conversion fails in an item written twice, in a long list after `in` or one inside an aggregate, in `= any`, in a `where` beside an unnest or a `having` beside a `group by` of one, or near the rows that a `limit` of 8192 or more keeps |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -1454,7 +1454,8 @@ quern   [{"id":"b","d":93.853715645}]
 ## D-049 A conversion that DuckDB computes ahead stops only DuckDB
 
 - Kind: add, stop
-- Date: 2026-12-26, and 2026-12-27 for a list after `in` inside an aggregate and for a `where` beside an unnest
+- Date: 2026-12-26, and 2026-12-27 for a list after `in` inside an aggregate, for a `where` beside an unnest and for a
+  `having` beside a `group by` of an unnest
 - Reason: in a few forms, DuckDB computes a part of the query for more rows or more elements than the result needs, and
   stops if a conversion fails there. In these forms quern computes a part only where the result needs it, and gives the
   result that DuckDB gives with `try_cast`. Where both give a result, it has the same rows.
@@ -1481,6 +1482,12 @@ quern   [{"id":"b","d":93.853715645}]
 - A side of an `and` at the top of `where` that reads no column of the last unnest of `from`. DuckDB computes it before
   that unnest, also for a row that the unnest leaves out, as a row whose list is empty. quern computes it for the rows
   that the unnest gives.
+- A side of `having` that reads only what the query groups by, beside an unnest of the select list that `group by`
+  names, as `x > '2000-01-01'` in `select s::date as x from stdin group by unnest(c), s::date having x > '2000-01-01'`.
+  DuckDB computes the side and the keys that it reads before that unnest, also for a row that the unnest leaves out, as
+  a row whose list is null. quern computes them for the groups, which hold no such row. A side is one of an `and` at the
+  top of `having`, or `not b` of `not (a or b)` if `a or b` converts nothing outside the keys, as
+  `not (count(*) > 5 or x < '2000-01-01')`: DuckDB writes it as `not a and not b` there.
 - A `limit` of 8192 or more without `offset`. DuckDB computes the select list for blocks of 2,048 rows until it has the
   last row that it needs, so a row after that one in the same block stops it. quern gives the rows that the `limit`
   keeps. With an `offset` it is the other way round (stop): DuckDB computes the rows that `offset` skips and the block
@@ -1518,6 +1525,14 @@ quern   [{"id":"r2","q":"c"}]
 query   select id, p, q from stdin, unnest(tags) as u(p), unnest(more) as w(q) where p = 'z' or x::date > '2026-01-01'
 DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
 quern   [{"id":"r2","p":"b","q":"c"}]
+
+input   [{"id":1,"c":["x"],"s":"2026-01-01"},{"id":2,"c":null,"s":"no"}]
+query   select s::date as x from stdin group by unnest(c), s::date having x > '2000-01-01'
+DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column s
+quern   [{"x":"2026-01-01"}]
+query   select count(*) as n from stdin group by unnest(c), s::date having not (count(*) > 5 or s::date < '2000-01-01')
+DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column s
+quern   [{"n":1}]
 
 input   $ jq -cn '[range(1; 8195) | {id: ., x: (if . == 8194 then "no" else "2026-01-01" end)}]'
 query   select id, x::date as d from stdin limit 8193
