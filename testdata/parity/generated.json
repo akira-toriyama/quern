@@ -146,5 +146,29 @@
     "sql": "select id from stdin where list_contains(marks, day)",
     "expect": "differs: D-047",
     "error": "type-mismatch"
+  },
+  {
+    "name": "limit-0-and-a-group-key-that-cannot-convert-the-first-row",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select arg_min(id, id) as \"from\" from stdin group by b::date is null order by b::date is null limit 0",
+    "expect": "same"
+  },
+  {
+    "name": "limit-0-and-a-group-key-that-cannot-convert-the-first-row-arg-max",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select arg_max(id, id) filter (where id > 1) from stdin group by b::date limit 0 offset 1",
+    "expect": "same"
+  },
+  {
+    "name": "limit-0-and-a-group-key-that-cannot-convert-the-first-row-min-of-texts",
+    "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
+    "sql": "select min(b), max(b) from stdin group by b::date limit 0",
+    "expect": "same"
+  },
+  {
+    "name": "limit-0-and-a-group-key-that-cannot-convert-a-later-row",
+    "input": [{"id": 1, "b": "2026-01-08"}, {"id": 2, "b": null}, {"id": 3, "b": "no"}],
+    "sql": "select arg_max(id, id) from stdin group by b::date limit 0",
+    "expect": "same"
   }
 ]
