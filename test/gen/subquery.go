@@ -419,7 +419,7 @@ func (g *maker) withQueries(q *query) {
 		m.rows = m.scope
 		m.queries = m.stage >= 3
 		unread := &query{upper: chance(g.r, 0.2)}
-		n := m.unconverted(unreadWith)
+		n := m.unconverted(unreadWith, nil)
 		unread.items = []item{{expr: n, alias: oneOf(g.r, viewNames)}}
 		if chance(g.r, 0.4) {
 			unread.items = append(unread.items, item{star: true})
@@ -578,7 +578,7 @@ func (g *maker) viewItems(q *query) *view {
 	switch {
 	case chance(g.r, 0.3):
 		if s := v.fresh(g.r); s != "" {
-			n := g.unconverted(unreadColumn)
+			n := g.unconverted(unreadColumn, nil)
 			it := item{expr: n, alias: s}
 			c := column{name: s, duck: s, typ: n.typ, made: true, unknown: true}
 			if chance(g.r, 0.5) {
@@ -679,8 +679,9 @@ func (g *maker) viewItem(q *query, v *view) {
 }
 
 // unconverted is a conversion that fails in every row, or in the rows whose text
-// is no number, of the form form.
-func (g *maker) unconverted(form string) *node {
+// is no number, of the form form. In a query over lq, if lq is not nil, it reads
+// no text that the query does not see.
+func (g *maker) unconverted(form string, lq *listQuery) *node {
 	c := oneOf(g.r, []struct {
 		value, to string
 		kind      kind
@@ -691,7 +692,7 @@ func (g *maker) unconverted(form string) *node {
 	fails := leaf(scalar(c.kind), oneOf(g.r, []string{c.value + "::" + c.to, "cast(" + c.value + " as " + c.to + ")"}))
 	// DuckDB reads `user` in the select list of EXISTS as the user of the session.
 	if o, ok := g.find(func(o operand) bool {
-		return o.kind() == kText && o.node.place && o.column != "user" && len(contents(o.values)) > 0
+		return o.kind() == kText && o.node.place && o.column != "user" && (lq == nil || lq.sees(o)) && len(contents(o.values)) > 0
 	}); ok && chance(g.r, 0.4) {
 		fails = op(primaryLevel, scalar(kInt), "{0}::bigint", []int{primaryLevel}, o.node)
 	}
@@ -872,11 +873,8 @@ func (g *maker) overList() (*listQuery, bool) {
 	g.expand(operand{node: elem, values: elements(o.values, false), column: col}, 2, &scope)
 	lq.elem = scope[0]
 	if chance(g.r, 0.6) {
-		// DuckDB reads `user` in a query inside an expression as the user of the
-		// session, although the query around it has such a column (D-021), and
-		// unnest.unnest of an unnest of FROM without a name as the field unnest.
 		for _, p := range g.scope {
-			if !p.node.alias && p.column != col && p.column != "user" && p.column != "unnest" {
+			if lq.sees(p) {
 				scope = append(scope, p)
 			}
 		}
@@ -893,6 +891,16 @@ func (g *maker) overList() (*listQuery, bool) {
 	}
 	g.asked = true
 	return lq, true
+}
+
+// sees reports that the query reads a place of the row around it by its name. A
+// name of the query hides the place, and DuckDB reads `user` there as the user of
+// the session, although the row has such a column (D-021). A table of unnest
+// without a name has a column unnest, and so has one of `as e`. There quern reads
+// unnest.unnest.text of an unnest of FROM without a name as the field unnest of
+// that column, and so does DuckDB 2.0.1 in the select list, but not in WHERE.
+func (lq *listQuery) sees(p operand) bool {
+	return !p.node.alias && p.column != lq.column && p.column != "user" && p.column != "unnest"
 }
 
 // write writes the query with the select list, and sometimes with FROM first,
@@ -924,7 +932,7 @@ func (g *maker) exists() (*node, bool) {
 	var kids []*node
 	list := oneOf(g.r, []string{"1", "1", "1", "*", lq.elem.node.form})
 	if chance(g.r, 0.15) {
-		n := g.unconverted(existsList)
+		n := g.unconverted(existsList, lq)
 		kids = append(kids, n)
 		list = "{0}"
 	}

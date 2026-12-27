@@ -971,7 +971,7 @@ quern   [{"total":1}]
 ## D-029 An error in one side of `AND` counts only if the other side keeps the row
 
 - Kind: add, stop
-- Date: 2026-12-23, and 2026-12-27 for `HAVING`
+- Date: 2026-12-23, 2026-12-27 for `HAVING`, and 2026-12-28 for an `AND` that `HAVING` reads by an alias
 - Reason: one side of an `AND` often says which rows the other side can read, as in
   `kind = 'day' and v::date > '2026-01-01'`. DuckDB runs such a query for some forms of the other side and stops for
   others, in either order of the two sides. With the input below it runs if the other side is `id = 1`,
@@ -983,8 +983,11 @@ quern   [{"total":1}]
   that are no comparison and then the comparisons, each in the order in which they are written, and the first side
   that is false or NULL drops the group before a later one is computed. DuckDB tests them in an order that is close to
   this one and not the same, so either of the two can stop at a conversion for a group that the other drops.
-- It does not apply to an `AND` below `NOT` or in the select list, which stops as in DuckDB. An `OR` stops at the first
-  side that is true, as in DuckDB, except beside an `= any` that fails
+- It does not apply to an `AND` below `NOT` or in the select list, which stops as in DuckDB, but for an `AND` of the
+  select list that `HAVING` reads by its alias. DuckDB takes the sides of that `AND` for sides of `HAVING`. quern
+  computes it on each group as it is written, from the left, and the first side that is false or NULL drops the group
+  before a later one is computed. So either of the two can stop at a conversion for a group that the other drops.
+- An `OR` stops at the first side that is true, as in DuckDB, except beside an `= any` that fails
   ([D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb)).
 
 ```text
@@ -1001,6 +1004,12 @@ quern   [{"id":1}]
 query   select count(id) as n from stdin having n < 1 and 'zz'::date = date '2026-12-16'
 DuckDB  Conversion Error: invalid date field format: "zz", expected format is (YYYY-MM-DD)
 quern   []
+query   select id, count(*) > 1 and v::date > '2025-01-01' as ok from stdin group by id, v having ok
+DuckDB  Conversion Error: invalid date field format: "web", expected format is (YYYY-MM-DD) when casting from source column v
+quern   []
+query   select id, max(v)::date > '2000-01-01' and id = 1 as ok from stdin group by id having ok
+DuckDB  [{"id":1,"ok":true}]
+quern   error conversion
 ```
 
 ## D-030 A group that the pattern lacks, and the options `m` and `n`, are errors

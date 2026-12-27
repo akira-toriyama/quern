@@ -158,12 +158,13 @@ func (c *Case) listedStop(quern bool) string {
 // DuckDB puts such a side into the AND of the WHERE as well, and also one that it
 // makes of `not (a or b)` (havingSides). quern computes that one for the groups,
 // after the whole WHERE, so it counts only if it holds a conversion that fails
-// (failsOnKeys): DuckDB computes that also for a row that the WHERE drops.
+// (failsOnKeys): DuckDB computes that also for a row that the WHERE drops. An AND
+// that HAVING reads by the alias of an item counts too (unaliasedSides).
 func (q *query) andInHaving() bool {
 	if q.having == nil {
 		return false
 	}
-	and := len(sides(q.having)) > 1
+	and := len(q.unaliasedSides(q.having)) > 1
 	return and || q.where != nil && (slices.ContainsFunc(sides(q.having), q.readsKeysAlone) ||
 		slices.ContainsFunc(q.havingSides(), q.failsOnKeys))
 }
@@ -339,6 +340,25 @@ func (q *query) readsKeysAlone(side *node) bool {
 		return !n.folds && !n.opens
 	})
 	return reads && alone
+}
+
+// unaliasedSides are the sides of n, and in the place of one that is the alias of
+// an item, the sides of the item. DuckDB takes them for sides of HAVING, and
+// tests them in its own order, as it tests those of an AND that HAVING holds.
+// quern computes the item for each group as it is written, from the left, and
+// stops at its first side that is false (D-029, measured with DuckDB 2.0.1: of
+// `count(*) > 1 and v::date > '2025-01-01' as ok`, `having ok` stops DuckDB
+// alone where v is no date).
+func (q *query) unaliasedSides(n *node) []*node {
+	var out []*node
+	for _, side := range sides(n) {
+		if expr := q.aliasedBy(side); side.alias && expr != nil {
+			out = append(out, q.unaliasedSides(expr)...)
+		} else {
+			out = append(out, side)
+		}
+	}
+	return out
 }
 
 // sides are the sides of the run of ANDs at the top of n, which DuckDB tests as
@@ -542,7 +562,7 @@ func (g *maker) items(rules []rule[item], hide bool) []item {
 	var items []item
 	for range 1 + g.r.IntN(4) {
 		it, ok := choose(g, rules)
-		if !ok || g.grouping && !it.star && asksAnAlias(it.expr, items, false) {
+		if !ok || g.grouping && !it.star && (asksAnAlias(it.expr, items, false) || g.asksTheUnnested(it.expr)) {
 			continue
 		}
 		// An alias keeps DuckDB from naming the item by its key (asksAnAlias).
@@ -644,7 +664,7 @@ func (g *maker) order(items []item, last []*node, itemsOnly bool) []order {
 				return order{expr: n, value: n}, ok && !g.reads(n, g.hidden) && (!g.grouping || !n.asks() || !n.aliased()) && !g.joinsAKey(n)
 			}},
 		})
-		if ok && sortable(o.value) && (!itemsOnly || o.value.typ.kind != kMixed) && (!g.grouping || !asksAnAlias(o.expr, items, false)) {
+		if ok && sortable(o.value) && (!itemsOnly || o.value.typ.kind != kMixed) && (!g.grouping || !asksAnAlias(o.expr, items, false) && !g.asksTheUnnested(o.expr)) {
 			o.tail = g.direction()
 			keys = append(keys, o)
 		}
