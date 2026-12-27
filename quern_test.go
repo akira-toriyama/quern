@@ -495,6 +495,7 @@ func TestDescribe_NotAPlace(t *testing.T) {
 		{"tasks", "table-not-found", `table "tasks" not found: the input is the table stdin`, &diag.Span{Offset: 0, Length: 5}, "quern --describe stdin"},
 		{"main.stdin", "unsupported-syntax", "quern cannot read a schema in front of the table in this version: it has one table, stdin", &diag.Span{Offset: 0, Length: 10}, "quern --describe stdin"},
 		{"select id from stdin.tasks where id = 1", "usage", "quern --describe takes the place of the rows, as FROM writes it, and not a query", nil, "quern --describe stdin.tasks"},
+		{"select * from tasks", "usage", "quern --describe takes the place of the rows, as FROM writes it, and not a query", nil, "quern --describe stdin"},
 		{"stdin.tasks as t", "usage", `quern --describe takes the place of the rows, as FROM writes it, such as stdin.tasks, and "stdin.tasks as t" is not one`, &diag.Span{Offset: 11, Length: 5}, "quern --describe stdin.tasks"},
 		{"stdin where 1", "usage", `quern --describe takes the place of the rows, as FROM writes it, such as stdin.tasks, and "stdin where 1" is not one`, &diag.Span{Offset: 5, Length: 8}, "quern --describe stdin"},
 		{"tasks t", "usage", `quern --describe takes the place of the rows, as FROM writes it, such as stdin.tasks, and "tasks t" is not one`, &diag.Span{Offset: 5, Length: 2}, "quern --describe stdin"},

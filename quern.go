@@ -194,7 +194,7 @@ func described(at string) (*ast.Query, error) {
 	}
 	if q, err := parse.Parse(at); err == nil {
 		next := describeCommand(Input)
-		if q.From != nil {
+		if q.From != nil && value.EqualName(q.From.Name.Name, Input) {
 			next = describeCommand(fromText(q))
 		}
 		return nil, diag.Errorf(diag.Usage, "quern --describe takes the place of the rows, as FROM writes it, and not a query").WithHint(next)
