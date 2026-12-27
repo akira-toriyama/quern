@@ -16,10 +16,10 @@ import (
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
-// This file sees to it that the query in the hint of an error gets as far as the
-// query that came in did not: through the parser and the binder. A hint that
-// stops is worse than none. Each stage writes the hint for its own error and
-// cannot ask the stages after it, so the check is here, where they meet.
+// This file sees to it that the query in the hint of an error or of a warning
+// gets through the parser and the binder, also where the query that came in did
+// not. A hint that stops is worse than none. Each stage writes the hint for what
+// it found and cannot ask the other stages, so the check is here, where they meet.
 //
 // It runs nothing. A value of a row can still stop the query of a hint, as it can
 // stop any query.
@@ -166,9 +166,10 @@ func afterParse(err error, sql string, input io.Reader, opts Options, funcs *fn.
 	return out
 }
 
-// afterBind is suggestion for the error of the binder. The input is read
-// already, for the query that came in, so a hint that needs more of it is not
-// checked. The binder makes such a hint from what load found in the input.
+// afterBind is suggestion for the error of the binder, and for that of exec,
+// which a value of a row raises. The input is read already, for the query that
+// came in, so a hint that needs more of it is not checked. The binder makes such
+// a hint from what load found in the input.
 func afterBind(err error, in *loaded, funcs *fn.Table) error {
 	first, ok := errors.AsType[*diag.Error](err)
 	if !ok {
@@ -179,6 +180,26 @@ func afterBind(err error, in *loaded, funcs *fn.Table) error {
 		_, stop, known := again(sql)
 		return stop, known
 	})
+}
+
+// checkedHints leaves out the hint of each warning of exec in warnings whose query
+// stops in the parser or the binder: the query sql with the hint in the place of
+// the span of the warning. The warning stays, and so does its message: what it
+// says happened in this run.
+//
+// The hint of rows-dropped-by-unnest is a table for FROM, and no text for its
+// span, so it is left as it is, as is a hint without a span.
+func checkedHints(warnings []diag.Warning, sql string, again binding) []diag.Warning {
+	for i, w := range warnings {
+		if w.Hint == "" || isCommand(w.Hint) || w.Kind == diag.RowsDroppedByUnnest ||
+			w.Span == nil || w.Span.Offset < 0 || w.Span.Length < 0 || w.Span.End() > len(sql) {
+			continue
+		}
+		if _, stop, known := again(sql[:w.Span.Offset] + w.Hint + sql[w.Span.End():]); known && stop != nil {
+			warnings[i].Hint = ""
+		}
+	}
+	return warnings
 }
 
 // A binding reads and binds a query. known is false if it cannot tell whether
