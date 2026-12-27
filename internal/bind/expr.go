@@ -91,6 +91,8 @@ func (b *binder) operand(e ast.Expr) (plan.Expr, error) {
 		return b.in(e)
 	case *ast.InText:
 		return nil, b.inText(e)
+	case *ast.InList:
+		return b.inList(e)
 	case *ast.EqualsAny:
 		return b.equalsAny(e)
 	case *ast.Like:

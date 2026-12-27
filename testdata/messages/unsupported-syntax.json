@@ -491,49 +491,6 @@
       }
     },
     {
-      "name": "in-a-list",
-      "input": "tasks",
-      "sql": "select id from stdin where 'web' in tags",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot read IN without parentheses in this version: 'a' = any(tags) finds the rows whose list has a value",
-        "hint": "select id from stdin where 'web' = any(tags)"
-      }
-    },
-    {
-      "name": "in-a-list-as-the-order",
-      "input": "tasks",
-      "sql": "select id from stdin where id <> 'x' order by 'web' in tags, id",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot read IN without parentheses in this version: list_contains(tags, 'a') tells whether a list has a value",
-        "hint": "select id from stdin where id <> 'x' order by list_contains(tags, 'web'), id"
-      }
-    },
-    {
-      "name": "in-a-list-as-a-column",
-      "input": "tasks",
-      "sql": "select 'web' in tags as web from stdin",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot read IN without parentheses in this version: list_contains(tags, 'a') tells whether a list has a value",
-        "hint": "select list_contains(tags, 'web') as web from stdin"
-      }
-    },
-    {
-      "name": "not-in-a-list",
-      "input": "tasks",
-      "sql": "select id from stdin where 'web' not in tags",
-      "try": [
-        "select id from stdin where list_contains(tags, 'web') is not true"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot read IN without parentheses in this version: list_contains(tags, 'a') tells whether a list has a value. To keep the rows without a list too: select id from stdin where list_contains(tags, 'web') is not true",
-        "hint": "select id from stdin where not list_contains(tags, 'web')"
-      }
-    },
-    {
       "name": "not-equal-to-all",
       "input": "tasks",
       "sql": "select id from stdin where 'web' <> all(tags)",
@@ -610,6 +567,15 @@
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern cannot take every other element of a slice ([a:b:step]) in this version: write the slice without a step, as in tags[1:3]. For the rest, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "in-a-text",
+      "input": "tasks",
+      "sql": "select id from stdin where 'web' in title",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot look for a value inside a text with IN in this version: title like '%part%' finds a part of a text, and a list of values is in parentheses"
       }
     },
     {

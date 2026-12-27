@@ -362,37 +362,6 @@ func (p *parser) otherQuantifier(start int, op, word token) *diag.Error {
 	return cannot(at, "compare a value with a list ("+name+")", "compare it with "+most)
 }
 
-// inList is the error for `'web' in tags`, which reads a list without
-// parentheses. left and list are its two sides, and left starts at start.
-func (p *parser) inList(start int, in token, left, list string, isNot bool) *diag.Error {
-	at := p.since(start)
-	const what = "read IN without parentheses"
-	if !isNot && p.alone(at) && p.filters(at) {
-		return cannot(in.span, what, "'a' = any(tags) finds the rows whose list has a value").WithHint(p.rewrite(at, left+" = any("+list+")"))
-	}
-	if !isNot {
-		return cannot(in.span, what, "list_contains(tags, 'a') tells whether a list has a value").WithHint(p.asCall(at, false, "list_contains", list, left))
-	}
-	sql := p.rewrite(at, "list_contains("+list+", "+left+") is not true")
-	return cannot(in.span, what, p.orElse("list_contains(tags, 'a') tells whether a list has a value", "To keep the rows without a list too", sql)).
-		WithHint(p.asCall(at, true, "list_contains", list, left))
-}
-
-// filters reports that the condition at span is all of a WHERE, or joined with
-// others by nothing but AND and OR. There, NULL and false are the same.
-func (p *parser) filters(at diag.Span) bool {
-	where := p.parts(0, len(p.tokens)-1)["where"]
-	for _, t := range p.tokens[where[0]:where[1]] {
-		switch {
-		case t.span.Offset >= at.Offset:
-			return t.span.Offset == at.Offset // or the condition is in front of WHERE
-		case t.is("not"), t.isOp("("):
-			return false
-		}
-	}
-	return false
-}
-
 // sortKey reports that the text at span is all of an entry of ORDER BY, but for
 // its direction.
 func (p *parser) sortKey(at diag.Span) bool {

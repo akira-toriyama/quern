@@ -81,6 +81,8 @@ func children(e ast.Expr) []ast.Expr {
 		return append([]ast.Expr{e.X}, e.List...)
 	case *ast.InText:
 		return []ast.Expr{e.X}
+	case *ast.InList:
+		return []ast.Expr{e.X, e.List}
 	case *ast.EqualsAny:
 		return []ast.Expr{e.X, e.List}
 	case *ast.Like:
@@ -690,6 +692,9 @@ func (b *binder) same(x, y ast.Expr) bool {
 	case *ast.EqualsAny:
 		y, ok := y.(*ast.EqualsAny)
 		return ok && b.same(x.X, y.X) && b.same(x.List, y.List)
+	case *ast.InList:
+		y, ok := y.(*ast.InList)
+		return ok && x.Not == y.Not && b.same(x.X, y.X) && b.same(x.List, y.List)
 	case *ast.Like:
 		y, ok := y.(*ast.Like)
 		return ok && x.Not == y.Not && x.IgnoreCase == y.IgnoreCase && b.same(x.X, y.X) && b.same(x.Pattern, y.Pattern) &&

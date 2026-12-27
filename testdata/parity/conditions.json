@@ -192,6 +192,383 @@
     "expect": "same"
   },
   {
+    "name": "in-a-list-without-parentheses",
+    "input": [
+      {
+        "id": 1,
+        "labels": [
+          "web",
+          "cli"
+        ],
+        "lane": "ready",
+        "title": "web app",
+        "ns": [
+          1,
+          2
+        ]
+      },
+      {
+        "id": 2,
+        "labels": [],
+        "lane": "read",
+        "title": "x",
+        "ns": []
+      },
+      {
+        "id": 3,
+        "labels": null,
+        "lane": "",
+        "title": null,
+        "ns": null
+      },
+      {
+        "id": 4,
+        "labels": [
+          "a",
+          null
+        ],
+        "lane": null,
+        "title": "webby",
+        "ns": [
+          3,
+          null
+        ]
+      }
+    ],
+    "sql": "select id, 'web' in labels as a, 'web' not in labels as b, 'zz' in labels as c, null in labels as d, lane in labels as e from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "in-a-list-of-numbers-without-parentheses",
+    "input": [
+      {
+        "id": 1,
+        "labels": [
+          "web",
+          "cli"
+        ],
+        "lane": "ready",
+        "title": "web app",
+        "ns": [
+          1,
+          2
+        ]
+      },
+      {
+        "id": 2,
+        "labels": [],
+        "lane": "read",
+        "title": "x",
+        "ns": []
+      },
+      {
+        "id": 3,
+        "labels": null,
+        "lane": "",
+        "title": null,
+        "ns": null
+      },
+      {
+        "id": 4,
+        "labels": [
+          "a",
+          null
+        ],
+        "lane": null,
+        "title": "webby",
+        "ns": [
+          3,
+          null
+        ]
+      }
+    ],
+    "sql": "select id, 2 in ns as a, 5 not in ns as b from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "in-a-list-without-parentheses-in-where",
+    "input": [
+      {
+        "id": 1,
+        "labels": [
+          "web",
+          "cli"
+        ],
+        "lane": "ready",
+        "title": "web app",
+        "ns": [
+          1,
+          2
+        ]
+      },
+      {
+        "id": 2,
+        "labels": [],
+        "lane": "read",
+        "title": "x",
+        "ns": []
+      },
+      {
+        "id": 3,
+        "labels": null,
+        "lane": "",
+        "title": null,
+        "ns": null
+      },
+      {
+        "id": 4,
+        "labels": [
+          "a",
+          null
+        ],
+        "lane": null,
+        "title": "webby",
+        "ns": [
+          3,
+          null
+        ]
+      }
+    ],
+    "sql": "select id from stdin where 'web' in labels or 3 in ns",
+    "expect": "same"
+  },
+  {
+    "name": "not-in-a-list-without-parentheses-in-where",
+    "input": [
+      {
+        "id": 1,
+        "labels": [
+          "web",
+          "cli"
+        ],
+        "lane": "ready",
+        "title": "web app",
+        "ns": [
+          1,
+          2
+        ]
+      },
+      {
+        "id": 2,
+        "labels": [],
+        "lane": "read",
+        "title": "x",
+        "ns": []
+      },
+      {
+        "id": 3,
+        "labels": null,
+        "lane": "",
+        "title": null,
+        "ns": null
+      },
+      {
+        "id": 4,
+        "labels": [
+          "a",
+          null
+        ],
+        "lane": null,
+        "title": "webby",
+        "ns": [
+          3,
+          null
+        ]
+      }
+    ],
+    "sql": "select id from stdin where 'web' not in labels",
+    "expect": "same"
+  },
+  {
+    "name": "in-a-list-without-parentheses-names-the-column",
+    "input": [
+      {
+        "id": 1,
+        "labels": [
+          "web",
+          "cli"
+        ],
+        "lane": "ready",
+        "title": "web app",
+        "ns": [
+          1,
+          2
+        ]
+      },
+      {
+        "id": 2,
+        "labels": [],
+        "lane": "read",
+        "title": "x",
+        "ns": []
+      },
+      {
+        "id": 3,
+        "labels": null,
+        "lane": "",
+        "title": null,
+        "ns": null
+      },
+      {
+        "id": 4,
+        "labels": [
+          "a",
+          null
+        ],
+        "lane": null,
+        "title": "webby",
+        "ns": [
+          3,
+          null
+        ]
+      }
+    ],
+    "sql": "select 'web' in labels, 'web' not in labels, lane in labels from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "in-a-part-of-a-list-without-parentheses",
+    "input": [
+      {
+        "id": 1,
+        "labels": [
+          "web",
+          "cli"
+        ],
+        "lane": "ready",
+        "title": "web app",
+        "ns": [
+          1,
+          2
+        ]
+      },
+      {
+        "id": 2,
+        "labels": [],
+        "lane": "read",
+        "title": "x",
+        "ns": []
+      },
+      {
+        "id": 3,
+        "labels": null,
+        "lane": "",
+        "title": null,
+        "ns": null
+      },
+      {
+        "id": 4,
+        "labels": [
+          "a",
+          null
+        ],
+        "lane": null,
+        "title": "webby",
+        "ns": [
+          3,
+          null
+        ]
+      }
+    ],
+    "sql": "select id from stdin where 'web' in labels[1:1] or 'cli' in list_distinct(labels)",
+    "expect": "same"
+  },
+  {
+    "name": "in-a-list-of-another-type",
+    "input": [
+      {
+        "id": 1,
+        "labels": [
+          "web",
+          "cli"
+        ],
+        "lane": "ready",
+        "title": "web app",
+        "ns": [
+          1,
+          2
+        ]
+      },
+      {
+        "id": 2,
+        "labels": [],
+        "lane": "read",
+        "title": "x",
+        "ns": []
+      },
+      {
+        "id": 3,
+        "labels": null,
+        "lane": "",
+        "title": null,
+        "ns": null
+      },
+      {
+        "id": 4,
+        "labels": [
+          "a",
+          null
+        ],
+        "lane": null,
+        "title": "webby",
+        "ns": [
+          3,
+          null
+        ]
+      }
+    ],
+    "sql": "select id, 1 in labels as a from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "unsupported-in-a-text-without-parentheses",
+    "input": [
+      {
+        "id": 1,
+        "labels": [
+          "web",
+          "cli"
+        ],
+        "lane": "ready",
+        "title": "web app",
+        "ns": [
+          1,
+          2
+        ]
+      },
+      {
+        "id": 2,
+        "labels": [],
+        "lane": "read",
+        "title": "x",
+        "ns": []
+      },
+      {
+        "id": 3,
+        "labels": null,
+        "lane": "",
+        "title": null,
+        "ns": null
+      },
+      {
+        "id": 4,
+        "labels": [
+          "a",
+          null
+        ],
+        "lane": null,
+        "title": "webby",
+        "ns": [
+          3,
+          null
+        ]
+      }
+    ],
+    "sql": "select id, 'web' in title as a from stdin",
+    "expect": "unsupported"
+  },
+  {
     "name": "null-column-before-a-constant-that-fails",
     "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
     "sql": "select id from stdin where nc = cast('zz' as date)",

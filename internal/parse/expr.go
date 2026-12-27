@@ -525,12 +525,13 @@ func (p *parser) in(start int, left string, x ast.Expr, isNot bool) (ast.Expr, e
 		if text, ok := right.(*ast.Literal); ok && text.Kind == ast.LiteralString {
 			return &ast.InText{Span: p.since(start), X: x, Text: text, Not: isNot}, nil
 		}
-		// DuckDB also takes a list or a column of strings here: `'x' in tags`.
+		// DuckDB also takes a list or a column of strings here: `'x' in tags`. The
+		// binder knows which of the two it is.
 		at := p.since(open.span.Offset)
 		text := p.sql[at.Offset:at.End()]
 		switch right.(type) {
-		case *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Call:
-			return nil, p.inList(start, in, left, text, isNot)
+		case *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Slice, *ast.Call:
+			return &ast.InList{Span: p.since(start), In: in.span, X: x, List: right, Not: isNot}, nil
 		}
 		// No other expression of this package is a list.
 		return nil, cannot(in.span, "read IN without parentheses", "put the value in them").WithHint(p.rewrite(at, "("+text+")"))

@@ -106,6 +106,9 @@ func (p *printer) expr(e ast.Expr) {
 		p.write(choose(e.Try, "TRY_CAST(", "CAST("), e.X, " AS ", typeText(p.sql, e.Type), ")")
 	case *ast.Call:
 		p.call(e)
+	case *ast.InList:
+		// DuckDB names it as the call that it is.
+		p.write(choose(e.Not, "(NOT ", ""), "contains(", e.List, ", ", e.X, ")", choose(e.Not, ")", ""))
 	}
 }
 

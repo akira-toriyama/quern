@@ -137,6 +137,8 @@ func (r *reads) expr(e ast.Expr) {
 		r.expr(e.X)
 	case *ast.EqualsAny:
 		r.exprs(e.X, e.List)
+	case *ast.InList:
+		r.exprs(e.X, e.List)
 	case *ast.Like:
 		r.exprs(e.X, e.Pattern)
 		if e.Escape != nil {

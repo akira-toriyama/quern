@@ -841,6 +841,14 @@ func (d *drops) rewrite(t *test) {
 		operand = grouped(t.expr, text)
 	}
 	isBool := func(x plan.Expr, is, negated bool) plan.Expr { return &plan.IsBool{X: x, Value: is, Negated: negated} }
+	if t.not != nil && t.not.at == at {
+		// `x not in list`, which the binder makes NOT list_contains(list, x), and both
+		// have the text of the query. Only the whole can be written again.
+		if not := notIn.FindStringIndex(text); not != nil {
+			add(at, "("+text[:not[0]]+text[not[0]+len("not "):]+") is not true", isBool(t.expr, true, false))
+		}
+		return
+	}
 	if t.not != nil {
 		// The value of the test, which the NOT around it turns over.
 		as := isBool(t.expr, true, false)
