@@ -390,8 +390,8 @@ func (b *binder) unnestCall(e *ast.Call) (plan.Expr, error) {
 // refuses the unnest there. It is nil for any other alias, and where the alias
 // may stand.
 func (b *binder) unnestedAlias(o output, name ast.Ident) error {
-	if o.written == nil || b.within == "" && b.opening == 0 || !hasUnnest(o.written) || b.agg != nil && b.groupOf(o.written) >= 0 {
-		// A group is there for HAVING and ORDER BY too.
+	if o.written == nil || b.within == "" && b.opening == 0 || !hasUnnest(o.written) || b.agg != nil && b.agg.above && b.groupOf(o.written) >= 0 {
+		// A group is there for HAVING and ORDER BY too, but not in WHERE or an aggregate.
 		return nil
 	}
 	return diag.Errorf(diag.SQLSyntax, "%s is the alias of an unnest of the select list, which makes its rows after %s is computed: open the list in FROM, as in from %s, unnest(tags) as t(tag), and name tag here",
