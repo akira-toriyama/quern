@@ -63,7 +63,7 @@ A different result is a **change**. Look at those first.
 | [D-046](#d-046-a-column-name-in-single-quotes-is-an-error) | A column name in single quotes is an error in a condition | stop | you write `'lane' = 'ready'` |
 | [D-047](#d-047-a-date-is-not-looked-for-among-values-that-mix-types) | A date or a time is not looked for among values that mix types | stop | you write `due = any(marks)`, and `marks` holds `["2026-12-16",1]` |
 | [D-048](#d-048-a-_-between-digits-never-counts-as-a-digit) | A `_` between the digits of a number never counts as a digit | change, add | a text such as `'123456789012345678901_2'` or `'93.85371564_5'` becomes a `DOUBLE` |
-| [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb) | A conversion that DuckDB computes ahead stops only DuckDB, and one after `offset` only quern | add, stop | a conversion fails in an item written twice, in a long list after `in` or one inside an aggregate, in `= any`, in a `where` beside an unnest or a `having` beside a `group by` of one, in a query in `from` or `with` whose rows or columns the outer query does not need, or near the rows that a `limit` of 8192 or more keeps |
+| [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb) | A conversion that DuckDB computes ahead stops only DuckDB, and one after `offset` only quern | add, stop | a conversion fails in an item written twice, in a long list after `in` or one inside an aggregate, in `= any`, in a query inside an expression beside `1 = 1 or`, in a `where` beside an unnest or a `having` beside a `group by` of one, in a query in `from` or `with` whose rows or columns the outer query does not need, or near the rows that a `limit` of 8192 or more keeps |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -1212,7 +1212,8 @@ quern   [{"t":null}]
 - A side of `and` or `or` that reads no column and is TRUE or FALSE is not such a part: quern takes it out as DuckDB
   does. If it decides the result, as in `x or true` and `x and false`, the other side is not computed, and a conversion
   in it does not stop the query. DuckDB takes only one such side out of a run of `or` or of `and`, and quern takes
-  every one: [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb).
+  every one, and DuckDB computes a query inside an expression on the other side first:
+  [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb).
 
 ```text
 input   [{"id":"r1","x":"2026-01-08"},{"id":"r2","x":"no"}]
@@ -1464,13 +1465,15 @@ quern   [{"id":"b","d":93.853715645}]
 
 - Kind: add, stop
 - Date: 2026-12-26, and 2026-12-27 for a list after `in` inside an aggregate, for a `where` beside an unnest and for a
-  `having` beside a `group by` of an unnest, and 2026-12-28 for a query in `from` or `with`
+  `having` beside a `group by` of an unnest, and 2026-12-28 for a query in `from` or `with` and for a query inside an
+  expression beside a side that reads no column
 - Reason: in a few forms, DuckDB computes a part of the query for more rows or more elements than the result needs, and
   stops if a conversion fails there. In these forms quern computes a part only where the result needs it, and gives the
   result that DuckDB gives with `try_cast`. Where both give a result, it has the same rows.
 - An expression that the select list has twice, or the select list and `order by`, as `x::date` in
-  `nc = x::date as r, nc < x::date as q`, where `nc` is null in every row. DuckDB computes it once for every row, before
-  the rest. If the two items are the same, it does not.
+  `nc = x::date as r, nc < x::date as q`, where `nc` is null in every row, also where an item reads the other by its
+  alias, as `nc = x::date as r, not r as q`. DuckDB computes it once for every row, before the rest. If the two items
+  are the same, as `r as q`, it does not.
 - A run of `or` with two sides that read no column and are TRUE or FALSE, as in
   `1 = 2 or 1 = 2 or id in ('r1', x::date::varchar)`, and such a run of `and` below `not`. DuckDB takes only one of them
   out, so the list after `in` is no first side, and DuckDB computes every element of it. quern takes both out, and
@@ -1480,6 +1483,12 @@ quern   [{"id":"b","d":93.853715645}]
   value up among all the elements, which it computes first. quern computes the elements in their order.
 - `= any` with a conversion in its list, in `WHERE`. DuckDB computes it for every row first, so it stops also where an
   `or`, or a list after `in` that holds the `= any`, has its answer before it.
+- A query inside an expression with a conversion in it, beside a side of `or` or `and` that reads no column and decides
+  it, as `1 = 1 or exists (select 1 from unnest(due) as f where x::date > '2026-01-01')`, in `where`, in the select
+  list and in `order by`, and `1 = 2 and exists (…)` in the select list. DuckDB computes the query for every row first,
+  also where the side has the answer. quern takes the `or` or the `and` out before it computes anything in it, as
+  [D-038](#d-038-a-condition-is-not-simplified-before-it-runs) says. Beside a side that reads a column, as
+  `id = 'r1' or exists (…)`, both compute the query.
 - A comparison of a field that is null in every row with a conversion, beside a list after `in` of five constants or
   more in the same select list, as `o.p = x::date::varchar as r, id in ('r1', 'b', 'c', 'd', 'e') as s`. With four
   constants, or with the column `nc` or the element `l[1]` instead of `o.p`, DuckDB gives the result too. Why DuckDB
@@ -1516,6 +1525,9 @@ input   [{"id":"r1","x":"no","nc":null,"o":{"p":null}},{"id":"r2","x":"2026-01-0
 query   select id, nc = x::date as r, nc < x::date as q from stdin
 DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
 quern   [{"id":"r1","r":null,"q":null},{"id":"r2","r":null,"q":null}]
+query   select id, nc = x::date as r, not r as q from stdin
+DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
+quern   [{"id":"r1","r":null,"q":null},{"id":"r2","r":null,"q":null}]
 query   select id from stdin where 1 = 2 or 1 = 2 or id in ('r1', x::date::varchar)
 DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
 quern   [{"id":"r1"}]
@@ -1534,6 +1546,14 @@ quern   [{"c":null}]
 query   select count(*) as c from stdin group by nc in (x::date::varchar, 'a')
 DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
 quern   [{"c":2}]
+
+input   [{"id":"r1","x":"no","due":[1]},{"id":"r2","x":"2026-01-08","due":[]}]
+query   select id from stdin where 1 = 1 or exists (select 1 from unnest(due) as f where x::date > '2026-01-01')
+DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
+quern   [{"id":"r1"},{"id":"r2"}]
+query   select id, 1 = 2 and exists (select 1 from unnest(due) as f where x::date > '2026-01-01') as r from stdin
+DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
+quern   [{"id":"r1","r":false},{"id":"r2","r":false}]
 
 input   [{"id":"r1","x":"no","tags":["a"],"more":[]},{"id":"r2","x":"2026-01-08","tags":["b"],"more":["c"]}]
 query   select id, q from stdin, unnest(more) as w(q) where x::date > '2026-01-01'

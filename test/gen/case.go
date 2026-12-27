@@ -92,6 +92,10 @@ func (c *Case) Failing() string {
 //   - D-049, only DuckDB: the conversion is in a list after IN whose value is
 //     null in every row, in an aggregate or a key (inAFold). quern computes no
 //     element there.
+//   - D-009 or D-010, only DuckDB: the conversion is in a side of WHERE that reads
+//     no column, beside a query inside an expression that DuckDB is given as
+//     unnest([]) and that reads no column of the row (whereBesideTheEmpty).
+//     DuckDB computes the side once, also where no row reaches the WHERE.
 //   - D-049, only DuckDB: the conversion is in a side of WHERE that DuckDB
 //     computes before the last unnest of FROM (beforeTheUnnest). quern computes
 //     it for the rows that the unnest makes.
@@ -118,6 +122,13 @@ func (c *Case) Failing() string {
 //     FROM or of WITH that the query reads, where DuckDB may compute it for rows
 //     or columns that the query does not need (computesInner). quern computes a
 //     column only where the query reads it, for the rows that its WHERE keeps.
+//   - D-049, only DuckDB: the conversion is in the WHERE of a query inside an
+//     expression beside a side of an OR or an AND that may have its value without
+//     a row (askedBesideTheSettled). quern takes the OR or AND out, and DuckDB
+//     computes the query for every row first.
+//   - D-049, only DuckDB: the select list and ORDER BY hold the conversion twice,
+//     also by the alias of an item (twice). DuckDB computes it once for every row,
+//     before the rest.
 func (c *Case) listedStop(quern bool) string {
 	forms := c.query.computed().failures()
 	switch q := c.query; {
@@ -131,6 +142,8 @@ func (c *Case) listedStop(quern bool) string {
 		return "D-029"
 	case !quern && slices.Contains(forms, inAFold):
 		return "D-049"
+	case !quern && q.whereBesideTheEmpty() != "":
+		return q.whereBesideTheEmpty()
 	case !quern && q.beforeTheUnnest():
 		return "D-049"
 	case !quern && q.havingBeforeTheOpened():
@@ -142,6 +155,8 @@ func (c *Case) listedStop(quern bool) string {
 	case !quern && c.input.shape == nested && q.innerFails():
 		return "D-023"
 	case !quern && q.computesInner() && q.innerFails():
+		return "D-049"
+	case !quern && (q.askedBesideTheSettled() || q.twice()):
 		return "D-049"
 	case !quern:
 		if empty := q.havingBeforeTheEmpty(); empty != nil {
@@ -174,20 +189,74 @@ func (q *query) andInHaving() bool {
 // side before that unnest, also for a row that the unnest leaves out, and quern
 // for the rows that the unnest makes (D-049). A column of an unnest that DuckDB is
 // given as unnest([]) is NULL in every row there, and DuckDB can take out what
-// reads it, so reading it counts as reading none.
+// reads it, so reading it counts as reading none (readsTheColumn).
 func (q *query) beforeTheUnnest() bool {
 	if !slices.ContainsFunc(q.from, func(u *opened) bool { return !u.join.outer() }) {
 		return false
 	}
 	last := q.from[len(q.from)-1]
 	return slices.ContainsFunc(sides(q.where), func(side *node) bool {
-		fails := false
-		before := q.through(side, func(n *node) bool {
-			fails = fails || n.fails != ""
-			return n.reads != last.column || last.emptyInDuckDB()
-		})
-		return fails && before
+		return !q.through(side, func(n *node) bool { return n.fails == "" }) && !q.readsTheColumn(side, last)
 	})
+}
+
+// readsTheColumn reports that n reads the column of the unnest u in the form for
+// DuckDB, also in the items whose aliases it reads. Of an unnest that DuckDB is
+// given as unnest([]), it reads none. Of one whose elements DuckDB is given as
+// NULLs (nullsInDuckDB), a field or an element of the column, as part.owner or
+// part[1], reads none either: DuckDB knows that it is NULL, and takes out what
+// reads it. It does not take out what reads the column itself (measured with
+// DuckDB 2.0.1: of `where user::timestamp is null or part.owner = 'web'` beside
+// `inner join unnest(list_transform(size, lambda e: null)) as w(part) on true`,
+// it computes the cast for a row whose list is empty, and of `part = 'web'` it
+// does not).
+func (q *query) readsTheColumn(n *node, u *opened) bool {
+	switch {
+	case u.emptyInDuckDB():
+		return false
+	case u.nullsInDuckDB() && n.place && len(n.kids) == 1 && len(n.kids[0].kids) == 0 && n.kids[0].reads == u.column:
+		return false
+	case n.reads == u.column:
+		return true
+	case n.alias:
+		if expr := q.aliasedBy(n); expr != nil && q.readsTheColumn(expr, u) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(n.kids, func(kid *node) bool { return q.readsTheColumn(kid, u) })
+}
+
+// twice reports that the select list and ORDER BY hold a conversion that fails
+// twice, also in the items whose aliases they read, as `'a' in (cast('zz' as
+// date)::varchar, 'a') or …` in `… as is_late, is_late as x1, is_late or x1 not in
+// (false)`. DuckDB computes such an expression once for every row, before the
+// rest, and quern where the query needs it (D-049). An item or a key of ORDER
+// BY that is an alias alone, as `r as q` or `order by r`, reads what DuckDB
+// computed for the item, and does not count (measured with DuckDB 2.0.1). This
+// is still wider than DuckDB: why it computes the conversion of `is_late or x1
+// not in (false)` and not that of `is_late or is_late` is not known. It counts
+// only where DuckDB alone stops.
+func (q *query) twice() bool {
+	seen := map[string]bool{}
+	again := false
+	note := func(n *node) bool {
+		if n.fails != "" {
+			again = again || seen[plainSQL(n)]
+			seen[plainSQL(n)] = true
+		}
+		return !again
+	}
+	for _, it := range q.items {
+		if !it.star && !it.expr.alias && !again {
+			q.through(it.expr, note)
+		}
+	}
+	for _, o := range q.order {
+		if !o.expr.alias && !again {
+			q.through(o.expr, note)
+		}
+	}
+	return again
 }
 
 // havingBeforeTheEmpty returns the unnest of FROM before which DuckDB computes a
@@ -329,6 +398,10 @@ func (q *query) emptyAfterTheLists() *opened {
 // emptyInDuckDB reports that DuckDB is given the unnest as unnest([]), for a
 // listed difference.
 func (u *opened) emptyInDuckDB() bool { return strings.HasSuffix(u.call.duck, "([])") }
+
+// nullsInDuckDB reports that DuckDB is given the elements of the unnest as NULLs,
+// with list_transform, for a list that is empty in every row (D-009).
+func (u *opened) nullsInDuckDB() bool { return strings.Contains(u.call.duck, "lambda e: null") }
 
 // readsKeysAlone reports that a side of HAVING reads a column of the input and no
 // aggregate, also in the items whose aliases it reads. Such a side reads keys of

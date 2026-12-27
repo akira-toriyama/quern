@@ -136,6 +136,29 @@ func (n *node) fixed() bool {
 	return !slices.ContainsFunc(n.kids, func(kid *node) bool { return !kid.fixed() })
 }
 
+// foldsNoColumn reports that n holds an aggregate that reads no column in the
+// form for DuckDB: count(*), or one of a value that a listed difference makes
+// the word null, as min(null) of min(date_trunc('epoch', nc)) (D-010), and
+// max(null) (nullOf). DuckDB 2.0.1 reads `x = any(l)` as `x = any((select
+// unnest(l)))`, and an aggregate that reads no column belongs to that query: it
+// folds the one row of the query, for each row of the input. So `3 =
+// any(min(null))` gives a row for each row, without GROUP BY, and
+// `'2' = any(string_split(count(*)::varchar, ','))` is false of two rows
+// (measured). quern folds the rows of the query. No listed difference counts a
+// wrong answer of DuckDB, so the generator makes no `= any(…)` of such a list.
+// An aggregate of a column, as min(nc), is one of the query in DuckDB too.
+func (n *node) foldsNoColumn() bool {
+	switch {
+	case n.duck == "max(null)":
+		return true
+	case n.duck != "" && !placeholder.MatchString(n.duck):
+		return false
+	case n.folds:
+		return !slices.ContainsFunc(n.kids, func(kid *node) bool { return !kid.fixed() })
+	}
+	return slices.ContainsFunc(n.kids, (*node).foldsNoColumn)
+}
+
 // aliased reports that an alias is in n.
 func (n *node) aliased() bool {
 	return !n.all(func(n *node) bool { return !n.alias })

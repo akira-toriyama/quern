@@ -853,7 +853,11 @@ func (g *maker) both(form string, level int) (*node, bool) {
 func (g *maker) contains(form string, level int) (*node, bool) {
 	// DuckDB finds no function for IN with a NULL without parentheses.
 	bare := strings.HasSuffix(form, " in {1}")
+	asks := strings.Contains(form, "= any(")
 	l, ok := g.find(func(o operand) bool {
+		if asks && o.node.foldsNoColumn() {
+			return false
+		}
 		return o.kind() == kNull && !bare || o.kind() == kList && isScalar(o.node.typ.elem.kind) || o.kind() == kList && o.node.typ.elem.kind == kMixed
 	})
 	if !ok {
