@@ -759,6 +759,11 @@ func (p *parser) index(start int, x ast.Expr) (ast.Expr, error) {
 		}
 	}
 	p.next() // the colon
+	const step = "take every other element of a slice ([a:b:step])"
+	if t := p.peek(); t.isOp("-") && p.peekAt(1).isOp(":") {
+		// DuckDB reads `-` there as the end of the list.
+		return nil, cannot(t.span.Cover(p.peekAt(1).span), step, "write the slice without a step, as in tags[1:3]. For the rest, "+elsewhere)
+	}
 	var end ast.Expr
 	if t := p.peek(); !t.isOp("]") && !t.isOp(":") {
 		var err error
@@ -768,7 +773,7 @@ func (p *parser) index(start int, x ast.Expr) (ast.Expr, error) {
 	}
 	switch t := p.peek(); {
 	case t.isOp(":"):
-		return nil, cannot(t.span, "take every other element of a slice ([a:b:step])", "write the slice without a step, as in tags[1:3]. For the rest, "+elsewhere)
+		return nil, cannot(t.span, step, "write the slice without a step, as in tags[1:3]. For the rest, "+elsewhere)
 	case !p.acceptOp("]"):
 		return nil, p.unclosed(open, t, "]")
 	}
