@@ -146,6 +146,13 @@ func TestParse_Trees(t *testing.T) {
 		{"a word that may be an alias only after as", "select id as day from stdin", "select id as day | from stdin"},
 		{"all is the default", "select all id from stdin", "select id | from stdin"},
 		{"distinct", "select distinct id, lane from stdin", "select distinct id, lane | from stdin"},
+		{"an unnest after the table", "select id, tag from stdin, unnest(stdin.tags) as t(tag)", "select id, tag | from stdin | unnest stdin.tags as t (tag)"},
+		{"an unnest without as, a column or an alias", "from stdin s, unnest(s.tags) t, unnest(n)", "select * | from stdin as s | unnest s.tags as t | unnest n"},
+		{"the joins of an unnest", "from stdin cross join unnest(a) join unnest(b) on true inner join unnest(c) c on true", "select * | from stdin | unnest a | unnest b | unnest c as c"},
+		{"an unnest that keeps the rows without elements", `from stdin left join unnest(a) "x y"(z, w) on true left outer join unnest(b) on TRUE`, `select * | from stdin | left unnest a as "x y" (z.w) | left unnest b`},
+		{"lateral in front of an unnest", "from stdin, lateral unnest(a) x cross join lateral unnest(x.b) left join lateral unnest(c) on true", "select * | from stdin | unnest a as x | unnest x.b | left unnest c"},
+		{"an unnest of an expression", "from stdin, unnest(coalesce(a, b)[1]) where x", "select * | from stdin | unnest (index (call coalesce a b) 1) | where x"},
+		{"an unnest in the select list", "select id, unnest(tags) as tag, upper(unnest(a.b)) from stdin", "select id, (call unnest tags) as tag, (call upper (call unnest a.b)) | from stdin"},
 		{"distinct star", "select distinct * from stdin order by 1", "select distinct * | from stdin | order 1"},
 		{"a trailing comma", "select id, lane, from stdin, where lane in ('a',) order by id,", "select id, lane | from stdin | where (in lane 'a') | order id"},
 		{"from first", "from stdin select id where n = 1", "select id | from stdin | where (= n 1)"},
@@ -310,6 +317,13 @@ func TestParse_Spans(t *testing.T) {
 			"item: b like 'x' escape 'y'", "Like: b like 'x' escape 'y'", "ColumnRef: b", "b", "Literal: 'x'", "Literal: 'y'",
 			"Literal: 1", "Literal: 2", "paging: limit 1 offset (2)",
 		}},
+		{"select tag from stdin s , unnest( s.tags ) as t ( tag , n ) left join lateral unnest(a) on true where tag", []string{
+			"query: select tag from stdin s , unnest( s.tags ) as t ( tag , n ) left join lateral unnest(a) on true where tag",
+			"item: tag", "ColumnRef: tag", "tag", "table: stdin s",
+			"unnest: unnest( s.tags ) as t ( tag , n )", "unnest( s.tags )", "ColumnRef: s.tags", "s", "tags", "t", "tag", "n",
+			"unnest: unnest(a)", "unnest(a)", "ColumnRef: a", "a",
+			"ColumnRef: tag", "tag",
+		}},
 		{"from stdin offset 2 rows limit all", []string{
 			"query: from stdin offset 2 rows limit all",
 			"item: from stdin", "Star: from stdin", "table: stdin",
@@ -385,6 +399,16 @@ func spanTexts(q *ast.Query) []string {
 			out = append(out, text(part.Span))
 		}
 	}
+	for _, u := range q.Unnests {
+		out = append(out, "unnest: "+text(u.Span), text(u.Call))
+		walk(u.List)
+		if u.Alias != nil {
+			out = append(out, text(u.Alias.Span))
+		}
+		for _, column := range u.Columns {
+			out = append(out, text(column.Span))
+		}
+	}
 	if q.Where != nil {
 		walk(q.Where)
 	}
@@ -458,6 +482,15 @@ func TestParse_WrongSQL(t *testing.T) {
 		{"«select» from stdin", "SELECT names no column", "select * from stdin"},
 		{"«select»", "SELECT names no column", "select *"},
 		{"select id from«»", "FROM names no table", "select id from stdin"},
+		{"select id from stdin «join unnest(tags) as t(tag)» where tag = 'x'", "JOIN needs ON after its table: write on true, or a comma in the place of the join", "select id from stdin join unnest(tags) as t(tag) on true where tag = 'x'"},
+		{"select id from stdin «left  outer join lateral unnest(tags) t»", "LEFT OUTER JOIN needs ON after its table: write on true, or a comma in the place of the join", "select id from stdin left  outer join lateral unnest(tags) t on true"},
+		{"select id from stdin cross join unnest(tags) t «on» true", "expected WHERE, GROUP BY, ORDER BY, LIMIT or the end of the query after `) t`, found `on`", ""},
+		{"select id from stdin, «unnest()» t", "UNNEST needs a list between its parentheses, as in unnest(tags)", ""},
+		{"select id from stdin, unnest(tags«,» n) t", "UNNEST in FROM takes one list and nothing else: write one for each list, as in unnest(a) as t(x), unnest(b) as u(y)", ""},
+		{"select id from stdin, unnest«(»tags", "the ( that opens at `(tags` is never closed: add the ) that closes it", ""},
+		{"select id from stdin, unnest(tags) as «where» true", "expected a name after AS, found `where`", ""},
+		{"select id from stdin, unnest(tags) as t(«1»)", "expected the name of the column after `t(`, found `1`", ""},
+		{"select id from stdin, unnest(tags) as t(tag «x»)", "expected a comma or ) after `(tag`, found `x`", ""},
 		{"select id from «where» n = 1", "FROM names no table", "select id from stdin where n = 1"},
 		{"select «,»id from stdin", "expected a column or a value after `select`, found `,`", ""},
 		{"select n::«decimal(39)» from stdin", "a DECIMAL has a width from 1 to 38 and a scale of at most the width: decimal(18, 3)", ""},
@@ -644,8 +677,15 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		{"select lane, count(*) from stdin group by «grouping sets» ((lane), ())", "quern cannot group rows in several ways at once (GROUPING SETS)", ""},
 		{"select string_agg(id, ',') «within» group (order by id) from stdin", "quern cannot sort the rows of a group after the call (WITHIN GROUP)", ""},
 		{"select count(*) «over» () from stdin", "quern cannot compare a row with the rows around it (OVER)", ""},
-		{"select id, repo.x from stdin, «unnest»(repos) u(repo)", "quern cannot open a list as rows (UNNEST)", ""},
-		{"select id, «unnest»(repos) from stdin", "quern cannot open a list as rows (UNNEST)", ""},
+		{"select tag from «unnest»(tags) as t(tag)", "quern cannot read an UNNEST as the first table of FROM", ""},
+		{"select id, tag from stdin, unnest(tags) «with ordinality» as t(tag, n)", "quern cannot number the elements of a list (WITH ORDINALITY)", ""},
+		{"select id, tag from stdin join unnest(tags) as t(tag) «on tag = id»", "quern cannot join on a condition (ON)", ""},
+		{"select id, tag from stdin left join unnest(tags) as t(tag) «on false»", "quern cannot join on a condition (ON)", ""},
+		{"select id from stdin, unnest(tags) as t(tag), «lateral» (select tag)", "quern cannot run a query for each row (LATERAL)", ""},
+		{"select id from stdin, unnest(tags) as t(tag), «other»", "quern cannot read a second table in FROM", ""},
+		{"select id from stdin, unnest(tags) as t(tag) «join» other on true", "quern cannot join tables (JOIN)", ""},
+		{"select id from stdin «right» join unnest(tags) as t(tag) on true", "quern cannot join tables (JOIN)", ""},
+		{"select id, unnest(tags, recursive «:=» true) from stdin", "quern cannot name an argument (:=)", ""},
 		{"select id from stdin where 'x' «in» repos", "quern cannot read IN without parentheses", "select id from stdin where 'x' = any(repos)"},
 		{"select 'x' «in» repos from stdin where n = 1", "quern cannot read IN without parentheses", "select list_contains(repos, 'x') from stdin where n = 1"},
 		{"select id from stdin where n = 1 and (id) in (1) «in» facet.w or done", "quern cannot read IN without parentheses", "select id from stdin where n = 1 and ((id) in (1)) = any(facet.w) or done"},
@@ -745,7 +785,7 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		{"select id from stdin s «left» join other o on s.id = o.id", "quern cannot join tables (JOIN)", ""},
 		{"select id from stdin «natural» join other", "quern cannot join tables (JOIN)", ""},
 		{"select id from stdin, «other»", "quern cannot read a second table in FROM", ""},
-		{"select id from stdin, «lateral» (select 1)", "quern cannot read a second table in FROM", ""},
+		{"select id from stdin, «lateral» (select 1)", "quern cannot run a query for each row (LATERAL)", ""},
 		{"select id from «range»(3)", "quern cannot call a function as the table (range)", ""},
 		{"select id from «(»values (1)) t(id)", "quern cannot run a query inside a query", ""},
 		{"select id from «stdin.range»(3)", "quern cannot call a function as the table", ""},

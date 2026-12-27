@@ -46,6 +46,34 @@ type Scan struct {
 	Cols  []value.Field
 }
 
+// Unnest makes rows out of the elements of lists. Each row of its input is
+// there once for each element: its own columns first, and then one column for
+// each expression of Lists, with the element. A list that is NULL has no
+// elements, as an empty one.
+//
+// FromTable says which of the two places of an UNNEST the node is:
+//
+//   - A table of FROM (`stdin, unnest(tags) as t(tag)`), with FromTable set. It
+//     has one list, and stands over the Scan or over another such Unnest, below
+//     the WHERE. A row whose list has no element is left out, unless Outer is
+//     set, for LEFT JOIN … ON TRUE: then it is there once, with NULL in the place
+//     of the element.
+//   - The calls of unnest in the select list (`select id, unnest(tags)`), which
+//     stand side by side: row i has element i of each list, and NULL for a list
+//     that has fewer. A row whose lists are all without an element is left out.
+//     The node stands over the WHERE, and below everything that reads the select
+//     list.
+//
+// A list whose type is "NULL" has no element in any row.
+type Unnest struct {
+	Input Node
+	Lists []Expr
+	// Names are the names of the columns that the node adds, one for each list.
+	Names     []string
+	Outer     bool
+	FromTable bool
+}
+
 // Filter keeps the rows for which Cond is true, and drops those for which it
 // is false or NULL.
 //
@@ -164,6 +192,32 @@ type Item struct {
 // Columns returns the columns of the input table.
 func (n *Scan) Columns() []value.Field { return n.Cols }
 
+// Columns returns the input's columns, and then one for each list, with the
+// type of its elements.
+func (n *Unnest) Columns() []value.Field {
+	in := n.Input.Columns()
+	cols := make([]value.Field, len(in), len(in)+len(n.Lists))
+	copy(cols, in)
+	for i, list := range n.Lists {
+		name := ""
+		if i < len(n.Names) {
+			name = n.Names[i]
+		}
+		cols = append(cols, value.Field{Name: name, Type: ElementType(list.Type())})
+	}
+	return cols
+}
+
+// ElementType returns the type of the elements of a list of the type list, which
+// an Unnest makes rows of. It is "NULL" for a list that is not a LIST: one of the
+// type "NULL", which no row has a value for.
+func ElementType(list value.Type) value.Type {
+	if list.Kind == value.KindList && list.Elem != nil {
+		return *list.Elem
+	}
+	return value.NullType
+}
+
 // Columns returns the input's columns: a filter changes no column.
 func (n *Filter) Columns() []value.Field { return n.Input.Columns() }
 
@@ -205,6 +259,7 @@ func (n *Project) Columns() []value.Field {
 }
 
 func (*Scan) node()         {}
+func (*Unnest) node()       {}
 func (*Filter) node()       {}
 func (*Aggregate) node()    {}
 func (*DistinctRows) node() {}

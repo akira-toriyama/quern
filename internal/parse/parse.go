@@ -436,7 +436,7 @@ func (p *parser) from(q *ast.Query) error {
 		}
 		return err
 	case name.is("unnest") && after.isOp("("):
-		return cannot(name.span, noUnnest, anyList)
+		return cannot(name.span, "read an UNNEST as the first table of FROM", afterInput)
 	case name.is("lateral"):
 		return cannot(name.span, "run a query for each row (LATERAL)", elsewhere)
 	case name.is("values") && after.isOp("("):
@@ -483,11 +483,19 @@ func (p *parser) from(q *ast.Query) error {
 	}
 	table.Span = p.since(name.span.Offset)
 
+	for {
+		u, err := p.unnestTable()
+		if err != nil {
+			return err
+		}
+		if u == nil {
+			break
+		}
+		q.Unnests = append(q.Unnests, u)
+	}
 	t := p.peek()
 	word := strings.ToLower(t.text)
 	switch {
-	case p.unnestAhead():
-		return p.unnesting(from)
 	case t.kind == tokWord && joinWords[word]:
 		return p.secondTable(t.span, "join tables (JOIN)")
 	case t.is("tablesample"):
@@ -532,13 +540,6 @@ func jsonTable(at diag.Span, word string) *diag.Error {
 		return cannot(at, "look at every depth of a JSON (json_tree)", "use jq, whose .. does it, or DuckDB")
 	}
 	return cannot(at, "turn the keys of an object into rows (json_each)", "use jq, whose to_entries does it, or DuckDB. json_keys(object) gives the keys of each row as a list")
-}
-
-// unnestAhead reports that UNNEST is the next table of FROM.
-func (p *parser) unnestAhead() bool {
-	at := p.at
-	defer func() { p.at = at }()
-	return p.betweenTables() && p.peek().is("unnest") && p.peekAt(1).isOp("(")
 }
 
 // secondTable is the error for the table at span, which is not the first one.

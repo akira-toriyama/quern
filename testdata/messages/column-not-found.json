@@ -291,6 +291,84 @@
           "items"
         ]
       }
+    },
+    {
+      "name": "unnest-column-of-two-tables",
+      "input": "tasks",
+      "sql": "select id from stdin, unnest(tags) as t(id)",
+      "error": {
+        "kind": "column-not-found",
+        "message": "\"id\" could be a column of stdin or of t: write the table in front of it, as in stdin.id",
+        "candidates": [
+          "stdin.id",
+          "t.id"
+        ]
+      }
+    },
+    {
+      "name": "unnest-alias-of-two-tables",
+      "input": "tasks",
+      "sql": "select tags from stdin, unnest(tags) as tags",
+      "error": {
+        "kind": "column-not-found",
+        "message": "\"tags\" could be a column of stdin or of tags: write the table in front of it, as in stdin.tags",
+        "candidates": [
+          "stdin.tags",
+          "tags.tags"
+        ]
+      }
+    },
+    {
+      "name": "unnest-no-such-column",
+      "input": "tasks",
+      "sql": "select t.label from stdin, unnest(tags) as t(tag)",
+      "error": {
+        "kind": "column-not-found",
+        "message": "the UNNEST t has no column \"label\": its column is tag",
+        "candidates": [
+          "tag"
+        ]
+      }
+    },
+    {
+      "name": "unnest-table-in-front-of-a-column",
+      "input": "tasks",
+      "sql": "select t.id from stdin, unnest(tags) as t(tag)",
+      "error": {
+        "kind": "column-not-found",
+        "message": "the UNNEST t has no column \"id\": its column is tag",
+        "candidates": [
+          "tag"
+        ]
+      }
+    },
+    {
+      "name": "unnest-list-of-a-later-table",
+      "input": "tasks",
+      "sql": "select id from stdin, unnest(l.name) as n(x), unnest(labels) as l",
+      "error": {
+        "kind": "column-not-found",
+        "message": "none of the 3 rows of stdin has the key \"l\". Its keys are: id, lane, title, n, meta, tags, labels, due",
+        "candidates": [
+          "lane",
+          "labels"
+        ]
+      }
+    },
+    {
+      "name": "unnest-list-that-is-no-column",
+      "input": "tasks",
+      "sql": "select id from stdin, unnest(tag) as t(x)",
+      "error": {
+        "kind": "column-not-found",
+        "message": "none of the 3 rows of stdin has the key \"tag\". Its keys are: id, lane, title, n, meta, tags, labels, due",
+        "candidates": [
+          "tags",
+          "lane",
+          "title",
+          "labels"
+        ]
+      }
     }
   ]
 }

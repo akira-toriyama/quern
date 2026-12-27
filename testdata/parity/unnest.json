@@ -3,62 +3,772 @@
     "name": "from-with-a-column-name",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, label from stdin, unnest(stdin.labels) u(label)",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "from-with-as",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, label from stdin, unnest(labels) as u(label)",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "from-without-a-column-name",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, unnest from stdin, unnest(stdin.labels)",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
-    "name": "in-the-select-list",
+    "name": "from-with-an-alias-alone",
     "input": "parity/inputs/tasks.json",
-    "sql": "select id, unnest(labels) as label from stdin",
-    "expect": "unsupported"
+    "sql": "select id, label from stdin, unnest(labels) as label",
+    "expect": "same"
+  },
+  {
+    "name": "from-alias-alone-is-the-table-too",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label.label from stdin, unnest(labels) as label",
+    "expect": "same"
+  },
+  {
+    "name": "from-alias-alone-keeps-the-name-unnest",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label.unnest, unnest as again from stdin, unnest(labels) as label",
+    "expect": "same"
+  },
+  {
+    "name": "from-table-in-front-of-the-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select stdin.id, u.label from stdin, unnest(stdin.labels) as u(label)",
+    "expect": "same"
+  },
+  {
+    "name": "from-after-an-alias-of-the-input",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select s.id, label from stdin s, unnest(s.labels) as u(label)",
+    "expect": "same"
+  },
+  {
+    "name": "from-names-in-another-case",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select ID, U.LABEL, Label as again from stdin, unnest(LABELS) as u(Label)",
+    "expect": "same"
+  },
+  {
+    "name": "from-more-column-names-than-columns",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label from stdin, unnest(labels) as u(label, other)",
+    "expect": "same"
+  },
+  {
+    "name": "from-in-one-object",
+    "input": {"total": 3, "tasks": [{"id": 1, "labels": ["a", "b"]}, {"id": 2, "labels": []}, {"id": 3, "labels": ["c"]}]},
+    "sql": "select total, t.id, t.labels from stdin, unnest(tasks) as u(t)",
+    "expect": "same"
+  },
+  {
+    "name": "from-in-one-object-and-a-list-in-an-element",
+    "input": {"total": 3, "tasks": [{"id": 1, "labels": ["a", "b"]}, {"id": 2, "labels": []}, {"id": 3, "labels": ["c"]}]},
+    "sql": "select total, t.id, label from stdin, unnest(tasks) as u(t), unnest(t.labels) as v(label)",
+    "expect": "same"
+  },
+  {
+    "name": "from-in-a-place-of-the-input",
+    "input": {"total": 3, "tasks": [{"id": 1, "labels": ["a", "b"]}, {"id": 2, "labels": []}, {"id": 3, "labels": ["c"]}]},
+    "sql": "select t.id, label from stdin.tasks as t, unnest(t.labels) as u(label)",
+    "expect": "differs: D-023",
+    "duckdb": "select t.id, label from (select unnest(r) from (select unnest(tasks) as r from stdin)) as t, unnest(t.labels) as u(label)"
+  },
+  {
+    "name": "from-a-column-with-the-name-of-the-table",
+    "input": [{"id": 1, "u": "top", "t": {"k": 7}, "l": ["a", "b"]}, {"id": 2, "u": "low", "t": {"k": 8}, "l": ["c"]}],
+    "sql": "select id, u, x from stdin, unnest(l) as u(x)",
+    "expect": "same"
+  },
+  {
+    "name": "from-a-field-of-a-column-with-the-name-of-the-table",
+    "input": [{"id": 1, "u": "top", "t": {"k": 7}, "l": ["a", "b"]}, {"id": 2, "u": "low", "t": {"k": 8}, "l": ["c"]}],
+    "sql": "select id, t.k, t.x from stdin, unnest(l) as t(x)",
+    "expect": "same"
+  },
+  {
+    "name": "lateral",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label from stdin, lateral unnest(labels) as u(label)",
+    "expect": "same"
+  },
+  {
+    "name": "cross-join",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label from stdin cross join unnest(labels) as u(label)",
+    "expect": "same"
+  },
+  {
+    "name": "cross-join-lateral",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label from stdin cross join lateral unnest(stdin.labels) as u(label)",
+    "expect": "same"
+  },
+  {
+    "name": "join-on-true",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label from stdin join unnest(labels) as u(label) on true",
+    "expect": "same"
+  },
+  {
+    "name": "inner-join-lateral-on-true",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label from stdin inner join lateral unnest(labels) as u(label) on true",
+    "expect": "same"
   },
   {
     "name": "left-join-keeps-empty-lists",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, label from stdin left join unnest(stdin.labels) u(label) on true",
-    "expect": "unsupported"
+    "expect": "same"
+  },
+  {
+    "name": "left-outer-join-lateral",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label from stdin left outer join lateral unnest(labels) as u(label) on (true)",
+    "expect": "same"
+  },
+  {
+    "name": "left-join-of-objects",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, step.text, step.done from stdin left join unnest(steps) as u(step) on true",
+    "expect": "same"
+  },
+  {
+    "name": "left-join-counts-no-element",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, count(label) as labels, count(*) as n from stdin left join unnest(labels) as u(label) on true group by id order by id",
+    "expect": "same"
   },
   {
     "name": "objects",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, step.text, step.done from stdin, unnest(stdin.steps) u(step)",
-    "expect": "unsupported"
+    "expect": "same"
+  },
+  {
+    "name": "objects-with-an-alias-alone",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, s.text, s.unnest.done from stdin, unnest(steps) as s",
+    "expect": "same"
+  },
+  {
+    "name": "objects-whole",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, step from stdin, unnest(steps) as u(step)",
+    "expect": "same"
+  },
+  {
+    "name": "objects-star-of-the-element",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, step.* from stdin, unnest(steps) as u(step)",
+    "expect": "same"
   },
   {
     "name": "filter-on-the-element",
     "input": "parity/inputs/tasks.json",
     "sql": "select id from stdin, unnest(stdin.steps) u(step) where not step.done",
-    "expect": "unsupported"
-  },
-  {
-    "name": "count-per-element",
-    "input": "jq/furrow/inputs/ls.json",
-    "sql": "select label, count(*) as n from stdin, unnest(stdin.labels) u(label) group by label order by label",
-    "expect": "unsupported"
+    "expect": "same"
   },
   {
     "name": "list-in-a-struct",
     "input": "jq/facet/inputs/windows.json",
     "sql": "select id, tag from stdin, unnest(stdin.facet.tags) u(tag) order by tag, id",
-    "expect": "unsupported"
+    "expect": "same"
+  },
+  {
+    "name": "star",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * from stdin, unnest(labels) as u(label)",
+    "expect": "same"
+  },
+  {
+    "name": "star-with-an-alias-alone",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * from stdin, unnest(labels) as label",
+    "expect": "same"
+  },
+  {
+    "name": "star-without-a-name",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * from stdin, unnest(labels)",
+    "expect": "same"
+  },
+  {
+    "name": "star-of-the-unnest",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, u.* from stdin, unnest(labels) as u(label)",
+    "expect": "same"
+  },
+  {
+    "name": "star-of-an-alias-alone",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label.* from stdin, unnest(labels) as label",
+    "expect": "same"
+  },
+  {
+    "name": "star-of-the-input",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select stdin.* from stdin, unnest(labels) as u(label)",
+    "expect": "same"
+  },
+  {
+    "name": "star-exclude",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * exclude (labels, steps, u.label) from stdin, unnest(labels) as u(label)",
+    "expect": "same"
+  },
+  {
+    "name": "two-lists",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label, step.text from stdin, unnest(labels) as u(label), unnest(steps) as v(step)",
+    "expect": "same"
+  },
+  {
+    "name": "two-lists-left-join",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label, step.text from stdin left join unnest(labels) as u(label) on true left join unnest(steps) as v(step) on true",
+    "expect": "same"
+  },
+  {
+    "name": "list-in-an-element",
+    "input": [{"id": 1, "steps": [{"name": "cut", "tags": ["saw", "bench"]}, {"name": "glue", "tags": []}], "grid": [[1, 2], [3]]}, {"id": 2, "steps": [], "grid": []}, {"id": 3, "steps": [{"name": "paint", "tags": null}, {"name": "dry", "tags": ["rack"]}], "grid": [[], [4, null]]}, {"id": 4, "steps": null, "grid": null}],
+    "sql": "select id, s.name, tag from stdin, unnest(steps) as s, unnest(s.tags) as t(tag)",
+    "expect": "same"
+  },
+  {
+    "name": "list-in-an-element-with-column-names",
+    "input": [{"id": 1, "steps": [{"name": "cut", "tags": ["saw", "bench"]}, {"name": "glue", "tags": []}], "grid": [[1, 2], [3]]}, {"id": 2, "steps": [], "grid": []}, {"id": 3, "steps": [{"name": "paint", "tags": null}, {"name": "dry", "tags": ["rack"]}], "grid": [[], [4, null]]}, {"id": 4, "steps": null, "grid": null}],
+    "sql": "select id, step.name, tag from stdin, unnest(steps) as u(step), unnest(step.tags) as v(tag)",
+    "expect": "same"
+  },
+  {
+    "name": "list-in-an-element-left-join",
+    "input": [{"id": 1, "steps": [{"name": "cut", "tags": ["saw", "bench"]}, {"name": "glue", "tags": []}], "grid": [[1, 2], [3]]}, {"id": 2, "steps": [], "grid": []}, {"id": 3, "steps": [{"name": "paint", "tags": null}, {"name": "dry", "tags": ["rack"]}], "grid": [[], [4, null]]}, {"id": 4, "steps": null, "grid": null}],
+    "sql": "select id, s.name, tag from stdin left join unnest(steps) as s on true left join unnest(s.tags) as t(tag) on true order by all",
+    "expect": "same"
+  },
+  {
+    "name": "list-in-an-element-left-join-then-comma",
+    "input": [{"id": 1, "steps": [{"name": "cut", "tags": ["saw", "bench"]}, {"name": "glue", "tags": []}], "grid": [[1, 2], [3]]}, {"id": 2, "steps": [], "grid": []}, {"id": 3, "steps": [{"name": "paint", "tags": null}, {"name": "dry", "tags": ["rack"]}], "grid": [[], [4, null]]}, {"id": 4, "steps": null, "grid": null}],
+    "sql": "select id, s.name, tag from stdin left join unnest(steps) as s on true, unnest(s.tags) as t(tag) order by all",
+    "expect": "same"
+  },
+  {
+    "name": "list-of-lists",
+    "input": [{"id": 1, "steps": [{"name": "cut", "tags": ["saw", "bench"]}, {"name": "glue", "tags": []}], "grid": [[1, 2], [3]]}, {"id": 2, "steps": [], "grid": []}, {"id": 3, "steps": [{"name": "paint", "tags": null}, {"name": "dry", "tags": ["rack"]}], "grid": [[], [4, null]]}, {"id": 4, "steps": null, "grid": null}],
+    "sql": "select id, x from stdin, unnest(grid) as g(line), unnest(line) as r(x)",
+    "expect": "same"
+  },
+  {
+    "name": "list-of-lists-one-level",
+    "input": [{"id": 1, "steps": [{"name": "cut", "tags": ["saw", "bench"]}, {"name": "glue", "tags": []}], "grid": [[1, 2], [3]]}, {"id": 2, "steps": [], "grid": []}, {"id": 3, "steps": [{"name": "paint", "tags": null}, {"name": "dry", "tags": ["rack"]}], "grid": [[], [4, null]]}, {"id": 4, "steps": null, "grid": null}],
+    "sql": "select id, line from stdin, unnest(grid) as g(line)",
+    "expect": "same"
+  },
+  {
+    "name": "list-of-a-call",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, word from stdin, unnest(string_split(title, ' ')) as u(word) where id = 'a'",
+    "expect": "same"
+  },
+  {
+    "name": "list-of-an-element",
+    "input": [{"id": 1, "steps": [{"name": "cut", "tags": ["saw", "bench"]}, {"name": "glue", "tags": []}], "grid": [[1, 2], [3]]}, {"id": 2, "steps": [], "grid": []}, {"id": 3, "steps": [{"name": "paint", "tags": null}, {"name": "dry", "tags": ["rack"]}], "grid": [[], [4, null]]}, {"id": 4, "steps": null, "grid": null}],
+    "sql": "select id, tag from stdin, unnest(steps[1].tags) as u(tag)",
+    "expect": "same"
+  },
+  {
+    "name": "where-on-the-row-and-the-element",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label from stdin, unnest(labels) as u(label) where lane = 'ready' and label <> 'cli'",
+    "expect": "same"
+  },
+  {
+    "name": "count-per-element",
+    "input": "jq/furrow/inputs/ls.json",
+    "sql": "select label, count(*) as n from stdin, unnest(stdin.labels) u(label) group by label order by label",
+    "expect": "same"
+  },
+  {
+    "name": "count-per-row",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, count(*) as n from stdin, unnest(steps) as u(step) group by id order by id",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-all-and-having",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select label, count(*) as n from stdin, unnest(labels) as u(label) group by all having count(*) > 1",
+    "expect": "same"
+  },
+  {
+    "name": "aggregate-of-all-elements",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as n, count(distinct label) as kinds, min(label) as first from stdin, unnest(labels) as u(label)",
+    "expect": "same"
+  },
+  {
+    "name": "list-of-rows-per-element",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select label, list(id order by id) as ids from stdin, unnest(labels) as u(label) group by label order by label",
+    "expect": "same"
+  },
+  {
+    "name": "distinct-elements",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select distinct label from stdin, unnest(labels) as u(label) order by label",
+    "expect": "same"
+  },
+  {
+    "name": "order-and-limit",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label from stdin, unnest(labels) as u(label) order by label desc, id limit 2",
+    "expect": "same"
+  },
+  {
+    "name": "null-elements",
+    "input": [{"id": 1, "v": [10, null, 30]}, {"id": 2, "v": [null]}, {"id": 3, "v": []}],
+    "sql": "select id, x from stdin, unnest(v) as u(x)",
+    "expect": "same"
+  },
+  {
+    "name": "null-elements-in-where",
+    "input": [{"id": 1, "v": [10, null, 30]}, {"id": 2, "v": [null]}, {"id": 3, "v": []}],
+    "sql": "select id from stdin, unnest(v) as u(x) where x is null",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(labels) as label from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-without-an-alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(labels) from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-alone",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(stdin.labels) from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-unlist",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unlist(labels) as label from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-side-by-side",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(labels) as label, unnest(steps) as step from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-twice-the-same",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(labels) as a, unnest(labels) as b from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-in-a-call",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, upper(unnest(labels)) as label from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-in-a-comparison",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(labels) = 'web' as web from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-field",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(steps).text as text from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-alias-in-a-later-item",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(labels) as label, len(label) as n from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-after-where",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(labels) as label from stdin where lane = 'done' or id = 'a'",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-distinct",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select distinct unnest(labels) as label from stdin order by label",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-order-and-limit",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(labels) as label from stdin order by label desc, id limit 2",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-order-by-its-place",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(steps).text as text from stdin order by 2 desc",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-order-by-an-expression-of-the-alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(labels) as label from stdin order by len(label), label, id",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-with-a-star",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(labels) as label, * exclude (labels, steps) from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-beside-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label, unnest(steps).text as text from stdin, unnest(labels) as u(label)",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-list-of-lists",
+    "input": [{"id": 1, "steps": [{"name": "cut", "tags": ["saw", "bench"]}, {"name": "glue", "tags": []}], "grid": [[1, 2], [3]]}, {"id": 2, "steps": [], "grid": []}, {"id": 3, "steps": [{"name": "paint", "tags": null}, {"name": "dry", "tags": ["rack"]}], "grid": [[], [4, null]]}, {"id": 4, "steps": null, "grid": null}],
+    "sql": "select id, unnest(grid) as line from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "in-the-select-list-null-elements",
+    "input": [{"id": 1, "v": [10, null, 30]}, {"id": 2, "v": [null]}, {"id": 3, "v": []}],
+    "sql": "select id, unnest(v) as x from stdin",
+    "expect": "same"
   },
   {
     "name": "null-in-every-row",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, t from stdin, unnest(closed) u(t)",
-    "expect": "unsupported",
+    "expect": "differs: D-010",
+    "returns": {"columns": ["id", "t"], "rows": []}
+  },
+  {
+    "name": "null-in-every-row-left-join",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, t from stdin left join unnest(closed) as u(t) on true",
+    "expect": "differs: D-010",
+    "duckdb": "select id, null as t from stdin"
+  },
+  {
+    "name": "null-in-every-row-counted",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as n from stdin, unnest(closed) as u(t)",
+    "expect": "differs: D-010",
+    "duckdb": "select 0 as n"
+  },
+  {
+    "name": "null-in-every-row-in-the-select-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(closed) as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "null-written-in-the-select-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(null) as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "null-object-in-every-row",
+    "input": [{"id": 1, "facet": null}, {"id": 2, "facet": null}],
+    "sql": "select id, t from stdin, unnest(facet.tags) as u(t)",
+    "expect": "differs: D-010",
+    "returns": {"columns": ["id", "t"], "rows": []}
+  },
+  {
+    "name": "null-object-in-every-row-in-the-select-list",
+    "input": [{"id": 1, "facet": null}, {"id": 2, "facet": null}],
+    "sql": "select id, unnest(facet.tags) as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "empty-object-in-every-row",
+    "input": [{"id": 1, "meta": {}}, {"id": 2, "meta": {}}],
+    "sql": "select id, t from stdin, unnest(meta.tags) as u(t)",
+    "expect": "differs: D-009",
+    "returns": {"columns": ["id", "t"], "rows": []}
+  },
+  {
+    "name": "empty-object-in-every-row-in-the-select-list",
+    "input": [{"id": 1, "meta": {}}, {"id": 2, "meta": {}}],
+    "sql": "select id, unnest(meta.tags) as t from stdin",
+    "expect": "differs: D-009",
+    "returns": {"columns": ["id", "t"], "rows": []}
+  },
+  {
+    "name": "empty-in-every-row",
+    "input": "jq/facet/inputs/windows-untagged.json",
+    "sql": "select id, tag from stdin, unnest(facet.tags) as u(tag)",
+    "expect": "same"
+  },
+  {
+    "name": "empty-in-every-row-left-join",
+    "input": "jq/facet/inputs/windows-untagged.json",
+    "sql": "select id, tag from stdin left join unnest(facet.tags) as u(tag) on true order by id",
+    "expect": "same"
+  },
+  {
+    "name": "empty-in-every-row-counted",
+    "input": "jq/facet/inputs/windows-untagged.json",
+    "sql": "select count(*) as n from stdin, unnest(facet.tags) as u(tag)",
+    "expect": "same"
+  },
+  {
+    "name": "empty-in-every-row-in-the-select-list",
+    "input": "jq/facet/inputs/windows-untagged.json",
+    "sql": "select id, unnest(facet.tags) as tag from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "elements-of-mixed-types",
+    "input": [{"id": 1, "v": [1, "a"]}, {"id": 2, "v": [true, {"k": 1}]}, {"id": 3, "v": []}],
+    "sql": "select id, x from stdin, unnest(v) as u(x)",
+    "expect": "same"
+  },
+  {
+    "name": "elements-of-mixed-types-in-the-select-list",
+    "input": [{"id": 1, "v": [1, "a"]}, {"id": 2, "v": [true, {"k": 1}]}, {"id": 3, "v": []}],
+    "sql": "select id, unnest(v) as x from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "column-that-is-a-list-in-some-rows",
+    "input": [{"id": 1, "v": ["a", "b"]}, {"id": 2, "v": "c"}],
+    "sql": "select id, x from stdin, unnest(v) as u(x)",
+    "expect": "same",
     "error": "type-mismatch"
+  },
+  {
+    "name": "column-that-is-a-list-in-some-rows-in-the-select-list",
+    "input": [{"id": 1, "v": ["a", "b"]}, {"id": 2, "v": "c"}],
+    "sql": "select id, unnest(v) as x from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "user-is-a-column",
+    "input": [{"id": 1, "user": ["kim", "lee"]}, {"id": 2, "user": ["roe"]}],
+    "sql": "select id, x from stdin, unnest(user) as u(x)",
+    "expect": "differs: D-021",
+    "duckdb": "select id, x from stdin, unnest(stdin.user) as u(x)"
+  },
+  {
+    "name": "user-is-a-column-in-the-select-list",
+    "input": [{"id": 1, "user": ["kim", "lee"]}, {"id": 2, "user": ["roe"]}],
+    "sql": "select id, unnest(user) as x from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "of-a-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, x from stdin, unnest(title) as u(x)",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "of-a-number-in-the-select-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(priority) as x from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "of-an-object",
+    "input": [{"id": 1, "u": "top", "t": {"k": 7}, "l": ["a", "b"]}, {"id": 2, "u": "low", "t": {"k": 8}, "l": ["c"]}],
+    "sql": "select id, x from stdin, unnest(t) as u(x)",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "of-an-object-in-the-select-list",
+    "input": [{"id": 1, "u": "top", "t": {"k": 7}, "l": ["a", "b"]}, {"id": 2, "u": "low", "t": {"k": 8}, "l": ["c"]}],
+    "sql": "select id, unnest(t) from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "refused-in-where",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where unnest(labels) = 'web'",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "refused-alias-in-where",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(labels) as label from stdin where label = 'web'",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "refused-in-an-aggregate",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(unnest(labels)) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "refused-in-another-unnest",
+    "input": [{"id": 1, "steps": [{"name": "cut", "tags": ["saw", "bench"]}, {"name": "glue", "tags": []}], "grid": [[1, 2], [3]]}, {"id": 2, "steps": [], "grid": []}, {"id": 3, "steps": [{"name": "paint", "tags": null}, {"name": "dry", "tags": ["rack"]}], "grid": [[], [4, null]]}, {"id": 4, "steps": null, "grid": null}],
+    "sql": "select id, unnest(unnest(grid)) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "refused-alias-in-another-unnest",
+    "input": [{"id": 1, "steps": [{"name": "cut", "tags": ["saw", "bench"]}, {"name": "glue", "tags": []}], "grid": [[1, 2], [3]]}, {"id": 2, "steps": [], "grid": []}, {"id": 3, "steps": [{"name": "paint", "tags": null}, {"name": "dry", "tags": ["rack"]}], "grid": [[], [4, null]]}, {"id": 4, "steps": null, "grid": null}],
+    "sql": "select unnest(grid) as line, unnest(line) as x from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "refused-two-lists-in-one-call",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, x from stdin, unnest(labels, steps) as u(x)",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "refused-two-lists-in-one-call-in-the-select-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(labels, steps) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "refused-join-without-on",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label from stdin left join unnest(labels) as u(label)",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "refused-cross-join-with-on",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label from stdin cross join unnest(labels) as u(label) on true",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "refused-name-of-two-tables",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin, unnest(labels) as u(id)",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "refused-alias-alone-with-the-name-of-a-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select labels from stdin, unnest(labels) as labels",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "refused-column-of-another-name",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select u.unnest from stdin, unnest(labels) as u(label)",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "refused-list-of-a-later-table",
+    "input": [{"id": 1, "steps": [{"name": "cut", "tags": ["saw", "bench"]}, {"name": "glue", "tags": []}], "grid": [[1, 2], [3]]}, {"id": 2, "steps": [], "grid": []}, {"id": 3, "steps": [{"name": "paint", "tags": null}, {"name": "dry", "tags": ["rack"]}], "grid": [[], [4, null]]}, {"id": 4, "steps": null, "grid": null}],
+    "sql": "select id from stdin, unnest(s.tags) as t(tag), unnest(steps) as s",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "refused-aggregate-in-the-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select x from stdin, unnest(list(id)) as u(x)",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "unsupported-as-the-first-table",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select x from unnest([1, 2]) as u(x)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-with-ordinality",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label, place from stdin, unnest(labels) with ordinality as u(label, place)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-join-on-a-condition",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label from stdin left join unnest(labels) as u(label) on label <> 'cli'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-lateral-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, n from stdin, lateral (select len(labels) as n)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-whole-row",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, u from stdin, unnest(labels) as u(label)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-two-tables-of-one-name",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin, unnest(labels) as u(a), unnest(steps) as u(b)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-unnest-in-the-list-of-from",
+    "input": [{"id": 1, "steps": [{"name": "cut", "tags": ["saw", "bench"]}, {"name": "glue", "tags": []}], "grid": [[1, 2], [3]]}, {"id": 2, "steps": [], "grid": []}, {"id": 3, "steps": [{"name": "paint", "tags": null}, {"name": "dry", "tags": ["rack"]}], "grid": [[], [4, null]]}, {"id": 4, "steps": null, "grid": null}],
+    "sql": "select id, x from stdin, unnest(unnest(grid)) as u(x)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-in-a-query-that-groups",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(labels) as label, count(*) as n from stdin group by label",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-of-an-aggregate",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(list(id)) as id from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-in-order-by",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin order by unnest(labels)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-recursive",
+    "input": [{"id": 1, "steps": [{"name": "cut", "tags": ["saw", "bench"]}, {"name": "glue", "tags": []}], "grid": [[1, 2], [3]]}, {"id": 2, "steps": [], "grid": []}, {"id": 3, "steps": [{"name": "paint", "tags": null}, {"name": "dry", "tags": ["rack"]}], "grid": [[], [4, null]]}, {"id": 4, "steps": null, "grid": null}],
+    "sql": "select id, unnest(grid, recursive := true) as x from stdin",
+    "expect": "unsupported"
   },
   {
     "name": "len",

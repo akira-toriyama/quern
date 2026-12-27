@@ -61,6 +61,9 @@ func newReads(q *ast.Query, table string) *reads {
 	if q.From != nil {
 		r.tables, _ = tableNames(q.From, table)
 	}
+	for _, u := range q.Unnests {
+		r.expr(u.List)
+	}
 	for _, item := range q.Select {
 		r.expr(item.Expr)
 	}

@@ -10,9 +10,10 @@
 //
 // The tree records what was written and decides nothing: whether a name is a
 // column or a table, which type a number has and whether a function exists are
-// the binder's questions. The nodes are the ones the first two stages of
-// quern's SQL need (select, where, group by, having, order by, limit); a later
-// stage adds its own.
+// the binder's questions. The nodes are the ones that the stages of quern's
+// SQL need so far (select, where, group by, having, order by, limit, and
+// unnest as a table of FROM); a later stage adds its own. A call of unnest in
+// the select list is a Call like any other.
 package ast
 
 import "github.com/akira-toriyama/quern/internal/diag"
@@ -26,8 +27,10 @@ type Query struct {
 	// rows of the result that repeat.
 	Select   []SelectItem
 	Distinct bool
-	// From is the one table the query reads, or nil when FROM is absent.
-	From *TableRef
+	// From is the one table the query reads, or nil when FROM is absent. Unnests
+	// are the lists that FROM opens after it, in their order.
+	From    *TableRef
+	Unnests []*Unnest
 	// Where is the condition after WHERE, or nil.
 	Where Expr
 	// GroupBy are the entries of GROUP BY. GroupByAll is GROUP BY ALL, which has
@@ -67,6 +70,27 @@ type TableRef struct {
 	// there, so `main.stdin` has a Place too, and the binder tells them apart.
 	Place []Ident
 	Alias *Ident
+}
+
+// Unnest is `unnest(list)` as a table of FROM, after the table of the input or
+// after another Unnest: `stdin, unnest(tags) as t(tag)`. Each row in front of it
+// is there once for each element of its list, with that element as one more
+// column. List can read the columns of every table in front of it, with or
+// without LATERAL, which the tree does not keep.
+type Unnest struct {
+	// Span holds the call, the alias and the names of the columns, and not the
+	// join in front of them or its ON. Call is the span of `unnest(list)` alone.
+	Span diag.Span
+	Call diag.Span
+	List Expr
+	// Alias names the table, or is nil. Columns are the names in parentheses after
+	// it, as in `t(tag)`: the first one names the column, and DuckDB reads the
+	// others without a use for them.
+	Alias   *Ident
+	Columns []Ident
+	// Left says that it is the right side of a LEFT JOIN … ON TRUE, which keeps a
+	// row whose list has no element, with NULL in the place of one.
+	Left bool
 }
 
 // NullsOrder is where an ORDER BY entry puts NULL.

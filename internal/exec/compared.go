@@ -218,12 +218,19 @@ func selectList(root plan.Node) *plan.Project {
 	return p
 }
 
-// readsInput reports whether the rows of n are rows of the input.
+// readsInput reports whether the rows of n are rows of the input, which are
+// those of the tables of FROM (run.in). The rows above the calls of unnest in the
+// select list are not: they have one more column for each call.
 func readsInput(n plan.Node) bool {
 	for {
 		switch x := n.(type) {
 		case *plan.Scan:
 			return true
+		case *plan.Unnest:
+			if !x.FromTable {
+				return false
+			}
+			n = x.Input
 		case *plan.Filter:
 			n = x.Input
 		case *plan.Sort:
@@ -468,6 +475,7 @@ rows:
 // comparisons that its hint converts: that one, or all those of a that change an
 // answer only together.
 func (c compiler) warning(found count, with []*textual, a answers) *diag.Warning {
+	found.first = c.run.inputRow(found.first)
 	t := found.of
 	name := c.named(t.place)
 	w := &diag.Warning{Kind: diag.ComparedAsText, Rows: found.rows}
@@ -694,7 +702,7 @@ func (c compiler) stops(ts []*textual) *diag.Error {
 	if !fails {
 		return nil
 	}
-	_, _, err := execute(q, c.run.in, c.run.zone.Loc)
+	_, _, err := execute(q, c.run.source, c.run.zone.Loc)
 	if err == nil {
 		return nil
 	}
@@ -732,6 +740,13 @@ func canFail(e plan.Expr) bool {
 // changed returns n with change made to every expression in it and below it.
 func changed(n plan.Node, change func(plan.Expr) plan.Expr) plan.Node {
 	switch n := n.(type) {
+	case *plan.Unnest:
+		out := *n
+		out.Input, out.Lists = changed(n.Input, change), make([]plan.Expr, len(n.Lists))
+		for i, list := range n.Lists {
+			out.Lists[i] = change(list)
+		}
+		return &out
 	case *plan.Filter:
 		out := &plan.Filter{Input: changed(n.Input, change), Cond: change(n.Cond), Having: n.Having}
 		if n.Grouped != nil {

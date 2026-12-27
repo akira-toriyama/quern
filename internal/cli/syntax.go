@@ -18,6 +18,9 @@ const sqlHelp = `SQL:
   select      columns, any value or condition below, *, t.*, * exclude (a, b); as gives a name;
               select distinct leaves out the rows that repeat
   from        stdin, stdin as t, or a place in the input: stdin.tasks, stdin.data.items
+  unnest      a row for each element of a list: from stdin, unnest(tags) as t(tag), or in the select
+              list, select id, unnest(tags). A row whose list is empty or NULL is left out, and
+              from stdin left join unnest(tags) as t(tag) on true keeps it, with a NULL
   where       a condition
   group by    any value, an alias, 2 for the second column, or all; having is a condition on the groups
   order by    any value, an alias, 2 for the second column, or all for every column; asc, desc;
@@ -35,8 +38,8 @@ const sqlHelp = `SQL:
   Aggregate   count(*), sum(n) and the others below make one row of all the rows, or of each group; also
               count(distinct lane), list(id order by due) and count(*) filter (where done)
 
-  Not yet     unnest, join, with, a query inside a query, case, + - * /, ||, between, distinct on, over,
-              slices such as tags[1:3], a list written as [1, 2].
+  Not yet     a join of two tables, with, a query inside a query, case, + - * /, ||, between,
+              distinct on, over, slices such as tags[1:3], a list written as [1, 2].
 `
 
 const pitfallHelp = `Easy to get wrong:

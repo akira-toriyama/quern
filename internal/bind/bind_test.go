@@ -131,6 +131,20 @@ func dump(q *plan.Query) string {
 			}
 			out = append(out, text)
 			node = n.Input
+		case *plan.Unnest:
+			var lists []string
+			for i, list := range n.Lists {
+				lists = append(lists, dumpExpr(list)+" as "+n.Names[i])
+			}
+			word := "unnest "
+			switch {
+			case n.Outer:
+				word = "left unnest "
+			case !n.FromTable:
+				word = "unnest beside "
+			}
+			out = append(out, word+strings.Join(lists, ", "))
+			node = n.Input
 		case *plan.Aggregate:
 			var groups, calls []string
 			for _, g := range n.Groups {

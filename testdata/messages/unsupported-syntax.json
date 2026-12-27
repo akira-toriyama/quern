@@ -86,58 +86,6 @@
   },
   "cases": [
     {
-      "name": "unnest",
-      "input": "envelope",
-      "sql": "select p.id, p.meta.owner from stdin, unnest(items) as t(p) where p.lane = 'ready'",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.items reads the elements of items as rows",
-        "hint": "select p.id, p.meta.owner from stdin.items as p where p.lane = 'ready'"
-      }
-    },
-    {
-      "name": "unnest-alias-of-the-table",
-      "input": "envelope",
-      "sql": "select p.id from stdin, unnest(items) as p order by p.id",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.items reads the elements of items as rows",
-        "hint": "select p.id from stdin.items as p order by p.id"
-      }
-    },
-    {
-      "name": "unnest-star-of-the-table",
-      "input": "envelope",
-      "sql": "select p.* from stdin, unnest(items) as p",
-      "try": [
-        "select p.* from stdin.items as p"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.items reads the elements of items as rows. There, p.* is a column for each key of an element, and here it is one column with the whole element: select p.* from stdin.items as p"
-      }
-    },
-    {
-      "name": "unnest-star-of-the-row",
-      "input": "envelope",
-      "sql": "select p.* from stdin, unnest(items) as t(p)",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.items reads the elements of items as rows",
-        "hint": "select p.* from stdin.items as p"
-      }
-    },
-    {
-      "name": "unnest-table-and-row",
-      "input": "envelope",
-      "sql": "select t.p.id from stdin, unnest(items) as t(p)",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.items reads the elements of items as rows",
-        "hint": "select p.id from stdin.items as p"
-      }
-    },
-    {
       "name": "unnest-in-a-query",
       "input": "envelope",
       "sql": "select i.id as k from (select unnest(items) as i from stdin) where i.lane = 'ready'",
@@ -158,43 +106,12 @@
       }
     },
     {
-      "name": "unnest-with-columns-around-it",
-      "input": "envelope",
-      "sql": "select total, p.id from stdin, unnest(items) as t(p)",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.items reads the elements of items as rows, but without what is around them, and this query also uses total. For both, use jq or DuckDB"
-      }
-    },
-    {
-      "name": "unnest-inside-unnest",
-      "input": "envelope",
-      "sql": "select q.sku from stdin, unnest(items) as t(p), unnest(p.parts) as u(q)",
-      "pipe": [
-        "select parts from stdin.items",
-        "select q.sku from stdin.parts as q"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot open a list as rows (UNNEST) in this version: one run opens one list, and the next run opens the list inside it: quern --json \"select parts from stdin.items\" < input.json | quern \"select q.sku from stdin.parts as q\""
-      }
-    },
-    {
-      "name": "unnest-inside-unnest-with-columns-around-it",
-      "input": "envelope",
-      "sql": "select p.id, q.sku from stdin, unnest(items) as t(p), unnest(p.parts) as u(q)",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot open a list as rows (UNNEST) in this version: one run opens one list, and the next run opens the list inside it, but without what is around them, and this query also uses p.id. For both, use jq or DuckDB"
-      }
-    },
-    {
       "name": "unnest-and-lambda",
       "input": "envelope",
       "sql": "select p.id from stdin, unnest(items) as t(p) where len(list_filter(p.parts, x -> x.sku = 'a')) > 0",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.items reads the elements of items as rows. After that, quern cannot run an expression for each element of a list (x -> …) in this version: 'bug' = any(json_extract_string(labels, '$[*].name')) tells whether an object in the list labels has the name bug, and 'web' = any(tags) whether a list of texts has web. For anything else, use jq or DuckDB"
+        "message": "quern cannot run an expression for each element of a list (x -> …) in this version: 'bug' = any(json_extract_string(labels, '$[*].name')) tells whether an object in the list labels has the name bug, and 'web' = any(tags) whether a list of texts has web. For anything else, use jq or DuckDB"
       }
     },
     {
@@ -208,15 +125,6 @@
       }
     },
     {
-      "name": "unnest-in-the-select-list",
-      "input": "tasks",
-      "sql": "select id, unnest(tags) from stdin",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.tasks reads the objects in tasks as rows, for a query that uses nothing outside them. For any other, use jq or DuckDB"
-      }
-    },
-    {
       "name": "unnest-of-texts",
       "input": "tasks",
       "sql": "select t, id from (select unnest(tags) as t from stdin)",
@@ -226,36 +134,120 @@
       }
     },
     {
-      "name": "unnest-of-texts-alone",
+      "name": "unnest-as-the-first-table",
       "input": "tasks",
-      "sql": "select t as tag from stdin, unnest(tags) as u(t) where t <> 'x' order by t",
-      "try": [
-        "select json as tag from stdin.tags as t where json <> 'x' order by json"
-      ],
+      "sql": "select tag from unnest(tags) as t(tag)",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.tags reads the elements of tags as rows. Elements that are no objects are in the column json: select json as tag from stdin.tags as t where json <> 'x' order by json"
+        "message": "quern cannot read an UNNEST as the first table of FROM in this version: write it after the table of the input, as in from stdin, unnest(tags) as t(tag)"
       }
     },
     {
-      "name": "unnest-of-texts-after-the-table",
+      "name": "unnest-with-ordinality",
       "input": "tasks",
-      "sql": "select u.t from stdin, unnest(tags) as u(t)",
-      "try": [
-        "select json from stdin.tags as t"
-      ],
+      "sql": "select id, tag from stdin, unnest(tags) with ordinality as t(tag, at)",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.tags reads the elements of tags as rows. Elements that are no objects are in the column json: select json from stdin.tags as t"
+        "message": "quern cannot number the elements of a list (WITH ORDINALITY) in this version: use jq or DuckDB"
       }
     },
     {
-      "name": "unnest-of-texts-and-a-column-of-the-table",
+      "name": "unnest-join-on-a-condition",
       "input": "tasks",
-      "sql": "select t, stdin.id from stdin, unnest(tags) as u(t)",
+      "sql": "select id, tag from stdin join unnest(tags) as t(tag) on tag <> 'web'",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot open a list as rows (UNNEST) in this version: from stdin.tags reads the elements of tags as rows, but without what is around them, and this query also uses stdin.id. For both, use jq or DuckDB"
+        "message": "quern cannot join on a condition (ON) in this version: write on true, and the condition in WHERE"
+      }
+    },
+    {
+      "name": "unnest-left-join-on-a-condition",
+      "input": "tasks",
+      "sql": "select id, tag from stdin left join unnest(tags) as t(tag) on tag <> 'web'",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot join on a condition (ON) in this version: write on true, which keeps a row whose list is empty. A condition in WHERE then tests the elements, and drops such a row. For anything else, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "unnest-lateral-query",
+      "input": "tasks",
+      "sql": "select id from stdin, lateral (select title)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query for each row (LATERAL) in this version: it opens a list for each row with unnest, as in from stdin, unnest(tags) as t(tag). For a query there, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "unnest-in-a-query-that-groups",
+      "input": "tasks",
+      "sql": "select unnest(tags) as tag, count(*) as n from stdin group by tag",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list in the select list of a query that groups (UNNEST) in this version: open the list in FROM, as in from stdin, unnest(tags) as t(tag), and group by tag. For a list that an aggregate makes, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "unnest-of-an-aggregate",
+      "input": "tasks",
+      "sql": "select unnest(list(id)) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list in the select list of a query that groups (UNNEST) in this version: open the list in FROM, as in from stdin, unnest(tags) as t(tag), and group by tag. For a list that an aggregate makes, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "unnest-in-order-by",
+      "input": "tasks",
+      "sql": "select id from stdin order by unnest(tags)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list outside the select list and FROM (UNNEST) in this version: make it an item of the select list with an alias, and name the alias here, or open the list in FROM, as in from stdin, unnest(tags) as t(tag)"
+      }
+    },
+    {
+      "name": "unnest-of-an-object",
+      "input": "tasks",
+      "sql": "select id, unnest(meta) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot spread the keys of an object over columns with unnest in this version: write meta.* for a column of each key"
+      }
+    },
+    {
+      "name": "unnest-inside-unnest-in-from",
+      "input": "envelope",
+      "sql": "select q.sku from stdin, unnest(unnest(items).parts) as u(q)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list inside the list of an UNNEST of FROM in this version: open the outer list first, and after it the list that each of its elements is, as in from stdin, unnest(lists) as o(list), unnest(list) as t(x)"
+      }
+    },
+    {
+      "name": "unnest-two-tables-of-one-name",
+      "input": "tasks",
+      "sql": "select id from stdin, unnest(tags) as t(tag), unnest(labels) as t(label)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read two tables of one name (t) in this version: give each UNNEST an alias of its own, as in unnest(tags) as t(tag)"
+      }
+    },
+    {
+      "name": "unnest-table-of-the-name-of-the-input",
+      "input": "tasks",
+      "sql": "select id from stdin as s, unnest(tags) as s",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read two tables of one name (s) in this version: give each UNNEST an alias of its own, as in unnest(tags) as t(tag)"
+      }
+    },
+    {
+      "name": "unnest-whole-row",
+      "input": "tasks",
+      "sql": "select id, t from stdin, unnest(tags) as t(tag)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot use a whole row as one value (t) in this version: write its column, tag"
       }
     },
     {

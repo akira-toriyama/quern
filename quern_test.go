@@ -229,6 +229,8 @@ func TestRun_SingleObject(t *testing.T) {
 		{"an array of one object", `[{"tasks":[{"id":1},{"id":2}]}]`, "select count(*) from stdin", "", "", ""},
 		{"two objects", "{\"tasks\":[{\"id\":1}]}\n{\"tasks\":[{\"id\":2}]}", "select count(*) from stdin", "", "", ""},
 		{"the place of the list", envelope, "select count(*) from stdin.tasks", "", "", ""},
+		{"an UNNEST of the list", envelope, "select count(*) from stdin, unnest(tasks) as u(task)", "", "", ""},
+		{"an UNNEST of another list", envelope, "select count(*) from stdin left join unnest(meta.runs) as u(run) on true", "", "", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			res, err := Run(strings.NewReader(c.input), c.sql, Options{})

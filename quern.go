@@ -159,7 +159,8 @@ func Run(input io.Reader, sql string, opts Options) (*Result, error) {
 // column (columns is loaded.columns). A column of the outer object would not be
 // in the list.
 func oneObject(outer *load.Outer, query *ast.Query, bound *plan.Query, columns []string) []diag.Warning {
-	if outer == nil || outer.List == nil || !countsAll(bound.Root) {
+	// With an UNNEST in FROM, count(*) counts the elements that it opens.
+	if outer == nil || outer.List == nil || len(query.Unnests) > 0 || !countsAll(bound.Root) {
 		return nil
 	}
 	names := make([]string, len(outer.List))

@@ -64,12 +64,19 @@ func (b *binder) ref(ref *ast.ColumnRef) (plan.Expr, error) {
 			}
 		}
 	}
+	list := b.listTable(path[0].Name)
+	if list != nil {
+		if _, ok := list.has(path[1].Name); ok {
+			return b.fields(b.listRef(list, path[1], path[0].Span), nil, path, 2)
+		}
+	}
 	// Over an open source any name can be a column, so what else the first one
 	// can be goes first.
-	if !b.src.Open {
-		if col, err := b.column(path[0], path[0].Span); col != nil || err != nil {
-			return b.fields(col, err, path, 1)
-		}
+	if col, err := b.named(path[0], path[0].Span); col != nil || err != nil {
+		return b.fields(col, err, path, 1)
+	}
+	if list != nil && !b.src.Open {
+		return nil, b.noListColumn(list, path[1])
 	}
 	if name, ok := aliasName(path); ok {
 		if x, err := b.alias(name); x != nil || err != nil {
@@ -160,23 +167,24 @@ func (b *binder) single(name ast.Ident) (plan.Expr, error) {
 	if g := b.agg; g != nil && g.having && !b.src.Open {
 		// In HAVING a name is a column that the query groups by, then an alias, and
 		// only then any other column.
-		if col, _ := b.column(name, name.Span); col == nil || g.placeOf(col) < 0 {
+		if col, _ := b.named(name, name.Span); col == nil || g.placeOf(col) < 0 {
 			if x, err := b.alias(name); x != nil || err != nil {
 				return x, err
 			}
 		}
 	}
-	if !b.src.Open {
-		if col, err := b.column(name, name.Span); err != nil {
-			return nil, err
-		} else if col != nil {
-			return col, nil
-		}
+	if col, err := b.named(name, name.Span); err != nil {
+		return nil, err
+	} else if col != nil {
+		return col, nil
 	}
 	// Over an open source, a name of the table is a column too: a key can have it,
 	// and the same query has to run on the day when no row shows that key.
 	if b.isTable(name) && !b.src.Open {
 		return nil, b.wholeRow([]ast.Ident{name})
+	}
+	if list := b.listTable(name.Name); list != nil && !b.src.Open {
+		return nil, b.wholeList(list, name)
 	}
 	if x, err := b.alias(name); x != nil || err != nil {
 		return x, err
@@ -283,6 +291,9 @@ func (b *binder) lastAlias(name ast.Ident, is func(alias string) bool) (plan.Exp
 	}
 	for _, o := range slices.Backward(b.outputs) {
 		if o.isAlias && is(o.name) {
+			if err := b.unnestedAlias(o, name); err != nil {
+				return nil, err
+			}
 			return b.aliased(o)
 		}
 	}

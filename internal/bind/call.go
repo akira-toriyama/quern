@@ -21,6 +21,9 @@ import (
 // sees a quoted string as one, and gets each argument converted to the type it
 // asks for.
 func (b *binder) call(e *ast.Call) (plan.Expr, error) {
+	if isUnnest(e) {
+		return b.unnestCall(e)
+	}
 	f, ok := b.funcs.Lookup(e.Name.Name)
 	switch {
 	case !ok:

@@ -727,6 +727,88 @@
         "kind": "sql-syntax",
         "message": "ORDER BY 'a' does nothing: inside an aggregate it takes what to sort the rows of a group by, as in list(id order by due)"
       }
+    },
+    {
+      "name": "unnest-in-where",
+      "input": "tasks",
+      "sql": "select id from stdin where unnest(tags) = 'web'",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "WHERE is tested for each row, before unnest makes rows of a list, so it cannot hold an unnest: open the list in FROM, as in from stdin, unnest(tags) as t(tag), and test tag in WHERE"
+      }
+    },
+    {
+      "name": "unnest-alias-in-where",
+      "input": "tasks",
+      "sql": "select id, unnest(tags) as tag from stdin where tag = 'web'",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "tag is the alias of an unnest of the select list, which makes its rows after WHERE is computed: open the list in FROM, as in from stdin, unnest(tags) as t(tag), and name tag here"
+      }
+    },
+    {
+      "name": "unnest-in-an-aggregate",
+      "input": "tasks",
+      "sql": "select count(unnest(tags)) from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "an aggregate cannot hold an unnest: open the list in FROM, as in from stdin, unnest(tags) as t(tag), and the aggregate then reads tag"
+      }
+    },
+    {
+      "name": "unnest-inside-unnest",
+      "input": "tasks",
+      "sql": "select id, unnest(unnest(labels)) from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "an unnest cannot hold another one: open the outer list in FROM, and after it the list that each of its elements is, as in from stdin, unnest(lists) as o(list), unnest(list) as t(x)"
+      }
+    },
+    {
+      "name": "unnest-alias-inside-unnest",
+      "input": "tasks",
+      "sql": "select unnest(labels) as label, unnest(label) from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "label is the alias of an unnest of the select list, which makes its rows after the list of another unnest is computed: open the list in FROM, as in from stdin, unnest(tags) as t(tag), and name tag here"
+      }
+    },
+    {
+      "name": "unnest-of-two-lists",
+      "input": "tasks",
+      "sql": "select id, unnest(tags, labels) from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "unnest takes one list: write one unnest for each list, which then stand side by side"
+      }
+    },
+    {
+      "name": "unnest-of-nothing",
+      "input": "tasks",
+      "sql": "select id, unnest() from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "unnest takes a list and nothing else, as in unnest(tags)"
+      }
+    },
+    {
+      "name": "unnest-join-without-on",
+      "input": "tasks",
+      "sql": "select id, tag from stdin left join unnest(tags) as t(tag) order by id",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "LEFT JOIN needs ON after its table: write on true, or a comma in the place of the join",
+        "hint": "select id, tag from stdin left join unnest(tags) as t(tag) on true order by id"
+      }
+    },
+    {
+      "name": "unnest-of-two-lists-in-from",
+      "input": "tasks",
+      "sql": "select id, tag from stdin, unnest(tags, labels) as t(tag)",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "UNNEST in FROM takes one list and nothing else: write one for each list, as in unnest(a) as t(x), unnest(b) as u(y)"
+      }
     }
   ]
 }
