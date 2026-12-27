@@ -347,8 +347,20 @@ func (b *binder) unnestCall(e *ast.Call) (plan.Expr, error) {
 		return nil, diag.Errorf(diag.SQLSyntax, "GROUP BY ALL cannot group by an unnest: name it in GROUP BY, as in select unnest(tags) as tag, count(*) from %s group by tag", b.tableText()).At(e.Span)
 	case b.agg != nil && b.within != "GROUP BY":
 		// DuckDB opens the list before it groups if the query groups by the call, and
-		// after it if the call reads an aggregate or a group.
-		return nil, cannot(e.Span, "open a list in the select list of a query that groups by something else (UNNEST)", "group by the unnest, as in select unnest(tags) as tag, count(*) from "+b.tableText()+" group by tag, or "+inFrom+", and group by tag. For a list that an aggregate makes, "+elsewhere)
+		// after it if the call reads an aggregate or a group. A list of a column that
+		// is neither stops both, as any such column does.
+		if len(e.Args) == 1 && !e.Star && !e.Distinct {
+			b.opening++
+			_, err := b.expr(e.Args[0])
+			b.opening--
+			if err != nil {
+				return nil, err
+			}
+		}
+		if b.hasAggregate(e) {
+			return nil, cannot(e.Span, "open a list that an aggregate makes (UNNEST)", inFrom+", and aggregate tag. For anything else, "+elsewhere)
+		}
+		return nil, cannot(e.Span, "open a list after the query groups (UNNEST)", "group by the unnest, as in select unnest(tags) as tag, count(*) from "+b.tableText()+" group by tag, or "+inFrom+", and group by tag. For anything else, "+elsewhere)
 	case b.later == nil && b.within != "GROUP BY":
 		// DuckDB runs it in ORDER BY, where it stands beside those of the select list.
 		return nil, cannot(e.Span, "open a list outside the select list and FROM (UNNEST)", "make it an item of the select list with an alias, and name the alias here, or "+inFrom)

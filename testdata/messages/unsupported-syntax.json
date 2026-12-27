@@ -184,7 +184,16 @@
       "sql": "select unnest(list(id)) from stdin",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot open a list in the select list of a query that groups by something else (UNNEST) in this version: group by the unnest, as in select unnest(tags) as tag, count(*) from stdin group by tag, or open the list in FROM, as in from stdin, unnest(tags) as t(tag), and group by tag. For a list that an aggregate makes, use jq or DuckDB"
+        "message": "quern cannot open a list that an aggregate makes (UNNEST) in this version: open the list in FROM, as in from stdin, unnest(tags) as t(tag), and aggregate tag. For anything else, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "unnest-of-a-group",
+      "input": "tasks",
+      "sql": "select unnest(tags) as tag from stdin group by tags",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open a list after the query groups (UNNEST) in this version: group by the unnest, as in select unnest(tags) as tag, count(*) from stdin group by tag, or open the list in FROM, as in from stdin, unnest(tags) as t(tag), and group by tag. For anything else, use jq or DuckDB"
       }
     },
     {

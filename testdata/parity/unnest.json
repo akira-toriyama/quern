@@ -873,5 +873,25 @@
     "input": "parity/inputs/tasks.json",
     "sql": "select unnest(labels) as label, count(*) as n from stdin group by labels",
     "expect": "unsupported"
+  },
+  {
+    "name": "grouped-unnest-of-a-column-that-is-not-grouped",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(labels) as label, count(*) as n from stdin group by id",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "unnest-beside-an-aggregate-without-group-by",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(labels) as label, count(*) as n from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "unsupported-unnest-of-an-aggregate",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(list(id)) as x from stdin",
+    "expect": "unsupported"
   }
 ]
