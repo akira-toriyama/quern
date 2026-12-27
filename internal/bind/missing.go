@@ -298,6 +298,10 @@ func (b *binder) inOuterObject(err *diag.Error, name ast.Ident, places []InnerKe
 		err.Message += fmt.Sprintf(". It is inside: %s. from %s reads the objects in %s as rows, and it is then %s", pathText(best.Path, true), table, what, pathText(rest, false))
 	}
 	if !b.allIn(list, name) {
+		if hint := b.besideOuter(list, what, name, best.Path[len(list):]); hint != "" {
+			err.Message += fmt.Sprintf(". With the other keys of %s beside them: from %s, unnest(%s) as u(item), and item.%s", b.tableText(), b.tableText(), what, pathText(rest, false))
+			err.Hint = hint
+		}
 		return true
 	}
 	sql := b.sql
@@ -317,6 +321,70 @@ func (b *binder) inOuterObject(err *diag.Error, name ast.Ident, places []InnerKe
 	}
 	err.Hint = sql
 	return true
+}
+
+// besideOuter returns the query that reads the objects in list with an UNNEST,
+// and beside them the keys of the one row, as total in {"total": 3, "items": […]}:
+// from stdin, unnest(items) as u(item), with item.id in the place of id, the key
+// name of those objects at rest. It is "" unless every other column of the query
+// is a key of the row or of those objects, or if the query reads a whole row or
+// has an UNNEST already.
+func (b *binder) besideOuter(list []Step, what string, name ast.Ident, rest []Step) string {
+	const table, column = "u", "item"
+	if len(b.lists) > 0 || len(rest) == 0 || b.query.From == nil {
+		return ""
+	}
+	var keys []string
+	for _, key := range b.inner() {
+		if len(key.Path) == len(list)+1 && slices.Equal(key.Path[:len(list)], list) {
+			keys = append(keys, key.Path[len(list)].Key)
+		}
+	}
+	if at, _ := find(b.src.Names, column); at >= 0 || slices.ContainsFunc(b.src.Names, func(n string) bool { return value.EqualName(n, table) }) {
+		return ""
+	}
+	r := newReads(b.query, b.src.Name)
+	if r.row || r.all {
+		return ""
+	}
+	type edit struct {
+		at   diag.Span
+		text string
+	}
+	edits := []edit{{b.query.From.Span, textOf(b.sql, b.query.From.Span) + ", unnest(" + what + ") as " + table + "(" + column + ")"}}
+	for _, ref := range r.refs {
+		first := ref.Path[0]
+		for _, t := range r.tables {
+			if t.starts(ref.Path) && len(t) < len(ref.Path) {
+				first = ref.Path[len(t)]
+				break
+			}
+		}
+		isAlias := slices.ContainsFunc(b.query.Select, func(item ast.SelectItem) bool {
+			return item.Alias != nil && value.EqualName(item.Alias.Name, first.Name)
+		})
+		outer, _ := find(b.src.Names, first.Name)
+		inner, _ := find(keys, first.Name)
+		switch {
+		case first.Span == name.Span && first.Span == ref.Path[0].Span:
+			edits = append(edits, edit{name.Span, column + "." + pathText(rest, false)})
+		case outer >= 0 || isAlias && len(ref.Path) == 1:
+		case inner >= 0 && first.Span == ref.Path[0].Span:
+			edits = append(edits, edit{first.Span, column + "." + textOf(b.sql, first.Span)})
+		default:
+			return ""
+		}
+	}
+	// The last one first, so that the places of the others stay right.
+	slices.SortFunc(edits, func(x, y edit) int { return y.at.Offset - x.at.Offset })
+	sql := b.sql
+	for i, e := range edits {
+		if i > 0 && e.at == edits[i-1].at {
+			continue
+		}
+		sql = rewrite(sql, e.at, e.text)
+	}
+	return sql
 }
 
 // allIn reports whether every column of the query but the one at except is a key
