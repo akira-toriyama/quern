@@ -235,3 +235,32 @@ func TestAggregated_ArgSkippedNull_Ties(t *testing.T) {
 	sql := "select arg_max(v, o) from stdin"
 	expect(t, sql, warned(t, input, sql, diag.ArgSkippedNull))
 }
+
+// A key of GROUP BY that does not convert stops the query, but not below a LIMIT
+// of 0, which DuckDB runs nothing below. The groups were not all made then, so no
+// warning is about them: neither where the first row failed and left no group,
+// nor where a later row failed and the rows after it had none.
+func TestAggregated_KeyFailsBelowALimitOf0(t *testing.T) {
+	const first = `[
+{"k":"no","v":null,"o":2,"s":"9","f":null},
+{"k":"2026-01-08","v":"x","o":1,"s":"100","f":1}
+]`
+	const later = `[
+{"k":"2026-01-08","v":null,"o":2,"s":"9","f":null},
+{"k":"2026-01-08","v":"x","o":1,"s":"100","f":1},
+{"k":"no","v":"y","o":3,"s":"5","f":2}
+]`
+	for _, input := range []string{first, later} {
+		for _, tt := range []struct {
+			sql  string
+			kind diag.WarningKind
+		}{
+			{"select arg_max(v, o) from stdin group by k::date limit 0", diag.ArgSkippedNull},
+			{"select arg_min(v, o) from stdin group by k::date is null order by k::date is null limit 0", diag.ArgSkippedNull},
+			{"select max(s) from stdin group by k::date limit 0", diag.ComparedAsText},
+			{"select count(*) filter (where f > 0) from stdin group by k::date limit 0", diag.RowsDroppedByNull},
+		} {
+			expect(t, tt.sql, warned(t, input, tt.sql, tt.kind))
+		}
+	}
+}

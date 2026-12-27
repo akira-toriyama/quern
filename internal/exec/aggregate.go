@@ -44,13 +44,14 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 		index  int
 	}
 	var groups []*group
-	r.agg, r.aggIn, r.groupOf, r.first, r.firstIn = n, in, make([]int, len(in.vals)), nil, nil
+	groupOf := make([]int, len(in.vals))
+	var first, firstIn []int
 	add := func(key []value.Value, i int) *group {
 		at := noRow
 		if i != noRow {
 			at = in.input(i)
 		}
-		r.first, r.firstIn = append(r.first, at), append(r.firstIn, i)
+		first, firstIn = append(first, at), append(firstIn, i)
 		g := &group{key: key, states: make([]aggState, len(calls)), index: len(groups)}
 		for i, call := range calls {
 			g.states[i].acc = call.plan.Impl.Aggregate()
@@ -85,7 +86,7 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 				index[string(text)] = g
 			}
 		}
-		r.groupOf[i] = g.index
+		groupOf[i] = g.index
 		for j, call := range calls {
 			if err := call.step(&g.states[j], row); err != nil {
 				return rows{}, r.inRow(err, in.input(i))
@@ -104,6 +105,11 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 		}
 		out.vals[i], out.from[i] = vals, noRow
 	}
+	// The notices read these only once every row has its group. A row that fails
+	// stops the run before that, and below a LIMIT of 0 the run goes on (limit):
+	// the rows that it had not reached had no group, and a key that failed in the
+	// first row left no group at all.
+	r.agg, r.aggIn, r.groupOf, r.first, r.firstIn = n, in, groupOf, first, firstIn
 	return out, nil
 }
 
