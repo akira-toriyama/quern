@@ -222,8 +222,15 @@ func readsRow(root plan.Node, n *plan.Unnest) bool {
 	width := len(n.Input.Columns())
 	var reads func(e plan.Expr) bool
 	reads = func(e plan.Expr) bool {
-		if col, ok := e.(*plan.Column); ok {
-			return col.Index >= 0 && col.Index < width
+		switch e := e.(type) {
+		case *plan.Column:
+			return e.Index >= 0 && e.Index < width
+		case *plan.Lambda:
+			return reads(e.Body)
+		case *plan.Call:
+			if e.Impl.Each != nil {
+				return slices.ContainsFunc(e.Args, reads) // operands takes it whole
+			}
 		}
 		return slices.ContainsFunc(operands(e), reads)
 	}

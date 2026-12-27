@@ -139,6 +139,7 @@ func TestParse_Trees(t *testing.T) {
 	}{
 		{"qualified columns", "select stdin.id, stdin.facet.w from stdin", "select stdin.id, stdin.facet.w | from stdin"},
 		{"a lambda", "select list_filter(repos, lambda x: x = 'x' or x is null), list_transform(meta.a, LAMBDA \"X\", i: i) from stdin where len(list_filter(a, lambda e: list_filter(e, lambda f: f)[1])) > 0", "select (call list_filter repos (lambda x: (or (= x 'x') (null? x)))), (call list_transform meta.a (lambda X i: i)) | from stdin | where (> (call len (call list_filter a (lambda e: (index (call list_filter e (lambda f: f)) 1)))) 0)"},
+		{"a lambda with a comma after its names", "select list_filter(a, lambda x, i, : i > 1) from stdin", "select (call list_filter a (lambda x i: (> i 1))) | from stdin"},
 		{"stars", "select *, t.*, id from stdin t", "select *, t.*, id | from stdin as t"},
 		{"stars with columns left out", `select * exclude (id, "a b", facet.w,), t.* exclude lane, * except (id), * except 'a b' from stdin t`, `select (* without id "a b" facet.w), (t.* without lane), (* without id), (* without "a b") | from stdin as t`},
 		// DuckDB refuses this one. An input can have both keys, so the binder decides.
@@ -524,6 +525,7 @@ func TestParse_WrongSQL(t *testing.T) {
 		{"select id «'x'» from stdin", "expected a comma or FROM after `select id`, found `'x'`", ""},
 		{"select id, «group» from stdin", "GROUP is a keyword: a column with this name needs double quotes", `select id, "group" from stdin`},
 		{"select «end» from stdin", "END is a keyword: a column with this name needs double quotes", `select "end" from stdin`},
+		{"select «lambda» from stdin", "LAMBDA is a keyword: a column with this name needs double quotes", `select "lambda" from stdin`},
 		{"select «default» from stdin", "DEFAULT is a keyword: a column with this name needs double quotes", `select "default" from stdin`},
 		{"select «.»id from stdin", "a column has no dot in front of it", "select id from stdin"},
 		{"select repos«.0» from stdin", "a list element is read with [n], and the first one is [1]", "select repos[1] from stdin"},

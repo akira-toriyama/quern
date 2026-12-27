@@ -230,6 +230,52 @@
     "expect": "same"
   },
   {
+    "name": "dotted-name-of-the-table-in-select",
+    "input": [
+      {"id": 1, "labels": [{"id": 10}, {"id": 20}], "tags": ["a"]},
+      {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
+    ],
+    "sql": "select id, list_transform(labels, lambda stdin: stdin.id) as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "dotted-name-of-the-table-in-where",
+    "input": [
+      {"id": 1, "labels": [{"id": 10}, {"id": 20}], "tags": ["a"]},
+      {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
+    ],
+    "sql": "select id from stdin as x where list_contains(list_transform(labels, lambda x: x.id), 1)",
+    "expect": "same"
+  },
+  {
+    "name": "dotted-name-of-the-table-in-from",
+    "input": [
+      {"id": 1, "labels": [{"id": 10}, {"id": 20}], "tags": ["a"]},
+      {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
+    ],
+    "sql": "select id, u from stdin as x, unnest(list_transform(labels, lambda x: x.id)) as t(u) order by id, u",
+    "expect": "same"
+  },
+  {
+    "name": "dotted-name-of-the-input-in-from",
+    "input": [
+      {"id": 1, "labels": [{"id": 10}, {"id": 20}], "tags": ["a"]},
+      {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
+    ],
+    "sql": "select id, u from stdin left join unnest(list_transform(labels, lambda stdin: stdin.id)) as t(u) on true order by id, u",
+    "expect": "same"
+  },
+  {
+    "name": "dotted-name-of-an-unnest-in-from",
+    "input": [
+      {"id": 1, "labels": [{"id": 10}, {"id": 20}], "tags": ["a"]},
+      {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
+    ],
+    "sql": "select id, u from stdin, unnest(tags) as t(tag), unnest(list_transform(labels, lambda t: t.tag)) as v(u)",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
     "name": "dotted-name-of-a-list-column",
     "input": [
       {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
@@ -436,6 +482,16 @@
     "sql": "select id, list_transform(sizes, (x, i) -> i) as r from stdin",
     "expect": "same",
     "error": "sql-syntax"
+  },
+  {
+    "name": "comma-after-the-names",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(sizes, lambda x, i, : i) as r, list_filter(sizes, lambda x, : x > 0) as f from stdin",
+    "expect": "same"
   },
   {
     "name": "three-names",

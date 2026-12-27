@@ -62,6 +62,12 @@ func (b *binder) ownRef(ref *ast.ColumnRef) (plan.Expr, error) {
 	if len(path) == 1 {
 		return b.single(path[0])
 	}
+	if b.within == "FROM" {
+		// In FROM a parameter goes before the tables too (lambda.go).
+		if x, err := b.paramFields(path); x != nil || err != nil {
+			return x, err
+		}
+	}
 	schema := b.schema(path)
 	if schema > 0 && schema+1 < len(path) {
 		// DuckDB looks for the table furthest to the right first, so this goes

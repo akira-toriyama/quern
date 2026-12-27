@@ -270,6 +270,23 @@ func TestUnnest_LeftOutRowsOfTwoUnnests(t *testing.T) {
 	}
 }
 
+// A call with a lambda reads the row through its list and through the columns in
+// the lambda, though the other warnings take it whole.
+func TestUnnest_LeftOutRowsThatALambdaReads(t *testing.T) {
+	for _, c := range []struct {
+		input, sql string
+		rows       int
+	}{
+		{unnestRows, "select list_transform(marks, lambda m: m) as r, size from stdin, unnest(sizes) as u(size)", 1},
+		{listsRows, "select list_transform(list, lambda e: id) as r from stdin, unnest(lists) as u(list)", 1},
+		{listsRows, "select list_transform(list, lambda e: e) as r from stdin, unnest(lists) as u(list)", 0},
+	} {
+		if found := warningsOf(t, c.input, c.sql, diag.RowsDroppedByUnnest); len(found) != c.rows || c.rows > 0 && found[0].Rows != c.rows {
+			t.Errorf("%s: warnings %+v, want %d of %d row", c.sql, found, c.rows, c.rows)
+		}
+	}
+}
+
 // The rows that rows-dropped-by-unnest counts are those that its hint keeps: with
 // the table of the hint, the result has that many more rows.
 func TestUnnest_LeftOutRowsComeBackWithTheHint(t *testing.T) {

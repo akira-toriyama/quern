@@ -889,7 +889,7 @@ func (p *parser) name() (ast.Expr, error) {
 		return &ast.Literal{Span: t.span, Kind: ast.LiteralBoolean, Text: word}, nil
 	case word == "case" && !p.usedAsName():
 		return nil, cannot(t.span, "choose between values (CASE)", "coalesce(a, b) puts b in place of a NULL. For any other choice, "+elsewhere)
-	case word == "lambda" && after.isName():
+	case word == "lambda" && after.isName() && !p.usedAsName():
 		return p.lambda()
 	case word == "map" && after.isOp("{"):
 		return nil, cannot(t.span, "make an object (MAP)", makeJSON)
@@ -1023,7 +1023,7 @@ func (p *parser) lambda() (ast.Expr, error) {
 		}
 		p.next()
 		l.Params = append(l.Params, name.ident())
-		if !p.acceptOp(",") {
+		if !p.acceptOp(",") || p.peek().isOp(":") { // DuckDB reads `lambda x, :` too
 			break
 		}
 	}

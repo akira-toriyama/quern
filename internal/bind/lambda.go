@@ -20,9 +20,13 @@ import (
 //
 // A name alone is a parameter before it is a column, and that of the innermost
 // lambda first, as in DuckDB 2.0.1. A name with a dot after it, as in x.a, is
-// the table and a column first. Then DuckDB decides by the part of the query:
+// the table and a column first, but in FROM. Then DuckDB decides by the part of
+// the query:
 //
-//   - In WHERE and in FROM, x is the parameter before it is a column.
+//   - In FROM, x is the parameter before it is a table or a column: the tables
+//     in front of an unnest are those of a lateral join, which DuckDB looks at
+//     after the lambda.
+//   - In WHERE, x is the parameter before it is a column.
 //   - In the select list, GROUP BY, HAVING and ORDER BY, DuckDB resolves the
 //     names before it binds the lambda (ColumnQualifier::QualifyColumnNames in
 //     src/planner/column_qualifier.cpp), and x is a column of the tables of the
