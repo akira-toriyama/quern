@@ -99,16 +99,22 @@
 //     aggregate or a key, or the conversion is in a side of an AND at the top of
 //     WHERE that reads no column of the last unnest of FROM, or in a side of
 //     HAVING that reads other keys alone in a query that groups by an unnest of
-//     the select list). A column of an unnest that DuckDB is given as unnest([])
-//     counts as none there: DuckDB knows that it is NULL. Beside the first one
-//     with no outer join, after the last unnest that DuckDB is given as it is, a
-//     side of HAVING that reads keys alone is D-009 or D-010, whichever gives
-//     DuckDB unnest([]): DuckDB computes the side before it, and refuses the SQL
-//     of quern. A side of HAVING is one of an AND at its top, or `not b` of
-//     `not (a or b)`, which DuckDB writes as `not a and not b` where no
-//     conversion that fails is in a or b outside the keys. A query of WITH that
-//     no query reads holds no listed stop and no listed difference: neither
-//     program computes it;
+//     the select list, or in the select list of a query in FROM or of WITH that
+//     DuckDB may compute for rows or columns that the outer query does not need,
+//     as "Queries in a query" says). A column of an unnest that DuckDB is given
+//     as unnest([]) counts as none there: DuckDB knows that it is NULL. Beside
+//     the first one with no outer join, after the last unnest that DuckDB is
+//     given as it is, a side of HAVING that reads keys alone is D-009 or D-010,
+//     whichever gives DuckDB unnest([]): DuckDB computes the side before it, and
+//     refuses the SQL of quern. So is a list after IN with the conversion whose
+//     value is null in every row, in a query that holds a query inside an
+//     expression that DuckDB is given as unnest([]) and that reads no column of
+//     the row: DuckDB computes the list there, and not with the SQL of quern,
+//     whose query reads the row. A side of HAVING is one of an AND at its top,
+//     or `not b` of `not (a or b)`, which DuckDB writes as `not a and not b`
+//     where no conversion that fails is in a or b outside the keys. A query of
+//     WITH that no query reads holds no listed stop and no listed difference:
+//     neither program computes it;
 //   - "to fix" if only DuckDB stops in any other form. Nothing says that the
 //     answer of quern is right there, and a quern that left a conversion out
 //     would give one;
@@ -206,13 +212,13 @@
 //   - a query of WITH that no query reads.
 //   - the select list of EXISTS.
 //
-// Where DuckDB computes the select list of the inner query for rows or columns
-// that the outer query does not need, the column has the conversion with TRY
-// instead: beside an unnest of FROM, beside `= any(…)` or a query inside an
-// expression in the outer WHERE, beside an aggregate with DISTINCT, below
-// DISTINCT, where a star of the outer query reads the column, and where the
-// outer WHERE reads the column that the guard is for outside it.
-// planted says whether a case is one in which neither may compute it: the
+// DuckDB may compute the select list of the inner query for rows or columns that
+// the outer query does not need: beside an unnest of FROM, beside `= any(…)` or a
+// query inside an expression in the outer WHERE, beside an aggregate with
+// DISTINCT, below DISTINCT, where a star of the outer query reads the column, and
+// where the outer WHERE reads the column that the guard is for outside it. A stop
+// of DuckDB alone is D-049 there (D-029 for the last of these, whose WHERE has an
+// AND). planted says whether a case is one in which neither may compute it: the
 // conversion is in one of the four forms, the query has no other conversion that
 // fails, and the input is not nested. In such a case, a stop of either one is "to fix", whatever
 // listedStop says, and the report counts the cases by the form and by which one
@@ -353,14 +359,6 @@
 //
 //   - median of an element of a column of nulls, such as z[1]. quern takes it for a
 //     NULL, whose median is a DOUBLE, and DuckDB for a VARCHAR.
-//   - A conversion that fails in the select list of a query in FROM or of WITH,
-//     where DuckDB computes it for rows or columns that the outer query does not
-//     need, as listed in "Queries in a query". DuckDB stops there, and quern
-//     gives the rows. Such a column is the same with TRY.
-//   - A conversion that fails in a list after IN beside a column of nulls, as
-//     `nc in (x::date::varchar, 'a')`, in a query with a query inside an
-//     expression anywhere. DuckDB computes the list there and stops, and quern
-//     computes none of it (D-049 says that DuckDB does not compute it in WHERE).
 //
 // # A new stage
 //

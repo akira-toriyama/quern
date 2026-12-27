@@ -28,10 +28,8 @@ type fromQuery struct {
 	columns []string
 	// hidden is a column of the query with a conversion that fails (unreadColumn),
 	// which the query that reads it does not name, or "". watch is one that fails
-	// in the rows that the WHERE of that query drops (droppedRow), or "". defuse
-	// takes the conversion out of the column, or is nil.
+	// in the rows that the WHERE of that query drops (droppedRow), or "".
 	hidden, watch string
-	defuse        func()
 }
 
 // withQuery is a query of WITH: a(x, y) as (select …).
@@ -148,8 +146,8 @@ func (c *Case) planted() string {
 }
 
 // computesInner reports that DuckDB may compute the select list of the query in
-// FROM or of WITH that q reads for rows or columns that q does not need. It
-// computes it for every row beside an unnest of FROM, beside `= any(…)` or a
+// FROM or of WITH that q reads for rows or columns that q does not need (D-049).
+// It computes it for every row beside an unnest of FROM, beside `= any(…)` or a
 // query inside an expression in the WHERE of q, beside an aggregate with
 // DISTINCT, and below DISTINCT. It computes a column that a star of q reads where
 // it cannot take the WHERE into the query in FROM, as for
@@ -206,6 +204,41 @@ func (q *query) emptyAsked() string {
 	return diff
 }
 
+// inBesideTheEmpty returns the listed difference by which DuckDB is given the
+// unnest of a query inside an expression as unnest([]), D-009 or D-010, if the
+// query that holds it holds a list after IN with a conversion that fails whose
+// value is null in every row, and that query inside an expression reads no column
+// of the row, or "". Such a query is the same for every row in DuckDB, which then
+// computes the list, as of `o.p in (x::date::varchar, 'a')`. quern computes none
+// of it: the IN is NULL whatever the list is. DuckDB computes no element beside a
+// query that reads the row, as the SQL of quern does in DuckDB, and none without
+// such a query (measured with DuckDB 2.0.1, beside a query in the select list, in
+// ORDER BY and in a side of an AND of WHERE).
+func (q *query) inBesideTheEmpty() string {
+	for _, r := range append([]*query{q.computed()}, q.computed().allInner()...) {
+		in, diff := false, ""
+		r.own(func(n *node) bool {
+			in = in || (n.fails == besideNulls || n.fails == besidePlaceOfNulls) && strings.Contains(n.form, " in (")
+			if lq := n.subquery; lq != nil && diff == "" && strings.HasSuffix(lq.unnest.duck, "([])") && !lq.readsTheRow() {
+				diff = lq.unnest.diff
+			}
+			return true
+		})
+		if in && diff != "" {
+			return diff
+		}
+	}
+	return ""
+}
+
+// readsTheRow reports that the WHERE of a query inside an expression reads a
+// column of the row around it, and not only the elements of its unnest.
+func (lq *listQuery) readsTheRow() bool {
+	return !lq.where.all(func(m *node) bool {
+		return !m.place || len(m.kids) > 0 || m.reads == "" || slices.Contains(askedColumns, m.reads) || m.reads == "unnest"
+	})
+}
+
 // innerFails reports that the select list of a query in FROM or of WITH holds a
 // conversion that fails.
 func (q *query) innerFails() bool {
@@ -245,8 +278,6 @@ type view struct {
 	// values of the key in those rows and in the others (droppedRow).
 	watch      string
 	drop, keep []value
-	// defuse takes the conversion of hidden or watch out, or is nil.
-	defuse func()
 }
 
 // taken reports that a column of the view has the name, in any case.
@@ -362,7 +393,7 @@ func (g *maker) derived() (*view, *fromQuery) {
 			t.columns = v.rename(g.r)
 		}
 	}
-	t.hidden, t.watch, t.defuse = v.hidden, v.watch, v.defuse
+	t.hidden, t.watch = v.hidden, v.watch
 	return v, t
 }
 
@@ -388,7 +419,7 @@ func (g *maker) withQueries(q *query) {
 		m.rows = m.scope
 		m.queries = m.stage >= 3
 		unread := &query{upper: chance(g.r, 0.2)}
-		n, _ := m.unconverted(unreadWith)
+		n := m.unconverted(unreadWith)
 		unread.items = []item{{expr: n, alias: oneOf(g.r, viewNames)}}
 		if chance(g.r, 0.4) {
 			unread.items = append(unread.items, item{star: true})
@@ -425,7 +456,7 @@ func (g *maker) withQueries(q *query) {
 		w = &withQuery{name: next(false), query: inner}
 		q.with = append(q.with, w)
 	}
-	t := &fromQuery{with: w, hidden: v.hidden, watch: v.watch, defuse: v.defuse}
+	t := &fromQuery{with: w, hidden: v.hidden, watch: v.watch}
 	if chance(g.r, 0.15) {
 		t.alias, t.bare = oneOf(g.r, tableNames), chance(g.r, 0.2)
 	}
@@ -547,9 +578,8 @@ func (g *maker) viewItems(q *query) *view {
 	switch {
 	case chance(g.r, 0.3):
 		if s := v.fresh(g.r); s != "" {
-			n, safe := g.unconverted(unreadColumn)
+			n := g.unconverted(unreadColumn)
 			it := item{expr: n, alias: s}
-			v.defuse = defuse(q, s, safe)
 			c := column{name: s, duck: s, typ: n.typ, made: true, unknown: true}
 			if chance(g.r, 0.5) {
 				q.items = append(q.items, it)
@@ -649,8 +679,8 @@ func (g *maker) viewItem(q *query, v *view) {
 }
 
 // unconverted is a conversion that fails in every row, or in the rows whose text
-// is no number, of the form form, and the same with TRY, which fails in none.
-func (g *maker) unconverted(form string) (fails, safe *node) {
+// is no number, of the form form.
+func (g *maker) unconverted(form string) *node {
 	c := oneOf(g.r, []struct {
 		value, to string
 		kind      kind
@@ -658,29 +688,15 @@ func (g *maker) unconverted(form string) (fails, safe *node) {
 		{"'web'", "int", kInt}, {"'zz'", "date", kDate}, {"'1.5.2'", "double", kDouble}, {"'2026-02-30'", "date", kDate},
 		{"'x'", "bigint", kInt},
 	})
-	fails = leaf(scalar(c.kind), oneOf(g.r, []string{c.value + "::" + c.to, "cast(" + c.value + " as " + c.to + ")"}))
-	safe = leaf(scalar(c.kind), "try_cast("+c.value+" as "+c.to+")")
+	fails := leaf(scalar(c.kind), oneOf(g.r, []string{c.value + "::" + c.to, "cast(" + c.value + " as " + c.to + ")"}))
 	// DuckDB reads `user` in the select list of EXISTS as the user of the session.
 	if o, ok := g.find(func(o operand) bool {
 		return o.kind() == kText && o.node.place && o.column != "user" && len(contents(o.values)) > 0
 	}); ok && chance(g.r, 0.4) {
 		fails = op(primaryLevel, scalar(kInt), "{0}::bigint", []int{primaryLevel}, o.node)
-		safe = call(scalar(kInt), "try_cast({0} as bigint)", o.node)
 	}
 	fails.fails = form
-	return fails, safe
-}
-
-// defuse returns what puts safe in the place of the item of the query with the
-// alias.
-func defuse(q *query, alias string, safe *node) func() {
-	return func() {
-		for i := range q.items {
-			if q.items[i].alias == alias {
-				q.items[i].expr = safe
-			}
-		}
-	}
+	return fails
 }
 
 // watched adds a column that converts a text of the table, which fails in some
@@ -718,14 +734,11 @@ func (g *maker) watched(q *query, v *view) {
 		return
 	}
 	n := op(primaryLevel, scalar(kInt), "{0}::bigint", []int{primaryLevel}, o.node)
-	safe := call(scalar(kInt), "try_cast({0} as bigint)", o.node)
 	if day {
 		n = call(scalar(kDate), "cast({0} as date)", o.node)
-		safe = call(scalar(kDate), "try_cast({0} as date)", o.node)
 	}
 	n.fails = droppedRow
 	q.items = append(q.items, item{expr: n, alias: s})
-	v.defuse = defuse(q, s, safe)
 	v.add(column{name: s, duck: s, typ: n.typ, made: true}, values)
 	v.watch, v.drop, v.keep = s, drop, keep
 }
@@ -770,8 +783,8 @@ func (g *maker) guarded(v *view) {
 // finish puts the guard into the WHERE of q, and reads the column that it guards
 // where q reads it nowhere. A star of q leaves out the column that q does not
 // name, sometimes. Where DuckDB may compute the conversion of either column
-// after all, it takes the conversion out (defuse): DuckDB would stop in forms
-// that docs/duckdb-differences.md does not list.
+// after all (computesInner), the case is not planted, and a stop of DuckDB alone
+// is D-049 (listedStop).
 func (g *maker) finish(q *query) {
 	g.queries = false
 	s := q.source
@@ -801,9 +814,6 @@ func (g *maker) finish(q *query) {
 			q.items = append(q.items, item{expr: n})
 		}
 	}
-	if s.defuse != nil && q.computesInner() {
-		s.defuse()
-	}
 }
 
 // The names of the column and the table of the unnest of a query inside an
@@ -832,7 +842,7 @@ type listQuery struct {
 // key of GROUP BY, beside no unnest of the select list, and in a query that groups
 // only in its WHERE (queries).
 func (g *maker) overList() (*listQuery, bool) {
-	if g.stage < 3 || !g.queries || g.folding || g.opened || g.nullIn || g.nest >= len(askedColumns) {
+	if g.stage < 3 || !g.queries || g.folding || g.opened || g.nest >= len(askedColumns) {
 		return nil, false
 	}
 	o, ok := g.find(opens)
@@ -914,7 +924,7 @@ func (g *maker) exists() (*node, bool) {
 	var kids []*node
 	list := oneOf(g.r, []string{"1", "1", "1", "*", lq.elem.node.form})
 	if chance(g.r, 0.15) {
-		n, _ := g.unconverted(existsList)
+		n := g.unconverted(existsList)
 		kids = append(kids, n)
 		list = "{0}"
 	}

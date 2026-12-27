@@ -1823,5 +1823,40 @@
     "sql": "select count(*) as n from stdin group by unnest(c), s::date having not (count(*) > 5 or s::date < '2000-01-01')",
     "expect": "differs: D-049",
     "duckdb": "select count(*) as n from stdin group by unnest(c), try_cast(s as date) having not (count(*) > 5 or try_cast(s as date) < '2000-01-01')"
+  },
+  {
+    "name": "unread-column-of-a-query-in-from-beside-any",
+    "input": [{"id": "t1", "tags": ["web"], "meta": null}],
+    "sql": "select 1 as one from (select tags, cast('zz' as date) as d from stdin) as t where 'm' = any(tags)",
+    "expect": "differs: D-049",
+    "duckdb": "select 1 as one from (select tags, try_cast('zz' as date) as d from stdin) as t where 'm' = any(tags)"
+  },
+  {
+    "name": "unread-column-of-a-query-in-from-beside-an-aggregate-with-distinct",
+    "input": [{"id": "t1", "tags": ["web"], "meta": null}],
+    "sql": "select avg(distinct v.owner) as a, max(v.owner) as m from (select 'web'::int as n, meta as v from stdin) as t",
+    "expect": "differs: D-049",
+    "duckdb": "select avg(distinct v.owner) as a, max(v.owner) as m from (select try_cast('web' as int) as n, meta as v from stdin) as t"
+  },
+  {
+    "name": "unread-column-of-a-query-in-from-beside-an-unnest",
+    "input": [{"id": "t1", "tags": ["web"], "meta": null}],
+    "sql": "select count(*) as c from (select id, 'web'::int as n, tags from stdin) as t, unnest(tags) as u(x) where x = 'm'",
+    "expect": "differs: D-049",
+    "duckdb": "select count(*) as c from (select id, try_cast('web' as int) as n, tags from stdin) as t, unnest(tags) as u(x) where x = 'm'"
+  },
+  {
+    "name": "unread-column-of-a-query-of-with-beside-exists",
+    "input": [{"id": "t1", "tags": ["web"], "meta": null}],
+    "sql": "with base as (select *, '2026-02-30'::date as d from stdin) select count(*) as n from base where exists (select 1 from unnest(tags) as e where e = 'm')",
+    "expect": "differs: D-049",
+    "duckdb": "with base as (select *, try_cast('2026-02-30' as date) as d from stdin) select count(*) as n from base where exists (select 1 from unnest(tags) as e where e = 'm')"
+  },
+  {
+    "name": "column-of-a-query-in-from-in-a-row-that-the-outer-where-drops",
+    "input": [{"id": "t1", "tags": ["web"], "meta": null}],
+    "sql": "select * from (select *, 'web'::int as n from stdin) as t where date_trunc('quarter', try_cast(id as date)) is not null",
+    "expect": "differs: D-049",
+    "duckdb": "select * from (select *, try_cast('web' as int) as n from stdin) as t where date_trunc('quarter', try_cast(id as date)) is not null"
   }
 ]
