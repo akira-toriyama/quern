@@ -601,6 +601,9 @@ quern   [{"id":1}]
   ignored, and the column keeps the spelling of the key.
 - The same order applies to fields, to the objects in a column that mixes types, and to the output names that `order by`
   looks at. The last one changes a result even when no keys collide, as the example with `order by` shows.
+- If the input has both `id` and `ID`, a query that groups by `id` alone does not group by `ID`. Where the select list,
+  `having` or `order by` names `ID`, the query stops, as for any column that it does not group by. DuckDB reads `ID` as
+  `id` there, and runs.
 - It also applies to an alias that `where` or a later item of the select list uses, so `a` finds the same alias there as
   in `order by`. If several aliases differ from the name only in case, the last one counts there, as in DuckDB, and
   `order by` stops.
