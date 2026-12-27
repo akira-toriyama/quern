@@ -307,6 +307,8 @@ func described(at string) (*ast.Query, error) {
 		return nil, notAPlace(shown, placeReason(de.Message), de.Span)
 	}
 	switch start, place := query.From.Name.Span.Offset, fromText(query); {
+	case query.From.Query != nil:
+		return nil, notAPlace(shown, ": it reads as a query", &diag.Span{Offset: start, Length: 1})
 	case start != len(readPlace)+lead:
 		return nil, notAPlace(shown, "", nil) // a comment in front of it
 	case start+len(place) != len(query.Text):
