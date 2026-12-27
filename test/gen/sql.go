@@ -54,6 +54,12 @@ type node struct {
 	// node. Whether a query stops at the conversion is up to which rows it is
 	// computed for.
 	fails string
+	// folds says that the node is an aggregate, such as count(*): a call that
+	// folds the rows of a group into one value. call is what made it.
+	folds bool
+	call  *aggCall
+	// alias says that the node is the alias of an item.
+	alias bool
 }
 
 var placeholder = regexp.MustCompile(`\{(\d)(\+?)\}`)
@@ -112,8 +118,27 @@ func (n *node) differs() bool {
 	return !n.all(func(n *node) bool { return n.duck == "" })
 }
 
-// has reports that part is in the tree n.
-func (n *node) has(part *node) bool { return !n.all(func(n *node) bool { return n != part }) }
+// fixed reports that n is a constant in the form for DuckDB: it reads no column,
+// alias or aggregate there. A listed difference can make the word null of a place.
+func (n *node) fixed() bool {
+	switch {
+	case n.duck == "null":
+		return true
+	case n.reads != "" || n.folds || n.alias:
+		return false
+	}
+	return !slices.ContainsFunc(n.kids, func(kid *node) bool { return !kid.fixed() })
+}
+
+// aliased reports that an alias is in n.
+func (n *node) aliased() bool {
+	return !n.all(func(n *node) bool { return !n.alias })
+}
+
+// aggregated reports that n holds an aggregate.
+func (n *node) aggregated() bool {
+	return !n.all(func(n *node) bool { return !n.folds })
+}
 
 // asks reports that n tests a list with `= any(…)`, which is a subquery to DuckDB.
 func (n *node) asks() bool {
@@ -150,6 +175,7 @@ func (n *node) smaller() []*node {
 		plain.extra = false
 		out = append(out, &plain)
 	}
+	out = append(out, n.plainer()...)
 	if first := n.firstOfMany(); first >= 0 {
 		for i := first; i < len(n.kids) && len(n.kids) > first+1; i++ {
 			fewer := *n
@@ -199,12 +225,37 @@ type order struct {
 	tail  string // desc, nulls first
 }
 
+// groupKey is a key of GROUP BY.
+type groupKey struct {
+	expr *node
+	// item is the number of the item, from 0, that GROUP BY names by its number,
+	// or by its alias if byAlias is set. It is -1 for the expression itself.
+	item    int
+	byAlias bool
+}
+
 // query is one SELECT over the input.
 type query struct {
 	items []item
 	where *node
-	// order ends with the unique key, or is empty.
-	order         []order
+	// order ends with keys that settle the order of the rows, or is empty: the
+	// unique key, or else the keys of GROUP BY. settle is how many such keys
+	// order ends with.
+	order  []order
+	settle int
+	// orderAll writes ORDER BY ALL, with the tail orderTail, in the place of
+	// order. The select list then settles the order of the rows.
+	orderAll  bool
+	orderTail string
+	// distinct is SELECT DISTINCT.
+	distinct bool
+	// grouped says that the query folds its rows into groups: it has a GROUP BY,
+	// or an aggregate in its select list. group are the keys of GROUP BY, which
+	// groupAll writes as ALL. having is HAVING, or nil.
+	grouped       bool
+	group         []groupKey
+	groupAll      bool
+	having        *node
 	limit, offset string
 	// table is the alias of the table, or "".
 	table string
@@ -247,6 +298,9 @@ func (c *Case) sql(forDuckDB bool) string {
 		from()
 	}
 	w.word("select")
+	if q.distinct {
+		w.word("distinct")
+	}
 	var items []string
 	for _, it := range q.items {
 		items = append(items, c.item(it, forDuckDB))
@@ -263,6 +317,20 @@ func (c *Case) sql(forDuckDB bool) string {
 		w.word("where")
 		w.raw(q.where.sql(anyLevel, forDuckDB))
 	}
+	if keys := q.groupBy(forDuckDB); keys != "" {
+		w.word("group by")
+		w.raw(keys)
+	}
+	if q.having != nil {
+		w.word("having")
+		w.raw(q.having.sql(anyLevel, forDuckDB))
+	}
+	if q.orderAll {
+		w.word("order by all")
+		if q.orderTail != "" {
+			w.word(q.orderTail)
+		}
+	}
 	if keys := q.keys(forDuckDB); len(keys) > 0 {
 		w.word("order by")
 		w.raw(strings.Join(keys, ", "))
@@ -276,6 +344,31 @@ func (c *Case) sql(forDuckDB bool) string {
 		w.raw(q.offset)
 	}
 	return w.text.String()
+}
+
+// groupBy writes the keys of GROUP BY, or "" if there are none.
+func (q *query) groupBy(forDuckDB bool) string {
+	if len(q.group) == 0 {
+		return ""
+	}
+	if q.groupAll {
+		if q.upper {
+			return "ALL"
+		}
+		return "all"
+	}
+	var keys []string
+	for _, k := range q.group {
+		switch {
+		case k.item < 0:
+			keys = append(keys, k.expr.sql(anyLevel, forDuckDB))
+		case k.byAlias:
+			keys = append(keys, name(q.items[k.item].alias))
+		default:
+			keys = append(keys, itoa(k.item+1))
+		}
+	}
+	return strings.Join(keys, ", ")
 }
 
 func (q *query) keys(forDuckDB bool) []string {

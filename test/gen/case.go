@@ -28,7 +28,7 @@ type Case struct {
 const perInput = 20
 
 // stage is the last stage of docs/design.md whose SQL is made.
-const stage = 1
+const stage = 2
 
 // New makes the case with this number. The same seed and the same number always
 // make the same case.
@@ -54,7 +54,9 @@ func (c *Case) SQL() string { return c.sql(false) }
 func (c *Case) DuckDB() string { return c.sql(true) }
 
 // Ordered says that the query settles the order of the rows.
-func (c *Case) Ordered() bool { return len(c.query.order) > 0 }
+func (c *Case) Ordered() bool { return c.query.ordered() }
+
+func (q *query) ordered() bool { return len(q.order) > 0 || q.orderAll }
 
 // Failing is the form of the first conversion in the query that fails, or "".
 // With one, each of the two programs stops or not by the rows that it computes
@@ -78,10 +80,19 @@ func (c *Case) listedStop(quern bool) string {
 	switch q := c.query; {
 	case quern && slices.Contains(c.failures(), inTheListWithItsValue):
 		return "D-038"
-	case !quern && q.where != nil && strings.Contains(strings.ToLower(c.SQL()), " and "):
+	case !quern && q.where != nil && strings.Contains(strings.ToLower(c.andText()), " and "):
 		return "D-029"
 	}
 	return ""
+}
+
+// andText is the part of the query in which an AND counts for D-029: the WHERE of
+// a query with groups, whose aliases WHERE cannot name, and else all of it.
+func (c *Case) andText() string {
+	if c.query.grouped {
+		return c.query.where.sql(anyLevel, false)
+	}
+	return c.SQL()
 }
 
 // failures are the forms of all the conversions in the query that fail.
@@ -93,14 +104,23 @@ func (c *Case) failures() []string {
 		}
 		return true
 	}
-	for _, it := range c.query.items {
+	c.query.each(note)
+	return forms
+}
+
+// each calls note for every node of the query, as all does.
+func (q *query) each(note func(*node) bool) {
+	for _, it := range q.items {
 		it.expr.all(note)
 	}
-	c.query.where.all(note)
-	for _, o := range c.query.order {
+	q.where.all(note)
+	for _, k := range q.group {
+		k.expr.all(note)
+	}
+	q.having.all(note)
+	for _, o := range q.order {
 		o.expr.all(note)
 	}
-	return forms
 }
 
 // Differences are the ids of docs/duckdb-differences.md that make DuckDB another
@@ -113,15 +133,13 @@ func (c *Case) Differences() []string {
 		}
 		return true
 	}
+	c.query.each(note)
 	for _, it := range c.query.items {
-		it.expr.all(note)
 		if it.star && twins(c.input.columns()) {
 			found["D-015"] = true
 		}
 	}
-	c.query.where.all(note)
 	for _, o := range c.query.order {
-		o.expr.all(note)
 		if o.value.typ.kind == kMixed {
 			found["D-013"] = true
 		}
@@ -147,56 +165,68 @@ func (g *maker) query() *query {
 	}
 	g.scope = g.places()
 	columns := len(g.scope)
-	q.items = g.items()
+	g.rows = g.scope[:columns:columns]
+	if g.stage >= 2 && chance(g.r, 0.3) {
+		g.grouped(q)
+		return q
+	}
+	q.distinct = g.stage >= 2 && chance(g.r, 0.08)
+	q.items = g.items(itemRules, true)
 	if chance(g.r, 0.75) {
 		q.where, _ = g.condition()
 	}
 	g.scope = g.scope[:columns]
-	if chance(g.r, 0.5) {
-		q.order = g.order(q.items)
+	id := operandNamed(g.scope, uniqueKey)
+	switch {
+	case g.stage >= 2 && chance(g.r, 0.04) && g.sortsAll(q):
+		q.orderAll, q.orderTail = true, g.direction()
+	case chance(g.r, 0.5):
+		q.order, q.settle = g.order(q.items, []*node{id}, false), 1
 	}
-	if chance(g.r, 0.25) {
-		q.limit = oneOf(g.r, []string{"0", "1", "2", "2", "3", "3", "5", "5", "100", "100"})
-	}
-	if chance(g.r, 0.08) {
-		q.offset = oneOf(g.r, []string{"0", "1", "1", "1", "2", "2", "20"})
-	}
+	g.cut(q)
 	if q.unsettled() {
-		id := operandNamed(g.scope, uniqueKey)
-		q.order = []order{{expr: id, value: id}}
+		q.order, q.settle = []order{{expr: id, value: id}}, 1
 	}
 	return q
 }
 
 // unsettled reports that LIMIT or OFFSET may cut the rows anywhere. DuckDB warns of
 // it if there is no ORDER BY and it plans a part of the query as a join, which
-// `= any(…)` is. Without a join the rows keep the order of the input.
+// `= any(…)` is. Without a join the rows keep the order of the input, but for
+// groups and distinct rows, whose order DuckDB leaves open (D-007).
 func (q *query) unsettled() bool {
-	return len(q.order) == 0 && q.limit+q.offset != "" &&
-		(q.where.asks() || slices.ContainsFunc(q.items, func(it item) bool { return it.expr.asks() }))
+	switch {
+	case q.ordered() || q.limit+q.offset == "":
+		return false
+	case q.distinct || len(q.group) > 0:
+		return true
+	}
+	return q.where.asks() || slices.ContainsFunc(q.items, func(it item) bool { return it.expr.asks() })
 }
 
 // aliases are names that no key has.
 var aliases = []string{"k", "x1", "Total", "out put", "from", "flag", "条件", "is_late"}
 
-// items makes the select list. An item can use the alias of one before it.
-func (g *maker) items() []item {
+// items makes the select list from the rules. An item can use the alias of one
+// before it. hide lets an alias be the name of a column, which ORDER BY then reads
+// as the alias.
+func (g *maker) items(rules []rule[item], hide bool) []item {
 	names := g.r.Perm(len(aliases))
 	var items []item
 	for range 1 + g.r.IntN(4) {
-		it, ok := choose(g, itemRules)
+		it, ok := choose(g, rules)
 		if !ok {
 			continue
 		}
 		if !it.star && (it.alias == "" && chance(g.r, 0.5) || it.expr.reads == "" && (it.expr.differs() || chance(g.r, 0.9))) {
 			it.alias = aliases[names[len(items)]]
-			if c := oneOf(g.r, g.cols); chance(g.r, 0.08) && c.name != uniqueKey && !twins(g.cols) && !slices.Contains(g.hidden, c.name) {
+			if c := oneOf(g.r, g.cols); hide && chance(g.r, 0.08) && c.name != uniqueKey && !twins(g.cols) && !slices.Contains(g.hidden, c.name) {
 				it.alias = c.name
 				g.hidden = append(g.hidden, c.name)
 			} else if !it.expr.asks() {
 				// DuckDB does not let another item use an alias of a subquery.
 				alias := leaf(it.expr.typ, name(it.alias))
-				alias.place = it.expr.place
+				alias.place, alias.alias = it.expr.place, true
 				g.scope = append(g.scope, operand{node: alias, column: it.alias})
 			}
 			it.bare = chance(g.r, 0.1)
@@ -240,13 +270,18 @@ var itemRules = []rule[item]{
 	}},
 }
 
-// order makes the keys of ORDER BY. The unique key comes last, so that there are
-// no ties: DuckDB promises nothing about them.
-func (g *maker) order(items []item) []order {
+// order makes the keys of ORDER BY. The keys last come at the end, so that there
+// are no ties: DuckDB promises nothing about them. They are the unique key, or the
+// keys of GROUP BY. items says that the other keys name items, by their alias or
+// their number: beside GROUP BY ALL, DuckDB refuses an expression of a key.
+func (g *maker) order(items []item, last []*node, itemsOnly bool) []order {
 	var keys []order
 	for range g.r.IntN(3) {
 		o, ok := choose(g, []rule[order]{
 			{1, 70, "value", func(g *maker) (order, bool) {
+				if itemsOnly {
+					return order{}, false
+				}
 				o, ok := choose(g, operands)
 				return order{expr: o.node, value: o.node}, ok && !g.reads(o.node, g.hidden)
 			}},
@@ -266,19 +301,25 @@ func (g *maker) order(items []item) []order {
 				return order{expr: leaf(items[i].expr.typ, itoa(i+1)), value: items[i].expr}, true
 			}},
 			{1, 8, "condition", func(g *maker) (order, bool) {
+				if itemsOnly {
+					return order{}, false
+				}
 				g.depth = 2
 				defer func() { g.depth = 0 }()
 				n, ok := g.condition()
-				return order{expr: n, value: n}, ok && !g.reads(n, g.hidden)
+				// DuckDB refuses an alias inside `= any(…)` beside an aggregate.
+				return order{expr: n, value: n}, ok && !g.reads(n, g.hidden) && (!g.grouping || !n.asks() || !n.aliased()) && !g.joinsAKey(n)
 			}},
 		})
-		if ok && sortable(o.value) {
+		if ok && sortable(o.value) && (!itemsOnly || o.value.typ.kind != kMixed) {
 			o.tail = g.direction()
 			keys = append(keys, o)
 		}
 	}
-	id := operandNamed(g.scope, uniqueKey)
-	return append(keys, order{expr: id, value: id, tail: g.direction()})
+	for _, n := range last {
+		keys = append(keys, order{expr: n, value: n, tail: g.direction()})
+	}
+	return keys
 }
 
 func operandNamed(scope []operand, key string) *node {
@@ -290,9 +331,10 @@ func (g *maker) reads(n *node, keys []string) bool {
 }
 
 // sortable reports that quern and DuckDB can be made to agree on the order of the
-// values. A constant orders nothing, and DuckDB refuses most of them.
+// values. A constant orders nothing, and DuckDB refuses most of them. An aggregate
+// is no constant.
 func sortable(n *node) bool {
-	if n.all(func(n *node) bool { return n.reads == "" }) {
+	if n.all(func(n *node) bool { return n.reads == "" && !n.folds }) || n.fixed() {
 		return false
 	}
 	return n.typ.kind == kMixed && !n.typ.deep || n.typ.plain()
@@ -310,7 +352,67 @@ func (g *maker) spoil(c *Case) {
 		err   string
 		stops string
 	}
+	q := c.query
+	// A mistake of stage 1 reads the rows. In a query with groups it goes into
+	// WHERE, so that no other error comes before it.
+	g.scope = g.rows
+	const (
+		anywhere = iota
+		inItems
+		inWhere
+		inHaving
+	)
+	place := anywhere
 	m, ok := choose(g, []rule[mistake]{
+		{2, 8, "a column outside the groups", func(g *maker) (mistake, bool) {
+			if !q.grouped || q.groupAll {
+				return mistake{}, false
+			}
+			o, ok := g.find(func(o operand) bool { return o.node.reads != "" && !q.groupedBy(o.node.reads) })
+			if !ok {
+				return mistake{}, false
+			}
+			place = inItems
+			if chance(g.r, 0.3) {
+				place = inHaving
+			}
+			return mistake{o.node, "sql-syntax", ""}, true
+		}},
+		{2, 2, "an aggregate in WHERE", func(g *maker) (mistake, bool) {
+			a, ok := g.aggregate()
+			if !ok {
+				return mistake{}, false
+			}
+			place = inWhere
+			return mistake{op(testLevel, scalar(kBool), "{0} is not null", []int{testLevel}, a.node), "sql-syntax", ""}, true
+		}},
+		{2, 2, "an aggregate inside an aggregate", func(g *maker) (mistake, bool) {
+			a, ok := g.aggregate()
+			if !ok || !q.grouped {
+				return mistake{}, false
+			}
+			n := call(scalar(kNull), oneOf(g.r, []string{"count({0})", "max({0})", "list({0})", "any_value({0})"}), a.node)
+			n.folds = true
+			place = inItems
+			return mistake{n, "sql-syntax", ""}, true
+		}},
+		{2, 3, "a sum of texts", func(g *maker) (mistake, bool) {
+			// An element of a NULL is a text to DuckDB that no row reaches.
+			o, ok := g.find(func(o operand) bool {
+				return (o.kind() == kText || o.kind() == kMixed || o.kind() == kBool) && len(contents(o.values)) > 0
+			})
+			if !ok || !q.grouped {
+				return mistake{}, false
+			}
+			form := oneOf(g.r, []string{"sum({0})", "avg({0})"})
+			if o.kind() == kBool {
+				form = "avg({0})"
+			}
+			n := call(scalar(kNull), form, o.node)
+			n.folds = true
+			place = inItems
+			return mistake{n, "type-mismatch", ""}, true
+		}},
 		{1, 3, "column", func(g *maker) (mistake, bool) {
 			return mistake{leaf(scalar(kBool), oneOf(g.r, []string{"nope", "nope = 1", g.table + ".nope is null"})), "column-not-found", ""}, true
 		}},
@@ -429,6 +531,9 @@ func (g *maker) spoil(c *Case) {
 			return mistake{n, err, ""}, ok
 		}},
 		{1, 3, "a function of a time, in a row", func(g *maker) (mistake, bool) {
+			if q.grouped {
+				return mistake{}, false
+			}
 			n, err, ok := g.rowMistake(c.query, c.Failing() != "")
 			return mistake{n, err, ""}, ok
 		}},
@@ -442,10 +547,36 @@ func (g *maker) spoil(c *Case) {
 		return
 	}
 	c.Error, c.bad, c.stops = m.err, m.node, m.stops
-	q := c.query
-	if m.node.typ.kind != kBool || q.where == nil || chance(g.r, 0.5) {
-		q.items = append(slices.Clone(q.items), item{expr: m.node, alias: "bad"})
-		return
+	truth := scalar(kBool)
+	condition := func() *node {
+		if m.node.typ.kind == kBool {
+			return m.node
+		}
+		return op(testLevel, truth, "{0} is null", []int{testLevel}, m.node)
 	}
-	q.where = op(andLevel, scalar(kBool), "{0} and {1}", []int{andLevel, notLevel}, q.where, m.node)
+	switch {
+	case place == inHaving:
+		n := op(testLevel, truth, "{0} is null", []int{testLevel}, m.node)
+		if q.having != nil {
+			n = op(andLevel, truth, "{0} and {1}", []int{andLevel, notLevel}, q.having, n)
+		}
+		q.having = n
+	case place == inWhere || place == anywhere && q.grouped:
+		n := condition()
+		if q.where != nil {
+			n = op(andLevel, truth, "{0} and {1}", []int{andLevel, notLevel}, q.where, n)
+		}
+		q.where = n
+	case place == inItems || m.node.typ.kind != kBool || q.where == nil || chance(g.r, 0.5):
+		q.items = append(slices.Clone(q.items), item{expr: m.node, alias: "bad"})
+	default:
+		q.where = op(andLevel, truth, "{0} and {1}", []int{andLevel, notLevel}, q.where, m.node)
+	}
+}
+
+// groupedBy reports that a key of GROUP BY reads the column.
+func (q *query) groupedBy(column string) bool {
+	return slices.ContainsFunc(q.group, func(k groupKey) bool {
+		return !k.expr.all(func(n *node) bool { return n.reads != column })
+	})
 }
