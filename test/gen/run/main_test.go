@@ -81,3 +81,38 @@ func TestRun_RefusesWhatItCannotPrint(t *testing.T) {
 		}
 	}
 }
+
+// Of a list, the program prints the first queries that stop in quern alone, as it
+// prints the first that fail, unless -stops says how many. Of the cases, it prints
+// none unless -stops says so.
+func TestParse_StopsOfAList(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want int
+	}{
+		{[]string{"-queries", "list.json"}, listStops},
+		{[]string{"-queries", "list.json", "-stops", "0"}, 0},
+		{[]string{"-stops", "3", "-queries", "list.json"}, 3},
+		{nil, 0},
+		{[]string{"-stops", "5"}, 5},
+	} {
+		var errs bytes.Buffer
+		o, ok := parse(c.args, &errs)
+		if !ok || o.plan.Stops != c.want {
+			t.Errorf("%q: %d stops, %t, %q; want %d", c.args, o.plan.Stops, ok, errs.String(), c.want)
+		}
+	}
+}
+
+// -zone goes with -queries: the queries of a list run in it, as the cases do. A
+// zone that does not exist stops the program before it reads the list.
+func TestRun_ZoneOfAList(t *testing.T) {
+	var out, errs bytes.Buffer
+	if code := run([]string{"-queries", "list.json", "-zone", "Nowhere/Else"}, &out, &errs); code != 2 || !strings.Contains(errs.String(), `no time zone "Nowhere/Else"`) {
+		t.Errorf("exit %d, %q, %q; want 2 and an error about the zone", code, out.String(), errs.String())
+	}
+	errs.Reset()
+	if o, ok := parse([]string{"-queries", "list.json", "-zone", "UTC"}, &errs); !ok || o.plan.Zone != "UTC" {
+		t.Errorf("-zone UTC: zone %q, %t, %q; want UTC", o.plan.Zone, ok, errs.String())
+	}
+}

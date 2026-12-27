@@ -355,7 +355,7 @@ func TestCheckQueries_AsCheckDoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := CheckQueries(t.Context(), db, compare.QuernWarnings, queries)
+	got, err := CheckQueries(t.Context(), db, compare.QuernWarnings, queries, "")
 	if err != nil {
 		t.Fatal(err)
 	}
