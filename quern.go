@@ -4,8 +4,9 @@
 // know what the JSON holds before it writes a query calls Describe.
 //
 // It joins the stages (parse the SQL, load the input, bind names and types,
-// execute, render). The one thing it does itself is to pass the hint of an error
-// to the stages after the one that wrote it (suggest.go), which no stage can do.
+// execute, render). The one thing it does itself is to put the hint of an error
+// or of a warning through the parser and the binder (suggest.go), which no stage
+// can do: a stage does not call another one.
 // It knows nothing of a process: no arguments, no standard streams, no exit
 // codes. Those belong to the command-line adapter in internal/cli.
 package quern
@@ -127,8 +128,9 @@ func Run(input io.Reader, sql string, opts Options) (*Result, error) {
 	rowsRead := len(in.Table.Rows)
 	res, err := exec.Execute(bound, in.Table, opts.Zone)
 	if err != nil {
-		return nil, err
+		return nil, afterBind(err, &read, funcs)
 	}
+	again := read.binding(funcs)
 	about := in.Warnings(rows)
 	if len(about) > 0 {
 		// The input is empty or null: one cause, so one warning. Without rows, no
@@ -136,7 +138,7 @@ func Run(input io.Reader, sql string, opts Options) (*Result, error) {
 		unchecked = slices.DeleteFunc(unchecked, func(w diag.Warning) bool { return w.Kind == diag.ColumnsUnchecked })
 	}
 	out := &Result{
-		Warnings: slices.Concat(about, unchecked, oneObject(in.Outer, query, bound, read.columns), res.Warnings),
+		Warnings: slices.Concat(about, unchecked, oneObject(in.Outer, query, bound, read.columns), checkedHints(res.Warnings, sql, again)),
 		Rows:     len(res.Table.Rows),
 		Matched:  res.Matched,
 		Read:     rowsRead,
@@ -144,7 +146,7 @@ func Run(input io.Reader, sql string, opts Options) (*Result, error) {
 		table:    res.Table,
 		query:    query,
 		plan:     bound,
-		again:    read.binding(funcs),
+		again:    again,
 	}
 	if l := res.Limit; l != nil {
 		out.Limit, out.HasLimit, out.Offset = l.Count, l.HasCount, l.Offset

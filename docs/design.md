@@ -455,8 +455,12 @@ or the whole command line where the correction is outside the query (`quern "…
 or the binder stops a query, quern puts the query of the hint through both before it prints it (`suggest.go`).
 Where that query stops with an error of the same kind that has a hint of its own, that hint takes its place,
 so that a mistake made twice is corrected at once. Where it stops for another reason, quern leaves the hint out
-and `message` goes on with that reason, after `After that,`. A value of a row can still stop the query of a
-hint, and the hint of an error that a value raised (`conversion`) is not put through them. Where there is more
+and `message` goes on with that reason, after `After that,`. The hint of an error that a value raised
+(`conversion`) goes through both too, and so does the hint of a [warning](#warnings) of `rows-dropped-by-null`,
+`no-rows-matched`, `compared-as-text` or `arg-skipped-null`: the query with the hint in the place of its
+`position`. A warning whose hint would stop there keeps its message, without the hint (2026-12-28). The hints of
+`rows-dropped-by-unnest` and `single-object` do not go through them. A value of a row can still stop the query of a
+hint. Where there is more
 than one way to correct the query, `message` names them and there is no `hint`. For `unsupported-syntax`, the
 query of a hint gives the rows that DuckDB gives for the query that was typed. A hint for the input or the
 command line is a command or a sentence (2026-12-24).
