@@ -270,9 +270,10 @@ func (g *maker) fromUnnests(q *query) {
 // unlist(tags), or a field of the elements, unnest(steps).text.
 func (g *maker) unnestItem() (item, bool) {
 	o, ok := g.find(opens)
-	if !ok {
+	if !ok || g.asked {
 		return item{}, false
 	}
+	g.opened = true
 	if o.kind() == kList && sliceable(o) && chance(g.r, 0.1) {
 		o = g.slice(o)
 	}
@@ -302,7 +303,7 @@ func (q *query) unnests() bool { return len(q.from) > 0 || q.opensItems() }
 // element of each unnest. ok is false if an element is of a type that sorts
 // otherwise in DuckDB, or not at all.
 func (g *maker) rowKeys() (keys []*node, ok bool) {
-	keys = []*node{operandNamed(g.rows, uniqueKey)}
+	keys = []*node{operandNamed(g.rows, g.key)}
 	for _, u := range g.from {
 		if !sortable(u.elem) {
 			return nil, false
@@ -347,9 +348,10 @@ func (g *maker) groupedUnnest() (item, bool) {
 	o, ok := g.find(func(o operand) bool {
 		return opens(o) && o.kind() == kList && isScalar(o.node.typ.elem.kind) && o.node.typ.elem.kind != kNull
 	})
-	if !ok {
+	if !ok || g.asked {
 		return item{}, false
 	}
+	g.opened = true
 	n := g.unnestCall(o.node, false, chance(g.r, 0.1))
 	n.opens = true
 	return item{expr: n, alias: oneOf(g.r, []string{"tag", "each", "elem_k"})}, true

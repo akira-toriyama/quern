@@ -464,6 +464,9 @@ func (g *maker) grouped(q *query) {
 	if chance(g.r, 0.6) {
 		q.where, _ = g.condition()
 	}
+	// quern runs a query inside an expression of a query that groups only in its
+	// WHERE.
+	g.queries = false
 	// An unnest in the select list that GROUP BY names: the first item.
 	var unnested item
 	opens := false
@@ -745,5 +748,5 @@ func (g *maker) sortsAll(q *query) bool {
 		})
 	}
 	// The unique key tells the rows apart, unless a list is opened.
-	return !q.unnests() && slices.ContainsFunc(q.items, func(it item) bool { return it.expr.reads == uniqueKey && len(it.expr.kids) == 0 })
+	return !q.unnests() && slices.ContainsFunc(q.items, func(it item) bool { return it.expr.reads == g.key && len(it.expr.kids) == 0 })
 }

@@ -76,13 +76,70 @@ func (q *query) has(part *node) bool {
 
 func candidates(c *Case) []*Case {
 	var out []*Case
-	try := func(change func(*query)) { out = append(out, c.with(change)) }
-	q := c.query
-
 	rows := c.input.rows
 	for size := len(rows) / 2; size > 0; size /= 2 {
 		for from := 0; from+size <= len(rows); from += size {
 			out = c.addInput(out, slices.Concat(rows[:from], rows[from+size:]))
+		}
+	}
+	out = append(out, changes(c)...)
+
+	for _, col := range c.input.columns() {
+		if !c.uses(col.name) {
+			out = c.addInput(out, mapRows(rows, func(row value) value { return without(row, col.name) }))
+		}
+	}
+	if c.input.shape == lines {
+		out = append(out, c.withInput(&input{rows: rows}))
+	}
+	for i, row := range rows {
+		for j, m := range row.members {
+			for _, less := range smallerValues(m.value) {
+				changed := object(slices.Clone(row.members)...)
+				changed.members[j].value = less
+				next := slices.Clone(rows)
+				next[i] = changed
+				out = c.addInput(out, next)
+			}
+		}
+	}
+	return out
+}
+
+// changes returns the cases with the query of c one step smaller, and the same
+// input.
+func changes(c *Case) []*Case {
+	var out []*Case
+	try := func(change func(*query)) { out = append(out, c.with(change)) }
+	q := c.query
+
+	// A query of WITH that no query reads, and each query inside q one step
+	// smaller.
+	for i, w := range q.with {
+		if !q.readsWith(w) {
+			try(func(q *query) { q.with = slices.Delete(slices.Clone(q.with), i, i+1) })
+		}
+		inner := *c
+		inner.query = w.query
+		for _, d := range changes(&inner) {
+			try(func(q *query) {
+				changed := *w
+				changed.query = d.query
+				q.with = slices.Clone(q.with)
+				q.with[i] = &changed
+				q.relink(w, &changed)
+			})
+		}
+	}
+	if s := q.source; s != nil && s.query != nil {
+		inner := *c
+		inner.query = s.query
+		for _, d := range changes(&inner) {
+			try(func(q *query) {
+				changed := *s
+				changed.query = d.query
+				q.source = &changed
+			})
 		}
 	}
 	if q.where != nil {
@@ -186,27 +243,35 @@ func candidates(c *Case) []*Case {
 	if q.fromFirst || q.upper || q.comma {
 		try(func(q *query) { q.fromFirst, q.upper, q.comma = false, false, false })
 	}
-
-	for _, col := range c.input.columns() {
-		if !c.uses(col.name) {
-			out = c.addInput(out, mapRows(rows, func(row value) value { return without(row, col.name) }))
-		}
-	}
-	if c.input.shape == lines {
-		out = append(out, c.withInput(&input{rows: rows}))
-	}
-	for i, row := range rows {
-		for j, m := range row.members {
-			for _, less := range smallerValues(m.value) {
-				changed := object(slices.Clone(row.members)...)
-				changed.members[j].value = less
-				next := slices.Clone(rows)
-				next[i] = changed
-				out = c.addInput(out, next)
-			}
-		}
-	}
 	return out
+}
+
+// readsWith reports that q or a query of its WITH reads the query of WITH.
+func (q *query) readsWith(w *withQuery) bool {
+	reads := func(inner *query) bool { return inner.source != nil && inner.source.with == w }
+	return reads(q) || slices.ContainsFunc(q.with, func(other *withQuery) bool { return reads(other.query) })
+}
+
+// relink makes q and the queries of its WITH that read the query of WITH old read
+// changed. q owns its slice of WITH.
+func (q *query) relink(old, changed *withQuery) {
+	for j, other := range q.with {
+		if s := other.query.source; s != nil && s.with == old {
+			source := *s
+			source.with = changed
+			reader := *other.query
+			reader.source = &source
+			next := *other
+			next.query = &reader
+			q.with[j] = &next
+			q.relink(other, &next)
+		}
+	}
+	if s := q.source; s != nil && s.with == old {
+		source := *s
+		source.with = changed
+		q.source = &source
+	}
 }
 
 // renumber returns the keys of GROUP BY after the item i is deleted. A key that

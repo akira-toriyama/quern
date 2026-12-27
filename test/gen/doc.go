@@ -163,6 +163,65 @@
 // conversion for a row that the unnest leaves out, and quern does not, in more
 // forms than those that D-049 lists.
 //
+// # Queries in a query
+//
+// Some queries read a query instead of the input, as stage 3 lets them: one in
+// parentheses in FROM, `from (select …) as t(a, b)`, with AS, without it, or
+// without an alias, or a query of WITH, which can read another one. The names of
+// such a query are those of the outer one, too, or stdin: `with stdin as (…)`,
+// `(…) as stdin`, `stdin as t` inside and outside. Its select list is *, * EXCLUDE,
+// or the key id and some columns, places and values under their names, under new
+// ones or under the name of another column. A few of them have WHERE, DISTINCT,
+// ORDER BY id with LIMIT and OFFSET, or a query in FROM themselves. The outer
+// query is made as any other, over the columns of the inner one. Its rows are
+// those of the inner query where the values of its columns are known, and else
+// the column is no place, and its values are not known.
+//
+// A query inside an expression reads a list of the row: `exists (select 1 from
+// unnest(tags) as e where …)`, and in the place of a value count(*), max, min,
+// string_agg or the first element in an order, with LIMIT 1. Its WHERE reads the
+// elements, the columns of the row, or both, and holds another such query
+// sometimes. It names its table and its column as e, s(e) or not at all, which is
+// unnest. quern runs such a query in WHERE, in the select list and in ORDER BY,
+// but not in an aggregate, not beside an unnest of the select list, and in a query
+// with groups only in WHERE, so the generator makes none there.
+//
+// A conversion that fails goes where neither DuckDB nor quern computes it, in one
+// of four forms. Each is a node with the form in fails:
+//
+//   - a column that the outer query does not read, as `'web'::int as p`. A star of
+//     the outer query leaves it out with EXCLUDE half the time.
+//   - a row that the outer WHERE drops: a column `x::bigint` or `cast(x as date)`
+//     of a text that is no number or date in some rows. The outer WHERE holds an
+//     AND with a guard on the key, `id in (…)`, `id not in (…)` or `id <> …`,
+//     that drops those rows, and the outer query reads the column.
+//   - a query of WITH that no query reads.
+//   - the select list of EXISTS.
+//
+// Where DuckDB computes the select list of the inner query for rows or columns
+// that the outer query does not need, the column has the conversion with TRY
+// instead: beside an unnest of FROM, beside `= any(…)` or a query inside an
+// expression in the outer WHERE, beside an aggregate with DISTINCT, below
+// DISTINCT, where a star of the outer query reads the column, and where the
+// outer WHERE reads the column that the guard is for outside it.
+// planted says whether a case is one in which neither may compute it: the
+// conversion is in one of the four forms, the query has no other conversion that
+// fails, and the input is not nested. In such a case, a stop of either one is "to fix", whatever
+// listedStop says, and the report counts the cases by the form and by which one
+// stopped. The other cases are judged as any other with a conversion. A to-fix
+// case with a query in FROM or of WITH says so in the count, and says where the
+// conversion is if it is in a query in a query.
+//
+// Over input that is nested, DuckDB is given `from stdin.tasks` as a query with
+// unnest (D-023), and computes the select list of a query over it before the
+// outer WHERE. A conversion in the select list of an inner query is D-023 there
+// when DuckDB alone stops, and such a case is not planted. An AND in an inner
+// query with a WHERE counts for D-029 as one in the outer query does. A
+// conversion in the WHERE of a query inside an expression whose unnest DuckDB is
+// given as unnest([]) is D-009 or D-010, as the unnest is, when DuckDB alone
+// stops: DuckDB computes that WHERE, although there is no element. Over a list
+// that is empty in some rows alone, it does not compute it for those rows.
+//
 // # A list of queries
 //
 // With -queries, the program checks queries that someone wrote, by hand or with a
@@ -259,6 +318,17 @@
 //   - An alias inside `= any(…)` in HAVING, and a key that is an item there, which
 //     DuckDB takes for an alias. DuckDB refuses both.
 //   - A list as an aggregate that something reads: `= any(list(x))`.
+//   - A query in FROM or of WITH with groups, UNION ALL, an unnest in FROM or in
+//     the select list, or a query of WITH that reads one after it. A query in
+//     FROM or of WITH over input with two keys that differ only in case, whose *
+//     DuckDB names otherwise. A query that reads the input beside such a query.
+//   - LIMIT without ORDER BY in an inner query with `= any(…)` or a query inside
+//     an expression, which DuckDB plans as a join that keeps no order.
+//   - A query inside an expression that reads the input, as `exists (select 1
+//     from stdin …)`, or a column user of the row: DuckDB reads `user` there as
+//     the user of the session (D-021).
+//   - A place of nulls inside a column, as a column of an inner query: the query
+//     around it would take it for a column of nulls, whose median is another type.
 //   - A key that is an AND or an OR as a side of another of the same. DuckDB
 //     takes the sides of both for one list, does not find the key there, and
 //     refuses the query.
@@ -274,11 +344,19 @@
 //
 //   - median of an element of a column of nulls, such as z[1]. quern takes it for a
 //     NULL, whose median is a DOUBLE, and DuckDB for a VARCHAR.
+//   - A conversion that fails in the select list of a query in FROM or of WITH,
+//     where DuckDB computes it for rows or columns that the outer query does not
+//     need, as listed in "Queries in a query". DuckDB stops there, and quern
+//     gives the rows. Such a column is the same with TRY.
+//   - A conversion that fails in a list after IN beside a column of nulls, as
+//     `nc in (x::date::varchar, 'a')`, in a query with a query inside an
+//     expression anywhere. DuckDB computes the list there and stops, and quern
+//     computes none of it (D-049 says that DuckDB does not compute it in WHERE).
 //
 // # A new stage
 //
-// The SQL is that of stages 1 and 2 of docs/design.md, and the part of stage 3
-// that opens a list. For the next one, add rules
+// The SQL is that of stages 1 and 2 of docs/design.md, and the parts of stage 3
+// that open a list and put a query in a query. For the next one, add rules
 // with stage 3 to the lists operands, conditions, itemRules, aggregates and the
 // like, clauses to query, and raise the constant stage. A rule of a later stage is there already
 // where the form was written before its stage: a minus in front of a column is a

@@ -40,6 +40,9 @@ type Report struct {
 	// not fail: by the listed difference, or by the form of the conversion where
 	// quern alone stopped.
 	Kinds, Problems, Stops map[string]int
+	// Planted counts the cases with a conversion that fails where neither of the
+	// two has to compute it, by its form and by which of the two stopped.
+	Planted map[string]int
 	// Partitions is how many cases Partition ran on, Warnings how many warnings
 	// Dropped checked, and Unnests how many Unnested checked.
 	Partitions, Warnings, Unnests int
@@ -57,7 +60,7 @@ type Report struct {
 }
 
 func newReport() *Report {
-	return &Report{Kinds: map[string]int{}, Problems: map[string]int{}, Stops: map[string]int{}}
+	return &Report{Kinds: map[string]int{}, Problems: map[string]int{}, Stops: map[string]int{}, Planted: map[string]int{}}
 }
 
 // Failed reports that a case showed a mistake in quern or in this package.
@@ -85,6 +88,9 @@ func (r *Report) Write(w io.Writer) {
 	}
 	for _, form := range slices.Sorted(maps.Keys(r.Stops)) {
 		fmt.Fprintf(w, "%7d x %s\n", r.Stops[form], form)
+	}
+	for _, form := range slices.Sorted(maps.Keys(r.Planted)) {
+		fmt.Fprintf(w, "%7d x a conversion in %s\n", r.Planted[form], form)
 	}
 	for _, problem := range slices.SortedFunc(maps.Keys(r.Problems), func(a, b string) int { return r.Problems[b] - r.Problems[a] }) {
 		fmt.Fprintf(w, "%7d x %s\n", r.Problems[problem], problem)
@@ -203,6 +209,9 @@ func (r *Report) add(other *Report) {
 	for form, n := range other.Stops {
 		r.Stops[form] += n
 	}
+	for form, n := range other.Planted {
+		r.Planted[form] += n
+	}
 	r.Empty += other.Empty
 	r.Partitions += other.Partitions
 	r.Warnings += other.Warnings
@@ -224,12 +233,18 @@ func check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case)
 	for i, c := range cases {
 		v := verdicts[i]
 		report.count(v)
+		if v.Planted != "" {
+			report.Planted[v.Planted]++
+		}
 		if v.Class == ToFix || v.Class == Mistake || v.Class == Unsupported {
 			failures = append(failures, failure{c: c, verdict: v})
 			problem := v.Class.String() + ": " + v.summary()
 			if len(c.query.from) > 0 {
 				// A table of FROM after the input can leave rows out.
 				problem += " (with unnest in FROM)"
+			}
+			if c.query.source != nil {
+				problem += " (with a query in FROM)"
 			}
 			report.Problems[problem]++
 			continue
