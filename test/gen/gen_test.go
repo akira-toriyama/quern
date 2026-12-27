@@ -595,6 +595,121 @@ func TestAsksAnAlias(t *testing.T) {
 	}
 }
 
+func TestAsksTheUnnested(t *testing.T) {
+	list := &typ{kind: kList, elem: scalar(kText)}
+	column := func(form, key string) *node {
+		n := leaf(list, form)
+		n.reads, n.place = key, true
+		return n
+	}
+	tags, upper, other := column("tags", "tags"), column("TAGS", "tags"), column("other", "other")
+	in := func(x, l *node) *node {
+		return op(anyOfLevel, scalar(kBool), "{0} = any({1})", []int{signLevel, anyLevel}, x, l)
+	}
+	web := leaf(scalar(kText), "'web'")
+	first := op(primaryLevel, scalar(kText), "{0}[1]", []int{primaryLevel}, tags)
+	slice := op(primaryLevel, list, "{0}[1:2]", []int{primaryLevel}, tags)
+	folded := call(scalar(kBool), "bool_or({0})", in(web, tags))
+	folded.folds = true
+	transformed := call(list, "{0}", tags).inDuckDB("D-013", "list_transform({0}, lambda x: x->>'$')")
+	cases := []struct {
+		n        *node
+		unnested *node
+		want     bool
+	}{
+		{in(web, tags), tags, true},
+		{in(web, upper), tags, true},
+		{call(scalar(kBool), "not {0}", in(web, tags)), tags, true},
+		{in(web, other), tags, false},
+		{in(first, other), tags, false},
+		{in(web, slice), tags, false},
+		{in(web, transformed), tags, false},
+		{folded, tags, false},
+		{call(scalar(kBool), "list_contains({0}, {1})", tags, web), tags, false},
+		{in(web, tags), nil, false},
+	}
+	for _, c := range cases {
+		g := &maker{unnested: c.unnested}
+		if got := g.asksTheUnnested(c.n); got != c.want {
+			t.Errorf("asksTheUnnested(%s) beside a group by of an unnest = %v, want %v", c.n.sql(anyLevel, true), got, c.want)
+		}
+	}
+}
+
+// No `= any(l)` outside an aggregate is in a query that groups by unnest(l) of the
+// select list: DuckDB compares with the element of the group alone there. Without
+// asksTheUnnested, seed 23 makes three such cases of 100,000, as
+// `select 0.3 = any(port) as k, … group by port, 1`.
+func TestNew_NoAnyOverTheListOfTheGroupedUnnest(t *testing.T) {
+	grouped := 0
+	for _, seed := range []uint64{23} {
+		for i := range 100000 {
+			c := New(seed, i)
+			q := c.query
+			at := slices.IndexFunc(q.group, func(k groupKey) bool { return k.expr.opens })
+			if at < 0 || !strings.HasPrefix(q.group[at].expr.form, "unnest(") {
+				continue
+			}
+			grouped++
+			g := &maker{unnested: q.group[at].expr.kids[0]}
+			exprs := []*node{q.having}
+			for _, it := range q.items {
+				if !it.star {
+					exprs = append(exprs, it.expr)
+				}
+			}
+			for _, o := range q.order {
+				exprs = append(exprs, o.expr)
+			}
+			for _, n := range exprs {
+				if n != nil && g.asksTheUnnested(n) {
+					t.Fatalf("seed %d, case %d: %s", seed, i, c.SQL())
+				}
+			}
+		}
+	}
+	if grouped == 0 {
+		t.Fatal("no case groups by an unnest")
+	}
+}
+
+// The select list of EXISTS reads no place that the names of its query hide, as
+// the column unnest of `from unnest(steps) as e` hides that of an unnest of FROM
+// without a name. Both programs refused unnest.unnest.tags there.
+func TestUnconverted_ReadsWhatTheQueryOfExistsSees(t *testing.T) {
+	place := func(column string) operand {
+		n := leaf(scalar(kText), column+".tags")
+		n.reads, n.place = column, true
+		return operand{node: n, values: []value{text("5")}, column: column}
+	}
+	g := &maker{r: rand.New(rand.NewPCG(1, 1)), scope: []operand{place("unnest"), place("e"), place("user")}}
+	reads := func(lq *listQuery) map[string]int {
+		read := map[string]int{}
+		form := existsList
+		if lq == nil {
+			form = unreadColumn
+		}
+		for range 200 {
+			g.unconverted(form, lq).all(func(n *node) bool {
+				if n.reads != "" {
+					read[n.reads]++
+				}
+				return true
+			})
+		}
+		return read
+	}
+	if read := reads(&listQuery{column: "e"}); len(read) > 0 {
+		t.Errorf("the select list of EXISTS over a column e reads %v, want none", read)
+	}
+	if read := reads(&listQuery{column: "f"}); read["e"] == 0 || len(read) > 1 {
+		t.Errorf("the select list of EXISTS over a column f reads %v, want e", read)
+	}
+	if read := reads(nil); read["unnest"] == 0 || read["e"] == 0 || len(read) > 2 {
+		t.Errorf("a column that the outer query does not read reads %v, want unnest and e", read)
+	}
+}
+
 // Only DuckDB stops at a conversion in a side of WHERE that it computes before the
 // last unnest of FROM (D-049), at one in a side of HAVING that it computes before
 // unnest([]) after the last unnest of a list (D-010), and at one beside an AND of
@@ -626,8 +741,9 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 	many := op(comparisonLevel, truth, "{0} > 1", []int{memberLevel}, count)
 	biggest := call(scalar(kText), "max({0})", id)
 	biggest.folds = true
-	flag := leaf(truth, "flag")
-	flag.alias = true
+	flag, ok := leaf(truth, "flag"), leaf(truth, "ok")
+	flag.alias, ok.alias = true, true
+	not := func(x *node) *node { return op(notLevel, truth, "not {0}", []int{notLevel}, x) }
 	unnest := &opened{call: call(scalar(kText), "unnest({0})", tags), elem: elem, table: "u", column: "elem"}
 	before := &opened{call: call(scalar(kText), "unnest({0})", tags), elem: part, table: "w", column: "part"}
 	empty := &opened{call: call(scalar(kNull), "unnest({0})", nc).inDuckDB("D-010", "unnest([])"), elem: elem, table: "u", column: "elem"}
@@ -683,7 +799,9 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 		{"HAVING reads a key beside a WHERE", is(id), bad(id), []item{{expr: id}}, nil, "D-029"},
 		{"WHERE beside a HAVING that reads a key", bad(id), is(id), []item{{expr: id}}, nil, "D-029"},
 		{"an AND of HAVING", nil, and(many, bad(id)), []item{{expr: id}}, nil, "D-029"},
-		{"HAVING reads an item that is an AND", nil, flag, []item{{expr: and(many, bad(id)), alias: "flag"}}, nil, ""},
+		{"HAVING reads an item that is an AND", nil, flag, []item{{expr: and(many, bad(id)), alias: "flag"}}, nil, "D-029"},
+		{"HAVING reads an item that reads an AND by its alias", nil, flag, []item{{expr: and(many, bad(id)), alias: "ok"}, {expr: ok, alias: "flag"}}, nil, "D-029"},
+		{"HAVING reads an item that is an AND below NOT", nil, flag, []item{{expr: not(and(many, bad(id))), alias: "flag"}}, nil, ""},
 		{"WHERE beside a HAVING of an aggregate", bad(id), many, []item{{expr: id}}, nil, ""},
 		{"a query inside an expression reads the row", exists(tags, bad(id)), nil, nil, nil, ""},
 		{"a query inside an expression reads an element", exists(tags, bad(e)), nil, nil, nil, ""},

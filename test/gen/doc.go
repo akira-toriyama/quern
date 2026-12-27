@@ -90,7 +90,8 @@
 // stops, it is:
 //
 //   - a listed difference for D-029 (only DuckDB stops, and the query has an AND
-//     in its WHERE or its HAVING, or a HAVING that reads keys beside a WHERE,
+//     in its WHERE or its HAVING, also one that HAVING reads by the alias of an
+//     item, or a HAVING that reads keys beside a WHERE,
 //     or a side of HAVING beside a WHERE that reads keys and holds the
 //     conversion),
 //     for D-038 (only quern stops, and the value of an IN is an element of its
@@ -322,6 +323,10 @@
 //     DuckDB answers wrongly where it compares the result:
 //     `date_trunc('hour', d) = timestamp '2026-12-16 00:00:00'` is false for the
 //     date 2026-12-16.
+//   - `x = any(l)` outside an aggregate in a query that groups by unnest(l) of the
+//     select list. DuckDB answers wrongly: it reads the list as
+//     `(select unnest(l))`, takes that unnest for the key, and compares x with the
+//     element of the group alone.
 //   - epoch_ns of a time that the query calculates, which can be outside its years:
 //     date_trunc('millennium', date '1999-12-31') is in 1001.
 //   - A field of a column that has the name of the place of the rows, if the rows

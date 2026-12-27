@@ -352,8 +352,12 @@ func (g *maker) groupedUnnest() (item, bool) {
 		return item{}, false
 	}
 	g.opened = true
-	n := g.unnestCall(o.node, false, chance(g.r, 0.1))
+	unlist := chance(g.r, 0.1)
+	n := g.unnestCall(o.node, false, unlist)
 	n.opens = true
+	if !unlist {
+		g.unnested = o.node
+	}
 	return item{expr: n, alias: oneOf(g.r, []string{"tag", "each", "elem_k"})}, true
 }
 
