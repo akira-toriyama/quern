@@ -17,14 +17,28 @@ import (
 // name for each column but the first.
 func DuplicateColumn(q *ast.Query, bound *plan.Query) error {
 	items := itemsOf(bound.Root)
-	seen := map[string]bool{}
+	const twice = "--json cannot write two columns named %s: a JSON object keeps one value for each name, and most readers keep only the last"
+	// Two columns of one name in one star are columns of the query that q reads,
+	// in FROM or in WITH. A name of q means the first of them, so no other select
+	// list has both, and the names have to change there.
+	seen := map[string]diag.Span{}
 	for _, item := range items {
-		if seen[item.Name] {
-			return diag.Errorf(diag.DuplicateColumn, "--json cannot write two columns named %s: a JSON object keeps one value for each name, and most readers keep only the last", keyword.Shown(item.Name)).
+		if entry, ok := seen[item.Name]; ok && entry == item.Span {
+			if _, isStar := selected(q, item).Expr.(*ast.Star); isStar {
+				return diag.Errorf(diag.DuplicateColumn, twice+". The query that this one reads selects both: give one of them another name there", keyword.Shown(item.Name)).
+					At(selected(q, item).Expr.Pos())
+			}
+		}
+		seen[item.Name] = item.Span
+	}
+	clear(seen)
+	for _, item := range items {
+		if _, ok := seen[item.Name]; ok {
+			return diag.Errorf(diag.DuplicateColumn, twice, keyword.Shown(item.Name)).
 				At(selected(q, item).Expr.Pos()).
 				WithHint(renamed(q, items))
 		}
-		seen[item.Name] = true
+		seen[item.Name] = item.Span
 	}
 	return nil
 }

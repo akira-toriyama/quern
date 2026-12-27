@@ -389,6 +389,77 @@
           "labels"
         ]
       }
+    },
+    {
+      "name": "column-that-the-inner-query-leaves-out",
+      "input": "tasks",
+      "sql": "select id, lane from (select id from stdin)",
+      "error": {
+        "kind": "column-not-found",
+        "message": "the query in FROM has no column \"lane\". Its only column is id",
+        "candidates": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "column-that-the-query-of-with-leaves-out",
+      "input": "tasks",
+      "sql": "with open as (select id, n from stdin where lane = 'ready') select id, title from open",
+      "error": {
+        "kind": "column-not-found",
+        "message": "open has no column \"title\". Its columns are: id, n",
+        "candidates": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "table-of-the-inner-query",
+      "input": "tasks",
+      "sql": "select stdin.id from (select id from stdin)",
+      "error": {
+        "kind": "column-not-found",
+        "message": "\"stdin\" is neither a column nor the table: this query calls it unnamed_subquery",
+        "candidates": [
+          "unnamed_subquery"
+        ],
+        "hint": "select unnamed_subquery.id from (select id from stdin)"
+      }
+    },
+    {
+      "name": "old-name-of-a-renamed-column",
+      "input": "tasks",
+      "sql": "select id from (select id, lane from stdin) as t(key)",
+      "error": {
+        "kind": "column-not-found",
+        "message": "t has no column \"id\". Its columns are: key, lane",
+        "candidates": [
+          "key"
+        ]
+      }
+    },
+    {
+      "name": "name-past-the-columns-of-with",
+      "input": "tasks",
+      "sql": "with t(a, b, c) as (select id, lane from stdin) select c from t",
+      "error": {
+        "kind": "column-not-found",
+        "message": "t has no column \"c\". Its columns are: a, b",
+        "candidates": [
+          "a"
+        ]
+      }
+    },
+    {
+      "name": "rows-of-a-list-read-by-an-inner-query",
+      "input": "envelope",
+      "sql": "select id from (select id, lane from stdin) where lane = 'ready'",
+      "error": {
+        "kind": "column-not-found",
+        "message": "the one row of stdin has no key \"id\". 2 of the 2 objects in items have it, and from stdin.items reads those objects as rows",
+        "hint": "select id from (select id, lane from stdin.items) where lane = 'ready'"
+      }
     }
   ]
 }

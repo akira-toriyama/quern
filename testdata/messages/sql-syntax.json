@@ -809,6 +809,33 @@
         "kind": "sql-syntax",
         "message": "UNNEST in FROM takes one list and nothing else: write one for each list, as in unnest(a) as t(x), unnest(b) as u(y)"
       }
+    },
+    {
+      "name": "more-names-than-columns",
+      "input": "tasks",
+      "sql": "select * from (select id, lane from stdin) as t(a, b, c)",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the query has 2 columns, and 3 names are given to them: give as many names as it has columns, or fewer"
+      }
+    },
+    {
+      "name": "with-one-name-twice",
+      "input": "tasks",
+      "sql": "with a as (select id from stdin), a as (select lane from stdin) select * from a",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "WITH names the query a twice: give each one a name of its own"
+      }
+    },
+    {
+      "name": "query-in-from-never-closed",
+      "input": "tasks",
+      "sql": "select id from (select id from stdin where n > 1",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the ( that opens at `(select id from stdi…` is never closed: add the ) that closes it"
+      }
     }
   ]
 }

@@ -364,8 +364,6 @@ func (c compiler) element(e *plan.Element) (evaluator, error) {
 	}), nil
 }
 
-// character returns character n of s, counting from 1, or from the end when n is
-// negative, and "" when there is none.
 // slice is a part of a list or of a text (plan.Slice). DuckDB counts as
 // list_slice does: a bound of 0 is the place before the first element, a negative
 // one counts from the end, and the part is empty if it ends before it begins.
@@ -431,6 +429,8 @@ func (c compiler) slice(e *plan.Slice) (evaluator, error) {
 	}, nil
 }
 
+// character returns character n of s, counting from 1, or from the end when n is
+// negative, and "" when there is none.
 func character(s string, n int64) string {
 	if n < 0 {
 		n += int64(utf8.RuneCountInString(s)) + 1

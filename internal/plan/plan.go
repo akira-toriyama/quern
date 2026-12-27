@@ -38,12 +38,26 @@ type Node interface {
 	node()
 }
 
-// Scan produces the rows of the input table, unchanged. It is the leaf of
-// every plan.
+// Scan produces the rows of the table of FROM, unchanged. It is the leaf of the
+// plan of one query.
+//
+// The table is the input, or the rows of another query: one in parentheses in
+// FROM, or one of WITH. From is then the plan of that query, and the Scan
+// stands between the two queries: the operators above it are those of the outer
+// one, and the rows that they read as their input are the rows of the inner one.
+//
+// Whole is set where the binder has put the select list of the inner query into
+// the expressions of the outer one, as DuckDB does: a column of that list is then
+// computed only in the rows that the outer query needs it in, and one that it
+// does not use in none. From ends below that select list, Cols are the columns
+// that the list read, and Whole is the plan of the inner query with the list. It
+// says what that query is, and it is not run.
 type Scan struct {
-	// Table is the name the query gave the input: stdin.
+	// Table is the name the query gave the table: stdin, or an alias.
 	Table string
 	Cols  []value.Field
+	From  Node
+	Whole Node
 }
 
 // Unnest makes rows out of the elements of lists. Each row of its input is
@@ -198,7 +212,7 @@ type Item struct {
 	Expr Expr
 }
 
-// Columns returns the columns of the input table.
+// Columns returns the columns of the table.
 func (n *Scan) Columns() []value.Field { return n.Cols }
 
 // Columns returns the input's columns, and then one for each list, with the

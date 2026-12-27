@@ -82,6 +82,9 @@ quern stops with an error at each of these.
 |---|---|---|---|
 | Rows disappear from a condition | A value is NULL, so the condition is NULL | Warning `rows-dropped-by-null`: [how many rows](design.md#rows-that-a-null-drops), and the condition that keeps them | `lane is distinct from 'done'` |
 | Rows disappear after `unnest` | The list is `[]` or NULL, so it has no element to make a row of, as in DuckDB | Warning `rows-dropped-by-unnest`: how many rows had `[]` and how many NULL, and the table that keeps them. Not where the result reads only the elements, as `select distinct unnest(tags)`, and not for the rows that the `WHERE` drops then. | `left join unnest(tags) as t(tag) on true` |
+| A row that the first of two `unnest` left out is not counted | The second one opens a list of its elements, as in `from stdin, unnest(steps) as s(step), unnest(step.tags) as t(tag)`. With `left join` for the first alone, the second leaves the row out again. | Nothing about the first `unnest`: the warning counts only the rows of the second | `left join unnest(…) on true` for both |
+| With the table that the warning names, the result does not grow by the number of the warning | The query has a `LIMIT`, so fewer rows come back, or an `unnest` of `FROM` after it, which makes several rows of one that came back | Warning `rows-dropped-by-unnest`, which counts rows of the input | Count the rows of the result with `count(*)` |
+| A query that reads only the elements has no such warning | `select distinct unnest(tags)`, or `select unnest(tags) as tag, count(*) from stdin group by tag`: a list of elements misses no row. With `left join`, it has one more row or group, in which `tag` is NULL. | Nothing | `left join unnest(tags) as t(tag) on true`, if the rows without an element count |
 | Rows disappear, and there is no warning | An empty value (`0`, `''`, `[]`) in place of the NULL would not have kept them either, or the NULL is a date | Nothing: most such rows were meant to go | `due is null or due < '2027-01-01'` |
 | The same | No condition that quern can suggest brings back exactly these rows. Most often, two elements that are lists are compared, as in `a[1] <> a[2]`. | Nothing | Add `or a[2] is null` |
 | `n = null` is an error | A comparison with a written NULL is never true in SQL, and `not in (1, null)` is not either. [DuckDB finds nothing](duckdb-differences.md#d-044-a-comparison-with-a-written-null-is-an-error). | Error `sql-syntax`, with the query that tests for NULL | `n is null` |
@@ -135,6 +138,19 @@ quern stops with an error at each of these.
 | `select distinct (lane), state` is distinct over both columns | The parentheses are those of an expression, and not of `distinct on`, as in DuckDB | Nothing | `select distinct lane` for one column |
 | `sum(x)` of `0.1` and `0.2` is `0.30000000000000004` | The column is a `DOUBLE`, whose sums are not exact, as in DuckDB | Nothing | Compare with a range: `having sum(x) between 0.29 and 0.31` |
 
+## A query in a query
+
+`from (select …) as t` and `with t as (select …)` make the result of one query the table of another. DuckDB computes of
+the inner query only what the outer one uses, and quern does the same wherever it can.
+
+| What happens | When | What quern says | What to do |
+|---|---|---|---|
+| A value that does not convert stops the query, in a row that the outer `WHERE` drops | The inner query sorts, groups, is `select distinct` or has an `unnest` in its select list, as in `from (select v::int as n, kind from stdin order by id) where kind = 'port'`. quern computes such a query before the outer `WHERE`. DuckDB tests the outer `WHERE` first in most of them, and gives a result. Where the inner query only selects and filters, quern does so too. | Error `conversion`, with the row | Move the condition into the inner query, or write `try_cast(v as integer)` |
+| A warning counts rows that the outer query drops | Each query has its own warnings, and those of the inner one do not know the `WHERE` or the `LIMIT` around it. `rows-dropped-by-unnest` then counts a row that the outer `WHERE` would drop also with `left join`. | The warning of the inner query, whose position is in that query | Nothing, if the outer query is right |
+| A message names `row 2 of t`, and not a row of the input | The rows of `t` are groups, or come from a query that groups: no single row of the input stands behind one. Without an alias, it is `row 2 of the query in FROM`. | The number counts the rows of that query, in its order | Run the inner query alone to see the row |
+| `select *` has two columns of one name | The inner query selects one name twice, as `from (select id, id from stdin)`. A name means the first of them, as in DuckDB. [DuckDB calls the second one `id_1`](duckdb-differences.md#d-015-a-key-with-the-same-spelling-is-found-first). | Nothing in TSV. `--json` stops with `duplicate-column`. | Give each column its own name with `as` |
+| A query of `WITH` with a mistake runs | No `FROM` names that query, so it is not read, as in DuckDB | Nothing | Read it, or remove it |
+
 ## SQL that this build does not run
 
 Each query on the left stops with `unsupported-syntax` in this build. DuckDB runs it, and quern is made to give the same
@@ -145,3 +161,6 @@ answer when it can run it.
 | A division by 0 gives infinity or NaN, and both pass `> 0.5` | `ok / nullif(total, 0)` |
 | `0.1 + 0.2` is `0.30000000000000004` for values of the input, and not `0.3` | Compare with `round`, or with a range |
 | `'cl' in labels` searches inside a text if `labels` is a text and not a list | `'cl' = any(labels)`, which stops if `labels` is a text |
+| `with recursive t as (…)`, whose query does not read `t`, gives the rows of `with t as (…)` | Leave out the word. A query of `WITH` that reads its own rows stays with DuckDB. |
+| `with t as materialized (…)` gives the rows of `with t as (…)`, and computes more of them: a value that does not convert stops it also in a row after the `LIMIT` of the outer query | Leave out the word |
+| `from ((select …))` reads the query as with one pair of parentheses | Write one pair |

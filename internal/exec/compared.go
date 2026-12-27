@@ -106,7 +106,7 @@ func compared(f *facts) []diag.Warning {
 		})
 	}
 	list := selectList(f.query.Root)
-	if list != nil && readsInput(list.Input) {
+	if list != nil && !f.run.listAbove && readsInput(list.Input) {
 		items := make([]plan.Expr, len(list.Items))
 		for i, item := range list.Items {
 			items[i] = item.Expr
@@ -475,7 +475,7 @@ rows:
 // comparisons that its hint converts: that one, or all those of a that change an
 // answer only together.
 func (c compiler) warning(found count, with []*textual, a answers) *diag.Warning {
-	found.first = c.run.inputRow(found.first)
+	found.first, found.among = c.run.inputRow(found.first), c.run.of
 	t := found.of
 	name := c.named(t.place)
 	w := &diag.Warning{Kind: diag.ComparedAsText, Rows: found.rows}
@@ -830,6 +830,8 @@ type count struct {
 	rows, first int
 	text        string
 	of          *textual
+	// among is run.of, once the warning is written.
+	among string
 }
 
 func (n *count) add(at int, text string, of *textual) {
@@ -843,7 +845,7 @@ func (n *count) String() string {
 	if n.rows == 1 {
 		which = ". It is row "
 	}
-	return " in " + many(n.rows, "row") + which + itoa(n.first+1) + " of the input, with " + literal(n.text) + "."
+	return " in " + many(n.rows, "row") + which + itoa(n.first+1) + " of " + n.among + ", with " + literal(n.text) + "."
 }
 
 func withFormat(name string) string { return "strptime(" + name + ", '…')" }

@@ -1,0 +1,530 @@
+package bind
+
+import (
+	"errors"
+	"slices"
+	"strconv"
+
+	"github.com/akira-toriyama/quern/internal/ast"
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/fn"
+	"github.com/akira-toriyama/quern/internal/plan"
+	"github.com/akira-toriyama/quern/internal/value"
+)
+
+// This file binds a query whose table is another query: one in parentheses in
+// FROM, or one of WITH. A query has one table, so the queries of one SQL text
+// that are run stand in a row, from the one that came in to the one that reads
+// the input.
+//
+// # Names
+//
+// The outer query sees the columns of the result of the inner one, under their
+// names there, and nothing else of it: not its table, and not a column that it
+// does not select. The table has the alias after the parentheses, or the name
+// of the query of WITH, or else unnamed_subquery, as in DuckDB 2.0.1. Two
+// columns of one name stay as they are, and a name means the first of them
+// (DuckDB renames the second one, D-015 in docs/duckdb-differences.md).
+//
+// A query of WITH can be the table of the queries after it in the same WITH, of
+// the query that the WITH stands in front of, and of the queries inside those.
+// Its name goes before the input, so `with stdin as (…)` hides the input from
+// the query after it, and not from itself. One that no FROM names is not bound,
+// as in DuckDB: a mistake in it stops nothing.
+//
+// # What is computed
+//
+// DuckDB computes of the inner query only what the outer one uses, and tests the
+// WHERE of the outer query before it computes the select list of the inner one.
+// A value that does not convert therefore stops the query only in a column and
+// in a row that the result needs. The plan does the same in two ways (joined):
+//
+//   - An inner query that only selects and filters loses its select list: the
+//     outer query computes those expressions itself, where it uses them
+//     (plan.Scan.Whole).
+//   - Any other inner query keeps its list, and a column of it that the outer
+//     query does not read is NULL in the place of its expression, unless the
+//     inner query is SELECT DISTINCT, which compares every column.
+
+// unnamed is the name that DuckDB gives a query in FROM without an alias.
+const unnamed = "unnamed_subquery"
+
+// level is the plan of one query, for the query around it.
+type level struct {
+	root plan.Node
+	// open says that the columns of the result are not known: the query has a
+	// star over a table whose columns are not known.
+	open bool
+}
+
+// tableQuery returns the query that the FROM of q reads in the place of the
+// input, or nil. visible are the queries of WITH that q can read, those of q
+// itself among them, the last one that was defined last. scope are the ones
+// that the query returned can read, and with is the query of WITH that it is.
+func tableQuery(q *ast.Query, visible []*ast.With) (inner *ast.Query, scope []*ast.With, with *ast.With) {
+	from := q.From
+	switch {
+	case from == nil:
+		return nil, nil, nil
+	case from.Query != nil:
+		return from.Query, visible, nil
+	case len(from.Place) > 0:
+		return nil, nil, nil
+	}
+	for i, w := range slices.Backward(visible) {
+		if value.EqualName(w.Name.Name, from.Name.Name) {
+			return w.Query, visible[:i], w
+		}
+	}
+	return nil, nil, nil
+}
+
+// Base returns the query that reads the input: q, or the query inside it that
+// its FROM leads to, through the queries in parentheses and those of WITH.
+func Base(q *ast.Query) *ast.Query {
+	var visible []*ast.With
+	for {
+		visible = slices.Concat(visible, q.With)
+		inner, scope, _ := tableQuery(q, visible)
+		if inner == nil {
+			return q
+		}
+		q, visible = inner, scope
+	}
+}
+
+// bindQuery binds q, and first the query that is its table, if it has one.
+func bindQuery(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (*level, error) {
+	if q.From == nil {
+		return nil, checkShape(q, src)
+	}
+	visible = slices.Concat(visible, q.With)
+	b := &binder{query: q, sql: q.Text, funcs: funcs}
+	inner, scope, with := tableQuery(q, visible)
+	var in *level
+	if inner == nil {
+		if err := checkShape(q, src); err != nil {
+			return nil, withQueries(err, visible)
+		}
+		b.src, b.table, b.from = src, src.Name, src.Name
+		b.scan = &plan.Scan{Table: src.Name, Cols: src.Columns}
+		b.tables, b.hidden = tableNames(q.From, src.Name)
+		if alias := q.From.Alias; alias != nil {
+			b.table, b.from = alias.Name, textOf(q.Text, alias.Span)
+		} else if place := q.From.Place; len(place) > 0 {
+			b.from = textOf(q.Text, q.From.Name.Span.Cover(place[len(place)-1].Span))
+		}
+	} else {
+		var err error
+		if in, err = bindQuery(inner, src, funcs, scope); err != nil {
+			return nil, err
+		}
+		if err = b.derive(in, with, src); err != nil {
+			return nil, err
+		}
+	}
+	root, err := b.bind(q)
+	if err != nil {
+		return nil, err
+	}
+	if in != nil {
+		b.joined(root, in)
+	}
+	isStar := func(item ast.SelectItem) bool {
+		_, ok := item.Expr.(*ast.Star)
+		return ok
+	}
+	return &level{root: root, open: b.src.Open && slices.ContainsFunc(q.Select, isStar)}, nil
+}
+
+// withQueries adds the queries of WITH to the error for a table that is not the
+// input: they are the other tables that the query can read.
+func withQueries(err error, visible []*ast.With) error {
+	de, ok := errors.AsType[*diag.Error](err)
+	if !ok || de.Kind != diag.TableNotFound || len(visible) == 0 {
+		return err
+	}
+	out := *de
+	out.Message += ", and WITH defines "
+	for i, w := range visible {
+		if i > 0 {
+			out.Message += ", "
+		}
+		out.Message += written(w.Name.Name)
+		out.Candidates = append(out.Candidates, w.Name.Name)
+	}
+	// The input may not be what was meant, so the query is not corrected.
+	out.Hint = ""
+	return &out
+}
+
+// derive makes the result of the query in the table of b: a query in
+// parentheses, or with, the query of WITH that FROM names.
+func (b *binder) derive(in *level, with *ast.With, src Source) error {
+	from := b.query.From
+	cols := slices.Clone(in.root.Columns())
+	name, shown, renamed := unnamed, unnamed, from.Columns
+	if with != nil {
+		name, shown, renamed = with.Name.Name, textOf(b.sql, from.Name.Span), with.Columns
+	}
+	if len(renamed) > len(cols) {
+		// DuckDB refuses more names than columns after an alias, and leaves the
+		// names past the last column out after a name of WITH.
+		if with == nil {
+			at := renamed[len(cols)].Span.Cover(renamed[len(renamed)-1].Span)
+			return diag.Errorf(diag.SQLSyntax, "the query has %s, and %d names are given to them: give as many names as it has columns, or fewer", columnsOf(len(cols)), len(renamed)).At(at)
+		}
+		renamed = renamed[:len(cols)]
+	}
+	for i, column := range renamed {
+		cols[i].Name = column.Name
+	}
+	b.src = Source{Name: name, Columns: cols, Open: in.open, Zone: src.Zone}
+	b.derived = true
+	b.table, b.from = name, shown
+	b.tables, b.hidden = tableNames(from, name)
+	if alias := from.Alias; alias != nil {
+		b.table, b.from = alias.Name, textOf(b.sql, alias.Span)
+	}
+	b.scan = &plan.Scan{Table: b.table, Cols: cols, From: in.root}
+	return nil
+}
+
+// columnsOf is "1 column" or "n columns".
+func columnsOf(n int) string {
+	if n == 1 {
+		return "1 column"
+	}
+	return strconv.Itoa(n) + " columns"
+}
+
+// joined makes the plan root of b and the plan of the query that is its table
+// compute what DuckDB computes of the two (the head of this file). Over a table
+// whose columns are not known, the plans stay as they are: no row has a value
+// there.
+func (b *binder) joined(root plan.Node, in *level) {
+	if b.src.Open {
+		return
+	}
+	width := len(b.scan.Cols)
+	list, last := selectList(in.root)
+	if list == nil {
+		return
+	}
+	if last && filtersOnly(list.Input) {
+		shift := len(list.Input.Columns()) - width
+		used := make([]bool, width)
+		changed := map[plan.Expr]plan.Expr{}
+		var change func(e plan.Expr) plan.Expr
+		change = func(e plan.Expr) plan.Expr {
+			if out, ok := changed[e]; ok {
+				return out
+			}
+			out := e
+			switch col, isColumn := e.(*plan.Column); {
+			case !isColumn:
+				out = rebuilt(e, change)
+			case col.Index < width:
+				used[col.Index] = true
+				out = list.Items[col.Index].Expr
+				if in, ok := out.(*plan.Column); ok {
+					// A column under another name stays what the outer query wrote, for
+					// the messages about it.
+					named := *in
+					named.Span, named.Name = col.Span, col.Name
+					out = &named
+				}
+			case shift != 0:
+				moved := *col
+				moved.Index += shift
+				out = &moved
+			}
+			changed[e] = out
+			return out
+		}
+		overRows(root, change)
+		// What is left of the select list of the inner query says what the outer
+		// one reads of its rows (plan.Scan.Whole).
+		for i, item := range list.Items {
+			if !used[i] {
+				list.Items[i].Expr = null(item.Expr.Pos(), item.Expr.Type())
+			}
+		}
+		b.scan.Cols, b.scan.From, b.scan.Whole = list.Input.Columns(), list.Input, in.root
+		return
+	}
+	if hasDistinct(list.Input) {
+		return
+	}
+	used := make([]bool, width)
+	var see func(e plan.Expr) plan.Expr
+	see = func(e plan.Expr) plan.Expr {
+		if col, ok := e.(*plan.Column); ok {
+			if col.Index < width {
+				used[col.Index] = true
+			}
+			return e
+		}
+		rebuilt(e, see)
+		return e
+	}
+	overRows(root, see)
+	for i, item := range list.Items {
+		if !used[i] {
+			list.Items[i].Expr = null(item.Expr.Pos(), item.Expr.Type())
+		}
+	}
+	unusedCalls(list)
+}
+
+// unusedCalls takes the arguments from the calls of aggregates that nothing
+// above the Aggregate below list reads any more: DuckDB does not compute an
+// aggregate that the outer query leaves out. Such a call then gets a NULL for
+// each argument, in every row.
+func unusedCalls(list *plan.Project) {
+	var readers []plan.Expr
+	for _, item := range list.Items {
+		readers = append(readers, item.Expr)
+	}
+	var agg *plan.Aggregate
+	for n := list.Input; agg == nil; {
+		switch x := n.(type) {
+		case *plan.Aggregate:
+			agg = x
+		case *plan.Limit:
+			n = x.Input
+		case *plan.Sort:
+			for _, key := range x.Keys {
+				readers = append(readers, key.Expr)
+			}
+			n = x.Input
+		case *plan.Filter:
+			readers = append(readers, x.Cond)
+			n = x.Input
+		default:
+			return
+		}
+	}
+	used := make([]bool, len(agg.Groups)+len(agg.Calls))
+	var see func(e plan.Expr) plan.Expr
+	see = func(e plan.Expr) plan.Expr {
+		if col, ok := e.(*plan.Column); ok {
+			if col.Index < len(used) {
+				used[col.Index] = true
+			}
+			return e
+		}
+		rebuilt(e, see)
+		return e
+	}
+	for _, e := range readers {
+		see(e)
+	}
+	for i := range agg.Calls {
+		if call := &agg.Calls[i]; !used[len(agg.Groups)+i] {
+			for j, arg := range call.Args {
+				call.Args[j] = null(arg.Pos(), arg.Type())
+			}
+			call.Filter, call.OrderBy, call.Distinct = nil, nil, false
+		}
+	}
+}
+
+// selectList returns the select list of the plan root of a query, which stands
+// at the top or below the LIMIT, and whether it is at the top.
+func selectList(root plan.Node) (list *plan.Project, top bool) {
+	switch n := root.(type) {
+	case *plan.Project:
+		return n, true
+	case *plan.Limit:
+		list, _ = n.Input.(*plan.Project)
+	}
+	return list, false
+}
+
+// filtersOnly reports whether n are the rows of the tables of FROM, with or
+// without a WHERE: the rows below the select list of a query that neither groups
+// nor sorts nor cuts its rows, and that has no unnest in that list.
+func filtersOnly(n plan.Node) bool {
+	if f, ok := n.(*plan.Filter); ok && !f.Having && f.Grouped == nil {
+		n = f.Input
+	}
+	for {
+		switch x := n.(type) {
+		case *plan.Scan:
+			return true
+		case *plan.Unnest:
+			if !x.FromTable {
+				return false
+			}
+			n = x.Input
+		default:
+			return false
+		}
+	}
+}
+
+// hasDistinct reports whether a SELECT DISTINCT is among n and the operators
+// below it, down to the tables of FROM.
+func hasDistinct(n plan.Node) bool {
+	for {
+		switch x := n.(type) {
+		case *plan.DistinctRows:
+			return true
+		case *plan.Sort:
+			n = x.Input
+		case *plan.Limit:
+			n = x.Input
+		case *plan.Filter:
+			n = x.Input
+		case *plan.Project:
+			n = x.Input
+		default:
+			return false
+		}
+	}
+}
+
+// overRows puts change(e) in the place of every expression e of the plan n that
+// reads a row of the tables of FROM, or such a row with the elements that the
+// calls of unnest in the select list add to it. Those are all the expressions of
+// a query that does not group, and in one that does, those of the Aggregate and
+// of what stands below it. It reports whether n groups.
+func overRows(n plan.Node, change func(plan.Expr) plan.Expr) (groups bool) {
+	switch n := n.(type) {
+	case *plan.Unnest:
+		overRows(n.Input, change)
+		for i, list := range n.Lists {
+			n.Lists[i] = change(list)
+		}
+	case *plan.Filter:
+		if overRows(n.Input, change) {
+			return true
+		}
+		n.Cond = change(n.Cond)
+		if n.Grouped != nil {
+			n.Grouped = change(n.Grouped)
+		}
+	case *plan.Aggregate:
+		overRows(n.Input, change)
+		for i, group := range n.Groups {
+			n.Groups[i] = change(group)
+		}
+		for i := range n.Calls {
+			call := &n.Calls[i]
+			for j, arg := range call.Args {
+				call.Args[j] = change(arg)
+			}
+			if call.Filter != nil {
+				call.Filter = change(call.Filter)
+			}
+			for j := range call.OrderBy {
+				call.OrderBy[j].Expr = change(call.OrderBy[j].Expr)
+			}
+		}
+		return true
+	case *plan.DistinctRows:
+		if overRows(n.Input, change) {
+			return true
+		}
+		for i, x := range n.Values {
+			n.Values[i] = change(x)
+		}
+		for i, x := range n.Computed {
+			n.Computed[i] = change(x)
+		}
+	case *plan.Sort:
+		if overRows(n.Input, change) {
+			return true
+		}
+		for i := range n.Keys {
+			n.Keys[i].Expr = change(n.Keys[i].Expr)
+		}
+	case *plan.Limit:
+		return overRows(n.Input, change)
+	case *plan.Project:
+		if overRows(n.Input, change) {
+			return true
+		}
+		for i := range n.Items {
+			n.Items[i].Expr = change(n.Items[i].Expr)
+		}
+	}
+	return false
+}
+
+// rebuilt returns e with change made to each of its operands, in their order.
+// A column and a constant have none.
+func rebuilt(e plan.Expr, change func(plan.Expr) plan.Expr) plan.Expr {
+	all := func(list []plan.Expr) []plan.Expr {
+		out := make([]plan.Expr, len(list))
+		for i, x := range list {
+			out[i] = change(x)
+		}
+		return out
+	}
+	switch e := e.(type) {
+	case *plan.Field:
+		out := *e
+		out.X = change(e.X)
+		return &out
+	case *plan.Element:
+		out := *e
+		out.X, out.Index = change(e.X), change(e.Index)
+		return &out
+	case *plan.Slice:
+		out := *e
+		out.X = change(e.X)
+		if e.Begin != nil {
+			out.Begin = change(e.Begin)
+		}
+		if e.End != nil {
+			out.End = change(e.End)
+		}
+		return &out
+	case *plan.Cast:
+		out := *e
+		out.X = change(e.X)
+		return &out
+	case *plan.Compare:
+		out := *e
+		out.Left, out.Right = change(e.Left), change(e.Right)
+		return &out
+	case *plan.Logic:
+		out := *e
+		out.Left, out.Right = change(e.Left), change(e.Right)
+		return &out
+	case *plan.Not:
+		out := *e
+		out.X = change(e.X)
+		return &out
+	case *plan.IsNull:
+		out := *e
+		out.X = change(e.X)
+		return &out
+	case *plan.IsBool:
+		out := *e
+		out.X = change(e.X)
+		return &out
+	case *plan.In:
+		out := *e
+		out.X, out.List = change(e.X), all(e.List)
+		return &out
+	case *plan.EqualsAny:
+		out := *e
+		out.X, out.List = change(e.X), change(e.List)
+		return &out
+	case *plan.Like:
+		out := *e
+		out.X, out.Pattern = change(e.X), change(e.Pattern)
+		if e.Escape != nil {
+			out.Escape = change(e.Escape)
+		}
+		return &out
+	case *plan.Call:
+		out := *e
+		out.Args = all(e.Args)
+		return &out
+	}
+	return e
+}

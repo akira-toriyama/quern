@@ -17,6 +17,10 @@
 // The rows of a plan.Unnest of FROM take the place of the input for the rest of
 // the run (unnest.go): the notices count them, and an error names the row of
 // the input that such a row came from.
+//
+// A query whose table is another query (a plan.Scan with From) is a run of its
+// own over the rows of that query, which is run first (derived.go). Each of the
+// two has its notices, those of the inner one first.
 package exec
 
 import (
@@ -58,13 +62,13 @@ func Execute(q *plan.Query, in value.Table, zone *time.Location) (*Result, error
 	if err != nil {
 		return nil, err
 	}
-	res.Warnings = notices(r.facts(len(res.Table.Rows)))
+	res.Warnings = append(r.inner, notices(r.facts(len(res.Table.Rows)))...)
 	return res, nil
 }
 
 // execute is Execute without the notices.
 func execute(q *plan.Query, in value.Table, zone *time.Location) (*Result, *run, error) {
-	r := &run{query: q, in: in, source: in, zone: &value.Zone{Loc: zone}, matched: -1}
+	r := &run{query: q, in: in, source: in, of: "the input", zone: &value.Zone{Loc: zone}, matched: -1}
 	out, err := r.node(q.Root)
 	if err != nil {
 		return nil, nil, err
@@ -119,7 +123,18 @@ type run struct {
 	in     value.Table
 	source value.Table
 	base   []int
-	zone   *value.Zone
+	// of is what a message calls the rows that base counts in: "the input", or
+	// the name of a query in FROM whose rows came from no single row of the input,
+	// as the groups of a GROUP BY do. base is then nil, and a row has its number
+	// among the rows of that query.
+	of string
+	// inner are the notices of the query that is the table of this one, and of
+	// those inside it.
+	inner []diag.Warning
+	// listAbove says that the query above this one computes its select list
+	// (plan.Scan.Whole), so the notices about the items are those of that query.
+	listAbove bool
+	zone      *value.Zone
 	// matched is the number of rows before the outermost LIMIT, or -1.
 	matched int
 	limited *plan.Limit
@@ -168,6 +183,9 @@ type run struct {
 func (r *run) node(n plan.Node) (rows, error) {
 	switch n := n.(type) {
 	case *plan.Scan:
+		if n.From != nil {
+			return r.derived(n)
+		}
 		return rows{vals: r.in.Rows}, nil
 	case *plan.Unnest:
 		return r.unnest(n)
@@ -407,7 +425,7 @@ func (r *run) limit(n *plan.Limit) (rows, error) {
 
 // inRow adds the number of the row that a value failed in to an error of
 // evaluating an expression. at counts from 0 in r.in, and the message from 1 in
-// the input. Above a
+// the input (rowName). Above a
 // plan.Aggregate it is noRow, and the message names none: the value is that of a
 // group.
 func (r *run) inRow(err error, at int) error {
@@ -416,7 +434,7 @@ func (r *run) inRow(err error, at int) error {
 		if at == noRow {
 			return diag.Errorf(diag.Internal, "%v", err)
 		}
-		return diag.Errorf(diag.Internal, "row %d of the input: %v", r.inputRow(at)+1, err)
+		return diag.Errorf(diag.Internal, "%s: %v", r.rowName(at), err)
 	}
 	r.failedInRow = de.Kind != diag.Internal
 	if de.Kind == diag.SQLSyntax || slices.Contains(r.ofQuery, err) {
@@ -428,6 +446,6 @@ func (r *run) inRow(err error, at int) error {
 		return de
 	}
 	located := *de
-	located.Message = "row " + itoa(r.inputRow(at)+1) + " of the input: " + de.Message
+	located.Message = r.rowName(at) + ": " + de.Message
 	return &located
 }

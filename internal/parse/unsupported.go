@@ -135,8 +135,6 @@ func (p *parser) notASelect(first token) error {
 	switch after := p.peekAt(1); {
 	case first.kind == tokWord && commands[word]:
 		return diag.Errorf(diag.UnsupportedSyntax, "quern cannot run %s: it only reads, and a query starts with SELECT", strings.ToUpper(word)).At(first.span)
-	case first.is("with"):
-		return p.with()
 	case startsStatement(first):
 		return p.otherQuery(first)
 	case first.isOp("(") && (p.queryAhead(1) || after.isOp("(")):
@@ -472,7 +470,7 @@ func (p *parser) otherQuery(first token) *diag.Error {
 		return cannot(first.span, "turn rows into columns or columns into rows ("+word+")", elsewhere)
 	}
 	err := cannot(first.span, "describe a table ("+word+")", "quern --describe lists every column and every place inside one, with its type and its values")
-	if p.nested > 0 {
+	if p.nested > 0 || p.inner > 0 || len(p.tokens) > 0 && p.tokens[0].span != first.span {
 		return err // a part of another query, which the command does not correct
 	}
 	err.Hint = "quern --describe"
@@ -552,9 +550,6 @@ func (p *parser) operatorAfter(start int) error {
 			return p.arrows(start, err)
 		}
 		// The name in front of the arrow is a parameter, not a column.
-		if n := len(p.columns); n > 0 && p.columns[n-1].Span.End() == p.end {
-			p.columns = p.columns[:n-1]
-		}
 	case "-", "+":
 		if word := p.clock(); word != "" {
 			err.Message = cannot(t.span, operators[t.text]+" or tell the time ("+word+")", timeSpan).Message

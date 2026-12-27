@@ -17,7 +17,11 @@ const sqlHelp = `SQL:
 
   select      columns, any value or condition below, *, t.*, * exclude (a, b); as gives a name;
               select distinct leaves out the rows that repeat
-  from        stdin, stdin as t, or a place in the input: stdin.tasks, stdin.data.items
+  from        stdin, stdin as t, or a place in the input: stdin.tasks, stdin.data.items; or the
+              result of another query: from (select …) as t, also with names for its columns,
+              as t(a, b)
+  with        with ready as (select … from stdin where …) select … from ready: a query under a
+              name, for the queries after it to read as a table
   unnest      a row for each element of a list: from stdin, unnest(tags) as t(tag), or in the select
               list, select id, unnest(tags). A row whose list is empty or NULL is left out, a warning
               counts it, and from stdin left join unnest(tags) as t(tag) on true keeps it, with a
@@ -40,8 +44,8 @@ const sqlHelp = `SQL:
   Aggregate   count(*), sum(n) and the others below make one row of all the rows, or of each group; also
               count(distinct lane), list(id order by due) and count(*) filter (where done)
 
-  Not yet     a join of two tables, with, a query inside a query, case, + - * /, ||, between,
-              distinct on, over, a list written as [1, 2].
+  Not yet     a join of two tables, a query inside a condition or a value (in (select …), exists),
+              with recursive, case, + - * /, ||, between, distinct on, over, a list written as [1, 2].
 `
 
 const pitfallHelp = `Easy to get wrong:

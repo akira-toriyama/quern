@@ -628,9 +628,6 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 	return out, nil
 }
 
-// inText is the error for `x in 'text'`. DuckDB reads it as contains('text', x),
-// and the parentheses of a list are missing far more often than such a search is
-// meant (D-033 in docs/duckdb-differences.md). It refuses an x that is no text.
 // inList binds `x in list`, where list has no parentheses: DuckDB looks for x
 // in the list, as list_contains(list, x) does. Beside a text, DuckDB looks for x
 // inside the text, as it does beside a text in the query (D-033), and quern stops.
@@ -654,6 +651,9 @@ func (b *binder) inList(e *ast.InList) (plan.Expr, error) {
 	return &plan.Not{Span: e.Span, X: call}, nil
 }
 
+// inText is the error for `x in 'text'`. DuckDB reads it as contains('text', x),
+// and the parentheses of a list are missing far more often than such a search is
+// meant (D-033 in docs/duckdb-differences.md). It refuses an x that is no text.
 func (b *binder) inText(e *ast.InText) error {
 	x, err := b.compared(e.X)
 	if err != nil {

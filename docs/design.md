@@ -179,6 +179,11 @@ v0.2.0 and stage 3 is v0.3.0. The order follows how often past `jq` expressions 
   `split_part` and `date_trunc`, are already there. `quern --help` lists the functions of a build, and is made from
   the code.
 - The warnings and errors for the [silent traps](#silent-traps) are part of the stage that adds the SQL they are about.
+- A query in `FROM` or in `WITH` computes what DuckDB computes of it (2026-12-27): a column that the outer query does
+  not use is not computed, and where the inner query only selects and filters, neither is a row that the outer `WHERE`
+  drops. So a value that does not convert stops the query only where the result needs it.
+  [The other forms](limits.md#a-query-in-a-query) are computed before the outer `WHERE`. `with recursive` and
+  `as materialized` stop with `unsupported-syntax`.
 - The other way to write a lambda, `x -> …`, stops with a hint that shows `lambda x: …`.
 - A path such as `$.a[*].b` can have a `*`, and the result is then a list, as in DuckDB (2026-12-23). One that looks at
   every depth, `$..b`, stops with `unsupported-syntax`: searching JSON of an unknown shape stays with `jq`.
@@ -493,6 +498,11 @@ This list of kinds is closed too. The user set it to seven on 2026-12-23, and ad
 `single-object` was decided with them, and came with `count(*)` in [stage 2](#the-range-of-sql) (2026-12-27). A warning
 is for what most often leads to a wrong answer. The other surprises are errors, or are in [limits.md](limits.md) alone.
 `rows-dropped-by-unnest` was decided with them too, and came with `unnest` in stage 3 (2026-12-27).
+
+A query in `FROM` or in `WITH` has its own warnings, which come before those of the query around it (2026-12-27). Each
+is about the `WHERE` and the rows of its own query, and the line with the number of rows is about the outermost one. A
+message names a row by its place in the input, also through such a query. Only where no single row of the input stands
+behind a row, as behind a group, it is `row 2 of t`, by the name of the inner query, or `row 2 of the query in FROM`.
 
 | `kind` | Meaning |
 |---|---|

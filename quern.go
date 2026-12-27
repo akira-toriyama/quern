@@ -159,8 +159,9 @@ func Run(input io.Reader, sql string, opts Options) (*Result, error) {
 // column (columns is loaded.columns). A column of the outer object would not be
 // in the list.
 func oneObject(outer *load.Outer, query *ast.Query, bound *plan.Query, columns []string) []diag.Warning {
-	// With an UNNEST in FROM, count(*) counts the elements that it opens.
-	if outer == nil || outer.List == nil || len(query.Unnests) > 0 || !countsAll(bound.Root) {
+	// With an UNNEST in FROM, count(*) counts the elements that it opens, and over
+	// another query, the rows of that one.
+	if outer == nil || outer.List == nil || len(query.Unnests) > 0 || bind.Base(query) != query || !countsAll(bound.Root) {
 		return nil
 	}
 	names := make([]string, len(outer.List))
@@ -454,9 +455,11 @@ func innerKeys(found []load.InnerKey) []bind.InnerKey {
 	return keys
 }
 
-// place is the way to the rows in `from stdin.data.items`. Names after another
-// table are none of the input's keys, and bind refuses that table.
+// place is the way to the rows in `from stdin.data.items`, in the query that
+// reads the input. Names after another table are none of the input's keys, and
+// bind refuses that table.
 func place(query *ast.Query) []string {
+	query = bind.Base(query)
 	if query.From == nil || !value.EqualName(query.From.Name.Name, Input) {
 		return nil
 	}
