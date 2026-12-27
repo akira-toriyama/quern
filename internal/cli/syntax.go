@@ -19,8 +19,9 @@ const sqlHelp = `SQL:
               select distinct leaves out the rows that repeat
   from        stdin, stdin as t, or a place in the input: stdin.tasks, stdin.data.items
   unnest      a row for each element of a list: from stdin, unnest(tags) as t(tag), or in the select
-              list, select id, unnest(tags). A row whose list is empty or NULL is left out, and
-              from stdin left join unnest(tags) as t(tag) on true keeps it, with a NULL
+              list, select id, unnest(tags). A row whose list is empty or NULL is left out, a warning
+              counts it, and from stdin left join unnest(tags) as t(tag) on true keeps it, with a
+              NULL. select unnest(tags) as tag, count(*) from stdin group by tag counts each element
   where       a condition
   group by    any value, an alias, 2 for the second column, or all; having is a condition on the groups
   order by    any value, an alias, 2 for the second column, or all for every column; asc, desc;
@@ -28,10 +29,11 @@ const sqlHelp = `SQL:
   limit       a number; offset 10 skips the first 10 rows
 
   Values      'text', 10, 1.5, true, null, date '2026-12-16', timestamp '2026-12-16 10:00:00'
-  Nested      meta.owner, meta."a key", tags[1], tags[-1], items[1].name
+  Nested      meta.owner, meta."a key", tags[1], tags[-1], items[1].name; a part of a list or of a
+              text: tags[2:3], tags[2:], tags[:-2], title[1:5], counted from 1 with both ends in it
   Compare     = <> < <= > >=, is distinct from, is not distinct from
   Test        in (1, 2), like, ilike, is null, is true, is false, each also with not;
-              'web' = any(tags); and, or, not
+              'web' = any(tags), 'web' in tags; and, or, not
   Convert     cast(x as double), x::double, and try_cast(x as double), which is NULL if x does not fit.
               The types: %s
 
@@ -39,7 +41,7 @@ const sqlHelp = `SQL:
               count(distinct lane), list(id order by due) and count(*) filter (where done)
 
   Not yet     a join of two tables, with, a query inside a query, case, + - * /, ||, between,
-              distinct on, over, slices such as tags[1:3], a list written as [1, 2].
+              distinct on, over, a list written as [1, 2].
 `
 
 const pitfallHelp = `Easy to get wrong:
@@ -48,6 +50,7 @@ const pitfallHelp = `Easy to get wrong:
   lane is distinct from 'done'              lane is not done, or is NULL; <> drops the rows with a NULL
   order by due desc nulls first             without "nulls first", NULL is last, also with desc
   tags[1]                                   the first element; tags[0] is an error
+  tags[1:2]                                 the first two elements: from 1, and with both ends
   concat(id, ' ', title)                    joins texts, and leaves out a NULL
   lane <> 'done'                            not !=, because some shells and tools change the !
   More, with the input and the output of each: ` + docs + `examples.md

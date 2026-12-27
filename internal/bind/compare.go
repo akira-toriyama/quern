@@ -631,6 +631,29 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 // inText is the error for `x in 'text'`. DuckDB reads it as contains('text', x),
 // and the parentheses of a list are missing far more often than such a search is
 // meant (D-033 in docs/duckdb-differences.md). It refuses an x that is no text.
+// inList binds `x in list`, where list has no parentheses: DuckDB looks for x
+// in the list, as list_contains(list, x) does. Beside a text, DuckDB looks for x
+// inside the text, as it does beside a text in the query (D-033), and quern stops.
+func (b *binder) inList(e *ast.InList) (plan.Expr, error) {
+	list, err := b.expr(e.List)
+	if err != nil {
+		return nil, err
+	}
+	text := textOf(b.sql, e.List.Pos())
+	switch t := list.Type(); t.Kind {
+	case value.KindList, value.KindNull:
+	case value.KindVarchar:
+		return nil, cannot(e.In, "look for a value inside a text with IN", text+" like '%part%' finds a part of a text, and a list of values is in parentheses")
+	default:
+		return nil, cannot(e.In, "read IN without parentheses beside "+a(t), "a list of values is in parentheses, and list_contains(tags, 'a') looks in a list")
+	}
+	call, err := b.expr(&ast.Call{Span: e.Span, Name: ast.Ident{Span: e.In, Name: "list_contains"}, Args: []ast.Expr{e.List, e.X}, ArgsEnd: e.Span.End()})
+	if err != nil || !e.Not {
+		return call, err
+	}
+	return &plan.Not{Span: e.Span, X: call}, nil
+}
+
 func (b *binder) inText(e *ast.InText) error {
 	x, err := b.compared(e.X)
 	if err != nil {

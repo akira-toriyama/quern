@@ -68,6 +68,16 @@ func (p *printer) expr(e ast.Expr) {
 		p.write("(", e.X, ").", keyword.Quote(e.Name.Name))
 	case *ast.Index:
 		p.write(e.X, "[", e.Index, "]")
+	case *ast.Slice:
+		p.write(e.X, "[")
+		if e.Begin != nil {
+			p.write(e.Begin)
+		}
+		p.write(":")
+		if e.End != nil {
+			p.write(e.End)
+		}
+		p.write("]")
 	case *ast.Literal:
 		p.write(literalText(e))
 	case *ast.Unary:
@@ -96,6 +106,9 @@ func (p *printer) expr(e ast.Expr) {
 		p.write(choose(e.Try, "TRY_CAST(", "CAST("), e.X, " AS ", typeText(p.sql, e.Type), ")")
 	case *ast.Call:
 		p.call(e)
+	case *ast.InList:
+		// DuckDB names it as the call that it is.
+		p.write(choose(e.Not, "(NOT ", ""), "contains(", e.List, ", ", e.X, ")", choose(e.Not, ")", ""))
 	}
 }
 

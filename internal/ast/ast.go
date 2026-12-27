@@ -164,6 +164,14 @@ type Index struct {
 	Index Expr
 }
 
+// Slice is `x[begin:end]`, a part of a list or of a text. Begin or End is nil
+// where the query leaves it out, as in `tags[2:]`.
+type Slice struct {
+	Span       diag.Span
+	X          Expr
+	Begin, End Expr
+}
+
 // LiteralKind is the lexical class of a Literal.
 type LiteralKind uint8
 
@@ -251,6 +259,17 @@ type In struct {
 	Span diag.Span
 	X    Expr
 	List []Expr
+	Not  bool
+}
+
+// InList is `x IN list`, or `x NOT IN list` when Not is set, where list is an
+// expression without parentheses: DuckDB looks for x in the list, as
+// contains(list, x). In is the span of the keyword IN.
+type InList struct {
+	Span diag.Span
+	In   diag.Span
+	X    Expr
+	List Expr
 	Not  bool
 }
 
@@ -357,6 +376,12 @@ func (n *Field) Pos() diag.Span { return n.Span }
 func (n *Index) Pos() diag.Span { return n.Span }
 
 // Pos returns the node's span.
+func (n *Slice) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
+func (n *InList) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
 func (n *Literal) Pos() diag.Span { return n.Span }
 
 // Pos returns the node's span.
@@ -393,6 +418,8 @@ func (*Star) expr()      {}
 func (*ColumnRef) expr() {}
 func (*Field) expr()     {}
 func (*Index) expr()     {}
+func (*Slice) expr()     {}
+func (*InList) expr()    {}
 func (*Literal) expr()   {}
 func (*Unary) expr()     {}
 func (*Binary) expr()    {}

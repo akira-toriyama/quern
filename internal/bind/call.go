@@ -216,7 +216,7 @@ func (b *binder) unknownFunction(e *ast.Call) error {
 // isPlace reports whether e is a column or a place inside one.
 func isPlace(e ast.Expr) bool {
 	switch e.(type) {
-	case *ast.ColumnRef, *ast.Field, *ast.Index:
+	case *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Slice:
 		return true
 	}
 	return false

@@ -311,6 +311,11 @@ func (b *binder) aliased(o output) (plan.Expr, error) {
 	if slices.Contains(b.aliasing, o.name) {
 		return nil, nil
 	}
+	if i := b.groupOf(o.written); i >= 0 && !b.agg.above && hasUnnest(o.written) {
+		// The group that an unnest makes, over a row: that unnest has bound it, and
+		// another would open the list once more.
+		return b.agg.groups[i], nil
+	}
 	b.aliasing = append(b.aliasing, o.name)
 	x, err := b.operand(o.written)
 	b.aliasing = b.aliasing[:len(b.aliasing)-1]
@@ -483,6 +488,51 @@ func (b *binder) element(x plan.Expr, e *ast.Index) (plan.Expr, error) {
 			WithHint(rewrite(b.sql, at, "1"))
 	}
 	return &plan.Element{Span: e.Span, X: x, Index: &plan.Const{Span: at, Value: n, Typ: value.BigIntType}, Typ: elem}, nil
+}
+
+// slice binds `x[a:b]`. A bound is a whole number that the query writes, or
+// NULL, as the position of an element is.
+func (b *binder) slice(x plan.Expr, e *ast.Slice) (plan.Expr, error) {
+	t, parent := x.Type(), textOf(b.sql, x.Pos())
+	switch t.Kind {
+	case value.KindList, value.KindVarchar, value.KindNull:
+	case value.KindJSON:
+		// DuckDB takes a part of the JSON text of each value.
+		return nil, diag.Errorf(diag.TypeMismatch, "[a:b] is a part of a list or of a text, and %s is a list in some rows and another value in others: jq takes a part of such a value", parent).At(x.Pos())
+	case value.KindStruct:
+		return nil, diag.Errorf(diag.TypeMismatch, "%s is an object, and only a list or a text has a part [a:b]: a key of the object is after a dot", parent).At(x.Pos())
+	default:
+		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and only a list or a text has a part [a:b]: write %s by itself", parent, a(t), parent).At(x.Pos())
+	}
+	out := &plan.Slice{Span: e.Span, X: x, Typ: t}
+	for _, bound := range [...]struct {
+		to *plan.Expr
+		e  ast.Expr
+	}{{&out.Begin, e.Begin}, {&out.End, e.End}} {
+		if bound.e == nil {
+			continue
+		}
+		at := bound.e.Pos()
+		c, ok := constant(bound.e)
+		if !ok {
+			return nil, cannot(at, "calculate a bound of a slice", "write a number, as in tags[2:3]")
+		}
+		switch c.Typ.Kind {
+		case value.KindNull, value.KindInteger, value.KindBigInt, value.KindVarchar:
+		default:
+			// DuckDB rounds it to a whole number.
+			return nil, cannot(at, "read a bound of a slice that is no whole number", "write a whole number, as in tags[2:3]")
+		}
+		n, err := toBigInt(c)
+		if err != nil {
+			if de, ok := errors.AsType[*diag.Error](err); ok && de.Kind == diag.Conversion {
+				de.Message = textOf(b.sql, at) + " is no bound of a slice: [a:b] takes whole numbers, and the first element is 1"
+			}
+			return nil, err
+		}
+		*bound.to = &plan.Const{Span: at, Value: n, Typ: value.BigIntType}
+	}
+	return out, nil
 }
 
 // names are the names of all columns of the input.

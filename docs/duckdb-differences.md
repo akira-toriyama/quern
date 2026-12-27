@@ -308,6 +308,8 @@ quern   [{"id":"a","updated":"2026-12-16T17:10:00+09:00"},{"id":"b","updated":"2
 - A place in such a value, as `meta.gh`, `tags[1]` or `tags[1].name`, is NULL in every row. A comparison of it with a
   conversion after it is NULL, and quern does not convert, as both do beside a column that is null in every row. DuckDB
   converts here, and stops at a row that fails.
+- `unnest` of a place in an object that is empty in every row, as `unnest(meta.tags)`, and of the object itself, gives no
+  rows, in `FROM` and in the select list (2026-12-27). DuckDB reads such a value as JSON, and stops.
 
 ```text
 input   [{"id":1,"tags":[]},{"id":2,"tags":[]}]
@@ -333,7 +335,8 @@ quern   [{"id":1,"r":null},{"id":2,"r":null}]
 - Reason: the same query should not stop on the day when no row has a value. DuckDB cannot choose between the forms of
   a function, most of which take dates and times.
 - One rule covers every function: an argument of the type `"NULL"` fits any parameter. If several forms of the function
-  fit, the result is NULL. `unnest` of such a column in `FROM` gives no rows.
+  fit, the result is NULL. `unnest` of such a column in `FROM` gives no rows, and `left join unnest(closed) as u(t) on
+  true` keeps each row once, with NULL in `t`, as for an empty list (2026-12-27).
 - `closed in (1, 'a')` is NULL in every row, although the list mixes types. In DuckDB it depends on the place of the
   condition: at the right of an `or`, DuckDB converts `'a'` to a number and stops.
 

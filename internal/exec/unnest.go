@@ -29,7 +29,9 @@ func (r *run) unnest(n *plan.Unnest) (rows, error) {
 	elems := make([][]value.Value, len(in.vals)*len(lists))
 	counts := make([]int, len(in.vals))
 	total := 0
+	gone := leftOut{node: n}
 	for i, row := range in.vals {
+		null := false
 		for j, list := range lists {
 			v, err := list(row)
 			if err != nil {
@@ -39,12 +41,19 @@ func (r *run) unnest(n *plan.Unnest) (rows, error) {
 				elems[i*len(lists)+j] = v.Elems()
 				counts[i] = max(counts[i], len(v.Elems()))
 			}
+			null = v.IsNull()
 		}
-		if counts[i] == 0 && n.Outer {
+		switch {
+		case counts[i] > 0:
+		case n.Outer:
 			counts[i] = 1
+		default:
+			gone.rows, gone.null = append(gone.rows, row), append(gone.null, null)
+			gone.input = append(gone.input, r.inputRow(in.input(i)))
 		}
 		total += counts[i]
 	}
+	r.unnested = append(r.unnested, gone)
 	width := c.width + len(lists)
 	out := rows{vals: make([][]value.Value, 0, total), from: make([]int, 0, total)}
 	cells := make([]value.Value, total*width)

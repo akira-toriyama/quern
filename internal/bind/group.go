@@ -61,6 +61,14 @@ func children(e ast.Expr) []ast.Expr {
 		return []ast.Expr{e.X}
 	case *ast.Index:
 		return []ast.Expr{e.X, e.Index}
+	case *ast.Slice:
+		out := []ast.Expr{e.X}
+		for _, bound := range []ast.Expr{e.Begin, e.End} {
+			if bound != nil {
+				out = append(out, bound)
+			}
+		}
+		return out
 	case *ast.Unary:
 		return []ast.Expr{e.X}
 	case *ast.Binary:
@@ -73,6 +81,8 @@ func children(e ast.Expr) []ast.Expr {
 		return append([]ast.Expr{e.X}, e.List...)
 	case *ast.InText:
 		return []ast.Expr{e.X}
+	case *ast.InList:
+		return []ast.Expr{e.X, e.List}
 	case *ast.EqualsAny:
 		return []ast.Expr{e.X, e.List}
 	case *ast.Like:
@@ -546,6 +556,10 @@ func starOutsideCount(e *ast.Call, f *fn.Func) error {
 // min(v)::int`, and quern alone at `count(*) < 9000 and max(v)::int > 100 and
 // count(*) > 2`. Neither gives another answer than the other when both answer.
 //
+// In a query that groups by an unnest of the select list, every side is tested
+// on the groups: the Filter below the Aggregate has the rows of the input, from
+// before the unnest made its rows.
+//
 // A HAVING that is written as a group is one side: DuckDB looks the whole of it
 // up among the groups before its parts, as anywhere above the groups, and runs
 // `group by a = 1 and b = 2 having a = 1 and b = 2`.
@@ -565,7 +579,7 @@ func (b *binder) having(cond ast.Expr) (grouped, rest plan.Expr, err error) {
 			return nil, nil, err
 		}
 		switch {
-		case !g.sawCall && g.sawGroup:
+		case !g.sawCall && g.sawGroup && len(b.beside) == 0:
 			if err := b.perRow("HAVING", func() (err error) {
 				x, err = b.condition(side)
 				return err
@@ -651,6 +665,10 @@ func (b *binder) same(x, y ast.Expr) bool {
 	case *ast.Index:
 		y, ok := y.(*ast.Index)
 		return ok && b.same(x.X, y.X) && b.same(x.Index, y.Index)
+	case *ast.Slice:
+		y, ok := y.(*ast.Slice)
+		bound := func(x, y ast.Expr) bool { return x == nil && y == nil || x != nil && y != nil && b.same(x, y) }
+		return ok && b.same(x.X, y.X) && bound(x.Begin, y.Begin) && bound(x.End, y.End)
 	case *ast.Literal:
 		y, ok := y.(*ast.Literal)
 		return ok && x.Kind == y.Kind && x.Text == y.Text
@@ -678,6 +696,9 @@ func (b *binder) same(x, y ast.Expr) bool {
 	case *ast.EqualsAny:
 		y, ok := y.(*ast.EqualsAny)
 		return ok && b.same(x.X, y.X) && b.same(x.List, y.List)
+	case *ast.InList:
+		y, ok := y.(*ast.InList)
+		return ok && x.Not == y.Not && b.same(x.X, y.X) && b.same(x.List, y.List)
 	case *ast.Like:
 		y, ok := y.(*ast.Like)
 		return ok && x.Not == y.Not && x.IgnoreCase == y.IgnoreCase && b.same(x.X, y.X) && b.same(x.Pattern, y.Pattern) &&

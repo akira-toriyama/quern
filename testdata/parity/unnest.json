@@ -747,12 +747,6 @@
     "expect": "unsupported"
   },
   {
-    "name": "unsupported-in-a-query-that-groups",
-    "input": "parity/inputs/tasks.json",
-    "sql": "select unnest(labels) as label, count(*) as n from stdin group by label",
-    "expect": "unsupported"
-  },
-  {
     "name": "unsupported-of-an-aggregate",
     "input": "parity/inputs/tasks.json",
     "sql": "select unnest(list(id)) as id from stdin",
@@ -806,5 +800,98 @@
     "sql": "select id from stdin where list_contains(facet.tags, 'web')",
     "expect": "differs: D-009",
     "returns": {"columns": ["id"], "rows": []}
+  },
+  {
+    "name": "grouped-by-the-alias-of-an-unnest",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(labels) as label, count(*) as n from stdin group by label order by label",
+    "expect": "same"
+  },
+  {
+    "name": "grouped-by-the-number-of-an-unnest",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(labels), count(*) as n from stdin group by 1 order by 1",
+    "expect": "same"
+  },
+  {
+    "name": "grouped-by-the-unnest-itself",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(labels) as label, count(*) as n from stdin group by unnest(labels) order by label",
+    "expect": "same"
+  },
+  {
+    "name": "grouped-by-the-unnest-alone",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as n from stdin group by unnest(labels) order by n",
+    "expect": "same"
+  },
+  {
+    "name": "grouped-by-a-column-and-an-unnest",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, unnest(labels) as label, count(*) as n from stdin group by lane, label order by all",
+    "expect": "same"
+  },
+  {
+    "name": "grouped-by-an-unnest-with-where-having-and-order",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(labels) as label, list(id order by id) as ids from stdin where id <> 'c' group by label having count(*) > 1 order by label",
+    "expect": "same"
+  },
+  {
+    "name": "grouped-by-an-expression-of-an-unnest",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select upper(unnest(labels)) as label, count(*) as n from stdin group by label order by label",
+    "expect": "same"
+  },
+  {
+    "name": "grouped-by-an-unnest-named-in-having",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(labels) as label, count(*) as n from stdin group by label having label <> 'cli' order by label",
+    "expect": "same"
+  },
+  {
+    "name": "grouped-by-two-unnests-side-by-side",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(labels) as a, unnest(steps) as b, count(*) as n from stdin group by a, b order by all",
+    "expect": "same"
+  },
+  {
+    "name": "grouped-by-an-unnest-with-distinct-and-limit",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select distinct unnest(labels) as label from stdin group by label order by label limit 1",
+    "expect": "same"
+  },
+  {
+    "name": "grouped-by-all-of-an-unnest",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(labels) as label, count(*) as n from stdin group by all",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "unsupported-unnest-of-a-group",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(labels) as label, count(*) as n from stdin group by labels",
+    "expect": "unsupported"
+  },
+  {
+    "name": "grouped-unnest-of-a-column-that-is-not-grouped",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(labels) as label, count(*) as n from stdin group by id",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "unnest-beside-an-aggregate-without-group-by",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(labels) as label, count(*) as n from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "unsupported-unnest-of-an-aggregate",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(list(id)) as x from stdin",
+    "expect": "unsupported"
   }
 ]

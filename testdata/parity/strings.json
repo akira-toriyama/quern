@@ -27,7 +27,30 @@
     "name": "slice",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, title[1:5] as t from stdin",
-    "expect": "unsupported"
+    "expect": "same"
+  },
+  {
+    "name": "slice-of-a-text",
+    "input": [
+      {
+        "id": 1,
+        "t": "hello"
+      },
+      {
+        "id": 2,
+        "t": ""
+      },
+      {
+        "id": 3,
+        "t": null
+      },
+      {
+        "id": 4,
+        "t": "héllo wörld"
+      }
+    ],
+    "sql": "select id, t[2:3] as a, t[2:] as b, t[:2] as c, t[-2:] as d, t[0:0] as e, t[2:-2] as f from stdin",
+    "expect": "same"
   },
   {
     "name": "replace",

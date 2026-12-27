@@ -62,7 +62,7 @@ type Scan struct {
 //     stand side by side: row i has element i of each list, and NULL for a list
 //     that has fewer. A row whose lists are all without an element is left out.
 //     The node stands over the WHERE, and below everything that reads the select
-//     list.
+//     list. In a query that groups by them, it stands below the Aggregate.
 //
 // A list whose type is "NULL" has no element in any row.
 type Unnest struct {
@@ -72,6 +72,15 @@ type Unnest struct {
 	Names     []string
 	Outer     bool
 	FromTable bool
+	// Calls are the spans of the calls of unnest, one for each list:
+	// `unnest(tags)`, without an alias.
+	Calls []diag.Span
+	// Keep is the table of FROM that keeps the rows whose lists have no element,
+	// for a warning that counts them: `left join unnest(tags) as t(tag) on true`.
+	// For the call of unnest in the select list, KeepAs is then the column of that
+	// table, which the select list reads in the place of the call. Keep is "" where
+	// no table keeps the same rows: for the calls of unnest side by side.
+	Keep, KeepAs string
 }
 
 // Filter keeps the rows for which Cond is true, and drops those for which it
@@ -320,6 +329,17 @@ type Element struct {
 	Typ   value.Type
 }
 
+// Slice is a part of a list or of a text X: from the element Begin to the
+// element End, both counted from 1 and both in it. A negative bound counts from
+// the end, -1 being the last element, and a bound past an end stops there. A
+// bound that the query leaves out is nil. Typ is the type of X.
+type Slice struct {
+	Span       diag.Span
+	X          Expr
+	Begin, End Expr
+	Typ        value.Type
+}
+
 // Cast converts X to the type To. Implicit marks a conversion the binder added
 // to make two types agree, which the query did not write. Try marks TRY_CAST: a
 // value that cannot be converted is NULL, where a Cast stops the query.
@@ -484,6 +504,9 @@ func (e *Field) Type() value.Type { return e.Typ }
 // Type returns the element's type.
 func (e *Element) Type() value.Type { return e.Typ }
 
+// Type returns the type of the list or the text that the slice is a part of.
+func (e *Slice) Type() value.Type { return e.Typ }
+
 // Type returns the type the cast converts to.
 func (e *Cast) Type() value.Type { return e.To }
 
@@ -527,6 +550,9 @@ func (e *Field) Pos() diag.Span { return e.Span }
 func (e *Element) Pos() diag.Span { return e.Span }
 
 // Pos returns the expression's span.
+func (e *Slice) Pos() diag.Span { return e.Span }
+
+// Pos returns the expression's span.
 func (e *Cast) Pos() diag.Span { return e.Span }
 
 // Pos returns the expression's span.
@@ -560,6 +586,7 @@ func (*Column) expr()    {}
 func (*Const) expr()     {}
 func (*Field) expr()     {}
 func (*Element) expr()   {}
+func (*Slice) expr()     {}
 func (*Cast) expr()      {}
 func (*Compare) expr()   {}
 func (*Logic) expr()     {}

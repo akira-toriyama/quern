@@ -2,9 +2,11 @@ package bind
 
 import (
 	"slices"
+	"strconv"
 
 	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/keyword"
 	"github.com/akira-toriyama/quern/internal/plan"
 	"github.com/akira-toriyama/quern/internal/value"
 )
@@ -32,8 +34,8 @@ import (
 // # What stops
 //
 // What DuckDB runs and this file does not bind is unsupported-syntax: a call of
-// unnest in a query that groups, in ORDER BY, or of an object, and two tables of
-// one name. What DuckDB refuses too is sql-syntax or type-mismatch.
+// unnest in a query that groups by something else than the call, in ORDER BY, or
+// of an object, and two tables of one name. What DuckDB refuses too is sql-syntax or type-mismatch.
 
 // unnestName is the name that DuckDB gives the table and the column of an UNNEST
 // that the query gives none.
@@ -138,7 +140,10 @@ func (b *binder) opens(x plan.Expr, arg ast.Expr, inFrom bool) error {
 func (b *binder) fromRows() plan.Node {
 	var rows plan.Node = b.scan
 	for _, t := range b.lists {
-		rows = &plan.Unnest{Input: rows, Lists: []plan.Expr{t.list}, Names: []string{t.column}, Outer: t.from.Left, FromTable: true}
+		rows = &plan.Unnest{
+			Input: rows, Lists: []plan.Expr{t.list}, Names: []string{t.column}, Outer: t.from.Left, FromTable: true,
+			Calls: []diag.Span{t.from.Call}, Keep: "left join " + textOf(b.sql, t.from.Span) + " on true",
+		}
 	}
 	return rows
 }
@@ -152,8 +157,48 @@ func (b *binder) besideRows(rows plan.Node) plan.Node {
 	node := &plan.Unnest{Input: rows, Lists: b.beside}
 	for _, e := range b.besideCalls {
 		node.Names = append(node.Names, label(b.sql, e))
+		node.Calls = append(node.Calls, e.Span)
+	}
+	if len(b.besideCalls) == 1 {
+		node.Keep, node.KeepAs = b.keepTable(b.besideCalls[0])
 	}
 	return node
+}
+
+// keepTable returns the UNNEST of FROM that keeps the rows that the call of
+// unnest in the select list leaves out, and the name of its column, which the
+// select list then reads in the place of the call. The column has the alias of the
+// call where the select list gives it one and no table of FROM has the name.
+func (b *binder) keepTable(call *ast.Call) (table, column string) {
+	taken := func(name string) bool {
+		at, _ := find(fieldNames(b.scan.Cols), name)
+		named, _ := find(b.src.Names, name)
+		return at >= 0 || named >= 0 || len(b.listColumns(name)) > 0 || b.listTable(name) != nil || b.isTable(ast.Ident{Name: name})
+	}
+	column = ""
+	for _, item := range b.query.Select {
+		if item.Expr == ast.Expr(call) && item.Alias != nil && keyword.Quote(item.Alias.Name) == item.Alias.Name && !taken(item.Alias.Name) {
+			column = item.Alias.Name
+		}
+	}
+	for i := 0; column == ""; i++ {
+		if name := "x" + itoaIf(i); !taken(name) {
+			column = name
+		}
+	}
+	name := "u"
+	for i := 0; taken(name) || value.EqualName(name, column); i++ {
+		name = "u" + itoaIf(i+1)
+	}
+	return "left join " + textOf(b.sql, call.Span) + " as " + name + "(" + column + ") on true", column
+}
+
+// itoaIf is the number i, or "" for 0.
+func itoaIf(i int) string {
+	if i == 0 {
+		return ""
+	}
+	return strconv.Itoa(i)
 }
 
 // listTable returns the UNNEST of FROM whose table is called name, or nil.
@@ -282,8 +327,8 @@ func hasUnnest(e ast.Expr) bool {
 
 // unnestCall binds a call of unnest in an expression. It stands for the column
 // that has an element of the list in each row above the plan.Unnest of the select
-// list, so only an item of the select list can hold it, and only in a query that
-// does not group.
+// list, so only an item of the select list can hold it, and in a query that
+// groups, only one that it groups by.
 func (b *binder) unnestCall(e *ast.Call) (plan.Expr, error) {
 	inFrom := "open the list in FROM, as in from " + b.tableText() + ", unnest(tags) as t(tag)"
 	switch {
@@ -297,11 +342,26 @@ func (b *binder) unnestCall(e *ast.Call) (plan.Expr, error) {
 		return nil, diag.Errorf(diag.SQLSyntax, "WHERE is tested for each row, before unnest makes rows of a list, so it cannot hold an unnest: %s, and test tag in WHERE", inFrom).At(e.Span)
 	case b.within == "aggregate" || b.within == "FILTER":
 		return nil, diag.Errorf(diag.SQLSyntax, "an aggregate cannot hold an unnest: %s, and the aggregate then reads tag", inFrom).At(e.Span)
-	case b.agg != nil:
+	case b.agg != nil && b.within == "GROUP BY" && b.agg.all:
+		// DuckDB: "Cannot group on an UNNEST or UNLIST clause".
+		return nil, diag.Errorf(diag.SQLSyntax, "GROUP BY ALL cannot group by an unnest: name it in GROUP BY, as in select unnest(tags) as tag, count(*) from %s group by tag", b.tableText()).At(e.Span)
+	case b.agg != nil && b.within != "GROUP BY":
 		// DuckDB opens the list before it groups if the query groups by the call, and
-		// after it if the call reads an aggregate.
-		return nil, cannot(e.Span, "open a list in the select list of a query that groups (UNNEST)", inFrom+", and group by tag. For a list that an aggregate makes, "+elsewhere)
-	case b.later == nil:
+		// after it if the call reads an aggregate or a group. A list of a column that
+		// is neither stops both, as any such column does.
+		if len(e.Args) == 1 && !e.Star && !e.Distinct {
+			b.opening++
+			_, err := b.expr(e.Args[0])
+			b.opening--
+			if err != nil {
+				return nil, err
+			}
+		}
+		if b.hasAggregate(e) {
+			return nil, cannot(e.Span, "open a list that an aggregate makes (UNNEST)", inFrom+", and aggregate tag. For anything else, "+elsewhere)
+		}
+		return nil, cannot(e.Span, "open a list after the query groups (UNNEST)", "group by the unnest, as in select unnest(tags) as tag, count(*) from "+b.tableText()+" group by tag, or "+inFrom+", and group by tag. For anything else, "+elsewhere)
+	case b.later == nil && b.within != "GROUP BY":
 		// DuckDB runs it in ORDER BY, where it stands beside those of the select list.
 		return nil, cannot(e.Span, "open a list outside the select list and FROM (UNNEST)", "make it an item of the select list with an alias, and name the alias here, or "+inFrom)
 	}
@@ -330,7 +390,8 @@ func (b *binder) unnestCall(e *ast.Call) (plan.Expr, error) {
 // refuses the unnest there. It is nil for any other alias, and where the alias
 // may stand.
 func (b *binder) unnestedAlias(o output, name ast.Ident) error {
-	if o.written == nil || b.within == "" && b.opening == 0 || !hasUnnest(o.written) {
+	if o.written == nil || b.within == "" && b.opening == 0 || !hasUnnest(o.written) || b.agg != nil && b.agg.above && b.groupOf(o.written) >= 0 {
+		// A group is there for HAVING and ORDER BY too, but not in WHERE or an aggregate.
 		return nil
 	}
 	return diag.Errorf(diag.SQLSyntax, "%s is the alias of an unnest of the select list, which makes its rows after %s is computed: open the list in FROM, as in from %s, unnest(tags) as t(tag), and name tag here",

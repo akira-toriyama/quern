@@ -138,11 +138,13 @@ type run struct {
 	grouped *plan.Filter
 	toGroup []int
 	// agg is the plan.Aggregate, with the rows that it read and the group of each.
-	// first is the row of the input that each group first had, or noRow.
+	// first is the row of the input that each group first had, or noRow, and
+	// firstIn the same row among those that it read.
 	agg     *plan.Aggregate
 	aggIn   rows
 	groupOf []int
 	first   []int
+	firstIn []int
 	// having is the filter over the groups, the groups that it read, those for
 	// which it was NULL, and how many it kept.
 	having     *plan.Filter
@@ -156,6 +158,11 @@ type run struct {
 	failedInRow bool
 	// folds are the values that compiler.fold has computed.
 	folds map[plan.Expr]folded
+	// unnested are the rows that each plan.Unnest left out, in the order in which
+	// the nodes ran: the UNNESTs of FROM in their order, and then the calls of the
+	// select list. overFrom is the filter over the tables of FROM, or nil.
+	unnested []leftOut
+	overFrom *plan.Filter
 }
 
 func (r *run) node(n plan.Node) (rows, error) {
@@ -236,6 +243,9 @@ func (r *run) filter(n *plan.Filter) (rows, error) {
 	}
 	out := in.pick(kept)
 	overScan := isFrom(n.Input)
+	if overScan {
+		r.overFrom = n
+	}
 	switch {
 	case overScan && n.Having:
 		r.grouped, r.toGroup = n, nil

@@ -120,7 +120,7 @@ func (e *Error) WithHint(hint string) *Error {
 type WarningKind string
 
 // The warning kinds. A warning never changes the result: it reports something
-// that this run did and its result does not show. There are only these nine, for
+// that this run did and its result does not show. There are only these ten, for
 // what misleads a reader most. What else can surprise is in docs/limits.md, or it
 // is an error that says what to type.
 const (
@@ -143,6 +143,11 @@ const (
 	// an empty text, an empty list) in place of the NULL. Rows that would have
 	// gone either way are not counted.
 	RowsDroppedByNull WarningKind = "rows-dropped-by-null"
+	// RowsDroppedByUnnest: unnest left out these rows, because their list is []
+	// or NULL and has no element to make a row of, as DuckDB does. The warning
+	// names the table of FROM that keeps them: LEFT JOIN … ON TRUE. Rows that the
+	// WHERE would drop then are not counted.
+	RowsDroppedByUnnest WarningKind = "rows-dropped-by-unnest"
 	// NoRowsMatched: no row met the WHERE, or no group the HAVING; the warning
 	// says which condition matched nothing and which values the column does hold.
 	// The result is empty, or it is the one row of a query that aggregates all

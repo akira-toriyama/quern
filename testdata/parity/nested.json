@@ -133,7 +133,327 @@
     "name": "slice",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, labels[1:1] as l from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "slice-both-bounds",
+    "input": [
+      {
+        "id": 1,
+        "tags": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ]
+      },
+      {
+        "id": 2,
+        "tags": []
+      },
+      {
+        "id": 3,
+        "tags": null
+      },
+      {
+        "id": 4,
+        "tags": [
+          "a",
+          null,
+          "c"
+        ]
+      }
+    ],
+    "sql": "select id, tags[2:3] as a, tags[0:2] as b, tags[3:2] as c, tags[2:10] as d, tags[4:4] as e from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "slice-one-bound",
+    "input": [
+      {
+        "id": 1,
+        "tags": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ]
+      },
+      {
+        "id": 2,
+        "tags": []
+      },
+      {
+        "id": 3,
+        "tags": null
+      },
+      {
+        "id": 4,
+        "tags": [
+          "a",
+          null,
+          "c"
+        ]
+      }
+    ],
+    "sql": "select id, tags[2:] as a, tags[:2] as b, tags[:] as c, tags[:0] as d, tags[5:] as e from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "slice-from-the-end",
+    "input": [
+      {
+        "id": 1,
+        "tags": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ]
+      },
+      {
+        "id": 2,
+        "tags": []
+      },
+      {
+        "id": 3,
+        "tags": null
+      },
+      {
+        "id": 4,
+        "tags": [
+          "a",
+          null,
+          "c"
+        ]
+      }
+    ],
+    "sql": "select id, tags[-2:] as a, tags[:-1] as b, tags[2:-2] as c, tags[-10:2] as d, tags[-1:-2] as e, tags[:-5] as f from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "slice-null-bound",
+    "input": [
+      {
+        "id": 1,
+        "tags": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ]
+      },
+      {
+        "id": 2,
+        "tags": []
+      },
+      {
+        "id": 3,
+        "tags": null
+      },
+      {
+        "id": 4,
+        "tags": [
+          "a",
+          null,
+          "c"
+        ]
+      }
+    ],
+    "sql": "select id, tags[null:2] as a, tags[1:null] as b from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "slice-text-bound",
+    "input": [
+      {
+        "id": 1,
+        "tags": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ]
+      },
+      {
+        "id": 2,
+        "tags": []
+      },
+      {
+        "id": 3,
+        "tags": null
+      },
+      {
+        "id": 4,
+        "tags": [
+          "a",
+          null,
+          "c"
+        ]
+      }
+    ],
+    "sql": "select id, tags['2':3] as a from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "slice-of-a-slice",
+    "input": [
+      {
+        "id": 1,
+        "tags": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ]
+      },
+      {
+        "id": 2,
+        "tags": []
+      },
+      {
+        "id": 3,
+        "tags": null
+      },
+      {
+        "id": 4,
+        "tags": [
+          "a",
+          null,
+          "c"
+        ]
+      }
+    ],
+    "sql": "select id, tags[2:][1] as a, tags[1:3][2:] as b, len(tags[2:]) as n from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "slice-in-where",
+    "input": [
+      {
+        "id": 1,
+        "tags": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ]
+      },
+      {
+        "id": 2,
+        "tags": []
+      },
+      {
+        "id": 3,
+        "tags": null
+      },
+      {
+        "id": 4,
+        "tags": [
+          "a",
+          null,
+          "c"
+        ]
+      }
+    ],
+    "sql": "select id from stdin where len(tags[2:]) = 2 or 'd' = any(tags[3:])",
+    "expect": "same"
+  },
+  {
+    "name": "slice-of-a-column-of-unnest",
+    "input": [
+      {
+        "id": 1,
+        "g": [
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            4
+          ]
+        ]
+      }
+    ],
+    "sql": "select id, x[2:] as rest from stdin, unnest(g) as u(x)",
+    "expect": "same"
+  },
+  {
+    "name": "slice-unsupported-step",
+    "input": [
+      {
+        "id": 1,
+        "tags": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ]
+      },
+      {
+        "id": 2,
+        "tags": []
+      },
+      {
+        "id": 3,
+        "tags": null
+      },
+      {
+        "id": 4,
+        "tags": [
+          "a",
+          null,
+          "c"
+        ]
+      }
+    ],
+    "sql": "select id, tags[1:4:2] as a from stdin",
     "expect": "unsupported"
+  },
+  {
+    "name": "slice-unsupported-computed-bound",
+    "input": [
+      {
+        "id": 1,
+        "tags": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ]
+      },
+      {
+        "id": 2,
+        "tags": []
+      },
+      {
+        "id": 3,
+        "tags": null
+      },
+      {
+        "id": 4,
+        "tags": [
+          "a",
+          null,
+          "c"
+        ]
+      }
+    ],
+    "sql": "select id, tags[id:] as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "slice-of-a-number",
+    "input": [
+      {
+        "id": 1,
+        "n": 5
+      }
+    ],
+    "sql": "select n[1:2] from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
   },
   {
     "name": "field-of-an-element",
