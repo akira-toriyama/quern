@@ -586,6 +586,7 @@ func TestDescribe_NotAPlace(t *testing.T) {
 		// The reason of the parser is about the argument, and not about what quern
 		// put in front of it or what may follow a table in a query.
 		{"select id from stdin.tasks where", "usage", `quern --describe takes the place of the rows, as FROM writes it, such as stdin.tasks, and "select id from stdin.tasks where" is not one: it reads as a query`, &diag.Span{Offset: 0, Length: 6}, "quern --describe stdin"},
+		{"(select id from stdin)", "usage", `quern --describe takes the place of the rows, as FROM writes it, such as stdin.tasks, and "(select id from stdin)" is not one: it reads as a query`, &diag.Span{Offset: 0, Length: 1}, "quern --describe stdin"},
 		{"stdin.tasks[1]", "usage", "quern --describe takes the place of the rows, as FROM writes it, such as stdin.tasks, and \"stdin.tasks[1]\" is not one: expected the end of the place after `.tasks`, found `[`", &diag.Span{Offset: 11, Length: 1}, "quern --describe stdin"},
 	} {
 		t.Run(c.at, func(t *testing.T) {

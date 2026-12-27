@@ -21,9 +21,25 @@ func dump(q *ast.Query) string {
 	if q.Distinct {
 		distinct = "distinct "
 	}
-	out := []string{"select " + distinct + strings.Join(items, ", ")}
-	if q.From != nil {
-		out = append(out, "from "+dumpPath(append([]ast.Ident{q.From.Name}, q.From.Place...))+dumpAlias(q.From.Alias))
+	var out []string
+	for _, w := range q.With {
+		text := "with " + dumpIdent(w.Name)
+		if len(w.Columns) > 0 {
+			text += " (" + dumpPath(w.Columns) + ")"
+		}
+		out = append(out, text+" [ "+dump(w.Query)+" ]")
+	}
+	out = append(out, "select "+distinct+strings.Join(items, ", "))
+	switch from := q.From; {
+	case from == nil:
+	case from.Query != nil:
+		text := "from [ " + dump(from.Query) + " ]" + dumpAlias(from.Alias)
+		if len(from.Columns) > 0 {
+			text += " (" + dumpPath(from.Columns) + ")"
+		}
+		out = append(out, text)
+	default:
+		out = append(out, "from "+dumpPath(append([]ast.Ident{from.Name}, from.Place...))+dumpAlias(from.Alias))
 	}
 	for _, u := range q.Unnests {
 		text := "unnest " + dumpExpr(u.List) + dumpAlias(u.Alias)

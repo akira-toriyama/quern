@@ -16,8 +16,11 @@ import (
 // alias or the table. Each name is there at least once, and none that q does not
 // have. A part of the tree that this function does not know makes it nil, so
 // that a column cannot go missing without a word.
+//
+// Of a query whose table is another query, these are the names of the one that
+// reads the input (Base): no other one reads a column of it.
 func Reads(q *ast.Query, table string) []string {
-	r := newReads(q, table)
+	r := newReads(Base(q), table)
 	if r.all {
 		return nil
 	}
@@ -29,7 +32,7 @@ func Reads(q *ast.Query, table string) []string {
 // a column with one of these spellings are not needed. Like Reads, it looks
 // nothing up, and in doubt it leaves a name out.
 func Unread(q *ast.Query, table string) []string {
-	r := newReads(q, table)
+	r := newReads(Base(q), table)
 	if len(r.excluded) == 0 {
 		return nil
 	}

@@ -32,8 +32,6 @@ func warningsOf(t *testing.T, input, sql string, kind diag.WarningKind) []quern.
 	return out
 }
 
-// A warning counts the rows that an UNNEST of FROM made, and names the row of
-// the input that the first of them came from.
 // The WHERE of a query that groups by an unnest of the select list tests the
 // rows of the input, as in DuckDB, and the warning counts them: one row, and not
 // the three rows of its elements.
@@ -70,6 +68,8 @@ func TestUnnest_GroupedNoticesNameTheGroups(t *testing.T) {
 	}
 }
 
+// A warning counts the rows that an UNNEST of FROM made, and names the row of
+// the input that the first of them came from.
 func TestUnnest_Warnings(t *testing.T) {
 	for _, c := range []struct {
 		name, sql string

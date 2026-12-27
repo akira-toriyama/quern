@@ -11,24 +11,34 @@
 // The tree records what was written and decides nothing: whether a name is a
 // column or a table, which type a number has and whether a function exists are
 // the binder's questions. The nodes are the ones that the stages of quern's
-// SQL need so far (select, where, group by, having, order by, limit, and
-// unnest as a table of FROM); a later stage adds its own. A call of unnest in
-// the select list is a Call like any other.
+// SQL need so far (select, where, group by, having, order by, limit, unnest as
+// a table of FROM, and a query in FROM or in WITH); a later stage adds its own.
+// A call of unnest in the select list is a Call like any other.
+//
+// A query that stands inside another one is a Query of its own, with the same
+// Text, so its spans count in the whole SQL too.
 package ast
 
 import "github.com/akira-toriyama/quern/internal/diag"
 
-// Query is one SELECT statement.
+// Query is one SELECT statement: the one that came in, or one that stands
+// inside it, in FROM or in WITH. The Span of an inner one leaves out the
+// parentheses around it.
 type Query struct {
 	Span diag.Span
 	// Text is the SQL as given. Every Span in the tree indexes into it.
 	Text string
+	// With are the queries that WITH defines in front of SELECT, in their order.
+	// Each can be the table of the ones after it and of the query itself. No two
+	// have the same name, in any case of the letters.
+	With []*With
 	// Select is never empty. Distinct is SELECT DISTINCT, which leaves out the
 	// rows of the result that repeat.
 	Select   []SelectItem
 	Distinct bool
-	// From is the one table the query reads, or nil when FROM is absent. Unnests
-	// are the lists that FROM opens after it, in their order.
+	// From is the one table the query reads, or nil when FROM is absent: the
+	// input, a query of WITH, or a query in parentheses. Unnests are the lists
+	// that FROM opens after it, in their order.
 	From    *TableRef
 	Unnests []*Unnest
 	// Where is the condition after WHERE, or nil.
@@ -61,15 +71,33 @@ type SelectItem struct {
 	Alias *Ident
 }
 
-// TableRef is a table named in FROM, with an optional alias.
+// With is one query of WITH: `name as (query)`, or `name(a, b) as (query)`,
+// whose Columns rename the first columns of the query.
+type With struct {
+	Span    diag.Span
+	Name    Ident
+	Columns []Ident
+	Query   *Query
+}
+
+// TableRef is the table of FROM, with an optional alias: a name, or a query in
+// parentheses, as in `from (select id from stdin) as t`. Whether a name is the
+// input or a query of WITH is the binder's question.
 type TableRef struct {
 	Span diag.Span
+	// Name is the table. For a query in parentheses it has no Name and the Span of
+	// the query with its parentheses.
 	Name Ident
 	// Place is the names after the dots of `stdin.data.items`, or nil: the
 	// place in the input that holds the rows. DuckDB reads a schema and a table
 	// there, so `main.stdin` has a Place too, and the binder tells them apart.
 	Place []Ident
 	Alias *Ident
+	// Query is the query in parentheses, or nil for a name. Columns are the names
+	// in parentheses after its alias, as in `t(a, b)`: they rename the first
+	// columns of the query.
+	Query   *Query
+	Columns []Ident
 }
 
 // Unnest is `unnest(list)` as a table of FROM, after the table of the input or

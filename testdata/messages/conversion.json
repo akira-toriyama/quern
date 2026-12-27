@@ -204,6 +204,36 @@
         "kind": "conversion",
         "message": "'first' is no position in a list: [n] takes a whole number, and the first element is [1]"
       }
+    },
+    {
+      "name": "in-a-query-in-from",
+      "input": "texts",
+      "sql": "select p from (select id, price::double as p from stdin)",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of the input: in price, the string 'n/a' cannot be converted to DOUBLE",
+        "hint": "select p from (select id, try_cast(price as double) as p from stdin)"
+      }
+    },
+    {
+      "name": "in-the-query-around-one",
+      "input": "texts",
+      "sql": "select price::double as p from (select id, price from stdin where id <> '0')",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of the input: in price, the string 'n/a' cannot be converted to DOUBLE",
+        "hint": "select try_cast(price as double) as p from (select id, price from stdin where id <> '0')"
+      }
+    },
+    {
+      "name": "in-a-row-of-a-group",
+      "input": "texts",
+      "sql": "select top::double as p from (select flag, max(price) as top from stdin group by flag) as per",
+      "error": {
+        "kind": "conversion",
+        "message": "row 2 of per: in top, the string 'n/a' cannot be converted to DOUBLE",
+        "hint": "select try_cast(top as double) as p from (select flag, max(price) as top from stdin group by flag) as per"
+      }
     }
   ]
 }

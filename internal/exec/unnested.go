@@ -167,7 +167,7 @@ func (r *run) leftOutWarning(gone leftOut, empty, null []int) diag.Warning {
 			why = append(why, "NULL in "+rowsOf(len(null)))
 		}
 		if count == 1 {
-			why = []string{strings.TrimSuffix(why[0], "1 row") + "row " + itoa(first+1) + " of the input"}
+			why = []string{strings.TrimSuffix(why[0], "1 row") + "row " + itoa(first+1) + " of " + r.of}
 		}
 		b.WriteString(c.text(list.Pos()) + " is " + strings.Join(why, " and "))
 		switch list.(type) {
@@ -175,14 +175,14 @@ func (r *run) leftOutWarning(gone leftOut, empty, null []int) diag.Warning {
 			columns = []string{c.text(list.Pos())}
 		}
 	} else if count == 1 {
-		fmt.Fprintf(&b, "none of the lists has an element in row %d of the input", first+1)
+		fmt.Fprintf(&b, "none of the lists has an element in row %d of %s", first+1, r.of)
 	} else {
 		b.WriteString("none of the lists has an element there")
 	}
 	if count == 1 {
 		b.WriteString(".")
 	} else {
-		fmt.Fprintf(&b, ". The first is row %d of the input.", first+1)
+		fmt.Fprintf(&b, ". The first is row %d of %s.", first+1, r.of)
 	}
 	them := "them"
 	if count == 1 {

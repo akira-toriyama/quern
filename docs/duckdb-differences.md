@@ -592,6 +592,9 @@ quern   [{"id":1}]
   comes later. quern counts only the aliases written as such there, and takes the item before (add).
 - `* exclude (id, ID)` leaves out both keys if the input has both (add). If it has only one of them, the second name is
   a duplicate, which is an error as in DuckDB.
+- The columns of a query in `FROM` and of a query of `WITH` are found in the same order, and keep their names. DuckDB
+  gives the second of two columns that differ at most in case another name, as `id_1` or `LANE_1`. In both, a name that
+  two columns have in the same spelling means the first of them.
 - If rows spell a key differently, `id` is NULL in the rows that have `ID`, and quern
   [says nothing about it](limits.md#missing-values-and-types).
 
@@ -631,6 +634,17 @@ input   [{"id":1,"n":5},{"id":2,"n":6}]
 query   select n as Id, alias.id as v, ID from stdin
 DuckDB  Binder Error: Column "id" referenced that exists in the SELECT clause - but this column cannot be referenced before it is defined
 quern   [{"Id":5,"v":5,"id":1},{"Id":6,"v":6,"id":2}]
+
+input   [{"id":1,"lane":"ready"}]
+query   select * from (select lane, id as LANE from stdin)
+DuckDB  [{"lane":"ready","LANE_1":1}]
+quern   [{"lane":"ready","LANE":1}]
+query   select LANE from (select lane, id as LANE from stdin)
+DuckDB  [{"lane":"ready"}]
+quern   [{"LANE":1}]
+query   select * from (select id, id from stdin)
+DuckDB  [{"id":1,"id_1":1}]
+quern   the columns id and id, and with --json the error duplicate-column (D-026)
 ```
 
 ## D-016 Arrays of objects one after another give all their elements

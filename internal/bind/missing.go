@@ -132,9 +132,16 @@ func (b *binder) inner() []InnerKey {
 	return keys
 }
 
-// tableText is the table as FROM has it, without an alias.
+// tableText is the table as FROM has it, without an alias. A query in
+// parentheses has only its alias, or the name that it has without one.
 func (b *binder) tableText() string {
 	from := b.query.From
+	if from.Query != nil {
+		if from.Alias == nil {
+			return "the query in FROM"
+		}
+		return b.from
+	}
 	at := from.Name.Span
 	if n := len(from.Place); n > 0 {
 		at = at.Cover(from.Place[n-1].Span)
@@ -159,6 +166,11 @@ func (b *binder) missing(name ast.Ident) *diag.Error {
 	places := b.places(name.Name)
 	if len(places) == 0 {
 		names := b.names()
+		if b.derived {
+			// What the query around another one can read are the columns of its result.
+			err.Message += keysText("Its columns are", "Its only column is", names)
+			return err.WithCandidates(similar(slices.Clone(names), name.Name)...)
+		}
 		err.Message += keysText("Its keys are", "Its only key is", names)
 		if len(names) == 1 && names[0] == "json" {
 			err.Message += ". That is also the column of rows that are not objects: json[1] is the first element of a row that is an array"
