@@ -107,24 +107,34 @@ type Source struct {
 
 // Bind returns the plan for q over src. Function calls are resolved against
 // funcs. The error is a *diag.Error.
+//
+// A query whose table is another query is bound after that one, over the
+// columns of its result (derived.go). src is the table of the innermost one.
 func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warning, error) {
-	if err := checkShape(q, src); err != nil {
+	top, err := bindQuery(q, src, funcs, nil)
+	if err != nil {
 		return nil, nil, err
 	}
-	b := &binder{query: q, sql: q.Text, src: src, funcs: funcs, table: src.Name, from: src.Name, scan: &plan.Scan{Table: src.Name, Cols: src.Columns}}
-	b.tables, b.hidden = tableNames(q.From, src.Name)
-	if alias := q.From.Alias; alias != nil {
-		b.table, b.from = alias.Name, textOf(q.Text, alias.Span)
-	} else if place := q.From.Place; len(place) > 0 {
-		b.from = textOf(q.Text, q.From.Name.Span.Cover(place[len(place)-1].Span))
+	var warnings []diag.Warning
+	if src.Open {
+		warnings = append(warnings, diag.Warning{
+			Kind:    diag.ColumnsUnchecked,
+			Message: "the input has no rows, so its columns are unknown and the column names in the query were not checked",
+		})
 	}
+	return &plan.Query{SQL: q.Text, Root: top.root}, warnings, nil
+}
+
+// bind returns the plan of q over the table of b, which is b.scan.
+func (b *binder) bind(q *ast.Query) (plan.Node, error) {
+	src := b.src
 	if err := b.unnests(q); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if b.groups(q) {
 		b.agg = &grouping{all: q.GroupByAll, made: map[*plan.Column]bool{}, fields: map[*plan.Column]bool{}}
 		if err := b.groupBy(q); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		b.agg.above = true
 	}
@@ -133,7 +143,7 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 		b.later = q.Select[i:]
 		bound, err := b.selectItem(item)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		items = append(items, bound...)
 	}
@@ -142,7 +152,7 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 		b.agg.mixes = false
 	}
 	if len(items) == 0 && !src.Open {
-		return nil, nil, diag.Errorf(diag.SQLSyntax, "the result has no columns, because EXCLUDE leaves out every one: take a column out of EXCLUDE").At(q.Select[0].Span)
+		return nil, diag.Errorf(diag.SQLSyntax, "the result has no columns, because EXCLUDE leaves out every one: take a column out of EXCLUDE").At(q.Select[0].Span)
 	}
 	var where plan.Expr
 	if q.Where != nil {
@@ -152,7 +162,7 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 			where, err = b.condition(q.Where)
 			return err
 		}); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 	rows := b.fromRows()
@@ -167,7 +177,7 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 		if q.Having != nil {
 			var err error
 			if before, after, err = b.having(q.Having); err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 		}
 		switch {
@@ -195,7 +205,7 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 	}
 	rows, err := b.sorted(q, rows, items)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if sort, ok := rows.(*plan.Sort); ok && distinct != nil {
 		for _, key := range sort.Keys {
@@ -205,20 +215,13 @@ func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warnin
 		}
 	}
 	if rows, err = b.limited(q, rows, items); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if grouped != nil {
 		b.agg.finish(grouped)
 	}
 	b.place()
-	var warnings []diag.Warning
-	if src.Open {
-		warnings = append(warnings, diag.Warning{
-			Kind:    diag.ColumnsUnchecked,
-			Message: "the input has no rows, so its columns are unknown and the column names in the query were not checked",
-		})
-	}
-	return &plan.Query{SQL: q.Text, Root: rows}, warnings, nil
+	return rows, nil
 }
 
 // checkShape refuses a query without the input as its table.
@@ -252,8 +255,10 @@ func schemaInFront(sql string, first diag.Span, table ast.Ident) error {
 
 // PlaceNotFound is the error for a place in FROM that the input does not have,
 // such as `stdin.taks`. depth is the index in q.From.Place of the first name
-// that is no key, and keys are the keys that the input has there.
+// that is no key, and keys are the keys that the input has there. The FROM is
+// that of the query that reads the input (Base).
 func PlaceNotFound(q *ast.Query, depth int, keys []string) error {
+	q = Base(q)
 	name := q.From.Place[depth]
 	above := q.From.Name.Span
 	if depth > 0 {
@@ -298,8 +303,11 @@ func shellQuote(sql string) string {
 type binder struct {
 	query *ast.Query
 	sql   string
-	src   Source
-	funcs *fn.Table
+	// src is the table of the query: the input, or over the result of another
+	// query, which derived says, the columns of that result.
+	src     Source
+	derived bool
+	funcs   *fn.Table
 	// table is what the query calls the table: its alias, or else the name of the
 	// input.
 	table string

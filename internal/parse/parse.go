@@ -63,7 +63,7 @@ type known struct {
 // read is WithColumns with the hint as it was first made, and with the parser.
 // nested is the field of the parser.
 func read(sql string, told known, nested int) (*parser, *ast.Query, error) {
-	p := &parser{sql: sql, sorts: map[*ast.ColumnRef]bool{}, known: told, nested: nested}
+	p := &parser{sql: sql, known: told, nested: nested}
 	var err error
 	if p.tokens, err = lex(sql); err != nil {
 		return p, nil, err
@@ -82,13 +82,9 @@ type parser struct {
 	// closing is what closingBrackets returns, once it is needed.
 	closing map[int]int
 
-	// What the query has read so far: the columns and the stars, the aliases of
-	// the select list, and the columns that are all of an entry of ORDER BY.
-	columns []*ast.ColumnRef
-	stars   []*ast.Star
-	aliases []string
-	sorts   map[*ast.ColumnRef]bool
-	// calls are the names of the functions.
+	// inner counts the queries that the one being read stands inside.
+	inner int
+	// calls are the names of the functions that the query has called so far.
 	calls []ast.Ident
 	known
 	// nested is 0 for the query that came in, and one more for each suggestion that
@@ -142,14 +138,41 @@ func (p *parser) query() (*ast.Query, error) {
 	for p.peek().kind == tokSemicolon {
 		p.next()
 	}
-	first := p.peek()
-	q := &ast.Query{Text: p.sql}
-	var err error
-	switch {
-	case first.kind == tokEOF:
+	if first := p.peek(); first.kind == tokEOF {
 		return nil, diag.Errorf(diag.SQLSyntax, "the query is empty: a shell variable that is empty or not set leaves this").
 			At(diag.Span{Length: len(p.sql)}).
 			WithHint("select * from " + input)
+	}
+	q, err := p.selectQuery()
+	if err != nil {
+		return nil, err
+	}
+	for p.peek().kind == tokSemicolon {
+		p.next()
+	}
+	if rest := p.peek(); rest.kind != tokEOF {
+		if startsStatement(rest) || rest.isOp("(") {
+			return nil, cannot(rest.span, "run two queries at once", "run each query by itself")
+		}
+		return nil, p.unexpected(rest, "the end of the query")
+	}
+	return q, nil
+}
+
+// selectQuery reads one query: the queries of WITH, SELECT and FROM in either
+// order, and the clauses after them. It stops in front of what ends the query:
+// the end of the text, a semicolon, or the parenthesis that closes an inner one.
+func (p *parser) selectQuery() (*ast.Query, error) {
+	start := p.peek()
+	q := &ast.Query{Text: p.sql}
+	if start.is("with") {
+		if err := p.with(q); err != nil {
+			return nil, err
+		}
+	}
+	first := p.peek()
+	var err error
+	switch {
 	case first.is("select"):
 		if err = p.selectList(q); err == nil && p.peek().is("from") {
 			err = p.from(q)
@@ -165,6 +188,11 @@ func (p *parser) query() (*ast.Query, error) {
 			from := p.since(first.span.Offset)
 			q.Select = []ast.SelectItem{{Span: from, Expr: &ast.Star{Span: from}}}
 		}
+	case p.inner > 0 || q.With != nil:
+		if first.kind == tokWord && commands[strings.ToLower(first.text)] || startsStatement(first) {
+			return nil, p.notASelect(first)
+		}
+		return nil, p.expected(first, "SELECT")
 	default:
 		return nil, p.notASelect(first)
 	}
@@ -174,17 +202,14 @@ func (p *parser) query() (*ast.Query, error) {
 	if err != nil {
 		return nil, err
 	}
-	q.Span = p.since(first.span.Offset)
-	for p.peek().kind == tokSemicolon {
-		p.next()
-	}
-	if rest := p.peek(); rest.kind != tokEOF {
-		if startsStatement(rest) || rest.isOp("(") {
-			return nil, cannot(rest.span, "run two queries at once", "run each query by itself")
-		}
-		return nil, p.unexpected(rest, "the end of the query")
-	}
+	q.Span = p.since(start.span.Offset)
 	return q, nil
+}
+
+// ends reports that t ends the query being read: the end of the text, a
+// semicolon, or the parenthesis that closes an inner query.
+func (p *parser) ends(t token) bool {
+	return t.kind == tokEOF || t.kind == tokSemicolon || p.inner > 0 && t.isOp(")")
 }
 
 // selectList reads SELECT and its entries.
@@ -200,7 +225,7 @@ func (p *parser) selectList(q *ast.Query) error {
 	} else {
 		p.accept("all")
 	}
-	if t := p.peek(); t.is("from") && !p.usedAsName() || t.kind == tokEOF || t.kind == tokSemicolon {
+	if t := p.peek(); t.is("from") && !p.usedAsName() || p.ends(t) {
 		return diag.Errorf(diag.SQLSyntax, "SELECT names no column").
 			At(word.span).
 			WithHint(p.rewrite(diag.Span{Offset: p.end}, " *"))
@@ -255,7 +280,7 @@ func (p *parser) selectItems() ([]ast.SelectItem, error) {
 // quotes that it needs.
 func (p *parser) endsList() bool {
 	t := p.peek()
-	if t.kind == tokEOF || t.kind == tokSemicolon {
+	if p.ends(t) {
 		return true
 	}
 	if (t.is("union") || t.is("except") || t.is("intersect")) && p.peekAt(1).is("from") {
@@ -276,7 +301,6 @@ func (p *parser) selectItem() (ast.SelectItem, error) {
 		if err := p.afterStar(star); err != nil {
 			return ast.SelectItem{}, err
 		}
-		p.stars = append(p.stars, star)
 		return ast.SelectItem{Span: star.Span, Expr: star}, nil
 	}
 	var item ast.SelectItem
@@ -306,9 +330,6 @@ func (p *parser) selectItem() (ast.SelectItem, error) {
 		item.Alias = &alias
 	}
 	item.Span = p.since(start)
-	if item.Alias != nil {
-		p.aliases = append(p.aliases, item.Alias.Name)
-	}
 	return item, nil
 }
 
@@ -417,19 +438,18 @@ func (p *parser) afterStar(star *ast.Star) error {
 // columnByColumn is the advice for what DuckDB does to every column of a star.
 const columnByColumn = "write the columns one by one, as in select id, lane as status"
 
-// from reads FROM and the one table.
+// from reads FROM and the one table: a name, or a query in parentheses.
 func (p *parser) from(q *ast.Query) error {
-	from := p.at
 	p.next()
 	name := p.peek()
 	after := p.peekAt(1)
 	switch {
 	case name.kind == tokString:
 		return p.file(name.span, name.text)
+	case name.isOp("(") && p.queryAhead(1):
+	case name.isOp("(") && after.isOp("(") && p.queryAhead(2):
+		return cannot(name.span, "read a query in two pairs of parentheses", "write one pair, as in from (select id from "+input+")")
 	case name.isOp("("):
-		if p.queryAhead(1) {
-			return p.queryInFrom(from)
-		}
 		err := cannot(name.span, "read a table in parentheses", "write the table without them, as in from "+input)
 		if isColumn(after) && p.peekAt(2).isOp(")") {
 			err.Hint = p.rewrite(name.span.Cover(p.peekAt(2).span), after.text)
@@ -450,27 +470,36 @@ func (p *parser) from(q *ast.Query) error {
 		}
 		return err
 	case !isColumn(name):
-		if name.kind == tokEOF || name.kind == tokSemicolon || p.endsList() {
+		if p.endsList() {
 			return diag.Errorf(diag.SQLSyntax, "FROM names no table").
 				At(name.span).
 				WithHint(p.rewrite(diag.Span{Offset: p.end}, " "+input))
 		}
 		return p.unexpected(name, "the table "+input)
 	}
-	p.next()
-	table := &ast.TableRef{Name: name.ident()}
-	q.From = table
-	for p.acceptOp(".") {
-		if t := p.peek(); !t.isName() {
-			return p.expected(t, "a name after the dot")
+	var table *ast.TableRef
+	if name.isOp("(") {
+		var err error
+		if table, err = p.tableQuery(); err != nil {
+			return err
 		}
-		table.Place = append(table.Place, p.next().ident())
-	}
-	if table.Place != nil && p.peek().isOp("(") {
-		return cannot(p.since(name.span.Offset), "call a function as the table", readsInput)
-	}
-	if name, ok := fileName(table); ok {
-		return p.file(p.since(table.Name.Span.Offset), name)
+		q.From = table
+	} else {
+		p.next()
+		table = &ast.TableRef{Name: name.ident()}
+		q.From = table
+		for p.acceptOp(".") {
+			if t := p.peek(); !t.isName() {
+				return p.expected(t, "a name after the dot")
+			}
+			table.Place = append(table.Place, p.next().ident())
+		}
+		if table.Place != nil && p.peek().isOp("(") {
+			return cannot(p.since(name.span.Offset), "call a function as the table", readsInput)
+		}
+		if name, ok := fileName(table); ok {
+			return p.file(p.since(table.Name.Span.Offset), name)
+		}
 	}
 
 	as := p.accept("as")
@@ -480,6 +509,12 @@ func (p *parser) from(q *ast.Query) error {
 		table.Alias = &alias
 	case as:
 		return p.unexpected(t, "a name after AS")
+	}
+	if table.Query != nil && table.Alias != nil && p.peek().isOp("(") {
+		var err error
+		if table.Columns, err = p.names(); err != nil {
+			return err
+		}
 	}
 	table.Span = p.since(name.span.Offset)
 
@@ -643,7 +678,7 @@ func (p *parser) clauses(q *ast.Query) error {
 	}
 	for {
 		t := p.peek()
-		if t.kind == tokEOF || t.kind == tokSemicolon {
+		if p.ends(t) {
 			return nil
 		}
 		word := strings.ToLower(t.text)
@@ -812,9 +847,6 @@ func (p *parser) orderItems(ofQuery bool) ([]ast.OrderItem, error) {
 		x, err := p.expr()
 		if err != nil {
 			return nil, err
-		}
-		if column, ok := x.(*ast.ColumnRef); ok && ofQuery {
-			p.sorts[column] = true
 		}
 		item := ast.OrderItem{Expr: x}
 		if err := p.direction(&item); err != nil {

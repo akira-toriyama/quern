@@ -962,7 +962,6 @@ func (p *parser) column() (ast.Expr, error) {
 		ref.Path = append(ref.Path, p.next().ident())
 	}
 	ref.Span = p.since(first.span.Offset)
-	p.columns = append(p.columns, ref)
 	return ref, nil
 }
 

@@ -60,7 +60,7 @@ type among struct {
 // ofInput is among for the rows of the input. A row that an UNNEST of FROM made
 // has the number of the row that it came from.
 func (r *run) ofInput() among {
-	return among{"row", func(at int) string { return "row " + itoa(r.inputRow(at)+1) + " of the input" }}
+	return among{"row", r.rowName}
 }
 
 // ofGroups is among for the groups of the query.
@@ -97,11 +97,11 @@ func (f *facts) groupNameOf(vals []value.Value, row int) string {
 	for _, g := range f.agg.Groups {
 		eval, err := c.compile(g)
 		if err != nil {
-			return "the group of row " + itoa(f.run.inputRow(row)+1) + " of the input"
+			return "the group of " + f.run.rowName(row)
 		}
 		v, err := eval(vals)
 		if err != nil {
-			return "the group of row " + itoa(f.run.inputRow(row)+1) + " of the input"
+			return "the group of " + f.run.rowName(row)
 		}
 		if v.IsNull() {
 			parts = append(parts, c.quoted(g.Pos())+" is NULL")

@@ -1,0 +1,939 @@
+[
+  {
+    "name": "from-a-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from (select id, lane from stdin where priority > 10) where lane = 'done' order by id",
+    "expect": "same"
+  },
+  {
+    "name": "from-a-query-without-a-select-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "from (from stdin select id, lane) select id order by id",
+    "expect": "same"
+  },
+  {
+    "name": "from-a-query-with-an-alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select t.id, t.lane from (select id, lane from stdin) as t order by t.id",
+    "expect": "same"
+  },
+  {
+    "name": "from-a-query-with-an-alias-without-as",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select t.id from (select id from stdin) t order by t.id",
+    "expect": "same"
+  },
+  {
+    "name": "from-a-query-with-an-alias-in-quotes",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select t.id from (select id from stdin) as \"T\" where T.id <> 'a' order by t.id",
+    "expect": "same"
+  },
+  {
+    "name": "the-name-without-an-alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnamed_subquery.id from (select id from stdin) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "star",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * from (select id, lane from stdin) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "star-of-the-alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select t.* from (select id, lane from stdin) t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "star-inside-and-outside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * from (select * from stdin) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "star-with-exclude",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * exclude (lane) from (select id, lane, priority from stdin) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "names-of-the-columns",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select a, b from (select id, lane from stdin) as t(a, b) order by a",
+    "expect": "same"
+  },
+  {
+    "name": "names-of-the-first-columns",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select a, lane from (select id, lane from stdin) t(a) order by a",
+    "expect": "same"
+  },
+  {
+    "name": "names-of-more-columns-than-there-are",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * from (select id, lane from stdin) as t(a, b, c)",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "the-old-name-of-a-renamed-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from (select id, lane from stdin) as t(a)",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "a-column-that-the-inner-query-leaves-out",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane from (select id from stdin)",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "the-table-of-the-inner-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select stdin.id from (select id from stdin)",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "the-alias-of-the-inner-table",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select s.id from (select id from stdin as s) as t",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "the-alias-is-the-name-of-the-input",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select stdin.k from (select id as k from stdin) as stdin order by 1",
+    "expect": "same"
+  },
+  {
+    "name": "names-swapped-inside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, title from (select title as id, id as title from stdin) order by title",
+    "expect": "same"
+  },
+  {
+    "name": "an-alias-that-another-level-uses-again",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select x as id, id as x from (select id as x, lane as id from stdin) order by x",
+    "expect": "same"
+  },
+  {
+    "name": "the-first-of-two-columns-of-one-name",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from (select id, id from stdin) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "two-columns-of-one-name-keep-it",
+    "input": [
+      {
+        "id": 1,
+        "lane": "ready"
+      }
+    ],
+    "sql": "select * from (select id, id from stdin)",
+    "expect": "differs: D-015",
+    "returns": {
+      "columns": [
+        "id",
+        "id"
+      ],
+      "rows": [
+        [
+          1,
+          1
+        ]
+      ]
+    }
+  },
+  {
+    "name": "a-column-in-another-case-keeps-its-name",
+    "input": [
+      {
+        "id": 1,
+        "lane": "ready"
+      }
+    ],
+    "sql": "select * from (select lane, id as LANE from stdin)",
+    "expect": "differs: D-015",
+    "returns": {
+      "columns": [
+        "lane",
+        "LANE"
+      ],
+      "rows": [
+        [
+          "ready",
+          1
+        ]
+      ]
+    }
+  },
+  {
+    "name": "a-name-finds-the-column-of-its-spelling",
+    "input": [
+      {
+        "id": 1,
+        "lane": "ready"
+      }
+    ],
+    "sql": "select LANE from (select lane, id as LANE from stdin)",
+    "expect": "differs: D-015",
+    "duckdb": "select id as \"LANE\" from stdin"
+  },
+  {
+    "name": "names-after-with-keep-their-spelling",
+    "input": [
+      {
+        "id": 1,
+        "lane": "ready"
+      }
+    ],
+    "sql": "with t(a, a) as (select id, lane from stdin) select * from t",
+    "expect": "differs: D-015",
+    "returns": {
+      "columns": [
+        "a",
+        "a"
+      ],
+      "rows": [
+        [
+          1,
+          "ready"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "a-text-that-the-inner-query-writes",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from (select id, '3' as three, value from stdin) where value::varchar = three order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-number-that-the-inner-query-writes",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from (select id, 4 as four, value from stdin) where value < four order by id",
+    "expect": "same"
+  },
+  {
+    "name": "three-queries",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from (select id, lane from (select id, lane, priority from stdin where priority > 10) where lane <> 'ready') order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-place-in-the-inner-query",
+    "input": {
+      "items": [
+        {
+          "id": "a",
+          "n": 1
+        },
+        {
+          "id": "b",
+          "n": 2
+        },
+        {
+          "id": "c",
+          "n": 3
+        }
+      ]
+    },
+    "sql": "select id from (select id, n from stdin.items) where n > 1 order by id",
+    "expect": "differs: D-023",
+    "returns": {
+      "columns": [
+        "id"
+      ],
+      "rows": [
+        [
+          "b"
+        ],
+        [
+          "c"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "a-query-without-from-inside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * from (select 1 as a)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-query-in-two-parentheses",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from ((select id from stdin)) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "two-queries-inside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from (select id from stdin union all select id from stdin) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "filter-the-groups",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, n from (select lane, count(*) as n from stdin group by lane) where n > 1 order by lane",
+    "expect": "same"
+  },
+  {
+    "name": "group-the-groups",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select n, count(*) as lanes from (select lane, count(*) as n from stdin group by lane) group by n order by n",
+    "expect": "same"
+  },
+  {
+    "name": "count-the-distinct-values",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as n from (select distinct lane from stdin)",
+    "expect": "same"
+  },
+  {
+    "name": "distinct-of-a-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select distinct lane from (select lane, id from stdin) order by lane",
+    "expect": "same"
+  },
+  {
+    "name": "group-the-elements",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select label, count(*) as n from (select unnest(labels) as label from stdin) group by label order by label",
+    "expect": "same"
+  },
+  {
+    "name": "filter-the-elements",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select s.text from (select unnest(steps) as s from stdin) where s.done order by s.text",
+    "expect": "same"
+  },
+  {
+    "name": "elements-of-a-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select t.id, label from (select id, labels from stdin where priority > 10) as t, unnest(t.labels) as u(label) order by t.id, label",
+    "expect": "same"
+  },
+  {
+    "name": "elements-from-a-table-of-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, label from (select id, label from stdin, unnest(labels) as u(label)) where label <> 'cli' order by id, label",
+    "expect": "same"
+  },
+  {
+    "name": "sort-the-first-rows",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from (select id, priority from stdin order by priority desc, id limit 3) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "first-rows-of-sorted-rows",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from (select id, priority from stdin order by priority, id) order by id limit 2 offset 1",
+    "expect": "same"
+  },
+  {
+    "name": "limit-of-a-limit",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from (select id from stdin order by id limit 3 offset 1) order by id desc limit 1",
+    "expect": "same"
+  },
+  {
+    "name": "aggregate-of-the-first-rows",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as n, max(priority) as most from (select priority from stdin order by priority, id limit 2)",
+    "expect": "same"
+  },
+  {
+    "name": "aggregate-of-no-rows",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as n from (select id from stdin where lane = 'nowhere')",
+    "expect": "same"
+  },
+  {
+    "name": "having-inside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane from (select lane, count(*) as n from stdin group by lane having count(*) > 1) order by lane",
+    "expect": "same"
+  },
+  {
+    "name": "null-in-a-group-outside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane is null as none, n from (select lane, count(*) as n from stdin group by lane) order by n, none",
+    "expect": "same"
+  },
+  {
+    "name": "a-column-that-is-not-used-is-not-computed",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select kind from (select v::int as n, kind from stdin) order by kind",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-goes-first",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select n from (select v::int as n, kind from stdin) where kind = 'port' order by n",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-guards-a-column",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select n from (select v::int as n, kind from stdin) where kind = 'port' and n > 500 order by n",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-guards-a-column-after-it",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select n from (select v::int as n, kind from stdin) where n > 500 and kind = 'port' order by n",
+    "expect": "same"
+  },
+  {
+    "name": "the-inner-where-guards-the-outer-one",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select n from (select v::int as n from stdin where kind = 'port') where n > 500 order by n",
+    "expect": "same"
+  },
+  {
+    "name": "a-column-that-is-used-is-computed",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select n from (select v::int as n, kind from stdin) order by n",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-outer-where-computes-its-column",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select kind from (select v::int as n, kind from stdin) where n > 500",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-limit-inside-computes-its-rows",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select n from (select v::int as n, kind from stdin order by id limit 3) where kind = 'port'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-sort-and-a-limit-inside-compute-every-row",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select n from (select v::int as n, kind from stdin order by id limit 1) where kind = 'port'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-limit-inside-leaves-out-the-rest",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select n from (select v::int as n, kind from stdin limit 1) where kind = 'port'",
+    "expect": "same"
+  },
+  {
+    "name": "not-used-below-a-limit",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select kind from (select v::int as n, kind from stdin order by id limit 2) order by kind",
+    "expect": "same"
+  },
+  {
+    "name": "not-used-below-a-sort",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select kind from (select v::int as n, kind from stdin order by id desc) order by kind",
+    "expect": "same"
+  },
+  {
+    "name": "distinct-computes-every-column",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select kind from (select distinct v::int as n, kind from stdin)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "count-computes-no-column",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select count(*) as n from (select v::int as n from stdin)",
+    "expect": "same"
+  },
+  {
+    "name": "an-aggregate-that-is-not-used-is-not-computed",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select kind from (select kind, max(v::int) as most from stdin group by kind) order by kind",
+    "expect": "same"
+  },
+  {
+    "name": "an-aggregate-that-is-used-is-computed",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select kind from (select kind, max(v::int) as most from stdin group by kind) where most > 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-key-of-the-sort-inside-is-computed",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select count(*) as n from (select v::int as n from stdin order by n)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-first-row-of-a-query",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "select n from (select v::int as n from stdin) limit 1",
+    "expect": "same"
+  },
+  {
+    "name": "with",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with ready as (select id, priority from stdin where lane = 'ready') select id from ready order by id",
+    "expect": "same"
+  },
+  {
+    "name": "with-two-queries",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with a as (select id, lane, priority from stdin), b as (select id, priority from a where lane = 'done') select id from b where priority > 10 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "with-names-of-the-columns",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with a(x, y) as (select id, lane from stdin) select x from a where y = 'done' order by x",
+    "expect": "same"
+  },
+  {
+    "name": "with-names-of-more-columns-than-there-are",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with a(x, y, z) as (select id, lane from stdin) select * from a order by x",
+    "expect": "same"
+  },
+  {
+    "name": "with-a-name-past-the-last-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with a(x, y, z) as (select id, lane from stdin) select z from a",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "with-and-an-alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with a as (select id from stdin) select b.id from a as b order by b.id",
+    "expect": "same"
+  },
+  {
+    "name": "with-under-its-name-after-an-alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with a as (select id from stdin) select a.id from a as b",
+    "expect": "same",
+    "error": "table-not-found"
+  },
+  {
+    "name": "with-under-its-name",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with a as (select id from stdin) select a.id, a.* from a order by a.id",
+    "expect": "same"
+  },
+  {
+    "name": "with-in-another-case",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with Ready as (select id from stdin) select READY.id from ready order by id",
+    "expect": "same"
+  },
+  {
+    "name": "with-that-no-query-reads",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with a as (select nope from stdin) select id from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "with-of-the-name-of-the-input",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with stdin as (select id as k from stdin) select k from stdin order by k",
+    "expect": "same"
+  },
+  {
+    "name": "with-inside-a-query-in-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from (with a as (select id from stdin) select id from a) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "with-read-by-a-query-in-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with a as (select id, lane from stdin) select id from (select id from a where lane = 'done') order by id",
+    "expect": "same"
+  },
+  {
+    "name": "with-that-reads-a-later-one",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with a as (select * from b), b as (select id from stdin) select * from a",
+    "expect": "same",
+    "error": "table-not-found"
+  },
+  {
+    "name": "with-one-name-twice",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with a as (select id from stdin), a as (select lane from stdin) select * from a",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "with-not-materialized",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with a as not materialized (select id from stdin) select id from a order by id",
+    "expect": "same"
+  },
+  {
+    "name": "with-materialized",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with a as materialized (select id from stdin) select id from a order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "with-recursive",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with recursive a as (select id from stdin) select id from a order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "with-is-computed-as-a-query-in-from",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "with a as (select v::int as n, kind from stdin) select n from a where kind = 'port' order by n",
+    "expect": "same"
+  },
+  {
+    "name": "with-a-column-that-is-not-used",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "kind": "port"
+      }
+    ],
+    "sql": "with a as (select v::int as n, kind from stdin) select kind from a order by kind",
+    "expect": "same"
+  },
+  {
+    "name": "with-groups",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with per as (select lane, count(*) as n from stdin group by lane) select lane from per where n = 1 order by lane",
+    "expect": "same"
+  }
+]

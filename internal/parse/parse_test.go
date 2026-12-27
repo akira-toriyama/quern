@@ -243,6 +243,13 @@ func TestParse_Trees(t *testing.T) {
 		{"offset and limit", "from stdin offset 2 rows limit 5", "select * | from stdin | limit 5 | offset 2"},
 		{"limit all", "from stdin limit all", "select * | from stdin"},
 		{"everything", "select id, facet.w as w from stdin where done order by id limit 1 offset 2;", "select id, facet.w as w | from stdin | where done | order id | limit 1 | offset 2"},
+		{"a query in from", "select id from (select id, n from stdin where n > 1) where id = 'a'", "select id | from [ select id, n | from stdin | where (> n 1) ] | where (= id 'a')"},
+		{"a query in from with an alias", "select t.id from (from stdin) t, unnest(t.tags) as u(tag) limit 2", "select t.id | from [ select * | from stdin ] as t | unnest t.tags as u (tag) | limit 2"},
+		{"the names of its columns", `select a from (select id, n from stdin) as t(a, "b")`, `select a | from [ select id, n | from stdin ] as t (a."b")`},
+		{"a query in a query in from", "from (select * from (select id from stdin limit 3) as s order by id) limit 1", "select * | from [ select * | from [ select id | from stdin | limit 3 ] as s | order id ] | limit 1"},
+		{"with", "with a as (select id from stdin), b(x) as not materialized (select id from a) select x from b order by x;", "with a [ select id | from stdin ] | with b (x) [ select id | from a ] | select x | from b | order x"},
+		{"with in a query in from", "select * from (with a as (from stdin) select id from a)", "select * | from [ with a [ select * | from stdin ] | select id | from a ]"},
+		{"with and a comma at its end", "with a as (from stdin), select id from a", "with a [ select * | from stdin ] | select id | from a"},
 
 		{"group by", "select lane, count(*) from stdin group by lane, lower(id), 2", "select lane, (call count *) | from stdin | group lane, (call lower id), 2"},
 		{"group by all", "select lane, count(*) from stdin group by all order by 1", "select lane, (call count *) | from stdin | group all | order 1"},
@@ -609,6 +616,12 @@ func TestParse_WrongSQL(t *testing.T) {
 		{"select id from stdin where n = «$1»", "a parameter ($1) has no value: write the value itself", ""},
 		{"select id from stdin where n = «$n»", "a parameter ($n) has no value: write the value itself", ""},
 		{"select id from stdin where n = 1 «where» n = 2", "the query has WHERE twice: join the conditions with AND", ""},
+		{"select id from (select id from stdin where n = 1 «where» n = 2)", "the query has WHERE twice: join the conditions with AND", ""},
+		{"select id from «(»select id from stdin", "the ( that opens at `(select id from stdi…` is never closed: add the ) that closes it", ""},
+		{"select id from («select»)", "SELECT names no column", "select id from (select *)"},
+		{"with a as (select id from stdin), «A» as (select n from stdin) select * from a", "WITH names the query A twice: give each one a name of its own", ""},
+		{"with a («select» id from stdin) select * from a", "expected the name of the column after `a (`, found `select`", ""},
+		{"with a as «select» id from stdin", "expected the query in parentheses after AS, found `select`", ""},
 		{"select id from stdin order «id»", "expected BY after ORDER, found `id`", ""},
 		{"select id from stdin order by«»", "the query ends after `order by`: expected a column or a value. A shell variable that is empty or not set leaves a query like this", ""},
 		{"select id from stdin order by id desc «asc»", "expected a comma, ASC, DESC or the next clause after `id desc`, found `asc`", ""},
@@ -770,9 +783,11 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		{"select id from stdin where n = «(»select max(n) from stdin)", "quern cannot run a query inside a query", ""},
 		{"select id from stdin where id in «(»select id from other)", "quern cannot run a query inside a query", ""},
 		{"select id from stdin where «exists» (select 1)", "quern cannot run a query inside a query (EXISTS)", ""},
-		{"select id from «(»select id from stdin)", "quern cannot run a query inside a query", ""},
 		{"select id from «(»stdin join other)", "quern cannot read a table in parentheses", ""},
-		{"«with» t as (select 1) select * from t", "quern cannot define a query for later use (WITH)", ""},
+		{"with «recursive» t as (select id from stdin) select * from t", "quern cannot run a query that reads its own rows (WITH RECURSIVE)", "with t as (select id from stdin) select * from t"},
+		{"select id from «(»(select id from stdin)) as t", "quern cannot read a query in two pairs of parentheses", ""},
+		{"with t as «materialized» (select id from stdin) select * from t", "quern cannot keep the rows of a query of WITH (MATERIALIZED)", "with t as (select id from stdin) select * from t"},
+		{"select id from (select id from stdin «union» select id from stdin)", "quern cannot combine two queries (UNION)", ""},
 		{"select id, row_number() «over» (order by n) from stdin", "quern cannot compare a row with the rows around it (OVER)", ""},
 		{"select id from stdin «window» w as (order by n)", "quern cannot compare a row with the rows around it (WINDOW)", ""},
 		{"select id from stdin «qualify» true", "quern cannot compare a row with the rows around it (QUALIFY)", ""},
@@ -782,7 +797,8 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		{"select id from stdin, «other»", "quern cannot read a second table in FROM", ""},
 		{"select id from stdin, «lateral» (select 1)", "quern cannot run a query for each row (LATERAL)", ""},
 		{"select id from «range»(3)", "quern cannot call a function as the table (range)", ""},
-		{"select id from «(»values (1)) t(id)", "quern cannot run a query inside a query", ""},
+		{"with a as (select id from stdin) «update» a", "quern cannot run UPDATE", ""},
+		{"select id from («values» (1)) t(id)", "quern cannot read rows that the query itself has (VALUES)", ""},
 		{"select id from «stdin.range»(3)", "quern cannot call a function as the table", ""},
 		{"select range from «main.range»(3)", "quern cannot call a function as the table", ""},
 		{"select id from «'tasks.json'» where n = 1", "quern cannot open a file or a URL", `quern "select id from stdin where n = 1" < tasks.json`},
@@ -905,6 +921,16 @@ func TestParse_Depth(t *testing.T) {
 				t.Errorf("100000 levels: error %v, want one about the depth", err)
 			}
 		})
+	}
+	// DuckDB 2.0.1 runs 999 queries, one inside the other, and stops at 1000.
+	inside := func(n int) string {
+		return strings.Repeat("select id from (", n) + "select id from stdin" + strings.Repeat(")", n)
+	}
+	if _, err := Parse(inside(999)); err != nil {
+		t.Errorf("999 queries in FROM: %v", err)
+	}
+	if _, err := Parse(inside(100_000)); err == nil || !strings.Contains(err.Error(), "inside more than") {
+		t.Errorf("100000 queries in FROM: error %v, want one about the depth", err)
 	}
 	if _, err := Parse("from stdin where n = 1" + strings.Repeat(" or n = 1", 100_000)); err != nil {
 		t.Errorf("a chain of OR is no nesting: %v", err)

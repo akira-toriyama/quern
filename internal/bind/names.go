@@ -211,9 +211,10 @@ func (b *binder) wholeRow(table []ast.Ident) error {
 
 // schema returns the index in path of the table, if the names in front of it are
 // the ones that DuckDB gives to the database and the schema of a table, and
-// otherwise 0. A table with an alias has none.
+// otherwise 0. A table with an alias has none, and neither has the result of
+// another query.
 func (b *binder) schema(path []ast.Ident) int {
-	if b.table != b.src.Name {
+	if b.table != b.src.Name || b.derived {
 		return 0
 	}
 	is := func(i int, name string) bool { return i < len(path) && value.EqualName(path[i].Name, name) }

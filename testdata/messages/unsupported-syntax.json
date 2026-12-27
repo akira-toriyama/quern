@@ -86,51 +86,12 @@
   },
   "cases": [
     {
-      "name": "unnest-in-a-query",
-      "input": "envelope",
-      "sql": "select i.id as k from (select unnest(items) as i from stdin) where i.lane = 'ready'",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot run a query inside a query in this version: from stdin.items reads the elements of items as rows",
-        "hint": "select i.id as k from stdin.items as i where i.lane = 'ready'"
-      }
-    },
-    {
-      "name": "unnest-in-with",
-      "input": "envelope",
-      "sql": "with x as (select unnest(items) as i from stdin) select i.id from x order by i.id",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot define a query for later use (WITH) in this version: from stdin.items reads the elements of items as rows",
-        "hint": "select i.id from stdin.items as i order by i.id"
-      }
-    },
-    {
       "name": "unnest-and-lambda",
       "input": "envelope",
       "sql": "select p.id from stdin, unnest(items) as t(p) where len(list_filter(p.parts, x -> x.sku = 'a')) > 0",
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern cannot run an expression for each element of a list (x -> …) in this version: 'bug' = any(json_extract_string(labels, '$[*].name')) tells whether an object in the list labels has the name bug, and 'web' = any(tags) whether a list of texts has web. For anything else, use jq or DuckDB"
-      }
-    },
-    {
-      "name": "unnest-and-group",
-      "input": "envelope",
-      "sql": "select p.lane, count(*) as n from (select unnest(items) as p from stdin) group by p.lane",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot run a query inside a query in this version: from stdin.items reads the elements of items as rows",
-        "hint": "select p.lane, count(*) as n from stdin.items as p group by p.lane"
-      }
-    },
-    {
-      "name": "unnest-of-texts",
-      "input": "tasks",
-      "sql": "select t, id from (select unnest(tags) as t from stdin)",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot run a query inside a query in this version: from stdin.tags reads the elements of tags as rows, but without what is around them, and this query also uses id. For both, use jq or DuckDB"
       }
     },
     {
@@ -251,19 +212,6 @@
       }
     },
     {
-      "name": "query-in-from",
-      "input": "tasks",
-      "sql": "select id from (select id, lane from stdin where n > 1) where lane = 'ready'",
-      "pipe": [
-        "select id, lane from stdin where n > 1",
-        "select id from stdin where lane = 'ready'"
-      ],
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot run a query inside a query in this version: run the inner query first, and the outer one on its result: quern --json \"select id, lane from stdin where n > 1\" < input.json | quern \"select id from stdin where lane = 'ready'\""
-      }
-    },
-    {
       "name": "query-in-in",
       "input": "tasks",
       "sql": "select id from stdin where id in (select id from stdin where n > 2)",
@@ -296,7 +244,7 @@
       "sql": "select column_name from (describe stdin)",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot run a query inside a query in this version: run the inner query first, and the outer one on its result. After that, quern cannot describe a table (DESCRIBE) in this version: quern --describe lists every column and every place inside one, with its type and its values"
+        "message": "quern cannot describe a table (DESCRIBE) in this version: quern --describe lists every column and every place inside one, with its type and its values"
       }
     },
     {
@@ -305,7 +253,7 @@
       "sql": "select id, (select list(column_name) from (describe stdin)) as keys from stdin",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot run a query inside a query in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). After that, quern cannot run a query inside a query in this version: run the inner query first, and the outer one on its result. After that, quern cannot describe a table (DESCRIBE) in this version: quern --describe lists every column and every place inside one, with its type and its values. If the inner query needs the rows of the outer one, use jq or DuckDB"
+        "message": "quern cannot run a query inside a query in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). After that, quern cannot describe a table (DESCRIBE) in this version: quern --describe lists every column and every place inside one, with its type and its values. If the inner query needs the rows of the outer one, use jq or DuckDB"
       }
     },
     {
@@ -323,7 +271,7 @@
       "sql": "select id from stdin where exists (select 1 from (describe stdin))",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot run a query inside a query (EXISTS) in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). After that, quern cannot run a query inside a query in this version: run the inner query first, and the outer one on its result. After that, quern cannot describe a table (DESCRIBE) in this version: quern --describe lists every column and every place inside one, with its type and its values. If the inner query needs the rows of the outer one, use jq or DuckDB"
+        "message": "quern cannot run a query inside a query (EXISTS) in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). After that, quern cannot describe a table (DESCRIBE) in this version: quern --describe lists every column and every place inside one, with its type and its values. If the inner query needs the rows of the outer one, use jq or DuckDB"
       }
     },
     {
@@ -1253,6 +1201,62 @@
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern cannot convert a VARCHAR to VARCHAR[] in this version: use jq or DuckDB"
+      }
+    },
+    {
+      "name": "with-recursive",
+      "input": "tasks",
+      "sql": "with recursive t as (select id from stdin) select id from t",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query that reads its own rows (WITH RECURSIVE) in this version: a query of WITH that reads only the input and the queries before it runs without the word",
+        "hint": "with t as (select id from stdin) select id from t"
+      }
+    },
+    {
+      "name": "with-materialized",
+      "input": "tasks",
+      "sql": "with t as materialized (select id from stdin) select id from t",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot keep the rows of a query of WITH (MATERIALIZED) in this version: write the query without the word",
+        "hint": "with t as (select id from stdin) select id from t"
+      }
+    },
+    {
+      "name": "query-in-two-parentheses",
+      "input": "tasks",
+      "sql": "select id from ((select id from stdin))",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read a query in two pairs of parentheses in this version: write one pair, as in from (select id from stdin)"
+      }
+    },
+    {
+      "name": "names-after-a-query-of-with",
+      "input": "tasks",
+      "sql": "with a as (select id, lane from stdin) select x from a as b(x, y)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot rename the columns of a table after its alias in this version: give each column its new name in the select list, as in select id as key"
+      }
+    },
+    {
+      "name": "with-recursive-that-reads-itself",
+      "input": "tasks",
+      "sql": "with recursive t as (select id from stdin union all select id from t) select id from t",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query that reads its own rows (WITH RECURSIVE) in this version: a query of WITH that reads only the input and the queries before it runs without the word. After that, quern cannot combine two queries (UNION) in this version: run each query by itself"
+      }
+    },
+    {
+      "name": "with-recursive-that-names-itself",
+      "input": "tasks",
+      "sql": "with recursive t as (select id from t) select id from t",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query that reads its own rows (WITH RECURSIVE) in this version: a query of WITH that reads only the input and the queries before it runs without the word. After that, table \"t\" not found: the input is the table stdin"
       }
     }
   ]

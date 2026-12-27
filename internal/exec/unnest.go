@@ -81,7 +81,8 @@ func (r *run) unnest(n *plan.Unnest) (rows, error) {
 }
 
 // inputRow returns the row of the input that row at of r.in came from: at
-// itself, unless an UNNEST of FROM made the rows.
+// itself, unless an UNNEST of FROM or a query in FROM made the rows. The input
+// is what r.of names.
 func (r *run) inputRow(at int) int {
 	if r.base == nil {
 		return at
@@ -89,8 +90,13 @@ func (r *run) inputRow(at int) int {
 	return r.base[at]
 }
 
+// rowName names row at of r.in in a message: "row 3 of the input".
+func (r *run) rowName(at int) string {
+	return "row " + itoa(r.inputRow(at)+1) + " of " + r.of
+}
+
 // isFrom reports whether the rows of n are those of the tables of FROM: the
-// Scan, or an UNNEST of FROM over it.
+// Scan, or an UNNEST of FROM over it. The Scan can be the rows of another query.
 func isFrom(n plan.Node) bool {
 	for {
 		switch x := n.(type) {
