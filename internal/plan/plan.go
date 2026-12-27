@@ -108,11 +108,18 @@ type Unnest struct {
 // A Filter over an Aggregate is the rest of HAVING, with Having set. The sides
 // of its ANDs are in an order close to the one in which DuckDB tests them, which
 // the binder describes, and the first one that is not true drops the group.
+//
+// Also are computed for each row that passes, and nothing reads their values.
+// They are the queries inside the select list of a query in FROM, whose list the
+// outer query computes where it uses it (Scan.Whole): DuckDB computes such a
+// query for each row that the WHERE keeps, also where the outer query reads no
+// value of it, and an error in it stops the query.
 type Filter struct {
 	Input   Node
 	Cond    Expr
 	Grouped Expr
 	Having  bool
+	Also    []Expr
 }
 
 // Aggregate makes one row for each group of the rows of its input: the rows for
@@ -506,6 +513,35 @@ type Call struct {
 	Args []Expr
 }
 
+// Subquery is a query inside an expression that reads lists of the row around
+// it: `exists (select … from unnest(tags) as t …)`, or a query in the place of a
+// value, as in `(select t.v from unnest(items) as t where t.k = 'x')`.
+//
+// Root is the plan of the query. Its leaf is a Scan without From, of one row:
+// the values of Outer, each computed over the row around it. Those are the
+// columns of that row that the query reads, or what it reads of them, and the
+// Unnests of its FROM stand over that Scan.
+//
+// Exists says that the value is whether the query has a row. Root then computes
+// nothing of the select list, as in DuckDB. Otherwise the value is that of the
+// one column of the one row of the query: NULL if it has no row, and an error if
+// it has more than one, as in DuckDB 2.0.1.
+//
+// Column is the item of the select list as the query has it, for the message
+// about more than one row.
+//
+// DuckDB computes such a query for every row that reaches the operator it
+// stands in, and not only where the expression around it needs its value
+// (exec).
+type Subquery struct {
+	Span   diag.Span
+	Exists bool
+	Outer  []Expr
+	Root   Node
+	Typ    value.Type
+	Column string
+}
+
 // Type returns the column's type.
 func (e *Column) Type() value.Type { return e.Typ }
 
@@ -550,6 +586,9 @@ func (*EqualsAny) Type() value.Type { return value.BooleanType }
 
 // Type returns the type the bound function returns.
 func (e *Call) Type() value.Type { return e.Impl.Result }
+
+// Type returns BOOLEAN for EXISTS, and else the type of the column of the query.
+func (e *Subquery) Type() value.Type { return e.Typ }
 
 // Pos returns the expression's span.
 func (e *Column) Pos() diag.Span { return e.Span }
@@ -596,6 +635,9 @@ func (e *EqualsAny) Pos() diag.Span { return e.Span }
 // Pos returns the expression's span.
 func (e *Call) Pos() diag.Span { return e.Span }
 
+// Pos returns the expression's span.
+func (e *Subquery) Pos() diag.Span { return e.Span }
+
 func (*Column) expr()    {}
 func (*Const) expr()     {}
 func (*Field) expr()     {}
@@ -611,3 +653,4 @@ func (*Like) expr()      {}
 func (*IsBool) expr()    {}
 func (*EqualsAny) expr() {}
 func (*Call) expr()      {}
+func (*Subquery) expr()  {}

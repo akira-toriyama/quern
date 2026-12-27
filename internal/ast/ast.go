@@ -12,8 +12,9 @@
 // column or a table, which type a number has and whether a function exists are
 // the binder's questions. The nodes are the ones that the stages of quern's
 // SQL need so far (select, where, group by, having, order by, limit, unnest as
-// a table of FROM, and a query in FROM or in WITH); a later stage adds its own.
-// A call of unnest in the select list is a Call like any other.
+// a table of FROM, a query in FROM or in WITH, and a query inside an expression
+// that reads the lists of a row); a later stage adds its own. A call of unnest
+// in the select list is a Call like any other.
 //
 // A query that stands inside another one is a Query of its own, with the same
 // Text, so its spans count in the whole SQL too.
@@ -22,8 +23,8 @@ package ast
 import "github.com/akira-toriyama/quern/internal/diag"
 
 // Query is one SELECT statement: the one that came in, or one that stands
-// inside it, in FROM or in WITH. The Span of an inner one leaves out the
-// parentheses around it.
+// inside it, in FROM, in WITH or in an expression (Subquery). The Span of an
+// inner one leaves out the parentheses around it.
 type Query struct {
 	Span diag.Span
 	// Text is the SQL as given. Every Span in the tree indexes into it.
@@ -38,7 +39,8 @@ type Query struct {
 	Distinct bool
 	// From is the one table the query reads, or nil when FROM is absent: the
 	// input, a query of WITH, or a query in parentheses. Unnests are the lists
-	// that FROM opens after it, in their order.
+	// that FROM opens after it, in their order. A query of a Subquery has no
+	// From, and its FROM starts with the first of the Unnests.
 	From    *TableRef
 	Unnests []*Unnest
 	// Where is the condition after WHERE, or nil.
@@ -391,8 +393,22 @@ type Call struct {
 	ArgsEnd  int
 }
 
+// Subquery is a query inside an expression whose FROM opens lists of the row
+// around it, and reads no table: `exists (select 1 from unnest(tags) as t where
+// t = 'a')`, or `(select t.v from unnest(items) as t where t.k = 'x')` in the
+// place of a value. Exists says that it was written EXISTS, and NOT EXISTS is a
+// Unary around it. The Span holds the parentheses and EXISTS.
+type Subquery struct {
+	Span   diag.Span
+	Query  *Query
+	Exists bool
+}
+
 // Pos returns the node's span.
 func (n *Star) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
+func (n *Subquery) Pos() diag.Span { return n.Span }
 
 // Pos returns the node's span.
 func (n *ColumnRef) Pos() diag.Span { return n.Span }
@@ -459,3 +475,4 @@ func (*InText) expr()    {}
 func (*EqualsAny) expr() {}
 func (*Cast) expr()      {}
 func (*Call) expr()      {}
+func (*Subquery) expr()  {}

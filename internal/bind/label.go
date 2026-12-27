@@ -1,6 +1,7 @@
 package bind
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/quern/internal/ast"
@@ -109,6 +110,142 @@ func (p *printer) expr(e ast.Expr) {
 	case *ast.InList:
 		// DuckDB names it as the call that it is.
 		p.write(choose(e.Not, "(NOT ", ""), "contains(", e.List, ", ", e.X, ")", choose(e.Not, ")", ""))
+	case *ast.Subquery:
+		p.write(choose(e.Exists, "EXISTS(", "("))
+		p.query(e.Query)
+		p.write(")")
+	}
+}
+
+// query writes a query inside an expression as DuckDB 2.0.1 does: SELECT first,
+// keywords in capitals, and the operators as expr writes them.
+func (p *printer) query(q *ast.Query) {
+	p.write("SELECT ", choose(q.Distinct, "DISTINCT ", ""))
+	for i, item := range q.Select {
+		if i > 0 {
+			p.write(", ")
+		}
+		p.item(item)
+	}
+	if len(q.Unnests) > 0 {
+		p.write(" FROM ")
+		p.tables(q.Unnests)
+	}
+	if q.Where != nil {
+		p.write(" WHERE ", q.Where)
+	}
+	if q.GroupByAll {
+		p.write(" GROUP BY ALL")
+	} else if len(q.GroupBy) > 0 {
+		p.write(" GROUP BY ", q.GroupBy)
+	}
+	if q.Having != nil {
+		p.write(" HAVING ", q.Having)
+	}
+	for i, o := range q.OrderBy {
+		p.write(choose(i == 0, " ORDER BY ", ", "))
+		if _, all := o.Expr.(*ast.Star); all {
+			p.write("COLUMNS(*)")
+		} else {
+			p.write(o.Expr)
+		}
+		p.write(choose(o.Desc, " DESC", ""), choose(o.Asc, " ASC", ""),
+			choose(o.Nulls == ast.NullsFirst, " NULLS FIRST", ""), choose(o.Nulls == ast.NullsLast, " NULLS LAST", ""))
+	}
+	if q.Limit != nil {
+		p.write(" LIMIT ", q.Limit)
+	}
+	if q.Offset != nil {
+		p.write(" OFFSET ", q.Offset)
+	}
+}
+
+// item writes an entry of a select list.
+func (p *printer) item(item ast.SelectItem) {
+	if star, ok := item.Expr.(*ast.Star); ok {
+		if star.Table != nil {
+			p.write(keyword.Quote(star.Table.Name), ".")
+		}
+		p.write("*")
+		for i, ex := range star.Exclude {
+			p.write(choose(i == 0, " EXCLUDE (", ", "), ex)
+		}
+		if len(star.Exclude) > 0 {
+			p.write(")")
+		}
+	} else {
+		p.write(item.Expr)
+	}
+	if item.Alias != nil {
+		p.write(" AS ", keyword.Quote(item.Alias.Name))
+	}
+}
+
+// tables writes the UNNESTs of a FROM. DuckDB writes a comma as " , ", and each
+// join in parentheses, with its ON. A join binds closer than a comma, so the
+// commas part the tables into runs, each of which is the joins of its tables, the
+// first one innermost.
+func (p *printer) tables(unnests []*ast.Unnest) {
+	var run []*ast.Unnest
+	flush := func() {
+		for range len(run) - 1 {
+			p.write("(")
+		}
+		for i, u := range run {
+			if i > 0 {
+				join, on := p.join(run[i-1], u)
+				p.write(" ", join, " ")
+				p.unnest(u)
+				p.write(choose(on, " ON (true)", ""), ")")
+				continue
+			}
+			p.unnest(u)
+		}
+		run = run[:0]
+	}
+	for i, u := range unnests {
+		if i > 0 {
+			if join, _ := p.join(unnests[i-1], u); join == "," {
+				flush()
+				p.write(" , ")
+			}
+		}
+		run = append(run, u)
+	}
+	flush()
+}
+
+// join returns how u is joined to the table before it, as DuckDB writes it, and
+// whether the join has an ON: the text between the two.
+func (p *printer) join(before, u *ast.Unnest) (join string, on bool) {
+	between := lower(p.sql[before.Span.End():u.Span.Offset])
+	if comma := strings.LastIndexByte(between, ','); comma >= 0 {
+		// The ON TRUE of the table before it stands in front of the comma.
+		between = between[comma:]
+	}
+	words := strings.Fields(between)
+	switch {
+	case u.Left:
+		return "LEFT JOIN", true
+	case slices.Contains(words, "cross"):
+		return "CROSS JOIN", false
+	case slices.Contains(words, "join"):
+		return "INNER JOIN", true
+	}
+	return ",", false
+}
+
+// unnest writes an UNNEST of FROM, with its alias and the names of its columns.
+func (p *printer) unnest(u *ast.Unnest) {
+	p.write("unnest(", u.List, ")")
+	if u.Alias != nil {
+		p.write(" AS ", keyword.Quote(u.Alias.Name))
+	}
+	for i, c := range u.Columns {
+		p.write(choose(i == 0, "(", ", "), keyword.Quote(c.Name))
+	}
+	if len(u.Columns) > 0 {
+		p.write(")")
 	}
 }
 

@@ -45,6 +45,11 @@ import (
 //   - Any other inner query keeps its list, and a column of it that the outer
 //     query does not read is NULL in the place of its expression, unless the
 //     inner query is SELECT DISTINCT, which compares every column.
+//
+// A query inside an item of the list is the exception: DuckDB computes it for
+// each row that reaches the list, also where the outer query reads none of its
+// values. After the outer WHERE, so the outer query takes it (plan.Filter.Also)
+// only if it has a WHERE; else the inner query computes its list.
 
 // unnamed is the name that DuckDB gives a query in FROM without an alias.
 const unnamed = "unnamed_subquery"
@@ -96,14 +101,14 @@ func Base(q *ast.Query) *ast.Query {
 // bindQuery binds q, and first the query that is its table, if it has one.
 func bindQuery(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (*level, error) {
 	if q.From == nil {
-		return nil, checkShape(q, src)
+		return nil, checkShape(q, src, funcs)
 	}
 	visible = slices.Concat(visible, q.With)
 	b := &binder{query: q, sql: q.Text, funcs: funcs}
 	inner, scope, with := tableQuery(q, visible)
 	var in *level
 	if inner == nil {
-		if err := checkShape(q, src); err != nil {
+		if err := checkShape(q, src, funcs); err != nil {
 			return nil, withQueries(err, visible)
 		}
 		b.src, b.table, b.from = src, src.Name, src.Name
@@ -211,7 +216,14 @@ func (b *binder) joined(root plan.Node, in *level) {
 	if list == nil {
 		return
 	}
-	if last && filtersOnly(list.Input) {
+	var inside []plan.Expr
+	for _, item := range list.Items {
+		if hasSubquery(item.Expr) {
+			inside = append(inside, item.Expr)
+		}
+	}
+	where := whereFilter(root)
+	if last && filtersOnly(list.Input) && (inside == nil || where != nil) {
 		shift := len(list.Input.Columns()) - width
 		used := make([]bool, width)
 		changed := map[plan.Expr]plan.Expr{}
@@ -243,6 +255,9 @@ func (b *binder) joined(root plan.Node, in *level) {
 			return out
 		}
 		overRows(root, change)
+		if inside != nil {
+			where.Also = append(where.Also, inside...)
+		}
 		// What is left of the select list of the inner query says what the outer
 		// one reads of its rows (plan.Scan.Whole).
 		for i, item := range list.Items {
@@ -270,11 +285,40 @@ func (b *binder) joined(root plan.Node, in *level) {
 	}
 	overRows(root, see)
 	for i, item := range list.Items {
-		if !used[i] {
+		// A query inside an item is computed for each row, as in DuckDB.
+		if !used[i] && !hasSubquery(item.Expr) {
 			list.Items[i].Expr = null(item.Expr.Pos(), item.Expr.Type())
 		}
 	}
 	unusedCalls(list)
+}
+
+// whereFilter returns the WHERE of the plan root of a query: the Filter over the
+// tables of FROM. It is nil if the query has none.
+func whereFilter(root plan.Node) *plan.Filter {
+	for n := root; ; {
+		switch x := n.(type) {
+		case *plan.Filter:
+			if filtersOnly(x) {
+				return x
+			}
+			n = x.Input
+		case *plan.Limit:
+			n = x.Input
+		case *plan.Project:
+			n = x.Input
+		case *plan.Sort:
+			n = x.Input
+		case *plan.DistinctRows:
+			n = x.Input
+		case *plan.Aggregate:
+			n = x.Input
+		case *plan.Unnest:
+			n = x.Input
+		default:
+			return nil
+		}
+	}
 }
 
 // unusedCalls takes the arguments from the calls of aggregates that nothing
@@ -405,6 +449,9 @@ func overRows(n plan.Node, change func(plan.Expr) plan.Expr) (groups bool) {
 		if n.Grouped != nil {
 			n.Grouped = change(n.Grouped)
 		}
+		for i, x := range n.Also {
+			n.Also[i] = change(x)
+		}
 	case *plan.Aggregate:
 		overRows(n.Input, change)
 		for i, group := range n.Groups {
@@ -524,6 +571,11 @@ func rebuilt(e plan.Expr, change func(plan.Expr) plan.Expr) plan.Expr {
 	case *plan.Call:
 		out := *e
 		out.Args = all(e.Args)
+		return &out
+	case *plan.Subquery:
+		// Its plan reads its own rows, and Outer what it reads of this one.
+		out := *e
+		out.Outer = all(e.Outer)
 		return &out
 	}
 	return e

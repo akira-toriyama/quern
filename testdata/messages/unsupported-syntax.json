@@ -217,7 +217,7 @@
       "sql": "select id from stdin where id in (select id from stdin where n > 2)",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot run a query inside a query in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). If it needs the rows of the outer one, use jq or DuckDB"
+        "message": "quern cannot run a query inside a query in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). If it needs the row of the outer one, quern runs one that reads the lists of that row, as in exists (select 1 from unnest(tags) as t where t = 'a'). For anything else, use jq or DuckDB"
       }
     },
     {
@@ -226,7 +226,7 @@
       "sql": "select id from stdin where exists (select 1)",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot run a query inside a query (EXISTS) in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). If it needs the rows of the outer one, use jq or DuckDB"
+        "message": "quern cannot run a query inside a query (EXISTS) in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). If it needs the row of the outer one, quern runs one that reads the lists of that row, as in exists (select 1 from unnest(tags) as t where t = 'a'). For anything else, use jq or DuckDB"
       }
     },
     {
@@ -253,7 +253,7 @@
       "sql": "select id, (select list(column_name) from (describe stdin)) as keys from stdin",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot run a query inside a query in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). After that, quern cannot describe a table (DESCRIBE) in this version: quern --describe lists every column and every place inside one, with its type and its values. If the inner query needs the rows of the outer one, use jq or DuckDB"
+        "message": "quern cannot run a query inside a query in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). After that, quern cannot describe a table (DESCRIBE) in this version: quern --describe lists every column and every place inside one, with its type and its values. If the inner query needs the row of the outer one, quern runs one that reads the lists of that row, as in exists (select 1 from unnest(tags) as t where t = 'a'). For anything else, use jq or DuckDB"
       }
     },
     {
@@ -262,7 +262,7 @@
       "sql": "select id from stdin where id in (select lane || title from stdin)",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot run a query inside a query in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). After that, quern cannot join texts with || in this version: concat(a, b) joins texts, but leaves out a NULL where || gives NULL. With it: select concat(lane, title) from stdin. If the inner query needs the rows of the outer one, use jq or DuckDB"
+        "message": "quern cannot run a query inside a query in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). After that, quern cannot join texts with || in this version: concat(a, b) joins texts, but leaves out a NULL where || gives NULL. With it: select concat(lane, title) from stdin. If the inner query needs the row of the outer one, quern runs one that reads the lists of that row, as in exists (select 1 from unnest(tags) as t where t = 'a'). For anything else, use jq or DuckDB"
       }
     },
     {
@@ -271,7 +271,7 @@
       "sql": "select id from stdin where exists (select 1 from (describe stdin))",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot run a query inside a query (EXISTS) in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). After that, quern cannot describe a table (DESCRIBE) in this version: quern --describe lists every column and every place inside one, with its type and its values. If the inner query needs the rows of the outer one, use jq or DuckDB"
+        "message": "quern cannot run a query inside a query (EXISTS) in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). After that, quern cannot describe a table (DESCRIBE) in this version: quern --describe lists every column and every place inside one, with its type and its values. If the inner query needs the row of the outer one, quern runs one that reads the lists of that row, as in exists (select 1 from unnest(tags) as t where t = 'a'). For anything else, use jq or DuckDB"
       }
     },
     {
@@ -1257,6 +1257,91 @@
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern cannot run a query that reads its own rows (WITH RECURSIVE) in this version: a query of WITH that reads only the input and the queries before it runs without the word. After that, table \"t\" not found: the input is the table stdin"
+      }
+    },
+    {
+      "name": "a-query-inside-an-aggregate",
+      "input": "tasks",
+      "sql": "select count(*) filter (where exists (select 1 from unnest(tags) as t where t = 'web')) as n from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query inside an expression (EXISTS) in an aggregate in this version: compute it as a column of a query in FROM, and aggregate that column, as in select count(*) filter (where x) from (select exists (select 1 from unnest(tags) as t where t = 'web') as x from stdin)"
+      }
+    },
+    {
+      "name": "a-query-inside-beside-an-unnest",
+      "input": "tasks",
+      "sql": "select unnest(tags) as tag, (select count(*) from unnest(labels) as l) as n from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query inside an expression beside an unnest of the select list in this version: open the list in FROM, as in from stdin, unnest(tags) as t(tag)"
+      }
+    },
+    {
+      "name": "a-query-inside-a-query-that-groups",
+      "input": "tasks",
+      "sql": "select lane, count(*) as n from stdin group by lane having exists (select 1 from unnest(list(id)) as i)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query inside an expression (EXISTS) outside the WHERE of a query that groups in this version: compute it as a column of a query in FROM, and group the rows of that query"
+      }
+    },
+    {
+      "name": "a-query-inside-that-reads-the-input",
+      "input": "tasks",
+      "sql": "select id from stdin where exists (select 1 from stdin as s where s.n > 1)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query inside a query (EXISTS) in this version: run the inner query first, and write its result into the outer one, as in id in ('a', 'b'). If it needs the row of the outer one, quern runs one that reads the lists of that row, as in exists (select 1 from unnest(tags) as t where t = 'a'). For anything else, use jq or DuckDB"
+      }
+    },
+    {
+      "name": "a-query-inside-in-the-list-of-an-unnest",
+      "input": "tasks",
+      "sql": "select id, t from stdin, unnest((select list(x) from unnest(tags) as x)) as u(t)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query inside an expression in the list of an unnest in this version: open the lists in FROM one after another, as in from stdin, unnest(lists) as o(list), unnest(list) as t(x), and test the elements in WHERE"
+      }
+    },
+    {
+      "name": "a-query-without-from",
+      "input": "tasks",
+      "sql": "select 1 as a, 'fix' like 'f%' as b",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query without FROM in this version: the input is the table stdin",
+        "hint": "select 1 as a, 'fix' like 'f%' as b from stdin limit 1"
+      }
+    },
+    {
+      "name": "a-query-without-from-in-from",
+      "input": "tasks",
+      "sql": "select a from (select 1 as a) where a > 0",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query without FROM in this version: the input is the table stdin",
+        "hint": "select a from (select 1 as a from stdin limit 1) where a > 0"
+      }
+    },
+    {
+      "name": "a-query-without-from-that-reads-a-column",
+      "input": "tasks",
+      "sql": "select id, lane",
+      "not_in_duckdb": "DuckDB stops it too: it reads columns, and has no table to read them of",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query without FROM in this version: the input is the table stdin",
+        "hint": "select id, lane from stdin"
+      }
+    },
+    {
+      "name": "a-query-without-from-that-aggregates",
+      "input": "tasks",
+      "sql": "select count(*) as n",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query without FROM in this version: the input is the table stdin"
       }
     }
   ]

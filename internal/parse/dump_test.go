@@ -211,6 +211,11 @@ func dumpExpr(x ast.Expr) string {
 			out = "(filter " + out + " " + dumpExpr(n.Filter) + ")"
 		}
 		return out
+	case *ast.Subquery:
+		if n.Exists {
+			return "(exists [ " + dump(n.Query) + " ])"
+		}
+		return "[ " + dump(n.Query) + " ]"
 	}
 	return fmt.Sprintf("<%T>", x)
 }

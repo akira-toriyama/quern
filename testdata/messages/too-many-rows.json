@@ -1,0 +1,52 @@
+{
+  "inputs": {
+    "items": [
+      {
+        "id": "a",
+        "tags": [
+          "web"
+        ],
+        "labels": [
+          {
+            "name": "bug"
+          }
+        ]
+      },
+      {
+        "id": "b",
+        "tags": [
+          "web",
+          "cli"
+        ],
+        "labels": [
+          {
+            "name": "bug"
+          },
+          {
+            "name": "ux"
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "a-query-in-the-place-of-a-value",
+      "input": "items",
+      "sql": "select id, (select t from unnest(tags) as t) as tag from stdin",
+      "error": {
+        "kind": "too-many-rows",
+        "message": "row 2 of the input: the query in the place of a value gives 2 rows for this row, and it has to give one: keep one row with a condition or limit 1, or make one value of them with an aggregate, as in list(t)"
+      }
+    },
+    {
+      "name": "in-a-where",
+      "input": "items",
+      "sql": "select id from stdin where (select l.name from unnest(labels) as l) = 'bug'",
+      "error": {
+        "kind": "too-many-rows",
+        "message": "row 2 of the input: the query in the place of a value gives 2 rows for this row, and it has to give one: keep one row with a condition or limit 1, or make one value of them with an aggregate, as in list(l.name)"
+      }
+    }
+  ]
+}

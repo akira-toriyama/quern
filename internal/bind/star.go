@@ -15,6 +15,11 @@ import (
 func (b *binder) star(item ast.SelectItem, s *ast.Star) ([]plan.Item, error) {
 	var parent *plan.Column
 	members, lists := b.scan.Cols, b.lists
+	if b.outer != nil {
+		// The columns of the scan of a query inside an expression are what it reads
+		// of the row around it, and no table of its own.
+		members = nil
+	}
 	switch {
 	case s.Table == nil:
 	case b.isTable(*s.Table):

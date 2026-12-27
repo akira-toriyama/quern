@@ -45,12 +45,18 @@ func (p *parser) unnestTable() (*ast.Unnest, error) {
 	if p.accept("lateral") && !p.peek().is("unnest") {
 		return nil, cannot(lateral.span, "run a query for each row (LATERAL)", "it opens a list for each row with unnest, as in from "+input+", unnest(tags) as t(tag). For a query there, "+elsewhere)
 	}
-	name := p.peek()
-	if !name.is("unnest") || !p.peekAt(1).isOp("(") {
+	if name := p.peek(); !name.is("unnest") || !p.peekAt(1).isOp("(") {
 		p.at, p.end = at, end
 		return nil, nil
 	}
-	p.next()
+	return p.unnest(join, left, on)
+}
+
+// unnest reads an UNNEST of FROM, which is next, from its name to its ON. join
+// is the first token of the join in front of it, which left and on describe:
+// none for the first table of FROM.
+func (p *parser) unnest(join token, left, on bool) (*ast.Unnest, error) {
+	name := p.next()
 	open := p.next()
 	u := &ast.Unnest{Left: left}
 	if empty := p.peek(); empty.isOp(")") {

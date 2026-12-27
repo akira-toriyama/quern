@@ -134,7 +134,10 @@ type run struct {
 	// listAbove says that the query above this one computes its select list
 	// (plan.Scan.Whole), so the notices about the items are those of that query.
 	listAbove bool
-	zone      *value.Zone
+	// inside says that the run is a query inside an expression of another run
+	// (subquery.go), whose row an error names: its own rows are not named.
+	inside bool
+	zone   *value.Zone
 	// matched is the number of rows before the outermost LIMIT, or -1.
 	matched int
 	limited *plan.Limit
@@ -225,6 +228,10 @@ func (r *run) filter(n *plan.Filter) (rows, error) {
 	if err != nil {
 		return rows{}, err
 	}
+	also, err := c.compileAll(n.Also...)
+	if err != nil {
+		return rows{}, err
+	}
 	cond := where
 	if n.Grouped != nil {
 		grouped, err := c.condition(n.Grouped)
@@ -241,6 +248,11 @@ func (r *run) filter(n *plan.Filter) (rows, error) {
 			return rows{}, r.inRow(err, in.input(i))
 		}
 		if !v.IsNull() && v.Bool() {
+			for _, eval := range also {
+				if _, err := eval(row); err != nil {
+					return rows{}, r.inRow(err, in.input(i))
+				}
+			}
 			kept = append(kept, i)
 			toGroup = append(toGroup, i)
 			passed++
@@ -442,7 +454,7 @@ func (r *run) inRow(err error, at int) error {
 		// that does not convert.
 		return de
 	}
-	if at == noRow {
+	if at == noRow || r.inside {
 		return de
 	}
 	located := *de

@@ -127,7 +127,10 @@ Decided on 2026-12-18.
 - Standard input is a table named `stdin`. The name also works in front of a column:
   `from stdin, unnest(stdin.repos)`.
 - `FROM` is required. If it were optional, `select 1` and a subquery without `FROM` would change meaning.
-- Another table name, or a missing `FROM`, is an error that shows how to fix the query.
+- Another table name, or a missing `FROM`, is an error that shows how to fix the query. For a missing `FROM`, the hint
+  adds `from stdin`, and also `limit 1` where the query reads no column: DuckDB computes such a query over one row.
+  A query that aggregates, groups or has a `LIMIT` of its own, or an input without rows, has no hint, because no query
+  over the input gives that answer (2026-12-27).
 - quern detects the same input shapes as DuckDB: a JSON array, newline-delimited JSON, and a single object. It also
   reads [arrays of objects one after another](duckdb-differences.md#d-016-arrays-of-objects-one-after-another-give-all-their-elements)
   as one table (2026-12-22).
@@ -184,6 +187,14 @@ v0.2.0 and stage 3 is v0.3.0. The order follows how often past `jq` expressions 
   drops. So a value that does not convert stops the query only where the result needs it.
   [The other forms](limits.md#a-query-in-a-query) are computed before the outer `WHERE`. `with recursive` and
   `as materialized` stop with `unsupported-syntax`.
+- A query inside an expression, `exists (select … from unnest(tags) …)` or `(select … from unnest(tags) …)`, reads the
+  lists of the row around it, and its other columns by their names, as in DuckDB (2026-12-27): a name of the inner
+  query comes first. Its `FROM` starts with an `unnest`; one that reads `stdin` stops with `unsupported-syntax`. It is
+  computed for each row that reaches the clause around it, also where `coalesce` or `or` has a value already or a
+  `LIMIT` drops the row, as DuckDB does: a second row in the place of a value stops the query with `too-many-rows`
+  there. `exists` computes no select list. In an aggregate, beside an `unnest` of the select list, in the list of an
+  `unnest`, and outside the `WHERE` of a query that groups, it stops with `unsupported-syntax`, which shows how to
+  compute it in a query in `FROM`.
 - The other way to write a lambda, `x -> …`, stops with a hint that shows `lambda x: …`.
 - A path such as `$.a[*].b` can have a `*`, and the result is then a list, as in DuckDB (2026-12-23). One that looks at
   every depth, `$..b`, stops with `unsupported-syntax`: searching JSON of an unknown shape stays with `jq`.
@@ -464,6 +475,7 @@ The list of kinds is closed. A new kind is added here in the same pull request a
 | `zero-index` | 2 | A place in a list or a text is written as `0` |
 | `value-not-in-schema` | 2 | A comparison uses a value that the schema does not list |
 | `conversion` | 2 | A value could not be converted to the type it needs |
+| `too-many-rows` | 2 | A query in the place of a value gave more than one row for a row of the query around it |
 | `input-parse` | 2 | The input is not valid JSON |
 | `input-too-large` | 2 | The values that the query uses, or their nesting, exceed a [limit](limits.md#input) |
 | `schema-parse` | 2 | The schema could not be read |
@@ -498,6 +510,9 @@ This list of kinds is closed too. The user set it to seven on 2026-12-23, and ad
 `single-object` was decided with them, and came with `count(*)` in [stage 2](#the-range-of-sql) (2026-12-27). A warning
 is for what most often leads to a wrong answer. The other surprises are errors, or are in [limits.md](limits.md) alone.
 `rows-dropped-by-unnest` was decided with them too, and came with `unnest` in stage 3 (2026-12-27).
+
+A query inside an expression has no warnings of its own: those of the query around it take its value as any other value
+of the row (2026-12-27).
 
 A query in `FROM` or in `WITH` has its own warnings, which come before those of the query around it (2026-12-27). Each
 is about the `WHERE` and the rows of its own query, and the line with the number of rows is about the outermost one. A

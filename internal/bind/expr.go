@@ -101,6 +101,8 @@ func (b *binder) operand(e ast.Expr) (plan.Expr, error) {
 		return b.cast(e)
 	case *ast.Call:
 		return b.call(e)
+	case *ast.Subquery:
+		return b.subquery(e)
 	}
 	return nil, cannot(e.Pos(), "run this expression", elsewhere)
 }
