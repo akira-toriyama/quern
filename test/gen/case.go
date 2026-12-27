@@ -85,7 +85,7 @@ func (c *Case) Failing() string {
 //     it for the rows that the unnest makes.
 //   - D-009 or D-010, only DuckDB: the conversion is in a side of HAVING that
 //     DuckDB computes before an unnest that it is given as unnest([])
-//     (havingBeforeTheUnnest). It refuses the query that quern runs.
+//     (havingBeforeTheEmpty). It refuses the query that quern runs.
 func (c *Case) listedStop(quern bool) string {
 	switch q := c.query; {
 	case quern && slices.Contains(c.failures(), inTheListWithItsValue):
@@ -98,8 +98,10 @@ func (c *Case) listedStop(quern bool) string {
 		return "D-049"
 	case !quern && q.beforeTheUnnest():
 		return "D-049"
-	case !quern && q.havingBeforeTheUnnest():
-		return q.from[0].call.diff
+	case !quern:
+		if empty := q.havingBeforeTheEmpty(); empty != nil {
+			return empty.call.diff
+		}
 	}
 	return ""
 }
@@ -137,18 +139,48 @@ func (q *query) beforeTheUnnest() bool {
 	})
 }
 
-// havingBeforeTheUnnest reports that a conversion fails in a side of HAVING that
-// reads keys of GROUP BY alone, where the only unnest of FROM is one that DuckDB
-// is given as unnest([]). DuckDB computes the side for each row of the input
-// before it. DuckDB 2.0.1 does not beside unnest(tags), nor beside two unnests,
-// and quern computes the side for the rows that the unnest makes.
-func (q *query) havingBeforeTheUnnest() bool {
-	if len(q.from) != 1 || !q.from[0].emptyInDuckDB() || q.from[0].join.outer() || len(q.group) == 0 {
-		return false
+// havingBeforeTheEmpty returns the unnest of FROM before which DuckDB computes a
+// side of HAVING with a conversion that fails, or nil. The side reads keys of
+// GROUP BY alone. The unnest is one that DuckDB is given as unnest([]) in a join
+// that is not outer (emptyAfterTheLists). quern makes no row there, so no group
+// to test the side for. DuckDB computes the side for each row that it makes
+// before that unnest: those that the last unnest of a list makes, or the rows of
+// the input if there is no such unnest (measured with DuckDB 2.0.1, with up to
+// three unnests in each order and join).
+func (q *query) havingBeforeTheEmpty() *opened {
+	empty := q.emptyAfterTheLists()
+	if empty == nil || len(q.group) == 0 {
+		return nil
 	}
-	return slices.ContainsFunc(sides(q.having), func(side *node) bool {
+	if !slices.ContainsFunc(sides(q.having), func(side *node) bool {
 		return q.readsKeysAlone(side) && !q.through(side, func(n *node) bool { return n.fails == "" })
-	})
+	}) {
+		return nil
+	}
+	return empty
+}
+
+// emptyAfterTheLists returns the first unnest of FROM that DuckDB is given as
+// unnest([]) in a join that is not outer, if after the last unnest of a list (one
+// that DuckDB is given as it is), or nil. DuckDB computes a filter on the keys of
+// the input as soon as the last unnest of a list makes its rows, which may be
+// below a later unnest([]). Of `, unnest(tags), unnest([])` it is the second:
+// DuckDB computes the filter for each element of tags. Of
+// `, unnest([]), unnest(tags)` it is none: DuckDB computes the filter after
+// unnest(tags), for no row.
+func (q *query) emptyAfterTheLists() *opened {
+	var empty *opened
+	for _, u := range q.from {
+		switch {
+		case !u.emptyInDuckDB():
+			if empty != nil {
+				return nil
+			}
+		case empty == nil && !u.join.outer():
+			empty = u
+		}
+	}
+	return empty
 }
 
 // emptyInDuckDB reports that DuckDB is given the unnest as unnest([]), for a

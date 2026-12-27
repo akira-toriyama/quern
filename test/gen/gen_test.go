@@ -581,8 +581,9 @@ func TestAsksAnAlias(t *testing.T) {
 
 // Only DuckDB stops at a conversion in a side of WHERE that it computes before the
 // last unnest of FROM (D-049), at one in a side of HAVING that it computes before
-// unnest([]) (D-010), and at one beside an AND of HAVING or between WHERE and
-// HAVING (D-029). The forms only close to those stay to fix.
+// unnest([]) after the last unnest of a list (D-010), and at one beside an AND of
+// HAVING or between WHERE and HAVING (D-029). The forms only close to those stay
+// to fix.
 func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 	truth := scalar(kBool)
 	place := func(form, key string, k kind) *node {
@@ -616,6 +617,8 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 	empty := &opened{call: call(scalar(kNull), "unnest({0})", nc).inDuckDB("D-010", "unnest([])"), elem: elem, table: "u", column: "elem"}
 	left := *empty
 	left.join = leftJoin
+	leftList := *before
+	leftList.join = leftJoin
 
 	cases := []struct {
 		name  string
@@ -638,7 +641,15 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 		{"HAVING reads a key beside unnest([])", nil, bad(id), []item{{expr: id}}, []*opened{empty}, "D-010"},
 		{"HAVING reads an item of a key beside unnest([])", nil, flag, []item{{expr: bad(id), alias: "flag"}}, []*opened{empty}, "D-010"},
 		{"HAVING reads a key beside an unnest of a list", nil, bad(id), []item{{expr: id}}, []*opened{unnest}, ""},
-		{"HAVING reads a key beside two unnests", nil, bad(id), []item{{expr: id}}, []*opened{before, empty}, ""},
+		{"HAVING reads a key beside unnest([]) after an unnest of a list", nil, bad(id), []item{{expr: id}}, []*opened{before, empty}, "D-010"},
+		{"HAVING reads a key beside unnest([]) after a left join of a list", nil, bad(id), []item{{expr: id}}, []*opened{&leftList, empty}, "D-010"},
+		{"HAVING reads a key beside unnest([]) after a left join of unnest([])", nil, bad(id), []item{{expr: id}}, []*opened{&left, empty}, "D-010"},
+		{"HAVING reads a key beside unnest([]) before a left join of unnest([])", nil, bad(id), []item{{expr: id}}, []*opened{empty, &left}, "D-010"},
+		{"HAVING reads a key beside unnest([]) before an unnest of a list", nil, bad(id), []item{{expr: id}}, []*opened{empty, before}, ""},
+		{"HAVING reads a key beside unnest([]) before a left join of a list", nil, bad(id), []item{{expr: id}}, []*opened{empty, &leftList}, ""},
+		{"HAVING reads a key beside unnest([]) between two unnests of a list", nil, bad(id), []item{{expr: id}}, []*opened{before, empty, unnest}, ""},
+		{"HAVING reads a key beside an unnest of a list between two unnest([])", nil, bad(id), []item{{expr: id}}, []*opened{empty, before, empty}, ""},
+		{"HAVING reads a key beside a left join of a list between two unnest([])", nil, bad(id), []item{{expr: id}}, []*opened{empty, &leftList, empty}, ""},
 		{"HAVING reads a key beside a left join of unnest([])", nil, bad(id), []item{{expr: id}}, []*opened{&left}, ""},
 		{"HAVING reads an aggregate beside unnest([])", nil, bad(biggest), []item{{expr: id}}, []*opened{empty}, ""},
 		{"HAVING reads a key beside a WHERE", is(id), bad(id), []item{{expr: id}}, nil, "D-029"},
