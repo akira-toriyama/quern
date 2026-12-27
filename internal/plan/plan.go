@@ -504,7 +504,9 @@ func (e *Field) Type() value.Type { return e.Typ }
 
 // Type returns the element's type.
 func (e *Element) Type() value.Type { return e.Typ }
-func (e *Slice) Type() value.Type   { return e.Typ }
+
+// Type returns the type of the list or the text that the slice is a part of.
+func (e *Slice) Type() value.Type { return e.Typ }
 
 // Type returns the type the cast converts to.
 func (e *Cast) Type() value.Type { return e.To }
@@ -547,7 +549,9 @@ func (e *Field) Pos() diag.Span { return e.Span }
 
 // Pos returns the expression's span.
 func (e *Element) Pos() diag.Span { return e.Span }
-func (e *Slice) Pos() diag.Span   { return e.Span }
+
+// Pos returns the expression's span.
+func (e *Slice) Pos() diag.Span { return e.Span }
 
 // Pos returns the expression's span.
 func (e *Cast) Pos() diag.Span { return e.Span }

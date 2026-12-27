@@ -465,11 +465,10 @@ func (p *parser) membership() (ast.Expr, error) {
 		p.depth -= links
 		switch {
 		case t.is("in"):
-			left := p.after(start)
 			if isNot {
 				p.next()
 			}
-			if x, err = p.in(start, left, x, isNot); err != nil {
+			if x, err = p.in(start, x, isNot); err != nil {
 				return nil, err
 			}
 		case !isNot && t.isOp("::"):
@@ -508,13 +507,8 @@ func (p *parser) membership() (ast.Expr, error) {
 }
 
 // in reads IN and the list in parentheses or the string after it. x started at
-// start, and left is its text. NOT is read already if isNot is set.
-func (p *parser) in(start int, left string, x ast.Expr, isNot bool) (ast.Expr, error) {
-	switch x.(type) {
-	case *ast.Literal, *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Call:
-	default:
-		left = "(" + left + ")"
-	}
+// start. NOT is read already if isNot is set.
+func (p *parser) in(start int, x ast.Expr, isNot bool) (ast.Expr, error) {
 	in, open := p.next(), p.peek()
 	switch {
 	case !open.isOp("("):

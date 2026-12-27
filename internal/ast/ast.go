@@ -373,8 +373,12 @@ func (n *ColumnRef) Pos() diag.Span { return n.Span }
 func (n *Field) Pos() diag.Span { return n.Span }
 
 // Pos returns the node's span.
-func (n *Index) Pos() diag.Span  { return n.Span }
-func (n *Slice) Pos() diag.Span  { return n.Span }
+func (n *Index) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
+func (n *Slice) Pos() diag.Span { return n.Span }
+
+// Pos returns the node's span.
 func (n *InList) Pos() diag.Span { return n.Span }
 
 // Pos returns the node's span.
