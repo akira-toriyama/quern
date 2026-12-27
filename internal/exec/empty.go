@@ -45,7 +45,7 @@ func empty(f *facts) []diag.Warning {
 // aggregates all rows and no row is left: the result still has its one row, so
 // the number of rows does not show it.
 func (f *facts) ofNoRows(out []diag.Warning) []diag.Warning {
-	if len(out) == 0 || f.agg == nil || len(f.agg.Groups) > 0 || len(f.agg.Calls) == 0 {
+	if len(out) == 0 || f.agg == nil || len(f.agg.Groups) > 0 || len(f.agg.Calls) == 0 || f.having != nil && f.havingKept == 0 {
 		return out
 	}
 	const most = 3

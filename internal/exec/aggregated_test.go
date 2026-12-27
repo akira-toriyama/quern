@@ -37,6 +37,9 @@ func TestAggregated_NoRowsLeft(t *testing.T) {
 			"lane = 'redy'", "No row matches lane = 'redy'. lane has 2 values: 'ready' (2 rows), 'done' (1), and is NULL in 1 row.",
 			[]string{"ready"}, "lane = 'ready'",
 		}}},
+		// HAVING dropped the one row, so the result has none.
+		{"select count(*) from stdin where lane = 'redy' having count(*) > 0", []warning{{"lane = 'redy'",
+			"No row matches lane = 'redy'. lane has 2 values: 'ready' (2 rows), 'done' (1), and is NULL in 1 row.", []string{"ready"}, "lane = 'ready'"}}},
 		// Rows are left.
 		{"select count(*) from stdin where lane = 'ready'", nil},
 	} {
