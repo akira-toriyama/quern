@@ -27,6 +27,10 @@ const sqlHelp = `SQL:
               counts it, and from stdin left join unnest(tags) as t(tag) on true keeps it, with a
               NULL. select unnest(tags) as tag, count(*) from stdin group by tag counts each element
   where       a condition
+  exists      exists (select 1 from unnest(tags) as t where t = 'web'): a query over the lists of the
+              row around it, which reads its columns too. In the place of a value, it gives one value,
+              or NULL without a row: (select s.text from unnest(steps) as s where s.done); a second
+              row is the error too-many-rows
   group by    any value, an alias, 2 for the second column, or all; having is a condition on the groups
   order by    any value, an alias, 2 for the second column, or all for every column; asc, desc;
               nulls first, nulls last
@@ -44,8 +48,9 @@ const sqlHelp = `SQL:
   Aggregate   count(*), sum(n) and the others below make one row of all the rows, or of each group; also
               count(distinct lane), list(id order by due) and count(*) filter (where done)
 
-  Not yet     a join of two tables, a query inside a condition or a value (in (select …), exists),
-              with recursive, case, + - * /, ||, between, distinct on, over, a list written as [1, 2].
+  Not yet     a join of two tables, in (select …), a query inside a condition or a value that reads
+              stdin, with recursive, case, + - * /, ||, between, distinct on, over, a list written as
+              [1, 2].
 `
 
 const pitfallHelp = `Easy to get wrong:

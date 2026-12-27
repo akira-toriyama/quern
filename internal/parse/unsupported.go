@@ -90,7 +90,10 @@ var ownSyntax = map[string][2]string{
 
 // What to do instead, for more than one construct.
 const (
-	insideAnother = innerFirst + ". If it needs the rows of the outer one, " + elsewhere
+	insideAnother = innerFirst + ". If it needs the row of the outer one, " + listsOfTheRow
+	// listsOfTheRow is the advice for a query inside an expression that needs the
+	// row of the outer one.
+	listsOfTheRow = "quern runs one that reads the lists of that row, as in exists (select 1 from unnest(tags) as t where t = 'a'). For anything else, " + elsewhere
 	innerFirst    = "run the inner query first, and write its result into the outer one, as in id in ('a', 'b')"
 	datePart      = "date_part('year', due) takes the same part, and year(due) is another way to write it"
 	rowOfValues   = "compare the columns one by one, as in id = 'a' and lane = 'ready'"

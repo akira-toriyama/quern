@@ -443,7 +443,11 @@ func (b *binder) aggregate(e *ast.Call, f *fn.Func) (plan.Expr, error) {
 	g.sawCall = true
 	at := slices.IndexFunc(g.aggregates, func(other *ast.Call) bool { return b.same(e, other) })
 	if at < 0 {
+		own, outer := b.ownRefs, b.outerRefs
 		call, err := b.aggCall(e, f)
+		if err == nil {
+			err = b.readsOuterAlone(e, own, outer)
+		}
 		if err != nil {
 			return nil, err
 		}

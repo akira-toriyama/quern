@@ -250,6 +250,11 @@ func TestParse_Trees(t *testing.T) {
 		{"with", "with a as (select id from stdin), b(x) as not materialized (select id from a) select x from b order by x;", "with a [ select id | from stdin ] | with b (x) [ select id | from a ] | select x | from b | order x"},
 		{"with in a query in from", "select * from (with a as (from stdin) select id from a)", "select * | from [ with a [ select * | from stdin ] | select id | from a ]"},
 		{"with and a comma at its end", "with a as (from stdin), select id from a", "with a [ select * | from stdin ] | select id | from a"},
+		{"exists", "select id from stdin where not exists (select 1 from unnest(tags) as t where t = 'a')", "select id | from stdin | where (not (exists [ select 1 | unnest tags as t | where (= t 'a') ]))"},
+		{"a query in the place of a value", "select (select t.v from unnest(items) t, unnest(t.w) as u(x) where x = 1 limit 1) as v from stdin", "select [ select t.v | unnest items as t | unnest t.w as u (x) | where (= x 1) | limit 1 ] as v | from stdin"},
+		{"from first", "select exists (from unnest(tags)), (from unnest(tags) select count(*)) = 1 from stdin", "select (exists [ select * | unnest tags ]), (= [ select (call count *) | unnest tags ] 1) | from stdin"},
+		{"one in another", "select id from stdin where exists (select 1 from unnest(items) as i where exists (select 1 from unnest(i.tags) as t where t = id))", "select id | from stdin | where (exists [ select 1 | unnest items as i | where (exists [ select 1 | unnest i.tags as t | where (= t id) ]) ])"},
+		{"is distinct from in the select list", "select (select t is distinct from 'a' from unnest(tags) as t limit 1) from stdin", "select [ select (distinct t 'a') | unnest tags as t | limit 1 ] | from stdin"},
 
 		{"group by", "select lane, count(*) from stdin group by lane, lower(id), 2", "select lane, (call count *) | from stdin | group lane, (call lower id), 2"},
 		{"group by all", "select lane, count(*) from stdin group by all order by 1", "select lane, (call count *) | from stdin | group all | order 1"},

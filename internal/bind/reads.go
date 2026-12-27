@@ -157,8 +157,34 @@ func (r *reads) expr(e ast.Expr) {
 		if e.Filter != nil {
 			r.expr(e.Filter)
 		}
+	case *ast.Subquery:
+		r.inside(e.Query)
 	default:
 		r.all, r.row = true, true
+	}
+}
+
+// inside adds the names of a query inside an expression (ast.Subquery): any of
+// them can be a column of the query around it. Its `*` are its own columns.
+func (r *reads) inside(q *ast.Query) {
+	for _, u := range q.Unnests {
+		r.expr(u.List)
+	}
+	for _, item := range q.Select {
+		if _, ok := item.Expr.(*ast.Star); !ok {
+			r.expr(item.Expr)
+		}
+	}
+	for _, o := range q.OrderBy {
+		if _, all := o.Expr.(*ast.Star); !all {
+			r.expr(o.Expr)
+		}
+	}
+	r.exprs(q.GroupBy...)
+	for _, x := range []ast.Expr{q.Where, q.Having, q.Limit, q.Offset} {
+		if x != nil {
+			r.expr(x)
+		}
 	}
 }
 

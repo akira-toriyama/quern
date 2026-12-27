@@ -935,5 +935,707 @@
     "input": "parity/inputs/tasks.json",
     "sql": "with per as (select lane, count(*) as n from stdin group by lane) select lane from per where n = 1 order by lane",
     "expect": "same"
+  },
+  {
+    "name": "exists-over-an-unnest",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where exists (select 1 from unnest(labels) as l where l = 'web') order by id",
+    "expect": "same"
+  },
+  {
+    "name": "not-exists",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where not exists (select 1 from unnest(steps) as s where not s.done) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "exists-in-the-select-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, exists (select 1 from unnest(labels) as l where l = 'cli') as cli from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-value-of-an-unnest",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select s.text from unnest(steps) as s where s.done) as done_step from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-count-of-an-unnest",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select count(*) from unnest(labels) as l) as n from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-aggregate-after-a-where",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select string_agg(s.text, ', ') from unnest(steps) as s where not s.done) as todo from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "order-and-limit-inside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select l from unnest(labels) as l order by l desc limit 1) as last from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "offset-inside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select s.text from unnest(steps) as s order by s.text offset 1) as second from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-column-of-the-row-around-it",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where exists (select 1 from unnest(labels) as l where l = 'web' and priority > 50) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-unnest-without-an-alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where exists (select 1 from unnest(labels) where unnest = 'cli') order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-name-of-its-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where exists (select 1 from unnest(labels) as t(l) where l = 'cli') order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-inner-name-goes-first",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where exists (select 1 from unnest(labels) as id where id = 'web') order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-table-of-the-row-around-it",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin as s where exists (select 1 from unnest(s.labels) as l where s.priority > 50 and l = 'cli') order by id",
+    "expect": "same"
+  },
+  {
+    "name": "beside-an-unnest-of-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, s.text from stdin, unnest(steps) as s where exists (select 1 from unnest(labels) as l where l = 'web') order by id, s.text",
+    "expect": "same"
+  },
+  {
+    "name": "the-same-alias-inside-and-outside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, l from stdin, unnest(labels) as l where exists (select 1 from unnest(steps) as l where l.done) order by id, l",
+    "expect": "same"
+  },
+  {
+    "name": "an-element-of-the-unnest-around-it",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, s.text from stdin, unnest(steps) as s where exists (select 1 from unnest(labels) as l where l = 'web' and not s.done) order by id, s.text",
+    "expect": "same"
+  },
+  {
+    "name": "one-inside-another",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where exists (select 1 from unnest(steps) as s where s.done and exists (select 1 from unnest(labels) as l where l = 'cli')) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-names-that-duckdb-gives-them",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select (select count(*) from unnest(labels) as l), exists (select 1 from unnest(steps) as s where s.done), not exists (from unnest(labels)) from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-name-of-a-join-inside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select (select count(*) from unnest(labels) as l, unnest(steps) as s left join unnest(labels) as m on true where s.done order by 1 desc nulls first limit 2) from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "inside-a-query-in-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from (select id, exists (select 1 from unnest(labels) as l where l = 'cli') as cli from stdin) where cli order by id",
+    "expect": "same"
+  },
+  {
+    "name": "over-a-query-in-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select x from (select id as x, labels from stdin) where exists (select 1 from unnest(labels) as l where l = 'web') order by x",
+    "expect": "same"
+  },
+  {
+    "name": "over-a-query-of-with",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with t as (select id, labels from stdin where priority < 100) select id from t where exists (select 1 from unnest(t.labels) as l where l = 'web') order by id",
+    "expect": "same"
+  },
+  {
+    "name": "in-order-by",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin order by (select count(*) from unnest(labels) as l) desc, id",
+    "expect": "same"
+  },
+  {
+    "name": "in-a-where-that-groups",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, count(*) as n from stdin where exists (select 1 from unnest(labels) as l where l = 'web') group by lane order by lane",
+    "expect": "same"
+  },
+  {
+    "name": "two-unnests-inside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select count(*) from unnest(labels) as l, unnest(steps) as s where s.done) as n from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "from-first-inside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (from unnest(labels) select count(*)) as n from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-star-inside-exists",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where exists (from unnest(steps)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-value-in-a-condition",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where (select s.text from unnest(steps) as s where s.done) = 'find it'",
+    "expect": "same"
+  },
+  {
+    "name": "select-distinct-inside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select distinct s.done from unnest(steps) as s where s.done) as d from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-inside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select count(*) from unnest(steps) as s group by s.done having s.done) as n from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-alias-inside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select l as x from unnest(labels) as l where x = 'cli') as c from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-alias-around-it",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select priority as p, exists (select 1 from unnest(labels) as l where p > 50) as e from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "more-than-one-row",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select l from unnest(labels) as l) as l from stdin",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "more-than-one-row-in-a-row-that-limit-leaves-out",
+    "input": [
+      {
+        "id": 1,
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "vs": [
+          "8",
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "vs": []
+      },
+      {
+        "id": 4,
+        "vs": null
+      }
+    ],
+    "sql": "select id, (select v from unnest(vs) as v) as v from stdin limit 1",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "more-than-one-row-where-coalesce-has-a-value",
+    "input": [
+      {
+        "id": 1,
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "vs": [
+          "8",
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "vs": []
+      },
+      {
+        "id": 4,
+        "vs": null
+      }
+    ],
+    "sql": "select id, coalesce(id::varchar, (select v from unnest(vs) as v)) as v from stdin",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "more-than-one-row-after-an-or-that-is-true",
+    "input": [
+      {
+        "id": 1,
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "vs": [
+          "8",
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "vs": []
+      },
+      {
+        "id": 4,
+        "vs": null
+      }
+    ],
+    "sql": "select id from stdin where id >= 2 or (select v from unnest(vs) as v) = '8'",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "the-other-sides-of-an-and-go-first",
+    "input": [
+      {
+        "id": 1,
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "vs": [
+          "8",
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "vs": []
+      },
+      {
+        "id": 4,
+        "vs": null
+      }
+    ],
+    "sql": "select id from stdin where (select v from unnest(vs) as v) = '7' and id = 1",
+    "expect": "same"
+  },
+  {
+    "name": "a-row-that-where-drops",
+    "input": [
+      {
+        "id": 1,
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "vs": [
+          "8",
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "vs": []
+      },
+      {
+        "id": 4,
+        "vs": null
+      }
+    ],
+    "sql": "select id, (select v from unnest(vs) as v) as v from stdin where id <> 2 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "exists-computes-no-select-list",
+    "input": [
+      {
+        "id": 1,
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "vs": [
+          "8",
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "vs": []
+      },
+      {
+        "id": 4,
+        "vs": null
+      }
+    ],
+    "sql": "select id from stdin where exists (select v::int from unnest(vs) as v) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-limit-inside-an-expression-computes-its-rows",
+    "input": [
+      {
+        "id": 1,
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "vs": [
+          "8",
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "vs": []
+      },
+      {
+        "id": 4,
+        "vs": null
+      }
+    ],
+    "sql": "select id, (select v::int from unnest(vs) as v limit 1) as n from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-where-inside-computes-every-element",
+    "input": [
+      {
+        "id": 1,
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "vs": [
+          "8",
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "vs": []
+      },
+      {
+        "id": 4,
+        "vs": null
+      }
+    ],
+    "sql": "select id from stdin where exists (select 1 from unnest(vs) as v where v::int > 7)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "two-columns",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select l, l from unnest(labels) as l) as x from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "an-aggregate-of-the-row-around-it",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select max(priority) from unnest(labels) as l) as m from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "a-column-that-neither-has",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where exists (select 1 from unnest(labels) as l where l = nope)",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "in-an-aggregate",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) filter (where exists (select 1 from unnest(labels) as l where l = 'web')) as n from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "beside-an-unnest-of-the-select-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(labels) as u, (select count(*) from unnest(steps) as s) as e from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-query-that-reads-the-input",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where exists (select 1 from stdin as s where s.id = 'a')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-a-query-over-an-unnest",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where 'web' in (select l from unnest(labels) as l)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "equals-any-of-a-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where 'web' = any (select l from unnest(labels) as l)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "an-unread-column-with-a-query-inside",
+    "input": [
+      {
+        "id": 1,
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "vs": [
+          "8",
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "vs": []
+      },
+      {
+        "id": 4,
+        "vs": null
+      }
+    ],
+    "sql": "select id from (select id, (select v from unnest(vs) as v) as x from stdin)",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "an-unread-column-with-a-query-inside-after-the-outer-where",
+    "input": [
+      {
+        "id": 1,
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "vs": [
+          "8",
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "vs": []
+      },
+      {
+        "id": 4,
+        "vs": null
+      }
+    ],
+    "sql": "select id from (select id, (select v from unnest(vs) as v) as x from stdin) where id <> 2 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-unread-column-with-a-query-inside-under-with",
+    "input": [
+      {
+        "id": 1,
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "vs": [
+          "8",
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "vs": []
+      },
+      {
+        "id": 4,
+        "vs": null
+      }
+    ],
+    "sql": "with w as (select id, (select v from unnest(vs) as v) as x from stdin) select count(*) as n from w",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "a-column-with-a-query-inside-before-the-outer-limit",
+    "input": [
+      {
+        "id": 1,
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "vs": [
+          "8",
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "vs": []
+      },
+      {
+        "id": 4,
+        "vs": null
+      }
+    ],
+    "sql": "select x from (select id, (select v from unnest(vs) as v) as x from stdin) where id <> 1 limit 1",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "a-column-with-a-query-inside-in-an-aggregate-around-it",
+    "input": [
+      {
+        "id": 1,
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "vs": [
+          "8",
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "vs": []
+      },
+      {
+        "id": 4,
+        "vs": null
+      }
+    ],
+    "sql": "select count(x) as n from (select id, (select v from unnest(vs) as v limit 1) as x from stdin)",
+    "expect": "same"
+  },
+  {
+    "name": "a-column-with-a-query-inside-in-the-outer-where",
+    "input": [
+      {
+        "id": 1,
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "vs": [
+          "8",
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "vs": []
+      },
+      {
+        "id": 4,
+        "vs": null
+      }
+    ],
+    "sql": "select id from (select id, (select v from unnest(vs) as v) as x from stdin) where id = 1 and x = '7'",
+    "expect": "same"
+  },
+  {
+    "name": "an-unread-exists-inside-a-query-in-from",
+    "input": [
+      {
+        "id": 1,
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "vs": [
+          "8",
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "vs": []
+      },
+      {
+        "id": 4,
+        "vs": null
+      }
+    ],
+    "sql": "select id from (select id, exists (select 1 from unnest(vs) as v where v::int > 7) as x from stdin)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "user-inside-a-query-over-an-unnest",
+    "input": [
+      {
+        "id": 1,
+        "user": "duckdb",
+        "tags": [
+          "duckdb",
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "user": "kim",
+        "tags": [
+          "kim"
+        ]
+      }
+    ],
+    "sql": "select id from stdin where exists (select 1 from unnest(tags) as t where t = user) order by id",
+    "expect": "differs: D-021",
+    "duckdb": "select id from stdin where exists (select 1 from unnest(tags) as t where t = stdin.user) order by id"
   }
 ]

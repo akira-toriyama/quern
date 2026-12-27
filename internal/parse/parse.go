@@ -84,6 +84,9 @@ type parser struct {
 
 	// inner counts the queries that the one being read stands inside.
 	inner int
+	// listsAt is the inner of the query of a Subquery that is being read, whose
+	// FROM starts with an UNNEST, or 0.
+	listsAt int
 	// calls are the names of the functions that the query has called so far.
 	calls []ast.Ident
 	known
@@ -455,6 +458,8 @@ func (p *parser) from(q *ast.Query) error {
 			err.Hint = p.rewrite(name.span.Cover(p.peekAt(2).span), after.text)
 		}
 		return err
+	case name.is("unnest") && after.isOp("(") && p.listsAt == p.inner && p.inner > 0:
+		return p.listTables(q)
 	case name.is("unnest") && after.isOp("("):
 		return cannot(name.span, "read an UNNEST as the first table of FROM", afterInput)
 	case name.is("lateral"):
@@ -517,7 +522,24 @@ func (p *parser) from(q *ast.Query) error {
 		}
 	}
 	table.Span = p.since(name.span.Offset)
+	return p.restOfFrom(q, table.Alias != nil)
+}
 
+// listTables reads the tables of the FROM of the query of a Subquery, which
+// starts with an UNNEST of the row around it. The UNNEST is next.
+func (p *parser) listTables(q *ast.Query) error {
+	u, err := p.unnest(token{}, false, false)
+	if err != nil {
+		return err
+	}
+	q.Unnests = append(q.Unnests, u)
+	return p.restOfFrom(q, false)
+}
+
+// restOfFrom reads the UNNESTs after the first table of FROM, and refuses what
+// DuckDB has after them and this package does not read. aliased says that the
+// first table has an alias, after which a parenthesis would rename its columns.
+func (p *parser) restOfFrom(q *ast.Query, aliased bool) error {
 	for {
 		u, err := p.unnestTable()
 		if err != nil {
@@ -539,7 +561,7 @@ func (p *parser) from(q *ast.Query) error {
 		return cannot(t.span, "turn rows into columns or columns into rows ("+strings.ToUpper(word)+")", elsewhere)
 	case t.is("at") && p.peekAt(1).isOp("("):
 		return cannot(t.span, "read an older version of a table (AT)", readsInput)
-	case t.isOp("(") && table.Alias != nil:
+	case t.isOp("(") && aliased:
 		return cannot(t.span, "rename the columns of a table after its alias", "give each column its new name in the select list, as in select id as key")
 	case p.acceptOp(",") && !p.endsList() && !p.peek().is("select"):
 		return p.secondTable(p.peek().span, "read a second table in FROM")

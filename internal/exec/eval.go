@@ -30,6 +30,9 @@ type compiler struct {
 	// The sides of an AND at the top of a condition are each a filter of their
 	// own, and none of them is such a side.
 	notFirst bool
+	// pending are the queries inside the expression being compiled, which its
+	// evaluator computes first (subquery.go), or nil outside such an expression.
+	pending *pending
 	// ordered says that the condition is the part of HAVING that is tested for a
 	// group. An AND there stops at the first side that is not true, in the order
 	// that the binder gave the sides (bind's having), as in DuckDB: an error in a
@@ -45,6 +48,9 @@ func (r *run) compiler(input plan.Node) compiler {
 // when the first row needs it: a constant that does not convert is an error only
 // then.
 func (c compiler) compile(e plan.Expr) (evaluator, error) {
+	if c.pending == nil && hasSubquery(e) {
+		return c.eagerly(e, compiler.compile)
+	}
 	switch e := e.(type) {
 	case *plan.Column:
 		if e.Index < 0 || e.Index >= c.width {
@@ -82,6 +88,8 @@ func (c compiler) compile(e plan.Expr) (evaluator, error) {
 		return c.like(e)
 	case *plan.Call:
 		return c.call(e)
+	case *plan.Subquery:
+		return c.subquery(e)
 	default:
 		return nil, diag.Errorf(diag.Internal, "the plan holds an expression this build does not know: %T", e)
 	}
@@ -813,6 +821,11 @@ func asComparisons(e *plan.In) bool {
 
 // part compiles a part of a condition that stands at a place in it.
 func (c compiler) part(e plan.Expr, at place) (evaluator, error) {
+	if logic, isLogic := e.(*plan.Logic); at == split && c.pending == nil && (!isLogic || logic.Op != plan.And) && hasSubquery(e) {
+		// A side of its own computes its queries first, also where an OR in it
+		// stops early.
+		return c.eagerly(e, func(c compiler, e plan.Expr) (evaluator, error) { return c.part(e, split) })
+	}
 	if at == later {
 		c.notFirst = true
 	}

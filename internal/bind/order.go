@@ -2,6 +2,7 @@ package bind
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/quern/internal/ast"
@@ -86,7 +87,10 @@ func (b *binder) limited(q *ast.Query, rows plan.Node, items []plan.Item) (plan.
 		return &plan.Project{Input: rows, Items: items}, nil
 	}
 	limit := &plan.Limit{Span: q.Paging, Input: rows, Count: count, HasCount: hasCount, Offset: offset}
-	if len(q.OrderBy) > 0 || offset > 0 && (!hasCount || count >= limitFirst) {
+	// DuckDB computes a query inside an item for every row, and the select list
+	// of a query inside an expression for each of its rows (subquery.go).
+	inside := b.outer != nil || slices.ContainsFunc(items, func(it plan.Item) bool { return hasSubquery(it.Expr) })
+	if len(q.OrderBy) > 0 || offset > 0 && (!hasCount || count >= limitFirst) || inside {
 		limit.Input = &plan.Project{Input: rows, Items: items}
 		return limit, nil
 	}

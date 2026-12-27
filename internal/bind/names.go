@@ -42,8 +42,22 @@ func ambiguous(name ast.Ident, what string, several []string) error {
 		WithCandidates(several...)
 }
 
-// ref binds a name or a dotted run of names.
+// ref binds a name or a dotted run of names. In a query inside an expression,
+// a name that the query does not have is one of the query around it
+// (subquery.go).
 func (b *binder) ref(ref *ast.ColumnRef) (plan.Expr, error) {
+	x, err := b.ownRef(ref)
+	switch {
+	case errors.Is(err, errOuter):
+		return b.outerRef(ref)
+	case err == nil && b.outer != nil:
+		b.ownRefs++
+	}
+	return x, err
+}
+
+// ownRef binds a name or a dotted run of names of the tables of b.
+func (b *binder) ownRef(ref *ast.ColumnRef) (plan.Expr, error) {
 	path := ref.Path
 	if len(path) == 1 {
 		return b.single(path[0])
@@ -545,12 +559,18 @@ func (b *binder) names() []string {
 }
 
 func (b *binder) unknownColumn(name ast.Ident) error {
+	if b.outer != nil {
+		return errOuter
+	}
 	return b.missing(name)
 }
 
 // unknownParent is the error for a path whose first name is neither a column nor
 // the table.
 func (b *binder) unknownParent(path []ast.Ident) error {
+	if b.outer != nil {
+		return errOuter
+	}
 	for _, table := range b.hidden {
 		if table.starts(path) {
 			at := path[0].Span.Cover(path[len(table)-1].Span)

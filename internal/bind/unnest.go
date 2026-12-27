@@ -232,13 +232,14 @@ func (b *binder) listRef(t *listTable, name ast.Ident, start diag.Span) *plan.Co
 // addedColumn returns a column that reads what an unnest adds to a row of the
 // input, at the place ord after the columns of the scan.
 //
-// Over an open source the scan gains columns while the query is bound, so the
-// column gets its index when all of it is bound (place). Until then it is a
+// Over an open source the scan gains columns while the query is bound, and so
+// does the scan of a query inside an expression (subquery.go), so the column
+// gets its index when all of it is bound (place). Until then it is a
 // number below 0 that no other column has, which is enough to tell two of them
 // apart.
 func (b *binder) addedColumn(ord int, span diag.Span, name string, t value.Type) *plan.Column {
 	col := &plan.Column{Span: span, Index: len(b.scan.Cols) + ord, Name: name, Typ: t}
-	if b.src.Open {
+	if b.src.Open || b.outer != nil {
 		col.Index = -1 - ord
 		b.added = append(b.added, added{col: col, ord: ord})
 	}

@@ -440,6 +440,10 @@ func (p *parser) equalsAny(start int, x ast.Expr) (ast.Expr, error) {
 	if comparisons[op.text] != ast.OpEq || !word.is("any") {
 		return nil, p.otherQuantifier(start, op, word)
 	}
+	if open := p.peek(); open.isOp("(") && p.queryAhead(1) {
+		// The rows of the query, and not a list that it gives, as IN (select …).
+		return nil, p.queryInside(0, open.span, "run a query inside a query")
+	}
 	list, err := p.operand()
 	if err != nil {
 		return nil, err
@@ -848,6 +852,8 @@ func (p *parser) punctuation() (ast.Expr, error) {
 		return nil, p.noOperand(t)
 	}
 	switch {
+	case p.queryAhead(1) && p.readsLists(0):
+		return p.subquery(t, false)
 	case p.queryAhead(1):
 		return nil, p.queryInside(0, t.span, "run a query inside a query")
 	case p.peekAt(1).isOp(")"):
@@ -895,6 +901,9 @@ func (p *parser) name() (ast.Expr, error) {
 		return p.cast()
 	case word == "extract" && after.isOp("("):
 		return nil, p.extract(t)
+	case word == "exists" && after.isOp("(") && p.queryAhead(2) && p.readsLists(1):
+		p.next()
+		return p.subquery(t, true)
 	case word == "exists" && after.isOp("(") && p.queryAhead(2):
 		return nil, p.queryInside(1, t.span, ownSyntax[word][0])
 	case ownSyntax[word][0] != "" && after.isOp("("):
@@ -914,6 +923,43 @@ func (p *parser) name() (ast.Expr, error) {
 	return p.column()
 }
 
+// readsLists reports whether the query in the parentheses n tokens ahead reads
+// lists of the row around it and no table: whether the first FROM of it that
+// stands in no parentheses is followed by UNNEST. Such a query inside an
+// expression is a Subquery, and any other one stops at queryInside.
+func (p *parser) readsLists(n int) bool {
+	end := p.skipBrackets(n, "(")
+	if end == n || p.peekAt(n+1).is("with") {
+		return false
+	}
+	for i := n + 1; i < end-1; i++ {
+		t := p.peekAt(i)
+		switch {
+		case t.isOp("("), t.isOp("["):
+			if skip := p.skipBrackets(i, t.text); skip > i {
+				i = skip - 1
+			}
+		case t.is("from") && !p.peekAt(i-1).is("distinct"):
+			return p.peekAt(i+1).is("unnest") && p.peekAt(i+2).isOp("(")
+		}
+	}
+	return false
+}
+
+// subquery reads a query inside an expression that reads lists of the row
+// around it: `exists (select …)` if exists is set, and else `(select …)`. Its
+// parenthesis is next, and start is its first token: EXISTS or the parenthesis.
+func (p *parser) subquery(start token, exists bool) (ast.Expr, error) {
+	was := p.listsAt
+	p.listsAt = p.inner + 1
+	q, err := p.inParens()
+	p.listsAt = was
+	if err != nil {
+		return nil, err
+	}
+	return &ast.Subquery{Span: p.since(start.span.Offset), Query: q, Exists: exists}, nil
+}
+
 // queryInside is the error for a query in the parentheses n tokens ahead, inside
 // an expression. If the inner query stops quern too, it says that as well, as
 // queryInFrom does: else the inner query that a reader runs first stops again.
@@ -925,7 +971,7 @@ func (p *parser) queryInside(n int, at diag.Span, what string) *diag.Error {
 	inner := p.text(p.at+n+1, p.at+end-1)
 	first, _, stop := p.mended(inner)
 	if after := afterThat(stop); first == "" && after != "" {
-		return cannot(at, what, innerFirst+after+". If the inner query needs the rows of the outer one, "+elsewhere)
+		return cannot(at, what, innerFirst+after+". If the inner query needs the row of the outer one, "+listsOfTheRow)
 	}
 	return cannot(at, what, insideAnother)
 }

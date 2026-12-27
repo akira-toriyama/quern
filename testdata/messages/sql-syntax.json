@@ -836,6 +836,24 @@
         "kind": "sql-syntax",
         "message": "the ( that opens at `(select id from stdi…` is never closed: add the ) that closes it"
       }
+    },
+    {
+      "name": "a-query-in-the-place-of-a-value-with-two-columns",
+      "input": "tasks",
+      "sql": "select id, (select t, t from unnest(tags) as t) as x from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "a query in the place of a value gives one column, and this one selects 2: select one of them, or write one query for each"
+      }
+    },
+    {
+      "name": "an-aggregate-of-the-row-around-a-query-inside",
+      "input": "tasks",
+      "sql": "select id, (select max(n) from unnest(tags) as t) as m from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "max(n) reads only columns of the query around this one, which makes it an aggregate of that query, and that query does not group its rows: aggregate a column of the UNNEST, as in count(t), or compute max(n) in a query in FROM"
+      }
     }
   ]
 }

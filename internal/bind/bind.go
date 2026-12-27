@@ -225,13 +225,9 @@ func (b *binder) bind(q *ast.Query) (plan.Node, error) {
 }
 
 // checkShape refuses a query without the input as its table.
-func checkShape(q *ast.Query, src Source) error {
+func checkShape(q *ast.Query, src Source, funcs *fn.Table) error {
 	if q.From == nil {
-		// FROM goes after the select list, not at the end: the query may go on
-		// with WHERE or end with a semicolon.
-		at := q.Select[len(q.Select)-1].Span.End()
-		return cannot(q.Span, "run a query without FROM", "the input is the table "+src.Name).
-			WithHint(q.Text[:at] + " from " + src.Name + q.Text[at:])
+		return withoutFrom(q, src, funcs)
 	}
 	if table := q.From.Name; !value.EqualName(table.Name, src.Name) {
 		if place := q.From.Place; len(place) > 0 && value.EqualName(place[len(place)-1].Name, src.Name) {
@@ -244,6 +240,56 @@ func checkShape(q *ast.Query, src Source) error {
 			WithHint(rewrite(q.Text, table.Span, src.Name))
 	}
 	return nil
+}
+
+// withoutFrom is the error for a query without FROM, which DuckDB computes over
+// one row that has no columns. The hint reads the input instead, where that
+// gives the same answer:
+//
+//   - A query that reads a column is an error in DuckDB, and its FROM was
+//     forgotten. The hint adds it.
+//   - A query that computes the same values for each row of the input gives one
+//     row of them with limit 1, if the input has a row. One that aggregates or
+//     groups them, opens a list with unnest, or has a LIMIT or OFFSET of its
+//     own, has no such hint.
+func withoutFrom(q *ast.Query, src Source, funcs *fn.Table) error {
+	err := cannot(q.Span, "run a query without FROM", "the input is the table "+src.Name)
+	// FROM goes after the select list, not at the end: the query may go on with
+	// WHERE. LIMIT goes at the end of the query, before a semicolon or the ) of
+	// a query in FROM.
+	at, end := q.Select[len(q.Select)-1].Span.End(), q.Span.End()
+	from := q.Text[:at] + " from " + src.Name + q.Text[at:end]
+	r := newReads(q, src.Name)
+	alias := func(ref *ast.ColumnRef) bool {
+		return len(ref.Path) == 1 && slices.ContainsFunc(q.Select, func(item ast.SelectItem) bool {
+			return item.Alias != nil && value.EqualName(item.Alias.Name, ref.Path[0].Name)
+		})
+	}
+	exprs := []ast.Expr{q.Having}
+	for _, item := range q.Select {
+		exprs = append(exprs, item.Expr)
+	}
+	for _, o := range q.OrderBy {
+		exprs = append(exprs, o.Expr)
+	}
+	switch {
+	case r.all || slices.ContainsFunc(r.refs, func(ref *ast.ColumnRef) bool { return !alias(ref) }):
+		return err.WithHint(from + q.Text[end:])
+	case src.Rows == 0 || q.Limit != nil || q.Offset != nil || q.GroupBy != nil || q.GroupByAll ||
+		slices.ContainsFunc(exprs, func(e ast.Expr) bool { return aggregates(e, funcs) || hasUnnest(e) }):
+		return err
+	}
+	return err.WithHint(from + " limit 1" + q.Text[end:])
+}
+
+// aggregates reports whether e calls an aggregate, outside the queries in it.
+func aggregates(e ast.Expr, funcs *fn.Table) bool {
+	if call, ok := e.(*ast.Call); ok {
+		if f, ok := funcs.Lookup(call.Name.Name); ok && funcs.Aggregate(f) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(children(e), func(x ast.Expr) bool { return aggregates(x, funcs) })
 }
 
 // schemaInFront is the error for a table with the schema of DuckDB in front of
@@ -341,6 +387,13 @@ type binder struct {
 	besideCalls []*ast.Call
 	added       []added
 	opening     int
+	// outer is the query around this one, for a query inside an expression
+	// (subquery.go), whose table is then the one row of params: what it reads of
+	// the row of the outer query. ownRefs and outerRefs count the names that it
+	// found in itself and in the outer query.
+	outer              *binder
+	params             []plan.Expr
+	ownRefs, outerRefs int
 }
 
 // output is a column of the result: one with an alias, or a column of the input

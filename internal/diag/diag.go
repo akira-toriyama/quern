@@ -47,6 +47,9 @@ const (
 	ValueNotInSchema Kind = "value-not-in-schema"
 	Conversion       Kind = "conversion"
 	InputParse       Kind = "input-parse"
+	// TooManyRows: a query in the place of a value gave more than one row for a
+	// row of the query around it.
+	TooManyRows Kind = "too-many-rows"
 	// InputTooLarge: the input is valid, and the values that the query uses are
 	// more than quern keeps in memory, or a row is nested too deep.
 	InputTooLarge Kind = "input-too-large"
