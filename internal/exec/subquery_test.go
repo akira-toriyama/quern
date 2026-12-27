@@ -81,6 +81,8 @@ func TestSubquery_ComputedForEveryRow(t *testing.T) {
 		{"select id, coalesce(id::varchar, (select v from unnest(vs) as v)) as x from stdin", diag.TooManyRows, "row 2 of the input"},
 		{"select id from stdin where id >= 2 or (select v from unnest(vs) as v) = '8'", diag.TooManyRows, "row 2 of the input"},
 		{"select id from (select id, (select v from unnest(vs) as v) as x from stdin)", diag.TooManyRows, "row 2 of the input"},
+		{"select id from (select id, vs, (select v from unnest(vs) as v) as x from stdin) as t, unnest(t.vs) as w where id = 1", diag.TooManyRows, "row 2 of the input"},
+		{"select x from (select id, vs, vs[2]::int as x from stdin) as t where id = 1 and exists (select 1 from unnest(t.vs) as w)", diag.Conversion, "row 2 of the input"},
 		{"select id, exists (select 1 from unnest(vs) as v where v::int > 7) as e from stdin", diag.Conversion, "row 2 of the input: in v, the string 'x'"},
 		{"select id, (select v::int from unnest(vs) as v limit 1) as n from stdin", diag.Conversion, "row 2 of the input"},
 	} {

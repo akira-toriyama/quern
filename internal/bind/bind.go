@@ -250,7 +250,8 @@ func checkShape(q *ast.Query, src Source, funcs *fn.Table) error {
 //     forgotten. The hint adds it.
 //   - A query that computes the same values for each row of the input gives one
 //     row of them with limit 1, if the input has a row. One that aggregates or
-//     groups them, or has a LIMIT or OFFSET of its own, has no such hint.
+//     groups them, opens a list with unnest, or has a LIMIT or OFFSET of its
+//     own, has no such hint.
 func withoutFrom(q *ast.Query, src Source, funcs *fn.Table) error {
 	err := cannot(q.Span, "run a query without FROM", "the input is the table "+src.Name)
 	// FROM goes after the select list, not at the end: the query may go on with
@@ -275,7 +276,7 @@ func withoutFrom(q *ast.Query, src Source, funcs *fn.Table) error {
 	case r.all || slices.ContainsFunc(r.refs, func(ref *ast.ColumnRef) bool { return !alias(ref) }):
 		return err.WithHint(from + q.Text[end:])
 	case src.Rows == 0 || q.Limit != nil || q.Offset != nil || q.GroupBy != nil || q.GroupByAll ||
-		slices.ContainsFunc(exprs, func(e ast.Expr) bool { return aggregates(e, funcs) }):
+		slices.ContainsFunc(exprs, func(e ast.Expr) bool { return aggregates(e, funcs) || hasUnnest(e) }):
 		return err
 	}
 	return err.WithHint(from + " limit 1" + q.Text[end:])

@@ -1343,6 +1343,15 @@
         "kind": "unsupported-syntax",
         "message": "quern cannot run a query without FROM in this version: the input is the table stdin"
       }
+    },
+    {
+      "name": "a-query-without-from-that-opens-a-list",
+      "input": "tasks",
+      "sql": "select unnest(string_split('a,b', ',')) as x",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query without FROM in this version: the input is the table stdin"
+      }
     }
   ]
 }

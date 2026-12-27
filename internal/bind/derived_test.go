@@ -77,7 +77,7 @@ func TestDerived_Plans(t *testing.T) {
 			"select k from (select k, l from (select id as k, lane as l, n from stdin) where n > 1) where l = 'done'",
 			"k=k#0:VARCHAR | where (l#1 = 'done') <- [k=k#0:VARCHAR, l=l#1:VARCHAR | where (n#2 > 1:BIGINT)] <- where (n#2 > 1:BIGINT) <- [k=id#0:VARCHAR, l=lane#1:VARCHAR, n=n#2:BIGINT] <- the rows"},
 		{"a table of from after the query", "select t.id, tag from (select id, tags from stdin) as t, unnest(t.tags) as u(tag)",
-			"id=id#0:VARCHAR, tag=tag#8:VARCHAR | unnest tags#3 as tag <- [id=id#0:VARCHAR, tags=tags#3:VARCHAR[]] <- the rows"},
+			"id=id#0:VARCHAR, tag=tag#2:VARCHAR | unnest tags#1 as tag <- id=id#0:VARCHAR, tags=tags#3:VARCHAR[]"},
 		{"a limit keeps the select list, without the columns that are not read",
 			"select id from (select id, upper(lane) as l from stdin limit 2)",
 			"id=id#0:VARCHAR <- id=id#0:VARCHAR, l=null:VARCHAR | limit 2 offset 0"},

@@ -41,7 +41,9 @@ import (
 //
 //   - An inner query that only selects and filters loses its select list: the
 //     outer query computes those expressions itself, where it uses them
-//     (plan.Scan.Whole).
+//     (plan.Scan.Whole). Not where the outer FROM opens a list, or the outer
+//     WHERE holds a query inside an expression: DuckDB computes the inner list
+//     first there.
 //   - Any other inner query keeps its list, and a column of it that the outer
 //     query does not read is NULL in the place of its expression, unless the
 //     inner query is SELECT DISTINCT, which compares every column.
@@ -223,7 +225,8 @@ func (b *binder) joined(root plan.Node, in *level) {
 		}
 	}
 	where := whereFilter(root)
-	if last && filtersOnly(list.Input) && (inside == nil || where != nil) {
+	pushed := len(b.query.Unnests) == 0 && (where == nil || !hasSubquery(where.Cond))
+	if last && filtersOnly(list.Input) && (inside == nil || where != nil) && pushed {
 		shift := len(list.Input.Columns()) - width
 		used := make([]bool, width)
 		changed := map[plan.Expr]plan.Expr{}

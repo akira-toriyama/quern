@@ -129,8 +129,8 @@ Decided on 2026-12-18.
 - `FROM` is required. If it were optional, `select 1` and a subquery without `FROM` would change meaning.
 - Another table name, or a missing `FROM`, is an error that shows how to fix the query. For a missing `FROM`, the hint
   adds `from stdin`, and also `limit 1` where the query reads no column: DuckDB computes such a query over one row.
-  A query that aggregates, groups or has a `LIMIT` of its own, or an input without rows, has no hint, because no query
-  over the input gives that answer (2026-12-27).
+  A query that aggregates, groups, opens a list with `unnest` or has a `LIMIT` of its own, or an input without rows,
+  has no hint, because no query over the input gives that answer (2026-12-27).
 - quern detects the same input shapes as DuckDB: a JSON array, newline-delimited JSON, and a single object. It also
   reads [arrays of objects one after another](duckdb-differences.md#d-016-arrays-of-objects-one-after-another-give-all-their-elements)
   as one table (2026-12-22).
@@ -184,7 +184,8 @@ v0.2.0 and stage 3 is v0.3.0. The order follows how often past `jq` expressions 
 - The warnings and errors for the [silent traps](#silent-traps) are part of the stage that adds the SQL they are about.
 - A query in `FROM` or in `WITH` computes what DuckDB computes of it (2026-12-27): a column that the outer query does
   not use is not computed, and where the inner query only selects and filters, neither is a row that the outer `WHERE`
-  drops. So a value that does not convert stops the query only where the result needs it.
+  drops, unless the outer query opens a list in `FROM` or has a query inside its `WHERE`, as in DuckDB. So a value that
+  does not convert stops the query only where the result needs it.
   [The other forms](limits.md#a-query-in-a-query) are computed before the outer `WHERE`. `with recursive` and
   `as materialized` stop with `unsupported-syntax`.
 - A query inside an expression, `exists (select … from unnest(tags) …)` or `(select … from unnest(tags) …)`, reads the
