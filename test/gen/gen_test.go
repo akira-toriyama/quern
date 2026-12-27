@@ -634,6 +634,7 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 		{"WHERE reads the element of the last unnest", or(bad(id), is(part)), nil, nil, []*opened{unnest, before}, ""},
 		{"WHERE reads the element of unnest([])", or(bad(id), is(elem)), nil, nil, []*opened{empty}, "D-049"},
 		{"WHERE without an unnest", bad(id), nil, nil, nil, ""},
+		{"WHERE beside a left join of unnest([])", bad(id), nil, nil, []*opened{&left}, ""},
 		{"HAVING reads a key beside unnest([])", nil, bad(id), []item{{expr: id}}, []*opened{empty}, "D-010"},
 		{"HAVING reads an item of a key beside unnest([])", nil, flag, []item{{expr: bad(id), alias: "flag"}}, []*opened{empty}, "D-010"},
 		{"HAVING reads a key beside an unnest of a list", nil, bad(id), []item{{expr: id}}, []*opened{unnest}, ""},
@@ -643,6 +644,7 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 		{"HAVING reads a key beside a WHERE", is(id), bad(id), []item{{expr: id}}, nil, "D-029"},
 		{"WHERE beside a HAVING that reads a key", bad(id), is(id), []item{{expr: id}}, nil, "D-029"},
 		{"an AND of HAVING", nil, and(many, bad(id)), []item{{expr: id}}, nil, "D-029"},
+		{"HAVING reads an item that is an AND", nil, flag, []item{{expr: and(many, bad(id)), alias: "flag"}}, nil, ""},
 		{"WHERE beside a HAVING of an aggregate", bad(id), many, []item{{expr: id}}, nil, ""},
 	}
 	for _, tc := range cases {

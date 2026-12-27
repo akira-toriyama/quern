@@ -104,15 +104,15 @@ func (c *Case) listedStop(quern bool) string {
 	return ""
 }
 
-// andInHaving reports that HAVING has an AND, also in an item whose alias it
-// reads, or that a side of HAVING reads keys of GROUP BY beside a WHERE. quern
+// andInHaving reports that HAVING is an AND at its top, which quern splits into
+// sides, or that a side of HAVING reads keys of GROUP BY beside a WHERE. quern
 // tests such a side on the rows, as one side of an AND with the WHERE, and the
 // sides of HAVING one after another, and stops at the first that is false (D-029).
 func (q *query) andInHaving() bool {
 	if q.having == nil {
 		return false
 	}
-	and := !q.through(q.having, func(n *node) bool { return n.form != "{0} and {1}" })
+	and := len(sides(q.having)) > 1
 	return and || q.where != nil && slices.ContainsFunc(sides(q.having), q.readsKeysAlone)
 }
 
@@ -123,7 +123,7 @@ func (q *query) andInHaving() bool {
 // given as unnest([]) is NULL in every row there, and DuckDB can take out what
 // reads it, so reading it counts as reading none.
 func (q *query) beforeTheUnnest() bool {
-	if len(q.from) == 0 {
+	if !slices.ContainsFunc(q.from, func(u *opened) bool { return !u.join.outer() }) {
 		return false
 	}
 	last := q.from[len(q.from)-1]
