@@ -200,6 +200,83 @@ func TestRun_Counts(t *testing.T) {
 	}
 }
 
+// count(*) over an input that is one object counts one row, and the warning
+// single-object names the list in it whose objects are probably the rows. The
+// hint, where there is one, is the table of FROM, and the query with it counts
+// those objects.
+func TestRun_SingleObject(t *testing.T) {
+	const envelope = `{"total":2,"tasks":[{"id":1},{"id":2},{"id":3}],"meta":{"runs":[{"n":1}]}}`
+	for _, c := range []struct {
+		name, input, sql string
+		// list is the place of the list in the message, and "" for no warning.
+		// count is what the query of the hint returns.
+		list, hint, count string
+	}{
+		{"count(*)", envelope, "select count(*) from stdin", "stdin.tasks", "stdin.tasks", "3"},
+		{"count(), with an alias for the table", envelope, "select COUNT() as n from stdin as t", "stdin.tasks", "stdin.tasks", "3"},
+		{"HAVING", envelope, "select count(*) from stdin having count(*) > 1", "stdin.tasks", "stdin.tasks", "3"},
+		{"FILTER", envelope, "select count(*) filter (where total > 1) from stdin", "stdin.tasks", "", ""},
+		{"a column of the object beside it", envelope, "select count(*), max(total) from stdin", "stdin.tasks", "", ""},
+		{"a WHERE that keeps no row", envelope, "select count(*) from stdin where total > 5", "stdin.tasks", "", ""},
+		{"a list in an object", `{"meta":{"runs":[{"n":1},{"n":2}]}}`, "select count(*) from stdin", "stdin.meta.runs", "stdin.meta.runs", "2"},
+		{"a name in quotes", `{"my runs":[{"n":1}]}`, "select count(*) from stdin", `stdin."my runs"`, `stdin."my runs"`, "1"},
+		{"a line of its own", "{\"tasks\":[{\"id\":1},{\"id\":2}]}\n", "select count(*) from stdin", "stdin.tasks", "stdin.tasks", "2"},
+
+		{"GROUP BY", envelope, "select total, count(*) from stdin group by total", "", "", ""},
+		{"no count(*)", envelope, "select count(total) from stdin", "", "", ""},
+		{"no aggregate", envelope, "select total from stdin", "", "", ""},
+		{"no list of objects", `{"total":2,"labels":["a","b"]}`, "select count(*) from stdin", "", "", ""},
+		{"an array of one object", `[{"tasks":[{"id":1},{"id":2}]}]`, "select count(*) from stdin", "", "", ""},
+		{"two objects", "{\"tasks\":[{\"id\":1}]}\n{\"tasks\":[{\"id\":2}]}", "select count(*) from stdin", "", "", ""},
+		{"the place of the list", envelope, "select count(*) from stdin.tasks", "", "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			res, err := Run(strings.NewReader(c.input), c.sql, Options{})
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			found := singleObject(res)
+			if c.list == "" {
+				if len(found) > 0 {
+					t.Fatalf("warning %+v, want none", found)
+				}
+				return
+			}
+			if len(found) != 1 {
+				t.Fatalf("Warnings = %+v, want one single-object", res.Warnings)
+			}
+			w := found[0]
+			if !strings.Contains(w.Message, " from "+c.list+" reads them as rows.") || w.Hint != c.hint {
+				t.Errorf("warning %q, hint %q; want the list %s and the hint %q", w.Message, w.Hint, c.list, c.hint)
+			}
+			if w.Span == nil || c.sql[w.Span.Offset:w.Span.End()] != "stdin" {
+				t.Fatalf("position %+v, want that of stdin", w.Span)
+			}
+			if w.Hint == "" {
+				return
+			}
+			sql := c.sql[:w.Span.Offset] + w.Hint + c.sql[w.Span.End():]
+			again, err := Run(strings.NewReader(c.input), sql, Options{})
+			if err != nil {
+				t.Fatalf("the query of the hint %s: %v", sql, err)
+			}
+			if got := text(t, again, Format{}); !strings.HasSuffix(got, "\n"+c.count+"\n") || len(singleObject(again)) > 0 {
+				t.Errorf("%s returned %q, with %+v", sql, got, again.Warnings)
+			}
+		})
+	}
+}
+
+func singleObject(res *Result) []Warning {
+	var found []Warning
+	for _, w := range res.Warnings {
+		if w.Kind == diag.SingleObject {
+			found = append(found, w)
+		}
+	}
+	return found
+}
+
 // A result depends on the time zone if a time was read in it or is printed in it,
 // and a time that is printed as the input wrote it does neither.
 func TestRender_ZoneUsed(t *testing.T) {
@@ -534,6 +611,8 @@ func TestDescribe_RowsInside(t *testing.T) {
 		{"a list in an object", `{"meta":{"runs":[{"id":1},{"id":2},{"id":3}]},"tasks":[{"id":1}]}`, "", "quern --describe stdin.meta.runs"},
 		{"a name with quotes", `{"my runs":[{"id":1}]}`, "", `quern --describe 'stdin."my runs"'`},
 		{"a list of texts", `{"labels":["a","b"]}`, "", ""},
+		{"nulls in the list, which are no objects", `{"runs":[{"id":1},null,null,{"id":2}],"tasks":[{"id":1},{"id":2},{"id":3}]}`, "", "quern --describe stdin.tasks"},
+		{"only nulls", `{"tasks":[null,null]}`, "", ""},
 		{"rows", `[{"tasks":[{"id":1}]},{"tasks":[]}]`, "", ""},
 		{"a place", envelope, "stdin.tasks", ""},
 	} {

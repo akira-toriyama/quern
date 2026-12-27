@@ -69,10 +69,11 @@ func (f *facts) ofGroups() among {
 // the group where lane = 'ready'.
 func (f *facts) groupName(row int) string {
 	switch {
+	case len(f.agg.Groups) == 0:
+		// Also where no row is left: the query aggregates all of them.
+		return "the group of all rows"
 	case row == noRow:
 		return "the group of no row"
-	case len(f.agg.Groups) == 0:
-		return "the group of all rows"
 	}
 	c := f.run.quiet(f.agg.Input)
 	var parts []string

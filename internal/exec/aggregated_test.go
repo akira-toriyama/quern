@@ -97,6 +97,11 @@ func TestAggregated_DroppedByNull(t *testing.T) {
 			"not ok", "FILTER dropped 2 rows because of a NULL in ok, which makes the condition NULL and not true. The first is row 3 of the input.",
 			nil, "ok is not true",
 		}}},
+		// Without GROUP BY, the one group is that of all rows, also if no row is left.
+		{"select sum(n) from stdin where wf = 'zzz' having sum(n) < 5", []warning{{
+			"sum(n) < 5", "HAVING dropped 1 group because of a NULL in sum(n), which makes the condition NULL and not true. It is the group of all rows.",
+			nil, "coalesce(sum(n), 0) < 5",
+		}}},
 		// The WHERE dropped the row first.
 		{"select count(*) filter (where not ok) from stdin where wf = 'ci'", nil},
 		// It would not have counted with false either.
@@ -136,6 +141,39 @@ func TestAggregated_ExtremeOfTexts(t *testing.T) {
 	}
 }
 
+// The hint of min and max is for every group, so it is not there if it would
+// change the answer of another group: a text there is no number, which the cast
+// makes NULL, or no such date, at which strptime stops. The warning stays.
+func TestAggregated_ExtremeOfTexts_OtherGroups(t *testing.T) {
+	const rows = `[
+{"g":"a","s":"9","d":"22/12/2026"},
+{"g":"a","s":"10","d":"03/01/2027"},
+{"g":"b","s":"x","d":"soon"},
+{"g":"b","s":"y","d":null}
+]`
+	const nine = "s is a text, so max(s) compared texts, character by character, and not numbers: in 1 group, the group where g = 'a', it is '9', and as a number '10' is larger."
+	for _, tt := range []struct {
+		sql  string
+		want []warning
+	}{
+		{"select g, max(s) from stdin group by g", []warning{{
+			"", nine + " Not every text that it reads is a number, as 'x' is not, and try_cast(s as double) makes those NULL.", nil, "",
+		}}},
+		{"select g, max(d) from stdin group by g", []warning{{
+			"", "d is a text, so max(d) compared texts, character by character, and not dates: in 1 group, the group where g = 'a', as a date, the answer can be another one. Not every text that it reads is such a date, as 'soon' is not, and strptime(d, '…') stops at those.", nil, "",
+		}}},
+		// FILTER and WHERE leave out the texts of the other group.
+		{"select g, max(s) filter (where g = 'a') from stdin group by g", []warning{{
+			"s", "s is a text, so max(s) filter (where g = 'a') compared texts, character by character, and not numbers: in 1 group, the group where g = 'a', it is '9', and as a number '10' is larger.", nil, "try_cast(s as double)",
+		}}},
+		{"select max(s) from stdin where g = 'a'", []warning{{
+			"s", "s is a text, so max(s) compared texts, character by character, and not numbers: it is '9', and as a number '10' is larger.", nil, "try_cast(s as double)",
+		}}},
+	} {
+		expect(t, tt.sql, warned(t, rows, tt.sql, diag.ComparedAsText), tt.want...)
+	}
+}
+
 // ORDER BY ALL compares each column, and its hint writes out the keys.
 func TestAggregated_OrderByAll(t *testing.T) {
 	for _, tt := range []struct {
@@ -149,6 +187,12 @@ func TestAggregated_OrderByAll(t *testing.T) {
 		{"select wf, s from stdin where wf = 'ci' order by all desc", []warning{{
 			"all desc", "s is a text, so ORDER BY ALL compared texts, character by character, and not numbers: '9' is before '100'.",
 			nil, "wf desc, try_cast(s as double) desc",
+		}}},
+		// A constant sorts nothing, and in ORDER BY a whole number is the number of a
+		// column, so the hint leaves it out.
+		{"select 2, s, 'x' from stdin where wf = 'ci' order by all", []warning{{
+			"all", "s is a text, so ORDER BY ALL compared texts, character by character, and not numbers: '100' is before '9'.",
+			nil, "try_cast(s as double)",
 		}}},
 		{"select wf, s from stdin where wf = 'lint' order by all", nil},
 	} {

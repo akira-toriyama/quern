@@ -88,6 +88,11 @@ func (f *facts) inGroups(groups []int) string {
 // that could change the answer in a group. Of numbers it knows: the text that is
 // the largest is not the largest number. Of dates it does not know, because it
 // does not choose a format, so a group of two different dates counts.
+//
+// It decides in each group, and a hint is for all of them: the cast to a number
+// makes NULL of a text in another group that is no number, and the format of a
+// date stops at one that is no such date. Neither is offered then, and the
+// message says why.
 func (f *facts) extremeText(c compiler, call *plan.AggCall) *diag.Warning {
 	if len(call.Args) != 1 || call.Args[0].Type().Kind != value.KindVarchar || !fromInput(call.Args[0]) {
 		return nil
@@ -162,23 +167,42 @@ func (f *facts) extremeText(c compiler, call *plan.AggCall) *diag.Warning {
 		w.Rows = len(numbers)
 		w.Message = name + " is a text, so " + called + " compared texts, character by character, and not numbers: " + f.inGroups(numbers) +
 			"it is " + literal(example.text) + ", and as a number " + literal(example.number) + " is " + larger + "."
-		if at := arg.Pos(); at.Length > 0 {
-			w.Span, w.Hint = &at, "try_cast("+name+" as double)"
+		cast := "try_cast(" + name + " as double)"
+		if other, ok := firstOf(texts, func(text string) bool { _, isNumber := numberText.read(text, c.run.zone); return !isNumber }); ok {
+			// The cast would make NULL of a text in another group, and change its answer.
+			w.Message += " Not every text that it reads is a number, as " + literal(other) + " is not, and " + cast + " makes those NULL."
+		} else if at := arg.Pos(); at.Length > 0 {
+			w.Span, w.Hint = &at, cast
 		}
 	case len(dates) > 0:
 		w.Rows = len(dates)
 		w.Message = name + " is a text, so " + called + " compared texts, character by character, and not dates: " + f.inGroups(dates) +
-			"as a date, the answer can be another one. To compare them as dates, name the format: " + withFormat(name) + anyFormat(func(yield func(string) bool) {
-			for _, text := range texts {
-				if !yield(text) {
-					return
+			"as a date, the answer can be another one. "
+		if other, ok := firstOf(texts, func(text string) bool { return kindOfText(text) != otherDateText }); ok {
+			w.Message += "Not every text that it reads is such a date, as " + literal(other) + " is not, and " + withFormat(name) + " stops at those."
+		} else {
+			w.Message += "To compare them as dates, name the format: " + withFormat(name) + anyFormat(func(yield func(string) bool) {
+				for _, text := range texts {
+					if !yield(text) {
+						return
+					}
 				}
-			}
-		})
+			})
+		}
 	default:
 		return nil
 	}
 	return w
+}
+
+// firstOf returns the first of texts that is, and whether there is one.
+func firstOf(texts []string, is func(text string) bool) (string, bool) {
+	for _, text := range texts {
+		if is(text) {
+			return text, true
+		}
+	}
+	return "", false
 }
 
 // callName is the name of the function at the start of the text of a call.
