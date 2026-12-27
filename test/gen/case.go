@@ -230,11 +230,12 @@ func (q *query) readsTheColumn(n *node, u *opened) bool {
 // twice, also in the items whose aliases they read, as `'a' in (cast('zz' as
 // date)::varchar, 'a') or …` in `… as is_late, is_late as x1, is_late or x1 not in
 // (false)`. DuckDB computes such an expression once for every row, before the
-// rest, and quern where the query needs it (D-049). This is wider than DuckDB:
-// of `x as a, a as b` it computes x as one item, and why it computes the
-// conversion of `is_late or x1 not in (false)` and not that of `is_late or
-// is_late` is not known (measured with DuckDB 2.0.1). It counts only where
-// DuckDB alone stops.
+// rest, and quern where the query needs it (D-049). An item or a key of ORDER
+// BY that is an alias alone, as `r as q` or `order by r`, reads what DuckDB
+// computed for the item, and does not count (measured with DuckDB 2.0.1). This
+// is still wider than DuckDB: why it computes the conversion of `is_late or x1
+// not in (false)` and not that of `is_late or is_late` is not known. It counts
+// only where DuckDB alone stops.
 func (q *query) twice() bool {
 	seen := map[string]bool{}
 	again := false
@@ -246,12 +247,12 @@ func (q *query) twice() bool {
 		return !again
 	}
 	for _, it := range q.items {
-		if !it.star && !again {
+		if !it.star && !it.expr.alias && !again {
 			q.through(it.expr, note)
 		}
 	}
 	for _, o := range q.order {
-		if !again {
+		if !o.expr.alias && !again {
 			q.through(o.expr, note)
 		}
 	}

@@ -908,8 +908,10 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 	}{
 		{"a query inside an expression beside 1 = 2 and", []item{{expr: and(leaf(truth, "1 = 2"), exists(tags, bad(id))), alias: "r"}}, "D-049"},
 		{"a query inside an expression beside an AND that reads a column", []item{{expr: and(is(id), exists(tags, bad(id))), alias: "r"}}, ""},
+		{"a query inside an expression beside 1 = 1 or, before another OR", []item{{expr: or(leaf(truth, "1 = 1"), exists(tags, bad(id))), alias: "r"}, {expr: or(is(id), is(id)), alias: "s"}}, "D-049"},
 		{"an alias read twice", []item{{expr: bad(id), alias: "is_late"}, {expr: or(isLate, not(isLate)), alias: "r"}}, "D-049"},
 		{"an alias read once", []item{{expr: bad(id), alias: "is_late"}, {expr: not(isLate), alias: "r"}}, "D-049"},
+		{"an alias alone", []item{{expr: bad(id), alias: "is_late"}, {expr: isLate, alias: "r"}}, ""},
 		{"a conversion once", []item{{expr: bad(id), alias: "is_late"}, {expr: id}}, ""},
 	} {
 		c := caseOf(nil)
@@ -919,6 +921,23 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 		}
 		if got := c.listedStop(true); got != "" {
 			t.Errorf("%s: listedStop(true) = %q for %s, want none", tc.name, got, c.SQL())
+		}
+	}
+	// A key of ORDER BY that is an alias alone reads what DuckDB computed for the
+	// item. One that reads the alias in an expression computes the conversion again.
+	failing := bad(id)
+	for _, tc := range []struct {
+		key  order
+		want string
+	}{
+		{order{expr: isLate, value: failing}, ""},
+		{order{expr: not(isLate), value: not(isLate)}, "D-049"},
+	} {
+		c := caseOf(nil)
+		c.query.items = append(c.query.items, item{expr: failing, alias: "is_late"})
+		c.query.order = []order{tc.key}
+		if got := c.listedStop(false); got != tc.want {
+			t.Errorf("listedStop(false) = %q for %s, want %q", got, c.SQL(), tc.want)
 		}
 	}
 	// A conversion in the select list of a query in FROM, which DuckDB may

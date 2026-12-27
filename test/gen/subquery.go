@@ -240,9 +240,10 @@ func (q *query) inBesideTheEmpty() string {
 // unnest of FROM that makes none, or over a query in FROM whose WHERE keeps
 // none. quern computes it for each row that reaches it. Measured with DuckDB
 // 2.0.1, with `cast('zz' as date) is null or exists (select 1 from unnest([]) as
-// e)`: the conversion alone, an AND of the two, unnest(['x']), a query whose
-// WHERE reads the row, and the same OR in the select list do not stop DuckDB
-// there.
+// e)`: the conversion alone, an AND of the two, a query whose WHERE reads the
+// row, and the same OR in the select list do not stop DuckDB there. A query over
+// a list of constants, as unnest(['x']), stops it as unnest([]) does: what counts
+// is that the query reads no column, which only the listed difference makes.
 func (q *query) whereBesideTheEmpty() string {
 	for _, r := range append([]*query{q.computed()}, q.computed().allInner()...) {
 		for _, side := range sides(r.where) {
@@ -304,7 +305,7 @@ func (q *query) askedBesideTheSettled() bool {
 	found := false
 	q.computed().each(func(n *node) bool {
 		if n.form == "{0} or {1}" || n.form == "{0} and {1}" {
-			found = settles(n.kids[0]) && failsInAsked(n.kids[1]) || settles(n.kids[1]) && failsInAsked(n.kids[0])
+			found = found || settles(n.kids[0]) && failsInAsked(n.kids[1]) || settles(n.kids[1]) && failsInAsked(n.kids[0])
 		}
 		return !found
 	})
