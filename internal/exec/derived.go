@@ -1,6 +1,8 @@
 package exec
 
 import (
+	"maps"
+
 	"github.com/akira-toriyama/quern/internal/plan"
 	"github.com/akira-toriyama/quern/internal/value"
 )
@@ -55,7 +57,14 @@ func (r *run) derived(n *plan.Scan) (rows, error) {
 		}
 	}
 	r.in, r.base, r.of = value.Table{Columns: n.Cols, Rows: vals, Zone: r.in.Zone}, base, "the input"
+	// An expression that the inner query wrote over a column of its own query in
+	// FROM keeps that column, which this query computes now too: the names of
+	// the inner query hold for it (compiler.pos).
 	r.names = n.Names
+	if len(sub.names) > 0 {
+		r.names = maps.Clone(sub.names)
+		maps.Copy(r.names, n.Names)
+	}
 	if !traced {
 		r.base, r.of = nil, n.Table
 		if n.Table == unnamedQuery {
