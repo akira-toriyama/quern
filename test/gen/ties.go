@@ -68,9 +68,9 @@ func paged(sorted *ast.Query, right *oracle.Result, got *compare.Output, problem
 		return problem, false
 	}
 	// A LIMIT of n cuts nothing if the result has fewer rows, and an OFFSET of 0
-	// cuts nothing. A LIMIT or an OFFSET that is no number may cut.
-	limits := sorted.Limit != nil && wholeNumber(sorted.Limit) <= len(right.Rows)
-	offsets := sorted.Offset != nil && wholeNumber(sorted.Offset) != 0
+	// cuts nothing. Nor does NULL, and one that is no whole number is read as it.
+	limits := wholeNumber(sorted.Limit) == len(right.Rows)
+	offsets := wholeNumber(sorted.Offset) > 0
 	var limited, offset bool
 	for start, end := range sameKeysGroups(right.Rows, at) {
 		if sameRows(right, got, start, end) {
