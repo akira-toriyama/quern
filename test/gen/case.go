@@ -161,7 +161,7 @@ func (q *query) havingBeforeTheEmpty() *opened {
 }
 
 // emptyAfterTheLists returns the first unnest of FROM that DuckDB is given as
-// unnest([]) in a join that is not outer, after the last unnest of a list (one
+// unnest([]) in a join that is not outer, if after the last unnest of a list (one
 // that DuckDB is given as it is), or nil. DuckDB computes a filter on the keys of
 // the input as soon as the last unnest of a list makes its rows, which may be
 // below a later unnest([]). Of `, unnest(tags), unnest([])` it is the second:
@@ -173,7 +173,9 @@ func (q *query) emptyAfterTheLists() *opened {
 	for _, u := range q.from {
 		switch {
 		case !u.emptyInDuckDB():
-			empty = nil
+			if empty != nil {
+				return nil
+			}
 		case empty == nil && !u.join.outer():
 			empty = u
 		}

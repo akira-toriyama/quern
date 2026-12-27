@@ -648,6 +648,8 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 		{"HAVING reads a key beside unnest([]) before an unnest of a list", nil, bad(id), []item{{expr: id}}, []*opened{empty, before}, ""},
 		{"HAVING reads a key beside unnest([]) before a left join of a list", nil, bad(id), []item{{expr: id}}, []*opened{empty, &leftList}, ""},
 		{"HAVING reads a key beside unnest([]) between two unnests of a list", nil, bad(id), []item{{expr: id}}, []*opened{before, empty, unnest}, ""},
+		{"HAVING reads a key beside an unnest of a list between two unnest([])", nil, bad(id), []item{{expr: id}}, []*opened{empty, before, empty}, ""},
+		{"HAVING reads a key beside a left join of a list between two unnest([])", nil, bad(id), []item{{expr: id}}, []*opened{empty, &leftList, empty}, ""},
 		{"HAVING reads a key beside a left join of unnest([])", nil, bad(id), []item{{expr: id}}, []*opened{&left}, ""},
 		{"HAVING reads an aggregate beside unnest([])", nil, bad(biggest), []item{{expr: id}}, []*opened{empty}, ""},
 		{"HAVING reads a key beside a WHERE", is(id), bad(id), []item{{expr: id}}, nil, "D-029"},

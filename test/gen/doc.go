@@ -96,7 +96,7 @@
 //     aggregate or a key, or the conversion is in a side of an AND at the top of
 //     WHERE that reads no column of the last unnest of FROM). A column of an
 //     unnest that DuckDB is given as unnest([]) counts as none there: DuckDB
-//     knows that it is NULL. Beside such an unnest with no outer join, after the
+//     knows that it is NULL. Beside the first one with no outer join, after the
 //     last unnest that DuckDB is given as it is, a side of HAVING that reads keys
 //     alone is D-009 or D-010, whichever gives DuckDB unnest([]): DuckDB computes
 //     the side before it, and refuses the SQL of quern;
