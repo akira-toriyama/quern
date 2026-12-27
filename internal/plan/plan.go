@@ -52,12 +52,19 @@ type Node interface {
 // does not use in none. From ends below that select list, Cols are the columns
 // that the list read, and Whole is the plan of the inner query with the list. It
 // says what that query is, and it is not run.
+//
+// Names are then the names that the outer query wrote for the expressions of
+// that list that it computes: for each one, the span of its name, such as
+// `sub.amt`. Each name has an expression of its own. A column of the list is not
+// here, because it has the span of its name itself. A notice about the outer
+// query speaks of the name, which is all that query can write.
 type Scan struct {
 	// Table is the name the query gave the table: stdin, or an alias.
 	Table string
 	Cols  []value.Field
 	From  Node
 	Whole Node
+	Names map[Expr]diag.Span
 }
 
 // Unnest makes rows out of the elements of lists. Each row of its input is
