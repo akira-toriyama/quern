@@ -205,7 +205,7 @@
     "error": "conversion"
   },
   {
-    "name": "to-timestamp-of-infinity",
+    "name": "to-timestamp-of-negative-infinity",
     "input": [{"id": 1}],
     "sql": "select to_timestamp('-inf'::double) as t from stdin",
     "expect": "same",
