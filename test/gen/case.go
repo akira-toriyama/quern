@@ -61,17 +61,19 @@ func (q *query) ordered() bool { return len(q.order) > 0 || q.orderAll }
 // Failing is the form of the first conversion in the query that fails, or "".
 // With one, each of the two programs stops or not by the rows that it computes
 // the conversion for. A conversion where neither has to compute it, as in a
-// column that the outer query does not read, comes after the others: the
-// report names the form where the program more likely stopped.
+// column that the outer query does not read, comes after the others, and one in
+// a query of WITH that no query reads comes last, whatever its form: the report
+// names the form where the program more likely stopped.
 func (c *Case) Failing() string {
-	forms := c.failures()
-	for _, form := range forms {
-		if !slices.Contains(unneeded, form) {
-			return form
+	for _, forms := range [][]string{c.query.computed().failures(), c.failures()} {
+		for _, form := range forms {
+			if !slices.Contains(unneeded, form) {
+				return form
+			}
 		}
-	}
-	if len(forms) > 0 {
-		return forms[0]
+		if len(forms) > 0 {
+			return forms[0]
+		}
 	}
 	return ""
 }

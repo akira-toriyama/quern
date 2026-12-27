@@ -796,6 +796,36 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 	}
 }
 
+// Failing names a form that a program may compute before one in a query of WITH
+// that no query reads, which neither computes, also where both are forms that
+// neither has to compute, and whatever the form there.
+func TestFailing_LastInAQueryOfWithThatNoQueryReads(t *testing.T) {
+	conversion := func(form string) *node {
+		n := leaf(scalar(kDate), "cast('zz' as date)")
+		n.fails = form
+		return n
+	}
+	for _, tc := range []struct {
+		name   string
+		unread *node
+		read   *node
+		want   string
+	}{
+		{"a column that the outer query does not read", conversion(unreadWith), conversion(unreadColumn), unreadColumn},
+		{"a constant in a query of WITH that no query reads", conversion("a constant"), conversion(unreadColumn), unreadColumn},
+		{"nothing else", conversion(unreadWith), nil, unreadWith},
+	} {
+		c := caseOf(nil)
+		c.query.with = []*withQuery{{name: "src", query: &query{items: []item{{expr: tc.unread, alias: "p"}}}}}
+		if tc.read != nil {
+			c.query.source = &fromQuery{query: &query{items: []item{{star: true}, {expr: tc.read, alias: "p"}}}, alias: "t", hidden: "p"}
+		}
+		if got := c.Failing(); got != tc.want {
+			t.Errorf("%s: Failing() = %q for %s, want %q", tc.name, got, c.SQL(), tc.want)
+		}
+	}
+}
+
 // Only DuckDB stops at a conversion in a side of HAVING that reads other keys
 // alone, in a query that groups by an unnest of the select list (D-049), and at
 // one in a side that DuckDB makes of `not (a or b)`, there and beside unnest([])
