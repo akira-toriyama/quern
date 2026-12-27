@@ -201,7 +201,7 @@
 //     key, such as MARKS for marks, beside a list of `= any(…)` in the select list
 //     or ORDER BY that reads the column. DuckDB names the item by the key, takes
 //     the column in the list, which it reads in a subquery, for that alias, and
-//     refuses the query.
+//     refuses the query. It runs the query if the item has an alias.
 //
 // It leaves out these forms too, at which quern does not give the answer of DuckDB
 // today. Each goes back in when quern gives that answer, or when

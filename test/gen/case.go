@@ -220,10 +220,12 @@ func (g *maker) items(rules []rule[item], hide bool) []item {
 	var items []item
 	for range 1 + g.r.IntN(4) {
 		it, ok := choose(g, rules)
-		if !ok || g.grouping && !it.star && asksAnAlias(it.expr, items, true) {
+		if !ok || g.grouping && !it.star && asksAnAlias(it.expr, items, false) {
 			continue
 		}
-		if !it.star && (it.alias == "" && chance(g.r, 0.5) || it.expr.reads == "" && (it.expr.differs() || chance(g.r, 0.9))) {
+		// An alias keeps DuckDB from naming the item by its key (asksAnAlias).
+		named := g.grouping && !it.star && asksAnAlias(it.expr, items, true)
+		if !it.star && (it.alias == "" && (chance(g.r, 0.5) || named) || it.expr.reads == "" && (it.expr.differs() || chance(g.r, 0.9))) {
 			it.alias = aliases[names[len(items)]]
 			if c := oneOf(g.r, g.cols); hide && chance(g.r, 0.08) && c.name != uniqueKey && !twins(g.cols) && !slices.Contains(g.hidden, c.name) {
 				it.alias = c.name

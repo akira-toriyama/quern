@@ -571,4 +571,7 @@ func TestAsksAnAlias(t *testing.T) {
 			t.Errorf("asksAnAlias(%s, %d items, %v) = %v, want %v", c.n.sql(anyLevel, false), len(items), c.isItem, got, c.want)
 		}
 	}
+	if asksAnAlias(in(web, upper), []item{{expr: upper, alias: "k"}}, false) {
+		t.Error("asksAnAlias counts an item of MARKS with an alias")
+	}
 }

@@ -554,11 +554,11 @@ func readsAnItem(n *node, items []item) bool {
 // be an item too, it also reports that n is such a column and that the list of
 // one in an item reads it. DuckDB names the item by the key, and takes the column
 // in the list, which it reads in a subquery, for that alias. With GROUP BY it then
-// refuses the query.
+// refuses the query. It names an item with an alias by that alias.
 func asksAnAlias(n *node, items []item, isItem bool) bool {
 	var respelled []string
 	for _, it := range items {
-		if !it.star && it.expr.respelled() {
+		if !it.star && it.alias == "" && it.expr.respelled() {
 			respelled = append(respelled, it.expr.reads)
 		}
 	}
