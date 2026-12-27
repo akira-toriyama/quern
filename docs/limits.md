@@ -8,7 +8,7 @@ time zone of the run, the size of a long output, and after 10 seconds that quern
 says one of three things:
 
 - An [error](design.md#errors) stops the query. It says what cannot be done, and usually what to type.
-- One of seven [warnings](design.md#warnings) comes with the result. They cover what most often leads to a wrong answer.
+- One of eight [warnings](design.md#warnings) comes with the result. They cover what most often leads to a wrong answer.
 - **Nothing**, for everything else. The result looks like any other, and only this page has the limit.
 
 A mistake in a condition often leaves no row. Then the warning `no-rows-matched` says which condition no row met and
@@ -44,7 +44,7 @@ quern stops with an error at each of these.
 | Zero rows | The input has no bytes at all, often because the command before the pipe failed | Warning `input-empty`, which `[]` does not give | Run that command alone, or use `set -o pipefail` |
 | Zero rows | The input is only `null`, which some commands print for an empty list | Warning `input-null` | Run that command alone if you expected rows |
 | A misspelled column is not an error | The input has no rows, so quern knows no column | Warning `columns-unchecked`, or only `input-empty` or `input-null` if the input is empty or null | Try the query on an input that has rows |
-| One row, or a column is not found | The input is one object with the rows inside it, such as `{"total":2,"tasks":[…]}` | `read 1` in the line with the number of rows, or error `column-not-found` | [`from stdin.tasks`](duckdb-differences.md#d-023-from-stdintasks-reads-one-place-in-the-input). `quern --describe` shows the rows inside as `tasks[]`. |
+| One row, or a column is not found | The input is one object with the rows inside it, such as `{"total":2,"tasks":[…]}` | `read 1` in the line with the number of rows, or error `column-not-found` | [`from stdin.tasks`](duckdb-differences.md#d-023-from-stdintasks-reads-one-place-in-the-input). `quern --describe` shows the rows inside as `tasks[]`, and its line `places:` ends with `quern --describe stdin.tasks`. |
 | Rows are missing | Newline-delimited JSON was cut off between two lines | Nothing: the bytes are those of a complete input | Compare `read 1391` in the line with the number of rows, and use `set -o pipefail` |
 
 ## Numbers
@@ -120,12 +120,17 @@ quern stops with an error at each of these.
 | What happens | When | What quern says | What to do |
 |---|---|---|---|
 | `count(*)` is 1 | The input is one object with the rows inside it, such as `{"total":2,"tasks":[…]}` | `read 1` in the line with the number of rows | `count(*) from stdin.tasks` |
-| `sum(n)` is NULL and not 0 | No row is left, or `n` is NULL in every row, as in DuckDB | Nothing | `coalesce(sum(n), 0)` |
+| `count(*)` is 0, in one row | The `WHERE` kept no row. An aggregate over all rows gives one row also of no rows, as in DuckDB. | Warning `no-rows-matched`: what the aggregates are in that row, which condition no row met and the values of its columns | Correct the condition |
+| `sum(n)` is NULL and not 0 | No row is left, or `n` is NULL in every row, as in DuckDB | Warning `no-rows-matched` if the `WHERE` kept no row, and nothing if `n` is NULL in every row | `coalesce(sum(n), 0)` |
 | `avg(n)` leaves out the NULLs: the average of 10 and NULL is 10 | Always, as in DuckDB | Nothing | `avg(coalesce(n, 0))` if a NULL means 0 |
-| `max(s)` of the texts `"9"` and `"100"` is `"9"` | Numbers arrive as strings, so they are compared as text | Nothing | `max(try_cast(s as double))` |
+| `max(s)` of the texts `"9"` and `"100"` is `"9"` | Numbers arrive as strings, so they are compared as text | Warning `compared-as-text`, if every text of a group is a number and the answer as a number is another one, or if every text is a date like `22/12/2026`. One `"n/a"` in the group, and it says nothing. | `max(try_cast(s as double))` |
 | `count(distinct lane)` does not count NULL | Always, as in DuckDB | Nothing | `count(distinct coalesce(lane, '-'))` |
-| `arg_max(ok, day)` is not the `ok` of the last day | It skips the rows where `ok` is NULL, as in DuckDB. That is also what "the last known value" means. | Nothing | `arg_max_null(ok, day)` |
-| `count_if(ok)` is NULL and not 0 | No row has a value for `ok`, or there are no rows, as in DuckDB | Nothing | `count(*) filter (where ok)`, which is 0 |
+| `arg_max(ok, day)` is not the `ok` of the last day | It skips the rows where `ok` is NULL, as in DuckDB. That is also what "the last known value" means. | Warning `arg-skipped-null`, if the row with the last day is one of them | `arg_max_null(ok, day)` |
+| `count_if(ok)` is NULL and not 0 | No row has a value for `ok`, or there are no rows, as in DuckDB | Warning `no-rows-matched` if the `WHERE` kept no row, and nothing if `ok` is NULL in every row | `count(*) filter (where ok)`, which is 0 |
+| Groups disappear from `HAVING`, or rows from `filter (where …)` | A value is NULL, so the condition is NULL | Warning `rows-dropped-by-null`, as for `WHERE` | The condition in the warning, such as `coalesce(sum(n), 0) < 2` or `filter (where done is not true)` |
+| `group by lane` groups by the column, and not by an alias `lane` | A column of the input has the name of the alias, as in DuckDB. In `order by`, the alias goes first. | Nothing | Give the alias a name that no column has |
+| `select distinct (lane), state` is distinct over both columns | The parentheses are those of an expression, and not of `distinct on`, as in DuckDB | Nothing | `select distinct lane` for one column |
+| `sum(x)` of `0.1` and `0.2` is `0.30000000000000004` | The column is a `DOUBLE`, whose sums are not exact, as in DuckDB | Nothing | Compare with a range: `having sum(x) between 0.29 and 0.31` |
 
 ## SQL that this build does not run
 

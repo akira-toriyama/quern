@@ -41,10 +41,13 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 	type group struct {
 		key    []value.Value
 		states []aggState
+		index  int
 	}
 	var groups []*group
-	add := func(key []value.Value) *group {
-		g := &group{key: key, states: make([]aggState, len(calls))}
+	r.agg, r.aggIn, r.groupOf, r.first = n, in, make([]int, len(in.vals)), nil
+	add := func(key []value.Value, at int) *group {
+		r.first = append(r.first, at)
+		g := &group{key: key, states: make([]aggState, len(calls)), index: len(groups)}
 		for i, call := range calls {
 			g.states[i].acc = call.plan.Impl.Aggregate()
 		}
@@ -52,7 +55,11 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 		return g
 	}
 	if len(keys) == 0 {
-		add(nil) // all rows are one group, which is there without a row too
+		at := noRow
+		if len(in.vals) > 0 {
+			at = in.input(0)
+		}
+		add(nil, at) // all rows are one group, which is there without a row too
 	}
 	index := map[string]*group{}
 	var text []byte
@@ -70,10 +77,11 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 				text = key[j].AppendKey(text)
 			}
 			if g = index[string(text)]; g == nil {
-				g = add(key)
+				g = add(key, in.input(i))
 				index[string(text)] = g
 			}
 		}
+		r.groupOf[i] = g.index
 		for j, call := range calls {
 			if err := call.step(&g.states[j], row); err != nil {
 				return rows{}, r.inRow(err, in.input(i))

@@ -223,7 +223,8 @@ func TestExecute_AggregateErrors(t *testing.T) {
 }
 
 // The notice about a WHERE that no row meets counts the WHERE alone, and not the
-// sides of HAVING that are tested with it.
+// sides of HAVING that are tested with it. If the WHERE keeps a row and those sides
+// drop it, the notice is about them.
 func TestExecute_NoRowsMatchedCountsTheWhereAlone(t *testing.T) {
 	sql := spans("select id from stdin where n > 1 group by id having id = 'zz'")
 	where := cmp(col("n"), plan.Gt, lit(1))
@@ -231,12 +232,13 @@ func TestExecute_NoRowsMatchedCountsTheWhereAlone(t *testing.T) {
 	none := cmp(col("n"), plan.Gt, lit(9))
 	none.Span = sql.at("n > 1")
 	having := cmp(col("id"), plan.Eq, lit("zz"))
+	having.Span = sql.at("id = 'zz'")
 	for name, c := range map[string]struct {
 		where plan.Expr
-		want  int
+		want  string
 	}{
-		"the where keeps a row, and having drops it": {where, 0},
-		"the where keeps no row":                     {none, 1},
+		"the where keeps a row, and having drops it": {where, "id = 'zz'"},
+		"the where keeps no row":                     {none, "n > 1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			filter := &plan.Filter{Input: cellsScan(), Cond: c.where, Grouped: having}
@@ -247,13 +249,11 @@ func TestExecute_NoRowsMatchedCountsTheWhereAlone(t *testing.T) {
 			if len(got.Table.Rows) != 0 {
 				t.Errorf("the result has %d rows, want none", len(got.Table.Rows))
 			}
-			if len(got.Warnings) != c.want {
-				t.Errorf("warnings = %+v, want %d", got.Warnings, c.want)
+			if len(got.Warnings) != 1 {
+				t.Fatalf("warnings = %+v, want 1", got.Warnings)
 			}
-			for _, w := range got.Warnings {
-				if w.Kind != diag.NoRowsMatched {
-					t.Errorf("warning = %+v, want %s", w, diag.NoRowsMatched)
-				}
+			if w := got.Warnings[0]; w.Kind != diag.NoRowsMatched || w.Span == nil || string(sql)[w.Span.Offset:w.Span.End()] != c.want {
+				t.Errorf("warning = %+v, want %s about %s", w, diag.NoRowsMatched, c.want)
 			}
 		})
 	}
