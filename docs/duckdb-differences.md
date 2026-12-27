@@ -63,7 +63,7 @@ A different result is a **change**. Look at those first.
 | [D-046](#d-046-a-column-name-in-single-quotes-is-an-error) | A column name in single quotes is an error in a condition | stop | you write `'lane' = 'ready'` |
 | [D-047](#d-047-a-date-is-not-looked-for-among-values-that-mix-types) | A date or a time is not looked for among values that mix types | stop | you write `due = any(marks)`, and `marks` holds `["2026-12-16",1]` |
 | [D-048](#d-048-a-_-between-digits-never-counts-as-a-digit) | A `_` between the digits of a number never counts as a digit | change, add | a text such as `'123456789012345678901_2'` or `'93.85371564_5'` becomes a `DOUBLE` |
-| [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb) | A conversion that DuckDB computes ahead stops only DuckDB, and one after `offset` only quern | add, stop | a conversion fails in an item written twice, in a long list after `in` or one inside an aggregate, in `= any`, in a `where` beside an unnest or a `having` beside a `group by` of one, or near the rows that a `limit` of 8192 or more keeps |
+| [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb) | A conversion that DuckDB computes ahead stops only DuckDB, and one after `offset` only quern | add, stop | a conversion fails in an item written twice, in a long list after `in` or one inside an aggregate, in `= any`, in a `where` beside an unnest or a `having` beside a `group by` of one, in a query in `from` or `with` whose rows or columns the outer query does not need, or near the rows that a `limit` of 8192 or more keeps |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -83,10 +83,10 @@ the stronger the reason has to be:
 
 ## The examples
 
-The quern lines are what `quern --json` prints, measured on 2026-12-24, 2026-12-26 and 2026-12-27. For a query that
-quern does not run yet, the line follows from the rules instead, and quern stops with `unsupported-syntax`. The examples
-of D-002, D-003 and D-004 follow from the rules too: they need [`--schema`](design.md#schema), which is not in this
-version.
+The quern lines are what `quern --json` prints, measured on 2026-12-24, 2026-12-26, 2026-12-27 and 2026-12-28. For a
+query that quern does not run yet, the line follows from the rules instead, and quern stops with `unsupported-syntax`.
+The examples of D-002, D-003 and D-004 follow from the rules too: they need [`--schema`](design.md#schema), which is not
+in this version.
 
 Each entry has cases in `testdata/parity/`, which the comparison tests check as soon as quern runs the query. The
 exceptions are D-025, D-026, D-027 and D-028: the tests compare values, read quern's TSV and keep their inputs in the
@@ -98,10 +98,10 @@ D-012 leave them out.
 The type of a column is compared as well, for the inputs in `testdata/infer/`. A type that differs names its entry on
 this page.
 
-The DuckDB lines are the output of DuckDB 2.0.1, measured on 2026-12-23, 2026-12-24, 2026-12-26 and 2026-12-27 in the
-time zone `Asia/Tokyo`, without its line breaks. Both sides are shown as JSON, and `…` stands for rows left out. An
-`input` that starts with `$` is a command that prints the input. With the input in `input.json`, this runs an example
-on DuckDB. The header of [`scripts/duckdb.sh`](../scripts/duckdb.sh) explains the options:
+The DuckDB lines are the output of DuckDB 2.0.1, measured on 2026-12-23, 2026-12-24, 2026-12-26, 2026-12-27 and
+2026-12-28 in the time zone `Asia/Tokyo`, without its line breaks. Both sides are shown as JSON, and `…` stands for rows
+left out. An `input` that starts with `$` is a command that prints the input. With the input in `input.json`, this runs
+an example on DuckDB. The header of [`scripts/duckdb.sh`](../scripts/duckdb.sh) explains the options:
 
 ```sh
 TZ=Asia/Tokyo "$(sh scripts/duckdb.sh)" -no-init -json \
@@ -1455,7 +1455,7 @@ quern   [{"id":"b","d":93.853715645}]
 
 - Kind: add, stop
 - Date: 2026-12-26, and 2026-12-27 for a list after `in` inside an aggregate, for a `where` beside an unnest and for a
-  `having` beside a `group by` of an unnest
+  `having` beside a `group by` of an unnest, and 2026-12-28 for a query in `from` or `with`
 - Reason: in a few forms, DuckDB computes a part of the query for more rows or more elements than the result needs, and
   stops if a conversion fails there. In these forms quern computes a part only where the result needs it, and gives the
   result that DuckDB gives with `try_cast`. Where both give a result, it has the same rows.
@@ -1488,6 +1488,14 @@ quern   [{"id":"b","d":93.853715645}]
   a row whose list is null. quern computes them for the groups, which hold no such row. A side is one of an `and` at the
   top of `having`, or `not b` of `not (a or b)` if `a or b` converts nothing outside the keys, as
   `not (count(*) > 5 or x < '2000-01-01')`: DuckDB writes it as `not a and not b` there.
+- The select list of a query in `from` or of `with`, for rows or columns that the outer query does not need. Beside
+  `= any` or a query inside an expression in the outer `where`, beside an aggregate with `distinct` and beside an unnest
+  of the outer `from`, DuckDB can compute it for every row of that query, also a column that the outer query does not
+  read, as `d` in `select 1 as one from (select tags, cast('zz' as date) as d from stdin) as t where 'm' = any(tags)`.
+  Where it cannot take the outer `where` into that query, as for `date_trunc('quarter', x)`, it computes a column that
+  the outer query reads also for a row that the outer `where` drops. Whether it does depends on its plan: in the query
+  above it does not if the outer query reads `id` instead of `1`. quern computes a column only where the outer query
+  reads it, for the rows that the outer `where` keeps.
 - A `limit` of 8192 or more without `offset`. DuckDB computes the select list for blocks of 2,048 rows until it has the
   last row that it needs, so a row after that one in the same block stops it. quern gives the rows that the `limit`
   keeps. With an `offset` it is the other way round (stop): DuckDB computes the rows that `offset` skips and the block
@@ -1533,6 +1541,23 @@ quern   [{"x":"2026-01-01"}]
 query   select count(*) as n from stdin group by unnest(c), s::date having not (count(*) > 5 or s::date < '2000-01-01')
 DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column s
 quern   [{"n":1}]
+
+input   [{"id":"t1","tags":["web"],"meta":null}]
+query   select 1 as one from (select tags, cast('zz' as date) as d from stdin) as t where 'm' = any(tags)
+DuckDB  Conversion Error: invalid date field format: "zz", expected format is (YYYY-MM-DD)
+quern   []
+query   select avg(distinct v.owner) as a, max(v.owner) as m from (select 'web'::int as n, meta as v from stdin) as t
+DuckDB  Conversion Error: Could not convert string 'web' to INT32
+quern   [{"a":null,"m":null}]
+query   select count(*) as c from (select id, 'web'::int as n, tags from stdin) as t, unnest(tags) as u(x) where x = 'm'
+DuckDB  Conversion Error: Could not convert string 'web' to INT32
+quern   [{"c":0}]
+query   with base as (select *, '2026-02-30'::date as d from stdin) select count(*) as n from base where exists (select 1 from unnest(tags) as e where e = 'm')
+DuckDB  Conversion Error: date field value out of range: "2026-02-30"
+quern   [{"n":0}]
+query   select * from (select *, 'web'::int as n from stdin) as t where date_trunc('quarter', try_cast(id as date)) is not null
+DuckDB  Conversion Error: Could not convert string 'web' to INT32
+quern   []
 
 input   $ jq -cn '[range(1; 8195) | {id: ., x: (if . == 8194 then "no" else "2026-01-01" end)}]'
 query   select id, x::date as d from stdin limit 8193

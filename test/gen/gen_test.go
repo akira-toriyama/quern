@@ -706,6 +706,67 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 			t.Errorf("%s: listedStop(true) = %q for %s, want none", tc.name, got, c.SQL())
 		}
 	}
+	// A conversion in the select list of a query in FROM, which DuckDB may
+	// compute for rows that the outer query does not need: beside `= any(…)` in
+	// the outer WHERE (D-049), not beside a WHERE that DuckDB takes into the query
+	// in FROM, and as D-023 over nested input.
+	hidden := leaf(scalar(kDate), "cast('zz' as date)")
+	hidden.fails = unreadColumn
+	anyOf := leaf(truth, "'a' = any(tags)")
+	for _, tc := range []struct {
+		name   string
+		where  *node
+		nested bool
+		want   string
+	}{
+		{"beside = any in the outer WHERE", anyOf, false, "D-049"},
+		{"beside a WHERE that DuckDB takes into the query in FROM", is(id), false, ""},
+		{"beside = any over nested input", anyOf, true, "D-023"},
+	} {
+		c := caseOf(tc.where)
+		c.query.source = &fromQuery{query: &query{items: []item{{star: true}, {expr: hidden, alias: "p"}}}, alias: "t", hidden: "p"}
+		if tc.nested {
+			c.input.shape, c.input.place = nested, []string{"tasks"}
+		}
+		if got := c.listedStop(false); got != tc.want {
+			t.Errorf("a column of a query in FROM %s: listedStop(false) = %q for %s, want %q", tc.name, got, c.SQL(), tc.want)
+		}
+		if got := c.listedStop(true); got != "" {
+			t.Errorf("a column of a query in FROM %s: listedStop(true) = %q for %s, want none", tc.name, got, c.SQL())
+		}
+	}
+	// A conversion in a list after IN beside a place of nulls, in a query with a
+	// query inside an expression that DuckDB is given as unnest([]) and that
+	// reads no column of the row: DuckDB computes the list (D-010). It computes
+	// none beside such a query that reads the row, or one over a list, or one in
+	// another query than the IN.
+	field := op(primaryLevel, scalar(kNull), "{0}.owner", []int{primaryLevel}, nc)
+	field.place = true
+	inNulls := op(memberLevel, truth, "{0} in ({1}, 'a')", []int{anyOfLevel, anyLevel}, field, leaf(scalar(kText), "cast('zz' as date)::varchar"))
+	inNulls.fails = besidePlaceOfNulls
+	for _, tc := range []struct {
+		name  string
+		asked *node
+		inner bool
+		want  string
+	}{
+		{"beside a query over unnest([])", exists(nc, nil), false, "D-010"},
+		{"beside a query over unnest([]) that reads an element", exists(nc, is(e)), false, "D-010"},
+		{"beside a query over unnest([]) that reads the row", exists(nc, is(id)), false, ""},
+		{"beside a query over a list", exists(tags, nil), false, ""},
+		{"in a query in FROM, beside a query over unnest([]) outside it", exists(nc, nil), true, ""},
+	} {
+		c := caseOf(inNulls)
+		c.query.items = append(c.query.items, item{expr: tc.asked, alias: "x1"})
+		if tc.inner {
+			c = caseOf(nil)
+			c.query.items = append(c.query.items, item{expr: tc.asked, alias: "x1"})
+			c.query.source = &fromQuery{query: &query{items: []item{{star: true}}, where: inNulls}, alias: "t"}
+		}
+		if got := c.listedStop(false); got != tc.want {
+			t.Errorf("a list after IN beside nulls %s: listedStop(false) = %q for %s, want %q", tc.name, got, c.SQL(), tc.want)
+		}
+	}
 	// A query of WITH that no query reads, with all of D-029, D-010 and D-023
 	// in it, counts for none: neither computes it.
 	unread := caseOf(bad(id))
@@ -732,6 +793,36 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 	}
 	if got := read.Differences(); !slices.Equal(got, []string{"D-010"}) {
 		t.Errorf("Differences() = %v for %s, want [D-010]", got, read.SQL())
+	}
+}
+
+// Failing names a form that a program may compute before one in a query of WITH
+// that no query reads, which neither computes, also where both are forms that
+// neither has to compute, and whatever the form there.
+func TestFailing_LastInAQueryOfWithThatNoQueryReads(t *testing.T) {
+	conversion := func(form string) *node {
+		n := leaf(scalar(kDate), "cast('zz' as date)")
+		n.fails = form
+		return n
+	}
+	for _, tc := range []struct {
+		name   string
+		unread *node
+		read   *node
+		want   string
+	}{
+		{"a column that the outer query does not read", conversion(unreadWith), conversion(unreadColumn), unreadColumn},
+		{"a constant in a query of WITH that no query reads", conversion("a constant"), conversion(unreadColumn), unreadColumn},
+		{"nothing else", conversion(unreadWith), nil, unreadWith},
+	} {
+		c := caseOf(nil)
+		c.query.with = []*withQuery{{name: "src", query: &query{items: []item{{expr: tc.unread, alias: "p"}}}}}
+		if tc.read != nil {
+			c.query.source = &fromQuery{query: &query{items: []item{{star: true}, {expr: tc.read, alias: "p"}}}, alias: "t", hidden: "p"}
+		}
+		if got := c.Failing(); got != tc.want {
+			t.Errorf("%s: Failing() = %q for %s, want %q", tc.name, got, c.SQL(), tc.want)
+		}
 	}
 }
 
@@ -848,6 +939,7 @@ var subqueries = []string{
 	"exists", "a query in the place of a value", "a query inside an expression of an inner query",
 	"a query inside an expression inside another", "a column of the row in a query inside an expression",
 	"unnest as the column", "from first in a query inside an expression",
+	"a conversion in a query in FROM or of WITH that DuckDB may compute",
 }
 
 // subqueryForms are the forms of stage 3 that put a query in a query in the case.
@@ -892,6 +984,7 @@ func subqueryForms(c *Case) []string {
 		add("a query inside an expression of an inner query", strings.Contains(c.write(inner, false), " from unnest("))
 	}
 	add("a guard in the outer WHERE", q.source != nil && c.planted() == droppedRow)
+	add("a conversion in a query in FROM or of WITH that DuckDB may compute", q.computesInner() && q.innerFails())
 	q.each(func(n *node) bool {
 		if n.subquery != nil {
 			add("exists", strings.HasPrefix(n.form, "exists "))
