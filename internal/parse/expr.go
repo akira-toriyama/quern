@@ -1035,6 +1035,9 @@ func (p *parser) arguments(open token, call *ast.Call) error {
 		case t.is("order") && p.peekAt(1).is("by"):
 			p.next()
 			p.next()
+			if all := p.peek(); all.is("all") {
+				return p.orderByAllInCall(all, call)
+			}
 			if call.OrderBy, err = p.orderItems(false); err != nil {
 				return err
 			}
@@ -1047,6 +1050,24 @@ func (p *parser) arguments(open token, call *ast.Call) error {
 		}
 		return p.unclosed(open, t, "a comma or )")
 	}
+}
+
+// orderByAllInCall is the error for ORDER BY ALL in the parentheses of a call,
+// which DuckDB sorts by the arguments that are not constants. The hint names
+// them.
+func (p *parser) orderByAllInCall(all token, call *ast.Call) error {
+	var names []string
+	for _, arg := range call.Args {
+		if _, constant := arg.(*ast.Literal); !constant {
+			names = append(names, p.sql[arg.Pos().Offset:arg.Pos().End()])
+		}
+	}
+	err := cannot(all.span, "sort the rows of an aggregate by ALL", "name what it sorts by")
+	if len(names) > 0 {
+		err.Message += ", as in order by " + strings.Join(names, ", ")
+		err.Hint = p.rewrite(all.span, strings.Join(names, ", "))
+	}
+	return err
 }
 
 // castTo reads `::type`. x started at start.

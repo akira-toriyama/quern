@@ -3,6 +3,7 @@ package parse
 import (
 	"errors"
 	"math"
+	"regexp"
 	"strings"
 
 	"github.com/akira-toriyama/quern/internal/ast"
@@ -470,8 +471,20 @@ func (p *parser) otherQuery(first token) *diag.Error {
 	case first.is("pivot"), first.is("pivot_wider"), first.is("pivot_longer"), first.is("unpivot"):
 		return cannot(first.span, "turn rows into columns or columns into rows ("+word+")", elsewhere)
 	}
-	return cannot(first.span, "describe a table ("+word+")", "select * from "+input+" limit 1 shows the columns, with a value of each")
+	err := cannot(first.span, "describe a table ("+word+")", "quern --describe lists every column and every place inside one, with its type and its values")
+	if p.nested > 0 {
+		return err // a part of another query, which the command does not correct
+	}
+	err.Hint = "quern --describe"
+	if place := strings.TrimSpace(strings.TrimRight(p.sql[first.span.End():], "; \t\n")); describedPlace.MatchString(place) {
+		err.Hint += " " + place
+	}
+	return err
 }
+
+// describedPlace is a place inside the input, which quern --describe takes as it
+// is: stdin.tasks.
+var describedPlace = regexp.MustCompile(`^(?i:stdin)(?:\.[A-Za-z_][A-Za-z0-9_]*)+$`)
 
 // unreadOperator is the error for the operator t, which is next, where the
 // operand in front of it is not known. operatorAfter has the hints.
