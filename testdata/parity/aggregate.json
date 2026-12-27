@@ -790,6 +790,36 @@
     "error": "column-not-found"
   },
   {
+    "name": "order-by-a-group-in-another-case-after-where",
+    "input": [{"n": 1, "id": "b"}, {"n": 2, "id": "a"}, {"n": 3, "id": "c"}],
+    "sql": "select id from stdin where n > 0 group by id order by ID",
+    "expect": "same"
+  },
+  {
+    "name": "order-by-a-group-in-another-case-beside-an-aggregate",
+    "input": [{"n": 1, "id": "b"}, {"n": 2, "id": "a"}, {"n": 3, "id": "c"}],
+    "sql": "select id, count(*) as c from stdin where n > 1 group by id order by Id desc",
+    "expect": "same"
+  },
+  {
+    "name": "order-by-a-group-in-another-case-over-a-query-in-from",
+    "input": [{"n": 1, "id": "b"}, {"n": 2, "id": "a"}, {"n": 3, "id": "c"}],
+    "sql": "select id from (select n, id from stdin) where n > 0 group by id order by ID",
+    "expect": "same"
+  },
+  {
+    "name": "order-by-a-group-in-another-case-where-no-row-matches",
+    "input": [{"id": null, "due": null, "ID": 1.5}, {"id": 7, "due": "", "ID": null}],
+    "sql": "select id from stdin where 0 = try_cast(due as float8) group by \"ID\", id order by \"ID\", id",
+    "expect": "same"
+  },
+  {
+    "name": "order-by-alias-dot-a-group-in-another-case",
+    "input": [{"n": 1, "id": "b"}, {"n": 2, "id": "a"}, {"n": 3, "id": "c"}],
+    "sql": "select id from stdin where n > 0 group by id order by alias.ID desc",
+    "expect": "same"
+  },
+  {
     "name": "group-by-all-of-a-constant-makes-no-group",
     "input": [{"id": 1}, {"id": 2}, {"id": 3}],
     "sql": "select 1 as k from stdin group by all",

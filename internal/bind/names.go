@@ -401,8 +401,13 @@ func (b *binder) output(path []ast.Ident) (plan.Expr, error) {
 		return alias, nil
 	case len(several) == 1 && !b.twice(several[0]):
 		// It is a column of the input, and that may have one with this very
-		// spelling that is not in the result.
-		return b.single(name)
+		// spelling that is not in the result. A query that groups reads it from a
+		// row of the plan.Aggregate, as operand does.
+		x, err := b.single(name)
+		if err != nil || b.agg == nil || !b.agg.above {
+			return x, err
+		}
+		return b.lifted(x, path[0].Span.Cover(name.Span))
 	}
 	return nil, nil
 }
