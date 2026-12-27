@@ -913,13 +913,16 @@ func (c compiler) sortedAsText(sort *plan.Sort, at int, list *plan.Project, rows
 		if len(entry) < len("all") {
 			break
 		}
-		keys := make([]string, len(sort.Keys))
+		var keys []string
 		for i, k := range sort.Keys {
-			keys[i] = c.named(k.Expr)
-			if i == at {
-				keys[i] = "try_cast(" + name + " as double)"
+			key := c.named(k.Expr)
+			switch _, constant := k.Expr.(*plan.Const); {
+			case i == at:
+				key = "try_cast(" + name + " as double)"
+			case constant:
+				continue // it sorts nothing, and ORDER BY reads a whole number as the number of a column
 			}
-			keys[i] += entry[len("all"):]
+			keys = append(keys, key+entry[len("all"):])
 		}
 		w.Span, w.Hint = &sort.All, strings.Join(keys, ", ")
 	case as == numberText:

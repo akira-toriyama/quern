@@ -121,6 +121,10 @@ type Input struct {
 	// NoPlace is set if Options.Place leads nowhere. The table is then empty,
 	// and Open is not set.
 	NoPlace *NoPlace
+	// Outer is set if the input is one object, and not an array or several
+	// values, and Options.Place is empty: the input is then one row, and Outer
+	// says where a list of objects in it is.
+	Outer *Outer
 }
 
 // Empty is what an input without rows was.
@@ -229,6 +233,9 @@ func (rd *reader) input() (*Input, error) {
 	in.Table, err = rd.table(sheet, used)
 	if err != nil {
 		return nil, err
+	}
+	if rd.order.values == 1 && rd.order.kind == '{' && len(opts.Place) == 0 {
+		in.Outer = outer(sheet, in.Table)
 	}
 	return in, nil
 }
