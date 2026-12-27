@@ -70,6 +70,12 @@ var replacements = byName(
 	renamed("toupper", "upper(text)", false),
 
 	// Lists, under the other names that DuckDB has, and the place of an element.
+	renamed("apply", "list_transform(list, lambda x: value)", true),
+	renamed("array_apply", "list_transform(list, lambda x: value)", true),
+	renamed("array_filter", "list_filter(list, lambda x: condition)", true),
+	renamed("array_transform", "list_transform(list, lambda x: value)", true),
+	renamed("filter", "list_filter(list, lambda x: condition)", true),
+	renamed("list_apply", "list_transform(list, lambda x: value)", true),
 	renamed("array_distinct", "list_distinct(list)", true),
 	renamed("array_contains", "list_contains(list, value)", true),
 	renamed("array_has", "list_contains(list, value)", true),

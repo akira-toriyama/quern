@@ -44,6 +44,9 @@ var errOuter = errors.New("bind: the name is not one of the query inside")
 
 // subquery binds a query inside an expression.
 func (b *binder) subquery(e *ast.Subquery) (plan.Expr, error) {
+	if err := b.insideLambda(e.Span, "a query"); err != nil {
+		return nil, err
+	}
 	if err := b.subqueryAllowed(e); err != nil {
 		return nil, err
 	}

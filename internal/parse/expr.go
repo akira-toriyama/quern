@@ -890,7 +890,7 @@ func (p *parser) name() (ast.Expr, error) {
 	case word == "case" && !p.usedAsName():
 		return nil, cannot(t.span, "choose between values (CASE)", "coalesce(a, b) puts b in place of a NULL. For any other choice, "+elsewhere)
 	case word == "lambda" && after.isName():
-		return nil, cannot(t.span, "run an expression for each element of a list (LAMBDA)", eachElement)
+		return p.lambda()
 	case word == "map" && after.isOp("{"):
 		return nil, cannot(t.span, "make an object (MAP)", makeJSON)
 	case word == "array" && after.isOp("["):
@@ -1011,6 +1011,77 @@ func (p *parser) column() (ast.Expr, error) {
 	return ref, nil
 }
 
+// lambda reads `lambda x: x.a` and `lambda x, i: i > 1`. Where one may stand,
+// and how many names it takes, are the binder's questions.
+func (p *parser) lambda() (ast.Expr, error) {
+	start := p.next()
+	l := &ast.Lambda{}
+	for {
+		name := p.peek()
+		if !name.isName() {
+			return nil, p.expected(name, "the name of a parameter")
+		}
+		p.next()
+		l.Params = append(l.Params, name.ident())
+		if !p.acceptOp(",") {
+			break
+		}
+	}
+	if colon := p.peek(); !p.acceptOp(":") {
+		return nil, p.unexpected(colon, "a colon and the expression of the lambda")
+	}
+	body, err := p.expr()
+	if err != nil {
+		return nil, err
+	}
+	l.Body, l.Span = body, p.since(start.span.Offset)
+	return l, nil
+}
+
+// takesLambda are the functions of DuckDB whose argument is a lambda.
+var takesLambda = words("list_filter array_filter filter list_transform array_transform list_apply array_apply apply list_reduce array_reduce reduce")
+
+// arrowLambda is the error for a lambda with an arrow, `x -> x.a` or
+// `(x, i) -> i > 1`, as the next argument of call, or nil. DuckDB 2.0.1 refuses
+// that way to write one, so it is no SQL that quern does not read yet. The hint
+// has the query with LAMBDA.
+func (p *parser) arrowLambda(call *ast.Call) error {
+	if !takesLambda[strings.ToLower(call.Name.Name)] || len(call.Args) == 0 {
+		return nil
+	}
+	first, n := p.peek(), 1
+	var names []string
+	name := func(t token) string { return p.sql[t.span.Offset:t.span.End()] }
+	switch {
+	case first.isName():
+		names = []string{name(first)}
+	case first.isOp("("):
+		for ; ; n += 2 {
+			t := p.peekAt(n)
+			if !t.isName() {
+				return nil
+			}
+			names = append(names, name(t))
+			if p.peekAt(n + 1).isOp(")") {
+				n += 2
+				break
+			}
+			if !p.peekAt(n + 1).isOp(",") {
+				return nil
+			}
+		}
+	default:
+		return nil
+	}
+	arrow := p.peekAt(n)
+	if !arrow.isOp("->") {
+		return nil
+	}
+	at, with := first.span.Cover(arrow.span), "lambda "+strings.Join(names, ", ")+":"
+	return diag.Errorf(diag.SQLSyntax, "a lambda starts with LAMBDA, as in %s(tags, lambda x: x = 'web'). The arrow is the older way to write one, which DuckDB 2.0.1 refuses too: write %s in its place", strings.ToLower(call.Name.Name), with).
+		At(at).WithHint(p.rewrite(at, with))
+}
+
 // call reads a function and its arguments, with what only an aggregate takes:
 // DISTINCT in front of them, ORDER BY after them, a * in their place, and a
 // FILTER after the call. Whether the function is an aggregate is the binder's
@@ -1077,6 +1148,9 @@ func (p *parser) call() (ast.Expr, error) {
 // read. The last argument may have a comma after it.
 func (p *parser) arguments(open token, call *ast.Call) error {
 	for {
+		if err := p.arrowLambda(call); err != nil {
+			return err
+		}
 		x, err := p.expr()
 		if err != nil {
 			return err

@@ -580,6 +580,10 @@ func rebuilt(e plan.Expr, change func(plan.Expr) plan.Expr) plan.Expr {
 		out := *e
 		out.Outer = all(e.Outer)
 		return &out
+	case *plan.Lambda:
+		out := *e
+		out.Body = change(e.Body)
+		return &out
 	}
 	return e
 }

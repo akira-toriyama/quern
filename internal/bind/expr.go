@@ -103,6 +103,8 @@ func (b *binder) operand(e ast.Expr) (plan.Expr, error) {
 		return b.call(e)
 	case *ast.Subquery:
 		return b.subquery(e)
+	case *ast.Lambda:
+		return nil, strayLambda(e)
 	}
 	return nil, cannot(e.Pos(), "run this expression", elsewhere)
 }
@@ -308,6 +310,8 @@ func inferred(x plan.Expr) bool {
 		switch e := x.(type) {
 		case *plan.Column:
 			return true
+		case *plan.Param:
+			return e.Inferred
 		case *plan.Field:
 			x = e.X
 		case *plan.Element:

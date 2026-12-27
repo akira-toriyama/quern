@@ -394,6 +394,9 @@ type binder struct {
 	outer              *binder
 	params             []plan.Expr
 	ownRefs, outerRefs int
+	// lambdas are the lambdas around the expression being bound, the innermost
+	// last (lambda.go).
+	lambdas []*lambdaScope
 }
 
 // output is a column of the result: one with an alias, or a column of the input

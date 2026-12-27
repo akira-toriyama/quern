@@ -38,7 +38,14 @@ type compiler struct {
 	// that the binder gave the sides (bind's having), as in DuckDB: an error in a
 	// side after it does not count, and one in a side before it does.
 	ordered bool
+	// frames are the lambdas around the expression being compiled, the innermost
+	// last (each).
+	frames []*frame
 }
+
+// frame is what a lambda is being computed for: an element of a list, and its
+// place there, which counts from 1.
+type frame struct{ elem, place value.Value }
 
 func (r *run) compiler(input plan.Node) compiler {
 	return compiler{run: r, width: len(input.Columns())}
@@ -90,6 +97,17 @@ func (c compiler) compile(e plan.Expr) (evaluator, error) {
 		return c.call(e)
 	case *plan.Subquery:
 		return c.subquery(e)
+	case *plan.Param:
+		if e.Up < 0 || e.Up >= len(c.frames) {
+			return nil, diag.Errorf(diag.Internal, "the parameter %q is bound to lambda %d of %d", e.Name, e.Up, len(c.frames))
+		}
+		of := c.frames[len(c.frames)-1-e.Up]
+		if e.Place {
+			return func([]value.Value) (value.Value, error) { return of.place, nil }, nil
+		}
+		return func([]value.Value) (value.Value, error) { return of.elem, nil }, nil
+	case *plan.Lambda:
+		return nil, diag.Errorf(diag.Internal, "the plan holds a lambda outside the call that computes it")
 	default:
 		return nil, diag.Errorf(diag.Internal, "the plan holds an expression this build does not know: %T", e)
 	}
@@ -986,6 +1004,9 @@ func equalsAny(x, list value.Value) value.Value {
 }
 
 func (c compiler) call(e *plan.Call) (evaluator, error) {
+	if e.Impl.Each != nil {
+		return c.each(e)
+	}
 	if e.Impl.Scalar == nil {
 		return nil, diag.Cannot(e.Span, "compute one value from many rows ("+e.Func.Name+")", diag.Elsewhere)
 	}
@@ -1026,6 +1047,45 @@ func (c compiler) call(e *plan.Call) (evaluator, error) {
 				c.run.ofQuery[slot] = de
 			}
 			return value.Null, de
+		}
+		return v, nil
+	}, nil
+}
+
+// each compiles a call whose last argument is a lambda (fn.Impl.Each). The
+// lambda reads the row of the call, and its element from a frame that the call
+// fills for each element: one frame for all rows, because a call is not inside
+// itself.
+func (c compiler) each(e *plan.Call) (evaluator, error) {
+	var lambda *plan.Lambda
+	if len(e.Args) == 2 {
+		lambda, _ = e.Args[1].(*plan.Lambda)
+	}
+	if lambda == nil {
+		return nil, diag.Errorf(diag.Internal, "%s is bound to no lambda", e.Func.Name)
+	}
+	list, err := c.compile(e.Args[0])
+	if err != nil {
+		return nil, err
+	}
+	of, inside := &frame{}, c
+	inside.notFirst = true
+	inside.frames = append(slices.Clone(c.frames), of)
+	body, err := inside.compile(lambda.Body)
+	if err != nil {
+		return nil, err
+	}
+	return func(row []value.Value) (value.Value, error) {
+		l, err := list(row)
+		if err != nil {
+			return value.Null, err
+		}
+		v, err := e.Impl.Each(l, func(elem value.Value, place int64) (value.Value, error) {
+			of.elem, of.place = elem, value.BigInt(place)
+			return body(row)
+		})
+		if err != nil {
+			return value.Null, located(err, e.Span)
 		}
 		return v, nil
 	}, nil

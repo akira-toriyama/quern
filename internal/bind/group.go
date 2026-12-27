@@ -92,6 +92,8 @@ func children(e ast.Expr) []ast.Expr {
 		return []ast.Expr{e.X, e.Pattern, e.Escape}
 	case *ast.Cast:
 		return []ast.Expr{e.X}
+	case *ast.Lambda:
+		return []ast.Expr{e.Body}
 	case *ast.Call:
 		out := slices.Clone(e.Args)
 		for _, o := range e.OrderBy {
@@ -334,7 +336,7 @@ func (b *binder) group(e ast.Expr) plan.Expr {
 // not looked at here: lifted has the columns.
 func (b *binder) groupOf(e ast.Expr) int {
 	g := b.agg
-	if _, ok := e.(*ast.ColumnRef); ok || g.all && g.mixes {
+	if _, ok := e.(*ast.ColumnRef); ok || g.all && g.mixes || b.mentionsParam(e) {
 		return -1
 	}
 	return slices.IndexFunc(g.written, func(written ast.Expr) bool { return written != nil && b.same(e, written) })
@@ -718,6 +720,10 @@ func (b *binder) same(x, y ast.Expr) bool {
 				return o.Desc == p.Desc && o.Nulls == p.Nulls && b.same(o.Expr, p.Expr)
 			}) &&
 			(x.Filter == nil) == (y.Filter == nil) && (x.Filter == nil || b.same(x.Filter, y.Filter))
+	case *ast.Lambda:
+		y, ok := y.(*ast.Lambda)
+		return ok && b.same(x.Body, y.Body) &&
+			slices.EqualFunc(x.Params, y.Params, func(p, q ast.Ident) bool { return value.EqualName(p.Name, q.Name) })
 	}
 	return false
 }

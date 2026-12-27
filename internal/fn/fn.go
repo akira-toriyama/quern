@@ -55,6 +55,10 @@ type Func struct {
 	// with a *diag.Error that has no Span, to which the binder adds the span of the
 	// call, or with a *Mistake.
 	Bind func(args []Operand) (*Impl, error)
+	// Lambda says that the last argument of a call is a lambda, as in
+	// list_filter(tags, lambda x: x = 'web'). Bind gets, in its place, the type of
+	// the expression of the lambda, and returns an Impl with Each.
+	Lambda bool
 }
 
 // Operand is what is known about one argument before any row is read.
@@ -100,7 +104,7 @@ func typesOf(args []Operand) []value.Type {
 }
 
 // Impl is a function bound to the arguments of one call. Exactly one of
-// Scalar and Aggregate is set.
+// Scalar, Aggregate and Each is set.
 type Impl struct {
 	// Params has one type per argument: the binder casts each argument to it
 	// before the call.
@@ -116,6 +120,11 @@ type Impl struct {
 	Scalar func(args Args) (value.Value, error)
 	// Aggregate returns the state for one group of rows.
 	Aggregate func() Accumulator
+	// Each computes a call whose last argument is a lambda (Func.Lambda) for one
+	// row. list is the first argument, and body computes the lambda for an element
+	// and its place in the list, which counts from 1. An error of body is passed
+	// on as it is.
+	Each func(list value.Value, body func(elem value.Value, place int64) (value.Value, error)) (value.Value, error)
 	// Null says that the call is NULL in every row, which is known before any row
 	// is read. DuckDB makes such a call a constant, so a function of which it is an
 	// argument sees a NULL there (Operand.Null).
