@@ -140,12 +140,16 @@
 // The rows of an opened list do not differ in the key id. ORDER BY then ends with
 // id, the column of each unnest of FROM and the alias of each unnest of the select
 // list. Where one of them sorts otherwise in DuckDB, or has no alias, the query
-// has no ORDER BY and no LIMIT. Of two unnests of FROM, DuckDB makes the rows in
-// another order than quern: list and string_agg are ordered by the same keys
-// there, and arg_max, arg_min and any_value are left out.
+// has no ORDER BY and no LIMIT. After an unnest of FROM, DuckDB can make the
+// rows in another order than quern: a left join puts the rows without an element
+// last, and a WHERE that reads the input and the elements reorders them. So
+// list and string_agg are ordered by the same keys there, arg_max, arg_min and
+// any_value, and sum and avg of doubles, are left out, and a query with DISTINCT
+// has no ORDER BY, which would order a row by the first of the rows that make it.
 //
 // The mistakes are an unnest of a value that is no list, in FROM or in the select
-// list, an unnest in WHERE and one inside an aggregate.
+// list, an unnest in WHERE and one inside an aggregate. A mistake that DuckDB
+// finds only in a row is not made beside an unnest, which can leave no row.
 //
 // A to-fix case with an unnest of FROM says so in the count: DuckDB can compute a
 // conversion for a row that the unnest leaves out, and quern does not.

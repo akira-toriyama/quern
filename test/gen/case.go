@@ -186,8 +186,10 @@ func (g *maker) query() *query {
 	}
 	g.scope = g.scope[:columns]
 	// Without keys that tell every two rows apart, the rows stay in any order.
+	// DISTINCT orders a row by the first of the rows that make it, and after an
+	// unnest of FROM, DuckDB can make them in another order than quern.
 	last, settles := g.settlers(q)
-	if !settles {
+	if !settles || q.distinct && len(q.from) > 0 {
 		return q
 	}
 	switch {

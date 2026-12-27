@@ -216,7 +216,7 @@ var aggregates = []rule[*aggCall]{
 	}},
 	{2, 7, "sum", func(g *maker) (*aggCall, bool) {
 		o, ok := g.argument(ofKinds(kInt, kHuge, kDouble, kDecimal, kBool, kNull))
-		if !ok {
+		if !ok || !g.adds(o) {
 			return nil, false
 		}
 		t := scalar(kHuge)
@@ -229,7 +229,7 @@ var aggregates = []rule[*aggCall]{
 	}},
 	{2, 6, "avg", func(g *maker) (*aggCall, bool) {
 		o, ok := g.argument(ofKinds(kInt, kHuge, kDouble, kDecimal, kNull, kTime, kStamp, kStampTZ))
-		if !ok {
+		if !ok || !g.adds(o) {
 			return nil, false
 		}
 		t := scalar(kDouble)
@@ -330,6 +330,13 @@ var aggregates = []rule[*aggCall]{
 	}},
 }
 
+// adds reports that a sum of o is the same in quern and DuckDB. After an unnest
+// of FROM, DuckDB can add the rows in another order, and the last digit of a sum
+// of doubles can then differ.
+func (g *maker) adds(o operand) bool {
+	return len(g.from) == 0 || o.kind() != kDouble
+}
+
 // modify adds FILTER and ORDER BY to some calls. A list or a string_agg with
 // DISTINCT is ordered by its value: DuckDB puts the values in any order without
 // ORDER BY, and takes only the argument after it.
@@ -337,10 +344,12 @@ func (g *maker) modify(a *aggCall) *aggCall {
 	if a == nil {
 		return a
 	}
-	// Of two tables of unnest, DuckDB makes the rows in another order than quern,
-	// which these aggregates show: they take the first value, or all in order.
+	// After an unnest of FROM, DuckDB can make the rows in another order than
+	// quern: a left join puts the rows without an element last, and a WHERE that
+	// reads the input and the elements reorders them. These aggregates show it:
+	// they take the first value, or all in order.
 	last, settles := g.rowKeys()
-	if len(g.from) > 1 && (strings.HasPrefix(a.name, "arg_") || a.name == "any_value") {
+	if len(g.from) > 0 && (strings.HasPrefix(a.name, "arg_") || a.name == "any_value") {
 		return nil
 	}
 	if chance(g.r, 0.15) {
@@ -361,11 +370,11 @@ func (g *maker) modify(a *aggCall) *aggCall {
 		return a
 	}
 	ordered := a.name == "list" || a.name == "string_agg"
-	if len(g.from) > 1 && ordered && !settles {
+	if len(g.from) > 0 && ordered && !settles {
 		return nil
 	}
 	// The keys last tell the rows apart.
-	if settles && (chance(g.r, 0.4) && ordered || len(g.from) > 1 && ordered || chance(g.r, 0.05)) {
+	if settles && (chance(g.r, 0.4) && ordered || len(g.from) > 0 && ordered || chance(g.r, 0.05)) {
 		for range g.r.IntN(2) {
 			if o, ok := g.find(orderable); ok && sortable(o.node) {
 				a.order = append(a.order, order{expr: o.node, value: o.node, tail: g.direction()})
