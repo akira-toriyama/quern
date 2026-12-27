@@ -230,6 +230,7 @@ func (b *binder) joined(root plan.Node, in *level) {
 		shift := len(list.Input.Columns()) - width
 		used := make([]bool, width)
 		changed := map[plan.Expr]plan.Expr{}
+		names := map[plan.Expr]diag.Span{}
 		var change func(e plan.Expr) plan.Expr
 		change = func(e plan.Expr) plan.Expr {
 			if out, ok := changed[e]; ok {
@@ -248,6 +249,8 @@ func (b *binder) joined(root plan.Node, in *level) {
 					named := *in
 					named.Span, named.Name = col.Span, col.Name
 					out = &named
+				} else if own := copied(out); own != out {
+					names[own], out = col.Span, own
 				}
 			case shift != 0:
 				moved := *col
@@ -269,6 +272,9 @@ func (b *binder) joined(root plan.Node, in *level) {
 			}
 		}
 		b.scan.Cols, b.scan.From, b.scan.Whole = list.Input.Columns(), list.Input, in.root
+		if len(names) > 0 {
+			b.scan.Names = names
+		}
 		return
 	}
 	if hasDistinct(list.Input) {
@@ -501,6 +507,16 @@ func overRows(n plan.Node, change func(plan.Expr) plan.Expr) (groups bool) {
 		}
 	}
 	return false
+}
+
+// copied returns a copy of e that shares its operands, for a key of
+// plan.Scan.Names. It is e itself for a kind that rebuilt does not copy.
+func copied(e plan.Expr) plan.Expr {
+	if c, ok := e.(*plan.Const); ok {
+		out := *c
+		return &out
+	}
+	return rebuilt(e, func(x plan.Expr) plan.Expr { return x })
 }
 
 // rebuilt returns e with change made to each of its operands, in their order.

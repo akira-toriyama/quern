@@ -35,7 +35,7 @@ func lost(t *testing.T, input, from string) (rows int, warnings []quern.Warning)
 		return res
 	}
 	sql := "select id " + from
-	if strings.HasPrefix(from, "select") {
+	if strings.HasPrefix(from, "select") || strings.HasPrefix(from, "with") {
 		sql = from
 	}
 	res := run(sql)
@@ -204,6 +204,49 @@ func TestDropped_Alias(t *testing.T) {
 		if len(got) != 1 || tt.sql[got[0].Span.Offset:got[0].Span.End()] != tt.text || got[0].Hint != tt.hint {
 			t.Errorf("%s: %+v, want %q in the place of %q", tt.sql, got, tt.hint, tt.text)
 		}
+	}
+}
+
+// The outer query sees a column of a query in FROM or in WITH by its name, and
+// not the expression of the inner select list behind it. The message speaks of
+// that name, and the hint puts it in coalesce: the inner column is not there to
+// write, and the table alone is a whole row.
+func TestDropped_QueryInFrom(t *testing.T) {
+	const input = `[
+{"id":1,"a b":null,"g":null},
+{"id":2,"a b":100,"g":"y"},
+{"id":3,"a b":-3,"g":"x"},
+{"id":4,"a b":7,"g":"x"}
+]`
+	const amt = `(select "a b"::text as amt from stdin)`
+	for _, tt := range []struct {
+		sql, text, hint, name string
+	}{
+		{"select sub.amt as amt from " + amt + " as sub where sub.amt not ilike '%_n_%'", "sub.amt not ilike '%_n_%'", "coalesce(sub.amt, '') not ilike '%_n_%'", "sub.amt"},
+		{"select amt from " + amt + " where amt not ilike '%_n_%'", "amt not ilike '%_n_%'", "coalesce(amt, '') not ilike '%_n_%'", "amt"},
+		{"select unnamed_subquery.amt from " + amt + " where unnamed_subquery.amt not like 'x%'", "unnamed_subquery.amt not like 'x%'", "coalesce(unnamed_subquery.amt, '') not like 'x%'", "unnamed_subquery.amt"},
+		{`with a as (select "a b"::text as x from stdin) select a.x from a where a.x not ilike '%_n_%'`, "a.x not ilike '%_n_%'", "coalesce(a.x, '') not ilike '%_n_%'", "a.x"},
+		{"select amt from " + amt + " where 'x' not like amt", "'x' not like amt", "'x' not like coalesce(amt, '')", "amt"},
+		{"select amt from " + amt + " where amt not in ('100')", "amt not in ('100')", "coalesce(amt, '') not in ('100')", "amt"},
+		{`select n from (select "a b"::double as n from stdin) as t where t.n < 50 and t.n >= -10`, "t.n < 50 and t.n >= -10", "coalesce(t.n, 0) < 50 and coalesce(t.n, 0) >= -10", "t.n"},
+		{`select id from (select id, "a b" > 5 as big from stdin) where not big`, "not big", "big is not true", "big"},
+		{`select id from (select id, "a b" > 5 as big from stdin) where big = false`, "big = false", "big is not true", "big"},
+		{"select k from (select amt as k from " + amt + ") where k <> 'X'", "k <> 'X'", "k is distinct from 'X'", "k"},
+		{"select k from (select amt as k from " + amt + " as i where i.amt <> '100') as o", "i.amt <> '100'", "i.amt is distinct from '100'", "i.amt"},
+	} {
+		_, got := lost(t, input, tt.sql)
+		message := "WHERE dropped 1 row because of a NULL in " + tt.name + ", which makes the condition NULL and not true. It is row 1 of the input."
+		if len(got) != 1 || tt.sql[got[0].Span.Offset:got[0].Span.End()] != tt.text || got[0].Hint != tt.hint ||
+			got[0].Message != message || !slices.Equal(got[0].Columns, []string{tt.name}) {
+			t.Errorf("%s:\n    got  %+v\n    want %q in the place of %q, about %s", tt.sql, got, tt.hint, tt.text, tt.name)
+		}
+	}
+	// A group is named by what the outer query groups by.
+	sql := "select u, count(*) as c from (select upper(g) as u from stdin) as s group by s.u having s.u <> 'X'"
+	_, got := lost(t, input, sql)
+	want := "HAVING dropped 1 group because of a NULL in s.u, which makes the condition NULL and not true. It is the group where s.u is NULL."
+	if len(got) != 1 || got[0].Hint != "s.u is distinct from 'X'" || got[0].Message != want {
+		t.Errorf("%s:\n    got  %+v\n    want %s", sql, got, want)
 	}
 }
 
