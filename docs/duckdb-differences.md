@@ -21,7 +21,7 @@ A different result is a **change**. Look at those first.
 | [D-004](#d-004-a-comparison-with-a-value-outside-the-schemas-list-is-an-error) | A value outside the schema's list is an error | stop | you pass `--schema` |
 | [D-005](#d-005-a-place-0-is-an-error) | `list[0]`, `text[0]`, `split_part(…, 0)` and `substr(text, 0, n)` are errors | stop | the query has the place `0` |
 | [D-006](#d-006-a-value-that-the-query-does-not-change-is-printed-as-the-input-wrote-it) | A value that the query does not change is printed as the input wrote it | change | you print a time, a UUID, a decimal number or a nested value |
-| [D-007](#d-007-rows-have-a-fixed-order-without-order-by) | Rows have a fixed order without `ORDER BY` | add | you group, leave out `ORDER BY`, call `list_distinct`, or sort `select distinct` by a column that it leaves out |
+| [D-007](#d-007-rows-have-a-fixed-order-without-order-by) | Rows have a fixed order without `ORDER BY` | add | you group or open a list in `from`, leave out `ORDER BY`, call `list_distinct`, or sort `select distinct` by a column that it leaves out |
 | [D-008](#d-008-a-computed-time-is-printed-in-rfc-3339) | A computed time is printed in RFC 3339 | change | you calculate a time |
 | [D-009](#d-009-an-array-or-object-that-is-empty-in-every-row-matches-any-type) | An array or object that is empty in every row matches any type | add | no row has a tag, for example |
 | [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row fits every function, and every list after `in` | add | no row has a value today |
@@ -43,7 +43,7 @@ A different result is a **change**. Look at those first.
 | [D-026](#d-026---json-stops-at-two-columns-of-one-name) | `--json` stops at two columns of one name | stop | you select `before.value, after.value` |
 | [D-027](#d-027-null-is-n-in-tsv) | NULL is `\N` in TSV | change | a result has a NULL |
 | [D-028](#d-028-one-object-may-be-larger-than-16-mib) | One object may be larger than 16 MiB, and the used values may take 1.5 GB of memory | add, stop | the input is large |
-| [D-029](#d-029-an-error-in-one-side-of-and-counts-only-if-the-other-side-keeps-the-row) | An error in one side of `AND` counts only if the other side keeps the row | add | one side of an `AND` in `WHERE` cannot be computed for a row that the other side drops |
+| [D-029](#d-029-an-error-in-one-side-of-and-counts-only-if-the-other-side-keeps-the-row) | An error in one side of `AND` counts only if the other side keeps the row | add, stop | one side of an `AND` in `WHERE` or `HAVING` cannot be computed for a row or a group that the other side drops |
 | [D-030](#d-030-a-group-that-the-pattern-lacks-and-the-options-m-and-n-are-errors) | A group that the pattern lacks, and the options `m` and `n`, are errors | stop | you count the groups of `regexp_extract` wrong, or pass `'m'` to match at every line |
 | [D-031](#d-031-the-json-functions-see-the-keys-of-the-row) | The JSON functions see only the keys that the object of the row has | change | the objects of a column have different keys |
 | [D-032](#d-032-a-json-path-without--is-an-error) | A JSON path without `$` is an error | stop | you write `'owner.name'` for `'$.owner.name'` |
@@ -63,7 +63,7 @@ A different result is a **change**. Look at those first.
 | [D-046](#d-046-a-column-name-in-single-quotes-is-an-error) | A column name in single quotes is an error in a condition | stop | you write `'lane' = 'ready'` |
 | [D-047](#d-047-a-date-is-not-looked-for-among-values-that-mix-types) | A date or a time is not looked for among values that mix types | stop | you write `due = any(marks)`, and `marks` holds `["2026-12-16",1]` |
 | [D-048](#d-048-a-_-between-digits-never-counts-as-a-digit) | A `_` between the digits of a number never counts as a digit | change, add | a text such as `'123456789012345678901_2'` or `'93.85371564_5'` becomes a `DOUBLE` |
-| [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb) | A conversion that DuckDB computes ahead stops only DuckDB, and one after `offset` only quern | add, stop | a conversion fails in an item written twice, in a long list after `in` or one inside an aggregate, in `= any`, or near the rows that a `limit` of 8192 or more keeps |
+| [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb) | A conversion that DuckDB computes ahead stops only DuckDB, and one after `offset` only quern | add, stop | a conversion fails in an item written twice, in a long list after `in` or one inside an aggregate, in `= any`, in a `where` beside an unnest, or near the rows that a `limit` of 8192 or more keeps |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -247,7 +247,7 @@ quern   [{"u":"550E8400-E29B-41D4-A716-446655440000"}]
 ## D-007 Rows have a fixed order without `ORDER BY`
 
 - Kind: add
-- Date: 2026-12-18, and 2026-12-23 for `list_distinct`
+- Date: 2026-12-18, 2026-12-23 for `list_distinct`, and 2026-12-27 for an unnest of `from`
 - Reason: the same input and SQL should print the same output. DuckDB
   [guarantees no order](https://duckdb.org/docs/2.0/sql/dialect/order_preservation.html) for a join or for
   `GROUP BY`, so no order that it promises is changed.
@@ -258,6 +258,9 @@ quern   [{"u":"550E8400-E29B-41D4-A716-446655440000"}]
   the query has a `LIMIT`.
 - `select distinct lane from stdin order by due` sorts each lane by the `due` of the first row that has it. DuckDB takes
   the `due` of one of those rows, and leaves open which one: on a small input it is the first one, as in quern.
+- After an unnest of `from`, the rows keep the order of the input, and the elements of each list their order in it.
+  DuckDB puts the rows that `left join … on true` gives without an element last, and can turn the elements of a list
+  around and mix them with those of the next row.
 
 DuckDB gives this order on most runs, and the reverse on about 1 run in 20:
 
@@ -271,6 +274,20 @@ input   [{"tags":["b","a",null,"b"]}]
 query   select list_distinct(tags) as t from stdin
 DuckDB  [{"t":["a","b"]}]
 quern   [{"t":["b","a"]}]
+```
+
+After an unnest of `from`, DuckDB gave this order on each of 20 runs:
+
+```text
+input   [{"id":1,"t":null},{"id":2,"t":["a","b"]}]
+query   select id, p from stdin left join unnest(t) as u(p) on true
+DuckDB  [{"id":2,"p":"b"},{"id":2,"p":"a"},{"id":1,"p":null}]
+quern   [{"id":1,"p":null},{"id":2,"p":"a"},{"id":2,"p":"b"}]
+
+input   [{"id":1,"o":{"c":["a","b","c"]}},{"id":2,"o":{"c":["d"]}}]
+query   select id, p from stdin, unnest(o.c) as u(p)
+DuckDB  [{"id":1,"p":"c"},{"id":2,"p":"d"},{"id":1,"p":"b"},{"id":1,"p":"a"}]
+quern   [{"id":1,"p":"a"},{"id":1,"p":"b"},{"id":1,"p":"c"},{"id":2,"p":"d"}]
 ```
 
 ## D-008 A computed time is printed in RFC 3339
@@ -936,14 +953,19 @@ quern   [{"total":1}]
 
 ## D-029 An error in one side of `AND` counts only if the other side keeps the row
 
-- Kind: add
-- Date: 2026-12-23
+- Kind: add, stop
+- Date: 2026-12-23, and 2026-12-27 for `HAVING`
 - Reason: one side of an `AND` often says which rows the other side can read, as in
   `kind = 'day' and v::date > '2026-01-01'`. DuckDB runs such a query for some forms of the other side and stops for
   others, in either order of the two sides. With the input below it runs if the other side is `id = 1`,
   `len(tags) > 0` or `list_contains(tags, 'a')`, and stops if it is `'a' = any(tags)`.
 - In `WHERE`, a conversion that fails in one side of an `AND` stops the query only for a row for which the other side is
   true. A row for which the other side is false or NULL is dropped, in either order of the two sides.
+- In `HAVING`, the whole of it or a side of an `AND` at its top that reads only what the query groups by is one more
+  side of the `AND` of `WHERE`, on the rows. quern tests the other sides on each group one after another, first those
+  that are no comparison and then the comparisons, each in the order in which they are written, and the first side
+  that is false or NULL drops the group before a later one is computed. DuckDB tests them in an order that is close to
+  this one and not the same, so either of the two can stop at a conversion for a group that the other drops.
 - It does not apply to an `AND` below `NOT` or in the select list, which stops as in DuckDB. An `OR` stops at the first
   side that is true, as in DuckDB, except beside an `= any` that fails
   ([D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb)).
@@ -956,6 +978,12 @@ quern   [{"id":1}]
 query   select id from stdin where 'a' = any(tags) and v::date > '2025-01-01'
 DuckDB  Conversion Error: invalid date field format: "web", expected format is (YYYY-MM-DD) when casting from source column v
 quern   [{"id":1}]
+query   select id from stdin where v::date > '2025-01-01' group by id, tags having 'a' = any(tags)
+DuckDB  Conversion Error: invalid date field format: "web", expected format is (YYYY-MM-DD) when casting from source column v
+quern   [{"id":1}]
+query   select count(id) as n from stdin having n < 1 and 'zz'::date = date '2026-12-16'
+DuckDB  Conversion Error: invalid date field format: "zz", expected format is (YYYY-MM-DD)
+quern   []
 ```
 
 ## D-030 A group that the pattern lacks, and the options `m` and `n`, are errors
@@ -1409,7 +1437,7 @@ quern   [{"id":"b","d":93.853715645}]
 ## D-049 A conversion that DuckDB computes ahead stops only DuckDB
 
 - Kind: add, stop
-- Date: 2026-12-26, and 2026-12-27 for a list after `in` inside an aggregate
+- Date: 2026-12-26, and 2026-12-27 for a list after `in` inside an aggregate and for a `where` beside an unnest
 - Reason: in a few forms, DuckDB computes a part of the query for more rows or more elements than the result needs, and
   stops if a conversion fails there. In these forms quern computes a part only where the result needs it, and gives the
   result that DuckDB gives with `try_cast`. Where both give a result, it has the same rows.
@@ -1433,6 +1461,9 @@ quern   [{"id":"b","d":93.853715645}]
   `filter` or in a key of `group by`, as `count_if(nc in (x::date::varchar, 'a'))`. DuckDB computes the elements there,
   also with only one of them. quern computes none, because the result is NULL whatever they are. In the select list
   and in `where`, DuckDB does not compute them either.
+- A side of an `and` at the top of `where` that reads no column of the last unnest of `from`. DuckDB computes it before
+  that unnest, also for a row that the unnest leaves out, as a row whose list is empty. quern computes it for the rows
+  that the unnest gives.
 - A `limit` of 8192 or more without `offset`. DuckDB computes the select list for blocks of 2,048 rows until it has the
   last row that it needs, so a row after that one in the same block stops it. quern gives the rows that the `limit`
   keeps. With an `offset` it is the other way round (stop): DuckDB computes the rows that `offset` skips and the block
@@ -1462,6 +1493,14 @@ quern   [{"c":null}]
 query   select count(*) as c from stdin group by nc in (x::date::varchar, 'a')
 DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
 quern   [{"c":2}]
+
+input   [{"id":"r1","x":"no","tags":["a"],"more":[]},{"id":"r2","x":"2026-01-08","tags":["b"],"more":["c"]}]
+query   select id, q from stdin, unnest(more) as w(q) where x::date > '2026-01-01'
+DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
+quern   [{"id":"r2","q":"c"}]
+query   select id, p, q from stdin, unnest(tags) as u(p), unnest(more) as w(q) where p = 'z' or x::date > '2026-01-01'
+DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
+quern   [{"id":"r2","p":"b","q":"c"}]
 
 input   $ jq -cn '[range(1; 8195) | {id: ., x: (if . == 8194 then "no" else "2026-01-01" end)}]'
 query   select id, x::date as d from stdin limit 8193
