@@ -145,6 +145,36 @@ func (n *node) asks() bool {
 	return !n.all(func(n *node) bool { return !strings.Contains(n.form, "= any(") })
 }
 
+// asksFor reports that the list of a `= any(…)` in n reads one of the columns
+// outside an aggregate. DuckDB reads that list in a subquery.
+func (n *node) asksFor(columns []string) bool {
+	if len(columns) == 0 || n.folds {
+		return false
+	}
+	if at := strings.Index(n.form, "= any({"); at >= 0 && readsOutside(n.kids[n.form[at+7]-'0'], columns) {
+		return true
+	}
+	return slices.ContainsFunc(n.kids, func(kid *node) bool { return kid.asksFor(columns) })
+}
+
+// readsOutside reports that n reads one of the columns outside an aggregate.
+func readsOutside(n *node, columns []string) bool {
+	switch {
+	case n.folds:
+		return false
+	case slices.Contains(columns, n.reads):
+		return true
+	}
+	return slices.ContainsFunc(n.kids, func(kid *node) bool { return readsOutside(kid, columns) })
+}
+
+// respelled reports that n is a column written in another case than its key,
+// such as MARKS for marks. DuckDB gives an item of such a column the key as its
+// alias.
+func (n *node) respelled() bool {
+	return len(n.kids) == 0 && n.reads != "" && n.form != n.reads && strings.EqualFold(n.form, n.reads)
+}
+
 // change returns a tree in which each node is what the function makes of it.
 func (n *node) change(f func(*node) *node) *node {
 	kids := make([]*node, len(n.kids))

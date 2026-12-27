@@ -529,3 +529,46 @@ func TestJoinsAKey(t *testing.T) {
 		}
 	}
 }
+
+func TestAsksAnAlias(t *testing.T) {
+	list := &typ{kind: kList, elem: scalar(kText)}
+	column := func(form, key string) *node {
+		n := leaf(list, form)
+		n.reads, n.place = key, true
+		return n
+	}
+	upper, lower, qualified, other := column("MARKS", "marks"), column("marks", "marks"), column("t.marks", "marks"), column("tags", "tags")
+	in := func(x, l *node) *node {
+		return op(anyOfLevel, scalar(kBool), "{0} = any({1})", []int{signLevel, anyLevel}, x, l)
+	}
+	web := leaf(scalar(kText), "'web'")
+	first := op(primaryLevel, scalar(kText), "{0}[1]", []int{primaryLevel}, upper)
+	folded := call(scalar(kBool), "bool_or({0})", in(web, lower))
+	folded.folds = true
+	cases := []struct {
+		n      *node
+		items  []*node
+		isItem bool
+		want   bool
+	}{
+		{in(web, lower), []*node{upper}, true, true},
+		{in(web, upper), []*node{upper}, false, true},
+		{call(scalar(kBool), "not {0}", in(web, lower)), []*node{upper}, true, true},
+		{upper, []*node{in(web, lower)}, true, true},
+		{upper, []*node{in(web, lower)}, false, false},
+		{in(web, lower), []*node{lower}, true, false},
+		{in(web, lower), []*node{qualified}, true, false},
+		{in(web, other), []*node{upper}, true, false},
+		{in(first, other), []*node{upper}, true, false},
+		{folded, []*node{upper}, true, false},
+	}
+	for _, c := range cases {
+		var items []item
+		for _, n := range c.items {
+			items = append(items, item{expr: n})
+		}
+		if got := asksAnAlias(c.n, items, c.isItem); got != c.want {
+			t.Errorf("asksAnAlias(%s, %d items, %v) = %v, want %v", c.n.sql(anyLevel, false), len(items), c.isItem, got, c.want)
+		}
+	}
+}

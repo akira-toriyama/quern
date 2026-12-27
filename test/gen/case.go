@@ -220,7 +220,7 @@ func (g *maker) items(rules []rule[item], hide bool) []item {
 	var items []item
 	for range 1 + g.r.IntN(4) {
 		it, ok := choose(g, rules)
-		if !ok {
+		if !ok || g.grouping && !it.star && asksAnAlias(it.expr, items, true) {
 			continue
 		}
 		if !it.star && (it.alias == "" && chance(g.r, 0.5) || it.expr.reads == "" && (it.expr.differs() || chance(g.r, 0.9))) {
@@ -316,7 +316,7 @@ func (g *maker) order(items []item, last []*node, itemsOnly bool) []order {
 				return order{expr: n, value: n}, ok && !g.reads(n, g.hidden) && (!g.grouping || !n.asks() || !n.aliased()) && !g.joinsAKey(n)
 			}},
 		})
-		if ok && sortable(o.value) && (!itemsOnly || o.value.typ.kind != kMixed) {
+		if ok && sortable(o.value) && (!itemsOnly || o.value.typ.kind != kMixed) && (!g.grouping || !asksAnAlias(o.expr, items, false)) {
 			o.tail = g.direction()
 			keys = append(keys, o)
 		}

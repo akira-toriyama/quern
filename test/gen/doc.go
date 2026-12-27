@@ -62,7 +62,9 @@
 //     and equals no element of another type.
 //   - D-042: avg of a DOUBLE or a DECIMAL with GROUP BY, DISTINCT, ORDER BY or
 //     FILTER is `cast(sum(x) as double) / count(x)`, with the same DISTINCT and
-//     FILTER. The last digit of DuckDB's average can differ there.
+//     FILTER, and the ORDER BY in the sum. The last digit of DuckDB's average can
+//     differ there. The ORDER BY makes DuckDB add the values in the order that
+//     quern adds them in, on which the last digit of a sum of DOUBLEs depends.
 //
 // D-006, D-008 and D-027 are about how a value is printed, and package compare
 // knows them.
@@ -194,6 +196,11 @@
 //   - A list as an aggregate that something reads: `= any(list(x))`.
 //   - A key that is an AND or an OR as a side of another of the same. DuckDB
 //     takes the sides of both for one list, does not find the key there, and
+//     refuses the query.
+//   - With GROUP BY, an item that is a column written in another case than its
+//     key, such as MARKS for marks, beside a list of `= any(…)` in the select list
+//     or ORDER BY that reads the column. DuckDB names the item by the key, takes
+//     the column in the list, which it reads in a subquery, for that alias, and
 //     refuses the query.
 //
 // It leaves out these forms too, at which quern does not give the answer of DuckDB
