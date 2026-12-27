@@ -5,12 +5,15 @@
 //	go run ./test/gen/run -n 100000 -seed 7            # a long run: some minutes
 //	go run ./test/gen/run -seed 7 -from 4711 -n 1      # one case again
 //	go run ./test/gen/run -seed 7 -from 4711 -n 1 -print   # its input and SQL
+//	go run ./test/gen/run -print=sql | grep -c 'group by'  # the SQL alone, a line for each case
 //	go run ./test/gen/run -stops 5                     # and 5 that stop quern alone
 //	go run ./test/gen/run -zone America/New_York       # in another time zone
 //	go run ./test/gen/run -queries list.json           # the queries of a list
 //
 // The seed and the number of a case make it, as long as this package does not
-// change. DuckDB and quern run in the time zone of -zone, which is oracle.Zone,
+// change. -print=sql prints the SQL of quern alone, line n for the case n-1 after
+// -from. A text of the SQL can hold a line break, and that SQL is a JSON string on
+// its line; no other line starts with ". DuckDB and quern run in the time zone of -zone, which is oracle.Zone,
 // Asia/Tokyo, if it is left out. TZ does not change it. A change to dates and
 // times needs runs in UTC and America/New_York too: their days start at other
 // instants, and the clocks of New York change in summer. The exit code is 1 if a case failed, and 2 if there was no answer. go run
