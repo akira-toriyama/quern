@@ -389,8 +389,11 @@ None of the column names needs quotes in a query over the list. `null` is a keyw
   that does not exist. The package comment of [`describe.go`](../internal/describe/describe.go) has the rules.
 - **On stderr** are the lines of a query, with two changes. The line with the counts is
   `places: 29 (read 1391 rows)`: the rows of the list, one for each place, and the rows of the input, in other words
-  than those of a query so that neither is taken for the other. And the next steps of `output:` and of the warning
-  `clipped` are those of `--describe`: to describe a place inside the rows, or to leave out `--short`. An input without
+  than those of a query so that neither is taken for the other. For an input of one row with a list of objects in it,
+  the line goes on with the command that describes the objects of the longest one:
+  `places: 18 (read 1 row; the 300 objects inside may be the rows: quern --describe stdin.tasks)`. And the next steps
+  of `output:` and of the warning `clipped` are those of `--describe`: to describe a place inside the rows, or to leave
+  out `--short`. An input without
   bytes or with only `null` has its warning, `input-empty` or `input-null`, and an empty array lists nothing without
   one. No line names the time zone, because nothing in the list depends on it.
 - **An input that is too large** stops with `input-too-large` as a query does. `--describe` keeps every column, so the

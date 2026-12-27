@@ -33,11 +33,15 @@ func rowsLine(r *quern.Result) string {
 
 // placesLine is rowsLine for the list of --describe: how many places it has, and
 // how many rows the input has. Its words differ from those of a query, so that
-// neither number is taken for the other.
+// neither number is taken for the other. An input of one row that holds a list of
+// objects has the command that describes them.
 func placesLine(r *quern.Result) string {
 	rows := "rows"
 	if r.Read == 1 {
 		rows = "row"
+	}
+	if r.Inside != "" {
+		return fmt.Sprintf("places: %d (read %d %s; the %d objects inside may be the rows: %s)\n", r.Rows, r.Read, rows, r.InsideRows, r.Inside)
 	}
 	return fmt.Sprintf("places: %d (read %d %s)\n", r.Rows, r.Read, rows)
 }

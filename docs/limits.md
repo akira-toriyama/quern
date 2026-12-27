@@ -44,7 +44,7 @@ quern stops with an error at each of these.
 | Zero rows | The input has no bytes at all, often because the command before the pipe failed | Warning `input-empty`, which `[]` does not give | Run that command alone, or use `set -o pipefail` |
 | Zero rows | The input is only `null`, which some commands print for an empty list | Warning `input-null` | Run that command alone if you expected rows |
 | A misspelled column is not an error | The input has no rows, so quern knows no column | Warning `columns-unchecked`, or only `input-empty` or `input-null` if the input is empty or null | Try the query on an input that has rows |
-| One row, or a column is not found | The input is one object with the rows inside it, such as `{"total":2,"tasks":[…]}` | `read 1` in the line with the number of rows, or error `column-not-found` | [`from stdin.tasks`](duckdb-differences.md#d-023-from-stdintasks-reads-one-place-in-the-input). `quern --describe` shows the rows inside as `tasks[]`. |
+| One row, or a column is not found | The input is one object with the rows inside it, such as `{"total":2,"tasks":[…]}` | `read 1` in the line with the number of rows, or error `column-not-found` | [`from stdin.tasks`](duckdb-differences.md#d-023-from-stdintasks-reads-one-place-in-the-input). `quern --describe` shows the rows inside as `tasks[]`, and its line `places:` ends with `quern --describe stdin.tasks`. |
 | Rows are missing | Newline-delimited JSON was cut off between two lines | Nothing: the bytes are those of a complete input | Compare `read 1391` in the line with the number of rows, and use `set -o pipefail` |
 
 ## Numbers

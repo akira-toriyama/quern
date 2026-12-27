@@ -501,6 +501,13 @@ func TestDescribe_NotAPlace(t *testing.T) {
 		{"tasks t", "usage", `quern --describe takes the place of the rows, as FROM writes it, such as stdin.tasks, and "tasks t" is not one`, &diag.Span{Offset: 5, Length: 2}, "quern --describe stdin"},
 		{"stdin.", "usage", "quern --describe takes the place of the rows, as FROM writes it, such as stdin.tasks, and stdin. is not one: the query ends: expected a name after the dot", &diag.Span{Offset: 6, Length: 0}, "quern --describe stdin"},
 		{`stdin."a key"`, "column-not-found", `stdin has no key "a key". Its keys are: total, tasks`, &diag.Span{Offset: 6, Length: 7}, ""},
+		// A position counts in the argument as it is given.
+		{"  stdin.missing ", "column-not-found", `stdin has no key "missing". Its keys are: total, tasks`, &diag.Span{Offset: 8, Length: 7}, ""},
+		{"  stdin.tasks as t", "usage", `quern --describe takes the place of the rows, as FROM writes it, such as stdin.tasks, and "stdin.tasks as t" is not one`, &diag.Span{Offset: 13, Length: 5}, "quern --describe stdin.tasks"},
+		// The reason of the parser is about the argument, and not about what quern
+		// put in front of it or what may follow a table in a query.
+		{"select id from stdin.tasks where", "usage", `quern --describe takes the place of the rows, as FROM writes it, such as stdin.tasks, and "select id from stdin.tasks where" is not one: it reads as a query`, &diag.Span{Offset: 0, Length: 6}, "quern --describe stdin"},
+		{"stdin.tasks[1]", "usage", "quern --describe takes the place of the rows, as FROM writes it, such as stdin.tasks, and \"stdin.tasks[1]\" is not one: expected the end of the place after `.tasks`, found `[`", &diag.Span{Offset: 11, Length: 1}, "quern --describe stdin"},
 	} {
 		t.Run(c.at, func(t *testing.T) {
 			input := strings.NewReader(envelope)
@@ -514,6 +521,29 @@ func TestDescribe_NotAPlace(t *testing.T) {
 			}
 			if string(e.Kind) != c.kind || e.Message != c.message || e.Hint != c.hint || !reflect.DeepEqual(e.Span, c.position) {
 				t.Errorf("error = %s %q %+v %q, want %s %q %+v %q", e.Kind, e.Message, e.Span, e.Hint, c.kind, c.message, c.position, c.hint)
+			}
+		})
+	}
+}
+
+// The list of an input of one row names the command for the objects of its
+// longest list, which are probably the rows.
+func TestDescribe_RowsInside(t *testing.T) {
+	for _, c := range []struct{ name, input, at, inside string }{
+		{"an envelope", envelope, "", "quern --describe stdin.tasks"},
+		{"a list in an object", `{"meta":{"runs":[{"id":1},{"id":2},{"id":3}]},"tasks":[{"id":1}]}`, "", "quern --describe stdin.meta.runs"},
+		{"a name with quotes", `{"my runs":[{"id":1}]}`, "", `quern --describe 'stdin."my runs"'`},
+		{"a list of texts", `{"labels":["a","b"]}`, "", ""},
+		{"rows", `[{"tasks":[{"id":1}]},{"tasks":[]}]`, "", ""},
+		{"a place", envelope, "stdin.tasks", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			res, err := Describe(strings.NewReader(c.input), c.at, Options{})
+			if err != nil {
+				t.Fatalf("Describe: %v", err)
+			}
+			if res.Inside != c.inside || (res.InsideRows > 0) != (c.inside != "") {
+				t.Errorf("inside = %q (%d), want %q", res.Inside, res.InsideRows, c.inside)
 			}
 		})
 	}

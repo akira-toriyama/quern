@@ -1,6 +1,7 @@
 // Package quern runs one SQL query over JSON and returns the result. It is the
 // library behind the quern command: another program that wants to query JSON
-// with SQL calls Run and writes the Result where it likes.
+// with SQL calls Run and writes the Result where it likes, and one that wants to
+// know what the JSON holds before it writes a query calls Describe.
 //
 // It joins the stages (parse the SQL, load the input, bind names and types,
 // execute, render). The one thing it does itself is to pass the hint of an error
@@ -13,6 +14,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -63,6 +65,11 @@ type Result struct {
 	// and Offset is 0.
 	Limit, Offset int64
 	HasLimit      bool
+	// Inside is, in the list of Describe for an input of one row, the command that
+	// describes the objects of the longest list in it, and InsideRows how many
+	// there are. It is "" if the row holds no list of objects.
+	Inside     string
+	InsideRows int
 
 	// zoneUsed says that a time was read or converted in the time zone.
 	zoneUsed bool
@@ -172,13 +179,41 @@ func Describe(input io.Reader, at string, opts Options) (*Result, error) {
 		return nil, aboutPlace(bind.PlaceNotFound(query, in.NoPlace.Depth, in.NoPlace.Keys), query, in.NoPlace.Depth)
 	}
 	list := describe.Table(in.Table)
-	return &Result{
+	out := &Result{
 		Warnings: in.Warnings(keys),
 		Rows:     len(list.Rows),
 		Matched:  len(list.Rows),
 		Read:     len(in.Table.Rows),
 		table:    list,
-	}, nil
+	}
+	if len(in.Table.Rows) == 1 {
+		out.Inside, out.InsideRows = rowsInside(list)
+	}
+	return out, nil
+}
+
+// rowsInside returns of an input of one row the command that describes the
+// objects of the longest list in it, which are probably the rows that were meant,
+// and how many they are. The list is in an object, perhaps inside another one, as
+// tasks or meta.runs, and not inside a list.
+func rowsInside(list value.Table) (command string, rows int) {
+	at := func(name string) int {
+		return slices.IndexFunc(list.Columns, func(f value.Field) bool { return f.Name == name })
+	}
+	name, typ, count := at("name"), at("type"), at("count")
+	if name < 0 || typ < 0 || count < 0 {
+		return "", 0
+	}
+	for _, row := range list.Rows {
+		place, isList := strings.CutSuffix(row[name].Str(), "[]")
+		if !isList || row[typ].Str() != "STRUCT" || strings.ContainsAny(place, "[{") {
+			continue
+		}
+		if n, err := strconv.Atoi(row[count].Text()); err == nil && n > rows {
+			command, rows = describeCommand(Input+"."+place), n
+		}
+	}
+	return command, rows
 }
 
 // readPlace is the query that Describe reads a place with: what follows is the
@@ -187,12 +222,17 @@ const readPlace = "select * from "
 
 // described returns the query that reads the place at, which has to be the table
 // stdin, perhaps with a place in the input after it, and nothing else.
+//
+// A position counts in at as it is given, also where it begins with spaces.
 func described(at string) (*ast.Query, error) {
-	at = strings.TrimSpace(at)
-	if at == "" {
-		at = Input
+	const spaces = " \t\r\n\f\v"
+	at = strings.TrimRight(at, spaces)
+	shown := strings.TrimLeft(at, spaces)
+	if shown == "" {
+		at, shown = Input, Input
 	}
-	if q, err := parse.Parse(at); err == nil {
+	lead := len(at) - len(shown)
+	if q, err := parse.Parse(shown); err == nil {
 		next := describeCommand(Input)
 		if q.From != nil && value.EqualName(q.From.Name.Name, Input) {
 			next = describeCommand(fromText(q))
@@ -202,15 +242,15 @@ func described(at string) (*ast.Query, error) {
 	query, err := parse.Parse(readPlace + at)
 	if err != nil {
 		de := asError(err)
-		return nil, notAPlace(at, ": "+de.Message, de.Span)
+		return nil, notAPlace(shown, placeReason(de.Message), de.Span)
 	}
 	switch start, place := query.From.Name.Span.Offset, fromText(query); {
-	case start != len(readPlace):
-		return nil, notAPlace(at, "", nil) // a comment in front of it
+	case start != len(readPlace)+lead:
+		return nil, notAPlace(shown, "", nil) // a comment in front of it
 	case start+len(place) != len(query.Text):
 		// Words after the place, such as an alias or WHERE.
 		end := start + len(place)
-		err := notAPlace(at, "", &diag.Span{Offset: end, Length: len(query.Text) - end})
+		err := notAPlace(shown, "", &diag.Span{Offset: end, Length: len(query.Text) - end})
 		if value.EqualName(query.From.Name.Name, Input) {
 			err.Hint = describeCommand(place)
 		}
@@ -221,6 +261,16 @@ func described(at string) (*ast.Query, error) {
 		return nil, aboutPlace(err, query, -1)
 	}
 	return query, nil
+}
+
+// placeReason goes on with why the parser stops at the argument of --describe,
+// which it reads after readPlace. What it says of the part that quern wrote, or of
+// the clauses that may follow a table in a query, is not about the argument.
+func placeReason(why string) string {
+	if strings.Contains(why, "* from") {
+		return ": it reads as a query"
+	}
+	return ": " + strings.Replace(why, "WHERE, GROUP BY, ORDER BY, LIMIT or the end of the query", "the end of the place", 1)
 }
 
 // notAPlace is the error for an argument of --describe that is no place. why goes

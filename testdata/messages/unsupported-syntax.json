@@ -295,8 +295,7 @@
       "sql": "select list(id order by all desc) as ids from stdin",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot sort the rows of an aggregate by ALL in this version: name what it sorts by, as in order by id",
-        "hint": "select list(id order by id desc) as ids from stdin"
+        "message": "quern cannot sort the rows of an aggregate by ALL in this version: DuckDB makes of it one column for each column of the input, each sorted by that column. Name what it sorts by, as in order by id"
       }
     },
     {
