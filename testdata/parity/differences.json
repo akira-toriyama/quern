@@ -689,6 +689,34 @@
     "returns": {"columns": ["ID", "id"], "rows": [[2, 1], [1, 2]]}
   },
   {
+    "name": "group-and-order-by-keys-that-differ-in-case",
+    "input": [{"id": 1, "ID": "b"}, {"id": 2, "ID": "a"}, {"id": 3, "ID": "c"}],
+    "sql": "select id from stdin group by \"ID\", id order by \"ID\"",
+    "expect": "differs: D-015",
+    "returns": {"columns": ["id"], "rows": [[2], [1], [3]]}
+  },
+  {
+    "name": "group-and-order-by-keys-that-differ-in-case-after-where",
+    "input": [{"id": 1, "ID": "b", "due": null}, {"id": 2, "ID": "a", "due": null}, {"id": 3, "ID": "c", "due": ""}],
+    "sql": "select id from stdin where due is null group by \"ID\", id order by \"ID\", id",
+    "expect": "differs: D-015",
+    "returns": {"columns": ["id"], "rows": [[2], [1]]}
+  },
+  {
+    "name": "group-and-order-by-keys-that-differ-in-case-over-a-query-in-from",
+    "input": [{"id": 1, "ID": "b"}, {"id": 2, "ID": "a"}, {"id": 3, "ID": "c"}],
+    "sql": "select id from (select id, \"ID\" from stdin) where id > 0 group by \"ID\", id order by \"ID\"",
+    "expect": "differs: D-015",
+    "returns": {"columns": ["id"], "rows": [[2], [1], [3]]}
+  },
+  {
+    "name": "order-by-a-key-in-another-case-that-the-query-does-not-group-by",
+    "input": [{"id": 1, "ID": "b"}, {"id": 2, "ID": "a"}, {"id": 3, "ID": "c"}],
+    "sql": "select id from stdin where id > 0 group by id order by \"ID\"",
+    "expect": "differs: D-015",
+    "error": "sql-syntax"
+  },
+  {
     "name": "arrays-one-after-another",
     "input": "parity/inputs/arrays.json",
     "sql": "select n from stdin",
