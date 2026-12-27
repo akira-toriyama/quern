@@ -77,7 +77,10 @@ func (a *aggCall) build() operand {
 	n.folds, n.call = true, a
 	switch {
 	case a.average:
-		sum := write("sum", a.distinct, args, nil)
+		// quern adds the values in the order of the ORDER BY of the call, and
+		// DuckDB in another without one in the sum: the last digit of a sum of
+		// DOUBLEs depends on it.
+		sum := write("sum", a.distinct, args, duckKeys)
 		duck, diff = "(cast("+sum+" as double) / "+write("count", a.distinct, args, nil)+")", "D-042"
 	case a.mixed >= 0 && (a.name == "min" || a.name == "max"):
 		duck = write("arg_"+a.name, false, []string{args[0], typeKey("(" + args[0] + ")")}, duckKeys)
@@ -544,6 +547,23 @@ func readsNothing(n *node) bool {
 // readsAnItem reports that n reads the expression of an item.
 func readsAnItem(n *node, items []item) bool {
 	return !n.all(func(n *node) bool { return !slices.ContainsFunc(items, func(it item) bool { return it.expr == n }) })
+}
+
+// asksAnAlias reports that the list of a `= any(…)` in n reads a column that an
+// item writes in another case than its key, such as MARKS for marks. If n is to
+// be an item too, it also reports that n is such a column and that the list of
+// one in an item reads it. DuckDB names the item by the key, and takes the column
+// in the list, which it reads in a subquery, for that alias. With GROUP BY it then
+// refuses the query. It names an item with an alias by that alias.
+func asksAnAlias(n *node, items []item, isItem bool) bool {
+	var respelled []string
+	for _, it := range items {
+		if !it.star && it.alias == "" && it.expr.respelled() {
+			respelled = append(respelled, it.expr.reads)
+		}
+	}
+	return n.asksFor(respelled) ||
+		isItem && n.respelled() && slices.ContainsFunc(items, func(it item) bool { return !it.star && it.expr.asksFor([]string{n.reads}) })
 }
 
 // joinsAKey reports that a key of GROUP BY that is an AND or an OR is a side of
