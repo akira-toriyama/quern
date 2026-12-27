@@ -184,17 +184,18 @@ func (l listed) key() string { return names.ReplaceAllString(l.said, "…") }
 
 // RunQueries checks the queries of a list as Run checks the cases that it makes:
 // up to a thousand at a time in each process of DuckDB. Partition and Dropped need
-// the parts of a query, which a list does not have. failures is how many of those
-// that fail or are CutTies RunQueries prints, first one of each kind of problem,
-// and stops is how many of those that stop in quern alone. The queries are
-// printed as they are, and not made smaller.
-func RunQueries(ctx context.Context, db *oracle.DuckDB, engine Engine, queries []*Query, failures, stops int) (*Report, error) {
+// the parts of a query, which a list does not have. Of the plan, RunQueries reads
+// Shrink, which is how many of the queries that fail or are CutTies it prints,
+// first one of each kind of problem, Stops, which is how many of those that stop
+// in quern alone it prints, and Zone, in which DuckDB runs them and the engine has
+// to run quern. The queries are printed as they are, and not made smaller.
+func RunQueries(ctx context.Context, db *oracle.DuckDB, engine Engine, queries []*Query, plan Plan) (*Report, error) {
 	report := newReport()
 	report.list = true
 	var bad, stopped []listed
 	var mu sync.Mutex
 	err := inParts(ctx, 0, len(queries), func(ctx context.Context, start, end int) error {
-		verdicts, err := CheckQueries(ctx, db, engine, queries[start:end])
+		verdicts, err := CheckQueries(ctx, db, engine, queries[start:end], plan.Zone)
 		if err != nil {
 			return err
 		}
@@ -223,22 +224,24 @@ func RunQueries(ctx context.Context, db *oracle.DuckDB, engine Engine, queries [
 	}
 	byNumber := func(a, b listed) int { return a.at - b.at }
 	slices.SortFunc(bad, byNumber)
-	for _, l := range firstOfEach(bad, failures, func(l listed) string { return l.verdict.summary() + l.verdict.Kind }) {
+	for _, l := range firstOfEach(bad, plan.Shrink, func(l listed) string { return l.verdict.summary() + l.verdict.Kind }) {
 		report.Failures = append(report.Failures, l.describe())
 	}
 	slices.SortFunc(stopped, byNumber)
-	for _, l := range firstOfEach(stopped, stops, listed.key) {
+	for _, l := range firstOfEach(stopped, plan.Stops, listed.key) {
 		report.Stopped = append(report.Stopped, l.describe())
 	}
 	return report, nil
 }
 
 // CheckQueries runs the queries of a list on DuckDB and on quern, as Check runs
-// cases.
-func CheckQueries(ctx context.Context, db *oracle.DuckDB, engine Engine, queries []*Query) ([]Verdict, error) {
+// cases. DuckDB runs them in the time zone of this name, or in oracle.Zone if it
+// is "", and the engine has to run quern in the same one.
+func CheckQueries(ctx context.Context, db *oracle.DuckDB, engine Engine, queries []*Query, zone string) ([]Verdict, error) {
 	asked := make([]oracle.Query, len(queries))
 	for i, q := range queries {
 		asked[i] = q.oracle()
+		asked[i].Zone = zone
 	}
 	right, err := db.RunAll(ctx, asked)
 	if err != nil {

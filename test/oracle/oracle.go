@@ -39,6 +39,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -101,21 +102,47 @@ func Find(ctx context.Context) (*DuckDB, error) {
 	return &DuckDB{Root: root, bin: strings.TrimSpace(string(out))}, nil
 }
 
+// module is the path in the go.mod of the repository.
+const module = "github.com/akira-toriyama/quern"
+
+// findRoot returns the root of the repository that this package was built from,
+// so that a program built from it runs in any directory, such as the one of its
+// list of queries. A build without the paths of its source (-trimpath) has only
+// the working directory, and findRoot looks above it.
 func findRoot() (string, error) {
+	if _, file, _, ok := runtime.Caller(0); ok && filepath.IsAbs(file) {
+		// file is test/oracle/oracle.go.
+		if root := filepath.Dir(filepath.Dir(filepath.Dir(file))); isRoot(root) {
+			return root, nil
+		}
+	}
 	dir, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir, nil
-		}
+	for !isRoot(dir) {
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", errors.New("no go.mod above the working directory")
+			return "", fmt.Errorf("no go.mod of %s at the source of this program or above the working directory: run it in the repository", module)
 		}
 		dir = parent
 	}
+	return dir, nil
+}
+
+// isRoot reports whether dir has the go.mod of the repository, and not one of
+// another module.
+func isRoot(dir string) bool {
+	text, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		return false
+	}
+	for line := range strings.Lines(string(text)) {
+		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+			return strings.Trim(strings.TrimSpace(name), `"`) == module
+		}
+	}
+	return false
 }
 
 // Query is one SQL statement over one input, which the SQL calls stdin.

@@ -55,21 +55,36 @@ func (p *printing) Set(s string) error {
 // IsBoolFlag lets -print go without a value.
 func (*printing) IsBoolFlag() bool { return true }
 
-func run(args []string, stdout, stderr io.Writer) int {
+// listStops is how many queries of a list that stop in quern alone the program
+// prints if -stops is not given: as many as the failures that it prints by itself.
+// Someone wrote each query of a list to check it, and a case that stops is one of
+// many like it, so of the cases it prints none by itself.
+const listStops = 10
+
+// options are what the flags ask for.
+type options struct {
+	plan gen.Plan
+	show printing
+	// list is the path of the list of queries, or "".
+	list string
+}
+
+// parse reads the flags. If they do not go together, it says why and returns
+// false.
+func parse(args []string, stderr io.Writer) (options, bool) {
 	flags := flag.NewFlagSet("run", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	var plan gen.Plan
-	flags.Uint64Var(&plan.Seed, "seed", 1, "the seed of the cases")
-	flags.IntVar(&plan.From, "from", 0, "the number of the first case")
-	flags.IntVar(&plan.Count, "n", 5000, "how many cases to make")
-	flags.IntVar(&plan.Shrink, "shrink", 10, "how many failures to make smaller and print (of a list: to print, with those cut among the same keys)")
-	flags.IntVar(&plan.Stops, "stops", 0, "how many cases that stop in quern alone to print")
-	flags.StringVar(&plan.Zone, "zone", oracle.Zone, "the time zone of the cases, such as UTC or America/New_York")
-	show := printNothing
-	flags.Var(&show, "print", "print the cases and run nothing; -print=sql prints the SQL of each case on a line of its own")
-	list := flags.String("queries", "", "check the queries of this list instead of making cases")
+	o := options{show: printNothing}
+	flags.Uint64Var(&o.plan.Seed, "seed", 1, "the seed of the cases")
+	flags.IntVar(&o.plan.From, "from", 0, "the number of the first case")
+	flags.IntVar(&o.plan.Count, "n", 5000, "how many cases to make")
+	flags.IntVar(&o.plan.Shrink, "shrink", 10, "how many failures to make smaller and print (of a list: to print, with those cut among the same keys)")
+	flags.IntVar(&o.plan.Stops, "stops", 0, fmt.Sprintf("how many cases that stop in quern alone to print (of a list: %d if it is not given)", listStops))
+	flags.StringVar(&o.plan.Zone, "zone", oracle.Zone, "the time zone of the cases or of the queries of a list, such as UTC or America/New_York")
+	flags.Var(&o.show, "print", "print the cases and run nothing; -print=sql prints the SQL of each case on a line of its own")
+	flags.StringVar(&o.list, "queries", "", "check the queries of this list instead of making cases")
 	if err := flags.Parse(args); err != nil {
-		return 2
+		return o, false
 	}
 	// A flag after a word is not read, so the word is no value of -print.
 	if flags.NArg() > 0 {
@@ -78,24 +93,37 @@ func run(args []string, stdout, stderr io.Writer) int {
 			hint = ": to print the SQL alone, give -print=sql"
 		}
 		fmt.Fprintf(stderr, "run: %q is no flag%s\n", flags.Arg(0), hint)
-		return 2
+		return o, false
 	}
 
-	if *list != "" {
+	if o.list != "" {
 		var made []string
+		stops := false
 		flags.Visit(func(f *flag.Flag) {
-			if slices.Contains([]string{"seed", "from", "n", "print", "zone"}, f.Name) {
+			if slices.Contains([]string{"seed", "from", "n", "print"}, f.Name) {
 				made = append(made, "-"+f.Name)
 			}
+			stops = stops || f.Name == "stops"
 		})
 		if len(made) > 0 {
 			fmt.Fprintf(stderr, "run: -queries checks a list and makes no cases, so %v has nothing to do\n", made)
-			return 2
+			return o, false
+		}
+		if !stops {
+			o.plan.Stops = listStops
 		}
 	}
+	return o, true
+}
 
-	if show != printNothing {
-		printPlan(stdout, plan, show)
+func run(args []string, stdout, stderr io.Writer) int {
+	o, ok := parse(args, stderr)
+	if !ok {
+		return 2
+	}
+	plan, list := o.plan, o.list
+	if o.show != printNothing {
+		printPlan(stdout, plan, o.show)
 		return 0
 	}
 
@@ -109,8 +137,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	defer stop()
 	start := time.Now()
 	var queries []*gen.Query
-	if *list != "" {
-		if queries, err = gen.ReadQueries(*list); err != nil {
+	if list != "" {
+		if queries, err = gen.ReadQueries(list); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 2
 		}
@@ -121,8 +149,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	var report *gen.Report
-	if *list != "" {
-		report, err = gen.RunQueries(ctx, db, compare.QuernWarnings, queries, plan.Shrink, plan.Stops)
+	if list != "" {
+		report, err = gen.RunQueries(ctx, db, engine, queries, plan)
 	} else {
 		report, err = gen.Run(ctx, db, engine, plan)
 	}
@@ -130,8 +158,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	if *list != "" {
-		fmt.Fprintf(stdout, "%d queries of %s, in %s\n", len(queries), *list, time.Since(start).Round(time.Second))
+	if list != "" {
+		fmt.Fprintf(stdout, "%d queries of %s, zone %s, in %s\n", len(queries), list, plan.Zone, time.Since(start).Round(time.Second))
 	} else {
 		fmt.Fprintf(stdout, "%d cases, seed %d, from %d, zone %s, in %s\n", plan.Count, plan.Seed, plan.From, plan.Zone, time.Since(start).Round(time.Second))
 	}

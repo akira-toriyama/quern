@@ -9,6 +9,7 @@
 //	go run ./test/gen/run -stops 5                     # and 5 that stop quern alone
 //	go run ./test/gen/run -zone America/New_York       # in another time zone
 //	go run ./test/gen/run -queries list.json           # the queries of a list
+//	go run ./test/gen/run -queries list.json -zone UTC # in another time zone
 //
 // The seed and the number of a case make it, as long as this package does not
 // change. -print=sql prints the SQL of quern alone, line n for the case n-1 after
@@ -168,7 +169,10 @@
 // script, instead of making cases, and counts them in the same classes. Use it
 // rather than a test that calls oracle.Run for each query: it asks DuckDB up to a
 // thousand queries in one process, as it does for the cases. 2,536 queries take
-// some ten seconds, and three and a half minutes with oracle.Run for each.
+// some ten seconds, and three and a half minutes with oracle.Run for each. -zone
+// runs them in another time zone, as it runs the cases. The program finds DuckDB
+// at the root of the repository that it was built from, so the program of go
+// build runs in any directory, such as the one of the list.
 //
 // A list is a JSON array of objects, or one object after another, as `jq -c`
 // writes them. An object has the keys of a case of testdata/parity, but for name,
@@ -208,8 +212,10 @@
 //   - Partition and Dropped need the parts of a query, and do not run.
 //
 // The program prints the first queries that fail or are cut among the same keys,
-// and with -stops the first that stop in quern alone, as they are in the list and
-// with their number in it, from 0 as in jq's .[n]. It does not make them smaller.
+// and the first that stop in quern alone, one of each form first: ten of each,
+// unless -shrink or -stops says how many. It prints them as they are in the list
+// and with their number in it, from 0 as in jq's .[n]. It does not make them
+// smaller.
 //
 // # What it does not make
 //
