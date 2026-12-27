@@ -52,6 +52,9 @@ func (in *input) json() string {
 type column struct {
 	name, duck string
 	typ        *typ
+	// made says that a query in FROM calculates the column: it is no place of the
+	// input. unknown says that its values are not known.
+	made, unknown bool
 }
 
 func (in *input) columns() []column {

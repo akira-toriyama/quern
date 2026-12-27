@@ -86,6 +86,9 @@ type Verdict struct {
 	// Stop is the listed difference by which only one of the two stopped at a
 	// conversion that fails, or "".
 	Stop string
+	// Planted is the form of a conversion that fails where neither has to compute
+	// it (Case.planted), and which of the two stopped, or "".
+	Planted string
 }
 
 var names = regexp.MustCompile(`"[^"]*"|'[^']*'|\d+`)
@@ -136,12 +139,20 @@ type expectation struct {
 	// and OFFSET may keep any of them. It is nil for a case of New, whose last key
 	// differs in every row.
 	sorted *ast.Query
+	// planted is the form of the one conversion that fails in the query, where
+	// neither of the two has to compute it, or "". quern then fails if it stops
+	// there and DuckDB does not, and the other way round too, whatever
+	// listedStop says.
+	planted string
+	// inside is the form of the one conversion that fails, if it is a form of a
+	// query in a query, or "". It names the problem.
+	inside string
 }
 
 func (c *Case) expect() expectation {
 	return expectation{
 		err: c.Error, stops: c.stops, converts: c.Failing() != "", listedStop: c.listedStop,
-		differs: len(c.Differences()) > 0, ordered: c.Ordered(),
+		differs: len(c.Differences()) > 0, ordered: c.Ordered(), planted: c.planted(), inside: c.inside(),
 	}
 }
 
@@ -153,18 +164,28 @@ func judge(e expectation, right *oracle.Result, got *compare.Output) Verdict {
 	open := e.err == "" && e.converts && got.Broken == ""
 	converts := strings.HasPrefix(right.Err, "Conversion Error")
 	unsupported := "quern does not support the query\n" + got.Stderr
+	quernConverts := got.Kind == string(diag.Conversion)
+	if open && e.planted != "" {
+		v.Planted = e.planted + ": " + [2][2]string{{"neither stops", "quern alone stops"}, {"DuckDB alone stops", "both stop"}}[b2i(converts)][b2i(quernConverts)]
+	}
 	switch {
 	case open && converts && got.Kind == string(diag.UnsupportedSyntax):
 		v.Class, v.Problem = Unsupported, unsupported
-	case open && converts && got.Kind == string(diag.Conversion):
+	case open && converts && quernConverts:
 		v.Class = Same
+	case open && converts && got.Kind == "" && e.planted != "":
+		v.Problem = "quern runs the query, and DuckDB stops to convert in " + e.planted + ", where neither has to\n" + right.Err
 	case open && converts && got.Kind == "":
 		if v.Stop = e.listedStop(false); v.Stop != "" {
 			v.Class = Listed
+		} else if e.inside != "" {
+			v.Problem = "quern runs the query, and DuckDB stops to convert in " + e.inside + "\n" + right.Err
 		} else {
 			v.Problem = "quern runs the query, and DuckDB stops to convert\n" + right.Err
 		}
-	case open && right.Err == "" && got.Kind == string(diag.Conversion):
+	case open && right.Err == "" && quernConverts && e.planted != "":
+		v.Problem = "quern stops to convert in " + e.planted + ", where neither has to, and DuckDB runs the query\n" + got.Stderr
+	case open && right.Err == "" && quernConverts:
 		if v.Class, v.Stop = QuernStops, e.listedStop(true); v.Stop != "" {
 			v.Class = Listed
 		}
@@ -209,6 +230,13 @@ func judge(e expectation, right *oracle.Result, got *compare.Output) Verdict {
 		}
 	}
 	return v
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // Partition checks a WHERE with quern alone: the rows for which the condition is
@@ -287,7 +315,9 @@ func Dropped(engine Engine, c *Case) (problem string, warnings int) {
 		return "", 0
 	}
 	for _, w := range given {
-		if w.Kind != diag.RowsDroppedByNull {
+		// A warning of a query in FROM or of WITH does not know the WHERE around
+		// it, which can drop the rows that it counts.
+		if w.Kind != diag.RowsDroppedByNull || w.Span != nil && c.inInner(sql, w.Span.Offset) {
 			continue
 		}
 		warnings++
@@ -304,6 +334,18 @@ func Dropped(engine Engine, c *Case) (problem string, warnings int) {
 		}
 	}
 	return "", warnings
+}
+
+// inInner reports that the offset in sql, the SQL of c, is in a query in FROM or
+// of WITH.
+func (c *Case) inInner(sql string, offset int) bool {
+	for _, inner := range c.query.inner() {
+		text := c.write(inner, false)
+		if at := strings.Index(sql, text); at >= 0 && offset >= at && offset < at+len(text) {
+			return true
+		}
+	}
+	return false
 }
 
 // folds reports that a row of the result is no row of the input, but a group or

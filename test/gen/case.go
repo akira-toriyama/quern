@@ -35,7 +35,7 @@ const stage = 3
 func New(seed uint64, index int) *Case {
 	in := newInput(rand.New(rand.NewPCG(seed, uint64(index/perInput)*2+1)))
 	c := &Case{Seed: seed, Index: index, input: in}
-	g := &maker{r: rand.New(rand.NewPCG(seed, uint64(index)*2)), in: in, cols: in.columns(), stage: stage, table: "stdin"}
+	g := &maker{r: rand.New(rand.NewPCG(seed, uint64(index)*2)), in: in, cols: in.columns(), stage: stage, table: "stdin", key: uniqueKey}
 	c.query = g.query()
 	if chance(g.r, 0.02) {
 		g.spoil(c)
@@ -60,9 +60,17 @@ func (q *query) ordered() bool { return len(q.order) > 0 || q.orderAll }
 
 // Failing is the form of the first conversion in the query that fails, or "".
 // With one, each of the two programs stops or not by the rows that it computes
-// the conversion for.
+// the conversion for. A conversion where neither has to compute it, as in a
+// column that the outer query does not read, comes after the others: the
+// report names the form where the program more likely stopped.
 func (c *Case) Failing() string {
-	if forms := c.failures(); len(forms) > 0 {
+	forms := c.failures()
+	for _, form := range forms {
+		if !slices.Contains(unneeded, form) {
+			return form
+		}
+	}
+	if len(forms) > 0 {
 		return forms[0]
 	}
 	return ""
@@ -76,21 +84,31 @@ func (c *Case) Failing() string {
 //   - D-029, only DuckDB: the conversion is in one side of an AND of the WHERE.
 //     quern drops a row that the other side does not keep. An AND of the select
 //     list counts if the WHERE names its alias, so any AND in the query does here.
-//     So does an AND of HAVING, and HAVING beside a WHERE (andInHaving).
+//     So does an AND of HAVING, and HAVING beside a WHERE (andInHaving), and an
+//     AND in a query in FROM or of WITH that has a WHERE (innerAnd).
 //   - D-049, only DuckDB: the conversion is in a list after IN whose value is
 //     null in every row, in an aggregate or a key (inAFold). quern computes no
 //     element there.
 //   - D-049, only DuckDB: the conversion is in a side of WHERE that DuckDB
 //     computes before the last unnest of FROM (beforeTheUnnest). quern computes
 //     it for the rows that the unnest makes.
+//   - D-009 or D-010, only DuckDB: the conversion is in the WHERE of a query
+//     inside an expression whose unnest DuckDB is given as unnest([])
+//     (emptyAsked). DuckDB computes it, and quern computes it for no element.
 //   - D-009 or D-010, only DuckDB: the conversion is in a side of HAVING that
 //     DuckDB computes before an unnest that it is given as unnest([])
 //     (havingBeforeTheEmpty). It refuses the query that quern runs.
+//   - D-023, only DuckDB: the input is nested, and the conversion is in the
+//     select list of a query in FROM or of WITH. DuckDB is given a query with
+//     unnest in the place of `stdin.tasks`, and computes the list of the query
+//     over it before the WHERE of the query around that (innerFails).
 func (c *Case) listedStop(quern bool) string {
 	switch q := c.query; {
 	case quern && slices.Contains(c.failures(), inTheListWithItsValue):
 		return "D-038"
 	case !quern && q.where != nil && strings.Contains(strings.ToLower(c.andText()), " and "):
+		return "D-029"
+	case !quern && c.innerAnd():
 		return "D-029"
 	case !quern && q.andInHaving():
 		return "D-029"
@@ -98,6 +116,10 @@ func (c *Case) listedStop(quern bool) string {
 		return "D-049"
 	case !quern && q.beforeTheUnnest():
 		return "D-049"
+	case !quern && q.emptyAsked() != "":
+		return q.emptyAsked()
+	case !quern && c.input.shape == nested && q.innerFails():
+		return "D-023"
 	case !quern:
 		if empty := q.havingBeforeTheEmpty(); empty != nil {
 			return empty.call.diff
@@ -231,12 +253,21 @@ func (q *query) through(n *node, note func(*node) bool) bool {
 }
 
 // andText is the part of the query in which an AND counts for D-029: the WHERE of
-// a query with groups, whose aliases WHERE cannot name, and else all of it.
+// a query with groups, whose aliases WHERE cannot name, and else all of it but a
+// query of WITH that no query reads.
 func (c *Case) andText() string {
 	if c.query.grouped {
 		return c.query.where.sql(anyLevel, false)
 	}
-	return c.SQL()
+	return c.write(c.query.computed(), false)
+}
+
+// innerAnd reports that a query in FROM or of WITH has a WHERE and an AND, which
+// counts for D-029 as one of the query does.
+func (c *Case) innerAnd() bool {
+	return slices.ContainsFunc(c.query.computed().inner(), func(q *query) bool {
+		return q.where != nil && strings.Contains(strings.ToLower(c.write(q, false)), " and ")
+	})
 }
 
 // failures are the forms of all the conversions in the query that fail.
@@ -252,8 +283,12 @@ func (c *Case) failures() []string {
 	return forms
 }
 
-// each calls note for every node of the query, as all does.
+// each calls note for every node of the query, as all does, and of the queries
+// inside it.
 func (q *query) each(note func(*node) bool) {
+	for _, inner := range q.inner() {
+		inner.each(note)
+	}
 	for _, u := range q.from {
 		u.call.all(note)
 	}
@@ -307,9 +342,12 @@ func (c *Case) Differences() []string {
 
 func (g *maker) query() *query {
 	q := &query{upper: chance(g.r, 0.2), fromFirst: chance(g.r, 0.05), comma: chance(g.r, 0.03)}
-	if chance(g.r, 0.1) {
+	g.source(q)
+	if q.source == nil && chance(g.r, 0.1) {
 		q.table, g.table = "t", "t"
 	}
+	g.queries = g.stage >= 3
+	defer g.finish(q)
 	g.scope = g.places()
 	g.fromUnnests(q)
 	columns := len(g.scope)
@@ -350,15 +388,18 @@ func (g *maker) query() *query {
 // unsettled reports that LIMIT or OFFSET may cut the rows anywhere. DuckDB warns of
 // it if there is no ORDER BY and it plans a part of the query as a join, which
 // `= any(…)` is. Without a join the rows keep the order of the input, but for
-// groups and distinct rows, whose order DuckDB leaves open (D-007).
+// groups and distinct rows, whose order DuckDB leaves open (D-007). So do the rows
+// of a query in FROM or of WITH that the query reads.
 func (q *query) unsettled() bool {
-	switch {
-	case q.ordered() || q.limit+q.offset == "":
+	if q.ordered() || q.limit+q.offset == "" {
 		return false
-	case q.distinct || len(q.group) > 0 || q.unnests():
-		return true
 	}
-	return q.where.asks() || slices.ContainsFunc(q.items, func(it item) bool { return it.expr.asks() })
+	for r := q; r != nil; r = r.source.readOrNil() {
+		if r.distinct || len(r.group) > 0 || r.unnests() || r.where.asks() || slices.ContainsFunc(r.items, func(it item) bool { return !it.star && it.expr.asks() }) {
+			return true
+		}
+	}
+	return false
 }
 
 // aliases are names that no key has.
@@ -379,7 +420,7 @@ func (g *maker) items(rules []rule[item], hide bool) []item {
 		named := g.grouping && !it.star && asksAnAlias(it.expr, items, true)
 		if !it.star && (it.alias == "" && (chance(g.r, 0.5) || named) || it.expr.reads == "" && (it.expr.differs() || chance(g.r, 0.9))) {
 			it.alias = aliases[names[len(items)]]
-			if c := oneOf(g.r, g.cols); hide && chance(g.r, 0.08) && c.name != uniqueKey && !twins(g.cols) && !slices.Contains(g.hidden, c.name) {
+			if c := oneOf(g.r, g.cols); hide && chance(g.r, 0.08) && c.name != g.key && !twins(g.cols) && !slices.Contains(g.hidden, c.name) {
 				it.alias = c.name
 				g.hidden = append(g.hidden, c.name)
 			} else if !it.expr.asks() && !it.expr.opened() {
@@ -711,9 +752,10 @@ func (g *maker) spoil(c *Case) {
 				return mistake{}, false
 			}
 			// In the select list of a query with groups, the unnest of no key
-			// is another mistake.
+			// is another mistake, and so is one beside a query inside an
+			// expression, which quern does not run.
 			place = inFrom
-			if !q.grouped && chance(g.r, 0.4) {
+			if !q.grouped && !g.asked && chance(g.r, 0.4) {
 				place = inItems
 			}
 			return mistake{call(scalar(kNull), "unnest({0})", o.node), "type-mismatch", ""}, true

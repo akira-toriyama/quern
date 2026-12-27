@@ -13,10 +13,10 @@ import (
 // of a case can be counted. A SQL with a line break in a text is a JSON string
 // there, and a SQL with \n in a text, as a text of JSON can have, is as it is.
 func TestRun_PrintSQL(t *testing.T) {
-	// Of seed 1, case 23505 has \n, and 23243 a line break.
-	const from, n = 23000, 2000
+	// Of seed 1, case 1918 has \n, and 15 a line break.
+	const from, n = 0, 2000
 	var out, errs bytes.Buffer
-	if code := run([]string{"-print=sql", "-from", "23000", "-n", "2000"}, &out, &errs); code != 0 {
+	if code := run([]string{"-print=sql", "-from", "0", "-n", "2000"}, &out, &errs); code != 0 {
 		t.Fatalf("exit %d: %s", code, errs.String())
 	}
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
