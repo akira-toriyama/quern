@@ -88,6 +88,17 @@ func candidates(c *Case) []*Case {
 	if q.where != nil {
 		try(func(q *query) { q.where = nil })
 	}
+	// An unnest of FROM whose column nothing reads.
+	for i, u := range q.from {
+		read := false
+		q.each(func(n *node) bool {
+			read = read || n.reads == u.column
+			return !read
+		})
+		if !read {
+			try(func(q *query) { q.from = slices.Delete(slices.Clone(q.from), i, i+1) })
+		}
+	}
 	if q.limit != "" {
 		try(func(q *query) { q.limit = "" })
 	}

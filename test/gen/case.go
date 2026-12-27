@@ -28,7 +28,7 @@ type Case struct {
 const perInput = 20
 
 // stage is the last stage of docs/design.md whose SQL is made.
-const stage = 2
+const stage = 3
 
 // New makes the case with this number. The same seed and the same number always
 // make the same case.
@@ -76,19 +76,126 @@ func (c *Case) Failing() string {
 //   - D-029, only DuckDB: the conversion is in one side of an AND of the WHERE.
 //     quern drops a row that the other side does not keep. An AND of the select
 //     list counts if the WHERE names its alias, so any AND in the query does here.
+//     So does an AND of HAVING, and HAVING beside a WHERE (andInHaving).
 //   - D-049, only DuckDB: the conversion is in a list after IN whose value is
 //     null in every row, in an aggregate or a key (inAFold). quern computes no
 //     element there.
+//   - D-049, only DuckDB: the conversion is in a side of WHERE that DuckDB
+//     computes before the last unnest of FROM (beforeTheUnnest). quern computes
+//     it for the rows that the unnest makes.
+//   - D-009 or D-010, only DuckDB: the conversion is in a side of HAVING that
+//     DuckDB computes before an unnest that it is given as unnest([])
+//     (havingBeforeTheUnnest). It refuses the query that quern runs.
 func (c *Case) listedStop(quern bool) string {
 	switch q := c.query; {
 	case quern && slices.Contains(c.failures(), inTheListWithItsValue):
 		return "D-038"
 	case !quern && q.where != nil && strings.Contains(strings.ToLower(c.andText()), " and "):
 		return "D-029"
+	case !quern && q.andInHaving():
+		return "D-029"
 	case !quern && slices.Contains(c.failures(), inAFold):
 		return "D-049"
+	case !quern && q.beforeTheUnnest():
+		return "D-049"
+	case !quern && q.havingBeforeTheUnnest():
+		return q.from[0].call.diff
 	}
 	return ""
+}
+
+// andInHaving reports that HAVING is an AND at its top, which quern splits into
+// sides, or that a side of HAVING reads keys of GROUP BY beside a WHERE. quern
+// tests such a side on the rows, as one side of an AND with the WHERE, and the
+// sides of HAVING one after another, and stops at the first that is false (D-029).
+func (q *query) andInHaving() bool {
+	if q.having == nil {
+		return false
+	}
+	and := len(sides(q.having)) > 1
+	return and || q.where != nil && slices.ContainsFunc(sides(q.having), q.readsKeysAlone)
+}
+
+// beforeTheUnnest reports that a conversion fails in a side of an AND at the top
+// of WHERE that reads no column of the last unnest of FROM. DuckDB computes such a
+// side before that unnest, also for a row that the unnest leaves out, and quern
+// for the rows that the unnest makes (D-049). A column of an unnest that DuckDB is
+// given as unnest([]) is NULL in every row there, and DuckDB can take out what
+// reads it, so reading it counts as reading none.
+func (q *query) beforeTheUnnest() bool {
+	if !slices.ContainsFunc(q.from, func(u *opened) bool { return !u.join.outer() }) {
+		return false
+	}
+	last := q.from[len(q.from)-1]
+	return slices.ContainsFunc(sides(q.where), func(side *node) bool {
+		fails := false
+		before := q.through(side, func(n *node) bool {
+			fails = fails || n.fails != ""
+			return n.reads != last.column || last.emptyInDuckDB()
+		})
+		return fails && before
+	})
+}
+
+// havingBeforeTheUnnest reports that a conversion fails in a side of HAVING that
+// reads keys of GROUP BY alone, where the only unnest of FROM is one that DuckDB
+// is given as unnest([]). DuckDB computes the side for each row of the input
+// before it. DuckDB 2.0.1 does not beside unnest(tags), nor beside two unnests,
+// and quern computes the side for the rows that the unnest makes.
+func (q *query) havingBeforeTheUnnest() bool {
+	if len(q.from) != 1 || !q.from[0].emptyInDuckDB() || q.from[0].join.outer() || len(q.group) == 0 {
+		return false
+	}
+	return slices.ContainsFunc(sides(q.having), func(side *node) bool {
+		return q.readsKeysAlone(side) && !q.through(side, func(n *node) bool { return n.fails == "" })
+	})
+}
+
+// emptyInDuckDB reports that DuckDB is given the unnest as unnest([]), for a
+// listed difference.
+func (u *opened) emptyInDuckDB() bool { return strings.HasSuffix(u.call.duck, "([])") }
+
+// readsKeysAlone reports that a side of HAVING reads a column of the input and no
+// aggregate, also in the items whose aliases it reads. Such a side reads keys of
+// GROUP BY alone.
+func (q *query) readsKeysAlone(side *node) bool {
+	reads := false
+	alone := q.through(side, func(n *node) bool {
+		reads = reads || n.reads != "" && !n.alias
+		return !n.folds && !n.opens
+	})
+	return reads && alone
+}
+
+// sides are the sides of the run of ANDs at the top of n, which DuckDB tests as
+// filters of their own, also where parentheses group them.
+func sides(n *node) []*node {
+	switch {
+	case n == nil:
+		return nil
+	case n.form == "{0} and {1}":
+		return append(sides(n.kids[0]), sides(n.kids[1])...)
+	}
+	return []*node{n}
+}
+
+// through calls note for n and everything below it, as all does, and for the
+// expression of each item whose alias it meets.
+func (q *query) through(n *node, note func(*node) bool) bool {
+	return n.all(func(n *node) bool {
+		if !note(n) {
+			return false
+		}
+		if !n.alias {
+			return true
+		}
+		for _, it := range q.items {
+			if !it.star && it.alias != "" && name(it.alias) == n.form {
+				return q.through(it.expr, note)
+			}
+		}
+		return true
+	})
 }
 
 // andText is the part of the query in which an AND counts for D-029: the WHERE of
@@ -115,6 +222,9 @@ func (c *Case) failures() []string {
 
 // each calls note for every node of the query, as all does.
 func (q *query) each(note func(*node) bool) {
+	for _, u := range q.from {
+		u.call.all(note)
+	}
 	for _, it := range q.items {
 		it.expr.all(note)
 	}
@@ -169,6 +279,7 @@ func (g *maker) query() *query {
 		q.table, g.table = "t", "t"
 	}
 	g.scope = g.places()
+	g.fromUnnests(q)
 	columns := len(g.scope)
 	g.rows = g.scope[:columns:columns]
 	if g.stage >= 2 && chance(g.r, 0.3) {
@@ -181,16 +292,25 @@ func (g *maker) query() *query {
 		q.where, _ = g.condition()
 	}
 	g.scope = g.scope[:columns]
-	id := operandNamed(g.scope, uniqueKey)
+	// Without keys that tell every two rows apart, the rows stay in any order.
+	// DISTINCT orders a row by the first of the rows that make it, and after an
+	// unnest of FROM, DuckDB can make them in another order than quern.
+	last, settles := g.settlers(q)
+	if !settles || q.distinct && len(q.from) > 0 {
+		return q
+	}
 	switch {
 	case g.stage >= 2 && chance(g.r, 0.04) && g.sortsAll(q):
 		q.orderAll, q.orderTail = true, g.direction()
 	case chance(g.r, 0.5):
-		q.order, q.settle = g.order(q.items, []*node{id}, false), 1
+		q.order, q.settle = g.order(q.items, last, false), len(last)
 	}
 	g.cut(q)
 	if q.unsettled() {
-		q.order, q.settle = []order{{expr: id, value: id}}, 1
+		q.order, q.settle = nil, len(last)
+		for _, n := range last {
+			q.order = append(q.order, order{expr: n, value: n})
+		}
 	}
 	return q
 }
@@ -203,7 +323,7 @@ func (q *query) unsettled() bool {
 	switch {
 	case q.ordered() || q.limit+q.offset == "":
 		return false
-	case q.distinct || len(q.group) > 0:
+	case q.distinct || len(q.group) > 0 || q.unnests():
 		return true
 	}
 	return q.where.asks() || slices.ContainsFunc(q.items, func(it item) bool { return it.expr.asks() })
@@ -230,8 +350,9 @@ func (g *maker) items(rules []rule[item], hide bool) []item {
 			if c := oneOf(g.r, g.cols); hide && chance(g.r, 0.08) && c.name != uniqueKey && !twins(g.cols) && !slices.Contains(g.hidden, c.name) {
 				it.alias = c.name
 				g.hidden = append(g.hidden, c.name)
-			} else if !it.expr.asks() {
-				// DuckDB does not let another item use an alias of a subquery.
+			} else if !it.expr.asks() && !it.expr.opened() {
+				// DuckDB does not let another item use an alias of a subquery, and
+				// WHERE reads no alias of an unnest.
 				alias := leaf(it.expr.typ, name(it.alias))
 				alias.place, alias.alias = it.expr.place, true
 				g.scope = append(g.scope, operand{node: alias, column: it.alias})
@@ -275,6 +396,7 @@ var itemRules = []rule[item]{
 			g.nullLiteral(), leaf(scalar(kText), "'x'"), leaf(scalar(kInt), "1"), leaf(scalar(kDouble), "2.5"), leaf(scalar(kBool), "true"),
 		})}, true
 	}},
+	{3, 9, "unnest", (*maker).unnestItem},
 }
 
 // order makes the keys of ORDER BY. The keys last come at the end, so that there
@@ -294,7 +416,9 @@ func (g *maker) order(items []item, last []*node, itemsOnly bool) []order {
 			}},
 			{1, 15, "alias", func(g *maker) (order, bool) {
 				it := oneOf(g.r, items)
-				if it.alias == "" {
+				// DuckDB would order a column that mixes types by an unnest in
+				// its form (D-013).
+				if it.alias == "" || it.expr.opened() && it.expr.typ.kind == kMixed {
 					return order{}, false
 				}
 				return order{expr: leaf(it.expr.typ, name(it.alias)), value: it.expr}, true
@@ -302,7 +426,7 @@ func (g *maker) order(items []item, last []*node, itemsOnly bool) []order {
 			{1, 10, "number", func(g *maker) (order, bool) {
 				// A star before it would move the number.
 				i := g.r.IntN(len(items))
-				if slices.ContainsFunc(items[:i+1], func(it item) bool { return it.star }) {
+				if slices.ContainsFunc(items[:i+1], func(it item) bool { return it.star }) || items[i].expr.opened() && items[i].expr.typ.kind == kMixed {
 					return order{}, false
 				}
 				return order{expr: leaf(items[i].expr.typ, itoa(i+1)), value: items[i].expr}, true
@@ -368,6 +492,7 @@ func (g *maker) spoil(c *Case) {
 		inItems
 		inWhere
 		inHaving
+		inFrom
 	)
 	place := anywhere
 	m, ok := choose(g, []rule[mistake]{
@@ -544,6 +669,42 @@ func (g *maker) spoil(c *Case) {
 			n, err, ok := g.rowMistake(c.query, c.Failing() != "")
 			return mistake{n, err, ""}, ok
 		}},
+		{3, 3, "unnest of a value that is no list", func(g *maker) (mistake, bool) {
+			o, ok := g.find(func(o operand) bool {
+				// quern reads a value that is null in every row as a NULL.
+				k := o.kind()
+				return o.node.place && k != kList && k != kStruct && k != kNull && slices.ContainsFunc(o.values, func(v value) bool { return !v.isNull() })
+			})
+			if !ok {
+				return mistake{}, false
+			}
+			// In the select list of a query with groups, the unnest of no key
+			// is another mistake.
+			place = inFrom
+			if !q.grouped && chance(g.r, 0.4) {
+				place = inItems
+			}
+			return mistake{call(scalar(kNull), "unnest({0})", o.node), "type-mismatch", ""}, true
+		}},
+		{3, 2, "unnest in WHERE", func(g *maker) (mistake, bool) {
+			o, ok := g.find(func(o operand) bool { return opens(o) && o.kind() == kList })
+			if !ok {
+				return mistake{}, false
+			}
+			place = inWhere
+			n := call(elemType(o.node.typ), "unnest({0})", o.node)
+			return mistake{op(testLevel, scalar(kBool), "{0} is not null", []int{testLevel}, n), "sql-syntax", ""}, true
+		}},
+		{3, 1, "unnest in an aggregate", func(g *maker) (mistake, bool) {
+			o, ok := g.find(func(o operand) bool { return opens(o) && o.kind() == kList })
+			if !ok || !q.grouped {
+				return mistake{}, false
+			}
+			place = inItems
+			n := call(scalar(kInt), oneOf(g.r, []string{"count(unnest({0}))", "max(unnest({0}))", "list(unnest({0}))"}), o.node)
+			n.folds = true
+			return mistake{n, "sql-syntax", ""}, true
+		}},
 		{1, 2, "a list without parentheses", func(g *maker) (mistake, bool) {
 			o, ok := g.words()
 			form := oneOf(g.r, []string{"{0} in 'ready'", "{0} not in 'ready'"})
@@ -562,6 +723,8 @@ func (g *maker) spoil(c *Case) {
 		return op(testLevel, truth, "{0} is null", []int{testLevel}, m.node)
 	}
 	switch {
+	case place == inFrom:
+		q.from = append(slices.Clone(q.from), &opened{call: m.node, table: "z", column: "z_elem"})
 	case place == inHaving:
 		n := op(testLevel, truth, "{0} is null", []int{testLevel}, m.node)
 		if q.having != nil {

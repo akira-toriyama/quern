@@ -60,6 +60,8 @@ type node struct {
 	call  *aggCall
 	// alias says that the node is the alias of an item.
 	alias bool
+	// opens says that the node is an unnest of the select list.
+	opens bool
 }
 
 var placeholder = regexp.MustCompile(`\{(\d)(\+?)\}`)
@@ -287,8 +289,10 @@ type query struct {
 	groupAll      bool
 	having        *node
 	limit, offset string
-	// table is the alias of the table, or "".
+	// table is the alias of the table, or "". from are the tables of unnest
+	// after it.
 	table string
+	from  []*opened
 	// fromFirst puts FROM in front of SELECT.
 	fromFirst bool
 	// comma ends the select list with a comma.
@@ -431,7 +435,8 @@ func mixedKeys(v string) []string {
 	}
 }
 
-// from is the table. DuckDB has no `from stdin.tasks` (D-023).
+// from is the table, and the tables of unnest after it. DuckDB has no `from
+// stdin.tasks` (D-023).
 func (c *Case) from(forDuckDB bool) string {
 	table := "stdin"
 	if c.input.shape == nested {
@@ -441,12 +446,15 @@ func (c *Case) from(forDuckDB bool) string {
 		}
 		if forDuckDB {
 			table = "(select unnest(r) from (select unnest(" + strings.Join(place, ".") + ") as r from stdin)) as " + cmpOr(c.query.table, "stdin")
-			return table
+		} else {
+			table += "." + strings.Join(place, ".")
 		}
-		table += "." + strings.Join(place, ".")
 	}
-	if c.query.table != "" {
+	if c.query.table != "" && (c.input.shape != nested || !forDuckDB) {
 		table += " as " + c.query.table
+	}
+	for _, u := range c.query.from {
+		table += u.sql(c.query.upper, forDuckDB)
 	}
 	return table
 }

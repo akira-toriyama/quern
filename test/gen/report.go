@@ -40,11 +40,12 @@ type Report struct {
 	// not fail: by the listed difference, or by the form of the conversion where
 	// quern alone stopped.
 	Kinds, Problems, Stops map[string]int
-	// Partitions is how many cases Partition ran on, and Warnings how many warnings
-	// Dropped checked.
-	Partitions, Warnings int
-	// WrongPartitions and WrongWarnings are how many of them had a problem.
-	WrongPartitions, WrongWarnings int
+	// Partitions is how many cases Partition ran on, Warnings how many warnings
+	// Dropped checked, and Unnests how many Unnested checked.
+	Partitions, Warnings, Unnests int
+	// WrongPartitions, WrongWarnings and WrongUnnests are how many of them had a
+	// problem.
+	WrongPartitions, WrongWarnings, WrongUnnests int
 	// Failures describe the first cases that failed, and the first queries of a
 	// list that are CutTies, in the order of their numbers, and Stopped the first
 	// that stop in quern alone.
@@ -61,7 +62,7 @@ func newReport() *Report {
 
 // Failed reports that a case showed a mistake in quern or in this package.
 func (r *Report) Failed() bool {
-	return r.Classes[ToFix]+r.Classes[Mistake]+r.Classes[Unsupported]+r.WrongPartitions+r.WrongWarnings > 0
+	return r.Classes[ToFix]+r.Classes[Mistake]+r.Classes[Unsupported]+r.WrongPartitions+r.WrongWarnings+r.WrongUnnests > 0
 }
 
 // Write writes the counts and the failures.
@@ -77,6 +78,7 @@ func (r *Report) Write(w io.Writer) {
 	if !r.list {
 		fmt.Fprintf(w, "%-24s %7d, %d wrong\n", "WHERE in three parts", r.Partitions, r.WrongPartitions)
 		fmt.Fprintf(w, "%-24s %7d, %d wrong\n", "warnings about NULL", r.Warnings, r.WrongWarnings)
+		fmt.Fprintf(w, "%-24s %7d, %d wrong\n", "warnings about unnest", r.Unnests, r.WrongUnnests)
 	}
 	for _, kind := range slices.Sorted(maps.Keys(r.Kinds)) {
 		fmt.Fprintf(w, "quern's error %-22s %7d\n", kind, r.Kinds[kind])
@@ -204,8 +206,10 @@ func (r *Report) add(other *Report) {
 	r.Empty += other.Empty
 	r.Partitions += other.Partitions
 	r.Warnings += other.Warnings
+	r.Unnests += other.Unnests
 	r.WrongPartitions += other.WrongPartitions
 	r.WrongWarnings += other.WrongWarnings
+	r.WrongUnnests += other.WrongUnnests
 }
 
 // check returns what it counted, the cases that failed and those that stop in
@@ -222,7 +226,12 @@ func check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case)
 		report.count(v)
 		if v.Class == ToFix || v.Class == Mistake || v.Class == Unsupported {
 			failures = append(failures, failure{c: c, verdict: v})
-			report.Problems[v.Class.String()+": "+v.summary()]++
+			problem := v.Class.String() + ": " + v.summary()
+			if len(c.query.from) > 0 {
+				// A table of FROM after the input can leave rows out.
+				problem += " (with unnest in FROM)"
+			}
+			report.Problems[problem]++
 			continue
 		}
 		if v.Class == QuernStops {
@@ -246,6 +255,12 @@ func check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case)
 		report.Warnings += warnings
 		if problem != "" {
 			report.WrongWarnings++
+			failures = append(failures, failure{c: c, problem: problem})
+		}
+		problem, warnings = Unnested(engine, c)
+		report.Unnests += warnings
+		if problem != "" {
+			report.WrongUnnests++
 			failures = append(failures, failure{c: c, problem: problem})
 		}
 	}
@@ -292,7 +307,8 @@ func (f failure) describe(ctx context.Context, db *oracle.DuckDB, engine Engine)
 			return slices.IndexFunc(cases, func(c *Case) bool {
 				partition, _ := Partition(engine, c)
 				dropped, _ := Dropped(engine, c)
-				return partition != "" || dropped != ""
+				unnested, _ := Unnested(engine, c)
+				return partition != "" || dropped != "" || unnested != ""
 			}), nil
 		})
 		if err != nil {
@@ -300,7 +316,8 @@ func (f failure) describe(ctx context.Context, db *oracle.DuckDB, engine Engine)
 		}
 		partition, _ := Partition(engine, small)
 		dropped, _ := Dropped(engine, small)
-		fmt.Fprintf(&b, "case %d of seed %d: %s%s\n  input  %s\n", c.Index, c.Seed, partition, dropped, small.Input())
+		unnested, _ := Unnested(engine, small)
+		fmt.Fprintf(&b, "case %d of seed %d: %s%s%s\n  input  %s\n", c.Index, c.Seed, partition, dropped, unnested, small.Input())
 		return b.String(), nil
 	}
 	small, verdict, err := Shrink(ctx, db, engine, c, verdict)

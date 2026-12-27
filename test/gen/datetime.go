@@ -490,10 +490,11 @@ func (g *maker) timeMistake() (*node, string, bool) {
 // a unit that does not exist in date_diff, or in date_trunc of a TIMESTAMPTZ, a
 // format that does not exist after a TIMESTAMPTZ, or the time zone of a DATE, at
 // which quern stops before any row. So the query has to compute the call: it is an
-// item, there is no WHERE, LIMIT or OFFSET, and its time is not null in a row. No
-// conversion may fail before it (failing).
+// item, there is no WHERE, LIMIT or OFFSET, no unnest that can leave every row
+// out, and its time is not null in a row. No conversion may fail before it
+// (failing).
 func (g *maker) rowMistake(q *query, failing bool) (*node, string, bool) {
-	if q.where != nil || q.limit != "" || q.offset != "" || failing {
+	if q.where != nil || q.limit != "" || q.offset != "" || failing || len(q.from) > 0 || q.opensItems() {
 		return nil, "", false
 	}
 	o, ok := g.find(func(o operand) bool {
