@@ -95,11 +95,6 @@ type maker struct {
 	// nil, and watch is the column that it guards.
 	guard *node
 	watch string
-	// nullIn says that a list after IN beside a column of nulls holds a
-	// conversion that fails. DuckDB computes such a list in a query with a query
-	// inside an expression, which docs/duckdb-differences.md does not list, so
-	// the query has none.
-	nullIn bool
 }
 
 // places returns the columns and everything inside them.
@@ -765,6 +760,13 @@ const inTheListWithItsValue = "a constant in a list with the value"
 // there, also where the IN is a side of an AND or an OR, and stops (D-049).
 const inAFold = "in a list beside nulls, in an aggregate or a key"
 
+// The forms of a condition with a conversion that fails beside a column that is
+// null in every row, or beside a place in one, but for inAFold.
+const (
+	besideNulls        = "beside a column of nulls"
+	besidePlaceOfNulls = "beside a place in a column of nulls"
+)
+
 func (g *maker) failing() (*node, bool) {
 	truth := scalar(kBool)
 	day := leaf(scalar(kDate), oneOf(g.r, []string{"cast('zz' as date)", "'zz'::date", "cast('2026-02-30' as date)"}))
@@ -794,20 +796,14 @@ func (g *maker) failing() (*node, bool) {
 			if strings.Contains(form, " in ") || strings.Contains(form, " like ") {
 				level, slots = memberLevel, []int{anyOfLevel, anyLevel}
 			}
-			if strings.Contains(form, " in ") && !g.folding {
-				if g.asked {
-					return nil, false
-				}
-				g.nullIn = true
-			}
 			n := op(level, truth, form, slots, o.node, text)
 			switch {
 			case g.folding && strings.Contains(form, " in "):
 				n.fails = inAFold
 			case o.node.reads == "":
-				n.fails = "beside a place in a column of nulls"
+				n.fails = besidePlaceOfNulls
 			default:
-				n.fails = "beside a column of nulls"
+				n.fails = besideNulls
 			}
 			return n, true
 		}},

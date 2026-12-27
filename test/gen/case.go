@@ -100,6 +100,11 @@ func (c *Case) Failing() string {
 //   - D-009 or D-010, only DuckDB: the conversion is in the WHERE of a query
 //     inside an expression whose unnest DuckDB is given as unnest([])
 //     (emptyAsked). DuckDB computes it, and quern computes it for no element.
+//   - D-009 or D-010, only DuckDB: the conversion is in a list after IN whose
+//     value is null in every row, beside a query inside an expression that
+//     DuckDB is given as unnest([]) and that reads no column of the row
+//     (inBesideTheEmpty). DuckDB computes the list there, and quern computes
+//     none of it.
 //   - D-009 or D-010, only DuckDB: the conversion is in a side of HAVING that
 //     DuckDB computes before an unnest that it is given as unnest([])
 //     (havingBeforeTheEmpty). It refuses the query that quern runs.
@@ -107,6 +112,10 @@ func (c *Case) Failing() string {
 //     select list of a query in FROM or of WITH. DuckDB is given a query with
 //     unnest in the place of `stdin.tasks`, and computes the list of the query
 //     over it before the WHERE of the query around that (innerFails).
+//   - D-049, only DuckDB: the conversion is in the select list of the query in
+//     FROM or of WITH that the query reads, where DuckDB may compute it for rows
+//     or columns that the query does not need (computesInner). quern computes a
+//     column only where the query reads it, for the rows that its WHERE keeps.
 func (c *Case) listedStop(quern bool) string {
 	forms := c.query.computed().failures()
 	switch q := c.query; {
@@ -126,8 +135,12 @@ func (c *Case) listedStop(quern bool) string {
 		return "D-049"
 	case !quern && q.emptyAsked() != "":
 		return q.emptyAsked()
+	case !quern && q.inBesideTheEmpty() != "":
+		return q.inBesideTheEmpty()
 	case !quern && c.input.shape == nested && q.innerFails():
 		return "D-023"
+	case !quern && q.computesInner() && q.innerFails():
+		return "D-049"
 	case !quern:
 		if empty := q.havingBeforeTheEmpty(); empty != nil {
 			return empty.call.diff
@@ -396,6 +409,12 @@ func (q *query) each(note func(*node) bool) {
 	for _, inner := range q.inner() {
 		inner.each(note)
 	}
+	q.own(note)
+}
+
+// own calls note for every node of the query, as all does, but not for those of
+// the queries in its FROM or of WITH.
+func (q *query) own(note func(*node) bool) {
 	for _, u := range q.from {
 		u.call.all(note)
 	}
