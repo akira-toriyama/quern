@@ -726,7 +726,7 @@ const inTheListWithItsValue = "a constant in a list with the value"
 
 // inAFold is a list after IN, with a conversion that fails, whose value is null in
 // every row, in an aggregate or a key of GROUP BY. DuckDB computes the elements
-// there, unless the IN is a side of an AND or an OR, and stops (D-049).
+// there, also where the IN is a side of an AND or an OR, and stops (D-049).
 const inAFold = "in a list beside nulls, in an aggregate or a key"
 
 func (g *maker) failing() (*node, bool) {
