@@ -30,10 +30,14 @@ func outer(sh *sheet, t value.Table) *Outer {
 			out.List, out.Objects = slices.Clone(path), objects
 		}
 	}
+	columns := make(map[string]int, len(t.Columns)) // a search for each key takes seconds with 50,000 keys
+	for i, f := range t.Columns {
+		columns[f.Name] = i
+	}
 	for col, name := range sh.names {
-		at := slices.IndexFunc(t.Columns, func(f value.Field) bool { return f.Name == name })
+		at, used := columns[name]
 		switch {
-		case at >= 0 && len(t.Rows) == 1:
+		case used && len(t.Rows) == 1:
 			listsInValue(t.Rows[0][at], t.Columns[at].Type, []string{name}, found)
 		case col < len(sh.inner.columns):
 			sh.inner.columns[col].lists([]string{name}, found)
