@@ -542,6 +542,40 @@ type Subquery struct {
 	Column string
 }
 
+// Lambda is the expression that a call computes for each element of a list, as
+// the last argument of that call (fn.Impl.Each): `lambda x: x.a = 1` in
+// list_filter(items, lambda x: x.a = 1). Body reads the row that the call reads,
+// and the element and its place in the list as a Param. Its type is that of
+// Body. It has no value for a row by itself.
+type Lambda struct {
+	Span diag.Span
+	Body Expr
+}
+
+// Param is the element that a Lambda is computed for, or with Place its place in
+// the list, which counts from 1. Name is the name that the query gives it.
+//
+// Up counts the Lambdas between the Param and its own: 0 is the innermost one
+// that the Param stands in. A call with a Lambda that reads no Param of another
+// one means the same wherever it stands, also inside another Lambda, which is
+// where the binder can put the column of a query in FROM.
+type Param struct {
+	Span  diag.Span
+	Name  string
+	Up    int
+	Place bool
+	Typ   value.Type
+	// Inferred says that the list is a column of the input, or a part of one,
+	// whose type no schema declares.
+	Inferred bool
+}
+
+// Type returns the type of what the lambda computes.
+func (e *Lambda) Type() value.Type { return e.Body.Type() }
+
+// Type returns the type of the element, or BIGINT for its place.
+func (e *Param) Type() value.Type { return e.Typ }
+
 // Type returns the column's type.
 func (e *Column) Type() value.Type { return e.Typ }
 
@@ -638,6 +672,12 @@ func (e *Call) Pos() diag.Span { return e.Span }
 // Pos returns the expression's span.
 func (e *Subquery) Pos() diag.Span { return e.Span }
 
+// Pos returns the span of the lambda.
+func (e *Lambda) Pos() diag.Span { return e.Span }
+
+// Pos returns the span of the name.
+func (e *Param) Pos() diag.Span { return e.Span }
+
 func (*Column) expr()    {}
 func (*Const) expr()     {}
 func (*Field) expr()     {}
@@ -654,3 +694,5 @@ func (*IsBool) expr()    {}
 func (*EqualsAny) expr() {}
 func (*Call) expr()      {}
 func (*Subquery) expr()  {}
+func (*Lambda) expr()    {}
+func (*Param) expr()     {}

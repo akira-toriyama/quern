@@ -862,7 +862,10 @@ func fromInput(e plan.Expr) bool {
 	}
 }
 
-// operands returns the expressions that e is made of.
+// operands returns the expressions that e is made of. A call with a lambda has
+// none: the lambda has no value for a row, so what looks at the parts of an
+// expression and computes them one by one, as the warnings do, takes the call
+// as a whole.
 func operands(e plan.Expr) []plan.Expr {
 	switch e := e.(type) {
 	case *plan.Field:
@@ -899,6 +902,9 @@ func operands(e plan.Expr) []plan.Expr {
 		}
 		return []plan.Expr{e.X, e.Pattern, e.Escape}
 	case *plan.Call:
+		if e.Impl.Each != nil {
+			return nil
+		}
 		return e.Args
 	}
 	return nil

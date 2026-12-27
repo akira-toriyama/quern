@@ -196,7 +196,12 @@ v0.2.0 and stage 3 is v0.3.0. The order follows how often past `jq` expressions 
   there. `exists` computes no select list. In an aggregate, beside an `unnest` of the select list, in the list of an
   `unnest`, and outside the `WHERE` of a query that groups, it stops with `unsupported-syntax`, which shows how to
   compute it in a query in `FROM`.
-- The other way to write a lambda, `x -> …`, stops with a hint that shows `lambda x: …`.
+- The other way to write a lambda, `x -> …`, stops with a hint that shows `lambda x: …`. DuckDB 2.0.1 refuses it
+  too, so the error is `sql-syntax`.
+- A name in a lambda means what it means in DuckDB 2.0.1 (2026-12-27): alone, the parameter before a column; with a
+  dot after it, a column of that name first in the select list, `GROUP BY`, `HAVING` and `ORDER BY`, and the parameter
+  first in `WHERE` and `FROM`, where it goes before a table too. [docs/limits.md](limits.md#a-lambda) says what to do about it. The other names of
+  `list_filter` and `list_transform` stop with the query rewritten, as the other names of `list_contains` do.
 - A path such as `$.a[*].b` can have a `*`, and the result is then a list, as in DuckDB (2026-12-23). One that looks at
   every depth, `$..b`, stops with `unsupported-syntax`: searching JSON of an unknown shape stays with `jq`.
 - **Added when someone asks**: map functions, reading files, a second input.

@@ -404,6 +404,19 @@ type Subquery struct {
 	Exists bool
 }
 
+// Lambda is an expression that a function of a list computes for each element:
+// `lambda x: x.a = 1`, the second argument of list_filter(items, …). Params are
+// the names in front of the colon, the element and then its place in the list,
+// which counts from 1. Body may read them, and the columns of the row.
+type Lambda struct {
+	Span   diag.Span
+	Params []Ident
+	Body   Expr
+}
+
+// Pos returns the node's span.
+func (n *Lambda) Pos() diag.Span { return n.Span }
+
 // Pos returns the node's span.
 func (n *Star) Pos() diag.Span { return n.Span }
 
@@ -476,3 +489,4 @@ func (*EqualsAny) expr() {}
 func (*Cast) expr()      {}
 func (*Call) expr()      {}
 func (*Subquery) expr()  {}
+func (*Lambda) expr()    {}

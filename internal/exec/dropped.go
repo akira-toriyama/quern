@@ -482,6 +482,9 @@ func rebuilt(e plan.Expr, change func(plan.Expr) plan.Expr) plan.Expr {
 		}
 		return &out
 	case *plan.Call:
+		if e.Impl.Each != nil {
+			return e // computed whole, as operands says
+		}
 		out := *e
 		out.Args = make([]plan.Expr, len(e.Args))
 		for i, arg := range e.Args {

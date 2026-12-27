@@ -39,8 +39,8 @@ func TestReplacements_run(t *testing.T) {
 		if _, ok := Builtins().Lookup(name); ok {
 			t.Errorf("quern has the function %s, so it needs no replacement", name)
 		}
-		if r.Use == "list[n]" {
-			continue // no call
+		if r.Use == "list[n]" || strings.Contains(r.Use, "lambda ") {
+			continue // no call, or one with a lambda, which the binder runs (bind's tests)
 		}
 		// ORDER is a keyword, and the separator of string_agg is no column.
 		use := strings.NewReplacer(", order)", ", ordering)", "string_agg(value, separator)", "string_agg(value, ',')").Replace(r.Use)

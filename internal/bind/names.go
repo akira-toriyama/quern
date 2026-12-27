@@ -62,6 +62,12 @@ func (b *binder) ownRef(ref *ast.ColumnRef) (plan.Expr, error) {
 	if len(path) == 1 {
 		return b.single(path[0])
 	}
+	if b.within == "FROM" {
+		// In FROM a parameter goes before the tables too (lambda.go).
+		if x, err := b.paramFields(path); x != nil || err != nil {
+			return x, err
+		}
+	}
 	schema := b.schema(path)
 	if schema > 0 && schema+1 < len(path) {
 		// DuckDB looks for the table furthest to the right first, so this goes
@@ -83,6 +89,9 @@ func (b *binder) ownRef(ref *ast.ColumnRef) (plan.Expr, error) {
 		if _, ok := list.has(path[1].Name); ok {
 			return b.fields(b.listRef(list, path[1], path[0].Span), nil, path, 2)
 		}
+	}
+	if x, err := b.paramFields(path); x != nil || err != nil {
+		return x, err
 	}
 	// Over an open source any name can be a column, so what else the first one
 	// can be goes first.
@@ -178,6 +187,9 @@ var sqlValues = []string{"current_date", "current_time", "current_timestamp", "l
 
 // single binds a name alone.
 func (b *binder) single(name ast.Ident) (plan.Expr, error) {
+	if p := b.param(name); p != nil {
+		return p, nil
+	}
 	if g := b.agg; g != nil && g.having && !b.src.Open {
 		// In HAVING a name is a column that the query groups by, then an alias, and
 		// only then any other column.
@@ -331,9 +343,12 @@ func (b *binder) aliased(o output) (plan.Expr, error) {
 		// another would open the list once more.
 		return b.agg.groups[i], nil
 	}
-	b.aliasing = append(b.aliasing, o.name)
+	// The expression of an alias stands outside the lambda that reads the alias,
+	// and its names mean no parameter of it.
+	lambdas := b.lambdas
+	b.aliasing, b.lambdas = append(b.aliasing, o.name), nil
 	x, err := b.operand(o.written)
-	b.aliasing = b.aliasing[:len(b.aliasing)-1]
+	b.aliasing, b.lambdas = b.aliasing[:len(b.aliasing)-1], lambdas
 	return x, err
 }
 

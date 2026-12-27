@@ -22,6 +22,9 @@ import (
 // asks for.
 func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 	if isUnnest(e) {
+		if err := b.insideLambda(e.Span, "an unnest"); err != nil {
+			return nil, err
+		}
 		return b.unnestCall(e)
 	}
 	f, ok := b.funcs.Lookup(e.Name.Name)
@@ -29,9 +32,14 @@ func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 	case !ok:
 		return nil, b.unknownFunction(e)
 	case b.funcs.Aggregate(f):
+		if b.mentionsParam(e) {
+			return nil, diag.Errorf(diag.SQLSyntax, "an aggregate (%s) is computed from the rows, and cannot read the parameter of a lambda, which is one element of one list: a function of the list, such as list_sum(list) or len(list), computes a value from its elements", f.Name).At(e.Span)
+		}
 		return b.aggregate(e, f)
 	case e.Star || e.Distinct || len(e.OrderBy) > 0 || e.Filter != nil:
 		return nil, b.notAggregate(e, f)
+	case f.Lambda:
+		return b.lambdaCall(e, f)
 	}
 	args, impl, err := b.arguments(e, f)
 	if err != nil {

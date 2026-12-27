@@ -114,6 +114,12 @@ func (p *printer) expr(e ast.Expr) {
 		p.write(choose(e.Exists, "EXISTS(", "("))
 		p.query(e.Query)
 		p.write(")")
+	case *ast.Lambda:
+		p.write("(lambda ")
+		for i, name := range e.Params {
+			p.write(choose(i > 0, ", ", ""), keyword.Quote(name.Name))
+		}
+		p.write(": ", e.Body, ")")
 	}
 }
 

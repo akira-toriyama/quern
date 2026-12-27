@@ -1,0 +1,720 @@
+[
+  {
+    "name": "filter",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_filter(sizes, lambda x: x > 0) as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "transform",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(sizes, lambda x: x > 0) as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "transform-to-a-field",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(labels, lambda l: l.name) as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "filter-by-a-field",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_filter(labels, lambda l: l.n > 1 and l.name = 'web') as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "place-in-the-list",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(sizes, lambda x, i: i) as r, list_filter(sizes, lambda x, i: i > 1) as f from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "column-of-the-row",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_filter(sizes, lambda x: x >= id) as r, list_filter(sizes, lambda x: x >= stdin.id) as q from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "in-where",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id from stdin where len(list_filter(labels, lambda l: l.name = 'bug')) > 0",
+    "expect": "same"
+  },
+  {
+    "name": "in-where-with-list-contains",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id from stdin where list_contains(list_transform(labels, lambda l: l.name), 'web')",
+    "expect": "same"
+  },
+  {
+    "name": "in-order-by",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id from stdin order by len(list_filter(sizes, lambda x: x > 0)) desc, id",
+    "expect": "same"
+  },
+  {
+    "name": "in-group-by",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select len(list_filter(sizes, lambda x: x > 0)) as n, count(*) as c from stdin group by len(list_filter(sizes, lambda x: x > 0)) order by n",
+    "expect": "same"
+  },
+  {
+    "name": "in-having",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id from stdin group by id having len(list_filter(any_value(sizes), lambda x: x > 0)) > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "in-an-aggregate",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select sum(len(list_filter(sizes, lambda x: x > 0))) as n from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "aggregate-in-the-lambda",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_filter(any_value(sizes), lambda x: x > min(id)) as r from stdin where id = 1",
+    "expect": "same"
+  },
+  {
+    "name": "result-indexed",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_filter(sizes, lambda x: x > 0)[1] as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "result-sorted",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_sort(list_transform(labels, lambda l: l.n), 'desc') as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "result-opened",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, u from stdin, unnest(list_transform(labels, lambda l: l.name)) as t(u) order by id, u",
+    "expect": "same"
+  },
+  {
+    "name": "name-of-a-column",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(sizes, lambda id: id) as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "name-in-any-case",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_filter(sizes, lambda \"X\": x > 0) as r, list_filter(sizes, LAMBDA e: E > 0) as q from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "column-label",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_filter(sizes, lambda e: e > 1), list_transform(Labels, LAMBDA L , I : L.name) from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "dotted-name-of-a-column-in-select",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(labels, lambda x: x.name) as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "dotted-name-of-a-column-in-where",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id from stdin where list_contains(list_transform(labels, lambda x: x.name), 'bug')",
+    "expect": "same"
+  },
+  {
+    "name": "dotted-name-of-a-column-in-order-by",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id from stdin where id < 3 order by len(list_filter(labels, lambda x: x.name = 'bug')), id",
+    "expect": "same"
+  },
+  {
+    "name": "dotted-name-of-a-column-in-from",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, u from stdin, unnest(list_transform(labels, lambda x: x.name)) as t(u) order by id, u",
+    "expect": "same"
+  },
+  {
+    "name": "dotted-name-of-the-table-in-select",
+    "input": [
+      {"id": 1, "labels": [{"id": 10}, {"id": 20}], "tags": ["a"]},
+      {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
+    ],
+    "sql": "select id, list_transform(labels, lambda stdin: stdin.id) as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "dotted-name-of-the-table-in-where",
+    "input": [
+      {"id": 1, "labels": [{"id": 10}, {"id": 20}], "tags": ["a"]},
+      {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
+    ],
+    "sql": "select id from stdin as x where list_contains(list_transform(labels, lambda x: x.id), 1)",
+    "expect": "same"
+  },
+  {
+    "name": "dotted-name-of-the-table-in-from",
+    "input": [
+      {"id": 1, "labels": [{"id": 10}, {"id": 20}], "tags": ["a"]},
+      {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
+    ],
+    "sql": "select id, u from stdin as x, unnest(list_transform(labels, lambda x: x.id)) as t(u) order by id, u",
+    "expect": "same"
+  },
+  {
+    "name": "dotted-name-of-the-input-in-from",
+    "input": [
+      {"id": 1, "labels": [{"id": 10}, {"id": 20}], "tags": ["a"]},
+      {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
+    ],
+    "sql": "select id, u from stdin left join unnest(list_transform(labels, lambda stdin: stdin.id)) as t(u) on true order by id, u",
+    "expect": "same"
+  },
+  {
+    "name": "dotted-name-of-an-unnest-in-from",
+    "input": [
+      {"id": 1, "labels": [{"id": 10}, {"id": 20}], "tags": ["a"]},
+      {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
+    ],
+    "sql": "select id, u from stdin, unnest(tags) as t(tag), unnest(list_transform(labels, lambda t: t.tag)) as v(u)",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "dotted-name-of-a-list-column",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_transform(labels, lambda tags: tags.name) as r from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "field-of-a-parameter-in-parentheses",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(labels, lambda x: (x).name) as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "lambda-in-a-lambda",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(labels, lambda l: list_filter(sizes, lambda s: s >= l.n)) as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "lambda-in-a-lambda-same-name",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(labels, lambda l: list_transform(sizes, lambda l: l)) as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "lambda-over-a-query-in-from",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(sizes, lambda x: len(r)) as q from (select id, sizes, list_filter(sizes, lambda y: y > 0) as r from stdin)",
+    "expect": "same"
+  },
+  {
+    "name": "null-instead-of-the-list",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_filter(null, lambda x: x > 1) as r, list_transform(null, lambda e: e.a) as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "list-null-in-every-row",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_filter(closed, lambda x: x > 1) as r, list_transform(closed, lambda e: e.a) as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "list-empty-in-every-row",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_filter(none, lambda x: x = 'web') as r, list_transform(none, lambda x: x.name) as t, list_filter(none, lambda x: x > 1) as u from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "mixed-elements-not-null",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_filter(mixed, lambda x: x is not null) as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "mixed-elements-equal-to-a-text",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_filter(mixed, lambda x: x = '10') as r from stdin",
+    "expect": "differs: D-013",
+    "returns": {"columns": ["id", "r"], "rows": [[1, ["10"]], [2, []], [3, null]]}
+  },
+  {
+    "name": "mixed-elements-equal-to-a-number",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_filter(mixed, lambda x: x = 10) as r from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "mixed-elements-as-text",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(mixed, lambda x: x::varchar) as r from stdin",
+    "expect": "differs: D-013",
+    "returns": {"columns": ["id", "r"], "rows": [[1, ["10", "9", null, "true"]], [2, ["10.5", "x"]], [3, null]]}
+  },
+  {
+    "name": "null-elements",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(sizes, lambda x: x is null) as r, list_filter(sizes, lambda x: x is null) as f from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "condition-of-a-number",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_filter(sizes, lambda x: x) as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "condition-of-a-text",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_filter(tags, lambda x: x) as r from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "condition-null",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_filter(sizes, lambda x: null) as r, list_transform(sizes, lambda x: null) as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "cast-in-the-lambda",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(sizes, lambda x: x::varchar) as r, list_transform(tags, lambda x: try_cast(x as integer)) as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "cast-that-fails-in-the-lambda",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(tags, lambda x: x::integer) as r from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "arrow",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_filter(sizes, x -> x > 0) as r from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "arrow-with-two-names",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(sizes, (x, i) -> i) as r from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comma-after-the-names",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(sizes, lambda x, i, : i) as r, list_filter(sizes, lambda between, : between > 0) as f from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "three-names",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_filter(sizes, lambda x, i, j: i > 1) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "one-name-twice",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_filter(sizes, lambda x, X: x > 1) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "lambda-alone",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select lambda x: x from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "lambda-in-another-function",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select len(lambda x: x) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "lambda-first",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_filter(lambda x: x, sizes) from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "no-lambda",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_filter(sizes, id > 1) from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "list-alone",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_transform(sizes) from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "not-a-list",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_filter(id, lambda x: x > 1) from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "not-a-list-but-an-object",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_transform(x, lambda e: e) from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "query-in-the-lambda",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_filter(sizes, lambda x: exists (select 1 from unnest(sizes) as t(u) where u = x)) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "unnest-in-the-lambda",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_transform(sizes, lambda x: unnest(sizes)) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "aggregate-of-a-parameter",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_filter(any_value(sizes), lambda x: x >= sum(x)) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "unknown-field-of-an-element",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_transform(labels, lambda l: l.nosuch) from stdin",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "unknown-column-in-the-lambda",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_filter(closed, lambda x: nosuch > 1) from stdin",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "other-name-filter",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, filter(sizes, lambda x: x > 0) as r from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "other-name-array-filter",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, array_filter(sizes, lambda x: x > 0) as r from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "other-name-apply",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, apply(sizes, lambda x: x > 0) as r from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "other-name-list-apply",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_apply(sizes, lambda x: x > 0) as r from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "other-name-array-apply",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, array_apply(sizes, lambda x: x > 0) as r from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "other-name-array-transform",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, array_transform(sizes, lambda x: x > 0) as r from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-reduce",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_reduce(sizes, lambda a, b: a) as r from stdin where id = 1",
+    "expect": "unsupported"
+  }
+]

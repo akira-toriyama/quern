@@ -159,6 +159,10 @@ func (r *reads) expr(e ast.Expr) {
 		}
 	case *ast.Subquery:
 		r.inside(e.Query)
+	case *ast.Lambda:
+		// A parameter is read as a column of its name would be: in some parts of
+		// a query it is that column (lambda.go).
+		r.expr(e.Body)
 	default:
 		r.all, r.row = true, true
 	}
