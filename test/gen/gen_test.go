@@ -673,6 +673,57 @@ func TestNew_NoAnyOverTheListOfTheGroupedUnnest(t *testing.T) {
 	}
 }
 
+// The list of `= any(…)` holds no aggregate that reads no column in the form for
+// DuckDB, which DuckDB computes in the query that it makes of the list, for each
+// row. Without foldsNoColumn, seed 7277 makes such a case (76056) of 100,000:
+// `select 3 = any(min(date_trunc('epoch', unnest))) … left join unnest(due.owner)
+// on true`, which is `3 = any(min(null))` for DuckDB (D-010).
+func TestNew_NoAnyOfAnAggregateOfNoColumn(t *testing.T) {
+	asked := 0
+	for i := range 100000 {
+		c := New(7277, i)
+		c.query.each(func(n *node) bool {
+			if at := strings.Index(n.form, "= any({"); at >= 0 {
+				asked++
+				if n.kids[n.form[at+7]-'0'].foldsNoColumn() {
+					t.Fatalf("case %d: %s\nin DuckDB: %s", i, c.SQL(), c.DuckDB())
+				}
+			}
+			return true
+		})
+	}
+	if asked == 0 {
+		t.Fatal("no case has = any(…)")
+	}
+}
+
+func TestFoldsNoColumn(t *testing.T) {
+	nc := leaf(scalar(kNull), "nc")
+	nc.reads, nc.place = "nc", true
+	trunc := call(scalar(kNull), "date_trunc('epoch', {0})", nc).inDuckDB("D-010", "null")
+	fold := func(form string, kids ...*node) *node {
+		n := call(scalar(kNull), form, kids...)
+		n.folds = true
+		return n
+	}
+	for _, tc := range []struct {
+		name string
+		n    *node
+		want bool
+	}{
+		{"an aggregate of the word null for DuckDB", fold("min({0})", trunc), true},
+		{"count(*)", call(scalar(kList), "string_split({0}::varchar, ',')", fold("count(*)")), true},
+		{"max(null) for DuckDB", call(scalar(kNull), "date_trunc('day', {0})", fold("max({0})", nc)).inDuckDB("D-010", "max(null)"), true},
+		{"an aggregate of a column", fold("min({0})", nc), false},
+		{"null for DuckDB", trunc, false},
+		{"no aggregate", nc, false},
+	} {
+		if got := tc.n.foldsNoColumn(); got != tc.want {
+			t.Errorf("%s: foldsNoColumn() = %v for %s, want %v", tc.name, got, tc.n.sql(anyLevel, true), tc.want)
+		}
+	}
+}
+
 // The select list of EXISTS reads no place that the names of its query hide, as
 // the column unnest of `from unnest(steps) as e` hides that of an unnest of FROM
 // without a name. Both programs refused unnest.unnest.tags there.
@@ -751,6 +802,15 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 	left.join = leftJoin
 	leftList := *before
 	leftList.join = leftJoin
+	// nulls is an unnest whose elements DuckDB is given as NULLs (D-009), and
+	// owner and first are a field and an element of its column.
+	piece := place("piece", "piece", kNull)
+	nulls := &opened{call: call(scalar(kNull), "unnest({0})", tags).inDuckDB("D-009", "unnest(list_transform({0}, lambda e: null))"), elem: piece, table: "v", column: "piece"}
+	owner := op(primaryLevel, scalar(kNull), "{0}.owner", []int{primaryLevel}, piece)
+	first := op(primaryLevel, scalar(kText), "{0}[1]", []int{primaryLevel}, piece)
+	owner.place, first.place = true, true
+	constant := op(testLevel, truth, "{0} is null", []int{testLevel}, leaf(scalar(kDate), "cast('zz' as date)"))
+	constant.fails = "a constant"
 	e := place("e", "e", kText)
 	// exists is a query inside an expression over the list with the WHERE.
 	exists := func(list, where *node) *node {
@@ -780,6 +840,18 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 		{"WHERE reads the element of an unnest before the last", or(bad(part), is(id)), nil, nil, []*opened{before, unnest}, "D-049"},
 		{"WHERE reads the element of the last unnest", or(bad(id), is(part)), nil, nil, []*opened{unnest, before}, ""},
 		{"WHERE reads the element of unnest([])", or(bad(id), is(elem)), nil, nil, []*opened{empty}, "D-049"},
+		{"WHERE reads a field of the element of an unnest of NULLs", or(bad(id), is(owner)), nil, nil, []*opened{nulls}, "D-049"},
+		{"WHERE reads an element of the element of an unnest of NULLs", or(bad(id), is(first)), nil, nil, []*opened{nulls}, "D-049"},
+		{"WHERE reads the element of an unnest of NULLs", or(bad(id), is(piece)), nil, nil, []*opened{nulls}, ""},
+		{"a constant beside a query over unnest([]) that reads no column", or(constant, exists(nc, is(e))), nil, nil, nil, "D-010"},
+		{"a constant beside a query over unnest([]) and an unnest of a list", or(constant, exists(nc, nil)), nil, nil, []*opened{unnest}, "D-010"},
+		{"a constant beside a query over unnest([]) that reads the row", or(constant, exists(nc, is(id))), nil, nil, nil, ""},
+		{"a constant beside a query over a list", or(constant, exists(tags, is(e))), nil, nil, nil, ""},
+		{"a column beside a query over unnest([])", or(bad(id), exists(nc, is(e))), nil, nil, nil, ""},
+		{"a constant alone", constant, nil, nil, nil, ""},
+		{"a query inside an expression beside a side without a column", or(leaf(truth, "1 = 1"), exists(tags, bad(id))), nil, nil, nil, "D-049"},
+		{"a query inside an expression beside an OR with a side without a column", or(exists(tags, bad(id)), or(is(id), leaf(truth, "true"))), nil, nil, nil, "D-049"},
+		{"a query inside an expression beside a side that reads a column", or(is(id), exists(tags, bad(id))), nil, nil, nil, ""},
 		{"WHERE without an unnest", bad(id), nil, nil, nil, ""},
 		{"WHERE beside a left join of unnest([])", bad(id), nil, nil, []*opened{&left}, ""},
 		{"HAVING reads a key beside unnest([])", nil, bad(id), []item{{expr: id}}, []*opened{empty}, "D-010"},
@@ -822,6 +894,50 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 		}
 		if got := c.listedStop(true); got != "" {
 			t.Errorf("%s: listedStop(true) = %q for %s, want none", tc.name, got, c.SQL())
+		}
+	}
+	// The select list without groups: a query inside an expression beside an AND
+	// that a side without a column may decide, and a conversion that the select
+	// list holds twice by an alias (D-049).
+	isLate := leaf(truth, "is_late")
+	isLate.alias = true
+	for _, tc := range []struct {
+		name  string
+		items []item
+		want  string
+	}{
+		{"a query inside an expression beside 1 = 2 and", []item{{expr: and(leaf(truth, "1 = 2"), exists(tags, bad(id))), alias: "r"}}, "D-049"},
+		{"a query inside an expression beside an AND that reads a column", []item{{expr: and(is(id), exists(tags, bad(id))), alias: "r"}}, ""},
+		{"a query inside an expression beside 1 = 1 or, before another OR", []item{{expr: or(leaf(truth, "1 = 1"), exists(tags, bad(id))), alias: "r"}, {expr: or(is(id), is(id)), alias: "s"}}, "D-049"},
+		{"an alias read twice", []item{{expr: bad(id), alias: "is_late"}, {expr: or(isLate, not(isLate)), alias: "r"}}, "D-049"},
+		{"an alias read once", []item{{expr: bad(id), alias: "is_late"}, {expr: not(isLate), alias: "r"}}, "D-049"},
+		{"an alias alone", []item{{expr: bad(id), alias: "is_late"}, {expr: isLate, alias: "r"}}, ""},
+		{"a conversion once", []item{{expr: bad(id), alias: "is_late"}, {expr: id}}, ""},
+	} {
+		c := caseOf(nil)
+		c.query.items = append(c.query.items, tc.items...)
+		if got := c.listedStop(false); got != tc.want {
+			t.Errorf("%s: listedStop(false) = %q for %s, want %q", tc.name, got, c.SQL(), tc.want)
+		}
+		if got := c.listedStop(true); got != "" {
+			t.Errorf("%s: listedStop(true) = %q for %s, want none", tc.name, got, c.SQL())
+		}
+	}
+	// A key of ORDER BY that is an alias alone reads what DuckDB computed for the
+	// item. One that reads the alias in an expression computes the conversion again.
+	failing := bad(id)
+	for _, tc := range []struct {
+		key  order
+		want string
+	}{
+		{order{expr: isLate, value: failing}, ""},
+		{order{expr: not(isLate), value: not(isLate)}, "D-049"},
+	} {
+		c := caseOf(nil)
+		c.query.items = append(c.query.items, item{expr: failing, alias: "is_late"})
+		c.query.order = []order{tc.key}
+		if got := c.listedStop(false); got != tc.want {
+			t.Errorf("listedStop(false) = %q for %s, want %q", got, c.SQL(), tc.want)
 		}
 	}
 	// A conversion in the select list of a query in FROM, which DuckDB may

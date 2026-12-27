@@ -231,6 +231,107 @@ func (q *query) inBesideTheEmpty() string {
 	return ""
 }
 
+// whereBesideTheEmpty returns the listed difference by which DuckDB is given the
+// unnest of a query inside an expression as unnest([]), D-009 or D-010, if a side
+// of an AND at the top of a WHERE holds such a query that reads no column of the
+// row, and a conversion that fails outside it, and reads no column in the form
+// for DuckDB (besideTheEmpty); or "". DuckDB computes such a side once, beside
+// the one row of that query, also where no row reaches the WHERE: beside an
+// unnest of FROM that makes none, or over a query in FROM whose WHERE keeps
+// none. quern computes it for each row that reaches it. Measured with DuckDB
+// 2.0.1, with `cast('zz' as date) is null or exists (select 1 from unnest([]) as
+// e)`: the conversion alone, an AND of the two, a query whose WHERE reads the
+// row, and the same OR in the select list do not stop DuckDB there. A query over
+// a list of constants, as unnest(['x']), stops it as unnest([]) does: what counts
+// is that the query reads no column, which only the listed difference makes.
+func (q *query) whereBesideTheEmpty() string {
+	for _, r := range append([]*query{q.computed()}, q.computed().allInner()...) {
+		for _, side := range sides(r.where) {
+			if diff := r.besideTheEmpty(side); diff != "" {
+				return diff
+			}
+		}
+	}
+	return ""
+}
+
+// besideTheEmpty returns the listed difference of a query inside an expression in
+// side that DuckDB is given over unnest([]) and that reads no column of the row,
+// if side reads no other column in the form for DuckDB, which writes a place of
+// a listed difference as null, and holds a conversion that fails outside such a
+// query; or "".
+func (q *query) besideTheEmpty(side *node) string {
+	diff, fails, reads := "", false, false
+	var walk func(n *node)
+	walk = func(n *node) {
+		switch {
+		case n.subquery != nil:
+			if !strings.HasSuffix(n.subquery.unnest.duck, "([])") || n.subquery.readsTheRow() {
+				reads = true
+			} else if diff == "" {
+				diff = n.subquery.unnest.diff
+			}
+			return
+		case n.duck != "" && !placeholder.MatchString(n.duck):
+			return
+		case n.reads != "" || n.folds:
+			reads = true
+		case n.alias:
+			if expr := q.aliasedBy(n); expr != nil {
+				walk(expr)
+			}
+		}
+		fails = fails || n.fails != ""
+		for _, kid := range n.kids {
+			walk(kid)
+		}
+	}
+	walk(side)
+	if !fails || reads {
+		return ""
+	}
+	return diff
+}
+
+// askedBesideTheSettled reports that a query inside an expression whose WHERE
+// holds a conversion that fails is in a side of an OR or an AND whose other side
+// may have its value without a row (settles), in any clause of the query or of a
+// query in it. quern takes such an OR or AND out before it computes the query
+// (D-038), and DuckDB computes the query for every row first (D-049, measured
+// with DuckDB 2.0.1 in WHERE, in the select list and in ORDER BY, beside `1 = 1
+// or …`, `(id = 2 or 1 = 1) or …` and, in the select list, `1 = 2 and …`).
+// Beside a side that reads a column, quern computes the query too.
+func (q *query) askedBesideTheSettled() bool {
+	found := false
+	q.computed().each(func(n *node) bool {
+		if n.form == "{0} or {1}" || n.form == "{0} and {1}" {
+			found = found || settles(n.kids[0]) && failsInAsked(n.kids[1]) || settles(n.kids[1]) && failsInAsked(n.kids[0])
+		}
+		return !found
+	})
+	return found
+}
+
+// settles reports that n may have the same value in every row, which quern finds
+// before it computes the rest: n reads no column, alias or aggregate, and holds no
+// query, or it is an OR or an AND of which a side settles. Without the value,
+// which only a TRUE side of an OR and a FALSE side of an AND decide, this is
+// wider than quern, and counts only where DuckDB alone stops.
+func settles(n *node) bool {
+	if n.form == "{0} or {1}" || n.form == "{0} and {1}" {
+		return settles(n.kids[0]) || settles(n.kids[1])
+	}
+	return n.all(func(m *node) bool { return m.reads == "" && !m.alias && !m.folds && !m.opens && m.subquery == nil })
+}
+
+// failsInAsked reports that n holds a query inside an expression whose WHERE holds
+// a conversion that fails.
+func failsInAsked(n *node) bool {
+	return !n.all(func(m *node) bool {
+		return m.subquery == nil || m.subquery.where.all(func(w *node) bool { return w.fails == "" })
+	})
+}
+
 // readsTheRow reports that the WHERE of a query inside an expression reads a
 // column of the row around it, and not only the elements of its unnest.
 func (lq *listQuery) readsTheRow() bool {

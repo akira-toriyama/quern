@@ -102,16 +102,23 @@
 //     HAVING that reads other keys alone in a query that groups by an unnest of
 //     the select list, or in the select list of a query in FROM or of WITH that
 //     DuckDB may compute for rows or columns that the outer query does not need,
-//     as "Queries in a query" says). A column of an unnest that DuckDB is given
-//     as unnest([]) counts as none there: DuckDB knows that it is NULL. Beside
-//     the first one with no outer join, after the last unnest that DuckDB is
-//     given as it is, a side of HAVING that reads keys alone is D-009 or D-010,
-//     whichever gives DuckDB unnest([]): DuckDB computes the side before it, and
-//     refuses the SQL of quern. So is a list after IN with the conversion whose
-//     value is null in every row, in a query that holds a query inside an
-//     expression that DuckDB is given as unnest([]) and that reads no column of
-//     the row: DuckDB computes the list there, and not with the SQL of quern,
-//     whose query reads the row. A side of HAVING is one of an AND at its top,
+//     as "Queries in a query" says, or in the WHERE of a query inside an
+//     expression beside a side of an OR or an AND that reads no column, which
+//     quern takes out before it computes the query, or twice in the select list
+//     and ORDER BY, also by the alias of an item). A column of an unnest that
+//     DuckDB is given as unnest([]) counts as none there, and so does a field or
+//     an element of a column whose elements DuckDB is given as NULLs: DuckDB
+//     knows that it is NULL. Beside the first one with no outer join, after the
+//     last unnest that DuckDB is given as it is, a side of HAVING that reads keys
+//     alone is D-009 or D-010, whichever gives DuckDB unnest([]): DuckDB computes
+//     the side before it, and refuses the SQL of quern. So is a list after IN
+//     with the conversion whose value is null in every row, in a query that holds
+//     a query inside an expression that DuckDB is given as unnest([]) and that
+//     reads no column of the row: DuckDB computes the list there, and not with
+//     the SQL of quern, whose query reads the row. So is a side of an AND at the
+//     top of WHERE with the conversion that reads no column but such a query:
+//     DuckDB computes it once, also where no row reaches the WHERE, as beside an
+//     unnest of FROM that makes none. A side of HAVING is one of an AND at its top,
 //     or `not b` of `not (a or b)`, which DuckDB writes as `not a and not b`
 //     where no conversion that fails is in a or b outside the keys. A query of
 //     WITH that no query reads holds no listed stop and no listed difference:
@@ -327,6 +334,11 @@
 //     select list. DuckDB answers wrongly: it reads the list as
 //     `(select unnest(l))`, takes that unnest for the key, and compares x with the
 //     element of the group alone.
+//   - `x = any(l)` where l holds an aggregate that reads no column in the form for
+//     DuckDB, as count(*) or min(null), the form of min(date_trunc('epoch', nc))
+//     for a column of nulls (D-010). DuckDB answers wrongly: the aggregate belongs
+//     to the query `(select unnest(l))`, and so `3 = any(min(null))` gives a row
+//     for each row of the input without GROUP BY.
 //   - epoch_ns of a time that the query calculates, which can be outside its years:
 //     date_trunc('millennium', date '1999-12-31') is in 1001.
 //   - A field of a column that has the name of the place of the rows, if the rows
