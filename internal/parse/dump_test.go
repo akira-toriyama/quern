@@ -216,6 +216,12 @@ func dumpExpr(x ast.Expr) string {
 			return "(exists [ " + dump(n.Query) + " ])"
 		}
 		return "[ " + dump(n.Query) + " ]"
+	case *ast.Lambda:
+		out := "(lambda"
+		for _, name := range n.Params {
+			out += " " + name.Name
+		}
+		return out + ": " + dumpExpr(n.Body) + ")"
 	}
 	return fmt.Sprintf("<%T>", x)
 }

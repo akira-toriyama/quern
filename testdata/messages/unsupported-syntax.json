@@ -86,15 +86,6 @@
   },
   "cases": [
     {
-      "name": "unnest-and-lambda",
-      "input": "envelope",
-      "sql": "select p.id from stdin, unnest(items) as t(p) where len(list_filter(p.parts, x -> x.sku = 'a')) > 0",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot run an expression for each element of a list (x -> …) in this version: 'bug' = any(json_extract_string(labels, '$[*].name')) tells whether an object in the list labels has the name bug, and 'web' = any(tags) whether a list of texts has web. For anything else, use jq or DuckDB"
-      }
-    },
-    {
       "name": "unnest-as-the-first-table",
       "input": "tasks",
       "sql": "select tag from unnest(tags) as t(tag)",
@@ -321,21 +312,16 @@
       }
     },
     {
-      "name": "lambda",
+      "name": "lambda-other-name",
       "input": "tasks",
-      "sql": "select id from stdin where len(list_filter(labels, lambda l: l.name = 'bug')) > 0",
+      "sql": "select id from stdin where len(array_filter(labels, lambda l: l.name = 'bug')) > 0",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot run an expression for each element of a list (LAMBDA) in this version: 'bug' = any(json_extract_string(labels, '$[*].name')) tells whether an object in the list labels has the name bug, and 'web' = any(tags) whether a list of texts has web. For anything else, use jq or DuckDB"
-      }
-    },
-    {
-      "name": "lambda-arrow",
-      "input": "tasks",
-      "sql": "select id from stdin where len(list_filter(labels, l -> l.name = 'bug')) > 0",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot run an expression for each element of a list (x -> …) in this version: 'bug' = any(json_extract_string(labels, '$[*].name')) tells whether an object in the list labels has the name bug, and 'web' = any(tags) whether a list of texts has web. For anything else, use jq or DuckDB"
+        "message": "quern does not have the function array_filter in this version: write list_filter(list, lambda x: condition)",
+        "candidates": [
+          "list_filter"
+        ],
+        "hint": "select id from stdin where len(list_filter(labels, lambda l: l.name = 'bug')) > 0"
       }
     },
     {
