@@ -495,16 +495,17 @@ func (c compiler) cast(e *plan.Cast) (evaluator, error) {
 		if de.Kind != diag.Conversion {
 			return value.Null, de
 		}
-		of, tried := c.text(e.X.Pos()), "try_cast("+c.text(e.X.Pos())+" as "+strings.ToLower(e.To.String())+")"
+		of := c.text(c.at(e.X))
+		tried := "try_cast(" + of + " as " + strings.ToLower(e.To.String()) + ")"
 		switch {
 		case of == "":
 		case !e.Implicit:
-			if !constant(e.X) {
+			if !c.literal(e.X) {
 				de.Message = "in " + of + ", " + de.Message
 			}
 			de.Message += otherForm(from, e.To, of, v)
 			de.Hint = c.everyCast(e, tried)
-		case constant(e.X):
+		case c.literal(e.X):
 			// The query has a text where the values beside it ask for another type.
 			de.Message += ", the type that the query needs there"
 			de.Hint = e.Hint
@@ -534,8 +535,8 @@ func (c compiler) everyCast(e *plan.Cast, tried string) string {
 	at := []diag.Span{e.Span}
 	var look func(x plan.Expr)
 	look = func(x plan.Expr) {
-		if cast, ok := x.(*plan.Cast); ok && cast.Implicit == e.Implicit && !cast.Try && !constant(cast.X) &&
-			cast.To.String() == e.To.String() && c.text(cast.Span) == text && c.text(cast.X.Pos()) == c.text(e.X.Pos()) &&
+		if cast, ok := x.(*plan.Cast); ok && cast.Implicit == e.Implicit && !cast.Try && !c.literal(cast.X) &&
+			cast.To.String() == e.To.String() && c.text(cast.Span) == text && c.text(c.at(cast.X)) == c.text(c.at(e.X)) &&
 			!slices.Contains(at, cast.Span) {
 			at = append(at, cast.Span)
 		}
@@ -694,6 +695,19 @@ func (c compiler) isNamed(e plan.Expr) bool {
 	return named
 }
 
+// literal reports whether e is a constant that the query wrote where it stands.
+// A constant of a query in FROM that the query has a name for is a column to it
+// (pos): a message speaks of the name, as it does of any column.
+func (c compiler) literal(e plan.Expr) bool {
+	switch x := e.(type) {
+	case *plan.Const:
+		return !c.isNamed(x)
+	case *plan.Cast:
+		return !c.isNamed(x) && c.literal(x.X)
+	}
+	return false
+}
+
 // instead returns the query with another text at a span, for a hint, or "" when
 // the query has no such span.
 func (c compiler) instead(at diag.Span, change func(string) string) string {
@@ -759,8 +773,8 @@ func (c compiler) converted(e plan.Expr, eval evaluator, to value.Type) evaluato
 			return value.Null, err
 		}
 		if v, err = value.Cast(v, from, to, zone); err != nil {
-			de := located(err, e.Pos())
-			if of := c.text(e.Pos()); de.Kind == diag.Conversion && of != "" && !constant(e) {
+			de := located(err, c.at(e))
+			if of := c.text(c.at(e)); de.Kind == diag.Conversion && of != "" && !c.literal(e) {
 				de.Message = "in " + of + ", " + de.Message
 				if to.Kind == value.KindNumber {
 					de.Message += ": try_cast(" + of + " as double) is NULL where the value is no number"
@@ -1063,7 +1077,7 @@ func (c compiler) call(e *plan.Call) (evaluator, error) {
 				if format, ok := constantText(e.Args[len(e.Args)-1]); !ok || strings.Contains(format, "%") {
 					de.Hint = c.instead(e.Span, func(call string) string { return "try_" + call })
 				}
-				if of := c.text(e.Args[0].Pos()); of != "" && !constant(e.Args[0]) {
+				if of := c.text(c.at(e.Args[0])); of != "" && !c.literal(e.Args[0]) {
 					de.Message = "in " + of + ", " + de.Message
 				}
 			}
