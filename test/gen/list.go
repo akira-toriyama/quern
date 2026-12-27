@@ -169,7 +169,8 @@ func (q *Query) expect() expectation {
 	return e
 }
 
-// listed is a query of a list that failed or that stopped in quern alone.
+// listed is a query of a list that failed, that is CutTies or that stopped in
+// quern alone.
 type listed struct {
 	at      int
 	q       *Query
@@ -184,9 +185,9 @@ func (l listed) key() string { return names.ReplaceAllString(l.said, "…") }
 // RunQueries checks the queries of a list as Run checks the cases that it makes:
 // up to a thousand at a time in each process of DuckDB. Partition and Dropped need
 // the parts of a query, which a list does not have. failures is how many of those
-// that fail RunQueries prints, first one of each kind of problem, and stops is how
-// many of those that stop in quern alone. The queries are printed as they are,
-// and not made smaller.
+// that fail or are CutTies RunQueries prints, first one of each kind of problem,
+// and stops is how many of those that stop in quern alone. The queries are
+// printed as they are, and not made smaller.
 func RunQueries(ctx context.Context, db *oracle.DuckDB, engine Engine, queries []*Query, failures, stops int) (*Report, error) {
 	report := newReport()
 	report.list = true
@@ -203,7 +204,7 @@ func RunQueries(ctx context.Context, db *oracle.DuckDB, engine Engine, queries [
 			report.count(v)
 			l := listed{at: start + i, q: queries[start+i], verdict: v}
 			switch {
-			case v.Class == ToFix || v.Class == Mistake || v.Class == Unsupported:
+			case v.Class == ToFix || v.Class == Mistake || v.Class == Unsupported || v.Class == CutTies:
 				report.Problems[v.Class.name(true)+": "+v.summary()]++
 				bad = append(bad, l)
 			case v.Class == QuernStops:

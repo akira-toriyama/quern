@@ -5,12 +5,15 @@
 //	go run ./test/gen/run -n 100000 -seed 7            # a long run: some minutes
 //	go run ./test/gen/run -seed 7 -from 4711 -n 1      # one case again
 //	go run ./test/gen/run -seed 7 -from 4711 -n 1 -print   # its input and SQL
+//	go run ./test/gen/run -print=sql | grep -c 'group by'  # the SQL alone, a line for each case
 //	go run ./test/gen/run -stops 5                     # and 5 that stop quern alone
 //	go run ./test/gen/run -zone America/New_York       # in another time zone
 //	go run ./test/gen/run -queries list.json           # the queries of a list
 //
 // The seed and the number of a case make it, as long as this package does not
-// change. DuckDB and quern run in the time zone of -zone, which is oracle.Zone,
+// change. -print=sql prints the SQL of quern alone, line n for the case n-1 after
+// -from. A text of the SQL can hold a line break, and that SQL is a JSON string on
+// its line; no other line starts with ". DuckDB and quern run in the time zone of -zone, which is oracle.Zone,
 // Asia/Tokyo, if it is left out. TZ does not change it. A change to dates and
 // times needs runs in UTC and America/New_York too: their days start at other
 // instants, and the clocks of New York change in summer. The exit code is 1 if a case failed, and 2 if there was no answer. go run
@@ -146,11 +149,20 @@
 //     column of the result (by its place, its alias, the same expression or a
 //     name that * has) hides which rows those are, and the query is "to fix" with
 //     a problem that says so.
+//   - A LIMIT that cuts the rows with the same keys at the end of the result keeps
+//     any of them in DuckDB, and so does an OFFSET at the start. A query whose
+//     rows differ only there is "cut among the same keys": the two have as many
+//     rows, the same keys in the same order, and the same rows with every other
+//     keys. A LIMIT of more rows than the result has, and OFFSET 0, cut nothing.
+//     Such a query fails no run, but a row of quern may still be wrong in a column
+//     that is no key, so the program prints it with the failures. Rows that
+//     differ anywhere else are "to fix", and so are those of a key that is no
+//     column, with a problem that says that they may differ only there.
 //   - Partition and Dropped need the parts of a query, and do not run.
 //
-// The program prints the first queries that fail, and with -stops the first that
-// stop in quern alone, as they are in the list and with their number in it, from
-// 0 as in jq's .[n]. It does not make them smaller.
+// The program prints the first queries that fail or are cut among the same keys,
+// and with -stops the first that stop in quern alone, as they are in the list and
+// with their number in it, from 0 as in jq's .[n]. It does not make them smaller.
 //
 // # What it does not make
 //

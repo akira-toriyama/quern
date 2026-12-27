@@ -47,12 +47,21 @@ const (
 	// The other way round is ToFix: an answer of quern where DuckDB stops has nothing
 	// to be compared with, and a quern that left a conversion out would give one.
 	QuernStops
+	// CutTies: a query of a list whose LIMIT cuts the rows with the same keys of
+	// ORDER BY at the end of the result, or whose OFFSET cuts them at the start,
+	// and whose rows differ from DuckDB's only among those. DuckDB keeps any of
+	// them, so quern may keep others, which is no failure. Such rows may differ in a
+	// column that is no key, so a row of quern may also be wrong there, and the
+	// report prints the first of these queries with the failures. A case of New has
+	// none: its last key differs in every row.
+	CutTies
 	classes
 )
 
 func (c Class) String() string {
 	return [...]string{
 		"same", "listed difference", "unsupported-syntax", "to fix", "mistake of the generator", "stops in quern alone",
+		"cut among the same keys",
 	}[c]
 }
 
@@ -123,8 +132,9 @@ type expectation struct {
 	// ordered says that the query settles the order of the rows.
 	ordered bool
 	// sorted is the query of a list that DuckDB runs, if it has an ORDER BY that
-	// sortedBy reads: rows with the same keys may then be in any order. It is nil
-	// for a case of New, whose last key differs in every row.
+	// sortedBy reads: rows with the same keys may then be in any order, and LIMIT
+	// and OFFSET may keep any of them. It is nil for a case of New, whose last key
+	// differs in every row.
 	sorted *ast.Query
 }
 
@@ -177,13 +187,21 @@ func judge(e expectation, right *oracle.Result, got *compare.Output) Verdict {
 		v.Problem = "quern " + got.Did() + ", and DuckDB runs the query\n" + got.Stderr
 	default:
 		problem := compare.Results(right, got, e.ordered && e.sorted == nil)
-		if problem == "" && e.ordered && e.sorted != nil {
+		cut := false
+		switch {
+		case !e.ordered || e.sorted == nil:
+		case problem == "":
 			problem = inOrder(e.sorted, right, got)
+		default:
+			problem, cut = paged(e.sorted, right, got, problem)
 		}
 		switch {
 		case problem != "":
 			summary, _, _ := strings.Cut(problem, ":")
 			v.Problem = summary + "\n" + problem
+			if cut {
+				v.Class = CutTies
+			}
 		case e.differs:
 			v.Class = Listed
 		default:
