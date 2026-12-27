@@ -724,6 +724,11 @@ func init() {
 // not decided here: judge counts the cases in which only one does.
 const inTheListWithItsValue = "a constant in a list with the value"
 
+// inAFold is a list after IN, with a conversion that fails, whose value is null in
+// every row, in an aggregate or a key of GROUP BY. DuckDB computes the elements
+// there, unless the IN is a side of an AND or an OR, and stops (D-049).
+const inAFold = "in a list beside nulls, in an aggregate or a key"
+
 func (g *maker) failing() (*node, bool) {
 	truth := scalar(kBool)
 	day := leaf(scalar(kDate), oneOf(g.r, []string{"cast('zz' as date)", "'zz'::date", "cast('2026-02-30' as date)"}))
@@ -748,20 +753,19 @@ func (g *maker) failing() (*node, bool) {
 			if !ok {
 				return nil, false
 			}
-			forms := []string{"{0} = {1}", "{0} <> {1}", "{1} = {0}", "{0} in ({1}, 'a')", "{0} not in ('a', {1})", "{0} like {1}"}
-			if g.folding {
-				// DuckDB converts the elements of an IN there, and stops.
-				forms = slices.DeleteFunc(forms, func(f string) bool { return strings.Contains(f, " in ") })
-			}
-			form := oneOf(g.r, forms)
+			form := oneOf(g.r, []string{"{0} = {1}", "{0} <> {1}", "{1} = {0}", "{0} in ({1}, 'a')", "{0} not in ('a', {1})", "{0} like {1}"})
 			level, slots := comparisonLevel, []int{memberLevel}
 			if strings.Contains(form, " in ") || strings.Contains(form, " like ") {
 				level, slots = memberLevel, []int{anyOfLevel, anyLevel}
 			}
 			n := op(level, truth, form, slots, o.node, text)
-			n.fails = "beside a column of nulls"
-			if o.node.reads == "" {
+			switch {
+			case g.folding && strings.Contains(form, " in "):
+				n.fails = inAFold
+			case o.node.reads == "":
 				n.fails = "beside a place in a column of nulls"
+			default:
+				n.fails = "beside a column of nulls"
 			}
 			return n, true
 		}},

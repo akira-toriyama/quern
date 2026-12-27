@@ -76,12 +76,17 @@ func (c *Case) Failing() string {
 //   - D-029, only DuckDB: the conversion is in one side of an AND of the WHERE.
 //     quern drops a row that the other side does not keep. An AND of the select
 //     list counts if the WHERE names its alias, so any AND in the query does here.
+//   - D-049, only DuckDB: the conversion is in a list after IN whose value is
+//     null in every row, in an aggregate or a key (inAFold). quern computes no
+//     element there.
 func (c *Case) listedStop(quern bool) string {
 	switch q := c.query; {
 	case quern && slices.Contains(c.failures(), inTheListWithItsValue):
 		return "D-038"
 	case !quern && q.where != nil && strings.Contains(strings.ToLower(c.andText()), " and "):
 		return "D-029"
+	case !quern && slices.Contains(c.failures(), inAFold):
+		return "D-049"
 	}
 	return ""
 }

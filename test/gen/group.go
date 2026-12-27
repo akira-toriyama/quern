@@ -386,10 +386,19 @@ var groupedItemRules = []rule[item]{
 		n, ok := g.condition()
 		return item{expr: n}, ok && !g.joinsAKey(n)
 	}},
-	{2, 2, "literal", func(g *maker) (item, bool) {
-		return item{expr: oneOf(g.r, []*node{leaf(scalar(kText), "'x'"), leaf(scalar(kInt), "1"), leaf(scalar(kBool), "true")})}, true
+	{2, 3, "a key below the other of AND and OR", func(g *maker) (item, bool) {
+		g.depth = 1
+		defer func() { g.depth = 0 }()
+		n, ok := g.aroundAKey()
+		return item{expr: n}, ok
 	}},
+	literalItem,
 }
+
+// literalItem is an item that reads nothing.
+var literalItem = rule[item]{2, 2, "literal", func(g *maker) (item, bool) {
+	return item{expr: oneOf(g.r, []*node{leaf(scalar(kText), "'x'"), leaf(scalar(kInt), "1"), leaf(scalar(kBool), "true")})}, true
+}}
 
 // groupKeys are the keys of GROUP BY: values and conditions that read a column.
 func (g *maker) groupKeys() []operand {
@@ -401,6 +410,15 @@ func (g *maker) groupKeys() []operand {
 		if chance(g.r, 0.15) {
 			g.depth = 2
 			o.node, ok = g.condition()
+			if chance(g.r, 0.25) {
+				// An AND or an OR, which the select list, HAVING and ORDER BY can
+				// hold as a side of the other one.
+				if chance(g.r, 0.5) {
+					o.node, ok = g.both("{0} and {1}", andLevel)
+				} else {
+					o.node, ok = g.both("{0} or {1}", orLevel)
+				}
+			}
 			g.depth = 0
 		} else {
 			o, ok = choose(g, operands)
@@ -438,8 +456,15 @@ func (g *maker) grouped(q *query) {
 			g.scope = append(g.scope, a)
 		}
 	}
-	q.items = g.items(groupedItemRules, false)
-	if len(g.keys) == 0 && !slices.ContainsFunc(q.items, func(it item) bool { return !it.star && it.expr.aggregated() }) {
+	// GROUP BY ALL of items that read nothing makes no group, and gives a row for
+	// each row of the input: `select 1 as k from stdin group by all`.
+	plain := len(g.keys) == 0 && chance(g.r, 0.05)
+	if plain {
+		q.items, q.groupAll = g.items([]rule[item]{literalItem}, false), true
+	} else {
+		q.items = g.items(groupedItemRules, false)
+	}
+	if !plain && len(g.keys) == 0 && !slices.ContainsFunc(q.items, func(it item) bool { return !it.star && it.expr.aggregated() }) {
 		// The name of a column without an alias is its SQL, which differs in the
 		// form for DuckDB.
 		if a, ok := g.aggregate(); ok {
@@ -462,13 +487,21 @@ func (g *maker) grouped(q *query) {
 	}
 	// DuckDB does not group by a constant beside GROUP BY ALL, and a listed
 	// difference can make a key one in the form for DuckDB.
-	q.groupAll = len(g.keys) > 0 && g.everyKeyAnItem(q) && chance(g.r, 0.2) &&
+	q.groupAll = q.groupAll || g.everyKeyAnItem(q) && chance(g.r, 0.2) &&
 		!slices.ContainsFunc(g.keys, func(k operand) bool { return k.node.fixed() })
 	if chance(g.r, 0.3) {
 		g.depth = 1
 		// DuckDB refuses an alias inside `= any(…)` in HAVING, and takes a key that
 		// is an item for one.
-		if n, ok := g.condition(); ok && (!n.asks() || !n.aliased() && !readsAnItem(n, q.items)) && !g.splitsAKey(n) && !g.joinsAKey(n) {
+		n, ok := g.condition()
+		if key, found := g.logicalKey(); found && chance(g.r, 0.3) {
+			// The whole of HAVING, or a side of the other of AND and OR.
+			n, ok = key, true
+			if chance(g.r, 0.5) {
+				n, ok = g.aroundAKey()
+			}
+		}
+		if ok && (!n.asks() || !n.aliased() && !readsAnItem(n, q.items)) && !g.joinsAKey(n) {
 			q.having = n
 		}
 		g.depth = 0
@@ -478,12 +511,19 @@ func (g *maker) grouped(q *query) {
 }
 
 // everyKeyAnItem reports that the items without an aggregate are the keys of
-// GROUP BY, and that every key is an item: then GROUP BY ALL groups by the same.
-// An item with an aggregate reads no key outside it, which DuckDB refuses beside
-// GROUP BY ALL.
+// GROUP BY or read nothing, and that every key is an item: then GROUP BY ALL
+// groups by the same. An item with an aggregate reads no key outside it, which
+// DuckDB refuses beside GROUP BY ALL. Neither groups by an item that reads
+// nothing.
 func (g *maker) everyKeyAnItem(q *query) bool {
 	for _, it := range q.items {
-		if it.expr.aggregated() && g.outside(it.expr) || !it.expr.aggregated() && !slices.ContainsFunc(g.keys, func(k operand) bool { return k.node == it.expr }) {
+		switch {
+		case it.expr.aggregated():
+			if g.outside(it.expr) {
+				return false
+			}
+		case readsNothing(it.expr):
+		case !slices.ContainsFunc(g.keys, func(k operand) bool { return k.node == it.expr }):
 			return false
 		}
 	}
@@ -495,18 +535,10 @@ func (g *maker) everyKeyAnItem(q *query) bool {
 	return true
 }
 
-// splitsAKey reports that a key of GROUP BY that is an AND is a side of the ANDs
-// at the top of n. quern binds each side of those ANDs alone, and refuses a side
-// of the key, which reads a column that the query does not group by. DuckDB finds
-// the key in HAVING, and runs the query.
-func (g *maker) splitsAKey(n *node) bool {
-	if n == nil || n.form != "{0} and {1}" {
-		return false
-	}
-	if slices.ContainsFunc(g.keys, func(k operand) bool { return k.node == n }) {
-		return true
-	}
-	return slices.ContainsFunc(n.kids, g.splitsAKey)
+// readsNothing reports that n reads no column, alias or aggregate, in either
+// form.
+func readsNothing(n *node) bool {
+	return n.fixed() && n.all(func(n *node) bool { return n.reads == "" && !n.folds && !n.alias })
 }
 
 // readsAnItem reports that n reads the expression of an item.
@@ -514,20 +546,67 @@ func readsAnItem(n *node, items []item) bool {
 	return !n.all(func(n *node) bool { return !slices.ContainsFunc(items, func(it item) bool { return it.expr == n }) })
 }
 
-// joinsAKey reports that a key of GROUP BY that is an AND or an OR is a side of an
-// AND or an OR in n. Below another of the same, DuckDB takes the sides of both for
-// one list, in which it does not find the key, and refuses the columns that the
-// key reads. Below the other one, quern does not find the key, and refuses them.
+// joinsAKey reports that a key of GROUP BY that is an AND or an OR is a side of
+// another of the same in n. DuckDB takes the sides of both for one list, in which
+// it does not find the key, and refuses the columns that the key reads. quern
+// refuses them where the key is the left side, and finds the key where it is the
+// right one. Below the other one, both find the key.
 func (g *maker) joinsAKey(n *node) bool {
 	if n == nil {
 		return false
 	}
-	if logic(n) && slices.ContainsFunc(n.kids, func(kid *node) bool {
-		return logic(kid) && slices.ContainsFunc(g.keys, func(k operand) bool { return k.node == kid })
-	}) {
+	if logic(n) && slices.ContainsFunc(n.kids, func(kid *node) bool { return kid.form == n.form && g.isKey(kid) }) {
 		return true
 	}
 	return slices.ContainsFunc(n.kids, g.joinsAKey)
+}
+
+// isKey reports that n is written as a key of GROUP BY, also in parentheses that
+// it does not need: condition puts some nodes in them, which is a copy.
+func (g *maker) isKey(n *node) bool {
+	bare := func(n *node) string {
+		plain := *n
+		plain.extra = false
+		return plain.sql(anyLevel, false)
+	}
+	return slices.ContainsFunc(g.keys, func(k operand) bool { return k.node == n || bare(k.node) == bare(n) })
+}
+
+// logicalKey returns a key of GROUP BY that is an AND or an OR.
+func (g *maker) logicalKey() (*node, bool) {
+	var keys []*node
+	for _, k := range g.keys {
+		if logic(k.node) {
+			keys = append(keys, k.node)
+		}
+	}
+	if len(keys) == 0 {
+		return nil, false
+	}
+	return oneOf(g.r, keys), true
+}
+
+// aroundAKey makes a key of GROUP BY that is an AND or an OR a side of the other
+// one, where both find the key: `(a = 1 or b = 2) and count(*) > 0`.
+func (g *maker) aroundAKey() (*node, bool) {
+	key, ok := g.logicalKey()
+	if !ok {
+		return nil, false
+	}
+	other, ok := g.condition()
+	if !ok {
+		return nil, false
+	}
+	form, level := "{0} and {1}", andLevel
+	if key.form == form {
+		form, level = "{0} or {1}", orLevel
+	}
+	sides := []*node{key, other}
+	if chance(g.r, 0.3) {
+		sides[0], sides[1] = other, key
+	}
+	n := op(level, scalar(kBool), form, []int{level, level + 1}, sides...)
+	return n, !g.joinsAKey(n)
 }
 
 // logic reports that n is an AND or an OR.

@@ -133,13 +133,48 @@ func readsColumn(e ast.Expr) bool {
 	return slices.ContainsFunc(children(e), readsColumn)
 }
 
-// groups reports whether q groups its rows.
-func (b *binder) groups(q *ast.Query) bool {
-	if len(q.GroupBy) > 0 || q.GroupByAll || q.Having != nil {
+// readsInput reports whether e reads a column of the input, also behind the alias
+// of one of before, the items of the select list in front of it. An alias stands
+// for its expression there (aliased), so GROUP BY ALL does not group by an item
+// that reads only the alias of a constant, as k = 1 in `select 1 as k, k = 1 as
+// j`, which DuckDB binds to no column. A name that is neither is an error later.
+func (b *binder) readsInput(e ast.Expr, before []ast.SelectItem) bool {
+	ref, ok := e.(*ast.ColumnRef)
+	if !ok {
+		return slices.ContainsFunc(children(e), func(kid ast.Expr) bool { return b.readsInput(kid, before) })
+	}
+	if len(ref.Path) != 1 || b.src.Open {
 		return true
 	}
-	for _, item := range q.Select {
-		if _, star := item.Expr.(*ast.Star); !star && b.hasAggregate(item.Expr) {
+	name := ref.Path[0].Name
+	if at, several := find(fieldNames(b.scan.Cols), name); at >= 0 || len(several) > 0 {
+		return true
+	}
+	if i := lastWithAlias(before, name); i >= 0 {
+		return b.readsInput(before[i].Expr, before[:i])
+	}
+	return true
+}
+
+// groups reports whether q groups its rows.
+//
+// GROUP BY ALL groups by the items of the select list that read a column and
+// have no aggregate. With none, and with no aggregate and no HAVING, DuckDB makes
+// no group, and `select 1 as k from stdin group by all` has a row for each row of
+// the input (Binder::BindSelectNode in
+// src/planner/binder/query_node/bind_select_node.cpp of DuckDB 2.0.1).
+func (b *binder) groups(q *ast.Query) bool {
+	if len(q.GroupBy) > 0 || q.Having != nil {
+		return true
+	}
+	for i, item := range q.Select {
+		if _, star := item.Expr.(*ast.Star); star {
+			if q.GroupByAll {
+				return true
+			}
+			continue
+		}
+		if b.hasAggregate(item.Expr) || q.GroupByAll && b.readsInput(item.Expr, q.Select[:i]) {
 			return true
 		}
 	}
@@ -221,17 +256,26 @@ func (b *binder) groupEntry(q *ast.Query, entry ast.Expr) (ast.Expr, error) {
 	if at, several := find(fieldNames(b.scan.Cols), name); at >= 0 || len(several) > 0 {
 		return entry, nil
 	}
+	if i := lastWithAlias(q.Select, name); i >= 0 {
+		return q.Select[i].Expr, nil
+	}
+	return entry, nil
+}
+
+// lastWithAlias returns the index of the last of items that has the alias name,
+// in the same case first, or -1.
+func lastWithAlias(items []ast.SelectItem, name string) int {
 	for _, is := range [...]func(alias string) bool{
 		func(alias string) bool { return alias == name },
 		func(alias string) bool { return value.EqualName(alias, name) },
 	} {
-		for _, item := range slices.Backward(q.Select) {
+		for i, item := range slices.Backward(items) {
 			if _, star := item.Expr.(*ast.Star); !star && item.Alias != nil && is(item.Alias.Name) {
-				return item.Expr, nil
+				return i
 			}
 		}
 	}
-	return entry, nil
+	return -1
 }
 
 // add makes x a group and returns its index.
@@ -268,18 +312,22 @@ func (g *grouping) ref(i int, span diag.Span, name string) *plan.Column {
 }
 
 // group returns the group that e is written as, as a column of a row of the
-// plan.Aggregate, or nil. A name is not looked at here: lifted has the columns.
+// plan.Aggregate, or nil.
 func (b *binder) group(e ast.Expr) plan.Expr {
-	g := b.agg
-	if _, ok := e.(*ast.ColumnRef); ok || g.all && g.mixes {
-		return nil
-	}
-	for i, written := range g.written {
-		if written != nil && b.same(e, written) {
-			return g.ref(i, e.Pos(), label(b.sql, e))
-		}
+	if i := b.groupOf(e); i >= 0 {
+		return b.agg.ref(i, e.Pos(), label(b.sql, e))
 	}
 	return nil
+}
+
+// groupOf returns the index of the group that e is written as, or -1. A name is
+// not looked at here: lifted has the columns.
+func (b *binder) groupOf(e ast.Expr) int {
+	g := b.agg
+	if _, ok := e.(*ast.ColumnRef); ok || g.all && g.mixes {
+		return -1
+	}
+	return slices.IndexFunc(g.written, func(written ast.Expr) bool { return written != nil && b.same(e, written) })
 }
 
 // lifted returns x, a column of the input or a field in one, as an expression
@@ -497,12 +545,20 @@ func starOutsideCount(e *ast.Call, f *fn.Func) error {
 // different queries: DuckDB alone at `count(*) > 2 and max(v)::int >
 // min(v)::int`, and quern alone at `count(*) < 9000 and max(v)::int > 100 and
 // count(*) > 2`. Neither gives another answer than the other when both answer.
+//
+// A HAVING that is written as a group is one side: DuckDB looks the whole of it
+// up among the groups before its parts, as anywhere above the groups, and runs
+// `group by a = 1 and b = 2 having a = 1 and b = 2`.
 func (b *binder) having(cond ast.Expr) (grouped, rest plan.Expr, err error) {
 	g := b.agg
 	g.having = true
 	defer func() { g.having = false }()
+	sides := sidesOf(cond, ast.OpAnd)
+	if b.groupOf(cond) >= 0 {
+		sides = []ast.Expr{cond}
+	}
 	var first, last []plan.Expr
-	for _, side := range sidesOf(cond) {
+	for _, side := range sides {
 		g.sawCall, g.sawGroup = false, false
 		x, err := b.condition(side)
 		if err != nil {
@@ -529,20 +585,23 @@ func (b *binder) having(cond ast.Expr) (grouped, rest plan.Expr, err error) {
 	return grouped, rest, nil
 }
 
-// sidesOf returns the sides of the ANDs at the top of a condition, in the order
-// in which they are written.
-func sidesOf(cond ast.Expr) []ast.Expr {
+// sidesOf returns the sides of the run of ANDs or ORs (op) at the top of e, in
+// the order in which they are written. DuckDB makes a run of one of them one
+// list of these sides, also where parentheses group them otherwise: `a or (b or
+// c)` is the list a, b, c, and so is `(a or b) or c` (ConjunctionExpression in
+// src/parser/expression/conjunction_expression.cpp of DuckDB 2.0.1).
+func sidesOf(e ast.Expr, op ast.BinaryOp) []ast.Expr {
 	var chain []ast.Expr
 	for {
-		and, ok := cond.(*ast.Binary)
-		if !ok || and.Op != ast.OpAnd {
+		link, ok := e.(*ast.Binary)
+		if !ok || link.Op != op {
 			break
 		}
-		chain, cond = append(chain, and.Right), and.Left
+		chain, e = append(chain, link.Right), link.Left
 	}
-	sides := []ast.Expr{cond}
+	sides := []ast.Expr{e}
 	for _, right := range slices.Backward(chain) {
-		sides = append(sides, sidesOf(right)...)
+		sides = append(sides, sidesOf(right, op)...)
 	}
 	return sides
 }
@@ -579,7 +638,8 @@ func (g *grouping) finish(node *plan.Aggregate) {
 
 // same reports whether x and y are written as the same expression: the same
 // operators and functions over the same columns and constants. The names in them
-// need not have the same case, and a column may have its table in front.
+// need not have the same case, and a column may have its table in front. A run of
+// ANDs or of ORs is the list of its sides (sidesOf).
 func (b *binder) same(x, y ast.Expr) bool {
 	switch x := x.(type) {
 	case *ast.ColumnRef:
@@ -599,6 +659,9 @@ func (b *binder) same(x, y ast.Expr) bool {
 		return ok && x.Op == y.Op && b.same(x.X, y.X)
 	case *ast.Binary:
 		y, ok := y.(*ast.Binary)
+		if ok && x.Op == y.Op && logicOps[x.Op] != 0 {
+			return slices.EqualFunc(sidesOf(x, x.Op), sidesOf(y, y.Op), b.same)
+		}
 		return ok && x.Op == y.Op && b.same(x.Left, y.Left) && b.same(x.Right, y.Right)
 	case *ast.IsNull:
 		y, ok := y.(*ast.IsNull)

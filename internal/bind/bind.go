@@ -336,7 +336,8 @@ func (b *binder) selectItem(item ast.SelectItem) ([]plan.Item, error) {
 		return b.starGroups(items, from)
 	}
 	if g := b.agg; g != nil && g.all {
-		if g.mixes = b.hasAggregate(item.Expr); !g.mixes && readsColumn(item.Expr) {
+		before := b.query.Select[:len(b.query.Select)-len(b.later)]
+		if g.mixes = b.hasAggregate(item.Expr); !g.mixes && b.readsInput(item.Expr, before) {
 			if err := b.addGroup(item.Expr); err != nil {
 				return nil, err
 			}
