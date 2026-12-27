@@ -24,6 +24,7 @@ import (
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/exec"
 	"github.com/akira-toriyama/quern/internal/fn"
+	"github.com/akira-toriyama/quern/internal/keyword"
 	"github.com/akira-toriyama/quern/internal/load"
 	"github.com/akira-toriyama/quern/internal/parse"
 	"github.com/akira-toriyama/quern/internal/plan"
@@ -135,7 +136,7 @@ func Run(input io.Reader, sql string, opts Options) (*Result, error) {
 		unchecked = slices.DeleteFunc(unchecked, func(w diag.Warning) bool { return w.Kind == diag.ColumnsUnchecked })
 	}
 	out := &Result{
-		Warnings: slices.Concat(about, unchecked, res.Warnings),
+		Warnings: slices.Concat(about, unchecked, oneObject(in.Outer, query, bound, read.columns), res.Warnings),
 		Rows:     len(res.Table.Rows),
 		Matched:  res.Matched,
 		Read:     rowsRead,
@@ -149,6 +150,62 @@ func Run(input io.Reader, sql string, opts Options) (*Result, error) {
 		out.Limit, out.HasLimit, out.Offset = l.Count, l.HasCount, l.Offset
 	}
 	return out, nil
+}
+
+// oneObject returns the warning single-object: count(*) counted all rows of an
+// input that is one object, which is one row, and a list in the object holds
+// objects, which are probably the rows that were meant. It is about the table of
+// FROM, and its hint reads that list in place of stdin if the query reads no
+// column (columns is loaded.columns). A column of the outer object would not be
+// in the list.
+func oneObject(outer *load.Outer, query *ast.Query, bound *plan.Query, columns []string) []diag.Warning {
+	if outer == nil || outer.List == nil || !countsAll(bound.Root) {
+		return nil
+	}
+	names := make([]string, len(outer.List))
+	for i, key := range outer.List {
+		names[i] = keyword.Quote(key)
+	}
+	list := strings.Join(names, ".")
+	objects := strconv.Itoa(outer.Objects) + " objects"
+	if outer.Objects == 1 {
+		objects = "1 object"
+	}
+	at := query.From.Name.Span
+	w := diag.Warning{
+		Kind:    diag.SingleObject,
+		Message: "count(*) counts rows, and the input is one object, which is one row. The list " + list + " in it holds " + objects + ", and from " + Input + "." + list + " reads them as rows.",
+		Span:    &at,
+	}
+	if columns != nil && len(columns) == 0 {
+		w.Hint = Input + "." + list
+	}
+	return []diag.Warning{w}
+}
+
+// countsAll reports whether a query has count(*), or count(), in an aggregate of
+// all rows, without GROUP BY.
+func countsAll(node plan.Node) bool {
+	for {
+		switch n := node.(type) {
+		case *plan.Limit:
+			node = n.Input
+		case *plan.Sort:
+			node = n.Input
+		case *plan.Project:
+			node = n.Input
+		case *plan.DistinctRows:
+			node = n.Input
+		case *plan.Filter:
+			node = n.Input
+		case *plan.Aggregate:
+			return len(n.Groups) == 0 && slices.ContainsFunc(n.Calls, func(c plan.AggCall) bool {
+				return c.Func.Name == "count" && len(c.Args) == 0
+			})
+		default:
+			return false
+		}
+	}
 }
 
 // Describe reads all of input as JSON and lists what its rows hold, so that a
@@ -200,8 +257,8 @@ func rowsInside(list value.Table) (command string, rows int) {
 	at := func(name string) int {
 		return slices.IndexFunc(list.Columns, func(f value.Field) bool { return f.Name == name })
 	}
-	name, typ, count := at("name"), at("type"), at("count")
-	if name < 0 || typ < 0 || count < 0 {
+	name, typ, count, nulls := at("name"), at("type"), at("count"), at("nulls")
+	if name < 0 || typ < 0 || count < 0 || nulls < 0 {
 		return "", 0
 	}
 	for _, row := range list.Rows {
@@ -209,8 +266,11 @@ func rowsInside(list value.Table) (command string, rows int) {
 		if !isList || row[typ].Str() != "STRUCT" || strings.ContainsAny(place, "[{") {
 			continue
 		}
-		if n, err := strconv.Atoi(row[count].Text()); err == nil && n > rows {
-			command, rows = describeCommand(Input+"."+place), n
+		// The elements that are null are no objects.
+		n, err := strconv.Atoi(row[count].Text())
+		null, errNull := strconv.Atoi(row[nulls].Text())
+		if err == nil && errNull == nil && n-null > rows {
+			command, rows = describeCommand(Input+"."+place), n-null
 		}
 	}
 	return command, rows

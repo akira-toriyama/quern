@@ -120,7 +120,7 @@ func (e *Error) WithHint(hint string) *Error {
 type WarningKind string
 
 // The warning kinds. A warning never changes the result: it reports something
-// that this run did and its result does not show. There are only these eight, for
+// that this run did and its result does not show. There are only these nine, for
 // what misleads a reader most. What else can surprise is in docs/limits.md, or it
 // is an error that says what to type.
 const (
@@ -143,12 +143,14 @@ const (
 	// an empty text, an empty list) in place of the NULL. Rows that would have
 	// gone either way are not counted.
 	RowsDroppedByNull WarningKind = "rows-dropped-by-null"
-	// NoRowsMatched: the result is empty; the warning says which condition
-	// matched nothing and which values the column does hold.
+	// NoRowsMatched: no row met the WHERE, or no group the HAVING; the warning
+	// says which condition matched nothing and which values the column does hold.
+	// The result is empty, or it is the one row of a query that aggregates all
+	// rows, of no rows, and the warning then begins with what its aggregates are.
 	NoRowsMatched WarningKind = "no-rows-matched"
 	// ComparedAsText: a column of texts was compared with a literal that is a date
-	// or a number, or was sorted, and as dates or numbers the answer can be
-	// another one.
+	// or a number, was sorted, or was passed to min or max, and as dates or
+	// numbers the answer can be another one.
 	ComparedAsText WarningKind = "compared-as-text"
 
 	// About what an aggregate did.
@@ -156,6 +158,10 @@ const (
 	// ArgSkippedNull: arg_max or arg_min skipped the row with the largest or the
 	// smallest order because its value is NULL, and took another row.
 	ArgSkippedNull WarningKind = "arg-skipped-null"
+	// SingleObject: count(*) counted all rows of an input that is one object, which
+	// is one row, and a list in that object holds objects, which are probably the
+	// rows that were meant.
+	SingleObject WarningKind = "single-object"
 
 	// About the cells of the output.
 
