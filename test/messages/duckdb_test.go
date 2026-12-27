@@ -50,6 +50,8 @@ func TestSuggestions_haveTheAnswerOfDuckDB(t *testing.T) {
 
 // The query that an error that a value does not convert stops DuckDB too, and
 // the query of its hint has the answer that DuckDB gives to it.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestConversionHints_haveTheAnswerOfDuckDB(t *testing.T) {
 	db := oracle.Open(t)
 	files, err := load()
