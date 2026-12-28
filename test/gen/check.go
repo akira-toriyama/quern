@@ -84,8 +84,9 @@ type Verdict struct {
 	// Empty says that the right result has no row.
 	Empty bool
 	// Stop is the listed difference by which only one of the two stopped at a
-	// conversion that fails, or "".
-	Stop string
+	// conversion that fails, or "", and Rule is the rule of listedStop that found
+	// it in a case of New, or "".
+	Stop, Rule string
 	// Planted is the form of a conversion that fails where neither has to compute
 	// it (Case.planted), and which of the two stopped, or "".
 	Planted string
@@ -128,8 +129,9 @@ type expectation struct {
 	// either of the two.
 	converts bool
 	// listedStop returns the difference by which only one of the two stops at a
-	// conversion that fails: only quern if quern is set, else only DuckDB.
-	listedStop func(quern bool) string
+	// conversion that fails, only quern if quern is set and else only DuckDB, and
+	// the rule that found it.
+	listedStop func(quern bool) (diff, rule string)
 	// differs says that a listed difference applies.
 	differs bool
 	// ordered says that the query settles the order of the rows.
@@ -176,7 +178,7 @@ func judge(e expectation, right *oracle.Result, got *compare.Output) Verdict {
 	case open && converts && got.Kind == "" && e.planted != "":
 		v.Problem = "quern runs the query, and DuckDB stops to convert in " + e.planted + ", where neither has to\n" + right.Err
 	case open && converts && got.Kind == "":
-		if v.Stop = e.listedStop(false); v.Stop != "" {
+		if v.Stop, v.Rule = e.listedStop(false); v.Stop != "" {
 			v.Class = Listed
 		} else if e.inside != "" {
 			v.Problem = "quern runs the query, and DuckDB stops to convert in " + e.inside + "\n" + right.Err
@@ -186,7 +188,8 @@ func judge(e expectation, right *oracle.Result, got *compare.Output) Verdict {
 	case open && right.Err == "" && quernConverts && e.planted != "":
 		v.Problem = "quern stops to convert in " + e.planted + ", where neither has to, and DuckDB runs the query\n" + got.Stderr
 	case open && right.Err == "" && quernConverts:
-		if v.Class, v.Stop = QuernStops, e.listedStop(true); v.Stop != "" {
+		v.Class = QuernStops
+		if v.Stop, v.Rule = e.listedStop(true); v.Stop != "" {
 			v.Class = Listed
 		}
 	case right.Err != "" && e.err == "":

@@ -8,8 +8,10 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -426,4 +428,72 @@ func keysInOrder(keys []ast.OrderItem, at []int, a, b []jsontext.Value) bool {
 		}
 	}
 	return true
+}
+
+// With Rules, Run prints each case at which one of the two alone stops to convert
+// where a listed difference lets it, with the rule of listedStop that found it,
+// and counts these cases by the rule, as many as by the difference. Without it,
+// the report is as it was.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestRun_Rules(t *testing.T) {
+	db := oracle.Open(t)
+	plan := Plan{Seed: 1, Count: 2000}
+	without, err := Run(t.Context(), db, compare.QuernWarnings, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Rules = true
+	with, err := Run(t.Context(), db, compare.QuernWarnings, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plain strings.Builder
+	without.Write(&plain)
+	if len(without.Rules)+len(without.Ruled) > 0 || regexp.MustCompile(`(?m)^ +\d+ x listed as D-\d{3} by `).MatchString(plain.String()) {
+		t.Errorf("without Rules, the report has rules:\n%s", plain.String())
+	}
+	if with.Classes != without.Classes || !maps.Equal(with.Stops, without.Stops) {
+		t.Errorf("Rules changes the counts: %v %v, and %v %v without it", with.Classes, with.Stops, without.Classes, without.Stops)
+	}
+
+	byDiff := map[string]int{}
+	for rule, n := range with.Rules {
+		diff, _, _ := strings.Cut(rule, " by ")
+		byDiff[diff] += n
+	}
+	for key, n := range with.Stops {
+		if strings.HasPrefix(key, "listed as ") && byDiff[key] != n {
+			t.Errorf("%d x %s, and %d by the rules %v", n, key, byDiff[key], with.Rules)
+		}
+	}
+
+	header := regexp.MustCompile(`^case (\d+) of seed 1: listed as (D-\d{3}) by (\w+), (DuckDB|quern) alone stops: `)
+	who := map[string]int{}
+	for _, text := range with.Ruled {
+		m := header.FindStringSubmatch(text)
+		if m == nil {
+			t.Errorf("a case without the rule:\n%s", text)
+			continue
+		}
+		who[m[4]]++
+		i, _ := strconv.Atoi(m[1])
+		c := New(1, i)
+		if diff, rule := c.listedStop(m[4] == "quern"); diff != m[2] || rule != m[3] {
+			t.Errorf("case %d is listed as %s by %s, and listedStop says %s by %s", i, m[2], m[3], diff, rule)
+		}
+		if !strings.Contains(text, "\n  sql    "+c.SQL()+"\n") || !strings.HasSuffix(text, "\n  input  "+c.Input()+"\n") {
+			t.Errorf("case %d is printed without its SQL or its input:\n%s", i, text)
+		}
+	}
+	if who["DuckDB"] == 0 || who["quern"] == 0 {
+		t.Errorf("of %d cases, %d stop DuckDB alone and %d quern alone; the test needs both", plan.Count, who["DuckDB"], who["quern"])
+	}
+	total := 0
+	for _, n := range with.Rules {
+		total += n
+	}
+	if total != len(with.Ruled) || total == 0 {
+		t.Errorf("%d cases are counted by the rules, and %d printed", total, len(with.Ruled))
+	}
 }
