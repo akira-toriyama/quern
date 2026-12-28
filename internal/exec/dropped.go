@@ -995,7 +995,9 @@ func (d *drops) readsGroups(e plan.Expr, groups []plan.Expr) bool {
 	case named:
 		return slices.ContainsFunc(groups, func(g plan.Expr) bool { return d.c.isNamed(g) && g.Pos() == e.Pos() })
 	case isPlaceOfInput(e):
-		return slices.ContainsFunc(groups, func(g plan.Expr) bool { return d.c.samePlace(e, g) })
+		// A field of a group is one too, as to the binder: `a.b` of `group by a`.
+		f, ok := e.(*plan.Field)
+		return slices.ContainsFunc(groups, func(g plan.Expr) bool { return d.c.samePlace(e, g) }) || ok && d.readsGroups(f.X, groups)
 	}
 	if _, ok := e.(*plan.Const); ok {
 		return true

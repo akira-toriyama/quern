@@ -309,7 +309,7 @@ func TestDropped_Limit(t *testing.T) {
 // coalesce: a rewrite inside it would no longer be the group, and the binder would
 // refuse its column there.
 func TestDropped_GroupWrittenAgain(t *testing.T) {
-	const input = `[{"id":1,"x":1,"t":"a"},{"id":2,"x":2,"t":"b"},{"id":3,"x":null,"t":"a"},{"id":4,"x":3,"t":null}]`
+	const input = `[{"id":1,"x":1,"t":"a","a":{"b":1}},{"id":2,"x":2,"t":"b","a":{"b":2}},{"id":3,"x":null,"t":"a","a":{"b":null}},{"id":4,"x":3,"t":null,"a":{"b":3}}]`
 	for _, tt := range []struct{ sql, text, hint string }{
 		{"select count(*) as c from stdin group by x <= 1 having x <= 1", "x <= 1", "(x <= 1) is not false"},
 		{"select count(*) as c from stdin group by x > 1 having not x > 1", "not x > 1", "(x > 1) is not true"},
@@ -323,6 +323,7 @@ func TestDropped_GroupWrittenAgain(t *testing.T) {
 		// is NULL too, which the empty text does not keep.
 		{"select count(*) as c from stdin group by x, x <= 1 having x <= 1", "x <= 1", "coalesce(x, 0) <= 1"},
 		{"select count(*) as c from stdin group by t, x, t = 'b' or x <= 1 having t = 'b' or x <= 1", "x <= 1", "coalesce(x, 0) <= 1"},
+		{"select count(*) as c from stdin group by t, a, t = 'b' or a.b <= 1 having t = 'b' or a.b <= 1", "a.b <= 1", "coalesce(a.b, 0) <= 1"},
 		{"select count(*) as c from stdin group by upper(t), x, upper(t) = 'B' or x <= 1 having upper(t) = 'B' or x <= 1", "x <= 1", "coalesce(x, 0) <= 1"},
 	} {
 		_, got := lost(t, input, tt.sql)
