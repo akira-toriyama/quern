@@ -1587,6 +1587,197 @@
     "expect": "same"
   },
   {
+    "name": "the-outer-where-goes-first-beside-having-on-a-key",
+    "input": [
+      {
+        "id": 1,
+        "n": "5",
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "n": "x",
+        "vs": [
+          "8",
+          "9"
+        ]
+      },
+      {
+        "id": 3,
+        "n": null,
+        "vs": []
+      }
+    ],
+    "sql": "select v, count(*) as k from (select id, n::bigint as v, (select count(*) from unnest(vs) as e) as c from stdin) where id <> 2 group by v having v <> 0",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-goes-first-beside-having-on-a-key-and-an-aggregate",
+    "input": [
+      {
+        "id": 1,
+        "n": "5",
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "n": "x",
+        "vs": [
+          "8",
+          "9"
+        ]
+      },
+      {
+        "id": 3,
+        "n": null,
+        "vs": []
+      }
+    ],
+    "sql": "select v, count(*) as k from (select id, n::bigint as v, (select count(*) from unnest(vs) as e) as c from stdin) where id <> 2 group by v having count(*) > 0 and v > 0",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-goes-first-beside-having-on-another-key",
+    "input": [
+      {
+        "id": 1,
+        "n": "5",
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "n": "x",
+        "vs": [
+          "8",
+          "9"
+        ]
+      },
+      {
+        "id": 3,
+        "n": null,
+        "vs": []
+      }
+    ],
+    "sql": "select id, count(*) as k from (select id, n::bigint as v, (select count(*) from unnest(vs) as e) as c from stdin) where id <> 2 group by id having id > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "having-on-a-key-goes-first-without-a-where",
+    "input": [
+      {
+        "id": 1,
+        "n": "5",
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "n": "x",
+        "vs": [
+          "8",
+          "9"
+        ]
+      },
+      {
+        "id": 3,
+        "n": null,
+        "vs": []
+      }
+    ],
+    "sql": "select id, count(*) as k from (select id, n::bigint as v, (select count(*) from unnest(vs) as e) as c from stdin) group by id, v having id <> 2 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-query-inside-gives-one-row-only-where-having-on-a-key-keeps-the-row",
+    "input": [
+      {
+        "id": 1,
+        "n": "5",
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "n": "x",
+        "vs": [
+          "8",
+          "9"
+        ]
+      },
+      {
+        "id": 3,
+        "n": null,
+        "vs": []
+      }
+    ],
+    "sql": "select v, count(*) as k from (select id, n as v, (select e from unnest(vs) as e) as x from stdin) where id > 0 group by v having v <> 'x'",
+    "expect": "same"
+  },
+  {
+    "name": "a-query-inside-gives-two-rows-where-having-on-a-key-keeps-the-row",
+    "input": [
+      {
+        "id": 1,
+        "n": "5",
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "n": "x",
+        "vs": [
+          "8",
+          "9"
+        ]
+      },
+      {
+        "id": 3,
+        "n": null,
+        "vs": []
+      }
+    ],
+    "sql": "select v, count(*) as k from (select id, n as v, (select e from unnest(vs) as e) as x from stdin) where id > 0 group by v having v <> '5'",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "a-where-with-a-query-inside-goes-after-the-inner-list-beside-having-on-a-key",
+    "input": [
+      {
+        "id": 1,
+        "n": "5",
+        "vs": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "n": "x",
+        "vs": [
+          "8",
+          "9"
+        ]
+      },
+      {
+        "id": 3,
+        "n": null,
+        "vs": []
+      }
+    ],
+    "sql": "select v, count(*) as k from (select id, n::bigint as v, vs from stdin) where exists (select 1 from unnest(vs) as e where e = '7') and id <> 2 group by v having v <> 0",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
     "name": "an-unread-exists-inside-a-query-in-from",
     "input": [
       {

@@ -50,8 +50,15 @@ import (
 //
 // A query inside an item of the list is the exception: DuckDB computes it for
 // each row that reaches the list, also where the outer query reads none of its
-// values. After the outer WHERE, so the outer query takes it (plan.Filter.Also)
-// only if it has a WHERE; else the inner query computes its list.
+// values. After the outer filter over the rows of FROM, so the outer query takes
+// it (plan.Filter.Also) only if it has one; else the inner query computes its
+// list. That filter is the WHERE, the sides of HAVING that read only what the
+// query groups by, which DuckDB tests with the WHERE before it groups, or both.
+// Beside such sides, DuckDB computes the FROM and the WHERE of the query inside
+// for each row that the WHERE keeps, and looks for a second row of it only in
+// the rows that those sides keep too. quern computes the whole query in the
+// latter rows, so a value that does not convert there stops DuckDB alone in a
+// row that only those sides drop.
 
 // unnamed is the name that DuckDB gives a query in FROM without an alias.
 const unnamed = "unnamed_subquery"
@@ -224,9 +231,9 @@ func (b *binder) joined(root plan.Node, in *level) {
 			inside = append(inside, item.Expr)
 		}
 	}
-	where := whereFilter(root)
-	pushed := len(b.query.Unnests) == 0 && (where == nil || !hasSubquery(where.Cond))
-	if last && filtersOnly(list.Input) && (inside == nil || where != nil) && pushed {
+	filter := fromFilter(root)
+	pushed := len(b.query.Unnests) == 0 && (filter == nil || !hasSubquery(filter.Cond))
+	if last && filtersOnly(list.Input) && (inside == nil || filter != nil) && pushed {
 		shift := len(list.Input.Columns()) - width
 		used := make([]bool, width)
 		changed := map[plan.Expr]plan.Expr{}
@@ -262,7 +269,7 @@ func (b *binder) joined(root plan.Node, in *level) {
 		}
 		overRows(root, change)
 		if inside != nil {
-			where.Also = append(where.Also, inside...)
+			filter.Also = append(filter.Also, inside...)
 		}
 		// What is left of the select list of the inner query says what the outer
 		// one reads of its rows (plan.Scan.Whole).
@@ -302,13 +309,14 @@ func (b *binder) joined(root plan.Node, in *level) {
 	unusedCalls(list)
 }
 
-// whereFilter returns the WHERE of the plan root of a query: the Filter over the
-// tables of FROM. It is nil if the query has none.
-func whereFilter(root plan.Node) *plan.Filter {
+// fromFilter returns the Filter over the rows of the tables of FROM in the plan
+// root of a query: its WHERE, the sides of its HAVING that read only what it
+// groups by (plan.Filter.Grouped), or both. It is nil if the query has none.
+func fromFilter(root plan.Node) *plan.Filter {
 	for n := root; ; {
 		switch x := n.(type) {
 		case *plan.Filter:
-			if filtersOnly(x) {
+			if fromRows(x.Input) {
 				return x
 			}
 			n = x.Input
@@ -402,6 +410,12 @@ func filtersOnly(n plan.Node) bool {
 	if f, ok := n.(*plan.Filter); ok && !f.Having && f.Grouped == nil {
 		n = f.Input
 	}
+	return fromRows(n)
+}
+
+// fromRows reports whether n are the rows of the tables of FROM: the input or a
+// query in FROM, and the unnests of FROM after it.
+func fromRows(n plan.Node) bool {
 	for {
 		switch x := n.(type) {
 		case *plan.Scan:
