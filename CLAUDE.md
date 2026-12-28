@@ -112,5 +112,6 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。動く SQL の�
 - テストは stdlib だけで書く（testify も `t.Parallel()` も使わない）。
 - commit の規約は [CONTRIBUTING.md](https://github.com/akira-toriyama/.github/blob/main/CONTRIBUTING.md) と
   `glyph.toml`。push の前に `glyph lint --range origin/main..HEAD` をかける。
-- 先頭に `Canonical standard file managed by fleet-sync` とあるファイルは編集しない。hub の `.github` repo が
-  上書きする。`build.yml` と `govulncheck.yml` はこの repo のもの。
+- hub の `.github` repo の fleet-sync が配るファイルは編集しない。次の実行で上書きされる。一覧は
+  [fleet-sync.yml](https://github.com/akira-toriyama/.github/blob/main/.github/workflows/fleet-sync.yml) の `MANIFEST=` の
+  行にあり、ほかに `.github/dependabot.yml` も配る。`build.yml` と `govulncheck.yml` はこの repo のもの。
