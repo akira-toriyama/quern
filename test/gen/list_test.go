@@ -2,8 +2,10 @@ package gen
 
 import (
 	"encoding/json/jsontext"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -124,5 +126,50 @@ func TestQuery_Expect(t *testing.T) {
 		if v := judge(c.q.expect(), c.right, c.got); v.Class != c.want {
 			t.Errorf("%s: %s (%s), want %s", c.name, v.Class, v.Problem, c.want)
 		}
+	}
+}
+
+// A query of a list whose rows differ is printed with both results, so that the
+// rows that differ are not taken for the whole result. Each has its columns and
+// up to answerRows rows. A query that one of the two does not answer has none.
+func TestListed_DescribesBothAnswers(t *testing.T) {
+	ids := func(n int) (*oracle.Result, *compare.Output) {
+		right := &oracle.Result{Columns: []oracle.Column{{Name: "id", Type: "BIGINT"}}}
+		var rows []string
+		for i := range n {
+			right.Rows = append(right.Rows, []jsontext.Value{jsontext.Value(strconv.Itoa(i))})
+			rows = append(rows, strconv.Itoa(i+1))
+		}
+		return right, result(rows...)
+	}
+	q := &Query{Input: jsontext.Value(`[{"id":1}]`), SQL: "select id from stdin"}
+	describe := func(right *oracle.Result, got *compare.Output) string {
+		return listed{q: q, verdict: judge(q.expect(), right, got), right: right, got: got}.describe()
+	}
+
+	right, got := ids(3)
+	text := describe(right, got)
+	if want := "  DuckDB answers 3 rows:\n    [\"id\"]\n    [\"0\"]\n    [\"1\"]\n    [\"2\"]\n  quern answers 3 rows:\n    [\"id\"]\n    [\"1\"]\n    [\"2\"]\n    [\"3\"]\n"; !strings.HasSuffix(text, want) {
+		t.Errorf("rows that differ:\n%s\nwant it to end with\n%s", text, want)
+	}
+
+	right, got = ids(answerRows + 7)
+	text = describe(right, got)
+	if n := strings.Count(text, "\n    [\""); n != 2*(answerRows+1) {
+		t.Errorf("%d lines of columns and rows, want %d:\n%s", n, 2*(answerRows+1), text)
+	}
+	if want := fmt.Sprintf("  DuckDB answers %d rows:\n", answerRows+7); !strings.Contains(text, want) || strings.Count(text, "    and 7 more\n") != 2 {
+		t.Errorf("many rows: want %q and two lines of 7 more:\n%s", want, text)
+	}
+
+	right, got = ids(1)
+	if text := describe(right, stop("conversion")); strings.Contains(text, "answers") {
+		t.Errorf("quern stops, and the report prints answers:\n%s", text)
+	}
+	if text := describe(&oracle.Result{Err: "Binder Error: no"}, got); strings.Contains(text, "answers") {
+		t.Errorf("DuckDB refuses, and the report prints answers:\n%s", text)
+	}
+	if text := describe(right, got); !strings.Contains(text, "  DuckDB answers 1 row:\n") {
+		t.Errorf("one row:\n%s", text)
 	}
 }

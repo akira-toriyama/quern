@@ -79,17 +79,19 @@ func (c *Case) Failing() string {
 }
 
 // listedStop returns the difference of docs/duckdb-differences.md by which only
-// one of the two stops at a conversion that fails, or "". A query of WITH that
-// no query reads counts for none: neither computes it.
+// one of the two stops at a conversion that fails, or "", and the rule that found
+// it: the name in parentheses below, which -rules of the program prints. A query
+// of WITH that no query reads counts for none: neither computes it.
 //
 //   - D-038, only quern: the value of an IN is a constant, and so is an element
-//     after the conversion. DuckDB takes the rest of the list out.
-//   - D-029, only DuckDB: the conversion is in one side of an AND of the WHERE.
-//     quern drops a row that the other side does not keep. An AND of the select
-//     list counts if the WHERE names its alias, so any AND in the query does here.
-//     So does an AND of HAVING, and HAVING beside a WHERE (andInHaving), and an
-//     AND in a query in FROM or of WITH that has a WHERE, also in a query in the
-//     FROM of such a query (innerAnd).
+//     after the conversion (inTheListWithItsValue). DuckDB takes the rest of the
+//     list out.
+//   - D-029, only DuckDB: the conversion is in one side of an AND of the WHERE
+//     (andText). quern drops a row that the other side does not keep. An AND of
+//     the select list counts if the WHERE names its alias, so any AND in the query
+//     does here. So does an AND of HAVING, and HAVING beside a WHERE
+//     (andInHaving), and an AND in a query in FROM or of WITH that has a WHERE,
+//     also in a query in the FROM of such a query (innerAnd).
 //   - D-049, only DuckDB: the conversion is in a list after IN whose value is
 //     null in every row, in an aggregate or a key (inAFold). quern computes no
 //     element there.
@@ -130,41 +132,43 @@ func (c *Case) Failing() string {
 //   - D-049, only DuckDB: the select list and ORDER BY hold the conversion twice,
 //     also by the alias of an item (twice). DuckDB computes it once for every row,
 //     before the rest.
-func (c *Case) listedStop(quern bool) string {
+func (c *Case) listedStop(quern bool) (diff, rule string) {
 	forms := c.query.computed().failures()
 	switch q := c.query; {
 	case quern && slices.Contains(forms, inTheListWithItsValue):
-		return "D-038"
+		return "D-038", "inTheListWithItsValue"
 	case !quern && q.where != nil && strings.Contains(strings.ToLower(c.andText()), " and "):
-		return "D-029"
+		return "D-029", "andText"
 	case !quern && c.innerAnd():
-		return "D-029"
+		return "D-029", "innerAnd"
 	case !quern && q.andInHaving():
-		return "D-029"
+		return "D-029", "andInHaving"
 	case !quern && slices.Contains(forms, inAFold):
-		return "D-049"
+		return "D-049", "inAFold"
 	case !quern && q.whereBesideTheEmpty() != "":
-		return q.whereBesideTheEmpty()
+		return q.whereBesideTheEmpty(), "whereBesideTheEmpty"
 	case !quern && q.beforeTheUnnest():
-		return "D-049"
+		return "D-049", "beforeTheUnnest"
 	case !quern && q.havingBeforeTheOpened():
-		return "D-049"
+		return "D-049", "havingBeforeTheOpened"
 	case !quern && q.emptyAsked() != "":
-		return q.emptyAsked()
+		return q.emptyAsked(), "emptyAsked"
 	case !quern && q.inBesideTheEmpty() != "":
-		return q.inBesideTheEmpty()
+		return q.inBesideTheEmpty(), "inBesideTheEmpty"
 	case !quern && c.input.shape == nested && q.innerFails():
-		return "D-023"
+		return "D-023", "innerFails"
 	case !quern && q.computesInner() && q.innerFails():
-		return "D-049"
-	case !quern && (q.askedBesideTheSettled() || q.twice()):
-		return "D-049"
+		return "D-049", "computesInner"
+	case !quern && q.askedBesideTheSettled():
+		return "D-049", "askedBesideTheSettled"
+	case !quern && q.twice():
+		return "D-049", "twice"
 	case !quern:
 		if empty := q.havingBeforeTheEmpty(); empty != nil {
-			return empty.call.diff
+			return empty.call.diff, "havingBeforeTheEmpty"
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // andInHaving reports that HAVING is an AND at its top, which quern splits into

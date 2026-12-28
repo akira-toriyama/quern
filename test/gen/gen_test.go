@@ -3,10 +3,14 @@ package gen
 import (
 	"encoding/json/jsontext"
 	"fmt"
+	goast "go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"math/rand/v2"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -383,6 +387,76 @@ func TestJudge(t *testing.T) {
 		if (v.Problem != "") != (v.Class == ToFix || v.Class == Mistake || v.Class == Unsupported) {
 			t.Errorf("%s: %s with the problem %q", c.name, v.Class, v.Problem)
 		}
+	}
+
+	// A stop of one of the two that a listed difference lets has the rule of
+	// listedStop that found it, which -rules prints.
+	for _, c := range []struct {
+		name       string
+		c          *Case
+		right      *oracle.Result
+		got        *compare.Output
+		stop, rule string
+	}{
+		{"only DuckDB stops to convert in a side of an AND", failsInAnd, converts, result("1", "2"), "D-029", "andText"},
+		{"only quern stops to convert in a list with its value", failsInIn, right, stop("conversion"), "D-038", "inTheListWithItsValue"},
+		{"only DuckDB stops to convert in a list in a fold", failsInAFold, converts, result("1", "2"), "D-049", "inAFold"},
+		{"only DuckDB stops to convert", fails, converts, result("1", "2"), "", ""},
+		{"only quern stops to convert", fails, right, stop("conversion"), "", ""},
+	} {
+		if v := judge(c.c.expect(), c.right, c.got); v.Stop != c.stop || v.Rule != c.rule {
+			t.Errorf("%s: listed as %q by %q, want %q by %q", c.name, v.Stop, v.Rule, c.stop, c.rule)
+		}
+	}
+}
+
+// Each rule that listedStop returns is named in its comment, in parentheses, as
+// -rules says.
+func TestListedStop_RulesAreInItsComment(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "case.go", nil, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rules []string
+	for _, decl := range file.Decls {
+		f, ok := decl.(*goast.FuncDecl)
+		if !ok || f.Name.Name != "listedStop" {
+			continue
+		}
+		doc := f.Doc.Text()
+		goast.Inspect(f.Body, func(n goast.Node) bool {
+			r, ok := n.(*goast.ReturnStmt)
+			if !ok || len(r.Results) != 2 {
+				return true
+			}
+			lit, ok := r.Results[1].(*goast.BasicLit)
+			if !ok {
+				t.Errorf("listedStop returns a rule that is no string: %T", r.Results[1])
+				return true
+			}
+			rule, _ := strconv.Unquote(lit.Value)
+			if rule == "" {
+				return true
+			}
+			rules = append(rules, rule)
+			if !strings.Contains(strings.Join(strings.Fields(doc), " "), "("+rule+")") {
+				t.Errorf("the comment of listedStop does not name the rule (%s)", rule)
+			}
+			return true
+		})
+	}
+	if len(rules) < 10 {
+		t.Errorf("listedStop returns the rules %q, want each of its cases", rules)
+	}
+	if len(slices.Compact(slices.Sorted(slices.Values(rules)))) != len(rules) {
+		t.Errorf("two cases of listedStop return the same rule: %q", rules)
+	}
+}
+
+func TestReport_ProblemsOfOneCount(t *testing.T) {
+	r, b := Report{Problems: map[string]int{"c": 1, "b": 1, "a": 1, "d": 2}}, strings.Builder{}
+	if r.Write(&b); !strings.HasSuffix(b.String(), "      2 x d\n      1 x a\n      1 x b\n      1 x c\n") {
+		t.Errorf("problems of one count are not in the order of their text, which a map does not settle:\n%s", b.String())
 	}
 }
 
@@ -945,10 +1019,10 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 			q.group = []groupKey{{expr: id, item: -1}}
 		}
 		q.from = tc.from
-		if got := c.listedStop(false); got != tc.want {
+		if got, _ := c.listedStop(false); got != tc.want {
 			t.Errorf("%s: listedStop(false) = %q for %s, want %q", tc.name, got, c.SQL(), tc.want)
 		}
-		if got := c.listedStop(true); got != "" {
+		if got, _ := c.listedStop(true); got != "" {
 			t.Errorf("%s: listedStop(true) = %q for %s, want none", tc.name, got, c.SQL())
 		}
 	}
@@ -972,10 +1046,10 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 	} {
 		c := caseOf(nil)
 		c.query.items = append(c.query.items, tc.items...)
-		if got := c.listedStop(false); got != tc.want {
+		if got, _ := c.listedStop(false); got != tc.want {
 			t.Errorf("%s: listedStop(false) = %q for %s, want %q", tc.name, got, c.SQL(), tc.want)
 		}
-		if got := c.listedStop(true); got != "" {
+		if got, _ := c.listedStop(true); got != "" {
 			t.Errorf("%s: listedStop(true) = %q for %s, want none", tc.name, got, c.SQL())
 		}
 	}
@@ -992,7 +1066,7 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 		c := caseOf(nil)
 		c.query.items = append(c.query.items, item{expr: failing, alias: "is_late"})
 		c.query.order = []order{tc.key}
-		if got := c.listedStop(false); got != tc.want {
+		if got, _ := c.listedStop(false); got != tc.want {
 			t.Errorf("listedStop(false) = %q for %s, want %q", got, c.SQL(), tc.want)
 		}
 	}
@@ -1018,10 +1092,10 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 		if tc.nested {
 			c.input.shape, c.input.place = nested, []string{"tasks"}
 		}
-		if got := c.listedStop(false); got != tc.want {
+		if got, _ := c.listedStop(false); got != tc.want {
 			t.Errorf("a column of a query in FROM %s: listedStop(false) = %q for %s, want %q", tc.name, got, c.SQL(), tc.want)
 		}
-		if got := c.listedStop(true); got != "" {
+		if got, _ := c.listedStop(true); got != "" {
 			t.Errorf("a column of a query in FROM %s: listedStop(true) = %q for %s, want none", tc.name, got, c.SQL())
 		}
 	}
@@ -1053,7 +1127,7 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 			c.query.items = append(c.query.items, item{expr: tc.asked, alias: "x1"})
 			c.query.source = &fromQuery{query: &query{items: []item{{star: true}}, where: inNulls}, alias: "t"}
 		}
-		if got := c.listedStop(false); got != tc.want {
+		if got, _ := c.listedStop(false); got != tc.want {
 			t.Errorf("a list after IN beside nulls %s: listedStop(false) = %q for %s, want %q", tc.name, got, c.SQL(), tc.want)
 		}
 	}
@@ -1062,7 +1136,7 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 	unread := caseOf(bad(id))
 	unread.input.shape, unread.input.place = nested, []string{"tasks"}
 	unread.query.with = []*withQuery{{name: "base", query: &query{items: []item{{expr: bad(id), alias: "p"}}, where: and(is(id), exists(nc, bad(id)))}}}
-	if got := unread.listedStop(false); got != "" {
+	if got, _ := unread.listedStop(false); got != "" {
 		t.Errorf("a query of WITH that no query reads: listedStop(false) = %q for %s, want none", got, unread.SQL())
 	}
 	// Nor does D-038 in it, and another form for DuckDB there changes no answer.
@@ -1071,14 +1145,14 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 	other := leaf(truth, "nc = 'a'").inDuckDB("D-010", "null")
 	unread = caseOf(bad(id))
 	unread.query.with = []*withQuery{{name: "base", query: &query{items: []item{{expr: id}}, where: and(same, other)}}}
-	if got := unread.listedStop(true); got != "" {
+	if got, _ := unread.listedStop(true); got != "" {
 		t.Errorf("a query of WITH that no query reads: listedStop(true) = %q for %s, want none", got, unread.SQL())
 	}
 	if got := unread.Differences(); len(got) > 0 {
 		t.Errorf("a query of WITH that no query reads: Differences() = %v for %s, want none", got, unread.SQL())
 	}
 	read := caseOf(and(same, other))
-	if got := read.listedStop(true); got != "D-038" {
+	if got, _ := read.listedStop(true); got != "D-038" {
 		t.Errorf("listedStop(true) = %q for %s, want D-038", got, read.SQL())
 	}
 	if got := read.Differences(); !slices.Equal(got, []string{"D-010"}) {
@@ -1128,10 +1202,10 @@ func TestListedStop_AnAndInAQueryInAQuery(t *testing.T) {
 	} {
 		c := caseOf(nil)
 		c.query.source = &fromQuery{query: tc.inner, alias: "sub"}
-		if got := c.listedStop(false); got != tc.want {
+		if got, _ := c.listedStop(false); got != tc.want {
 			t.Errorf("%s: listedStop(false) = %q for %s, want %q", tc.name, got, c.SQL(), tc.want)
 		}
-		if got := c.listedStop(true); got != "" {
+		if got, _ := c.listedStop(true); got != "" {
 			t.Errorf("%s: listedStop(true) = %q for %s, want none", tc.name, got, c.SQL())
 		}
 	}
@@ -1247,7 +1321,7 @@ func TestListedStop_HavingSides(t *testing.T) {
 		c := caseOf(tc.where)
 		q := c.query
 		q.items, q.grouped, q.group, q.having, q.from = items, true, tc.group, tc.having, tc.from
-		if got := c.listedStop(false); got != tc.want {
+		if got, _ := c.listedStop(false); got != tc.want {
 			t.Errorf("%s: listedStop(false) = %q for %s, want %q", tc.name, got, c.SQL(), tc.want)
 		}
 	}

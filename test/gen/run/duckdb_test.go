@@ -96,3 +96,25 @@ func TestRun_AListOutsideTheRepository(t *testing.T) {
 		t.Errorf("want 2 same:\n%s", report)
 	}
 }
+
+// Of a query whose rows differ, the program prints both whole results, and not
+// only the rows that differ. The SQL for DuckDB stands for a quern that is wrong.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestRun_PrintsBothResultsOfRowsThatDiffer(t *testing.T) {
+	const differs = `{"input": [{"id": 1}, {"id": 2}, {"id": 3}], "sql": "select id from stdin order by id", "expect": "differs: D-013", "duckdb": "select * from (values (1), (4), (3)) as t(id) order by id"}`
+	var out, errs bytes.Buffer
+	if code := run([]string{"-queries", writeList(t, t.TempDir(), sameQuery, differs)}, &out, &errs); code != 1 {
+		t.Fatalf("exit %d, want 1: %s%s", code, out.String(), errs.String())
+	}
+	report := out.String()
+	for _, want := range []string{
+		"\nquery 1: to fix: the rows differ\n",
+		"    only DuckDB: [\"4\"]\n    only quern:  [\"2\"]\n",
+		"  DuckDB answers 3 rows:\n    [\"id\"]\n    [\"1\"]\n    [\"3\"]\n    [\"4\"]\n  quern answers 3 rows:\n    [\"id\"]\n    [\"1\"]\n    [\"2\"]\n    [\"3\"]\n",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("the report does not have %q:\n%s", want, report)
+		}
+	}
+}
