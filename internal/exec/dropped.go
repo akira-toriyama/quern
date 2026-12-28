@@ -187,10 +187,17 @@ func droppedByNull(r *run, clause string, of among, filter *plan.Filter, rows []
 	quiet.zone = &value.Zone{Loc: r.zone.Loc}
 	d := &drops{c: compiler{run: &quiet, width: len(filter.Input.Columns())}, groups: map[string]*lost{}}
 	for _, g := range groups {
-		if !d.c.isNamed(g) && !isPlaceOfInput(g) {
-			if text := d.c.text(g.Pos()); text != "" {
-				d.written = append(d.written, text)
-			}
+		if d.c.isNamed(g) || isPlaceOfInput(g) {
+			continue
+		}
+		// A rewrite inside a group that reads only groups still reads groups:
+		// `coalesce(x, 0) <= 1` in `group by x, y, x <= 1 or y > 3 having x <= 1 or
+		// y > 3`.
+		if kids := operands(g); len(kids) > 0 && !slices.ContainsFunc(kids, func(x plan.Expr) bool { return !d.readsGroups(x, groups) }) {
+			continue
+		}
+		if text := d.c.text(g.Pos()); text != "" {
+			d.written = append(d.written, text)
 		}
 	}
 	at, named := d.pos(filter.Cond)
@@ -974,6 +981,32 @@ func (d *drops) writtenIn(t *test) []diag.Span {
 	}
 	look(t.expr)
 	return out
+}
+
+// readsGroups reports whether e reads nothing but what the query groups by: the
+// columns that are groups, and the groups that are no column, which a fix keeps
+// whole where they read another column (drops.written). Where operands does not
+// look inside e, it says no. A name is a group only where the query groups by the
+// same item of the query in FROM: to the binder, `s.k2` is no group of `group by
+// s.k`, though samePlace takes it for the same value.
+func (d *drops) readsGroups(e plan.Expr, groups []plan.Expr) bool {
+	at, named := d.pos(e)
+	switch {
+	case named:
+		return slices.ContainsFunc(groups, func(g plan.Expr) bool { return d.c.isNamed(g) && g.Pos() == e.Pos() })
+	case isPlaceOfInput(e):
+		return slices.ContainsFunc(groups, func(g plan.Expr) bool { return d.c.samePlace(e, g) })
+	}
+	if _, ok := e.(*plan.Const); ok {
+		return true
+	}
+	if text := d.c.text(at); text != "" && slices.ContainsFunc(groups, func(g plan.Expr) bool {
+		return !d.c.isNamed(g) && !isPlaceOfInput(g) && d.c.text(g.Pos()) == text
+	}) {
+		return true
+	}
+	kids := operands(e)
+	return len(kids) > 0 && !slices.ContainsFunc(kids, func(x plan.Expr) bool { return !d.readsGroups(x, groups) })
 }
 
 // isPlaceOfInput reports whether e is a column of the input, or a field in one,

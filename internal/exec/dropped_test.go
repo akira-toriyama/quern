@@ -318,6 +318,12 @@ func TestDropped_GroupWrittenAgain(t *testing.T) {
 			"t = 'a' and x not in (2, 3)", "(t = 'a' and x not in (2, 3)) is not false"},
 		{"select count(*) as c from stdin group by upper(t) having upper(t) in ('', 'B')", "upper(t) in ('', 'B')", "coalesce(upper(t), '') in ('', 'B')"},
 		{"select count(*) as c from stdin group by upper(t) having contains(upper(t), '')", "contains(upper(t), '')", "contains(upper(t), '') is not false"},
+		// A group that reads only groups can be changed inside: the rewrite still
+		// reads groups. As a whole, the second one would bring back the group where t
+		// is NULL too, which the empty text does not keep.
+		{"select count(*) as c from stdin group by x, x <= 1 having x <= 1", "x <= 1", "coalesce(x, 0) <= 1"},
+		{"select count(*) as c from stdin group by t, x, t = 'b' or x <= 1 having t = 'b' or x <= 1", "x <= 1", "coalesce(x, 0) <= 1"},
+		{"select count(*) as c from stdin group by upper(t), x, upper(t) = 'B' or x <= 1 having upper(t) = 'B' or x <= 1", "x <= 1", "coalesce(x, 0) <= 1"},
 	} {
 		_, got := lost(t, input, tt.sql)
 		if len(got) != 1 || tt.sql[got[0].Span.Offset:got[0].Span.End()] != tt.text || got[0].Hint != tt.hint {
