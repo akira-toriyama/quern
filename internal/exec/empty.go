@@ -22,7 +22,7 @@ import (
 // of HAVING, over the groups.
 func empty(f *facts) []diag.Warning {
 	if f.where != nil && f.passed == 0 {
-		return f.ofNoRows(f.run.ofUnnests(unmatched(f.run, "row", f.where, f.in.Rows, f.passed)))
+		return f.ofNoRows(f.run.ofUnnests(unmatched(f.run, "row", f.where, f.in.Rows, f.passed, nil)))
 	}
 	if f.grouped != nil && f.agg != nil && len(f.aggIn.vals) == 0 {
 		cond := f.grouped.Grouped
@@ -33,10 +33,10 @@ func empty(f *facts) []diag.Warning {
 		for i, at := range f.toGroup {
 			rows[i] = f.in.Rows[at]
 		}
-		return f.ofNoRows(f.run.ofUnnests(unmatched(f.run, "row", &plan.Filter{Input: f.grouped.Input, Cond: cond}, rows, 0)))
+		return f.ofNoRows(f.run.ofUnnests(unmatched(f.run, "row", &plan.Filter{Input: f.grouped.Input, Cond: cond}, rows, 0, f.agg.Groups)))
 	}
 	if f.having != nil {
-		return unmatched(f.run, "group", f.having, f.groups, f.havingKept)
+		return unmatched(f.run, "group", f.having, f.groups, f.havingKept, nil)
 	}
 	return nil
 }
@@ -117,11 +117,15 @@ func (f *facts) ofNoRows(out []diag.Warning) []diag.Warning {
 //
 // A condition is computed for every row here, so also for those that another one
 // had dropped. A row for which that fails does not match.
-func unmatched(r *run, unit string, filter *plan.Filter, rows [][]value.Value, kept int) []diag.Warning {
+//
+// groups are what the query groups by, for the sides of HAVING that are tested on
+// the rows of the input (plan.Filter.Grouped), and nil for any other filter.
+func unmatched(r *run, unit string, filter *plan.Filter, rows [][]value.Value, kept int, groups []plan.Expr) []diag.Warning {
 	if kept > 0 || len(rows) == 0 {
 		return nil
 	}
 	s := &search{c: r.quiet(filter.Input), rows: rows, unit: unit}
+	s.regrouped = s.c.groupsIn(filter.Cond, s.c.writtenGroups(groups))
 	conds := s.c.sides(filter.Cond, plan.And)
 	counts := make([]int, len(conds))
 	for i, cond := range conds {
@@ -186,6 +190,13 @@ type search struct {
 	// unit is what a row of rows is to the reader: "row", or "group" above a
 	// GROUP BY.
 	unit string
+	// regrouped are where the condition is a side of HAVING that writes a group again
+	// to read it, as in `group by x like 'a%' having x like 'a%'`, and where a change
+	// inside would no longer read the group (writtenGroups). A hint keeps each of
+	// them as it is. The query means the same value in GROUP BY, so the right hint
+	// would change it there too, and the hint of a warning is only the text in the
+	// place of its span.
+	regrouped []diag.Span
 }
 
 // count returns for how many rows a condition is true.
@@ -288,7 +299,7 @@ func (s *search) missed(cond plan.Expr) diag.Warning {
 	}
 	w := s.warning(cond, strings.Join(append(message, about...), " "), s.c.columns(cond))
 	w.Candidates = once(candidates)
-	w.Hint = s.c.swapped(at, swaps)
+	w.Hint = s.c.swapped(at, slices.DeleteFunc(swaps, func(x swap) bool { return s.c.changesGroup(x.at, x.text, s.regrouped) }))
 	return w
 }
 
