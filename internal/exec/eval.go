@@ -553,12 +553,14 @@ func (c compiler) everyCast(e *plan.Cast, tried string) string {
 	edits := []edit{{e.Span, tried}}
 	for _, s := range g.casts {
 		cast := s.cast
-		if cast.Implicit != e.Implicit || cast.Try || c.literal(cast.X) || cast.To.String() != e.To.String() || overlaps(edits, cast.Span) {
+		if cast.Implicit != e.Implicit || cast.Try || cast.To.String() != e.To.String() || overlaps(edits, cast.Span) {
 			continue
 		}
 		name := c.text(c.at(cast.X))
+		// A constant has the same value wherever the query writes it: `group by x > 1
+		// or cast('zz' as bigint) > 1 having (x > 1 or cast('zz' as bigint) > 1)`.
 		sameText := text == c.text(cast.Span) && name == c.text(c.at(e.X))
-		sameColumn := place != nil && c.samePlace(g.input(cast.X, s.above), place)
+		sameColumn := place != nil && !c.literal(cast.X) && c.samePlace(g.input(cast.X, s.above), place)
 		if name != "" && (sameText || sameColumn) {
 			edits = append(edits, edit{cast.Span, "try_cast(" + name + " as " + strings.ToLower(cast.To.String()) + ")"})
 		}
@@ -573,6 +575,8 @@ func (c compiler) everyCast(e *plan.Cast, tried string) string {
 // them.
 type hintable struct {
 	casts []castAt
+	// strptimes are the calls of strptime.
+	strptimes []*plan.Call
 	// agg is the Aggregate of a query that groups, and refs are the columns that
 	// read its rows: the groups and the aggregates that the query wrote above it.
 	agg  *plan.Aggregate
@@ -608,9 +612,9 @@ type castAt struct {
 	above bool
 }
 
-// castsOf returns the casts of the query whose plan is root, and the columns of
-// the groups above them. A query in FROM is a run of its own, and a query inside
-// an expression and the body of a lambda are left out.
+// castsOf returns the casts and the calls of strptime of the query whose plan is
+// root, and the columns of the groups above them. A query in FROM is a run of its
+// own, and a query inside an expression and the body of a lambda are left out.
 func castsOf(root plan.Node) hintable {
 	var out hintable
 	// Everything over the Aggregate reads its rows, if the query has one.
@@ -620,6 +624,10 @@ func castsOf(root plan.Node) hintable {
 		switch x := x.(type) {
 		case *plan.Cast:
 			out.casts = append(out.casts, castAt{x, above})
+		case *plan.Call:
+			if x.Func.Name == "strptime" {
+				out.strptimes = append(out.strptimes, x)
+			}
 		case *plan.Column:
 			if above {
 				out.refs = append(out.refs, x)
@@ -723,10 +731,17 @@ func (c compiler) regrouped(edits []edit, agg *plan.Aggregate, refs []*plan.Colu
 // samePlace reports whether x and y read the same column of a row, or the same
 // field in it. A name of a query in FROM is the same as another one for what
 // that query computes in the same item of its select list (pos): each name has a
-// copy of the item, with the place where the query wrote it.
+// copy of the item, with the place where the query wrote it. It is the same too
+// for another item of that list with the same text, which computes the same
+// value: `s.k` and `s.k2` of `(select upper(t) as k, upper(t) as k2 from stdin)
+// s`. The same text in the list of another query in FROM can read other columns.
 func (c compiler) samePlace(x, y plan.Expr) bool {
 	if c.isNamed(x) || c.isNamed(y) {
-		return c.isNamed(x) && c.isNamed(y) && x.Pos() == y.Pos()
+		if !c.isNamed(x) || !c.isNamed(y) {
+			return false
+		}
+		text := c.text(x.Pos())
+		return x.Pos() == y.Pos() || text != "" && text == c.text(y.Pos()) && c.run.depth[x] == c.run.depth[y]
 	}
 	switch x := x.(type) {
 	case *plan.Column:
@@ -873,15 +888,28 @@ func (c compiler) literal(e plan.Expr) bool {
 	return false
 }
 
-// instead returns the query with another text at a span, for a hint, or "" when
-// the query has no such span.
-func (c compiler) instead(at diag.Span, change func(string) string) string {
-	old := c.text(at)
-	if old == "" {
+// everyStrptime returns the query with try_strptime in place of the call of
+// strptime e, and of every other one with the same text, for a hint, or "" when
+// the query has no text for it. The value that stops one of them stops the next.
+// Where e is a group or in an aggregate, the query writes it once more above the
+// groups, and that text takes the new one too, as in everyCast: `select
+// try_strptime(t, '%Y') as d … group by try_strptime(t, '%Y')`.
+func (c compiler) everyStrptime(e *plan.Call) string {
+	text := c.text(e.Span)
+	if text == "" {
 		return ""
 	}
-	sql := c.run.query.SQL
-	return sql[:at.Offset] + change(old) + sql[at.End():]
+	g := castsOf(c.run.query.Root)
+	edits := []edit{{e.Span, "try_" + text}}
+	for _, call := range g.strptimes {
+		if c.text(call.Span) == text && !overlaps(edits, call.Span) {
+			edits = append(edits, edit{call.Span, "try_" + text})
+		}
+	}
+	if g.agg != nil {
+		edits = c.regrouped(edits, g.agg, g.refs)
+	}
+	return c.spliced(diag.Span{Offset: 0, Length: len(c.run.query.SQL)}, edits)
 }
 
 var comparisons = map[plan.CompareOp]func(a, b value.Value) value.Value{
@@ -1240,7 +1268,7 @@ func (c compiler) call(e *plan.Call) (evaluator, error) {
 				// A format without a % fits no text, so try_strptime would run and give
 				// NULL for every row. The message says what a format is made of.
 				if format, ok := constantText(e.Args[len(e.Args)-1]); !ok || strings.Contains(format, "%") {
-					de.Hint = c.instead(e.Span, func(call string) string { return "try_" + call })
+					de.Hint = c.everyStrptime(e)
 				}
 				if of := c.text(c.at(e.Args[0])); of != "" && !c.literal(e.Args[0]) {
 					de.Message = "in " + of + ", " + de.Message
