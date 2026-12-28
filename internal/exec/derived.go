@@ -67,10 +67,14 @@ func (r *run) derived(n *plan.Scan) (rows, error) {
 	// An expression that the inner query wrote over a column of its own query in
 	// FROM keeps that column, which this query computes now too: the names of
 	// the inner query hold for it (compiler.pos).
-	r.names = n.Names
+	r.names, r.depth = n.Names, nil
 	if len(sub.names) > 0 {
-		r.names = maps.Clone(sub.names)
+		r.names, r.depth = maps.Clone(sub.names), make(map[plan.Expr]int, len(sub.names))
+		for e := range sub.names {
+			r.depth[e] = sub.depth[e] + 1
+		}
 		maps.Copy(r.names, n.Names)
+		maps.DeleteFunc(r.depth, func(e plan.Expr, _ int) bool { _, own := n.Names[e]; return own })
 	}
 	if !traced {
 		r.base, r.of = nil, n.Table

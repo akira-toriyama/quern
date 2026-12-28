@@ -144,6 +144,10 @@ type run struct {
 	// expressions that list can hold (run.derived). A notice speaks of such an
 	// expression by its name (compiler.pos).
 	names map[plan.Expr]diag.Span
+	// depth says, for an expression of names, how many queries in FROM are between
+	// the one whose select list this query computes and the one that wrote it: 0,
+	// which the map leaves out, for that query itself.
+	depth map[plan.Expr]int
 	// inside says that the run is a query inside an expression of another run
 	// (subquery.go), whose row an error names: its own rows are not named.
 	inside bool

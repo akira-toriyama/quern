@@ -303,3 +303,32 @@ func TestDropped_Limit(t *testing.T) {
 		t.Errorf("with LIMIT 1: %d rows and %+v, want 1 row and the same warning", res.Rows, res.Warnings)
 	}
 }
+
+// A side of HAVING that reads only what the query groups by writes a group again
+// to read it. The hint tests such a group as a whole, or puts it whole in
+// coalesce: a rewrite inside it would no longer be the group, and the binder would
+// refuse its column there.
+func TestDropped_GroupWrittenAgain(t *testing.T) {
+	const input = `[{"id":1,"x":1,"t":"a","a":{"b":1}},{"id":2,"x":2,"t":"b","a":{"b":2}},{"id":3,"x":null,"t":"a","a":{"b":null}},{"id":4,"x":3,"t":null,"a":{"b":3}}]`
+	for _, tt := range []struct{ sql, text, hint string }{
+		{"select count(*) as c from stdin group by x <= 1 having x <= 1", "x <= 1", "(x <= 1) is not false"},
+		{"select count(*) as c from stdin group by x > 1 having not x > 1", "not x > 1", "(x > 1) is not true"},
+		{"select count(*) as c from stdin where id > 0 group by t, x < 2 having x < 2 and t = 'a'", "x < 2", "(x < 2) is not false"},
+		{"select count(*) as c from stdin group by t = 'a' and x not in (2, 3) having t = 'a' and x not in (2, 3) or null",
+			"t = 'a' and x not in (2, 3)", "(t = 'a' and x not in (2, 3)) is not false"},
+		{"select count(*) as c from stdin group by upper(t) having upper(t) in ('', 'B')", "upper(t) in ('', 'B')", "coalesce(upper(t), '') in ('', 'B')"},
+		{"select count(*) as c from stdin group by upper(t) having contains(upper(t), '')", "contains(upper(t), '')", "contains(upper(t), '') is not false"},
+		// A group that reads only groups can be changed inside: the rewrite still
+		// reads groups. As a whole, the second one would bring back the group where t
+		// is NULL too, which the empty text does not keep.
+		{"select count(*) as c from stdin group by x, x <= 1 having x <= 1", "x <= 1", "coalesce(x, 0) <= 1"},
+		{"select count(*) as c from stdin group by t, x, t = 'b' or x <= 1 having t = 'b' or x <= 1", "x <= 1", "coalesce(x, 0) <= 1"},
+		{"select count(*) as c from stdin group by t, a, t = 'b' or a.b <= 1 having t = 'b' or a.b <= 1", "a.b <= 1", "coalesce(a.b, 0) <= 1"},
+		{"select count(*) as c from stdin group by upper(t), x, upper(t) = 'B' or x <= 1 having upper(t) = 'B' or x <= 1", "x <= 1", "coalesce(x, 0) <= 1"},
+	} {
+		_, got := lost(t, input, tt.sql)
+		if len(got) != 1 || tt.sql[got[0].Span.Offset:got[0].Span.End()] != tt.text || got[0].Hint != tt.hint {
+			t.Errorf("%s: %+v, want %q in the place of %q", tt.sql, got, tt.hint, tt.text)
+		}
+	}
+}
