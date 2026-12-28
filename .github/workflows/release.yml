@@ -30,7 +30,7 @@ permissions:
 
 jobs:
   release:
-    uses: akira-toriyama/glyph/.github/workflows/release.yml@v8.1.1
+    uses: akira-toriyama/glyph/.github/workflows/release.yml@v8.1.2
     with:
       dry-run: ${{ github.event.inputs.dry_run == 'true' }}
       # glyph puts one `---` before this text. The text names no version: it is
