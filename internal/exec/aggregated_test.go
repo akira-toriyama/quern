@@ -118,6 +118,12 @@ func TestAggregated_HavingWritesAGroupAgain(t *testing.T) {
 			"WF = 'CI' or lane = 'redy'", "No row matches WF = 'CI' or lane = 'redy'. WF has 2 values: 'ci' (2 rows), 'lint' (2). lane has 2 values: 'ready' (2 rows), 'done' (1), and is NULL in 1 row. 'ci' differs from 'CI' only in upper and lower case.",
 			[]string{"ci", "ready"}, "WF = 'CI' or lane = 'ready'",
 		}}},
+		// Two items of a query in FROM with the same text are two groups to the
+		// binder: s.k2 = 'ci' is no group of s.k = 'ci', and the hint changes it.
+		{groupRows, "select count(*) as c from (select upper(wf) as k, upper(wf) as k2, lane from stdin) s group by s.k2, lane, s.k = 'ci' or lane = 'redy' having s.k2 = 'ci' or lane = 'redy'", []warning{{
+			"s.k2 = 'ci' or lane = 'redy'", "No row matches s.k2 = 'ci' or lane = 'redy'. s.k2 has 2 values: 'CI' (2 rows), 'LINT' (2). lane has 2 values: 'ready' (2 rows), 'done' (1), and is NULL in 1 row. 'CI' differs from 'ci' only in upper and lower case.",
+			[]string{"CI", "ready"}, "s.k2 = 'CI' or lane = 'ready'",
+		}}},
 		{groupRows, "select count(*) as c from stdin group by wf, wf like '%I%' having wf like '%I%'", []warning{{
 			"wf like '%I%'", "No row matches wf like '%I%'. wf has 2 values: 'ci' (2 rows), 'lint' (2). Without regard to upper and lower case, it matches 4 rows.", nil, "wf ilike '%I%'",
 		}}},

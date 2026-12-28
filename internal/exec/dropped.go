@@ -1017,10 +1017,15 @@ func (c compiler) isWritten(e plan.Expr, written []plan.Expr) bool {
 // It takes for the same all that the binder does, and a few more that the plan
 // does not tell apart, such as `x in xs` and `list_contains(xs, x)`. A conversion
 // that the query does not write is no part of either: it is not in the syntax
-// tree.
+// tree. A name of a query in FROM is the same only as a name of the same item, as
+// in readsGroups: to the binder, `s.k2 = 'B'` is no group of `group by s.k = 'B'`,
+// though samePlace takes the two names for the same value.
 func (c compiler) sameGroup(x, y plan.Expr) bool {
 	x, y = c.unconverted(x), c.unconverted(y)
-	if c.isNamed(x) || c.isNamed(y) || isPlaceOfInput(x) || isPlaceOfInput(y) {
+	if c.isNamed(x) || c.isNamed(y) {
+		return c.isNamed(x) && c.isNamed(y) && x.Pos() == y.Pos()
+	}
+	if isPlaceOfInput(x) || isPlaceOfInput(y) {
 		return c.samePlace(x, y)
 	}
 	same := func(x, y plan.Expr) bool { return x == nil && y == nil || x != nil && y != nil && c.sameGroup(x, y) }
