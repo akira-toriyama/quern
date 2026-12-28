@@ -241,7 +241,8 @@
 // unnest (D-023), and computes the select list of a query over it before the
 // outer WHERE. A conversion in the select list of an inner query is D-023 there
 // when DuckDB alone stops, and such a case is not planted. An AND in an inner
-// query with a WHERE counts for D-029 as one in the outer query does. A
+// query with a WHERE, also in one in the FROM of another, counts for D-029 as
+// one in the outer query does. A
 // conversion in the WHERE of a query inside an expression whose unnest DuckDB is
 // given as unnest([]) is D-009 or D-010, as the unnest is, when DuckDB alone
 // stops: DuckDB computes that WHERE, although there is no element. Over a list
@@ -351,7 +352,10 @@
 //   - GROUP BY ALL beside a key that is a constant in the form for DuckDB, which
 //     DuckDB does not group by, or beside an ORDER BY of a column that mixes types.
 //   - An alias inside `= any(…)` in HAVING, and a key that is an item there, which
-//     DuckDB takes for an alias. DuckDB refuses both.
+//     DuckDB takes for an alias. DuckDB refuses both. Beside GROUP BY ALL, it
+//     refuses any column in such a list outside an aggregate, also a key: it reads
+//     the list in a subquery, and HAVING cannot reference a column of the rows in
+//     a subquery there.
 //   - A list as an aggregate that something reads: `= any(list(x))`.
 //   - A query in FROM or of WITH with groups, UNION ALL, an unnest in FROM or in
 //     the select list, or a query of WITH that reads one after it. A query in

@@ -547,7 +547,12 @@ func (g *maker) grouped(q *query) {
 	if chance(g.r, 0.3) {
 		g.depth = 1
 		// DuckDB refuses an alias inside `= any(…)` in HAVING, and takes a key that
-		// is an item for one.
+		// is an item for one. Beside GROUP BY ALL, it refuses a column in the list
+		// outside an aggregate (asksAColumn): it reads the list in a subquery, and
+		// a column there "cannot reference column … in correlated subquery and
+		// group by all" (measured with DuckDB 2.0.1, also for a key that is an item
+		// and for a column with the name of its table, D-021). It runs the list of
+		// an aggregate, and `x in l`.
 		n, ok := g.condition()
 		if key, found := g.logicalKey(); found && chance(g.r, 0.3) {
 			// The whole of HAVING, or a side of the other of AND and OR.
@@ -556,7 +561,7 @@ func (g *maker) grouped(q *query) {
 				n, ok = g.aroundAKey()
 			}
 		}
-		if ok && (!n.asks() || !n.aliased() && !readsAnItem(n, q.items)) && !g.joinsAKey(n) && !g.asksTheUnnested(n) {
+		if ok && (!n.asks() || !n.aliased() && !readsAnItem(n, q.items) && (!q.groupAll || !n.asksAColumn())) && !g.joinsAKey(n) && !g.asksTheUnnested(n) {
 			q.having = n
 		}
 		g.depth = 0

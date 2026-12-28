@@ -88,7 +88,8 @@ func (c *Case) Failing() string {
 //     quern drops a row that the other side does not keep. An AND of the select
 //     list counts if the WHERE names its alias, so any AND in the query does here.
 //     So does an AND of HAVING, and HAVING beside a WHERE (andInHaving), and an
-//     AND in a query in FROM or of WITH that has a WHERE (innerAnd).
+//     AND in a query in FROM or of WITH that has a WHERE, also in a query in the
+//     FROM of such a query (innerAnd).
 //   - D-049, only DuckDB: the conversion is in a list after IN whose value is
 //     null in every row, in an aggregate or a key (inAFold). quern computes no
 //     element there.
@@ -474,9 +475,15 @@ func (c *Case) andText() string {
 }
 
 // innerAnd reports that a query in FROM or of WITH has a WHERE and an AND, which
-// counts for D-029 as one of the query does.
+// counts for D-029 as one of the query does, at every depth: in a query in the
+// FROM of such a query too. DuckDB 2.0.1 stops at a conversion in a side of an
+// AND in such a WHERE for a row that the other side drops, as in the WHERE of the
+// query, and quern drops the row (measured with two queries in FROM, one in the
+// other, of `meta[1]::bigint is null and 3 = any(due)`). Only a query that has a
+// WHERE counts, also where it holds an AND outside it, as in its select list. Its
+// text holds the query in its FROM, as andText does.
 func (c *Case) innerAnd() bool {
-	return slices.ContainsFunc(c.query.computed().inner(), func(q *query) bool {
+	return slices.ContainsFunc(c.query.computed().allInner(), func(q *query) bool {
 		return q.where != nil && strings.Contains(strings.ToLower(c.write(q, false)), " and ")
 	})
 }

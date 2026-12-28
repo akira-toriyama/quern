@@ -697,6 +697,62 @@ func TestNew_NoAnyOfAnAggregateOfNoColumn(t *testing.T) {
 	}
 }
 
+// No HAVING beside GROUP BY ALL holds a `= any(…)` whose list reads a column
+// outside an aggregate, which DuckDB refuses. Without the check, seed 99 makes such
+// a case (66446) of 100,000: `select string_agg(to_timestamp(1e9)) is_late from
+// stdin group by all having 3 = any(user[-1])`.
+func TestNew_NoAnyOfAColumnInHavingBesideGroupByAll(t *testing.T) {
+	having := 0
+	for i := range 100000 {
+		c := New(99, i)
+		q := c.query
+		if !q.groupAll || q.having == nil {
+			continue
+		}
+		having++
+		if q.having.asksAColumn() {
+			t.Fatalf("case %d: %s\nin DuckDB: %s", i, c.SQL(), c.DuckDB())
+		}
+	}
+	if having == 0 {
+		t.Fatal("no case has HAVING beside GROUP BY ALL")
+	}
+}
+
+func TestAsksAColumn(t *testing.T) {
+	list := &typ{kind: kList, elem: scalar(kInt)}
+	marks := leaf(list, "marks")
+	marks.reads, marks.place = "marks", true
+	in := func(x, l *node) *node {
+		return op(anyOfLevel, scalar(kBool), "{0} = any({1})", []int{signLevel, anyLevel}, x, l)
+	}
+	three := leaf(scalar(kInt), "3")
+	last := op(primaryLevel, list, "{0}[-1]", []int{primaryLevel}, marks)
+	biggest := call(list, "max({0})", marks)
+	biggest.folds = true
+	folded := call(scalar(kBool), "bool_or({0})", in(three, marks))
+	folded.folds = true
+	id := leaf(scalar(kInt), "id")
+	id.reads = "id"
+	cases := []struct {
+		n    *node
+		want bool
+	}{
+		{in(three, marks), true},
+		{in(three, last), true},
+		{call(scalar(kBool), "not {0}", in(three, last)), true},
+		{in(id, leaf(list, "[1, 3]")), false},
+		{in(three, biggest), false},
+		{folded, false},
+		{op(comparisonLevel, scalar(kBool), "{0} = 3", []int{memberLevel}, id), false},
+	}
+	for _, c := range cases {
+		if got := c.n.asksAColumn(); got != c.want {
+			t.Errorf("asksAColumn(%s) = %v, want %v", c.n.sql(anyLevel, false), got, c.want)
+		}
+	}
+}
+
 func TestFoldsNoColumn(t *testing.T) {
 	nc := leaf(scalar(kNull), "nc")
 	nc.reads, nc.place = "nc", true
@@ -1027,6 +1083,57 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 	}
 	if got := read.Differences(); !slices.Equal(got, []string{"D-010"}) {
 		t.Errorf("Differences() = %v for %s, want [D-010]", got, read.SQL())
+	}
+}
+
+// Only DuckDB stops at a conversion beside an AND in the WHERE of a query in FROM,
+// also of one in the FROM of another (D-029). Seed 99 makes such a case (8681) of
+// 100,000: `select amt from (select labels as amt from (select labels from stdin
+// where meta[1]::bigint is null and 3 = any(DUE)) as sub) as sub`. A query
+// without a WHERE counts for no AND, and an AND counts for no WHERE of a query
+// that holds neither: such a case stays to fix.
+func TestListedStop_AnAndInAQueryInAQuery(t *testing.T) {
+	truth := scalar(kBool)
+	id := leaf(scalar(kText), "id")
+	id.reads, id.place = "id", true
+	bad := func() *node {
+		cast := op(primaryLevel, scalar(kNull), "{0}::bigint", []int{primaryLevel}, id)
+		n := op(testLevel, truth, "{0} is null", []int{testLevel}, cast)
+		n.fails = "of a column"
+		return n
+	}
+	is := op(comparisonLevel, truth, "{0} = 'a'", []int{memberLevel}, id)
+	and := op(andLevel, truth, "{0} and {1}", []int{andLevel, notLevel}, is, bad())
+	// over is a query in FROM with the WHERE and the items, over the query inside
+	// it if that is not nil.
+	over := func(inside *query, where *node, items ...item) *query {
+		q := &query{items: append([]item{{star: true}}, items...), where: where}
+		if inside != nil {
+			q.source = &fromQuery{query: inside, alias: "sub"}
+		}
+		return q
+	}
+	for _, tc := range []struct {
+		name  string
+		inner *query
+		want  string
+	}{
+		{"an AND in the WHERE of a query in FROM", over(nil, and), "D-029"},
+		{"an AND in the WHERE of a query in a query in FROM", over(over(nil, and), nil), "D-029"},
+		{"an AND in the WHERE of a query in a query in FROM with a WHERE", over(over(nil, and), bad()), "D-029"},
+		{"a WHERE without an AND in a query in a query in FROM", over(over(nil, bad()), nil), ""},
+		{"an AND in the select list of a query in a query in FROM", over(over(nil, nil, item{expr: and, alias: "ok"}), bad()), "D-029"},
+		{"an AND in a query in a query in FROM without a WHERE", over(over(nil, nil, item{expr: and, alias: "ok"}), nil), ""},
+		{"an AND in a query in FROM without a WHERE over a WHERE without one", over(over(nil, bad()), nil, item{expr: and, alias: "ok"}), ""},
+	} {
+		c := caseOf(nil)
+		c.query.source = &fromQuery{query: tc.inner, alias: "sub"}
+		if got := c.listedStop(false); got != tc.want {
+			t.Errorf("%s: listedStop(false) = %q for %s, want %q", tc.name, got, c.SQL(), tc.want)
+		}
+		if got := c.listedStop(true); got != "" {
+			t.Errorf("%s: listedStop(true) = %q for %s, want none", tc.name, got, c.SQL())
+		}
 	}
 }
 

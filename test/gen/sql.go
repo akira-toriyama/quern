@@ -178,24 +178,37 @@ func (n *node) asks() bool {
 // asksFor reports that the list of a `= any(…)` in n reads one of the columns
 // outside an aggregate. DuckDB reads that list in a subquery.
 func (n *node) asksFor(columns []string) bool {
-	if len(columns) == 0 || n.folds {
-		return false
-	}
-	if at := strings.Index(n.form, "= any({"); at >= 0 && readsOutside(n.kids[n.form[at+7]-'0'], columns) {
-		return true
-	}
-	return slices.ContainsFunc(n.kids, func(kid *node) bool { return kid.asksFor(columns) })
+	return len(columns) > 0 && n.asksReading(func(name string) bool { return slices.Contains(columns, name) })
 }
 
-// readsOutside reports that n reads one of the columns outside an aggregate.
-func readsOutside(n *node, columns []string) bool {
+// asksAColumn reports that the list of a `= any(…)` in n reads any column
+// outside an aggregate, which DuckDB then reads in a subquery.
+func (n *node) asksAColumn() bool {
+	return n.asksReading(func(name string) bool { return name != "" })
+}
+
+// asksReading reports that the list of a `= any(…)` in n reads a column whose
+// name column takes, outside an aggregate.
+func (n *node) asksReading(column func(name string) bool) bool {
+	if n.folds {
+		return false
+	}
+	if at := strings.Index(n.form, "= any({"); at >= 0 && readsOutside(n.kids[n.form[at+7]-'0'], column) {
+		return true
+	}
+	return slices.ContainsFunc(n.kids, func(kid *node) bool { return kid.asksReading(column) })
+}
+
+// readsOutside reports that n reads a column whose name column takes, outside an
+// aggregate.
+func readsOutside(n *node, column func(name string) bool) bool {
 	switch {
 	case n.folds:
 		return false
-	case slices.Contains(columns, n.reads):
+	case column(n.reads):
 		return true
 	}
-	return slices.ContainsFunc(n.kids, func(kid *node) bool { return readsOutside(kid, columns) })
+	return slices.ContainsFunc(n.kids, func(kid *node) bool { return readsOutside(kid, column) })
 }
 
 // respelled reports that n is a column written in another case than its key,
