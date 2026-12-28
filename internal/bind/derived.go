@@ -60,6 +60,14 @@ import (
 // the rows that those sides keep too. quern computes the whole query in the
 // latter rows, so a value that does not convert there stops DuckDB alone in a
 // row that only those sides drop (D-049 in docs/duckdb-differences.md).
+//
+// An inner query that only selects, with no WHERE and no unnest, has the rows
+// of its own table, and DuckDB looks through it to the query below. So does
+// the plan (through): where the outer query takes the list of such a query, it
+// treats the query below as its table too, and takes or keeps the list of that
+// one in the same two ways. A query inside that list, which the query that
+// only selects had to leave there for want of a filter, then goes after the
+// outer filter.
 
 // unnamed is the name that DuckDB gives a query in FROM without an alias.
 const unnamed = "unnamed_subquery"
@@ -70,6 +78,9 @@ type level struct {
 	// open says that the columns of the result are not known: the query has a
 	// star over a table whose columns are not known.
 	open bool
+	// table is the level of the query that is the table of this one, or nil
+	// where the table is the input.
+	table *level
 }
 
 // tableQuery returns the query that the FROM of q reads in the place of the
@@ -149,7 +160,7 @@ func bindQuery(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (
 		_, ok := item.Expr.(*ast.Star)
 		return ok
 	}
-	return &level{root: root, open: b.src.Open && slices.ContainsFunc(q.Select, isStar)}, nil
+	return &level{root: root, open: b.src.Open && slices.ContainsFunc(q.Select, isStar), table: in}, nil
 }
 
 // withQueries adds the queries of WITH to the error for a table that is not the
@@ -218,10 +229,19 @@ func columnsOf(n int) string {
 // whose columns are not known, the plans stay as they are: no row has a value
 // there.
 func (b *binder) joined(root plan.Node, in *level) {
-	if b.src.Open {
+	b.join(root, in, b.scan, nil)
+}
+
+// join is joined for scan, the Scan in the plan root of b that reads the rows
+// of in: b.scan, or one below it where the queries between only select
+// (through). above are the Scans from b.scan down to scan, without it. Their
+// names (plan.Scan.Names) go with an expression of root that join builds
+// again.
+func (b *binder) join(root plan.Node, in *level, scan *plan.Scan, above []*plan.Scan) {
+	if in.open {
 		return
 	}
-	width := len(b.scan.Cols)
+	width := len(scan.Cols)
 	list, last := selectList(in.root)
 	if list == nil {
 		return
@@ -266,6 +286,11 @@ func (b *binder) joined(root plan.Node, in *level) {
 				out = &moved
 			}
 			changed[e] = out
+			for _, s := range above {
+				if span, ok := s.Names[e]; ok && out != e {
+					s.Names[out] = span
+				}
+			}
 			return out
 		}
 		overRows(root, change)
@@ -279,10 +304,11 @@ func (b *binder) joined(root plan.Node, in *level) {
 				list.Items[i].Expr = null(item.Expr.Pos(), item.Expr.Type())
 			}
 		}
-		b.scan.Cols, b.scan.From, b.scan.Whole = list.Input.Columns(), list.Input, in.root
+		scan.Cols, scan.From, scan.Whole = list.Input.Columns(), list.Input, in.root
 		if len(names) > 0 {
-			b.scan.Names = names
+			scan.Names = names
 		}
+		b.through(root, in, append(slices.Clip(above), scan))
 		return
 	}
 	if hasDistinct(list.Input) {
@@ -308,6 +334,30 @@ func (b *binder) joined(root plan.Node, in *level) {
 		}
 	}
 	unusedCalls(list)
+}
+
+// through goes on from in, whose select list root has taken, to the query
+// below it. Where in only selects, with no WHERE and no unnest below its list,
+// root now reads the rows of the table of in, and join treats that query as the
+// table of root. Where in took the list of that query already, root has taken
+// it too, with the list of in, and goes on to the query below that one in the
+// same way. chain are the Scans from b.scan down to the one that reads the rows
+// below the list of in, each of which has the columns of the one below it.
+func (b *binder) through(root plan.Node, in *level, chain []*plan.Scan) {
+	for {
+		s, ok := chain[len(chain)-1].From.(*plan.Scan)
+		if !ok || in.table == nil {
+			return
+		}
+		if s.Whole == nil {
+			b.join(root, in.table, s, chain)
+			break
+		}
+		chain, in = append(chain, s), in.table
+	}
+	for _, s := range slices.Backward(chain) {
+		s.Cols = s.From.Columns()
+	}
 }
 
 // fromFilter returns the Filter over the rows of the tables of FROM in the plan
