@@ -67,7 +67,8 @@ func bindSQL(t *testing.T, sql string, src Source) (*plan.Query, []diag.Warning,
 
 // dump prints a plan from the result to the input, one operator after the other:
 // the items of the select list as name=expression:type, then what is done to the
-// rows below them.
+// rows below them. A filter shows after also what it computes for each row that
+// passes (plan.Filter.Also).
 func dump(q *plan.Query) string {
 	var out []string
 	for node := q.Root; ; {
@@ -114,6 +115,9 @@ func dump(q *plan.Query) string {
 			text := word + dumpExpr(n.Cond)
 			if n.Grouped != nil {
 				text += " having " + dumpExpr(n.Grouped)
+			}
+			for _, x := range n.Also {
+				text += " also " + dumpExpr(x)
 			}
 			out = append(out, text)
 			node = n.Input
@@ -196,7 +200,8 @@ var compareText = map[plan.CompareOp]string{
 
 // dumpExpr prints a column as name#index, a field as .name#index (one that is
 // looked up by its name has no index), and a constant as value:TYPE. A cast that
-// the query wrote is x::TYPE, and one that the binder added is x~>TYPE.
+// the query wrote is x::TYPE, and one that the binder added is x~>TYPE. A query
+// inside an expression is the values that it reads of the row, in parentheses.
 func dumpExpr(e plan.Expr) string {
 	not := func(negated bool) string {
 		if negated {
@@ -275,6 +280,11 @@ func dumpExpr(e plan.Expr) string {
 		return out + ")"
 	case *plan.Call:
 		return e.Func.Name + "(" + list(e.Args) + ")"
+	case *plan.Subquery:
+		if e.Exists {
+			return "exists (" + list(e.Outer) + ")"
+		}
+		return "(" + list(e.Outer) + ")"
 	}
 	return fmt.Sprintf("%T", e)
 }

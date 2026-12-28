@@ -1858,5 +1858,12 @@
     "sql": "select * from (select *, 'web'::int as n from stdin) as t where date_trunc('quarter', try_cast(id as date)) is not null",
     "expect": "differs: D-049",
     "duckdb": "select * from (select *, try_cast('web' as int) as n from stdin) as t where date_trunc('quarter', try_cast(id as date)) is not null"
+  },
+  {
+    "name": "query-inside-a-query-in-from-in-a-row-that-having-on-a-key-drops",
+    "input": [{"id": "r1", "lane": "todo", "due": ["no"]}, {"id": "r2", "lane": "done", "due": ["2026-01-08"]}],
+    "sql": "select lane, count(*) as n from (select id, lane, (select count(*) from unnest(due) as f where f::date > '2026-01-01') as late from stdin) as t where id <> 'r3' group by lane having lane = 'done'",
+    "expect": "differs: D-049",
+    "duckdb": "select lane, count(*) as n from (select id, lane, (select count(*) from unnest(due) as f where try_cast(f as date) > '2026-01-01') as late from stdin) as t where id <> 'r3' group by lane having lane = 'done'"
   }
 ]

@@ -1465,8 +1465,9 @@ quern   [{"id":"b","d":93.853715645}]
 
 - Kind: add, stop
 - Date: 2026-12-26, and 2026-12-27 for a list after `in` inside an aggregate, for a `where` beside an unnest and for a
-  `having` beside a `group by` of an unnest, and 2026-12-28 for a query in `from` or `with` and for a query inside an
-  expression beside a side that reads no column
+  `having` beside a `group by` of an unnest, and 2026-12-28 for a query in `from` or `with`, for a query inside an
+  expression beside a side that reads no column and for a query inside the select list of a query in `from` or `with`
+  beside a side of `having` that reads only the keys
 - Reason: in a few forms, DuckDB computes a part of the query for more rows or more elements than the result needs, and
   stops if a conversion fails there. In these forms quern computes a part only where the result needs it, and gives the
   result that DuckDB gives with `try_cast`. Where both give a result, it has the same rows.
@@ -1514,6 +1515,13 @@ quern   [{"id":"b","d":93.853715645}]
   the outer query reads also for a row that the outer `where` drops. Whether it does depends on its plan: in the query
   above it does not if the outer query reads `id` instead of `1`. quern computes a column only where the outer query
   reads it, for the rows that the outer `where` keeps.
+- A query inside the select list of a query in `from` or of `with`, beside a side of `having` that reads only what the
+  outer query groups by, with or without an outer `where`, as `late` beside `lane = 'done'` in
+  `… (select count(*) from unnest(due) as f where f::date > '2026-01-01') as late … group by lane having lane = 'done'`.
+  DuckDB tests such a side with the outer `where` before it groups, but computes the `from` and the `where` of the query
+  inside for each row that the outer `where` keeps, also for a row that the side drops, and its select list there too if
+  the outer query reads its value, as `max(late)`. It looks for a second row of the query inside only in the rows that
+  the side keeps too. quern computes the query inside only for those rows.
 - A `limit` of 8192 or more without `offset`. DuckDB computes the select list for blocks of 2,048 rows until it has the
   last row that it needs, so a row after that one in the same block stops it. quern gives the rows that the `limit`
   keeps. With an `offset` it is the other way round (stop): DuckDB computes the rows that `offset` skips and the block
@@ -1587,6 +1595,11 @@ quern   [{"n":0}]
 query   select * from (select *, 'web'::int as n from stdin) as t where date_trunc('quarter', try_cast(id as date)) is not null
 DuckDB  Conversion Error: Could not convert string 'web' to INT32
 quern   []
+
+input   [{"id":"r1","lane":"todo","due":["no"]},{"id":"r2","lane":"done","due":["2026-01-08"]}]
+query   select lane, count(*) as n from (select id, lane, (select count(*) from unnest(due) as f where f::date > '2026-01-01') as late from stdin) as t where id <> 'r3' group by lane having lane = 'done'
+DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column f
+quern   [{"lane":"done","n":1}]
 
 input   $ jq -cn '[range(1; 8195) | {id: ., x: (if . == 8194 then "no" else "2026-01-01" end)}]'
 query   select id, x::date as d from stdin limit 8193
