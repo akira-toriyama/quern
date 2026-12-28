@@ -1,6 +1,7 @@
 package gen
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -104,7 +105,7 @@ func (r *Report) Write(w io.Writer) {
 	for _, form := range slices.Sorted(maps.Keys(r.Planted)) {
 		fmt.Fprintf(w, "%7d x a conversion in %s\n", r.Planted[form], form)
 	}
-	for _, problem := range slices.SortedFunc(maps.Keys(r.Problems), func(a, b string) int { return r.Problems[b] - r.Problems[a] }) {
+	for _, problem := range slices.SortedFunc(maps.Keys(r.Problems), func(a, b string) int { return cmp.Or(r.Problems[b]-r.Problems[a], strings.Compare(a, b)) }) {
 		fmt.Fprintf(w, "%7d x %s\n", r.Problems[problem], problem)
 	}
 	for _, text := range slices.Concat(r.Failures, r.Stopped, r.Ruled) {

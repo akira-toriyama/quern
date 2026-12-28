@@ -453,6 +453,13 @@ func TestListedStop_RulesAreInItsComment(t *testing.T) {
 	}
 }
 
+func TestReport_ProblemsOfOneCount(t *testing.T) {
+	r, b := Report{Problems: map[string]int{"c": 1, "b": 1, "a": 1, "d": 2}}, strings.Builder{}
+	if r.Write(&b); !strings.HasSuffix(b.String(), "      2 x d\n      1 x a\n      1 x b\n      1 x c\n") {
+		t.Errorf("problems of one count are not in the order of their text, which a map does not settle:\n%s", b.String())
+	}
+}
+
 // answers is an engine that knows the result of some queries.
 type answers map[string]*compare.Output
 
