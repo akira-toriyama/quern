@@ -84,7 +84,9 @@ func (r *run) derived(n *plan.Scan) (rows, error) {
 // keepsBlocks reports that the rows of n are the rows of the tables of FROM of
 // its query, which its WHERE, LIMIT and OFFSET may leave out, with its select
 // list: DuckDB passes them on in the blocks in which it made them. A GROUP BY,
-// DISTINCT, ORDER BY and an unnest in the select list make new blocks.
+// DISTINCT, ORDER BY and an unnest in the select list make new blocks, which
+// quern counts in the order of its rows. Of more than 2,048 groups, DuckDB's
+// blocks are others.
 func keepsBlocks(n plan.Node) bool {
 	for {
 		switch x := n.(type) {

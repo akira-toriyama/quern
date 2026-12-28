@@ -140,7 +140,8 @@ type aggState struct {
 	// are sorted.
 	held []heldRow
 	// pending is the number of rows of the block that a call with repeat has
-	// counted and not given to acc, and args are their arguments.
+	// counted and not given to acc, block is that block, and args are the
+	// arguments of those rows.
 	pending int64
 	block   int
 	args    []value.Value
@@ -173,14 +174,16 @@ func (c compiler) aggCall(call *plan.AggCall) (*aggCall, error) {
 
 // repeats reports that DuckDB takes the rows of the call that a block of its
 // input holds at once, where it has no GROUP BY: the call has no DISTINCT and no
-// ORDER BY, and DuckDB has its arguments as constants (constantIn). sum then adds a DOUBLE times the number of the rows that FILTER
-// keeps in the block (ExecuteUnaryClusteredConstantOpt in
+// ORDER BY, and DuckDB has its arguments as constants (constantIn). sum then
+// adds a DOUBLE times the number of the rows that FILTER keeps in the block
+// (ExecuteUnaryClusteredConstantOpt in
 // src/include/duckdb/common/vector_operations/aggregate_executor.hpp of DuckDB
 // 2.0.1). So does avg, which DuckDB computes as sum / count, but not with FILTER
 // (AvgRewriteRule in src/optimizer/aggregate_function_rewriter.cpp): avg itself
-// adds the value once for each row. With GROUP BY, sum does that too, at least
-// in a block of fewer than 128 rows (ClusteredAggrState::TryBuild in
-// src/common/clustered_aggregate.cpp).
+// adds the value once for each row. With GROUP BY, sum does that too in a block
+// of fewer than 128 rows. In a larger one, DuckDB may take a run of the rows of
+// one group at once, as its hash table decides (ClusteredAggrState::TryBuild in
+// src/common/clustered_aggregate.cpp), which quern does not follow.
 func (a *aggCall) repeats(in plan.Node) bool {
 	switch {
 	case a.plan.Distinct || len(a.plan.OrderBy) > 0:
@@ -215,7 +218,9 @@ func constantIn(e plan.Expr, in plan.Node) bool {
 // two and LIMIT, and LIMIT, OFFSET and the WHERE of the outer query pass the
 // constant on, while DISTINCT and ORDER BY make a value for each row of it
 // (measured with DuckDB 2.0.1). A column of the input, of the groups or of an
-// unnest of FROM is none, and nil is none at all.
+// unnest of FROM is none, and nil is none at all. Past an unnest of FROM of the
+// outer query, DuckDB still has such a column as a constant where no WHERE reads
+// the element and the join is not LEFT, which this does not follow.
 func constantColumns(n plan.Node) []bool {
 	switch n := n.(type) {
 	case *plan.Scan:
