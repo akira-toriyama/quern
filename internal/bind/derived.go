@@ -58,7 +58,7 @@ import (
 // for each row that the WHERE keeps, and looks for a second row of it only in
 // the rows that those sides keep too. quern computes the whole query in the
 // latter rows, so a value that does not convert there stops DuckDB alone in a
-// row that only those sides drop.
+// row that only those sides drop (D-049 in docs/duckdb-differences.md).
 
 // unnamed is the name that DuckDB gives a query in FROM without an alias.
 const unnamed = "unnamed_subquery"
