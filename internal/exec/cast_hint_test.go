@@ -92,6 +92,14 @@ func TestCastHint_correctsWhatTheQueryWroteAgain(t *testing.T) {
 		// Two items of a query in FROM with the same text are the same value.
 		{"select s.k::int as a, s.k2::int as b from (select upper(t) as k, upper(t) as k2 from stdin) s",
 			"select try_cast(s.k as integer) as a, try_cast(s.k2 as integer) as b from (select upper(t) as k, upper(t) as k2 from stdin) s"},
+		// Two items of a query in FROM that are one column of its FROM are the same
+		// value, also in a field.
+		{"select s.k::int as a, s.k2::int as b from (select t as k, t as k2 from stdin) s",
+			"select try_cast(s.k as integer) as a, try_cast(s.k2 as integer) as b from (select t as k, t as k2 from stdin) s"},
+		{"select s.k::int as a, s.k2::int as b from (select t as k, stdin.t as k2 from stdin) s",
+			"select try_cast(s.k as integer) as a, try_cast(s.k2 as integer) as b from (select t as k, stdin.t as k2 from stdin) s"},
+		{"select s.f.v::int as a, s.g.v::int as b from (select o as f, o as g from stdin) s",
+			"select try_cast(s.f.v as integer) as a, try_cast(s.g.v as integer) as b from (select o as f, o as g from stdin) s"},
 		// A constant converts in the same way wherever the query writes it: in GROUP
 		// BY, and in HAVING, whose side reads the group.
 		{"select count(*) as c from stdin group by lane = 'a' or cast('zz' as bigint) > 1 having (lane = 'a' or cast('zz' as bigint) > 1) is not false",
@@ -113,19 +121,32 @@ func TestCastHint_correctsWhatTheQueryWroteAgain(t *testing.T) {
 }
 
 // The same text in the select lists of two queries in FROM, one inside the other,
-// can be two values: the inner t of `substr(t, 2)` is no t of the input. The hint
-// corrects the cast of the one that stops, and leaves the other, which converts.
+// can be two values: the inner t of `substr(t, 2)` is no t of the input. So can
+// the same text in a query and in the one in FROM: the outer t of `(select v as
+// t, …)` is v. The hint corrects the one that stops, and leaves the other, which
+// converts: where it changed the other too, that one would give NULL for a value
+// that the hint was not about.
 func TestCastHint_keepsTheSameTextOfAnotherQueryInFrom(t *testing.T) {
-	const sql = "select s.k::int as a, s.n as b from (select substr(t, 2) as k, t::int as n from (select substr(t, 2) as t from stdin) as i) as s"
-	const hint = "select try_cast(s.k as integer) as a, s.n as b from (select substr(t, 2) as k, t::int as n from (select substr(t, 2) as t from stdin) as i) as s"
-	const rows = `[{"t":"a5"},{"t":"b7"}]`
-	_, err := quern.Run(strings.NewReader(rows), sql, quern.Options{})
-	failed, ok := errors.AsType[*quern.Error](err)
-	if !ok || failed.Kind != diag.Conversion || failed.Hint != hint {
-		t.Fatalf("%s: %v, want an error that a value does not convert, with the hint %s", sql, err, hint)
-	}
-	if _, err := quern.Run(strings.NewReader(rows), failed.Hint, quern.Options{}); err != nil {
-		t.Errorf("the hint stops: %s: %v", failed.Hint, err)
+	for _, c := range []struct{ rows, sql, hint string }{
+		{`[{"t":"a5"},{"t":"b7"}]`,
+			"select s.k::int as a, s.n as b from (select substr(t, 2) as k, t::int as n from (select substr(t, 2) as t from stdin) as i) as s",
+			"select try_cast(s.k as integer) as a, s.n as b from (select substr(t, 2) as k, t::int as n from (select substr(t, 2) as t from stdin) as i) as s"},
+		{`[{"t":"1","v":"2"},{"t":"3","v":"x"}]`,
+			"select t::int as a, s.n as b from (select v as t, t::int as n from stdin) as s",
+			"select try_cast(t as integer) as a, s.n as b from (select v as t, t::int as n from stdin) as s"},
+		{`[{"t":"2026","v":"2027"},{"t":"2028","v":"x"}]`,
+			"select strptime(t, '%Y') as a, s.n as b from (select v as t, strptime(t, '%Y') as n from stdin) as s",
+			"select try_strptime(t, '%Y') as a, s.n as b from (select v as t, strptime(t, '%Y') as n from stdin) as s"},
+	} {
+		_, err := quern.Run(strings.NewReader(c.rows), c.sql, quern.Options{})
+		failed, ok := errors.AsType[*quern.Error](err)
+		if !ok || failed.Kind != diag.Conversion || failed.Hint != c.hint {
+			t.Errorf("%s: %v, want an error that a value does not convert, with the hint %s", c.sql, err, c.hint)
+			continue
+		}
+		if _, err := quern.Run(strings.NewReader(c.rows), failed.Hint, quern.Options{}); err != nil {
+			t.Errorf("the hint stops: %s: %v", failed.Hint, err)
+		}
 	}
 }
 
@@ -142,6 +163,13 @@ func TestStrptimeHint_correctsWhatTheQueryWroteAgain(t *testing.T) {
 			"select lane, max(try_strptime(t, '%Y')) as m from stdin group by lane order by max(try_strptime(t, '%Y'))"},
 		{"select strptime(t, '%Y') as a, strptime(t, '%Y') as b from stdin",
 			"select try_strptime(t, '%Y') as a, try_strptime(t, '%Y') as b from stdin"},
+		// One column, named in two ways, also below the groups and above them.
+		{"select strptime(t, '%Y') as a, strptime(stdin.t, '%Y') as b from stdin",
+			"select try_strptime(t, '%Y') as a, try_strptime(stdin.t, '%Y') as b from stdin"},
+		{"select strptime(stdin.t, '%Y') as d from stdin where strptime(t, '%Y') is not null group by t",
+			"select try_strptime(stdin.t, '%Y') as d from stdin where try_strptime(t, '%Y') is not null group by t"},
+		{"select s.k from (select t as k, strptime(t, '%Y') as d from stdin) as s where strptime(s.k, '%Y') = s.d",
+			"select s.k from (select t as k, try_strptime(t, '%Y') as d from stdin) as s where try_strptime(s.k, '%Y') = s.d"},
 	} {
 		_, err := quern.Run(strings.NewReader(castRows), c.sql, quern.Options{})
 		failed, ok := errors.AsType[*quern.Error](err)

@@ -532,13 +532,13 @@ func (c compiler) cast(e *plan.Cast) (evaluator, error) {
 }
 
 // everyCast returns the query with tried in place of e, and of every other cast
-// that converts the same value to the same type in the same way, written or not:
-// one with the same text, or one over the same column of the same row, however
-// the query names it (`v::int` and `stdin.v::int`, or `s.k::int` and `k::int`
-// for a column that a query in FROM computes). The value that stops one of
-// them stops the next, so a query with only the first one corrected would stop
-// again. Each other cast keeps its own name of the column. It is "" when the
-// query has no such text.
+// that converts the same value to the same type in the same way, written or not
+// (sameOperand): one over the same text in the same query, or one over the same
+// column of the same row, however the query names it (`v::int` and
+// `stdin.v::int`, or `s.k::int` and `k::int` for a column that a query in FROM
+// computes). The value that stops one of them stops the next, so a query with
+// only the first one corrected would stop again. Each other cast keeps its own
+// name of the column. It is "" when the query has no such text.
 //
 // Above the groups, the query writes what it groups by and its aggregates once
 // more, and the plan reads their values there (bind's grouping): `t::int` in
@@ -550,26 +550,16 @@ func (c compiler) everyCast(e *plan.Cast, tried string) string {
 	if text == "" {
 		return ""
 	}
-	g := castsOf(c.run.query.Root)
-	var place plan.Expr
-	for _, s := range g.casts {
-		if s.cast == e {
-			place = g.input(e.X, s.above)
-			break
-		}
-	}
+	g := c.castsOf()
 	edits := []edit{{e.Span, tried}}
+	at := slices.IndexFunc(g.casts, func(s castAt) bool { return s.cast == e })
 	for _, s := range g.casts {
 		cast := s.cast
-		if cast.Implicit != e.Implicit || cast.Try || cast.To.String() != e.To.String() || overlaps(edits, cast.Span) {
+		if at < 0 || cast.Implicit != e.Implicit || cast.Try || cast.To.String() != e.To.String() || overlaps(edits, cast.Span) {
 			continue
 		}
 		name := c.text(c.at(cast.X))
-		// A constant has the same value wherever the query writes it: `group by x > 1
-		// or cast('zz' as bigint) > 1 having (x > 1 or cast('zz' as bigint) > 1)`.
-		sameText := text == c.text(cast.Span) && name == c.text(c.at(e.X))
-		sameColumn := place != nil && !c.literal(cast.X) && c.samePlace(g.input(cast.X, s.above), place)
-		if name != "" && (sameText || sameColumn) {
+		if name != "" && c.sameOperand(g, e.X, g.casts[at].where, cast.X, s.where) {
 			edits = append(edits, edit{cast.Span, "try_cast(" + name + " as " + strings.ToLower(cast.To.String()) + ")"})
 		}
 	}
@@ -579,12 +569,35 @@ func (c compiler) everyCast(e *plan.Cast, tried string) string {
 	return c.spliced(diag.Span{Offset: 0, Length: len(c.run.query.SQL)}, edits)
 }
 
+// sameOperand reports whether x, an operand of an expression at a, and y, one
+// of an expression at b, hold the same value in each row, so that the value
+// that stops one stops the other. It is so for the same constant, wherever the
+// query writes it: `group by x > 1 or cast('zz' as bigint) > 1 having (x > 1 or
+// cast('zz' as bigint) > 1)`. It is so for the same place of the row
+// (sameValue), however the query names it, and for the same text in the same
+// query, as an aggregate is written. The same text in another query can read
+// another value: `t` of `select t::int as a, s.n from (select v as t, t::int as
+// n from stdin) s` is v in the outer query, and t in the one in FROM.
+func (c compiler) sameOperand(g hintable, x plan.Expr, a where, y plan.Expr, b where) bool {
+	text := c.text(c.at(x))
+	if text == "" {
+		return false
+	}
+	if c.literal(x) || c.literal(y) {
+		return c.literal(x) && c.literal(y) && text == c.text(c.at(y))
+	}
+	if in, other := g.input(x, a.above), g.input(y, b.above); in != nil && other != nil && c.sameValue(in, other) {
+		return true
+	}
+	return a.level == b.level && text == c.text(c.at(y))
+}
+
 // hintable are the expressions of a query that a hint can change, as castsOf finds
 // them.
 type hintable struct {
 	casts []castAt
 	// strptimes are the calls of strptime.
-	strptimes []*plan.Call
+	strptimes []callAt
 	// agg is the Aggregate of a query that groups, and refs are the columns that
 	// read its rows: the groups and the aggregates that the query wrote above it.
 	agg  *plan.Aggregate
@@ -613,28 +626,47 @@ func (h hintable) input(x plan.Expr, above bool) plan.Expr {
 	return nil
 }
 
-// castAt is a cast, and whether it reads a row of the Aggregate (above) or one
-// of the input.
+// castAt is a cast, and where castsOf found it.
 type castAt struct {
-	cast  *plan.Cast
-	above bool
+	cast *plan.Cast
+	where
 }
 
-// castsOf returns the casts and the calls of strptime of the query whose plan is
-// root, and the columns of the groups above them. A query in FROM is a run of its
-// own, and a query inside an expression and the body of a lambda are left out.
-func castsOf(root plan.Node) hintable {
+// callAt is a call of strptime, and where castsOf found it.
+type callAt struct {
+	call *plan.Call
+	where
+}
+
+// where says of an expression that castsOf found whether it reads a row of the
+// Aggregate (above) or one of the input, and which query wrote it (level): 0 for
+// this one, and n for the nth query in FROM below it, whose select list this
+// query computes (run.depth).
+type where struct {
+	above bool
+	level int
+}
+
+// castsOf returns the casts and the calls of strptime of the query of the run,
+// and the columns of the groups above them. A query in FROM is a run of its own,
+// unless this query computes its select list, and a query inside an expression
+// and the body of a lambda are left out.
+func (c compiler) castsOf() hintable {
 	var out hintable
 	// Everything over the Aggregate reads its rows, if the query has one.
 	above := true
-	var look func(x plan.Expr)
-	look = func(x plan.Expr) {
+	var look func(x plan.Expr, level int)
+	look = func(x plan.Expr, level int) {
+		if c.isNamed(x) {
+			// The query in FROM that has the name wrote what it stands for.
+			level = c.run.depth[x] + 1
+		}
 		switch x := x.(type) {
 		case *plan.Cast:
-			out.casts = append(out.casts, castAt{x, above})
+			out.casts = append(out.casts, castAt{x, where{above, level}})
 		case *plan.Call:
 			if x.Func.Name == "strptime" {
-				out.strptimes = append(out.strptimes, x)
+				out.strptimes = append(out.strptimes, callAt{x, where{above, level}})
 			}
 		case *plan.Column:
 			if above {
@@ -642,36 +674,36 @@ func castsOf(root plan.Node) hintable {
 			}
 		}
 		for _, part := range operands(x) {
-			look(part)
+			look(part, level)
 		}
 	}
-	for n := root; n != nil; {
+	for n := c.run.query.Root; n != nil; {
 		switch node := n.(type) {
 		case *plan.Unnest:
 			for _, list := range node.Lists {
-				look(list)
+				look(list, 0)
 			}
 			n = node.Input
 		case *plan.Filter:
-			look(node.Cond)
+			look(node.Cond, 0)
 			if node.Grouped != nil {
-				look(node.Grouped)
+				look(node.Grouped, 0)
 			}
 			n = node.Input
 		case *plan.Aggregate:
 			out.agg, above = node, false
 			for _, group := range node.Groups {
-				look(group)
+				look(group, 0)
 			}
 			for _, call := range node.Calls {
 				for _, arg := range call.Args {
-					look(arg)
+					look(arg, 0)
 				}
 				for _, key := range call.OrderBy {
-					look(key.Expr)
+					look(key.Expr, 0)
 				}
 				if call.Filter != nil {
-					look(call.Filter)
+					look(call.Filter, 0)
 				}
 			}
 			n = node.Input
@@ -680,12 +712,12 @@ func castsOf(root plan.Node) hintable {
 			n = node.Input
 		case *plan.Sort:
 			for _, key := range node.Keys {
-				look(key.Expr)
+				look(key.Expr, 0)
 			}
 			n = node.Input
 		case *plan.Project:
 			for _, item := range node.Items {
-				look(item.Expr)
+				look(item.Expr, 0)
 			}
 			n = node.Input
 		case *plan.Limit:
@@ -697,6 +729,9 @@ func castsOf(root plan.Node) hintable {
 	if out.agg == nil {
 		for i := range out.casts {
 			out.casts[i].above = false
+		}
+		for i := range out.strptimes {
+			out.strptimes[i].above = false
 		}
 		out.refs = nil
 	}
@@ -758,6 +793,31 @@ func (c compiler) samePlace(x, y plan.Expr) bool {
 	case *plan.Field:
 		y, ok := y.(*plan.Field)
 		return ok && x.Index == y.Index && x.Name == y.Name && c.samePlace(x.X, y.X)
+	}
+	return false
+}
+
+// sameValue reports whether x and y hold the same value of a row, for a hint
+// that changes each place where the value stops (sameOperand): samePlace, or one
+// column under two names. A query in FROM gives a column of its own FROM a name
+// of its own for each item that is that column, as `s.k` and `s.k2` of `(select
+// t as k, t as k2 from stdin) s`, which samePlace keeps apart, as the binder
+// does for a group. A cast of the same value in the same way is the same too, as
+// the one that the binder puts around a column of JSON for strptime.
+func (c compiler) sameValue(x, y plan.Expr) bool {
+	if c.isNamed(x) || c.isNamed(y) {
+		return c.samePlace(x, y)
+	}
+	switch x := x.(type) {
+	case *plan.Column:
+		y, ok := y.(*plan.Column)
+		return ok && x.Index == y.Index
+	case *plan.Field:
+		y, ok := y.(*plan.Field)
+		return ok && x.Index == y.Index && x.Name == y.Name && c.sameValue(x.X, y.X)
+	case *plan.Cast:
+		y, ok := y.(*plan.Cast)
+		return ok && x.To.String() == y.To.String() && x.Implicit == y.Implicit && x.Try == y.Try && x.AsWritten == y.AsWritten && c.sameValue(x.X, y.X)
 	}
 	return false
 }
@@ -897,21 +957,31 @@ func (c compiler) literal(e plan.Expr) bool {
 }
 
 // everyStrptime returns the query with try_strptime in place of the call of
-// strptime e, and of every other one with the same text, for a hint, or "" when
-// the query has no text for it. The value that stops one of them stops the next.
-// Where e is a group or in an aggregate, the query writes it once more above the
-// groups, and that text takes the new one too, as in everyCast: `select
-// try_strptime(t, '%Y') as d … group by try_strptime(t, '%Y')`.
+// strptime e, and of every other one over the same text with the same format
+// (sameOperand), for a hint, or "" when the query has no text for it: `strptime(t,
+// '%Y')` and `strptime(stdin.t, '%Y')`. The value that stops one of them stops
+// the next. Where e is a group or in an aggregate, the query writes it once more
+// above the groups, and that text takes the new one too, as in everyCast:
+// `select try_strptime(t, '%Y') as d … group by try_strptime(t, '%Y')`.
 func (c compiler) everyStrptime(e *plan.Call) string {
 	text := c.text(e.Span)
 	if text == "" {
 		return ""
 	}
-	g := castsOf(c.run.query.Root)
+	g := c.castsOf()
 	edits := []edit{{e.Span, "try_" + text}}
-	for _, call := range g.strptimes {
-		if c.text(call.Span) == text && !overlaps(edits, call.Span) {
-			edits = append(edits, edit{call.Span, "try_" + text})
+	at := slices.IndexFunc(g.strptimes, func(s callAt) bool { return s.call == e })
+	for _, s := range g.strptimes {
+		call := s.call
+		if at < 0 || len(call.Args) != len(e.Args) || overlaps(edits, call.Span) {
+			continue
+		}
+		same := c.text(call.Span) != ""
+		for i, arg := range call.Args {
+			same = same && c.sameOperand(g, e.Args[i], g.strptimes[at].where, arg, s.where)
+		}
+		if same {
+			edits = append(edits, edit{call.Span, "try_" + c.text(call.Span)})
 		}
 	}
 	if g.agg != nil {
