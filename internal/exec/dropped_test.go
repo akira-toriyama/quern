@@ -325,6 +325,14 @@ func TestDropped_GroupWrittenAgain(t *testing.T) {
 		{"select count(*) as c from stdin group by t, x, t = 'b' or x <= 1 having t = 'b' or x <= 1", "x <= 1", "coalesce(x, 0) <= 1"},
 		{"select count(*) as c from stdin group by t, a, t = 'b' or a.b <= 1 having t = 'b' or a.b <= 1", "a.b <= 1", "coalesce(a.b, 0) <= 1"},
 		{"select count(*) as c from stdin group by upper(t), x, upper(t) = 'B' or x <= 1 having upper(t) = 'B' or x <= 1", "x <= 1", "coalesce(x, 0) <= 1"},
+		// A group is found as the binder finds it, by its expression, whatever the
+		// space in it and the case of its names: in HAVING, and in another group.
+		{"select count(*) as c from stdin group by x <= 1 having x  <=  1", "x  <=  1", "(x  <=  1) is not false"},
+		{"select count(*) as c from stdin group by x <= 1 having X <= 1", "X <= 1", "(X <= 1) is not false"},
+		{"select count(*) as c from stdin group by UPPER(t), x, upper(t) = 'B' or x <= 1 having upper(t) = 'B' or x <= 1", "x <= 1", "coalesce(x, 0) <= 1"},
+		// Two items of a query in FROM with the same text are two groups to the
+		// binder: HAVING does not write the group of s.k again, and reads s.k2 and x.
+		{"select count(*) as c from (select upper(t) as k, upper(t) as k2, x from stdin) s group by s.k2, x, s.k = 'B' or x <= 1 having s.k2 = 'B' or x <= 1", "x <= 1", "coalesce(x, 0) <= 1"},
 	} {
 		_, got := lost(t, input, tt.sql)
 		if len(got) != 1 || tt.sql[got[0].Span.Offset:got[0].Span.End()] != tt.text || got[0].Hint != tt.hint {
