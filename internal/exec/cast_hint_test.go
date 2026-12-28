@@ -89,11 +89,64 @@ func TestCastHint_correctsWhatTheQueryWroteAgain(t *testing.T) {
 			"select try_cast(s.k as integer) as a, count(*) as c from (select upper(t) as k from stdin) as s group by s.k having try_cast(k as integer) > 0"},
 		{"select s.f.v::int as a, f.v::int as b from (select o as f from stdin) as s",
 			"select try_cast(s.f.v as integer) as a, try_cast(f.v as integer) as b from (select o as f from stdin) as s"},
+		// Two items of a query in FROM with the same text are the same value.
+		{"select s.k::int as a, s.k2::int as b from (select upper(t) as k, upper(t) as k2 from stdin) s",
+			"select try_cast(s.k as integer) as a, try_cast(s.k2 as integer) as b from (select upper(t) as k, upper(t) as k2 from stdin) s"},
+		// A constant converts in the same way wherever the query writes it: in GROUP
+		// BY, and in HAVING, whose side reads the group.
+		{"select count(*) as c from stdin group by lane = 'a' or cast('zz' as bigint) > 1 having (lane = 'a' or cast('zz' as bigint) > 1) is not false",
+			"select count(*) as c from stdin group by lane = 'a' or try_cast('zz' as bigint) > 1 having (lane = 'a' or try_cast('zz' as bigint) > 1) is not false"},
 	} {
 		_, err := quern.Run(strings.NewReader(castRows), c.sql, quern.Options{})
 		failed, ok := errors.AsType[*quern.Error](err)
 		if !ok || failed.Kind != diag.Conversion {
 			t.Errorf("%s: %v, want an error that a value does not convert", c.sql, err)
+			continue
+		}
+		if failed.Hint != c.hint {
+			t.Errorf("%s\n got hint %s\nwant hint %s", c.sql, failed.Hint, c.hint)
+		}
+		if _, err := quern.Run(strings.NewReader(castRows), failed.Hint, quern.Options{}); err != nil {
+			t.Errorf("%s\n    the hint stops: %s: %v", c.sql, failed.Hint, err)
+		}
+	}
+}
+
+// The same text in the select lists of two queries in FROM, one inside the other,
+// can be two values: the inner t of `substr(t, 2)` is no t of the input. The hint
+// corrects the cast of the one that stops, and leaves the other, which converts.
+func TestCastHint_keepsTheSameTextOfAnotherQueryInFrom(t *testing.T) {
+	const sql = "select s.k::int as a, s.n as b from (select substr(t, 2) as k, t::int as n from (select substr(t, 2) as t from stdin) as i) as s"
+	const hint = "select try_cast(s.k as integer) as a, s.n as b from (select substr(t, 2) as k, t::int as n from (select substr(t, 2) as t from stdin) as i) as s"
+	const rows = `[{"t":"a5"},{"t":"b7"}]`
+	_, err := quern.Run(strings.NewReader(rows), sql, quern.Options{})
+	failed, ok := errors.AsType[*quern.Error](err)
+	if !ok || failed.Kind != diag.Conversion || failed.Hint != hint {
+		t.Fatalf("%s: %v, want an error that a value does not convert, with the hint %s", sql, err, hint)
+	}
+	if _, err := quern.Run(strings.NewReader(rows), failed.Hint, quern.Options{}); err != nil {
+		t.Errorf("the hint stops: %s: %v", failed.Hint, err)
+	}
+}
+
+// The hint of an error that a text does not fit the format of strptime corrects
+// each call with the same text, and also what the query wrote again as a group or
+// as an aggregate. The query of the hint runs.
+func TestStrptimeHint_correctsWhatTheQueryWroteAgain(t *testing.T) {
+	for _, c := range []struct{ sql, hint string }{
+		{"select strptime(t, '%Y') as d from stdin group by strptime(t, '%Y')",
+			"select try_strptime(t, '%Y') as d from stdin group by try_strptime(t, '%Y')"},
+		{"select count(*) as c from stdin group by strptime(t, '%Y') order by strptime(t, '%Y')",
+			"select count(*) as c from stdin group by try_strptime(t, '%Y') order by try_strptime(t, '%Y')"},
+		{"select lane, max(strptime(t, '%Y')) as m from stdin group by lane order by max(strptime(t, '%Y'))",
+			"select lane, max(try_strptime(t, '%Y')) as m from stdin group by lane order by max(try_strptime(t, '%Y'))"},
+		{"select strptime(t, '%Y') as a, strptime(t, '%Y') as b from stdin",
+			"select try_strptime(t, '%Y') as a, try_strptime(t, '%Y') as b from stdin"},
+	} {
+		_, err := quern.Run(strings.NewReader(castRows), c.sql, quern.Options{})
+		failed, ok := errors.AsType[*quern.Error](err)
+		if !ok || failed.Kind != diag.Conversion {
+			t.Errorf("%s: %v, want an error that a text does not fit the format", c.sql, err)
 			continue
 		}
 		if failed.Hint != c.hint {

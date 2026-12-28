@@ -21,12 +21,14 @@ func TestRun_HintOfAWarningGetsThroughTheBinder(t *testing.T) {
 	for _, c := range []struct {
 		sql  string
 		kind diag.WarningKind
+		// hint says that the warning has one.
+		hint bool
 	}{
-		// HAVING writes the group again, and a hint that changes it there alone no
-		// longer reads the group.
-		{"select count(*) as c from stdin group by x <= 1 having x <= 1", diag.RowsDroppedByNull},
-		// contains takes no number.
-		{"select contains('a', max(v)) as c from stdin", diag.ComparedAsText},
+		// HAVING writes the group again, and the hint tests the group as a whole.
+		{"select count(*) as c from stdin group by x <= 1 having x <= 1", diag.RowsDroppedByNull, true},
+		// contains takes no number. Whether the query means the text with the largest
+		// number or that number, written another way, no hint can tell.
+		{"select contains('a', max(v)) as c from stdin", diag.ComparedAsText, false},
 	} {
 		res, err := Run(strings.NewReader(hintRows), c.sql, Options{})
 		if err != nil {
@@ -37,6 +39,9 @@ func TestRun_HintOfAWarningGetsThroughTheBinder(t *testing.T) {
 			continue
 		}
 		w := res.Warnings[0]
+		if (w.Hint != "") != c.hint {
+			t.Errorf("%s: hint %q, want one %v", c.sql, w.Hint, c.hint)
+		}
 		if w.Hint == "" {
 			continue
 		}
@@ -48,25 +53,37 @@ func TestRun_HintOfAWarningGetsThroughTheBinder(t *testing.T) {
 }
 
 // The hint of an error that a value raised gets through the parser and the
-// binder, as that of an error of theirs does. Where it would stop, there is no
-// hint, and the message goes on with why.
+// binder, as that of an error of theirs does, and runs.
 func TestRun_HintOfAnErrorOfAValueGetsThroughTheBinder(t *testing.T) {
-	// strptime groups, and the select list writes it again: a hint that changes
-	// the group alone no longer reads it.
-	const sql = "select strptime(t, '%Y') as d from stdin group by strptime(t, '%Y')"
-	_, err := Run(strings.NewReader(hintRows), sql, Options{})
-	e, ok := errors.AsType[*Error](err)
-	if !ok || e.Kind != diag.Conversion {
-		t.Fatalf("%s: %v, want an error that a value does not fit the format", sql, err)
-	}
-	if e.Hint != "" {
+	for _, sql := range []string{
+		// strptime groups, and the select list or ORDER BY writes it again.
+		"select strptime(t, '%Y') as d from stdin group by strptime(t, '%Y')",
+		"select count(*) as c from stdin group by strptime(t, '%Y') order by strptime(t, '%Y')",
+		// A constant cast in GROUP BY and in HAVING, whose side reads the group.
+		"select count(*) as c from stdin group by x > 1 or cast('zz' as bigint) > 1 having (x > 1 or cast('zz' as bigint) > 1) is not false",
+		// Two items of a query in FROM with the same text.
+		"select s.k::int as a, s.k2::int as b from (select upper(t) as k, upper(t) as k2 from stdin) s",
+	} {
+		_, err := Run(strings.NewReader(hintRows), sql, Options{})
+		e, ok := errors.AsType[*Error](err)
+		if !ok || e.Kind != diag.Conversion || e.Hint == "" {
+			t.Errorf("%s: %v, want an error that a value does not convert, with a hint", sql, err)
+			continue
+		}
 		if _, err := Run(strings.NewReader(hintRows), e.Hint, Options{}); err != nil {
 			t.Errorf("%s\n    the hint stops: %s: %v", sql, e.Hint, err)
 		}
-		return
 	}
-	if !strings.Contains(e.Message, ". After that, ") {
-		t.Errorf("%s: message %q, want it to say why there is no hint", sql, e.Message)
+}
+
+// Where the hint of an error stops for another reason than one more error of the
+// same kind, there is no hint, and the message goes on with that reason.
+func TestSuggestion_HintThatStops(t *testing.T) {
+	first := diag.Errorf(diag.Conversion, "the string 'x' cannot be converted to INTEGER").WithHint("select try_cast(t as integer) as k from stdin")
+	stop := diag.Errorf(diag.ColumnNotFound, "the query does not group by t")
+	got := suggestion(first, func(string) (*diag.Error, bool) { return stop, true })
+	if want := first.Message + ". After that, " + stop.Message; got.Hint != "" || got.Message != want {
+		t.Errorf("hint %q, message %q, want no hint and %q", got.Hint, got.Message, want)
 	}
 }
 

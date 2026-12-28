@@ -19,7 +19,7 @@ import (
 func dropped(f *facts) []diag.Warning {
 	var out []diag.Warning
 	if f.where != nil {
-		out = append(out, droppedByNull(f.run, "WHERE", f.run.ofInput(), f.where, f.in.Rows, f.null)...)
+		out = append(out, droppedByNull(f.run, "WHERE", f.run.ofInput(), f.where, f.in.Rows, f.null, nil)...)
 	}
 	if f.grouped != nil && f.agg != nil {
 		cond := f.grouped.Grouped
@@ -32,10 +32,10 @@ func dropped(f *facts) []diag.Warning {
 		for i, at := range reps {
 			rows[i] = f.in.Rows[at]
 		}
-		out = append(out, droppedByNull(f.run, "HAVING", among{"group", func(at int) string { return f.groupName(reps[at]) }}, filter, rows, nullFor(f.run, filter, rows))...)
+		out = append(out, droppedByNull(f.run, "HAVING", among{"group", func(at int) string { return f.groupName(reps[at]) }}, filter, rows, nullFor(f.run, filter, rows), f.agg.Groups)...)
 	}
 	if f.having != nil {
-		out = append(out, droppedByNull(f.run, "HAVING", f.ofGroups(), f.having, f.groups, f.havingNull)...)
+		out = append(out, droppedByNull(f.run, "HAVING", f.ofGroups(), f.having, f.groups, f.havingNull, nil)...)
 	}
 	if f.agg != nil {
 		for i := range f.agg.Calls {
@@ -44,7 +44,7 @@ func dropped(f *facts) []diag.Warning {
 				continue
 			}
 			filter := &plan.Filter{Input: f.agg.Input, Cond: call.Filter}
-			out = append(out, droppedByNull(f.run, "FILTER", among{"row", func(at int) string { return f.run.ofInput().name(f.aggIn.input(at)) }}, filter, f.aggIn.vals, nullFor(f.run, filter, f.aggIn.vals))...)
+			out = append(out, droppedByNull(f.run, "FILTER", among{"row", func(at int) string { return f.run.ofInput().name(f.aggIn.input(at)) }}, filter, f.aggIn.vals, nullFor(f.run, filter, f.aggIn.vals), nil)...)
 		}
 	}
 	return out
@@ -176,13 +176,23 @@ func nullFor(r *run, filter *plan.Filter, rows [][]value.Value) []int {
 // that some row needs changed together share one. Where no rewrite keeps the
 // promises, there is no warning. They end at the condition: the select list can
 // still fail for a row that is back, and that error names the row.
-func droppedByNull(r *run, clause string, of among, filter *plan.Filter, rows [][]value.Value, null []int) []diag.Warning {
+//
+// groups are what the query groups by, for the sides of HAVING that are tested on
+// the rows of the input (plan.Filter.Grouped), and nil for any other filter.
+func droppedByNull(r *run, clause string, of among, filter *plan.Filter, rows [][]value.Value, null []int, groups []plan.Expr) []diag.Warning {
 	if len(null) == 0 {
 		return nil
 	}
 	quiet := *r // as in facts.eval
 	quiet.zone = &value.Zone{Loc: r.zone.Loc}
 	d := &drops{c: compiler{run: &quiet, width: len(filter.Input.Columns())}, groups: map[string]*lost{}}
+	for _, g := range groups {
+		if !d.c.isNamed(g) && !isPlaceOfInput(g) {
+			if text := d.c.text(g.Pos()); text != "" {
+				d.written = append(d.written, text)
+			}
+		}
+	}
 	at, named := d.pos(filter.Cond)
 	root, err := d.part(filter.Cond, at, !named, spot{place: split})
 	if err != nil {
@@ -230,6 +240,12 @@ type drops struct {
 	found []*test
 	ends  []int
 	key   []byte
+	// written are the texts of what the query groups by, but for its columns, where
+	// the condition is a side of HAVING that reads the groups. Such a side writes a
+	// group again to read it, as in `group by x <= 1 having x <= 1`, and a rewrite
+	// that changes the inside of one no longer reads the group: the binder refuses
+	// x there. A fix keeps each of them whole.
+	written []string
 }
 
 // lost are dropped rows that count. A change of any one of the tests in keeps,
@@ -318,6 +334,9 @@ type test struct {
 	// it. not is the NOT right in front of the test, or nil.
 	own bool
 	not *part
+	// group says that the test is a group that the query writes again (written),
+	// which a fix can only test as a whole: `(x <= 1) is not false`.
+	group bool
 
 	eval  evaluator
 	empty *reading
@@ -345,17 +364,18 @@ type fix struct {
 // test: its text is in the select list, where other parts can use it too.
 func (d *drops) part(e plan.Expr, at diag.Span, own bool, where spot) (*part, error) {
 	p := &part{at: at, spot: where}
+	group := own && slices.Contains(d.written, d.c.text(at))
 	var err error
 	switch e := e.(type) {
 	case *plan.Not:
-		if own {
+		if own && !group {
 			p.kind = isNot
 			from := diag.Span{Offset: at.Offset + len("not"), Length: at.Length - len("not")}
 			err = d.side(p, e.X, at, spot{asValue: true}, func() diag.Span { return d.name(from, atStart) })
 			return p, err
 		}
 	case *plan.Logic:
-		if own {
+		if own && !group {
 			if p.kind = isOr; e.Op == plan.And {
 				p.kind = isAnd
 			}
@@ -381,7 +401,7 @@ func (d *drops) part(e plan.Expr, at diag.Span, own bool, where spot) (*part, er
 			return p, nil
 		}
 	}
-	t := &test{index: len(d.tests), expr: e, part: p, own: own}
+	t := &test{index: len(d.tests), expr: e, part: p, own: own && !group, group: group}
 	p.test, t.shares = t, t
 	if t.eval, err = d.compile(e, where); err != nil {
 		return nil, err
@@ -859,9 +879,15 @@ func (d *drops) rewrite(t *test) {
 	if at.Length == 0 {
 		return
 	}
+	inside := d.writtenIn(t)
 	add := func(at diag.Span, text string, as plan.Expr) {
 		if text == "" || as == nil {
 			return
+		}
+		for _, g := range inside {
+			if at.Offset < g.End() && g.Offset < at.End() && (!within(g, at) || !strings.Contains(text, d.c.text(g))) {
+				return // the fix changes a group that the query writes again
+			}
 		}
 		if eval, err := d.compile(as, t.part.spot); err == nil {
 			t.fixes = append(t.fixes, fix{at: at, text: text, eval: eval})
@@ -869,7 +895,7 @@ func (d *drops) rewrite(t *test) {
 	}
 	text := d.c.text(at)
 	operand := text
-	if t.own {
+	if t.own || t.group {
 		operand = grouped(t.expr, text)
 	}
 	isBool := func(x plan.Expr, is, negated bool) plan.Expr { return &plan.IsBool{X: x, Value: is, Negated: negated} }
@@ -924,6 +950,45 @@ func (d *drops) rewrite(t *test) {
 	}
 	add(at, operand+" is true", isBool(t.expr, true, false))
 	add(at, operand+" is not false", isBool(t.expr, false, true))
+}
+
+// writtenIn returns where the query writes a group again inside a test of its own
+// (drops.written).
+func (d *drops) writtenIn(t *test) []diag.Span {
+	if !t.own || len(d.written) == 0 {
+		return nil
+	}
+	var out []diag.Span
+	var look func(e plan.Expr)
+	look = func(e plan.Expr) {
+		at, named := d.pos(e)
+		switch {
+		case named:
+		case !isPlaceOfInput(e) && slices.Contains(d.written, d.c.text(at)):
+			out = append(out, at)
+		default:
+			for _, x := range operands(e) {
+				look(x)
+			}
+		}
+	}
+	look(t.expr)
+	return out
+}
+
+// isPlaceOfInput reports whether e is a column of the input, or a field in one,
+// which the binder reads as a group wherever the query names it.
+func isPlaceOfInput(e plan.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *plan.Column:
+			return true
+		case *plan.Field:
+			e = x.X
+		default:
+			return false
+		}
+	}
 }
 
 // notIn finds NOT IN in the text after its first operand.
