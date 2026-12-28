@@ -941,6 +941,27 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 	owner.place, first.place = true, true
 	constant := op(testLevel, truth, "{0} is null", []int{testLevel}, leaf(scalar(kDate), "cast('zz' as date)"))
 	constant.fails = "a constant"
+	// An aggregate of a value, and a side of HAVING that reads the key id, the
+	// aggregate and the constant that fails, as `id = 'a' or (min(elem[1]) is null
+	// and cast('zz' as date) is null)`. Of a field or an element of the column of
+	// unnest([]), DuckDB computes min and max as the constant NULL.
+	aggregate := func(name string, x *node) *node {
+		n := call(x.typ, name+"({0})", x)
+		n.folds, n.call = true, &aggCall{name: name, args: []*node{x}, mixed: -1}
+		return n
+	}
+	aside := func(aggr *node) *node {
+		return or(is(id), and(op(testLevel, truth, "{0} is null", []int{testLevel}, aggr), constant))
+	}
+	elemFirst := op(primaryLevel, scalar(kText), "{0}[1]", []int{primaryLevel}, elem)
+	elemOwner := op(primaryLevel, scalar(kNull), "{0}.owner", []int{primaryLevel}, elem)
+	partFirst := op(primaryLevel, scalar(kText), "{0}[1]", []int{primaryLevel}, part)
+	elemFirst.place, elemOwner.place, partFirst.place = true, true, true
+	elemOwnerFirst := op(primaryLevel, scalar(kText), "{0}[1]", []int{primaryLevel}, elemOwner)
+	elemOwnerFirst.place = true
+	parsed := call(scalar(kStamp), "try_strptime({0}, '%Y-%m-%d')", elemFirst)
+	elemOrA := call(scalar(kText), "coalesce({0+})", elemFirst, leaf(scalar(kText), "'a'"))
+	elemIsNull := op(testLevel, truth, "{0} is null", []int{testLevel}, elemFirst)
 	e := place("e", "e", kText)
 	// exists is a query inside an expression over the list with the WHERE.
 	exists := func(list, where *node) *node {
@@ -998,6 +1019,17 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 		{"HAVING reads a key beside a left join of a list between two unnest([])", nil, bad(id), []item{{expr: id}}, []*opened{empty, &leftList, empty}, ""},
 		{"HAVING reads a key beside a left join of unnest([])", nil, bad(id), []item{{expr: id}}, []*opened{&left}, ""},
 		{"HAVING reads an aggregate beside unnest([])", nil, bad(biggest), []item{{expr: id}}, []*opened{empty}, ""},
+		{"HAVING reads min of an element of unnest([])", nil, aside(aggregate("min", elemFirst)), []item{{expr: id}}, []*opened{empty}, "D-010"},
+		{"HAVING reads max of a field of unnest([])", nil, aside(aggregate("max", elemOwner)), []item{{expr: id}}, []*opened{empty}, "D-010"},
+		{"HAVING reads min of an element of a field of unnest([])", nil, aside(aggregate("min", elemOwnerFirst)), []item{{expr: id}}, []*opened{empty}, "D-010"},
+		{"HAVING reads min of a call of an element of unnest([])", nil, aside(aggregate("min", parsed)), []item{{expr: id}}, []*opened{before, empty}, "D-010"},
+		{"HAVING reads an item of min of an element of unnest([])", nil, flag, []item{{expr: id}, {expr: aside(aggregate("min", elemFirst)), alias: "flag"}}, []*opened{empty}, "D-010"},
+		{"HAVING reads min of the column of unnest([])", nil, aside(aggregate("min", elem)), []item{{expr: id}}, []*opened{empty}, ""},
+		{"HAVING reads min of coalesce of an element of unnest([])", nil, aside(aggregate("min", elemOrA)), []item{{expr: id}}, []*opened{empty}, ""},
+		{"HAVING reads min of a condition of an element of unnest([])", nil, aside(aggregate("min", elemIsNull)), []item{{expr: id}}, []*opened{empty}, ""},
+		{"HAVING reads count of an element of unnest([])", nil, aside(aggregate("count", elemFirst)), []item{{expr: id}}, []*opened{empty}, ""},
+		{"HAVING reads min of an element of an unnest of a list", nil, aside(aggregate("min", partFirst)), []item{{expr: id}}, []*opened{before, empty}, ""},
+		{"HAVING reads min of an element of unnest([]) beside a left join of it", nil, aside(aggregate("min", elemFirst)), []item{{expr: id}}, []*opened{&left}, ""},
 		{"HAVING reads a key beside a WHERE", is(id), bad(id), []item{{expr: id}}, nil, "D-029"},
 		{"WHERE beside a HAVING that reads a key", bad(id), is(id), []item{{expr: id}}, nil, "D-029"},
 		{"an AND of HAVING", nil, and(many, bad(id)), []item{{expr: id}}, nil, "D-029"},
@@ -1157,6 +1189,94 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 	}
 	if got := read.Differences(); !slices.Equal(got, []string{"D-010"}) {
 		t.Errorf("Differences() = %v for %s, want [D-010]", got, read.SQL())
+	}
+}
+
+// Only DuckDB stops at a conversion beside a place in a column of nulls, outside
+// WHERE of a query with groups, DISTINCT, ORDER BY or LIMIT, where FROM ends in
+// outer joins of unnest([]) after an unnest that DuckDB is given as it is, and no
+// unnest follows a comma. It is D-009 or D-010, as the first of those unnest([])
+// is. Seed 1228 makes such a case (57607) of 100,000: `… from stdin join
+// unnest(updated.due) as v(part) on true left join unnest(stdin.marks.owner) as
+// w(elem) on true group by "order".done = cast('2026-02-30' as date)::varchar`.
+// The forms only close to those stay to fix.
+func TestListedStop_BesideNullsAfterTheEmpty(t *testing.T) {
+	truth := scalar(kBool)
+	place := func(form, key string, k kind) *node {
+		n := leaf(scalar(k), form)
+		n.reads, n.place = key, true
+		return n
+	}
+	id, tags, nc, o := place("id", "id", kText), place("tags", "tags", kList), place("nc", "nc", kNull), place(`"order"`, "order", kStruct)
+	tags.typ = &typ{kind: kList, elem: scalar(kText)}
+	done := op(primaryLevel, scalar(kNull), "{0}.done", []int{primaryLevel}, o)
+	done.place = true
+	day := leaf(scalar(kDate), "cast('2026-02-30' as date)")
+	beside := func(of *node, form string) *node {
+		n := op(comparisonLevel, truth, "{0} = {1}", []int{memberLevel}, of, op(primaryLevel, scalar(kText), "{0}::varchar", []int{primaryLevel}, day))
+		n.fails = form
+		return n
+	}
+	ofPlace, ofColumn := beside(done, besidePlaceOfNulls), beside(nc, besideNulls)
+	constant := op(testLevel, truth, "{0} is null", []int{testLevel}, day)
+	constant.fails = "a constant"
+	count := call(scalar(kInt), "count(*)")
+	count.folds = true
+	countIf := call(scalar(kHuge), "count_if({0})", ofPlace)
+	countIf.folds = true
+	isA := op(comparisonLevel, truth, "{0} = 'a'", []int{memberLevel}, id)
+	or := op(orLevel, truth, "{0} or {1}", []int{orLevel, andLevel}, isA, ofPlace)
+
+	list := func(j joinForm) *opened {
+		return &opened{call: call(scalar(kText), "unnest({0})", tags), elem: place("elem", "elem", kText), table: "u", column: "elem", join: j}
+	}
+	empty := func(j joinForm, diff string) *opened {
+		return &opened{call: call(scalar(kNull), "unnest({0})", nc).inDuckDB(diff, "unnest([])"), elem: place("part", "part", kNull), table: "w", column: "part", join: j}
+	}
+	nulls := &opened{call: call(scalar(kNull), "unnest({0})", tags).inDuckDB("D-009", "unnest(list_transform({0}, lambda e: null))"), elem: place("piece", "piece", kNull), table: "v", column: "piece", join: leftJoin}
+	ends := []*opened{list(joinOnTrue), empty(leftJoin, "D-010")}
+
+	byKey := func(key *node) *query {
+		return &query{items: []item{{expr: count, alias: "c"}}, grouped: true, group: []groupKey{{expr: key, item: -1}}}
+	}
+	cases := []struct {
+		name string
+		q    *query
+		from []*opened
+		want string
+	}{
+		{"a key after a join and a left join of unnest([])", byKey(ofPlace), ends, "D-010"},
+		{"a key after a cross join and a left outer join of unnest([])", byKey(ofPlace), []*opened{list(crossJoin), empty(leftOuterJoin, "D-009")}, "D-009"},
+		{"a key after two left joins", byKey(ofPlace), []*opened{list(leftJoin), empty(leftJoin, "D-010")}, "D-010"},
+		{"a key after a left join of an unnest of NULLs", byKey(ofPlace), []*opened{nulls, empty(leftJoin, "D-010")}, "D-010"},
+		{"a key before two left joins of unnest([])", byKey(ofPlace), []*opened{list(joinOnTrue), empty(leftJoin, "D-010"), empty(leftJoin, "D-009")}, "D-010"},
+		{"a key after unnest([]), a list and unnest([])", byKey(ofPlace), []*opened{empty(leftJoin, "D-009"), list(joinOnTrue), empty(leftJoin, "D-010")}, "D-010"},
+		{"an aggregate", &query{items: []item{{expr: countIf, alias: "c"}}, grouped: true}, ends, "D-010"},
+		{"an item with ORDER BY", &query{items: []item{{expr: ofPlace, alias: "r"}, {expr: id}}, order: []order{{expr: id, value: id}}}, ends, "D-010"},
+		{"an item with LIMIT", &query{items: []item{{expr: ofPlace, alias: "r"}}, limit: "1"}, ends, "D-010"},
+		{"an item with DISTINCT", &query{items: []item{{expr: ofPlace, alias: "r"}}, distinct: true}, ends, "D-010"},
+		{"an item alone", &query{items: []item{{expr: ofPlace, alias: "r"}}}, ends, ""},
+		{"WHERE with ORDER BY", &query{items: []item{{expr: id}}, where: or, order: []order{{expr: id, value: id}}}, []*opened{list(leftJoin), empty(leftJoin, "D-010")}, ""},
+		{"a key beside a column of nulls", byKey(ofColumn), ends, ""},
+		{"a key with a constant", byKey(constant), ends, ""},
+		{"a key after a comma and a left join of unnest([])", byKey(ofPlace), []*opened{list(comma), empty(leftJoin, "D-010")}, ""},
+		{"a key after a comma before the lists", byKey(ofPlace), []*opened{list(joinOnTrue), list(comma), empty(leftJoin, "D-010")}, ""},
+		{"a key after a left join of unnest([]) alone", byKey(ofPlace), []*opened{empty(leftJoin, "D-010")}, ""},
+		{"a key after a join of unnest([])", byKey(ofPlace), []*opened{list(joinOnTrue), empty(joinOnTrue, "D-010")}, ""},
+		{"a key before a list after unnest([])", byKey(ofPlace), []*opened{list(joinOnTrue), empty(leftJoin, "D-010"), list(joinOnTrue)}, ""},
+		{"a key after a list alone", byKey(ofPlace), []*opened{list(joinOnTrue)}, ""},
+		{"a key without an unnest", byKey(ofPlace), nil, ""},
+	}
+	for _, tc := range cases {
+		c := caseOf(nil)
+		c.query, tc.q.from = tc.q, tc.from
+		diff, rule := c.listedStop(false)
+		if tc.want != "" && (diff != tc.want || rule != "besideNullsAfterTheEmpty") || tc.want == "" && rule == "besideNullsAfterTheEmpty" {
+			t.Errorf("%s: listedStop(false) = %q by %q for %s, want %q", tc.name, diff, rule, c.SQL(), tc.want)
+		}
+		if got, _ := c.listedStop(true); got != "" {
+			t.Errorf("%s: listedStop(true) = %q for %s, want none", tc.name, got, c.SQL())
+		}
 	}
 }
 

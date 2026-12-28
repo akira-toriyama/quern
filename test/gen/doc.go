@@ -115,7 +115,14 @@
 //     knows that it is NULL. Beside the first one with no outer join, after the
 //     last unnest that DuckDB is given as it is, a side of HAVING that reads keys
 //     alone is D-009 or D-010, whichever gives DuckDB unnest([]): DuckDB computes
-//     the side before it, and refuses the SQL of quern. So is a list after IN
+//     the side before it, and refuses the SQL of quern. min and max of a field or
+//     an element of the column of an unnest that DuckDB is given as unnest([])
+//     count as no aggregate there: DuckDB computes them as NULL. So is a
+//     conversion beside a place in a column of nulls outside WHERE of a query with
+//     groups, DISTINCT, ORDER BY or LIMIT, where FROM ends in outer joins of
+//     unnests that DuckDB is given as unnest([]), after one that it is given as it
+//     is, and no unnest follows a comma: DuckDB computes the conversion there, and
+//     beside such a place elsewhere it does not. So is a list after IN
 //     with the conversion whose value is null in every row, in a query that holds
 //     a query inside an expression that DuckDB is given as unnest([]) and that
 //     reads no column of the row: DuckDB computes the list there, and not with
@@ -134,6 +141,8 @@
 //     failure: quern gave no wrong answer. The report counts these cases by the
 //     form of the conversion.
 //
+// Partition and Dropped leave such a query out.
+//
 // The report counts the listed differences of such cases by their ids, as
 // "listed as D-029". With -rules, it counts them by the rule that found the id
 // too, as "listed as D-029 by innerAnd", and prints every such case at the end,
@@ -148,8 +157,6 @@
 //
 // A case at which only DuckDB stops and that no rule counts is "to fix", and is
 // printed with the failures.
-//
-// Partition and Dropped leave such a query out.
 //
 // # Groups
 //
