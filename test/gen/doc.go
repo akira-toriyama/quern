@@ -115,9 +115,9 @@
 //     knows that it is NULL. Beside the first one with no outer join, after the
 //     last unnest that DuckDB is given as it is, a side of HAVING that reads keys
 //     alone is D-009 or D-010, whichever gives DuckDB unnest([]): DuckDB computes
-//     the side before it, and refuses the SQL of quern. min and max of a field or
+//     the side before it, and refuses the SQL of quern (min and max of a field or
 //     an element of the column of an unnest that DuckDB is given as unnest([])
-//     count as no aggregate there: DuckDB computes them as NULL. So is a
+//     count as no aggregate there: DuckDB computes them as NULL). So is a
 //     conversion beside a place in a column of nulls outside WHERE of a query with
 //     groups, DISTINCT, ORDER BY or LIMIT, where FROM ends in outer joins of
 //     unnests that DuckDB is given as unnest([]), after one that it is given as it
