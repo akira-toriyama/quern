@@ -23,7 +23,7 @@ func (r *run) derived(n *plan.Scan) (rows, error) {
 	}
 	sub := &run{
 		query: &plan.Query{SQL: r.query.SQL, Root: whole},
-		in:    r.in, source: r.source, base: r.base, of: r.of,
+		in:    r.in, source: r.source, base: r.base, blocks: r.blocks, of: r.of,
 		zone: r.zone, matched: -1, listAbove: n.Whole != nil,
 	}
 	out, err := sub.node(n.From)
@@ -57,6 +57,13 @@ func (r *run) derived(n *plan.Scan) (rows, error) {
 		}
 	}
 	r.in, r.base, r.of = value.Table{Columns: n.Cols, Rows: vals, Zone: r.in.Zone}, base, "the input"
+	r.blocks = nil
+	if keepsBlocks(n.From) {
+		r.blocks = make([]int, len(out.vals))
+		for i := range out.vals {
+			r.blocks[i] = sub.place(out.input(i))
+		}
+	}
 	// An expression that the inner query wrote over a column of its own query in
 	// FROM keeps that column, which this query computes now too: the names of
 	// the inner query hold for it (compiler.pos).
@@ -76,6 +83,44 @@ func (r *run) derived(n *plan.Scan) (rows, error) {
 		}
 	}
 	return rows{vals: vals}, nil
+}
+
+// keepsBlocks reports that the rows of n are the rows of the tables of FROM of
+// its query, which its WHERE, LIMIT and OFFSET may leave out, with its select
+// list: DuckDB passes them on in the blocks in which it made them. A GROUP BY,
+// DISTINCT, ORDER BY and an unnest in the select list make new blocks, which
+// quern counts in the order of its rows. Of more than 2,048 groups, DuckDB's
+// blocks are others. So are they with more than one thread where a LIMIT keeps
+// rows after a WHERE, which DuckDB then passes on in full blocks, and where a
+// LIMIT keeps the rows of a query in FROM with a LIMIT of its own, or the rows
+// of an unnest of FROM, whose constant column DuckDB then adds once for each row
+// (measured): quern follows DuckDB with one thread.
+func keepsBlocks(n plan.Node) bool {
+	for {
+		switch x := n.(type) {
+		case *plan.Scan:
+			return true
+		case *plan.Unnest:
+			return x.FromTable
+		case *plan.Filter:
+			n = x.Input
+		case *plan.Limit:
+			n = x.Input
+		case *plan.Project:
+			n = x.Input
+		default:
+			return false
+		}
+	}
+}
+
+// place returns the place of row at of r.in among the rows that DuckDB passes
+// on in blocks of vectorSize (run.blocks).
+func (r *run) place(at int) int {
+	if r.blocks == nil || at < 0 {
+		return at
+	}
+	return r.blocks[at]
 }
 
 // unnamedQuery is the name that the binder gives a query in FROM without an

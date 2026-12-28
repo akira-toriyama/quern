@@ -22,7 +22,8 @@ var aggregateFuncs = Group{Family: FamilyAggregate, Funcs: aggregates}
 //     where the argument is NULL. The order decides the last digits of a sum of
 //     DOUBLE, the order of a list, which of two equal values min returns, which
 //     of two rows arg_max takes if they are equal in what it orders by, and what
-//     any_value returns.
+//     any_value returns. A Repeater may take the rows of a value that reads no
+//     column with Repeat instead, where DuckDB takes them so.
 //   - applies DISTINCT and FILTER itself, by leaving out the call of Step.
 //   - calls Result for a group without rows too. It is 0 for count and NULL for
 //     the others, also for list and count_if.
@@ -271,7 +272,10 @@ func (s *int128Sum) add(hi int64, lo uint64) bool {
 }
 
 // doubleSum adds DOUBLE values one after the other without a correction for
-// rounding, as DuckDB does for a column.
+// rounding, as DuckDB does for a column. Repeat adds a value times the number of
+// its rows, as DuckDB adds a value that reads no column in a query without GROUP
+// BY (RepeatedStateValue in
+// extension/core_functions/include/core_functions/aggregate/sum_helpers.hpp).
 type doubleSum struct {
 	sum float64
 	any bool
@@ -283,6 +287,15 @@ func (s *doubleSum) Step(args []value.Value) error {
 		s.any = true
 	}
 	return nil
+}
+
+func (s *doubleSum) Repeat(args []value.Value, n int64) {
+	if !args[0].IsNull() {
+		// The conversion rounds the product before the sum, as DuckDB does. Go
+		// may otherwise fuse the two into one operation that rounds once.
+		s.sum += float64(args[0].Float64() * float64(n))
+		s.any = true
+	}
 }
 
 func (s *doubleSum) Result() (value.Value, error) {
@@ -312,7 +325,11 @@ func bindAvg(args []value.Type) (*Impl, error) {
 		return nil, refuseNumbers("avg", "numbers and times", t)
 	}
 	return &Impl{Params: sum.Params, Result: value.DoubleType, Aggregate: func() Accumulator {
-		return &average{sum: sum.Aggregate(), typ: sum.Result}
+		acc := sum.Aggregate()
+		if _, ok := acc.(Repeater); ok {
+			return &repeatedAverage{average{sum: acc, typ: sum.Result}}
+		}
+		return &average{sum: acc, typ: sum.Result}
 	}}, nil
 }
 
@@ -343,6 +360,17 @@ func (a *average) Result() (value.Value, error) {
 		return value.Null, err
 	}
 	return value.Double(sum.Float64() / float64(a.n)), nil
+}
+
+// repeatedAverage is an average whose sum is a Repeater, as that of DOUBLE is.
+// It is that sum divided by the count in Repeat as well.
+type repeatedAverage struct{ average }
+
+func (a *repeatedAverage) Repeat(args []value.Value, n int64) {
+	if !args[0].IsNull() {
+		a.n += n
+	}
+	a.sum.(Repeater).Repeat(args, n)
 }
 
 // timeAverage is the average of TIME, TIMESTAMP or TIMESTAMPTZ values, in

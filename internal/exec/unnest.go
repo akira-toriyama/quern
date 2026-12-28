@@ -73,11 +73,41 @@ func (r *run) unnest(n *plan.Unnest) (rows, error) {
 	if !n.FromTable {
 		return out, nil
 	}
+	blocks := r.unnestBlocks(out.from)
 	for i, at := range out.from {
 		out.from[i] = r.inputRow(at)
 	}
-	r.in, r.base = value.Table{Columns: n.Columns(), Rows: out.vals, Zone: r.in.Zone}, out.from
+	r.in, r.base, r.blocks = value.Table{Columns: n.Columns(), Rows: out.vals, Zone: r.in.Zone}, out.from, blocks
 	return rows{vals: out.vals}, nil
+}
+
+// unnestBlocks returns run.blocks for the rows that an UNNEST of FROM made out
+// of the rows from of r.in. DuckDB unnests each block of vectorSize rows of its
+// input on its own: it passes on the rows made of one block in blocks of
+// vectorSize, and starts a new one with the next block of the input, also where
+// the last one is not full (measured with DuckDB 2.0.1 over 7,000 rows with lists
+// of 0 to 4,100 elements). DuckDB joins the elements of a LEFT JOIN with a hash
+// join instead, which passes on the rows of an empty list in a block of their
+// own, and whose other blocks depend on its hash table and on the number of its
+// threads (measured). quern does not follow those.
+//
+// Nor does quern follow a WHERE over these rows. It makes their blocks before
+// the WHERE leaves rows out, and DuckDB after: a WHERE that reads no element
+// runs before DuckDB unnests the rows, and one that reads an element makes
+// DuckDB join the elements with a hash join, as for LEFT JOIN. With one thread,
+// both pass on in blocks of vectorSize the rows of each block of the input that
+// the WHERE keeps (measured over 7,000 rows with lists of 0 to 4 elements, with
+// where k = 0 and with where v > 1).
+func (r *run) unnestBlocks(from []int) []int {
+	out := make([]int, len(from))
+	block, made, of := -1, 0, -1
+	for i, at := range from {
+		if b := r.place(at) / vectorSize; b != of || made == vectorSize {
+			block, made, of = block+1, 0, b
+		}
+		out[i], made = block*vectorSize, made+1
+	}
+	return out
 }
 
 // inputRow returns the row of the input that row at of r.in came from: at

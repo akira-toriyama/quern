@@ -37,6 +37,7 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 		if calls[i], err = c.aggCall(&n.Calls[i]); err != nil {
 			return rows{}, err
 		}
+		calls[i].repeat = len(keys) == 0 && calls[i].repeats(n.Input)
 	}
 	type group struct {
 		key    []value.Value
@@ -87,8 +88,9 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 			}
 		}
 		groupOf[i] = g.index
+		block := r.place(in.input(i)) / vectorSize
 		for j, call := range calls {
-			if err := call.step(&g.states[j], row); err != nil {
+			if err := call.step(&g.states[j], row, block); err != nil {
 				return rows{}, r.inRow(err, in.input(i))
 			}
 		}
@@ -113,12 +115,27 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 	return out, nil
 }
 
+// vectorSize is the number of rows that DuckDB reads and passes on together, its
+// STANDARD_VECTOR_SIZE. A filter keeps fewer of them, and passes on the rest
+// together. Where it keeps 64 or fewer, DuckDB holds them back and passes them
+// on with those of the next blocks, up to vectorSize rows (CachingPhysicalOperator
+// in src/execution/physical_operator.cpp of DuckDB 2.0.1), which quern does not
+// follow: of 9,000 rows, a WHERE that keeps 66, 63, 63, 63 and 24 rows of the
+// five blocks passes them on to DuckDB's sum in two blocks, of 66 and 213
+// (measured). DuckDB holds none back where the filter passes on a column of a
+// type that CanCacheType refuses, such as a LIST: with count(tags) in the
+// select list, quern gives DuckDB's sum (measured).
+const vectorSize = 2048
+
 // aggCall is a call of an aggregate, compiled.
 type aggCall struct {
 	plan   *plan.AggCall
 	args   []evaluator
 	filter evaluator
 	order  []evaluator
+	// repeat says that the call gives its accumulator, a fn.Repeater, the rows of
+	// each block of vectorSize rows of the input at once (aggregate).
+	repeat bool
 }
 
 // aggState is what a call keeps for one group.
@@ -129,6 +146,12 @@ type aggState struct {
 	// held are the rows of a call with an ORDER BY, which takes them once they
 	// are sorted.
 	held []heldRow
+	// pending is the number of rows of the block that a call with repeat has
+	// counted and not given to acc, block is that block, and args are the
+	// arguments of those rows.
+	pending int64
+	block   int
+	args    []value.Value
 }
 
 type heldRow struct{ args, keys []value.Value }
@@ -156,8 +179,89 @@ func (c compiler) aggCall(call *plan.AggCall) (*aggCall, error) {
 	return out, nil
 }
 
-// step gives a row of the group to the call.
-func (a *aggCall) step(s *aggState, row []value.Value) error {
+// repeats reports that DuckDB takes the rows of the call that a block of its
+// input holds at once, where it has no GROUP BY: the call has no DISTINCT and no
+// ORDER BY, and DuckDB has its arguments as constants (constantIn). sum then
+// adds a DOUBLE times the number of the rows that FILTER keeps in the block
+// (ExecuteUnaryClusteredConstantOpt in
+// src/include/duckdb/common/vector_operations/aggregate_executor.hpp of DuckDB
+// 2.0.1). So does avg, which DuckDB computes as sum / count, but not with FILTER
+// (AvgRewriteRule in src/optimizer/aggregate_function_rewriter.cpp): avg itself
+// adds the value once for each row. With GROUP BY, sum does that too in a block
+// of fewer than 128 rows. In a larger one, DuckDB may take a run of the rows of
+// one group at once, as its hash table decides (ClusteredAggrState::TryBuild in
+// src/common/clustered_aggregate.cpp), which quern does not follow.
+func (a *aggCall) repeats(in plan.Node) bool {
+	switch {
+	case a.plan.Distinct || len(a.plan.OrderBy) > 0:
+		return false
+	case a.plan.Filter != nil && a.plan.Func.Name == "avg":
+		return false
+	case slices.ContainsFunc(a.plan.Args, func(e plan.Expr) bool { return !constantIn(e, in) }):
+		return false
+	}
+	_, ok := a.plan.Impl.Aggregate().(fn.Repeater)
+	return ok
+}
+
+// constantIn reports that DuckDB has e as a constant over the rows of in: e
+// reads no column (foldable), or only columns that are constants there
+// (constantColumns).
+func constantIn(e plan.Expr, in plan.Node) bool {
+	var cols []bool
+	read := false
+	return readsOnly(e, func(c *plan.Column) bool {
+		if !read {
+			cols, read = constantColumns(in), true
+		}
+		return c.Index < len(cols) && cols[c.Index]
+	})
+}
+
+// constantColumns reports for each column of the rows of n whether DuckDB has
+// it as a constant: a column of the select list of a query in FROM or of WITH
+// that is a constant over the rows below that list, in a query without DISTINCT
+// and ORDER BY. DuckDB computes the list above the rest of the query but those
+// two and LIMIT, and LIMIT, OFFSET and the WHERE of the outer query pass the
+// constant on, while DISTINCT and ORDER BY make a value for each row of it
+// (measured with DuckDB 2.0.1, with one thread for DISTINCT: with more, its
+// answer over DISTINCT changed from one run to the next). A column of the input,
+// of the groups or of an unnest of FROM is none, and nil is none at all. Past an
+// unnest of FROM of the outer query, DuckDB still has such a column as a constant
+// where no WHERE reads the element and the join is not LEFT, which this does not
+// follow.
+func constantColumns(n plan.Node) []bool {
+	switch n := n.(type) {
+	case *plan.Scan:
+		if n.From == nil {
+			return nil
+		}
+		return constantColumns(n.From)
+	case *plan.Filter:
+		return constantColumns(n.Input)
+	case *plan.Limit:
+		return constantColumns(n.Input)
+	case *plan.Project:
+		below := n.Input
+		if limit, ok := below.(*plan.Limit); ok {
+			below = limit.Input
+		}
+		switch below.(type) {
+		case *plan.Sort, *plan.DistinctRows:
+			return nil
+		}
+		out := make([]bool, len(n.Items))
+		for i, item := range n.Items {
+			out[i] = constantIn(item.Expr, n.Input)
+		}
+		return out
+	}
+	return nil
+}
+
+// step gives a row of the group to the call. block is the block of vectorSize
+// rows of the input that the row is in.
+func (a *aggCall) step(s *aggState, row []value.Value, block int) error {
 	counts := true
 	if a.filter != nil {
 		v, err := a.filter(row)
@@ -201,11 +305,27 @@ func (a *aggCall) step(s *aggState, row []value.Value) error {
 		s.held = append(s.held, heldRow{args: args, keys: keys})
 		return nil
 	}
+	if a.repeat {
+		if s.block != block {
+			a.flush(s)
+		}
+		s.pending, s.block, s.args = s.pending+1, block, args
+		return nil
+	}
 	return a.located(s.acc.Step(args))
+}
+
+// flush gives the rows that a call with repeat has counted to its accumulator.
+func (a *aggCall) flush(s *aggState) {
+	if s.pending > 0 {
+		s.acc.(fn.Repeater).Repeat(s.args, s.pending)
+		s.pending = 0
+	}
 }
 
 // result returns what the call is for the group.
 func (a *aggCall) result(s *aggState) (value.Value, error) {
+	a.flush(s)
 	if len(a.order) > 0 {
 		slices.SortStableFunc(s.held, func(x, y heldRow) int {
 			for i, key := range a.plan.OrderBy {

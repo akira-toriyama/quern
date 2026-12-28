@@ -123,6 +123,11 @@ type run struct {
 	in     value.Table
 	source value.Table
 	base   []int
+	// blocks has the place of each row of in among the rows that DuckDB passes
+	// on in blocks of vectorSize (aggregate.go), where a query in FROM made in:
+	// the place of the row of that query among the rows of its own FROM. It is
+	// nil where the place of a row in in is its place (place).
+	blocks []int
 	// of is what a message calls the rows that base counts in: "the input", or
 	// the name of a query in FROM whose rows came from no single row of the input,
 	// as the groups of a GROUP BY do. base is then nil, and a row has its number

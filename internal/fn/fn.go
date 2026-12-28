@@ -289,6 +289,17 @@ type Accumulator interface {
 	Result() (value.Value, error)
 }
 
+// Repeater is an Accumulator that takes the same arguments for several rows at
+// once, as DuckDB takes a value that reads no column: once for each block of rows
+// that it passes on together. For a sum of DOUBLE it adds the value times the
+// number of rows, which rounds otherwise than adding it once for each row. The
+// caller calls Repeat only where DuckDB does, and Step everywhere else. Repeat
+// cannot fail.
+type Repeater interface {
+	Accumulator
+	Repeat(args []value.Value, n int64)
+}
+
 // Table is a set of functions, looked up by name.
 type Table struct {
 	groups     []Group
