@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/fn"
@@ -234,12 +235,12 @@ type drops struct {
 	found []*test
 	ends  []int
 	key   []byte
-	// written are the texts of what the query groups by, but for its columns, where
-	// the condition is a side of HAVING that reads the groups. Such a side writes a
+	// written are what the query groups by, but for its columns, where the
+	// condition is a side of HAVING that reads the groups. Such a side writes a
 	// group again to read it, as in `group by x <= 1 having x <= 1`, and a rewrite
 	// that changes the inside of one no longer reads the group: the binder refuses
 	// x there. A fix keeps each of them whole.
-	written []string
+	written []plan.Expr
 }
 
 // lost are dropped rows that count. A change of any one of the tests in keeps,
@@ -358,7 +359,7 @@ type fix struct {
 // test: its text is in the select list, where other parts can use it too.
 func (d *drops) part(e plan.Expr, at diag.Span, own bool, where spot) (*part, error) {
 	p := &part{at: at, spot: where}
-	group := own && slices.Contains(d.written, d.c.text(at))
+	group := own && d.c.isWritten(e, d.written)
 	var err error
 	switch e := e.(type) {
 	case *plan.Not:
@@ -953,14 +954,14 @@ func (d *drops) writtenIn(t *test) []diag.Span {
 	return d.c.groupsIn(t.expr, d.written)
 }
 
-// writtenGroups returns the texts of what the query groups by that a side of
-// HAVING writes again to read it, and that a change inside would no longer let it
-// read: `group by x <= 1 having x <= 1` (drops.written). They are all groups but
-// the columns, and but those that read only groups: a rewrite inside such a group
-// still reads groups, as `coalesce(x, 0) <= 1` in `group by x, y, x <= 1 or y > 3
-// having x <= 1 or y > 3` does.
-func (c compiler) writtenGroups(groups []plan.Expr) []string {
-	var out []string
+// writtenGroups returns what the query groups by that a side of HAVING writes
+// again to read it, and that a change inside would no longer let it read: `group
+// by x <= 1 having x <= 1` (drops.written). They are all groups but the columns,
+// and but those that read only groups: a rewrite inside such a group still reads
+// groups, as `coalesce(x, 0) <= 1` in `group by x, y, x <= 1 or y > 3 having x <=
+// 1 or y > 3` does.
+func (c compiler) writtenGroups(groups []plan.Expr) []plan.Expr {
+	var out []plan.Expr
 	for _, g := range groups {
 		if c.isNamed(g) || isPlaceOfInput(g) {
 			continue
@@ -968,8 +969,8 @@ func (c compiler) writtenGroups(groups []plan.Expr) []string {
 		if kids := operands(g); len(kids) > 0 && !slices.ContainsFunc(kids, func(x plan.Expr) bool { return !c.readsGroups(x, groups) }) {
 			continue
 		}
-		if text := c.text(g.Pos()); text != "" {
-			out = append(out, text)
+		if c.text(g.Pos()) != "" {
+			out = append(out, g)
 		}
 	}
 	return out
@@ -977,7 +978,7 @@ func (c compiler) writtenGroups(groups []plan.Expr) []string {
 
 // groupsIn returns where e has one of the groups of written (writtenGroups). It
 // does not look inside one.
-func (c compiler) groupsIn(e plan.Expr, written []string) []diag.Span {
+func (c compiler) groupsIn(e plan.Expr, written []plan.Expr) []diag.Span {
 	if len(written) == 0 {
 		return nil
 	}
@@ -987,7 +988,7 @@ func (c compiler) groupsIn(e plan.Expr, written []string) []diag.Span {
 		at, named := c.pos(e)
 		switch {
 		case named:
-		case !isPlaceOfInput(e) && slices.Contains(written, c.text(at)):
+		case c.isWritten(e, written):
 			out = append(out, at)
 		default:
 			for _, x := range operands(e) {
@@ -997,6 +998,121 @@ func (c compiler) groupsIn(e plan.Expr, written []string) []diag.Span {
 	}
 	look(e)
 	return out
+}
+
+// isWritten reports whether e is one of the groups of written (writtenGroups), as
+// the binder reads it (sameGroup). A column of a query in FROM is none: the query
+// writes its name, and not its expression (pos).
+func (c compiler) isWritten(e plan.Expr, written []plan.Expr) bool {
+	return !c.isNamed(e) && !isPlaceOfInput(e) && slices.ContainsFunc(written, func(g plan.Expr) bool { return c.sameGroup(e, g) })
+}
+
+// sameGroup reports whether x and y are written as the same expression, as the
+// binder compares an expression above the groups with an entry of GROUP BY (same
+// in internal/bind/group.go): the same operators and functions over the same
+// columns and constants, whatever the space between them and the case of the
+// names and the keywords. So `wf  =  'CI'` and `WF = 'CI'` are the group `wf =
+// 'CI'`, and `wf = 'ci'` is not.
+//
+// It takes for the same all that the binder does, and a few more that the plan
+// does not tell apart, such as `x in xs` and `list_contains(xs, x)`. A conversion
+// that the query does not write is no part of either: it is not in the syntax
+// tree.
+func (c compiler) sameGroup(x, y plan.Expr) bool {
+	x, y = c.unconverted(x), c.unconverted(y)
+	if c.isNamed(x) || c.isNamed(y) || isPlaceOfInput(x) || isPlaceOfInput(y) {
+		return c.samePlace(x, y)
+	}
+	same := func(x, y plan.Expr) bool { return x == nil && y == nil || x != nil && y != nil && c.sameGroup(x, y) }
+	switch x := x.(type) {
+	case *plan.Const:
+		y, ok := y.(*plan.Const)
+		return ok && c.sameLiteral(x, y)
+	case *plan.Field:
+		y, ok := y.(*plan.Field)
+		return ok && x.Index == y.Index && value.EqualName(x.Name, y.Name) && same(x.X, y.X)
+	case *plan.Element:
+		y, ok := y.(*plan.Element)
+		return ok && same(x.X, y.X) && same(x.Index, y.Index)
+	case *plan.Slice:
+		y, ok := y.(*plan.Slice)
+		return ok && same(x.X, y.X) && same(x.Begin, y.Begin) && same(x.End, y.End)
+	case *plan.Cast:
+		y, ok := y.(*plan.Cast)
+		return ok && x.Try == y.Try && x.To.String() == y.To.String() && same(x.X, y.X)
+	case *plan.Compare:
+		y, ok := y.(*plan.Compare)
+		return ok && x.Op == y.Op && same(x.Left, y.Left) && same(x.Right, y.Right)
+	case *plan.Logic:
+		// A run of ANDs or of ORs is the list of its sides, however parentheses group
+		// them (sidesOf in internal/bind/group.go).
+		y, ok := y.(*plan.Logic)
+		return ok && x.Op == y.Op && slices.EqualFunc(chain(x, x.Op), chain(y, y.Op), same)
+	case *plan.Not:
+		y, ok := y.(*plan.Not)
+		return ok && same(x.X, y.X)
+	case *plan.IsNull:
+		y, ok := y.(*plan.IsNull)
+		return ok && x.Negated == y.Negated && same(x.X, y.X)
+	case *plan.IsBool:
+		y, ok := y.(*plan.IsBool)
+		return ok && x.Negated == y.Negated && x.Value == y.Value && same(x.X, y.X)
+	case *plan.In:
+		y, ok := y.(*plan.In)
+		return ok && x.Negated == y.Negated && same(x.X, y.X) && slices.EqualFunc(x.List, y.List, same)
+	case *plan.EqualsAny:
+		y, ok := y.(*plan.EqualsAny)
+		return ok && same(x.X, y.X) && same(x.List, y.List)
+	case *plan.Like:
+		y, ok := y.(*plan.Like)
+		return ok && x.Negated == y.Negated && x.IgnoreCase == y.IgnoreCase && same(x.X, y.X) && same(x.Pattern, y.Pattern) && same(x.Escape, y.Escape)
+	case *plan.Call:
+		// A function has one Func for each of its names (fn.Func).
+		y, ok := y.(*plan.Call)
+		return ok && x.Func == y.Func && slices.EqualFunc(x.Args, y.Args, same)
+	case *plan.Lambda:
+		y, ok := y.(*plan.Lambda)
+		return ok && same(x.Body, y.Body)
+	case *plan.Param:
+		y, ok := y.(*plan.Param)
+		return ok && x.Up == y.Up && x.Place == y.Place && value.EqualName(x.Name, y.Name)
+	}
+	return false
+}
+
+// unconverted returns e without the conversions around it that the query does not
+// write (plan.Cast.Implicit). One that the query has a name for is a column to it
+// (pos), and stays.
+func (c compiler) unconverted(e plan.Expr) plan.Expr {
+	for {
+		cast, ok := e.(*plan.Cast)
+		if !ok || !cast.Implicit || c.isNamed(cast) {
+			return e
+		}
+		e = cast.X
+	}
+}
+
+// sameLiteral reports whether two constants are written as the same literal
+// (ast.Literal): a number as the same token, with its signs, a quoted text as the
+// same text, and true, false and NULL in any case. The space between a sign and
+// its number, and parentheses around the number, are no part of it.
+func (c compiler) sameLiteral(x, y *plan.Const) bool {
+	a, b := c.text(x.Span), c.text(y.Span)
+	return a != "" && b != "" && literalForm(a) == literalForm(b)
+}
+
+// literalForm is the text of a literal without what sameLiteral leaves out.
+func literalForm(text string) string {
+	if strings.ContainsAny(text, `'"`) {
+		return text
+	}
+	return strings.ToLower(strings.Map(func(r rune) rune {
+		if r == '(' || r == ')' || unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, text))
 }
 
 // changesGroup reports whether text in the place of at changes one of the groups
@@ -1015,9 +1131,8 @@ func (c compiler) changesGroup(at diag.Span, text string, groups []diag.Span) bo
 // same item of the query in FROM: to the binder, `s.k2` is no group of `group by
 // s.k`, though samePlace takes it for the same value.
 func (c compiler) readsGroups(e plan.Expr, groups []plan.Expr) bool {
-	at, named := c.pos(e)
 	switch {
-	case named:
+	case c.isNamed(e):
 		return slices.ContainsFunc(groups, func(g plan.Expr) bool { return c.isNamed(g) && g.Pos() == e.Pos() })
 	case isPlaceOfInput(e):
 		// A field of a group is one too, as to the binder: `a.b` of `group by a`.
@@ -1027,9 +1142,7 @@ func (c compiler) readsGroups(e plan.Expr, groups []plan.Expr) bool {
 	if _, ok := e.(*plan.Const); ok {
 		return true
 	}
-	if text := c.text(at); text != "" && slices.ContainsFunc(groups, func(g plan.Expr) bool {
-		return !c.isNamed(g) && !isPlaceOfInput(g) && c.text(g.Pos()) == text
-	}) {
+	if slices.ContainsFunc(groups, func(g plan.Expr) bool { return !c.isNamed(g) && !isPlaceOfInput(g) && c.sameGroup(e, g) }) {
 		return true
 	}
 	kids := operands(e)

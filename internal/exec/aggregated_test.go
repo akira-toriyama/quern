@@ -108,6 +108,16 @@ func TestAggregated_HavingWritesAGroupAgain(t *testing.T) {
 			"wf = 'CI' or lane = 'redy'", "No row matches wf = 'CI' or lane = 'redy'. wf has 2 values: 'ci' (2 rows), 'lint' (2). lane has 2 values: 'ready' (2 rows), 'done' (1), and is NULL in 1 row. 'ci' differs from 'CI' only in upper and lower case.",
 			[]string{"ci", "ready"}, "wf = 'CI' or lane = 'ready'",
 		}}},
+		// The group is found as the binder finds it, by its expression, whatever the
+		// space in it and the case of its names.
+		{groupRows, "select count(*) as c from stdin group by lane, wf = 'CI' having wf  =  'CI' or lane = 'redy'", []warning{{
+			"wf  =  'CI' or lane = 'redy'", "No row matches wf  =  'CI' or lane = 'redy'. wf has 2 values: 'ci' (2 rows), 'lint' (2). lane has 2 values: 'ready' (2 rows), 'done' (1), and is NULL in 1 row. 'ci' differs from 'CI' only in upper and lower case.",
+			[]string{"ci", "ready"}, "wf  =  'CI' or lane = 'ready'",
+		}}},
+		{groupRows, "select count(*) as c from stdin group by lane, wf = 'CI' having WF = 'CI' or lane = 'redy'", []warning{{
+			"WF = 'CI' or lane = 'redy'", "No row matches WF = 'CI' or lane = 'redy'. WF has 2 values: 'ci' (2 rows), 'lint' (2). lane has 2 values: 'ready' (2 rows), 'done' (1), and is NULL in 1 row. 'ci' differs from 'CI' only in upper and lower case.",
+			[]string{"ci", "ready"}, "WF = 'CI' or lane = 'ready'",
+		}}},
 		{groupRows, "select count(*) as c from stdin group by wf, wf like '%I%' having wf like '%I%'", []warning{{
 			"wf like '%I%'", "No row matches wf like '%I%'. wf has 2 values: 'ci' (2 rows), 'lint' (2). Without regard to upper and lower case, it matches 4 rows.", nil, "wf ilike '%I%'",
 		}}},
