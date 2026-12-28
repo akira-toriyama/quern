@@ -1778,6 +1778,284 @@
     "error": "conversion"
   },
   {
+    "name": "the-outer-where-goes-through-a-query-that-only-selects",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select * from (select id, v, (select e from unnest(marks) as s(e)) as k from stdin) as a) as t where v = 1",
+    "expect": "same"
+  },
+  {
+    "name": "having-on-a-key-goes-through-a-query-that-only-selects",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select * from (select id, v, (select e from unnest(marks) as s(e)) as k from stdin) as a) as t group by v having v = 1",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-and-having-on-a-key-go-through-a-query-that-only-selects",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v, count(*) as c from (select * from (select id, v, (select e from unnest(marks) as s(e)) as k from stdin) as a) as t where id = 1 group by v having v = 1",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-goes-through-a-query-that-renames-columns",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select x, y from (select v as x, k as y from (select id, v, (select e from unnest(marks) as s(e)) as k from stdin) as a) as t where x = 1",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-goes-through-two-queries-that-only-select",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select * from (select id, v, k from (select id, v, (select e from unnest(marks) as s(e)) as k from stdin) as a) as m) as t where v = 1",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-goes-through-queries-of-with-that-only-select",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "with a as (select id, v, (select e from unnest(marks) as s(e)) as k from stdin), m as (select * from a) select v, k from m where v = 1",
+    "expect": "same"
+  },
+  {
+    "name": "a-cast-in-a-query-that-only-selects-goes-after-the-outer-where",
+    "input": [
+      {
+        "id": 1,
+        "n": "5",
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "n": "x",
+        "marks": [
+          "5",
+          "6"
+        ]
+      },
+      {
+        "id": 3,
+        "n": "7",
+        "marks": []
+      }
+    ],
+    "sql": "select y from (select n::bigint as y, id, k from (select id, n, (select e from unnest(marks) as s(e)) as k from stdin) as a) as t where id <> 2 order by y",
+    "expect": "same"
+  },
+  {
+    "name": "a-query-inside-gives-two-rows-through-a-query-that-only-selects-where-the-outer-where-keeps-the-row",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select * from (select id, v, (select e from unnest(marks) as s(e)) as k from stdin) as a) as t where v = 2",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "a-query-inside-gives-two-rows-through-a-query-that-cuts-its-rows",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select * from (select id, v, (select e from unnest(marks) as s(e)) as k from stdin) as a limit 5) as t where v = 1",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "a-query-inside-gives-two-rows-through-a-query-with-a-query-inside-its-list",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v, k2 from (select v, (select count(*) from unnest(marks) as s(e)) as k2 from (select id, v, marks, (select e from unnest(marks) as s(e)) as k from stdin) as a) as t where v = 1",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "a-query-inside-gives-two-rows-through-a-query-with-an-unread-query-inside-its-list",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select * from (select *, (select count(*) from unnest(marks) as s(e)) as k2 from (select id, v, marks, (select e from unnest(marks) as s(e)) as k from stdin) as a) as m) as t where v = 1",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "an-unread-aggregate-below-a-query-that-only-selects",
+    "input": [
+      {
+        "id": 1,
+        "n": "5",
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "n": "x",
+        "marks": [
+          "5",
+          "6"
+        ]
+      },
+      {
+        "id": 3,
+        "n": "7",
+        "marks": []
+      }
+    ],
+    "sql": "select id from (select * from (select id, sum(n::bigint) as t from stdin group by id) as a) as m order by id",
+    "expect": "same"
+  },
+  {
     "name": "an-unread-exists-inside-a-query-in-from",
     "input": [
       {
