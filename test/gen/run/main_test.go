@@ -74,6 +74,7 @@ func TestRun_RefusesWhatItCannotPrint(t *testing.T) {
 		{"another word", []string{"-n", "3", "cases"}, `"cases" is no flag`},
 		{"another value", []string{"-print=json"}, "-print=sql the SQL alone"},
 		{"a list", []string{"-queries", "list.json", "-print=sql"}, "-print"},
+		{"the rules of a list", []string{"-queries", "list.json", "-rules"}, "-rules"},
 	} {
 		var out, errs bytes.Buffer
 		if code := run(c.args, &out, &errs); code != 2 || out.Len() > 0 || !strings.Contains(errs.String(), c.want) {
@@ -114,5 +115,23 @@ func TestRun_ZoneOfAList(t *testing.T) {
 	errs.Reset()
 	if o, ok := parse([]string{"-queries", "list.json", "-zone", "UTC"}, &errs); !ok || o.plan.Zone != "UTC" {
 		t.Errorf("-zone UTC: zone %q, %t, %q; want UTC", o.plan.Zone, ok, errs.String())
+	}
+}
+
+// -rules asks Run for the rule of each case that a listed difference lets stop.
+// The program does not ask for it otherwise, so that the report stays as it was.
+func TestParse_Rules(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want bool
+	}{
+		{nil, false},
+		{[]string{"-rules"}, true},
+		{[]string{"-n", "10", "-rules=false"}, false},
+	} {
+		var errs bytes.Buffer
+		if o, ok := parse(c.args, &errs); !ok || o.plan.Rules != c.want {
+			t.Errorf("%q: rules %t, %t, %q; want %t", c.args, o.plan.Rules, ok, errs.String(), c.want)
+		}
 	}
 }

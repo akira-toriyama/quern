@@ -7,6 +7,7 @@
 //	go run ./test/gen/run -seed 7 -from 4711 -n 1 -print   # its input and SQL
 //	go run ./test/gen/run -print=sql | grep -c 'group by'  # the SQL alone, a line for each case
 //	go run ./test/gen/run -stops 5                     # and 5 that stop quern alone
+//	go run ./test/gen/run -rules | grep 'by twice'     # the cases of the rule twice
 //	go run ./test/gen/run -zone America/New_York       # in another time zone
 //	go run ./test/gen/run -queries list.json           # the queries of a list
 //	go run ./test/gen/run -queries list.json -zone UTC # in another time zone
@@ -132,6 +133,21 @@
 //   - "stops in quern alone" if only quern stops in any other form. That is no
 //     failure: quern gave no wrong answer. The report counts these cases by the
 //     form of the conversion.
+//
+// The report counts the listed differences of such cases by their ids, as
+// "listed as D-029". With -rules, it counts them by the rule that found the id
+// too, as "listed as D-029 by innerAnd", and prints every such case at the end,
+// in the order of their numbers: the rule, which of the two stopped, the form of
+// the conversion as Failing names it, the SQL, the SQL for DuckDB if it is
+// another, and the input. The rules are the names in the comment of listedStop.
+//
+//	case 251 of seed 1: listed as D-029 by andText, DuckDB alone stops: of a column
+//	  sql    from stdin … where exists (…) and 'say "hi"' = any(value) …
+//	  duckdb from stdin … where exists (select * from unnest([]) …) and …
+//	  input  [{"id":1,…}]
+//
+// A case at which only DuckDB stops and that no rule counts is "to fix", and is
+// printed with the failures.
 //
 // Partition and Dropped leave such a query out.
 //
@@ -301,7 +317,19 @@
 // and the first that stop in quern alone, one of each form first: ten of each,
 // unless -shrink or -stops says how many. It prints them as they are in the list
 // and with their number in it, from 0 as in jq's .[n]. It does not make them
-// smaller.
+// smaller. The problem of a query whose rows differ has only the rows that differ,
+// as "only DuckDB" and "only quern". So where both answered, the program prints
+// both whole results after the query, in the form of compare.TableText: a line
+// for the columns, and one for each row, up to 50 of them, with how many more
+// there are:
+//
+//	DuckDB answers 3 rows:
+//	  ["id"]
+//	  ["1"]
+//	  ["3"]
+//	  ["4"]
+//	quern answers 3 rows:
+//	  …
 //
 // # What it does not make
 //

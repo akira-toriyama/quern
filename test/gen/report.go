@@ -26,6 +26,10 @@ type Plan struct {
 	// Zone is the time zone in which DuckDB runs the queries, or "" for
 	// oracle.Zone. The engine has to run quern in the same one.
 	Zone string
+	// Rules says that Run prints each case at which only one of the two stopped to
+	// convert and that listedStop counts as a listed difference, with the rule that
+	// counted it, and counts these cases by the rule.
+	Rules bool
 }
 
 // Report is what Run counted.
@@ -43,6 +47,9 @@ type Report struct {
 	// Planted counts the cases with a conversion that fails where neither of the
 	// two has to compute it, by its form and by which of the two stopped.
 	Planted map[string]int
+	// Rules counts the cases of Ruled by the listed difference and the rule of
+	// listedStop that counted it.
+	Rules map[string]int
 	// Partitions is how many cases Partition ran on, Warnings how many warnings
 	// Dropped checked, and Unnests how many Unnested checked.
 	Partitions, Warnings, Unnests int
@@ -51,8 +58,10 @@ type Report struct {
 	WrongPartitions, WrongWarnings, WrongUnnests int
 	// Failures describe the first cases that failed, and the first queries of a
 	// list that are CutTies, in the order of their numbers, and Stopped the first
-	// that stop in quern alone.
-	Failures, Stopped []string
+	// that stop in quern alone. Ruled describes, if Plan.Rules is set, every case
+	// at which only one of the two stopped to convert and that a listed difference
+	// lets stop.
+	Failures, Stopped, Ruled []string
 
 	// list says that the queries came from a list, which has no Partition and no
 	// Dropped.
@@ -60,7 +69,7 @@ type Report struct {
 }
 
 func newReport() *Report {
-	return &Report{Kinds: map[string]int{}, Problems: map[string]int{}, Stops: map[string]int{}, Planted: map[string]int{}}
+	return &Report{Kinds: map[string]int{}, Problems: map[string]int{}, Stops: map[string]int{}, Planted: map[string]int{}, Rules: map[string]int{}}
 }
 
 // Failed reports that a case showed a mistake in quern or in this package.
@@ -89,13 +98,16 @@ func (r *Report) Write(w io.Writer) {
 	for _, form := range slices.Sorted(maps.Keys(r.Stops)) {
 		fmt.Fprintf(w, "%7d x %s\n", r.Stops[form], form)
 	}
+	for _, rule := range slices.Sorted(maps.Keys(r.Rules)) {
+		fmt.Fprintf(w, "%7d x %s\n", r.Rules[rule], rule)
+	}
 	for _, form := range slices.Sorted(maps.Keys(r.Planted)) {
 		fmt.Fprintf(w, "%7d x a conversion in %s\n", r.Planted[form], form)
 	}
 	for _, problem := range slices.SortedFunc(maps.Keys(r.Problems), func(a, b string) int { return r.Problems[b] - r.Problems[a] }) {
 		fmt.Fprintf(w, "%7d x %s\n", r.Problems[problem], problem)
 	}
-	for _, text := range slices.Concat(r.Failures, r.Stopped) {
+	for _, text := range slices.Concat(r.Failures, r.Stopped, r.Ruled) {
 		fmt.Fprintf(w, "\n%s\n", text)
 	}
 }
@@ -111,7 +123,7 @@ type failure struct {
 // Run makes the cases of the plan and checks them all.
 func Run(ctx context.Context, db *oracle.DuckDB, engine Engine, plan Plan) (*Report, error) {
 	report := newReport()
-	var failures, stopped []failure
+	var failures, stopped, ruled []failure
 	var mu sync.Mutex
 	err := inParts(ctx, plan.From, plan.From+plan.Count, func(ctx context.Context, start, end int) error {
 		var cases []*Case
@@ -120,7 +132,7 @@ func Run(ctx context.Context, db *oracle.DuckDB, engine Engine, plan Plan) (*Rep
 			c.zone = plan.Zone
 			cases = append(cases, c)
 		}
-		part, bad, stops, err := check(ctx, db, engine, cases)
+		part, bad, stops, allowed, err := check(ctx, db, engine, cases)
 		if err != nil {
 			return err
 		}
@@ -129,6 +141,9 @@ func Run(ctx context.Context, db *oracle.DuckDB, engine Engine, plan Plan) (*Rep
 		report.add(part)
 		failures = append(failures, bad...)
 		stopped = append(stopped, stops...)
+		if plan.Rules {
+			ruled = append(ruled, allowed...)
+		}
 		return nil
 	})
 	if err != nil {
@@ -147,6 +162,11 @@ func Run(ctx context.Context, db *oracle.DuckDB, engine Engine, plan Plan) (*Rep
 	slices.SortFunc(stopped, byNumber)
 	for _, f := range firstOfEach(stopped, plan.Stops, func(f failure) string { return f.c.Failing() }) {
 		report.Stopped = append(report.Stopped, f.describeStop(engine))
+	}
+	slices.SortFunc(ruled, byNumber)
+	for _, f := range ruled {
+		report.Rules["listed as "+f.verdict.Stop+" by "+f.verdict.Rule]++
+		report.Ruled = append(report.Ruled, f.describeRule())
 	}
 	return report, nil
 }
@@ -221,15 +241,15 @@ func (r *Report) add(other *Report) {
 	r.WrongUnnests += other.WrongUnnests
 }
 
-// check returns what it counted, the cases that failed and those that stop in
-// quern alone.
-func check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case) (*Report, []failure, []failure, error) {
+// check returns what it counted, the cases that failed, those that stop in quern
+// alone, and those at which only one of the two stops to convert where a listed
+// difference lets it.
+func check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case) (_ *Report, failures, stopped, ruled []failure, _ error) {
 	verdicts, err := Check(ctx, db, engine, cases)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	report := newReport()
-	var failures, stopped []failure
 	for i, c := range cases {
 		v := verdicts[i]
 		report.count(v)
@@ -256,6 +276,7 @@ func check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case)
 		}
 		if v.Stop != "" {
 			report.Stops["listed as "+v.Stop]++
+			ruled = append(ruled, failure{c: c, verdict: v})
 			continue
 		}
 		problem, ran := Partition(engine, c)
@@ -279,7 +300,7 @@ func check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case)
 			failures = append(failures, failure{c: c, problem: problem})
 		}
 	}
-	return report, failures, stopped, nil
+	return report, failures, stopped, ruled, nil
 }
 
 // firstOfEach returns up to n of the items, first one of each key, and then the
@@ -311,6 +332,24 @@ func (f failure) describeStop(engine Engine) string {
 	got, _ := engine(strings.NewReader(c.Input()), c.SQL())
 	said, _, _ := strings.Cut(got.Stderr, "\n")
 	return fmt.Sprintf("case %d of seed %d: %s at %s: %s\n  sql    %s\n  input  %s\n", c.Index, c.Seed, f.verdict.Class, c.Failing(), said, c.SQL(), c.Input())
+}
+
+// describeRule says which of the two alone stopped to convert, the listed
+// difference that lets it and the rule of listedStop that found that, and how to
+// repeat it. quern has the kind of its error if it stopped.
+func (f failure) describeRule() string {
+	c, v := f.c, f.verdict
+	who := "DuckDB"
+	if v.Kind != "" {
+		who = "quern"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "case %d of seed %d: listed as %s by %s, %s alone stops: %s\n  sql    %s\n", c.Index, c.Seed, v.Stop, v.Rule, who, c.Failing(), c.SQL())
+	if sql := c.DuckDB(); sql != c.SQL() {
+		fmt.Fprintf(&b, "  duckdb %s\n", sql)
+	}
+	fmt.Fprintf(&b, "  input  %s\n", c.Input())
+	return b.String()
 }
 
 // describe makes the case smaller and says how to repeat it.

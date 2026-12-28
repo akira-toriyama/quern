@@ -160,21 +160,23 @@ func (q *Query) expect() expectation {
 	if q.Error != "" {
 		e.stops = q.differs
 	}
-	e.listedStop = func(quern bool) string {
+	e.listedStop = func(quern bool) (string, string) {
 		if quern && q.differs == "D-038" || !quern && q.differs == "D-029" {
-			return q.differs
+			return q.differs, ""
 		}
-		return ""
+		return "", ""
 	}
 	return e
 }
 
-// listed is a query of a list that failed, that is CutTies or that stopped in
-// quern alone.
+// listed is a query of a list with what became of it.
 type listed struct {
 	at      int
 	q       *Query
 	verdict Verdict
+	// right is the result of DuckDB, and got what quern did.
+	right *oracle.Result
+	got   *compare.Output
 	// said is the first line of quern's error, or "".
 	said string
 }
@@ -195,22 +197,22 @@ func RunQueries(ctx context.Context, db *oracle.DuckDB, engine Engine, queries [
 	var bad, stopped []listed
 	var mu sync.Mutex
 	err := inParts(ctx, 0, len(queries), func(ctx context.Context, start, end int) error {
-		verdicts, err := CheckQueries(ctx, db, engine, queries[start:end], plan.Zone)
+		checked, err := checkQueries(ctx, db, engine, queries[start:end], plan.Zone)
 		if err != nil {
 			return err
 		}
 		mu.Lock()
 		defer mu.Unlock()
-		for i, v := range verdicts {
+		for _, l := range checked {
+			v := l.verdict
+			l.at += start
 			report.count(v)
-			l := listed{at: start + i, q: queries[start+i], verdict: v}
 			switch {
 			case v.Class == ToFix || v.Class == Mistake || v.Class == Unsupported || v.Class == CutTies:
 				report.Problems[v.Class.name(true)+": "+v.summary()]++
 				bad = append(bad, l)
 			case v.Class == QuernStops:
-				got, _ := engine(strings.NewReader(l.q.json), l.q.SQL)
-				l.said, _, _ = strings.Cut(got.Stderr, "\n")
+				l.said, _, _ = strings.Cut(l.got.Stderr, "\n")
 				report.Stops[v.Class.String()+": "+l.key()]++
 				stopped = append(stopped, l)
 			case v.Stop != "":
@@ -238,6 +240,20 @@ func RunQueries(ctx context.Context, db *oracle.DuckDB, engine Engine, queries [
 // cases. DuckDB runs them in the time zone of this name, or in oracle.Zone if it
 // is "", and the engine has to run quern in the same one.
 func CheckQueries(ctx context.Context, db *oracle.DuckDB, engine Engine, queries []*Query, zone string) ([]Verdict, error) {
+	checked, err := checkQueries(ctx, db, engine, queries, zone)
+	if err != nil {
+		return nil, err
+	}
+	verdicts := make([]Verdict, len(checked))
+	for i, l := range checked {
+		verdicts[i] = l.verdict
+	}
+	return verdicts, nil
+}
+
+// checkQueries is CheckQueries with the results of the two, and the number of
+// each query in queries.
+func checkQueries(ctx context.Context, db *oracle.DuckDB, engine Engine, queries []*Query, zone string) ([]listed, error) {
 	asked := make([]oracle.Query, len(queries))
 	for i, q := range queries {
 		asked[i] = q.oracle()
@@ -247,13 +263,17 @@ func CheckQueries(ctx context.Context, db *oracle.DuckDB, engine Engine, queries
 	if err != nil {
 		return nil, err
 	}
-	verdicts := make([]Verdict, len(queries))
+	checked := make([]listed, len(queries))
 	for i, q := range queries {
 		got, _ := engine(strings.NewReader(q.json), q.SQL)
-		verdicts[i] = judge(q.expect(), right[i], got)
+		checked[i] = listed{at: i, q: q, verdict: judge(q.expect(), right[i], got), right: right[i], got: got}
 	}
-	return verdicts, nil
+	return checked, nil
 }
+
+// answerRows is how many rows of each of the two results describe prints, of a
+// query whose rows differ.
+const answerRows = 50
 
 // describe says what became of the query, and writes it as in the list.
 func (l listed) describe() string {
@@ -269,5 +289,37 @@ func (l listed) describe() string {
 	q.Input = q.Input.Clone()
 	_ = q.Input.Compact()
 	text, _ := json.Marshal(q)
-	return fmt.Sprintf("query %d%s: %s: %s\n  %s\n", l.at, name, l.verdict.Class.name(true), about, text)
+	described := fmt.Sprintf("query %d%s: %s: %s\n  %s\n", l.at, name, l.verdict.Class.name(true), about, text)
+	// The problem has only the rows that differ, which are easy to take for the
+	// whole result.
+	if l.right == nil || l.right.Err != "" || l.got.Kind != "" || l.got.Broken != "" {
+		return described
+	}
+	columns := make([]string, len(l.right.Columns))
+	for i, col := range l.right.Columns {
+		columns[i] = col.Name
+	}
+	rows := make([][]string, len(l.right.Rows))
+	for i, row := range l.right.Rows {
+		rows[i] = compare.Cells(row, l.right.Columns)
+	}
+	return described + answer("DuckDB", columns, rows) + answer("quern", l.got.Columns, l.got.Rows)
+}
+
+// answer writes the result of one of the two in the form of compare.TableText: a
+// line for the columns, and one for each row, up to answerRows of them.
+func answer(who string, columns []string, rows [][]string) string {
+	noun := "rows"
+	if len(rows) == 1 {
+		noun = "row"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "  %s answers %d %s:\n", who, len(rows), noun)
+	for line := range strings.Lines(compare.TableText(columns, rows[:min(len(rows), answerRows)])) {
+		b.WriteString("    " + line)
+	}
+	if more := len(rows) - answerRows; more > 0 {
+		fmt.Fprintf(&b, "    and %d more\n", more)
+	}
+	return b.String()
 }
