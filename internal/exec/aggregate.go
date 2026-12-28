@@ -122,7 +122,9 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 // in src/execution/physical_operator.cpp of DuckDB 2.0.1), which quern does not
 // follow: of 9,000 rows, a WHERE that keeps 66, 63, 63, 63 and 24 rows of the
 // five blocks passes them on to DuckDB's sum in two blocks, of 66 and 213
-// (measured).
+// (measured). DuckDB holds none back where the filter passes on a column of a
+// type that CanCacheType refuses, such as a LIST: with count(tags) in the
+// select list, quern gives DuckDB's sum (measured).
 const vectorSize = 2048
 
 // aggCall is a call of an aggregate, compiled.
