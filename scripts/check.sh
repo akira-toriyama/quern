@@ -4,7 +4,7 @@
 # unset so go honors go.mod's `toolchain` line.
 #
 # Differences from CI:
-#   + gofmt               (CI has no format step)
+#   + gofmt               (in CI it is part of golangci-lint)
 #   - go-bite             (needs a pull request's base and head)
 #   - the other OS        (CI runs Linux and macOS)
 #   - govulncheck when it is not installed: it is skipped with a line that says
