@@ -117,6 +117,11 @@ func (c *Case) Failing() string {
 //   - D-009 or D-010, only DuckDB: the conversion is in a side of HAVING that
 //     DuckDB computes before an unnest that it is given as unnest([])
 //     (havingBeforeTheEmpty). It refuses the query that quern runs.
+//   - D-009 or D-010, only DuckDB: the conversion is beside a place in a column
+//     of nulls, outside WHERE of a query with groups, DISTINCT, ORDER BY or
+//     LIMIT, and FROM ends in outer joins of unnests that DuckDB is given as
+//     unnest([]) (besideNullsAfterTheEmpty). DuckDB computes the conversion
+//     there, and quern computes no other side of such a place.
 //   - D-023, only DuckDB: the input is nested, and the conversion is in the
 //     select list of a query in FROM or of WITH. DuckDB is given a query with
 //     unnest in the place of `stdin.tasks`, and computes the list of the query
@@ -163,6 +168,8 @@ func (c *Case) listedStop(quern bool) (diff, rule string) {
 		return "D-049", "askedBesideTheSettled"
 	case !quern && q.twice():
 		return "D-049", "twice"
+	case !quern && q.besideNullsAfterTheEmpty() != nil:
+		return q.besideNullsAfterTheEmpty().call.diff, "besideNullsAfterTheEmpty"
 	case !quern:
 		if empty := q.havingBeforeTheEmpty(); empty != nil {
 			return empty.call.diff, "havingBeforeTheEmpty"
@@ -266,18 +273,118 @@ func (q *query) twice() bool {
 
 // havingBeforeTheEmpty returns the unnest of FROM before which DuckDB computes a
 // side of HAVING with a conversion that fails, or nil. The side reads keys of
-// GROUP BY alone (failsOnKeys). The unnest is one that DuckDB is given as
-// unnest([]) in a join that is not outer (emptyAfterTheLists). quern makes no row
-// there, so no group to test the side for. DuckDB computes the side for each row
-// that it makes before that unnest: those that the last unnest of a list makes,
-// or the rows of the input if there is no such unnest (measured with DuckDB 2.0.1,
-// with up to three unnests in each order and join).
+// GROUP BY alone (failsOnKeys), or keys and min or max of a value that DuckDB
+// knows to be NULL (nullInDuckDB), which it computes as the constant NULL, as
+// `min(piece[1])` in `k = 1 or (min(piece[1]) is null and 'zz'::date is null)`.
+// The unnest is one that DuckDB is given as unnest([]) in a join that is not
+// outer (emptyAfterTheLists). quern makes no row there, so no group to test the
+// side for. DuckDB computes the side for each row that it makes before that
+// unnest: those that the last unnest of a list makes, or the rows of the input
+// if there is no such unnest (measured with DuckDB 2.0.1, with up to three
+// unnests in each order and join, and of min and max with DISTINCT, FILTER and
+// ORDER BY. Of `min(piece)`, of `min(coalesce(piece[1], 'a'))`, and of count and
+// string_agg of `piece[1]`, it does not).
 func (q *query) havingBeforeTheEmpty() *opened {
 	empty := q.emptyAfterTheLists()
-	if empty == nil || len(q.group) == 0 || !slices.ContainsFunc(q.havingSides(), q.failsOnKeys) {
+	if empty == nil || len(q.group) == 0 {
+		return nil
+	}
+	null := func(n *node) bool {
+		return n.folds && n.duck == "" && n.call != nil && (n.call.name == "min" || n.call.name == "max") &&
+			slices.ContainsFunc(n.kids[:len(n.call.args)], q.nullInDuckDB)
+	}
+	if !slices.ContainsFunc(q.havingSides(), func(side *node) bool { return q.failsOnKeysBut(side, null) }) {
 		return nil
 	}
 	return empty
+}
+
+// nullInDuckDB reports that DuckDB knows n to be NULL in every row: n is a field
+// or an element of the column of an unnest of FROM that DuckDB is given as
+// unnest([]), also one below another, as piece.owner[1], or a value of one and
+// constants that is not a condition, as `try_strptime(piece[1], '%Y-%m-%d')` or
+// `piece[1]::date`. DuckDB binds such a call as the constant NULL. coalesce
+// gives a value of NULL, and so can a condition, as `piece[1] is null`.
+func (q *query) nullInDuckDB(n *node) bool {
+	switch {
+	case n.place && len(n.kids) == 1 && len(n.kids[0].kids) == 0:
+		return slices.ContainsFunc(q.from, func(u *opened) bool { return u.emptyInDuckDB() && n.kids[0].reads == u.column })
+	case n.duck != "" || n.folds || n.alias || n.reads != "" || n.subquery != nil || n.typ.kind == kBool ||
+		strings.Contains(n.form, "coalesce("):
+		return false
+	}
+	null := false
+	for _, kid := range n.kids {
+		switch {
+		case !null && q.nullInDuckDB(kid):
+			null = true
+		case !kid.fixed():
+			return false
+		}
+	}
+	return null
+}
+
+// besideNullsAfterTheEmpty returns the first of the unnests that end FROM, if a
+// conversion that fails beside a place in a column of nulls (besidePlaceOfNulls)
+// is outside WHERE of a query with groups, DISTINCT, ORDER BY or LIMIT, or nil.
+// The unnests are outer joins that DuckDB is given as unnest([]), after an
+// unnest that it is given as it is (outerEmptyAtTheEnd). DuckDB computes the
+// conversion there for each row, as of `o.done = cast('2026-02-30' as
+// date)::varchar` in `group by` beside `join unnest(tags) as u(elem) on true left
+// join unnest([]) as w(part) on true`, where `o.done` is null in every row.
+// quern computes no other side of such a place. Measured with DuckDB 2.0.1, in a
+// key, an aggregate, its FILTER, HAVING, ORDER BY, below DISTINCT and below
+// LIMIT: in WHERE and in the select list of a query without them, DuckDB does not
+// compute the conversion, and neither does it beside a column of nulls, beside a
+// comma, or where an unnest of a list follows. Why it computes the conversion is
+// not known. This is wider than DuckDB: beside an element of a list of nulls, as
+// `l[1]` of `[null]`, it does not compute the conversion either. It counts only
+// where DuckDB alone stops.
+func (q *query) besideNullsAfterTheEmpty() *opened {
+	empty := q.outerEmptyAtTheEnd()
+	if empty == nil || !q.folds() && len(q.order) == 0 && !q.orderAll && q.limit == "" {
+		return nil
+	}
+	found := false
+	note := func(n *node) bool {
+		found = found || n.fails == besidePlaceOfNulls
+		return !found
+	}
+	for _, it := range q.items {
+		if !it.star {
+			it.expr.all(note)
+		}
+	}
+	for _, k := range q.group {
+		k.expr.all(note)
+	}
+	q.having.all(note)
+	for _, o := range q.order {
+		o.expr.all(note)
+	}
+	if !found {
+		return nil
+	}
+	return empty
+}
+
+// outerEmptyAtTheEnd returns the first of the unnests of FROM that DuckDB is
+// given as unnest([]) in an outer join and that end FROM, if an unnest that DuckDB
+// is given as it is comes before them, and no unnest follows a comma, or nil. Of
+// `join unnest(tags) on true left join unnest([]) on true` it is the second. A
+// comma joins after the other joins, so of `, unnest(tags) left join unnest([])
+// on true` the left join is one of unnest(tags) alone.
+func (q *query) outerEmptyAtTheEnd() *opened {
+	end := len(q.from)
+	for end > 0 && q.from[end-1].emptyInDuckDB() && q.from[end-1].join.outer() {
+		end--
+	}
+	if end == len(q.from) || end == 0 || q.from[end-1].emptyInDuckDB() ||
+		slices.ContainsFunc(q.from, func(u *opened) bool { return u.join == comma }) {
+		return nil
+	}
+	return q.from[end]
 }
 
 // havingBeforeTheOpened reports that the query groups by an unnest of the select
@@ -296,8 +403,34 @@ func (q *query) havingBeforeTheOpened() bool {
 // failsOnKeys reports that a side of HAVING reads keys of GROUP BY alone
 // (readsKeysAlone), and holds a conversion that fails, also in the items whose
 // aliases it reads.
-func (q *query) failsOnKeys(side *node) bool {
-	return q.readsKeysAlone(side) && !q.through(side, func(n *node) bool { return n.fails == "" })
+func (q *query) failsOnKeys(side *node) bool { return q.failsOnKeysBut(side, nil) }
+
+// failsOnKeysBut is failsOnKeys of the side without the nodes for which skip is
+// true, if it is not nil: the side reads nothing and holds nothing in them.
+func (q *query) failsOnKeysBut(side *node, skip func(*node) bool) bool {
+	reads, alone, fails := false, true, false
+	var walk func(n *node)
+	walk = func(n *node) {
+		if !alone || skip != nil && skip(n) {
+			return
+		}
+		reads = reads || n.reads != "" && !n.alias
+		fails = fails || n.fails != ""
+		if n.folds || n.opens {
+			alone = false
+			return
+		}
+		if n.alias {
+			if expr := q.aliasedBy(n); expr != nil {
+				walk(expr)
+			}
+		}
+		for _, kid := range n.kids {
+			walk(kid)
+		}
+	}
+	walk(side)
+	return reads && alone && fails
 }
 
 // havingSides are the sides of HAVING that DuckDB tests as filters of their own,
