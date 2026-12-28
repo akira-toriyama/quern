@@ -61,13 +61,15 @@ import (
 // latter rows, so a value that does not convert there stops DuckDB alone in a
 // row that only those sides drop (D-049 in docs/duckdb-differences.md).
 //
-// An inner query that only selects, with no WHERE and no unnest, has the rows
-// of its own table, and DuckDB looks through it to the query below. So does
-// the plan (through): where the outer query takes the list of such a query, it
-// treats the query below as its table too, and takes or keeps the list of that
-// one in the same two ways. A query inside that list, which the query that
-// only selects had to leave there for want of a filter, then goes after the
-// outer filter.
+// An inner query that only selects, with no WHERE, no unnest and no query
+// inside its list, has the rows of its own table, and DuckDB looks through it
+// to the query below. So does the plan (through): where the outer query takes
+// the list of such a query, it treats the query below as its table too, and
+// takes or keeps the list of that one in the same two ways. A query inside that
+// list, which the query that only selects had to leave there for want of a
+// filter, then goes after the outer filter. Where the inner query has a query
+// inside its list, DuckDB computes the list below it in every row, as if the
+// outer query had no filter, and so does the plan (measured).
 
 // unnamed is the name that DuckDB gives a query in FROM without an alias.
 const unnamed = "unnamed_subquery"
@@ -308,7 +310,9 @@ func (b *binder) join(root plan.Node, in *level, scan *plan.Scan, above []*plan.
 		if len(names) > 0 {
 			scan.Names = names
 		}
-		b.through(root, in, append(slices.Clip(above), scan))
+		if inside == nil {
+			b.through(root, in, append(slices.Clip(above), scan))
+		}
 		return
 	}
 	if hasDistinct(list.Input) {
@@ -337,9 +341,10 @@ func (b *binder) join(root plan.Node, in *level, scan *plan.Scan, above []*plan.
 }
 
 // through goes on from in, whose select list root has taken, to the query
-// below it. Where in only selects, with no WHERE and no unnest below its list,
-// root now reads the rows of the table of in, and join treats that query as the
-// table of root. Where in took the list of that query already, root has taken
+// below it. join calls it only where the list of in has no query inside. Where
+// in only selects, with no WHERE and no unnest below its list, root now reads
+// the rows of the table of in, and join treats that query as the table of
+// root. Where in took the list of that query already, root has taken
 // it too, with the list of in, and goes on to the query below that one in the
 // same way. chain are the Scans from b.scan down to the one that reads the rows
 // below the list of in, each of which has the columns of the one below it.

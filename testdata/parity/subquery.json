@@ -1983,6 +1983,52 @@
     "error": "too-many-rows"
   },
   {
+    "name": "a-query-inside-gives-two-rows-through-a-query-with-a-query-inside-its-list",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v, k2 from (select v, (select count(*) from unnest(marks) as s(e)) as k2 from (select id, v, marks, (select e from unnest(marks) as s(e)) as k from stdin) as a) as t where v = 1",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "a-query-inside-gives-two-rows-through-a-query-with-an-unread-query-inside-its-list",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select * from (select *, (select count(*) from unnest(marks) as s(e)) as k2 from (select id, v, marks, (select e from unnest(marks) as s(e)) as k from stdin) as a) as m) as t where v = 1",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
     "name": "an-unread-aggregate-below-a-query-that-only-selects",
     "input": [
       {
