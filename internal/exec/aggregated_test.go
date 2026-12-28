@@ -78,6 +78,47 @@ func TestAggregated_HavingMatchesNothing(t *testing.T) {
 	}
 }
 
+// A side of HAVING that writes a group again to read it is tested on the rows, and
+// its hint changes nothing inside that group: the query means the same value in
+// GROUP BY, and the hint is only the text in the place of the condition. A group
+// that reads only groups still reads them when the hint changes it inside, and a
+// hint can keep a whole group.
+func TestAggregated_HavingWritesAGroupAgain(t *testing.T) {
+	const items = `{"data":{"items":[{"type":{"owner":"slash"},"nested_key":{"text":-3},"日本":{}},{"type":{"owner":""},"nested_key":{"text":2},"日本":null}]}}`
+	const steps = `[{"steps":"2026-12-16T17:10:00"},{"steps":"2026-12-16T17:10:00"},{"steps":"2024-02-29T23:59:59"},{"steps":"2026-12-16T17:10:00"}]`
+	const owner = "coalesce((nested_key < nested_key), true) and type.owner like '%SL%'"
+	const late = "datediff('second', '2026-12-16', steps) is distinct from 10 and '2026-12-15' = try_cast(steps as text)"
+	for _, tt := range []struct {
+		input, sql string
+		want       []warning
+	}{
+		{items, "select " + owner + " as is_late, 1 as flag from stdin.data.items where coalesce(list_contains(\"日本\".owner, 'web'), false) is not true group by " + owner + " having " + owner, []warning{
+			{"coalesce((nested_key < nested_key), true)", "No row matches coalesce((nested_key < nested_key), true). nested_key < nested_key has 1 value: false (2 rows).", nil, ""},
+			{"type.owner like '%SL%'", "No row matches type.owner like '%SL%'. type.owner has 2 values: 'slash', ''. Without regard to upper and lower case, it matches 1 row.", nil, ""},
+		}},
+		{steps, "select count(*) k from stdin group by coalesce(steps, steps, '2026-12-16T17:10:00'), " + late + " having " + late + " order by coalesce(steps, steps, '2026-12-16T17:10:00'), " + late, []warning{{
+			"'2026-12-15' = try_cast(steps as text)", "No row matches '2026-12-15' = try_cast(steps as text). try_cast(steps as text) has 2 values: '2026-12-16 17:10:00' (3 rows), '2024-02-29 23:59:59' (1).",
+			[]string{"2026-12-16 17:10:00"}, "",
+		}}},
+		{groupRows, "select count(*) as c from stdin group by wf = 'CI' having wf = 'CI'", []warning{{
+			"wf = 'CI'", "No row matches wf = 'CI'. wf has 2 values: 'ci' (2 rows), 'lint' (2). 'ci' differs from 'CI' only in upper and lower case.", []string{"ci"}, "",
+		}}},
+		// The hint changes what is outside the group.
+		{groupRows, "select count(*) as c from stdin group by lane, wf = 'CI' having wf = 'CI' or lane = 'redy'", []warning{{
+			"wf = 'CI' or lane = 'redy'", "No row matches wf = 'CI' or lane = 'redy'. wf has 2 values: 'ci' (2 rows), 'lint' (2). lane has 2 values: 'ready' (2 rows), 'done' (1), and is NULL in 1 row. 'ci' differs from 'CI' only in upper and lower case.",
+			[]string{"ci", "ready"}, "wf = 'CI' or lane = 'ready'",
+		}}},
+		{groupRows, "select count(*) as c from stdin group by wf, wf like '%I%' having wf like '%I%'", []warning{{
+			"wf like '%I%'", "No row matches wf like '%I%'. wf has 2 values: 'ci' (2 rows), 'lint' (2). Without regard to upper and lower case, it matches 4 rows.", nil, "wf ilike '%I%'",
+		}}},
+		{groupRows, `select count(*) as c from stdin group by upper(lane) having upper(lane) = '\N'`, []warning{{
+			`upper(lane) = '\N'`, `No row matches upper(lane) = '\N'. upper(lane) has 2 values: 'READY' (2 rows), 'DONE' (1), and is NULL in 1 row. quern prints NULL as \N.`, nil, "upper(lane) is null",
+		}}},
+	} {
+		expect(t, tt.sql, warned(t, tt.input, tt.sql, diag.NoRowsMatched), tt.want...)
+	}
+}
+
 // HAVING and FILTER (WHERE …) report the groups and the rows that a NULL dropped,
 // as the WHERE does.
 func TestAggregated_DroppedByNull(t *testing.T) {

@@ -186,20 +186,7 @@ func droppedByNull(r *run, clause string, of among, filter *plan.Filter, rows []
 	quiet := *r // as in facts.eval
 	quiet.zone = &value.Zone{Loc: r.zone.Loc}
 	d := &drops{c: compiler{run: &quiet, width: len(filter.Input.Columns())}, groups: map[string]*lost{}}
-	for _, g := range groups {
-		if d.c.isNamed(g) || isPlaceOfInput(g) {
-			continue
-		}
-		// A rewrite inside a group that reads only groups still reads groups:
-		// `coalesce(x, 0) <= 1` in `group by x, y, x <= 1 or y > 3 having x <= 1 or
-		// y > 3`.
-		if kids := operands(g); len(kids) > 0 && !slices.ContainsFunc(kids, func(x plan.Expr) bool { return !d.readsGroups(x, groups) }) {
-			continue
-		}
-		if text := d.c.text(g.Pos()); text != "" {
-			d.written = append(d.written, text)
-		}
-	}
+	d.written = d.c.writtenGroups(groups)
 	at, named := d.pos(filter.Cond)
 	root, err := d.part(filter.Cond, at, !named, spot{place: split})
 	if err != nil {
@@ -891,10 +878,8 @@ func (d *drops) rewrite(t *test) {
 		if text == "" || as == nil {
 			return
 		}
-		for _, g := range inside {
-			if at.Offset < g.End() && g.Offset < at.End() && (!within(g, at) || !strings.Contains(text, d.c.text(g))) {
-				return // the fix changes a group that the query writes again
-			}
+		if d.c.changesGroup(at, text, inside) {
+			return
 		}
 		if eval, err := d.compile(as, t.part.spot); err == nil {
 			t.fixes = append(t.fixes, fix{at: at, text: text, eval: eval})
@@ -962,16 +947,47 @@ func (d *drops) rewrite(t *test) {
 // writtenIn returns where the query writes a group again inside a test of its own
 // (drops.written).
 func (d *drops) writtenIn(t *test) []diag.Span {
-	if !t.own || len(d.written) == 0 {
+	if !t.own {
+		return nil
+	}
+	return d.c.groupsIn(t.expr, d.written)
+}
+
+// writtenGroups returns the texts of what the query groups by that a side of
+// HAVING writes again to read it, and that a change inside would no longer let it
+// read: `group by x <= 1 having x <= 1` (drops.written). They are all groups but
+// the columns, and but those that read only groups: a rewrite inside such a group
+// still reads groups, as `coalesce(x, 0) <= 1` in `group by x, y, x <= 1 or y > 3
+// having x <= 1 or y > 3` does.
+func (c compiler) writtenGroups(groups []plan.Expr) []string {
+	var out []string
+	for _, g := range groups {
+		if c.isNamed(g) || isPlaceOfInput(g) {
+			continue
+		}
+		if kids := operands(g); len(kids) > 0 && !slices.ContainsFunc(kids, func(x plan.Expr) bool { return !c.readsGroups(x, groups) }) {
+			continue
+		}
+		if text := c.text(g.Pos()); text != "" {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+// groupsIn returns where e has one of the groups of written (writtenGroups). It
+// does not look inside one.
+func (c compiler) groupsIn(e plan.Expr, written []string) []diag.Span {
+	if len(written) == 0 {
 		return nil
 	}
 	var out []diag.Span
 	var look func(e plan.Expr)
 	look = func(e plan.Expr) {
-		at, named := d.pos(e)
+		at, named := c.pos(e)
 		switch {
 		case named:
-		case !isPlaceOfInput(e) && slices.Contains(d.written, d.c.text(at)):
+		case !isPlaceOfInput(e) && slices.Contains(written, c.text(at)):
 			out = append(out, at)
 		default:
 			for _, x := range operands(e) {
@@ -979,8 +995,17 @@ func (d *drops) writtenIn(t *test) []diag.Span {
 			}
 		}
 	}
-	look(t.expr)
+	look(e)
 	return out
+}
+
+// changesGroup reports whether text in the place of at changes one of the groups
+// at groups (groupsIn): the binder no longer reads it as the group. Text that
+// keeps a whole group as it is does not change it.
+func (c compiler) changesGroup(at diag.Span, text string, groups []diag.Span) bool {
+	return slices.ContainsFunc(groups, func(g diag.Span) bool {
+		return at.Offset < g.End() && g.Offset < at.End() && (!within(g, at) || !strings.Contains(text, c.text(g)))
+	})
 }
 
 // readsGroups reports whether e reads nothing but what the query groups by: the
@@ -989,26 +1014,26 @@ func (d *drops) writtenIn(t *test) []diag.Span {
 // look inside e, it says no. A name is a group only where the query groups by the
 // same item of the query in FROM: to the binder, `s.k2` is no group of `group by
 // s.k`, though samePlace takes it for the same value.
-func (d *drops) readsGroups(e plan.Expr, groups []plan.Expr) bool {
-	at, named := d.pos(e)
+func (c compiler) readsGroups(e plan.Expr, groups []plan.Expr) bool {
+	at, named := c.pos(e)
 	switch {
 	case named:
-		return slices.ContainsFunc(groups, func(g plan.Expr) bool { return d.c.isNamed(g) && g.Pos() == e.Pos() })
+		return slices.ContainsFunc(groups, func(g plan.Expr) bool { return c.isNamed(g) && g.Pos() == e.Pos() })
 	case isPlaceOfInput(e):
 		// A field of a group is one too, as to the binder: `a.b` of `group by a`.
 		f, ok := e.(*plan.Field)
-		return slices.ContainsFunc(groups, func(g plan.Expr) bool { return d.c.samePlace(e, g) }) || ok && d.readsGroups(f.X, groups)
+		return slices.ContainsFunc(groups, func(g plan.Expr) bool { return c.samePlace(e, g) }) || ok && c.readsGroups(f.X, groups)
 	}
 	if _, ok := e.(*plan.Const); ok {
 		return true
 	}
-	if text := d.c.text(at); text != "" && slices.ContainsFunc(groups, func(g plan.Expr) bool {
-		return !d.c.isNamed(g) && !isPlaceOfInput(g) && d.c.text(g.Pos()) == text
+	if text := c.text(at); text != "" && slices.ContainsFunc(groups, func(g plan.Expr) bool {
+		return !c.isNamed(g) && !isPlaceOfInput(g) && c.text(g.Pos()) == text
 	}) {
 		return true
 	}
 	kids := operands(e)
-	return len(kids) > 0 && !slices.ContainsFunc(kids, func(x plan.Expr) bool { return !d.readsGroups(x, groups) })
+	return len(kids) > 0 && !slices.ContainsFunc(kids, func(x plan.Expr) bool { return !c.readsGroups(x, groups) })
 }
 
 // isPlaceOfInput reports whether e is a column of the input, or a field in one,
