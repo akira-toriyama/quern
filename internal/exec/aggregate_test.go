@@ -258,3 +258,79 @@ func TestExecute_NoRowsMatchedCountsTheWhereAlone(t *testing.T) {
 		})
 	}
 }
+
+// In a query without GROUP BY, DuckDB adds a DOUBLE that reads no column as the
+// value times the rows of each block of 2,048 that reach the call: sum does, and
+// avg, which is sum / count there (aggCall.repeats). It adds the value once for
+// each row with GROUP BY, ORDER BY in the call, and in avg with FILTER, which
+// gives other last digits. Each expectation is what DuckDB 2.0.1 answered for the
+// SQL in sql, over the 5,000 rows {"id": i, "g": i % 3}, with z for
+// 625.720304108054::double.
+func TestExecute_AConstantInBlocks(t *testing.T) {
+	in := value.Table{Columns: []value.Field{{Name: "id", Type: value.BigIntType}, {Name: "g", Type: value.BigIntType}}}
+	for i := range 5000 {
+		in.Rows = append(in.Rows, []value.Value{value.BigInt(int64(i)), value.BigInt(int64(i % 3))})
+	}
+	scan := &plan.Scan{Table: "stdin", Cols: in.Columns}
+	id := &plan.Column{Index: 0, Name: "id", Typ: value.BigIntType}
+	g := &plan.Column{Index: 1, Name: "g", Typ: value.BigIntType}
+	z := lit(value.Double(625.720304108054), value.DoubleType)
+	first := cmp(g, plan.Eq, lit(0))
+	filtered := func(name string) plan.AggCall {
+		c := agg(name, z)
+		c.Filter = first
+		return c
+	}
+	ordered := agg("sum", z)
+	ordered.OrderBy = []plan.SortKey{{Expr: id}}
+	// over is a query in FROM whose select list is z alone.
+	over := func(rows plan.Node) *plan.Scan {
+		cols := []value.Field{{Name: "x", Type: value.DoubleType}}
+		return &plan.Scan{Table: "t", Cols: cols, From: &plan.Project{Input: rows, Items: []plan.Item{{Name: "x", Expr: z}}}}
+	}
+	x := &plan.Column{Index: 0, Name: "x", Typ: value.DoubleType}
+	cut := func(rows plan.Node, n int64) *plan.Limit { return &plan.Limit{Input: rows, Count: n, HasCount: true} }
+	sorted := &plan.Sort{Input: scan, Keys: []plan.SortKey{{Expr: id, Desc: true}}}
+	cases := []struct {
+		name, sql string
+		root      *plan.Aggregate
+		want      string
+	}{
+		{"blocks of 2,048, 2,048 and 904 rows", "select sum(z), avg(z) from stdin",
+			groupsOf(scan, nil, agg("sum", z), agg("avg", z)),
+			"a1 DOUBLE | a2 DOUBLE\n3128601.52054027 | 625.720304108054"},
+		{"where keeps 683, 683 and 301 of them", "select sum(z), avg(z) from stdin where g = 0",
+			groupsOf(&plan.Filter{Input: scan, Cond: first}, nil, agg("sum", z), agg("avg", z)),
+			"a1 DOUBLE | a2 DOUBLE\n1043075.746948126 | 625.7203041080539"},
+		{"so does filter, and avg with filter adds the value for each row",
+			"select sum(z) filter (where g = 0), avg(z) filter (where g = 0) from stdin",
+			groupsOf(scan, nil, filtered("sum"), filtered("avg")),
+			"a1 DOUBLE | a2 DOUBLE\n1043075.746948126 | 625.7203041080795"},
+		{"order by in the call, and distinct", "select sum(z order by id), sum(distinct z) from stdin",
+			groupsOf(scan, nil, ordered, func() plan.AggCall { c := agg("sum", z); c.Distinct = true; return c }()),
+			"a1 DOUBLE | a2 DOUBLE\n3128601.5205404907 | 625.720304108054"},
+		{"group by", "select g, sum(z) from stdin group by g",
+			groupsOf(scan, []plan.Expr{g}, agg("sum", z)),
+			"g1 BIGINT | a1 DOUBLE\n0 | 1043075.7469481685\n1 | 1043075.7469481685\n2 | 1042450.0266440604"},
+		{"a column of a query in FROM that is z, through its limit", "select sum(x) from (select z as x from stdin limit 4000) as t",
+			groupsOf(over(cut(scan, 4000)), nil, agg("sum", x)),
+			"a1 DOUBLE\n2502881.216432216"},
+		{"in the blocks of the rows of the FROM of that query", "select sum(x) from (select z as x from stdin where g = 0 limit 3000) as t",
+			groupsOf(over(cut(&plan.Filter{Input: scan, Cond: first}, 3000)), nil, agg("sum", x)),
+			"a1 DOUBLE\n1043075.746948126"},
+		{"but not through its order by", "select sum(x) from (select z as x from stdin order by id desc limit 4000) as t",
+			groupsOf(over(cut(sorted, 4000)), nil, agg("sum", x)),
+			"a1 DOUBLE\n2502881.216432266"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := Execute(&plan.Query{Root: all(c.root)}, in, nil)
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			if got := shown(t, got.Table); got != c.want {
+				t.Errorf("%s:\n%s\nwant:\n%s", c.sql, got, c.want)
+			}
+		})
+	}
+}

@@ -627,3 +627,62 @@ func TestAggregates_GroupsShareNothing(t *testing.T) {
 		}
 	}
 }
+
+// sum and avg of a DOUBLE take the rows of a constant with Repeat, as DuckDB
+// takes a block of them: the value times the number of rows, rounded before it is
+// added. Of 10 rows of 2461391.715277778, DuckDB 2.0.1 answers
+// 24613917.15277778 and 2461391.715277778 for `select sum(c), avg(c) from stdin`
+// with c a constant, and 24613917.152777776 and 2461391.7152777775 with c a
+// column: once for each row. Repeat skips a NULL, as Step does. No other
+// aggregate is a Repeater: of whole numbers and DECIMALs, a sum is exact.
+func TestAggregates_RepeatAConstant(t *testing.T) {
+	v := value.Double(2461391.715277778)
+	cases := []struct {
+		name, sum, avg string
+		take           func(acc Accumulator)
+	}{
+		{"once for each row", "24613917.152777776", "2461391.7152777775", func(acc Accumulator) {
+			for range 10 {
+				if err := acc.Step([]value.Value{v}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}},
+		{"with Repeat", "24613917.15277778", "2461391.715277778", func(acc Accumulator) {
+			acc.(Repeater).Repeat([]value.Value{v}, 10)
+			acc.(Repeater).Repeat([]value.Value{value.Null}, 5)
+		}},
+		{"in two blocks", "24613917.15277778", "2461391.715277778", func(acc Accumulator) {
+			acc.(Repeater).Repeat([]value.Value{v}, 4)
+			acc.(Repeater).Repeat([]value.Value{v}, 6)
+		}},
+	}
+	for _, c := range cases {
+		for name, want := range map[string]string{"sum": c.sum, "avg": c.avg} {
+			f, _ := Builtins().Lookup(name)
+			impl, err := f.Bind(operands(value.DoubleType))
+			if err != nil {
+				t.Fatal(err)
+			}
+			acc := impl.Aggregate()
+			c.take(acc)
+			if got, err := acc.Result(); err != nil || got.Text() != want {
+				t.Errorf("%s %s = %s, %v, want %s", name, c.name, got.Text(), err, want)
+			}
+		}
+	}
+	for _, f := range aggregates {
+		for _, typ := range []value.Type{value.BigIntType, value.DecimalOf(4, 2), value.TimestampType} {
+			impl, err := f.Bind(operands(typ))
+			if err != nil {
+				impl, err = f.Bind(operands(typ, typ))
+			}
+			if err != nil {
+				continue
+			}
+			if _, ok := impl.Aggregate().(Repeater); ok {
+				t.Errorf("%s(%s) is a Repeater", f.Name, typ)
+			}
+		}
+	}
+}

@@ -173,10 +173,18 @@ func constant(e plan.Expr) bool {
 // DuckDB. A call is one too: quern has no function that DuckDB calls volatile.
 // An = ANY is not one, because DuckDB runs it as a subquery.
 func foldable(e plan.Expr) bool {
+	return readsOnly(e, func(*plan.Column) bool { return false })
+}
+
+// readsOnly reports whether e reads no column but those for which ok is true,
+// as foldable does for none.
+func readsOnly(e plan.Expr, ok func(*plan.Column) bool) bool {
 	all := func(es ...plan.Expr) bool {
-		return !slices.ContainsFunc(es, func(e plan.Expr) bool { return !foldable(e) })
+		return !slices.ContainsFunc(es, func(e plan.Expr) bool { return !readsOnly(e, ok) })
 	}
 	switch e := e.(type) {
+	case *plan.Column:
+		return ok(e)
 	case *plan.Const:
 		return true
 	case *plan.Field:

@@ -910,5 +910,48 @@
     "sql": "select count(*) as c from stdin group by g = 'a' and id < 3 having (g = 'a' and id < 3) and count(*) > 1",
     "expect": "same",
     "error": "sql-syntax"
+  },
+  {
+    "name": "sum-and-avg-of-a-double-that-reads-no-column",
+    "input": [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}, {"id": 5}, {"id": 6}, {"id": 7}, {"id": 8}, {"id": 9}, {"id": 10}],
+    "sql": "select sum(julian(timestamp '2026-12-16 17:10:00')) as s, avg(julian(timestamp '2026-12-16 17:10:00')) as a, sum(x) as x from (select *, 2461391.715277778::double as x from stdin) as t",
+    "expect": "same"
+  },
+  {
+    "name": "sum-and-avg-of-a-double-that-reads-no-column-with-filter",
+    "input": [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}, {"id": 5}, {"id": 6}, {"id": 7}, {"id": 8}, {"id": 9}, {"id": 10}],
+    "sql": "select sum(julian(timestamp '2026-12-16 17:10:00')) filter (where id > 0) as s, avg(julian(timestamp '2026-12-16 17:10:00')) filter (where id > 0) as a from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "sum-and-avg-of-a-double-that-reads-no-column-in-a-group",
+    "input": [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}, {"id": 5}, {"id": 6}, {"id": 7}, {"id": 8}, {"id": 9}, {"id": 10}],
+    "sql": "select id > 0 as k, sum(julian(timestamp '2026-12-16 17:10:00')) as s, avg(julian(timestamp '2026-12-16 17:10:00')) as a from stdin group by k",
+    "expect": "same"
+  },
+  {
+    "name": "sum-and-avg-of-a-double-that-reads-no-column-in-order",
+    "input": [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}, {"id": 5}, {"id": 6}, {"id": 7}, {"id": 8}, {"id": 9}, {"id": 10}],
+    "sql": "select sum(julian(timestamp '2026-12-16 17:10:00') order by id) as s, avg(julian(timestamp '2026-12-16 17:10:00') order by id) as a from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "sum-of-a-constant-column-of-a-query-in-from-with-a-limit",
+    "input": [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}, {"id": 5}, {"id": 6}, {"id": 7}, {"id": 8}, {"id": 9}, {"id": 10}],
+    "sql": "select sum(x) as s, avg(x) as a from (select julian(timestamp '2026-12-16 17:10:00') as x from stdin limit 10) as t",
+    "expect": "same"
+  },
+  {
+    "name": "sum-of-a-constant-column-of-a-query-in-from-with-an-order",
+    "input": [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}, {"id": 5}, {"id": 6}, {"id": 7}, {"id": 8}, {"id": 9}, {"id": 10}],
+    "sql": "select sum(x) as s, avg(x) as a from (select julian(timestamp '2026-12-16 17:10:00') as x, id from stdin order by id desc) as t",
+    "expect": "same"
+  },
+  {
+    "name": "avg-of-a-double-that-reads-no-column-over-a-place-in-the-input",
+    "input": {"total": 10, "data": {"items": [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}, {"id": 5}, {"id": 6}, {"id": 7}, {"id": 8}, {"id": 9}, {"id": 10}]}},
+    "sql": "select avg(julian(timestamp '2026-12-16 17:10:00')) as a from stdin.data.items",
+    "expect": "differs: D-023",
+    "duckdb": "select avg(julian(timestamp '2026-12-16 17:10:00')) as a from (select unnest(r) from (select unnest(data.items) as r from stdin)) as t"
   }
 ]

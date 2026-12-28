@@ -76,7 +76,7 @@ func (r *run) unnest(n *plan.Unnest) (rows, error) {
 	for i, at := range out.from {
 		out.from[i] = r.inputRow(at)
 	}
-	r.in, r.base = value.Table{Columns: n.Columns(), Rows: out.vals, Zone: r.in.Zone}, out.from
+	r.in, r.base, r.blocks = value.Table{Columns: n.Columns(), Rows: out.vals, Zone: r.in.Zone}, out.from, nil
 	return rows{vals: out.vals}, nil
 }
 
