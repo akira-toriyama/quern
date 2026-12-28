@@ -90,7 +90,11 @@ func (r *run) derived(n *plan.Scan) (rows, error) {
 // list: DuckDB passes them on in the blocks in which it made them. A GROUP BY,
 // DISTINCT, ORDER BY and an unnest in the select list make new blocks, which
 // quern counts in the order of its rows. Of more than 2,048 groups, DuckDB's
-// blocks are others.
+// blocks are others. So are they with more than one thread where a LIMIT keeps
+// rows after a WHERE, which DuckDB then passes on in full blocks, and where a
+// LIMIT keeps the rows of a query in FROM with a LIMIT of its own, whose constant
+// column DuckDB then adds once for each row (measured): quern follows DuckDB
+// with one thread.
 func keepsBlocks(n plan.Node) bool {
 	for {
 		switch x := n.(type) {

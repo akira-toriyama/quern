@@ -265,7 +265,9 @@ func TestExecute_NoRowsMatchedCountsTheWhereAlone(t *testing.T) {
 // each row with GROUP BY, ORDER BY in the call, and in avg with FILTER, which
 // gives other last digits. Each expectation is what DuckDB 2.0.1 answered for the
 // SQL in sql, over the 5,000 rows {"id": i, "g": i % 3}, with z for
-// 625.720304108054::double.
+// 625.720304108054::double, with one thread: with more, DuckDB answers
+// 1043075.7469481261 for the WHERE and the LIMIT of the query in FROM
+// (keepsBlocks).
 func TestExecute_AConstantInBlocks(t *testing.T) {
 	in := value.Table{Columns: []value.Field{{Name: "id", Type: value.BigIntType}, {Name: "g", Type: value.BigIntType}}}
 	for i := range 5000 {
@@ -321,6 +323,49 @@ func TestExecute_AConstantInBlocks(t *testing.T) {
 		{"but not through its order by", "select sum(x) from (select z as x from stdin order by id desc limit 4000) as t",
 			groupsOf(over(cut(sorted, 4000)), nil, agg("sum", x)),
 			"a1 DOUBLE\n2502881.216432266"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := Execute(&plan.Query{Root: all(c.root)}, in, nil)
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			if got := shown(t, got.Table); got != c.want {
+				t.Errorf("%s:\n%s\nwant:\n%s", c.sql, got, c.want)
+			}
+		})
+	}
+}
+
+// DuckDB unnests each block of 2,048 rows of the input on its own, and starts a
+// new block of the rows that it makes with the next one (run.unnestBlocks). Each
+// expectation is what DuckDB 2.0.1 answered for the SQL in sql, over the 5,000
+// rows {"id": i, "tags": t} with t [4], [1, 2, 3] and [] for i % 3 of 0, 1 and
+// 2, with z for 625.720304108054::double. Counted through the 6,668 rows as one,
+// the sum would end in 9045 and the average in 054.
+func TestExecute_AConstantInBlocksOfAnUnnest(t *testing.T) {
+	in := value.Table{Columns: []value.Field{{Name: "id", Type: value.BigIntType}, {Name: "tags", Type: value.ListOf(value.BigIntType)}}}
+	lists := [][]value.Value{{value.BigInt(4)}, {value.BigInt(1), value.BigInt(2), value.BigInt(3)}, nil}
+	for i := range 5000 {
+		in.Rows = append(in.Rows, []value.Value{value.BigInt(int64(i)), value.List(lists[i%3])})
+	}
+	scan := &plan.Scan{Table: "stdin", Cols: in.Columns}
+	z := lit(value.Double(625.720304108054), value.DoubleType)
+	elems := fromUnnest(scan, 1, "u", false)
+	over := &plan.Scan{Table: "q", Cols: []value.Field{{Name: "x", Type: value.DoubleType}},
+		From: &plan.Project{Input: elems, Items: []plan.Item{{Name: "x", Expr: z}}}}
+	x := &plan.Column{Index: 0, Name: "x", Typ: value.DoubleType}
+	cases := []struct {
+		name, sql string
+		root      *plan.Aggregate
+		want      string
+	}{
+		{"blocks of 2,048 and 684, 2,048 and 681, and 1,207 rows", "select sum(z), avg(z) from stdin, unnest(tags) as u(v)",
+			groupsOf(elems, nil, agg("sum", z), agg("avg", z)),
+			"a1 DOUBLE | a2 DOUBLE\n4172302.987792504 | 625.7203041080539"},
+		{"through a query in FROM", "select sum(x) from (select z as x from stdin, unnest(tags) as u(v)) as q",
+			groupsOf(over, nil, agg("sum", x)),
+			"a1 DOUBLE\n4172302.987792504"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

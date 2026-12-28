@@ -217,10 +217,12 @@ func constantIn(e plan.Expr, in plan.Node) bool {
 // and ORDER BY. DuckDB computes the list above the rest of the query but those
 // two and LIMIT, and LIMIT, OFFSET and the WHERE of the outer query pass the
 // constant on, while DISTINCT and ORDER BY make a value for each row of it
-// (measured with DuckDB 2.0.1). A column of the input, of the groups or of an
-// unnest of FROM is none, and nil is none at all. Past an unnest of FROM of the
-// outer query, DuckDB still has such a column as a constant where no WHERE reads
-// the element and the join is not LEFT, which this does not follow.
+// (measured with DuckDB 2.0.1, with one thread for DISTINCT: with more, its
+// answer over DISTINCT changed from one run to the next). A column of the input,
+// of the groups or of an unnest of FROM is none, and nil is none at all. Past an
+// unnest of FROM of the outer query, DuckDB still has such a column as a constant
+// where no WHERE reads the element and the join is not LEFT, which this does not
+// follow.
 func constantColumns(n plan.Node) []bool {
 	switch n := n.(type) {
 	case *plan.Scan:
