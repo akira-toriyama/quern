@@ -240,9 +240,13 @@ var aggregates = []rule[*aggCall]{
 		a.distinct = chance(g.r, 0.1)
 		a = g.modify(a)
 		// DuckDB computes the average of a DECIMAL in another way with GROUP BY
-		// and with any of these, and the last digit can differ.
+		// and with any of these, and the last digit can differ. Of a DOUBLE with
+		// FILTER alone, its avg is that of quern: both add a value that reads no
+		// column once for each row, where a sum with FILTER adds it times the
+		// number of its rows in a query without GROUP BY.
 		k := o.kind()
-		a.average = (k == kDouble || k == kDecimal) && (g.grouping || a.distinct || a.filter != nil || len(a.order) > 0)
+		a.average = k == kDecimal && (g.grouping || a.distinct || a.filter != nil || len(a.order) > 0) ||
+			k == kDouble && (g.grouping || a.distinct || len(a.order) > 0)
 		return a, true
 	}},
 	{2, 10, "min or max", func(g *maker) (*aggCall, bool) {

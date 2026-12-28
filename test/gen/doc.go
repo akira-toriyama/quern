@@ -72,11 +72,14 @@
 //   - D-023: `from stdin.tasks` is a subquery with unnest.
 //   - D-035: a number or a boolean is looked for among the elements of its own type,
 //     and equals no element of another type.
-//   - D-042: avg of a DOUBLE or a DECIMAL with GROUP BY, DISTINCT, ORDER BY or
-//     FILTER is `cast(sum(x) as double) / count(x)`, with the same DISTINCT and
-//     FILTER, and the ORDER BY in the sum. The last digit of DuckDB's average can
-//     differ there. The ORDER BY makes DuckDB add the values in the order that
-//     quern adds them in, on which the last digit of a sum of DOUBLEs depends.
+//   - D-042: avg of a DECIMAL with GROUP BY, DISTINCT, ORDER BY or FILTER, and
+//     of a DOUBLE with GROUP BY, DISTINCT or ORDER BY, is
+//     `cast(sum(x) as double) / count(x)`, with the same DISTINCT and FILTER, and
+//     the ORDER BY in the sum. The last digit of DuckDB's average can differ
+//     there. The ORDER BY makes DuckDB add the values in the order that quern
+//     adds them in, on which the last digit of a sum of DOUBLEs depends. Of a
+//     DOUBLE with FILTER alone, DuckDB's avg is that of quern: a value that reads
+//     no column counts once for each row, which the sum with FILTER does not.
 //
 // D-006, D-008 and D-027 are about how a value is printed, and package compare
 // knows them.
