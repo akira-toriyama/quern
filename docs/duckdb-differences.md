@@ -1519,8 +1519,9 @@ quern   [{"id":"b","d":93.853715645}]
   outer query groups by, with or without an outer `where`, as `late` beside `lane = 'done'` in
   `… (select count(*) from unnest(due) as f where f::date > '2026-01-01') as late … group by lane having lane = 'done'`.
   DuckDB tests such a side with the outer `where` before it groups, but computes the `from` and the `where` of the query
-  inside for each row that the outer `where` keeps, also for a row that the side drops. It looks for a second row of the
-  query inside only in the rows that the side keeps too. quern computes the query inside only for those rows.
+  inside for each row that the outer `where` keeps, also for a row that the side drops, and its select list there too if
+  the outer query reads its value, as `max(late)`. It looks for a second row of the query inside only in the rows that
+  the side keeps too. quern computes the query inside only for those rows.
 - A `limit` of 8192 or more without `offset`. DuckDB computes the select list for blocks of 2,048 rows until it has the
   last row that it needs, so a row after that one in the same block stops it. quern gives the rows that the `limit`
   keeps. With an `offset` it is the other way round (stop): DuckDB computes the rows that `offset` skips and the block

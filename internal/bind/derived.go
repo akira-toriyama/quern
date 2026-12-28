@@ -55,7 +55,8 @@ import (
 // list. That filter is the WHERE, the sides of HAVING that read only what the
 // query groups by, which DuckDB tests with the WHERE before it groups, or both.
 // Beside such sides, DuckDB computes the FROM and the WHERE of the query inside
-// for each row that the WHERE keeps, and looks for a second row of it only in
+// (and its list, if the outer query reads the value) for each row that the
+// WHERE keeps, and looks for a second row of it only in
 // the rows that those sides keep too. quern computes the whole query in the
 // latter rows, so a value that does not convert there stops DuckDB alone in a
 // row that only those sides drop (D-049 in docs/duckdb-differences.md).
