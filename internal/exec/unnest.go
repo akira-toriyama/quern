@@ -90,6 +90,14 @@ func (r *run) unnest(n *plan.Unnest) (rows, error) {
 // join instead, which passes on the rows of an empty list in a block of their
 // own, and whose other blocks depend on its hash table and on the number of its
 // threads (measured). quern does not follow those.
+//
+// Nor does quern follow a WHERE over these rows. It makes their blocks before
+// the WHERE leaves rows out, and DuckDB after: a WHERE that reads no element
+// runs before DuckDB unnests the rows, and one that reads an element makes
+// DuckDB join the elements with a hash join, as for LEFT JOIN. With one thread,
+// both pass on in blocks of vectorSize the rows of each block of the input that
+// the WHERE keeps (measured over 7,000 rows with lists of 0 to 4 elements, with
+// where k = 0 and with where v > 1).
 func (r *run) unnestBlocks(from []int) []int {
 	out := make([]int, len(from))
 	block, made, of := -1, 0, -1

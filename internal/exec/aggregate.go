@@ -117,7 +117,12 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 
 // vectorSize is the number of rows that DuckDB reads and passes on together, its
 // STANDARD_VECTOR_SIZE. A filter keeps fewer of them, and passes on the rest
-// together.
+// together. Where it keeps 64 or fewer, DuckDB holds them back and passes them
+// on with those of the next blocks, up to vectorSize rows (CachingPhysicalOperator
+// in src/execution/physical_operator.cpp of DuckDB 2.0.1), which quern does not
+// follow: of 9,000 rows, a WHERE that keeps 66, 63, 63, 63 and 24 rows of the
+// five blocks passes them on to DuckDB's sum in two blocks, of 66 and 213
+// (measured).
 const vectorSize = 2048
 
 // aggCall is a call of an aggregate, compiled.
