@@ -70,6 +70,13 @@ import (
 // filter, then goes after the outer filter. Where the inner query has a query
 // inside its list, DuckDB computes the list below it in every row, as if the
 // outer query had no filter, and so does the plan (measured).
+//
+// An inner query with a WHERE that took such a list computes the queries inside
+// it after that WHERE. Where the outer query takes the list of the inner one in
+// turn, DuckDB tests the outer filter with that WHERE, before the list below,
+// unless the inner query has a query inside its own list (measured). So the
+// outer filter takes those queries from the WHERE, and computes them in the rows
+// that both keep.
 
 // unnamed is the name that DuckDB gives a query in FROM without an alias.
 const unnamed = "unnamed_subquery"
@@ -83,6 +90,10 @@ type level struct {
 	// table is the level of the query that is the table of this one, or nil
 	// where the table is the input.
 	table *level
+	// inside says that an item of the select list of the query, as it is
+	// written, holds a query inside: one of its own, and not one of the list
+	// below that it took.
+	inside bool
 }
 
 // tableQuery returns the query that the FROM of q reads in the place of the
@@ -155,6 +166,8 @@ func bindQuery(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (
 	if err != nil {
 		return nil, err
 	}
+	list, _ := selectList(root)
+	inside := list != nil && slices.ContainsFunc(list.Items, func(item plan.Item) bool { return hasSubquery(item.Expr) })
 	if in != nil {
 		b.joined(root, in)
 	}
@@ -162,7 +175,7 @@ func bindQuery(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (
 		_, ok := item.Expr.(*ast.Star)
 		return ok
 	}
-	return &level{root: root, open: b.src.Open && slices.ContainsFunc(q.Select, isStar), table: in}, nil
+	return &level{root: root, open: b.src.Open && slices.ContainsFunc(q.Select, isStar), table: in, inside: inside}, nil
 }
 
 // withQueries adds the queries of WITH to the error for a table that is not the
@@ -296,7 +309,14 @@ func (b *binder) join(root plan.Node, in *level, scan *plan.Scan, above []*plan.
 			return out
 		}
 		overRows(root, change)
-		if inside != nil {
+		if below := filtered(list.Input); filter != nil && below != nil && !in.inside {
+			// The WHERE of in took a list below it with a query inside, and in has
+			// none of its own: DuckDB tests that WHERE and the filter of root before
+			// that list. Every query inside the list of in comes from there, so root
+			// computes those of the list below, after both.
+			filter.Also = append(filter.Also, below.Also...)
+			below.Also = nil
+		} else if inside != nil {
 			filter.Also = append(filter.Also, inside...)
 		}
 		// What is left of the select list of the inner query says what the outer
@@ -467,6 +487,15 @@ func filtersOnly(n plan.Node) bool {
 		n = f.Input
 	}
 	return fromRows(n)
+}
+
+// filtered returns n if it is a WHERE that computes the queries inside the
+// select list of the query below (plan.Filter.Also), or nil.
+func filtered(n plan.Node) *plan.Filter {
+	if f, ok := n.(*plan.Filter); ok && len(f.Also) > 0 {
+		return f
+	}
+	return nil
 }
 
 // fromRows reports whether n are the rows of the tables of FROM: the input or a

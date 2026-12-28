@@ -2029,6 +2029,228 @@
     "error": "too-many-rows"
   },
   {
+    "name": "a-query-inside-goes-after-a-where-between-and-the-outer-where",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select * from (select id, v, marks, (select e from unnest(marks) as s(e)) as k from stdin) as a where id > 0) as t where v = 1",
+    "expect": "same"
+  },
+  {
+    "name": "a-query-inside-goes-after-a-where-between-that-drops-the-row",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select * from (select id, v, marks, (select e from unnest(marks) as s(e)) as k from stdin) as a where id < 2) as t where v > 0",
+    "expect": "same"
+  },
+  {
+    "name": "a-query-inside-goes-after-a-where-between-without-an-outer-where",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select * from (select id, v, marks, (select e from unnest(marks) as s(e)) as k from stdin) as a where id < 2) as t",
+    "expect": "same"
+  },
+  {
+    "name": "a-query-inside-gives-two-rows-where-a-where-between-keeps-the-row-without-an-outer-where",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select * from (select id, v, marks, (select e from unnest(marks) as s(e)) as k from stdin) as a where id > 0) as t",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "a-query-inside-goes-after-a-where-between-that-reads-none-of-it",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select id, v from (select id, v, marks, (select e from unnest(marks) as s(e)) as k from stdin) as a where id > 0) as t where v = 1",
+    "expect": "same"
+  },
+  {
+    "name": "a-query-inside-goes-after-two-wheres-between",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select * from (select * from (select id, v, marks, (select e from unnest(marks) as s(e)) as k from stdin) as a where id > 0) as b where v > 0) as t where v = 1",
+    "expect": "same"
+  },
+  {
+    "name": "a-query-inside-goes-after-a-where-between-and-having-on-a-key",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select * from (select id, v, marks, (select e from unnest(marks) as s(e)) as k from stdin) as a where id > 0) as t group by v having v = 1",
+    "expect": "same"
+  },
+  {
+    "name": "a-query-inside-goes-after-a-where-between-of-with",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "with a as (select id, v, marks, (select e from unnest(marks) as s(e)) as k from stdin), b as (select * from a where id > 0) select v from b where v = 1",
+    "expect": "same"
+  },
+  {
+    "name": "a-query-inside-goes-after-a-where-between-and-a-cast-around-it-is-not-computed",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select id, v, cast(k as integer) as n from (select id, v, marks, (select e from unnest(marks) as s(e)) as k from stdin) as a where id > 0) as t where v = 1",
+    "expect": "same"
+  },
+  {
+    "name": "a-query-inside-gives-two-rows-where-a-where-between-keeps-the-row-beside-its-own-query-inside",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select *, (select count(*) from unnest(marks) as u) as n from (select id, v, marks, (select e from unnest(marks) as s(e)) as k from stdin) as a where id > 0) as t where v = 1",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
     "name": "an-unread-aggregate-below-a-query-that-only-selects",
     "input": [
       {
