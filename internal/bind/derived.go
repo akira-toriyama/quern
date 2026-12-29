@@ -61,6 +61,16 @@ import (
 // latter rows, so a value that does not convert there stops DuckDB alone in a
 // row that only those sides drop (D-049 in docs/duckdb-differences.md).
 //
+// Of an item that the outer query does not read, DuckDB computes the queries
+// inside alone, and not the expression around them, as the cast of
+// `cast((select …) as int)`. Of one that it reads, it computes the whole item
+// in each row that reaches the list, also where the outer query reads the value
+// in a row only after another value, as the second one of coalesce (measured).
+// The outer filter takes the one or the other (alsoOf). Where the outer query
+// leaves the list of the inner one, the inner query computes such an item whole
+// in each row: a value that does not convert around the query inside then stops
+// quern alone.
+//
 // An inner query that only selects, with no WHERE, no unnest and no query
 // inside its list, has the rows of its own table, and DuckDB looks through it
 // to the query below. So does the plan (through): where the outer query takes
@@ -76,7 +86,8 @@ import (
 // turn, DuckDB tests the outer filter with that WHERE, before the list below,
 // unless the inner query has a query inside its own list (measured). So the
 // outer filter takes those queries from the WHERE, and computes them in the rows
-// that both keep.
+// that both keep: of an item that the inner query reads and the outer one does
+// not, only the queries inside (measured).
 
 // unnamed is the name that DuckDB gives a query in FROM without an alias.
 const unnamed = "unnamed_subquery"
@@ -313,11 +324,28 @@ func (b *binder) join(root plan.Node, in *level, scan *plan.Scan, above []*plan.
 			// The WHERE of in took a list below it with a query inside, and in has
 			// none of its own: DuckDB tests that WHERE and the filter of root before
 			// that list. Every query inside the list of in comes from there, so root
-			// computes those of the list below, after both.
-			filter.Also = append(filter.Also, below.Also...)
+			// computes those of the list below, after both. An item that in read
+			// and root does not is only its queries inside now.
+			read := map[plan.Expr]bool{}
+			for i, item := range list.Items {
+				if used[i] {
+					for _, s := range subqueries(item.Expr) {
+						read[s] = true
+					}
+				}
+			}
+			for _, x := range below.Also {
+				subs := subqueries(x)
+				unread := slices.ContainsFunc(subs, func(s plan.Expr) bool { return !read[s] })
+				filter.Also = append(filter.Also, alsoOf(x, subs, !unread)...)
+			}
 			below.Also = nil
 		} else if inside != nil {
-			filter.Also = append(filter.Also, inside...)
+			for i, item := range list.Items {
+				if subs := subqueries(item.Expr); subs != nil {
+					filter.Also = append(filter.Also, alsoOf(item.Expr, subs, used[i])...)
+				}
+			}
 		}
 		// What is left of the select list of the inner query says what the outer
 		// one reads of its rows (plan.Scan.Whole).
@@ -496,6 +524,19 @@ func filtered(n plan.Node) *plan.Filter {
 		return f
 	}
 	return nil
+}
+
+// alsoOf returns what a filter computes of x for each row that it keeps
+// (plan.Filter.Also): x is an item with the queries inside subs, of the select
+// list that the query of the filter takes. That is x where the query reads its
+// value, which DuckDB computes then in each row that reaches the list, and else
+// subs alone: DuckDB computes no item that nothing reads, but still a query
+// inside it, which stops where it gives a second row.
+func alsoOf(x plan.Expr, subs []plan.Expr, read bool) []plan.Expr {
+	if read {
+		return []plan.Expr{x}
+	}
+	return subs
 }
 
 // fromRows reports whether n are the rows of the tables of FROM: the input or a

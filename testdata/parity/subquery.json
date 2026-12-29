@@ -2251,6 +2251,164 @@
     "error": "too-many-rows"
   },
   {
+    "name": "a-cast-around-a-query-inside-is-not-computed-where-the-outer-query-does-not-read-it",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select id, v, cast((select e from unnest(marks) as s(e)) as int) as n from stdin) as a where v = 1",
+    "expect": "same"
+  },
+  {
+    "name": "a-cast-around-a-query-inside-stops-where-the-outer-query-reads-it",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v, n from (select id, v, cast((select e from unnest(marks) as s(e)) as int) as n from stdin) as a where v = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-cast-around-a-query-inside-stops-where-only-the-outer-where-reads-it",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select id, v, cast((select e from unnest(marks) as s(e)) as int) as n from stdin) as a where v = 1 and n is null",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-query-inside-a-cast-that-the-outer-query-does-not-read-still-gives-two-rows",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select id, v, cast((select e from unnest(marks) as s(e)) as int) as n from stdin) as a where v = 2",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "a-cast-around-a-query-inside-is-not-computed-through-a-query-that-only-selects",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select * from (select id, v, cast((select e from unnest(marks) as s(e)) as int) as n from stdin) as b) as a where v = 1",
+    "expect": "same"
+  },
+  {
+    "name": "a-cast-around-a-query-inside-is-not-computed-where-only-a-query-with-a-where-between-reads-it",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v from (select v, n from (select id, v, cast((select e from unnest(marks) as s(e)) as int) as n from stdin) as b where id > 0) as a where v = 1",
+    "expect": "same"
+  },
+  {
+    "name": "a-cast-around-a-query-inside-stops-where-the-outer-query-reads-it-through-a-where-between",
+    "input": [
+      {
+        "id": 1,
+        "v": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "v": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select v, n from (select v, n from (select id, v, cast((select e from unnest(marks) as s(e)) as int) as n from stdin) as b where id > 0) as a where v = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
     "name": "an-unread-aggregate-below-a-query-that-only-selects",
     "input": [
       {
