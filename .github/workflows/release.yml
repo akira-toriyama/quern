@@ -1,35 +1,38 @@
 name: release
 
-# The rolling draft of the next release: a thin caller of glyph's release
-# reusable, in the shape that builds nothing. A push to main makes glyph walk the
+# The rolling draft of the next release. A push to main makes glyph walk the
 # commits since the last v* tag, compute the next version from their sigils, and
-# write one DRAFT release: its title, its notes and the footer below. There is no
-# tag yet.
+# write one DRAFT release: its title, its notes and the footer below. glyph builds
+# nothing. The job after it builds quern at that version and attaches the files to
+# the draft. What it builds and checks, and how to publish the draft:
+# https://github.com/akira-toriyama/.github/blob/main/docs/go-release.md
 #
 # Publishing the draft is the release. GitHub then tags the commit, and
-# goreleaser.yml builds the binaries for that tag and adds them to the release.
+# update-tap.yml takes the cask to the Homebrew tap.
 on:
   push:
     branches: [main]
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Preview only (compute the version and the notes, write nothing to GitHub)"
+        description: "Preview only (compute the version, build and check, write nothing to GitHub)"
         type: boolean
         default: false
 
-# One write of the draft at a time. A run is never canceled: a canceled write
-# could leave a draft whose version and notes do not belong together.
+# One run at a time, and none canceled: a run finishes its draft and its files
+# before the next one moves the draft.
 concurrency:
   group: release
   cancel-in-progress: false
 
-permissions:
-  contents: write
-  pull-requests: read # glyph reads the commits of each merged pull request
+# Each job states its own permissions.
+permissions: {}
 
 jobs:
   release:
+    permissions:
+      contents: write # the draft
+      pull-requests: read # glyph reads the commits of each merged pull request
     uses: akira-toriyama/glyph/.github/workflows/release.yml@v8.1.2
     with:
       dry-run: ${{ github.event.inputs.dry_run == 'true' }}
@@ -47,3 +50,18 @@ jobs:
         ```sh
         gh attestation verify <archive> --repo akira-toriyama/quern
         ```
+
+  assets:
+    needs: release
+    if: needs.release.outputs.next != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # the files of the draft
+      id-token: write # the signature of the attestation
+      attestations: write
+    steps:
+      - uses: akira-toriyama/.github/actions/go-release@v2
+        with:
+          tag: ${{ needs.release.outputs.next }}
+          dry-run: ${{ github.event.inputs.dry_run == 'true' }}

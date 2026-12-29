@@ -33,11 +33,12 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。動く SQL の�
 - `flake.nix` — source からの `nix run`（版は `dev` と答える）と、道具の揃った `nix develop`。依存が 0 の間、
   `vendorHash` は `null`。
 - `.github/workflows/release.yml` — main への push のたびに、glyph が次の版の番号と本文を commit から決めて、
-  release の draft を書き直す。
-- `.github/workflows/goreleaser.yml` と `.goreleaser.yaml` — draft が publish されると、GoReleaser が archive と
-  `checksums.txt` を足し、provenance を付け、Homebrew の cask を push する。題と本文は glyph のものを残す。
-- `scripts/check-release-artifacts.sh` — GoReleaser が作ったものの検査。`goreleaser.yml` と、pull request ごとに
-  同じ設定を公開なしで流す `build.yml` の job `release-dryrun` が呼ぶ。
+  release の draft を書き直す。続く job が、hub の action `go-release` で、その版の file を 6 個（archive 4、
+  `checksums.txt`、cask の `quern.rb`）作って検査し、provenance を付けて draft に付ける。GoReleaser の設定と版は
+  action にあり、この repo には無い。`build.yml` の job `release-dryrun` は、同じ action で pull request ごとに
+  snapshot を作って検査し、何も書かない。
+- `.github/workflows/update-tap.yml` — draft が publish されると、hub の reusable workflow が release の `quern.rb`
+  を Homebrew の tap に書く。
 
 層の契約の正本は、各 package の冒頭の doc comment。
 
@@ -94,10 +95,9 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。動く SQL の�
   足す。`check.sh` と `build.yml` の両方がそれを呼ぶ。
 - push の前に lint だけを見るなら `sh scripts/lint.sh`。golangci-lint の版は `build.yml` の
   `golangci-lint-version` だけに書く。CI も同じ行を使う。
-- GoReleaser の版は `goreleaser.yml` の `version:` だけに書く。`build.yml` の `release-dryrun` と `check.sh` も、
-  `scripts/goreleaser.sh` を通して同じ行を読む。PATH の goreleaser は使わない。`check.sh` が使う binary は、
-  GoReleaser の GitHub の release から `~/.cache/quern/goreleaser/` に落とす。sandbox の中ではそこに書けないので、
-  初めの 1 回だけ、外で `sh scripts/goreleaser.sh` を打つ。
+- GoReleaser の設定と版は、hub の action `go-release` にだけある。release の build は手元では流さない。
+  pull request の job `release-dryrun` が流す。上げ方は hub の
+  [docs/go-release.md](https://github.com/akira-toriyama/.github/blob/main/docs/go-release.md) の「Raise GoReleaser」。
 - merge の前に `origin/main` を取り込み、`sh scripts/parity.sh` を流す。古い main との組み合わせで緑になった CI は、
   merge の後に job `parity` を赤にしうる。`go test ./...` は突き合わせを流さない（build tag `parity`）。
 - SQL の動きを変えたら、`go run ./test/gen/run -n 100000 -seed <数>` も流す。入力と SQL を作って quern と DuckDB に
@@ -106,7 +106,10 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。動く SQL の�
 - 手で書いた query の一覧を DuckDB と比べるときは、`oracle.Run` を 1 本ずつ呼ぶ test を書かずに、
   `go run ./test/gen/run -queries <一覧>` で流す。生成器と同じ分類で数え、違った query を出す。一覧の形は、package
   `test/gen` の doc comment の「A list of queries」にある。
-- release は、glyph が書いた draft を publish して切る。tag は手で push しない: tag だけでは binary が作られない。
+- release は、`main` への push のたびに `release.yml` が作り直す draft を publish して切る。人間が承認するまで
+  publish しない。tag は手で push しない: tag は publish のときに GitHub が作り、tag だけでは file が作られない。
+  確かめ方と publish の手順の正本は、hub の
+  [docs/go-release.md](https://github.com/akira-toriyama/.github/blob/main/docs/go-release.md)。
 - 本体の依存は 0 を保つ（cgo も使わない）。`go.mod` に `require` を足さない。
 - error は stderr に、payload だけを stdout に出す。
 - テストは stdlib だけで書く（testify も `t.Parallel()` も使わない）。
@@ -114,4 +117,5 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。動く SQL の�
   `glyph.toml`。push の前に `glyph lint --range origin/main..HEAD` をかける。
 - hub の `.github` repo の fleet-sync が配るファイルは編集しない。次の実行で上書きされる。一覧は
   [fleet-sync.yml](https://github.com/akira-toriyama/.github/blob/main/.github/workflows/fleet-sync.yml) の `MANIFEST=` の
-  行にあり、ほかに `.github/dependabot.yml` も配る。`build.yml` と `govulncheck.yml` はこの repo のもの。
+  行にあり、ほかに `.github/dependabot.yml` も配る。workflow のうち `build.yml`・`govulncheck.yml`・`release.yml`・
+  `update-tap.yml` は、この repo のもの。
