@@ -1028,14 +1028,32 @@ func (c compiler) sameGroup(x, y plan.Expr) bool {
 	if isPlaceOfInput(x) || isPlaceOfInput(y) {
 		return c.samePlace(x, y)
 	}
-	same := func(x, y plan.Expr) bool { return x == nil && y == nil || x != nil && y != nil && c.sameGroup(x, y) }
 	switch x := x.(type) {
 	case *plan.Const:
 		y, ok := y.(*plan.Const)
 		return ok && c.sameLiteral(x, y)
 	case *plan.Field:
 		y, ok := y.(*plan.Field)
-		return ok && x.Index == y.Index && value.EqualName(x.Name, y.Name) && same(x.X, y.X)
+		return ok && x.Index == y.Index && value.EqualName(x.Name, y.Name) && c.sameGroup(x.X, y.X)
+	case *plan.Lambda:
+		y, ok := y.(*plan.Lambda)
+		return ok && c.sameGroup(x.Body, y.Body)
+	case *plan.Param:
+		y, ok := y.(*plan.Param)
+		return ok && x.Up == y.Up && x.Place == y.Place && value.EqualName(x.Name, y.Name)
+	}
+	return sameNode(x, y, c.sameGroup)
+}
+
+// sameNode reports whether x and y are the same operator or function, with the
+// same settings, over parts that part takes for the same: the steps that
+// sameGroup and sameValue share. It leaves to them what they compare in ways of
+// their own: a column, a constant, a field, a lambda and its Param. To anything
+// else, as a query inside, it says no.
+func sameNode(x, y plan.Expr, part func(x, y plan.Expr) bool) bool {
+	// A bound that a slice leaves out and an ESCAPE that a LIKE leaves out are nil.
+	same := func(x, y plan.Expr) bool { return x == nil && y == nil || x != nil && y != nil && part(x, y) }
+	switch x := x.(type) {
 	case *plan.Element:
 		y, ok := y.(*plan.Element)
 		return ok && same(x.X, y.X) && same(x.Index, y.Index)
@@ -1044,7 +1062,7 @@ func (c compiler) sameGroup(x, y plan.Expr) bool {
 		return ok && same(x.X, y.X) && same(x.Begin, y.Begin) && same(x.End, y.End)
 	case *plan.Cast:
 		y, ok := y.(*plan.Cast)
-		return ok && x.Try == y.Try && x.To.String() == y.To.String() && same(x.X, y.X)
+		return ok && x.Try == y.Try && x.AsWritten == y.AsWritten && x.To.String() == y.To.String() && same(x.X, y.X)
 	case *plan.Compare:
 		y, ok := y.(*plan.Compare)
 		return ok && x.Op == y.Op && same(x.Left, y.Left) && same(x.Right, y.Right)
@@ -1075,12 +1093,6 @@ func (c compiler) sameGroup(x, y plan.Expr) bool {
 		// A function has one Func for each of its names (fn.Func).
 		y, ok := y.(*plan.Call)
 		return ok && x.Func == y.Func && slices.EqualFunc(x.Args, y.Args, same)
-	case *plan.Lambda:
-		y, ok := y.(*plan.Lambda)
-		return ok && same(x.Body, y.Body)
-	case *plan.Param:
-		y, ok := y.(*plan.Param)
-		return ok && x.Up == y.Up && x.Place == y.Place && value.EqualName(x.Name, y.Name)
 	}
 	return false
 }

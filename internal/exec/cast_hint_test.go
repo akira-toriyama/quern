@@ -69,6 +69,16 @@ func TestCastHint_correctsWhatTheQueryWroteAgain(t *testing.T) {
 			"select t from stdin where try_cast(t as integer) > 0 group by t order by try_cast(stdin.t as integer)"},
 		{"select o.v::int as k from stdin where stdin.o.v::int > 0 group by o.v",
 			"select try_cast(o.v as integer) as k from stdin where try_cast(stdin.o.v as integer) > 0 group by o.v"},
+		// One expression, written in two ways: the case of a function, the name of a
+		// column, and also below the groups and above them.
+		{"select upper(t)::int as a, upper(stdin.t)::int as b from stdin",
+			"select try_cast(upper(t) as integer) as a, try_cast(upper(stdin.t) as integer) as b from stdin"},
+		{"select cast(upper(t) as int) as a, cast(UPPER(t) as int) as b from stdin",
+			"select try_cast(upper(t) as integer) as a, try_cast(UPPER(t) as integer) as b from stdin"},
+		{"select count(*) as c from stdin group by upper(t)::int having UPPER(stdin.t)::int > 0",
+			"select count(*) as c from stdin group by try_cast(upper(t) as integer) having try_cast(UPPER(stdin.t) as integer) > 0"},
+		{"select lane, upper(t)::int as k from stdin group by lane, t order by UPPER(t)::int",
+			"select lane, try_cast(upper(t) as integer) as k from stdin group by lane, t order by try_cast(UPPER(t) as integer)"},
 		// Another column, which converts, stays.
 		{"select o.v::int as k, v::int as w from stdin where lane = 'a' group by o.v, v",
 			"select try_cast(o.v as integer) as k, v::int as w from stdin where lane = 'a' group by o.v, v"},
@@ -89,9 +99,12 @@ func TestCastHint_correctsWhatTheQueryWroteAgain(t *testing.T) {
 			"select try_cast(s.k as integer) as a, count(*) as c from (select upper(t) as k from stdin) as s group by s.k having try_cast(k as integer) > 0"},
 		{"select s.f.v::int as a, f.v::int as b from (select o as f from stdin) as s",
 			"select try_cast(s.f.v as integer) as a, try_cast(f.v as integer) as b from (select o as f from stdin) as s"},
-		// Two items of a query in FROM with the same text are the same value.
+		// Two items of a query in FROM with the same expression are the same value,
+		// whatever the text.
 		{"select s.k::int as a, s.k2::int as b from (select upper(t) as k, upper(t) as k2 from stdin) s",
 			"select try_cast(s.k as integer) as a, try_cast(s.k2 as integer) as b from (select upper(t) as k, upper(t) as k2 from stdin) s"},
+		{"select s.k::int as a, s.k2::int as b from (select upper(t) as k, upper(stdin.t) as k2 from stdin) s",
+			"select try_cast(s.k as integer) as a, try_cast(s.k2 as integer) as b from (select upper(t) as k, upper(stdin.t) as k2 from stdin) s"},
 		// Two items of a query in FROM that are one column of its FROM are the same
 		// value, also in a field.
 		{"select s.k::int as a, s.k2::int as b from (select t as k, t as k2 from stdin) s",
@@ -163,9 +176,12 @@ func TestStrptimeHint_correctsWhatTheQueryWroteAgain(t *testing.T) {
 			"select lane, max(try_strptime(t, '%Y')) as m from stdin group by lane order by max(try_strptime(t, '%Y'))"},
 		{"select strptime(t, '%Y') as a, strptime(t, '%Y') as b from stdin",
 			"select try_strptime(t, '%Y') as a, try_strptime(t, '%Y') as b from stdin"},
-		// One column, named in two ways, also below the groups and above them.
+		// One column, named in two ways, also below the groups and above them, and
+		// one expression, written in two ways.
 		{"select strptime(t, '%Y') as a, strptime(stdin.t, '%Y') as b from stdin",
 			"select try_strptime(t, '%Y') as a, try_strptime(stdin.t, '%Y') as b from stdin"},
+		{"select strptime(upper(t), '%Y') as a, strptime(UPPER(stdin.t), '%Y') as b from stdin",
+			"select try_strptime(upper(t), '%Y') as a, try_strptime(UPPER(stdin.t), '%Y') as b from stdin"},
 		{"select strptime(stdin.t, '%Y') as d from stdin where strptime(t, '%Y') is not null group by t",
 			"select try_strptime(stdin.t, '%Y') as d from stdin where try_strptime(t, '%Y') is not null group by t"},
 		{"select s.k from (select t as k, strptime(t, '%Y') as d from stdin) as s where strptime(s.k, '%Y') = s.d",
@@ -181,6 +197,63 @@ func TestStrptimeHint_correctsWhatTheQueryWroteAgain(t *testing.T) {
 			t.Errorf("%s\n got hint %s\nwant hint %s", c.sql, failed.Hint, c.hint)
 		}
 		if _, err := quern.Run(strings.NewReader(castRows), failed.Hint, quern.Options{}); err != nil {
+			t.Errorf("%s\n    the hint stops: %s: %v", c.sql, failed.Hint, err)
+		}
+	}
+}
+
+// A call with a lambda holds values of the row in its lists and in the body of
+// the lambda, and the hint corrects each place there that holds the value that
+// stops, as it does outside. The element of the list is another value, though:
+// the t of `lambda t: t::int = 1` is no column t, and the x of one lambda is not
+// the x of another, unless the two lambdas are one expression over one list. The
+// hint leaves such a cast, which converts. The query of the hint runs.
+func TestHint_inACallWithALambda(t *testing.T) {
+	for _, c := range []struct{ rows, sql, hint string }{
+		// Corrected.
+		{`[{"t":"1","l":["1"]},{"t":"x","l":["2"]}]`,
+			"select list_filter(l, lambda x: x::int = t::int) as a, t::int as b from stdin",
+			"select list_filter(l, lambda x: x::int = try_cast(t as integer)) as a, try_cast(t as integer) as b from stdin"},
+		{`[{"t":"1"},{"t":"x"}]`,
+			"select list_transform(string_split(t::int::varchar, ','), lambda x: x) as a, t::int as b from stdin",
+			"select list_transform(string_split(try_cast(t as integer)::varchar, ','), lambda x: x) as a, try_cast(t as integer) as b from stdin"},
+		{`[{"l":["1"]},{"l":["x"]}]`,
+			"select list_filter(l, lambda x: x::int > 0 and x::int < 9) as a from stdin",
+			"select list_filter(l, lambda x: try_cast(x as integer) > 0 and try_cast(x as integer) < 9) as a from stdin"},
+		{`[{"l":["1"]},{"l":["x"]}]`,
+			"select list_transform(l, lambda x: upper(x))[1]::int as a, list_transform(l, lambda y: UPPER(y))[1]::int as b from stdin",
+			"select try_cast(list_transform(l, lambda x: upper(x))[1] as integer) as a, try_cast(list_transform(l, lambda y: UPPER(y))[1] as integer) as b from stdin"},
+		{`[{"t":"2026","l":["a"]},{"t":"x","l":["b"]}]`,
+			"select list_transform(l, lambda x: strptime(t, '%Y')) as a, strptime(t, '%Y') as b from stdin",
+			"select list_transform(l, lambda x: try_strptime(t, '%Y')) as a, try_strptime(t, '%Y') as b from stdin"},
+		// Above the groups, the lambda writes the group again.
+		{`[{"t":"1","l":[1]},{"t":"x","l":[2]}]`,
+			"select list_filter(l, lambda x: x = t::int) as a from stdin group by l, t::int",
+			"select list_filter(l, lambda x: x = try_cast(t as integer)) as a from stdin group by l, try_cast(t as integer)"},
+		// Kept.
+		{`[{"t":"1","l":["1"]},{"t":"x","l":["2"]}]`,
+			"select t::int as b, list_filter(l, lambda t: t::int = 1) as a from stdin",
+			"select try_cast(t as integer) as b, list_filter(l, lambda t: t::int = 1) as a from stdin"},
+		{`[{"t":"1","l":["1"]},{"t":"2","l":["y"]}]`,
+			"select list_filter(l, lambda t: t::int = 1) as a, t::int as b from stdin",
+			"select list_filter(l, lambda t: try_cast(t as integer) = 1) as a, t::int as b from stdin"},
+		{`[{"l":["1"],"m":["1"]},{"l":["x"],"m":["2"]}]`,
+			"select list_filter(l, lambda x: x::int = 1) as a, list_filter(m, lambda x: x::int = 1) as b from stdin",
+			"select list_filter(l, lambda x: try_cast(x as integer) = 1) as a, list_filter(m, lambda x: x::int = 1) as b from stdin"},
+		{`[{"l":["1"],"m":["1"]},{"l":["x"],"m":["2"]}]`,
+			"select list_transform(l, lambda x: upper(x))[1]::int as a, list_transform(m, lambda y: upper(y))[1]::int as b from stdin",
+			"select try_cast(list_transform(l, lambda x: upper(x))[1] as integer) as a, list_transform(m, lambda y: upper(y))[1]::int as b from stdin"},
+	} {
+		_, err := quern.Run(strings.NewReader(c.rows), c.sql, quern.Options{})
+		failed, ok := errors.AsType[*quern.Error](err)
+		if !ok || failed.Kind != diag.Conversion {
+			t.Errorf("%s: %v, want an error that a value does not convert", c.sql, err)
+			continue
+		}
+		if failed.Hint != c.hint {
+			t.Errorf("%s\n got hint %s\nwant hint %s", c.sql, failed.Hint, c.hint)
+		}
+		if _, err := quern.Run(strings.NewReader(c.rows), failed.Hint, quern.Options{}); err != nil {
 			t.Errorf("%s\n    the hint stops: %s: %v", c.sql, failed.Hint, err)
 		}
 	}
