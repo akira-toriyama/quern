@@ -85,7 +85,8 @@ nix run github:akira-toriyama/quern -- --version               # Nix, without in
 ```
 
 - Homebrew needs a published [release](https://github.com/akira-toriyama/quern/releases).
-  The other two build from source, and report their version as `dev`.
+  The other two build from source. `quern --version` then prints the module version for `go install`, and `dev` with the
+  commit for Nix.
 - Each release has archives for Linux and macOS (amd64 and arm64) and
   `checksums.txt`. To check that an archive was built by a workflow of this
   repository, run `gh attestation verify <archive> --repo akira-toriyama/quern`.
