@@ -27,7 +27,8 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。動く SQL の�
   DuckDB の予約語。
 - `internal/describe` — `--describe` の一覧を作る部品。`quern.go` の `Describe` がつなぐ。
 - `internal/jsonschema` — `--schema` の部品。まだ CLI につないでいない。
-- `internal/version` — build の版（ldflags で注入し、無ければ VCS の stamp）。
+- `internal/version` — build の版（ldflags で注入する。無ければ、checkout の build は VCS の stamp、
+  `go install` の build は module の版）。
 - `test/` — DuckDB との突き合わせ。事例は `testdata/` にある。
 - `build.sh` — checkout から `bin/quern` を作る。版は git から刻む。
 - `flake.nix` — source からの `nix run`（版は `dev` と答える）と、道具の揃った `nix develop`。依存が 0 の間、

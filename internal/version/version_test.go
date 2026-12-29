@@ -2,6 +2,7 @@ package version
 
 import (
 	"runtime"
+	"runtime/debug"
 	"testing"
 )
 
@@ -79,6 +80,49 @@ func TestGet_DefaultsReportGoAndDoNotPanic(t *testing.T) {
 	}
 	if got.Go == "" {
 		t.Fatalf("Go must always be populated: %+v", got)
+	}
+}
+
+// The build infos have the shapes that go1.27.5 embeds, as `go version -m` prints
+// them.
+func TestResolve_FromBuildInfo(t *testing.T) {
+	const (
+		commit = "fb60c25144a0a5f602203272b8a9e05f5a7886e1"
+		date   = "2026-12-29T04:48:16Z"
+		pseudo = "v0.2.1-0.20261229044816-fb60c25144a0"
+	)
+	stamps := []debug.BuildSetting{
+		{Key: "vcs", Value: "git"},
+		{Key: "vcs.revision", Value: commit},
+		{Key: "vcs.time", Value: date},
+	}
+	source := Info{Version: "dev", Go: "go1.27.5"}
+	released := Info{Version: "1.2.3", Commit: "deadbeef", Date: "2030-12-31T00:00:00Z", Go: "go1.27.5"}
+	nix := Info{Version: "dev", Commit: "fb60c25", Go: "go1.27.5"}
+	cases := []struct {
+		name     string
+		in       Info
+		main     string
+		settings []debug.BuildSetting
+		want     Info
+	}{
+		{"go install of a tag", source, "v0.3.0", nil, Info{Version: "v0.3.0", Go: "go1.27.5"}},
+		{"go install of an untagged commit", source, pseudo, nil, Info{Version: pseudo, Go: "go1.27.5"}},
+		{"checkout", source, pseudo, stamps, Info{Version: "dev", Commit: commit, Date: date, Go: "go1.27.5"}},
+		{"modified checkout", source, pseudo + "+dirty", stamps, Info{Version: "dev", Commit: commit, Date: date, Go: "go1.27.5"}},
+		{"directory without VCS stamps", source, "(devel)", nil, source},
+		{"no module version", source, "", nil, source},
+		{"nix build, which sets the commit alone", nix, "(devel)", nil, nix},
+		{"linker values win", released, "v1.0.0", stamps, released},
+		{"linker values win without VCS stamps", released, "v1.0.0", nil, released},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			bi := &debug.BuildInfo{Main: debug.Module{Version: c.main}, Settings: c.settings}
+			if got := resolve(c.in, bi); got != c.want {
+				t.Errorf("resolve() = %+v, want %+v", got, c.want)
+			}
+		})
 	}
 }
 
