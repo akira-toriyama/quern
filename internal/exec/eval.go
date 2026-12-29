@@ -533,12 +533,13 @@ func (c compiler) cast(e *plan.Cast) (evaluator, error) {
 
 // everyCast returns the query with tried in place of e, and of every other cast
 // that converts the same value to the same type in the same way, written or not
-// (sameOperand): one over the same text in the same query, or one over the same
-// column of the same row, however the query names it (`v::int` and
-// `stdin.v::int`, or `s.k::int` and `k::int` for a column that a query in FROM
-// computes). The value that stops one of them stops the next, so a query with
-// only the first one corrected would stop again. Each other cast keeps its own
-// name of the column. It is "" when the query has no such text.
+// (sameOperand): one over the same expression of the same row, however the query
+// writes it and names its columns (`upper(v)::int` and `UPPER(stdin.v)::int`, or
+// `s.k::int` and `k::int` for a column that a query in FROM computes), also in
+// the list or the lambda of a call with a lambda. The value that stops one of
+// them stops the next, so a query with only the first one corrected would stop
+// again. Each other cast keeps its own name of the column. It is "" when the
+// query has no such text.
 //
 // Above the groups, the query writes what it groups by and its aggregates once
 // more, and the plan reads their values there (bind's grouping): `t::int` in
@@ -570,26 +571,10 @@ func (c compiler) everyCast(e *plan.Cast, tried string) string {
 }
 
 // sameOperand reports whether x, an operand of an expression at a, and y, one
-// of an expression at b, hold the same value in each row, so that the value
-// that stops one stops the other. It is so for the same constant, wherever the
-// query writes it: `group by x > 1 or cast('zz' as bigint) > 1 having (x > 1 or
-// cast('zz' as bigint) > 1)`. It is so for the same place of the row
-// (sameValue), however the query names it, and for the same text in the same
-// query, as an aggregate is written. The same text in another query can read
-// another value: `t` of `select t::int as a, s.n from (select v as t, t::int as
-// n from stdin) s` is v in the outer query, and t in the one in FROM.
+// of an expression at b, hold the same value in each row (sameValue), so that
+// the value that stops one stops the other. x has a text in the query.
 func (c compiler) sameOperand(g hintable, x plan.Expr, a where, y plan.Expr, b where) bool {
-	text := c.text(c.at(x))
-	if text == "" {
-		return false
-	}
-	if c.literal(x) || c.literal(y) {
-		return c.literal(x) && c.literal(y) && text == c.text(c.at(y))
-	}
-	if in, other := g.input(x, a.above), g.input(y, b.above); in != nil && other != nil && c.sameValue(in, other) {
-		return true
-	}
-	return a.level == b.level && text == c.text(c.at(y))
+	return c.text(c.at(x)) != "" && c.sameValue(g, x, a, y, b)
 }
 
 // hintable are the expressions of a query that a hint can change, as castsOf finds
@@ -604,26 +589,15 @@ type hintable struct {
 	refs []*plan.Column
 }
 
-// input returns x as an expression over a row of the input. Where above is set,
-// x reads a row of the Aggregate, and only a group (or a field in one) is such an
-// expression there: the group itself. Anything else above the groups is nil.
-func (h hintable) input(x plan.Expr, above bool) plan.Expr {
-	if !above {
-		return x
+// group returns the expression of the group that x reads, where x is a column
+// of a group over a row of the Aggregate (at.above): the group over a row of the
+// input, which no lambda is around. It is nil for anything else.
+func (h hintable) group(x plan.Expr, at where) plan.Expr {
+	col, ok := x.(*plan.Column)
+	if !ok || !at.above || h.agg == nil || col.Index < 0 || col.Index >= len(h.agg.Groups) {
+		return nil
 	}
-	switch x := x.(type) {
-	case *plan.Column:
-		if h.agg != nil && x.Index >= 0 && x.Index < len(h.agg.Groups) {
-			return h.agg.Groups[x.Index]
-		}
-	case *plan.Field:
-		if in := h.input(x.X, true); in != nil {
-			field := *x
-			field.X = in
-			return &field
-		}
-	}
-	return nil
+	return h.agg.Groups[col.Index]
 }
 
 // castAt is a cast, and where castsOf found it.
@@ -639,71 +613,83 @@ type callAt struct {
 }
 
 // where says of an expression that castsOf found whether it reads a row of the
-// Aggregate (above) or one of the input, and which query wrote it (level): 0 for
-// this one, and n for the nth query in FROM below it, whose select list this
-// query computes (run.depth).
+// Aggregate (above) or one of the input, and in the body of which lambdas it
+// stands, the outermost first.
 type where struct {
-	above bool
-	level int
+	above   bool
+	lambdas []*plan.Lambda
+}
+
+// in is where the body of the lambda l is, which stands at w.
+func (w where) in(l *plan.Lambda) where {
+	return where{w.above, append(slices.Clip(w.lambdas), l)}
 }
 
 // castsOf returns the casts and the calls of strptime of the query of the run,
 // and the columns of the groups above them. A query in FROM is a run of its own,
 // unless this query computes its select list, and a query inside an expression
-// and the body of a lambda are left out.
+// is left out. Of a call with a lambda, it looks into the lists and into the body
+// of the lambda, which reads the row too (plan.Lambda).
 func (c compiler) castsOf() hintable {
 	var out hintable
 	// Everything over the Aggregate reads its rows, if the query has one.
 	above := true
-	var look func(x plan.Expr, level int)
-	look = func(x plan.Expr, level int) {
-		if c.isNamed(x) {
-			// The query in FROM that has the name wrote what it stands for.
-			level = c.run.depth[x] + 1
-		}
+	var look func(x plan.Expr, at where)
+	look = func(x plan.Expr, at where) {
 		switch x := x.(type) {
 		case *plan.Cast:
-			out.casts = append(out.casts, castAt{x, where{above, level}})
+			out.casts = append(out.casts, castAt{x, at})
 		case *plan.Call:
 			if x.Func.Name == "strptime" {
-				out.strptimes = append(out.strptimes, callAt{x, where{above, level}})
+				out.strptimes = append(out.strptimes, callAt{x, at})
+			}
+			if x.Impl.Each != nil {
+				for _, arg := range x.Args {
+					if l, ok := arg.(*plan.Lambda); ok {
+						look(l.Body, at.in(l))
+					} else {
+						look(arg, at)
+					}
+				}
+				return
 			}
 		case *plan.Column:
-			if above {
+			if at.above {
 				out.refs = append(out.refs, x)
 			}
 		}
 		for _, part := range operands(x) {
-			look(part, level)
+			look(part, at)
 		}
 	}
+	top := func(x plan.Expr) { look(x, where{above: above}) }
 	for n := c.run.query.Root; n != nil; {
 		switch node := n.(type) {
 		case *plan.Unnest:
 			for _, list := range node.Lists {
-				look(list, 0)
+				top(list)
 			}
 			n = node.Input
 		case *plan.Filter:
-			look(node.Cond, 0)
+			top(node.Cond)
 			if node.Grouped != nil {
-				look(node.Grouped, 0)
+				top(node.Grouped)
 			}
 			n = node.Input
 		case *plan.Aggregate:
 			out.agg, above = node, false
 			for _, group := range node.Groups {
-				look(group, 0)
+				top(group)
 			}
 			for _, call := range node.Calls {
 				for _, arg := range call.Args {
-					look(arg, 0)
+					top(arg)
 				}
 				for _, key := range call.OrderBy {
-					look(key.Expr, 0)
+					top(key.Expr)
 				}
 				if call.Filter != nil {
-					look(call.Filter, 0)
+					top(call.Filter)
 				}
 			}
 			n = node.Input
@@ -712,12 +698,12 @@ func (c compiler) castsOf() hintable {
 			n = node.Input
 		case *plan.Sort:
 			for _, key := range node.Keys {
-				look(key.Expr, 0)
+				top(key.Expr)
 			}
 			n = node.Input
 		case *plan.Project:
 			for _, item := range node.Items {
-				look(item.Expr, 0)
+				top(item.Expr)
 			}
 			n = node.Input
 		case *plan.Limit:
@@ -797,29 +783,73 @@ func (c compiler) samePlace(x, y plan.Expr) bool {
 	return false
 }
 
-// sameValue reports whether x and y hold the same value of a row, for a hint
-// that changes each place where the value stops (sameOperand): samePlace, or one
-// column under two names. A query in FROM gives a column of its own FROM a name
-// of its own for each item that is that column, as `s.k` and `s.k2` of `(select
-// t as k, t as k2 from stdin) s`, which samePlace keeps apart, as the binder
-// does for a group. A cast of the same value in the same way is the same too, as
-// the one that the binder puts around a column of JSON for strptime.
-func (c compiler) sameValue(x, y plan.Expr) bool {
-	if c.isNamed(x) || c.isNamed(y) {
-		return c.samePlace(x, y)
+// sameValue reports whether x, at a, and y, at b, hold the same value in each
+// row, for a hint that changes each place where the value stops (sameOperand).
+// It compares the expressions as the binder has read them, and not their text:
+// the same operators and functions (sameNode) over the same columns, constants
+// and elements of lists, whatever the space between them, the case of the
+// names, and the name that the query gives a column.
+//
+//   - A column is its place in the row: `t` and `stdin.t`. A query in FROM whose
+//     select list this query computes reads the same row, and a name of it
+//     stands for its expression there (pos): `s.k` and `s.k2` of `(select
+//     upper(t) as k, upper(stdin.t) as k2 from stdin) s`. So the same text in
+//     another query can be another value: `t` of `select t::int as a, s.n from
+//     (select v as t, t::int as n from stdin) s` is v in the outer query, and t
+//     in the one in FROM.
+//   - Above the groups, a column of a group is the group (hintable.group), and
+//     one of an aggregate is the same only as one of the same aggregate.
+//   - A constant is the same literal (sameLiteral), wherever the query writes
+//     it: `group by x > 1 or cast('zz' as bigint) > 1 having (x > 1 or cast('zz'
+//     as bigint) > 1)`.
+//   - A Param is the element of a list, which is the same only in the body of the
+//     same lambda, or in the bodies of two lambdas that the comparison takes for
+//     the same at once: the t of `lambda t: t::int = 1` is no column t, and the x
+//     of one lambda is not the x of another.
+//
+// A conversion that the binder added is a conversion as one that the query
+// wrote: the value is the same.
+func (c compiler) sameValue(g hintable, x plan.Expr, a where, y plan.Expr, b where) bool {
+	// pairs are the lambdas whose bodies the comparison is in on both sides.
+	var pairs [][2]*plan.Lambda
+	var same func(x plan.Expr, a where, y plan.Expr, b where) bool
+	same = func(x plan.Expr, a where, y plan.Expr, b where) bool {
+		if group := g.group(x, a); group != nil {
+			return same(group, where{}, y, b)
+		}
+		if group := g.group(y, b); group != nil {
+			return same(x, a, group, where{})
+		}
+		switch x := x.(type) {
+		case *plan.Column:
+			y, ok := y.(*plan.Column)
+			return ok && a.above == b.above && x.Index == y.Index
+		case *plan.Const:
+			y, ok := y.(*plan.Const)
+			return ok && c.sameLiteral(x, y)
+		case *plan.Field:
+			// The field of a JSON is the key with the very name (plan.Field).
+			y, ok := y.(*plan.Field)
+			return ok && x.Index == y.Index && x.Name == y.Name && same(x.X, a, y.X, b)
+		case *plan.Lambda:
+			y, ok := y.(*plan.Lambda)
+			if !ok {
+				return false
+			}
+			pairs = append(pairs, [2]*plan.Lambda{x, y})
+			defer func() { pairs = pairs[:len(pairs)-1] }()
+			return same(x.Body, a.in(x), y.Body, b.in(y))
+		case *plan.Param:
+			y, ok := y.(*plan.Param)
+			if !ok || x.Place != y.Place || x.Up >= len(a.lambdas) || y.Up >= len(b.lambdas) {
+				return false
+			}
+			lx, ly := a.lambdas[len(a.lambdas)-1-x.Up], b.lambdas[len(b.lambdas)-1-y.Up]
+			return lx == ly || slices.Contains(pairs, [2]*plan.Lambda{lx, ly})
+		}
+		return sameNode(x, y, func(x, y plan.Expr) bool { return same(x, a, y, b) })
 	}
-	switch x := x.(type) {
-	case *plan.Column:
-		y, ok := y.(*plan.Column)
-		return ok && x.Index == y.Index
-	case *plan.Field:
-		y, ok := y.(*plan.Field)
-		return ok && x.Index == y.Index && x.Name == y.Name && c.sameValue(x.X, y.X)
-	case *plan.Cast:
-		y, ok := y.(*plan.Cast)
-		return ok && x.To.String() == y.To.String() && x.Implicit == y.Implicit && x.Try == y.Try && x.AsWritten == y.AsWritten && c.sameValue(x.X, y.X)
-	}
-	return false
+	return same(x, a, y, b)
 }
 
 // An edit is another text for a part of the query.
