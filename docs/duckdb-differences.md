@@ -64,6 +64,7 @@ A different result is a **change**. Look at those first.
 | [D-047](#d-047-a-date-is-not-looked-for-among-values-that-mix-types) | A date or a time is not looked for among values that mix types | stop | you write `due = any(marks)`, and `marks` holds `["2026-12-16",1]` |
 | [D-048](#d-048-a-_-between-digits-never-counts-as-a-digit) | A `_` between the digits of a number never counts as a digit | change, add | a text such as `'123456789012345678901_2'` or `'93.85371564_5'` becomes a `DOUBLE` |
 | [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb) | A conversion that DuckDB computes ahead stops only DuckDB, and one after `offset` only quern | add, stop | a conversion fails in an item written twice, in a long list after `in` or one inside an aggregate, in `= any`, in a query inside an expression beside `1 = 1 or`, in a `where` beside an unnest or a `having` beside a `group by` of one, in a query in `from` or `with` whose rows or columns the outer query does not need, or near the rows that a `limit` of 8192 or more keeps |
+| [D-050](#d-050-sum-and-avg-of-a-constant-double-can-differ-in-the-last-digit) | `sum` and `avg` of a constant `DOUBLE` can differ in the last digit | change | you sum a value that reads no column, such as `0.3::double`, with `group by`, `left join unnest(…)` or a query in `from`, or over more than 2,048 rows |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -83,10 +84,10 @@ the stronger the reason has to be:
 
 ## The examples
 
-The quern lines are what `quern --json` prints, measured on 2026-12-24, 2026-12-26, 2026-12-27 and 2026-12-28. For a
-query that quern does not run yet, the line follows from the rules instead, and quern stops with `unsupported-syntax`.
-The examples of D-002, D-003 and D-004 follow from the rules too: they need [`--schema`](design.md#schema), which is not
-in this version.
+The quern lines are what `quern --json` prints, measured on 2026-12-24, 2026-12-26, 2026-12-27, 2026-12-28 and
+2026-12-29. For a query that quern does not run yet, the line follows from the rules instead, and quern stops with
+`unsupported-syntax`. The examples of D-002, D-003 and D-004 follow from the rules too: they need
+[`--schema`](design.md#schema), which is not in this version.
 
 Each entry has cases in `testdata/parity/`, which the comparison tests check as soon as quern runs the query. The
 exceptions are D-025, D-026, D-027 and D-028: the tests compare values, read quern's TSV and keep their inputs in the
@@ -98,10 +99,11 @@ D-012 leave them out.
 The type of a column is compared as well, for the inputs in `testdata/infer/`. A type that differs names its entry on
 this page.
 
-The DuckDB lines are the output of DuckDB 2.0.1, measured on 2026-12-23, 2026-12-24, 2026-12-26, 2026-12-27 and
-2026-12-28 in the time zone `Asia/Tokyo`, without its line breaks. Both sides are shown as JSON, and `…` stands for rows
-left out. An `input` that starts with `$` is a command that prints the input. With the input in `input.json`, this runs
-an example on DuckDB. The header of [`scripts/duckdb.sh`](../scripts/duckdb.sh) explains the options:
+The DuckDB lines are the output of DuckDB 2.0.1, measured on 2026-12-23, 2026-12-24, 2026-12-26, 2026-12-27,
+2026-12-28 and 2026-12-29 in the time zone `Asia/Tokyo`, without its line breaks. Both sides are shown as JSON, and
+`…` stands for rows left out. An `input` that starts with `$` is a command that prints the input. With the input in
+`input.json`, this runs an example on DuckDB. The header of [`scripts/duckdb.sh`](../scripts/duckdb.sh) explains the
+options:
 
 ```sh
 TZ=Asia/Tokyo "$(sh scripts/duckdb.sh)" -no-init -json \
@@ -1312,6 +1314,8 @@ quern   [{"id":1,"hit":true,"miss":false},{"id":2,"hit":false,"miss":true}]
   quern always calculates in the first way.
 - A number with a decimal point in the query is a `DECIMAL`, and so is a calculation with it and whole numbers, such as
   `n * 0.1`. A column of the input is a `DOUBLE` if it has decimal numbers, and its average is that of DuckDB.
+- The average of a `DOUBLE` that reads no column, such as `0.3::double`, can differ in the last digit for another
+  reason: [D-050](#d-050-sum-and-avg-of-a-constant-double-can-differ-in-the-last-digit).
 
 ```text
 input   [{"n":1},{"n":2},{"n":4}]
@@ -1610,4 +1614,51 @@ input   $ jq -cn '[range(1; 10242) | {id: ., x: (if . == 10241 then "no" else "2
 query   select id, x::date as d from stdin limit 8192 offset 1
 DuckDB  [{"id":2,"d":"2026-01-01"},…,{"id":8193,"d":"2026-01-01"}]
 quern   error conversion
+```
+
+## D-050 `sum` and `avg` of a constant `DOUBLE` can differ in the last digit
+
+- Kind: change
+- Date: 2026-12-28
+- Reason: DuckDB adds a `DOUBLE` that reads no column, such as `0.3::double`, once for each block of up to 2,048 rows
+  that it passes on together: it adds the value times the number of rows in the block. Without `group by`, its `avg` is
+  that sum divided by the count. Where the blocks follow from the rows of `from`, quern counts the same blocks and gives
+  the result of DuckDB. In the forms below they depend on DuckDB's plan, on its hash tables or on the number of its
+  threads, and in some of them DuckDB itself answers otherwise with another number of threads. quern does not follow
+  them there. Only the last digit differs.
+- quern gives the result of DuckDB in a query without `group by`, for `sum`, and for `avg` without `filter`, if the call
+  has no `distinct` and no `order by`. Its argument reads no column, or only a constant column of a query in `from` or
+  of `with` that has no `distinct` and no `order by`. quern counts the blocks of the input, and those of an unnest of
+  `from`, which DuckDB makes for each block of the input. `where`, `filter`, `limit` and `offset` keep rows of these
+  blocks.
+- quern differs in these forms (measured):
+  - `group by`, where a block has 128 rows or more. DuckDB may add the rows of one group in the block at once, as its
+    hash table decides. quern adds them one at a time.
+  - A constant column of a query in `from`, added after an unnest of the outer `from` that is no `left join` and that
+    no `where` on the element follows. DuckDB adds it at once, and quern one row at a time.
+  - A query in `from` with more than 2,048 groups. DuckDB passes the groups on in other blocks than quern counts.
+  - `left join` of an unnest of `from`. DuckDB passes the rows of an empty list on in a block of their own, and its
+    other blocks depend on its hash table.
+  - A `where` over an unnest of `from` that makes more than 2,048 rows. DuckDB leaves the rows out before it makes the
+    blocks, and quern after.
+  - A `where` that keeps 64 rows or fewer of a block of 2,048. DuckDB holds them back and adds them with the rows of the
+    next blocks, unless the `where` passes on a column of lists.
+  - With two threads of DuckDB or more: a `limit` after a `where` in a query in `from`, a `limit` over a query in
+    `from` with a `limit` of its own, and `distinct` in a query in `from`. quern gives the result of DuckDB with one
+    thread.
+  - With two threads of DuckDB or more: a `limit` of a query in `from` that keeps rows of an unnest of `from`. DuckDB
+    then adds the constant column one row at a time, and quern as DuckDB with one thread.
+- `group by` needs a block of 128 rows, and the forms of more than 2,048 rows or groups need that many. The others can
+  show with fewer rows, as in the example below. The comments of `aggCall.repeats` and `vectorSize` in
+  [`aggregate.go`](../internal/exec/aggregate.go), of `keepsBlocks` in [`derived.go`](../internal/exec/derived.go) and
+  of `unnestBlocks` in [`unnest.go`](../internal/exec/unnest.go) say how DuckDB makes each block.
+
+```text
+input   [{"id":1,"tags":["a","b","c","d","e","f"]},{"id":2,"tags":[]}]
+query   select avg(0.3::double) as a from stdin left join unnest(tags) as u(t) on true
+DuckDB  [{"a":0.29999999999999993}]
+quern   [{"a":0.3}]
+query   select sum(x) as s from (select 0.3::double as x, tags from stdin) as q, unnest(tags) as u(t)
+DuckDB  [{"s":1.7999999999999998}]
+quern   [{"s":1.8}]
 ```

@@ -1865,5 +1865,19 @@
     "sql": "select lane, count(*) as n from (select id, lane, (select count(*) from unnest(due) as f where f::date > '2026-01-01') as late from stdin) as t where id <> 'r3' group by lane having lane = 'done'",
     "expect": "differs: D-049",
     "duckdb": "select lane, count(*) as n from (select id, lane, (select count(*) from unnest(due) as f where try_cast(f as date) > '2026-01-01') as late from stdin) as t where id <> 'r3' group by lane having lane = 'done'"
+  },
+  {
+    "name": "average-of-a-constant-double-over-a-left-join-of-an-unnest",
+    "input": [{"id": 1, "tags": ["a", "b", "c", "d", "e", "f"]}, {"id": 2, "tags": []}],
+    "sql": "select avg(0.3::double) as a from stdin left join unnest(tags) as u(t) on true",
+    "expect": "differs: D-050",
+    "returns": {"columns": ["a"], "rows": [[0.3]]}
+  },
+  {
+    "name": "sum-of-a-constant-column-of-a-query-in-from-after-an-unnest",
+    "input": [{"id": 1, "tags": ["a", "b", "c", "d", "e", "f"]}, {"id": 2, "tags": []}],
+    "sql": "select sum(x) as s from (select 0.3::double as x, tags from stdin) as q, unnest(tags) as u(t)",
+    "expect": "differs: D-050",
+    "returns": {"columns": ["s"], "rows": [[1.8]]}
   }
 ]
