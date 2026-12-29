@@ -98,7 +98,7 @@ and the exit codes. This page describes the `main` branch. Where the two differ,
 ## Development
 
 ```sh
-sh scripts/check.sh                      # build / vet / gofmt / test -race / lint / smoke / release dry run
+sh scripts/check.sh                      # build / vet / gofmt / test -race / lint / smoke
 sh build.sh                              # bin/quern, with the version stamped from git
 nix develop                              # optional: go, golangci-lint, govulncheck, goreleaser
 git config core.hooksPath scripts/hooks  # once per clone: commit-msg runs `glyph lint --stdin`
