@@ -64,7 +64,7 @@ A different result is a **change**. Look at those first.
 | [D-047](#d-047-a-date-is-not-looked-for-among-values-that-mix-types) | A date or a time is not looked for among values that mix types | stop | you write `due = any(marks)`, and `marks` holds `["2026-12-16",1]` |
 | [D-048](#d-048-a-_-between-digits-never-counts-as-a-digit) | A `_` between the digits of a number never counts as a digit | change, add | a text such as `'123456789012345678901_2'` or `'93.85371564_5'` becomes a `DOUBLE` |
 | [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb) | A conversion that DuckDB computes ahead stops only DuckDB, and one after `offset` only quern | add, stop | a conversion fails in an item written twice, in a long list after `in` or one inside an aggregate, in `= any`, in a query inside an expression beside `1 = 1 or`, in a `where` beside an unnest or a `having` beside a `group by` of one, in a query in `from` or `with` whose rows or columns the outer query does not need, or near the rows that a `limit` of 8192 or more keeps |
-| [D-050](#d-050-sum-and-avg-of-a-constant-double-can-differ-in-the-last-digit) | `sum` and `avg` of a constant `DOUBLE` can differ in the last digit | change | you sum a value that reads no column, such as `0.3::double`, with `group by`, `left join unnest(…)` or a query in `from`, or over more than 2,048 rows |
+| [D-050](#d-050-sum-and-avg-of-a-constant-double-can-differ-in-the-last-digits) | `sum` and `avg` of a constant `DOUBLE` can differ in the last digits | change | you sum a value that reads no column, such as `0.3::double`, with `group by` over at least 128 rows, `left join unnest(…)` or a query in `from`, or over more than 2,048 rows |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -1314,8 +1314,8 @@ quern   [{"id":1,"hit":true,"miss":false},{"id":2,"hit":false,"miss":true}]
   quern always calculates in the first way.
 - A number with a decimal point in the query is a `DECIMAL`, and so is a calculation with it and whole numbers, such as
   `n * 0.1`. A column of the input is a `DOUBLE` if it has decimal numbers, and its average is that of DuckDB.
-- The average of a `DOUBLE` that reads no column, such as `0.3::double`, can differ in the last digit for another
-  reason: [D-050](#d-050-sum-and-avg-of-a-constant-double-can-differ-in-the-last-digit).
+- The average of a `DOUBLE` that reads no column, such as `0.3::double`, can differ in the last digits for another
+  reason: [D-050](#d-050-sum-and-avg-of-a-constant-double-can-differ-in-the-last-digits).
 
 ```text
 input   [{"n":1},{"n":2},{"n":4}]
@@ -1616,7 +1616,7 @@ DuckDB  [{"id":2,"d":"2026-01-01"},…,{"id":8193,"d":"2026-01-01"}]
 quern   error conversion
 ```
 
-## D-050 `sum` and `avg` of a constant `DOUBLE` can differ in the last digit
+## D-050 `sum` and `avg` of a constant `DOUBLE` can differ in the last digits
 
 - Kind: change
 - Date: 2026-12-28
@@ -1625,7 +1625,7 @@ quern   error conversion
   that sum divided by the count. Where the blocks follow from the rows of `from`, quern counts the same blocks and gives
   the result of DuckDB. In the forms below they depend on DuckDB's plan, on its hash tables or on the number of its
   threads, and in some of them DuckDB itself answers otherwise with another number of threads. quern does not follow
-  them there. Only the last digit differs.
+  them there. Only the last digits differ: DuckDB `19.2`, quern `19.200000000000024`, for 64 rows of `0.3` in a group.
 - quern gives the result of DuckDB in a query without `group by`, for `sum`, and for `avg` without `filter`, if the call
   has no `distinct` and no `order by`. Its argument reads no column, or only a constant column of a query in `from` or
   of `with` that has no `distinct` and no `order by`. quern counts the blocks of the input, and those of an unnest of
