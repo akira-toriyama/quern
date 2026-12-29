@@ -155,3 +155,21 @@ func hasSubquery(e plan.Expr) bool {
 	see(e)
 	return found
 }
+
+// subqueries returns the Subqueries among e and its operands, in their order.
+// It does not look into the operands of one (plan.Subquery.Outer), which the
+// Subquery computes itself.
+func subqueries(e plan.Expr) []plan.Expr {
+	var found []plan.Expr
+	var see func(x plan.Expr) plan.Expr
+	see = func(x plan.Expr) plan.Expr {
+		if _, ok := x.(*plan.Subquery); ok {
+			found = append(found, x)
+			return x
+		}
+		rebuilt(x, see)
+		return x
+	}
+	see(e)
+	return found
+}
