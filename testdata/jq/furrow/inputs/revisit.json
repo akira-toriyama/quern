@@ -1,6 +1,6 @@
 [
   {
-    "id": "t-5dj55",
+    "id": "t-0t8nx",
     "title": "A bread that sings",
     "lane": "inbox",
     "priority": 100,
@@ -12,6 +12,16 @@
     "created": "2026-12-10T22:00:00Z",
     "updated": "2026-12-10T22:00:00Z",
     "closed": null,
+    "meta": {},
+    "value": null,
+    "effort": null,
+    "epic": null,
+    "due": null,
+    "repeat": null,
+    "repeat_anchor": null,
+    "follows": null,
+    "assignee_repo": null,
+    "start": null,
     "signals": [
       {
         "code": "no-repo",
@@ -28,12 +38,10 @@
     ]
   },
   {
-    "id": "t-j7gdw",
+    "id": "t-mj66z",
     "title": "Paint the shop sign",
     "lane": "backlog",
     "priority": 100,
-    "value": 2,
-    "effort": 3,
     "labels": [
       "design/print"
     ],
@@ -48,21 +56,28 @@
     "created": "2026-10-20T10:00:00Z",
     "updated": "2026-10-20T10:00:00Z",
     "closed": null,
-    "epic": "e-48qz6",
+    "meta": {},
+    "value": 2,
+    "effort": 3,
+    "epic": "e-vnkh7",
+    "due": null,
+    "repeat": null,
+    "repeat_anchor": null,
+    "follows": null,
+    "assignee_repo": null,
+    "start": null,
     "signals": [
       {
         "code": "stale",
-        "detail": "no update in 62d (threshold 30d)"
+        "detail": "no update in 71d (threshold 30d)"
       }
     ]
   },
   {
-    "id": "t-zfjes",
+    "id": "t-7bnd4",
     "title": "Bake a rye loaf",
     "lane": "ready",
     "priority": 100,
-    "value": 4,
-    "effort": 2,
     "labels": [
       "recipe"
     ],
@@ -70,7 +85,7 @@
       "acme/bakery"
     ],
     "deps": [
-      "t-20m6q"
+      "t-k1xsx"
     ],
     "refs": [],
     "checklist": [
@@ -86,11 +101,88 @@
     "created": "2026-10-02T08:16:00Z",
     "updated": "2026-12-01T09:00:00Z",
     "closed": null,
-    "epic": "e-p9n4t",
+    "meta": {},
+    "value": 4,
+    "effort": 2,
+    "epic": "e-xhbnz",
+    "due": null,
+    "repeat": null,
+    "repeat_anchor": null,
+    "follows": null,
+    "assignee_repo": null,
+    "start": null,
     "signals": [
       {
         "code": "dep-done",
-        "detail": "dep t-20m6q is done"
+        "detail": "dep t-k1xsx is done"
+      }
+    ]
+  },
+  {
+    "id": "t-837kq",
+    "title": "Clean the oven",
+    "lane": "ready",
+    "priority": 110,
+    "labels": [
+      "kitchen"
+    ],
+    "repos": [
+      "acme/bakery"
+    ],
+    "deps": [],
+    "refs": [],
+    "checklist": [],
+    "created": "2026-11-01T06:00:00Z",
+    "updated": "2026-11-23T06:00:00Z",
+    "closed": null,
+    "meta": {},
+    "value": 3,
+    "effort": 1,
+    "epic": null,
+    "due": "2026-11-30T23:59:59Z",
+    "repeat": "FREQ=WEEKLY;BYDAY=MO",
+    "repeat_anchor": "2026-11-30T23:59:59Z",
+    "follows": null,
+    "assignee_repo": null,
+    "start": null,
+    "signals": [
+      {
+        "code": "stale",
+        "detail": "no update in 37d (threshold 30d)"
+      }
+    ]
+  },
+  {
+    "id": "t-n503j",
+    "title": "Ask for a price list",
+    "lane": "waiting",
+    "priority": 100,
+    "labels": [],
+    "repos": [
+      "acme/shop-site"
+    ],
+    "deps": [],
+    "refs": [
+      "https://example.com/issues/7"
+    ],
+    "checklist": [],
+    "created": "2026-11-05T09:00:00Z",
+    "updated": "2026-11-05T09:00:00Z",
+    "closed": null,
+    "meta": {},
+    "value": 1,
+    "effort": null,
+    "epic": "e-n7cww",
+    "due": null,
+    "repeat": null,
+    "repeat_anchor": null,
+    "follows": null,
+    "assignee_repo": null,
+    "start": null,
+    "signals": [
+      {
+        "code": "stale",
+        "detail": "no update in 55d (threshold 30d)"
       }
     ]
   }

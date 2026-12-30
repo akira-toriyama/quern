@@ -1,50 +1,54 @@
 {
-  "id": "e-p9n4t",
+  "id": "e-xhbnz",
   "title": "spring menu",
   "goal": "12 breads on the shelf",
-  "active": true,
   "labels": [
     "menu"
-  ],
-  "repos": [
-    "acme/bakery"
   ],
   "meta": {
     "owner": "Ann \"Crumb\" Lee",
     "season": "spring"
   },
-  "created": "2026-12-22T08:22:13Z",
-  "updated": "2026-12-22T08:22:13Z",
+  "created": "2026-12-30T17:24:17Z",
+  "updated": "2026-12-30T17:24:18Z",
   "closed": null,
   "deps": [],
-  "standing": false,
-  "pinned": false,
-  "successor": "e-48qz6",
-  "activated": "2026-12-22T08:22:13Z",
+  "lane": "active",
+  "anchor": null,
+  "successor": "e-vnkh7",
+  "activated": "2026-12-30T17:24:18Z",
+  "repos": [
+    "acme/bakery"
+  ],
+  "slot_repos": [
+    "acme/bakery"
+  ],
   "progress": {
     "finished": 1,
     "total": 3
   },
   "stuck": false,
+  "open_deps": [],
+  "waiting": null,
   "deps_resolved": [],
   "blocks": [],
   "successor_resolved": {
-    "id": "e-48qz6",
+    "id": "e-vnkh7",
     "title": "春のパン祭り",
     "state": "open",
-    "declared": "e-48qz6",
-    "declared_by": "e-p9n4t",
+    "declared": "e-vnkh7",
+    "declared_by": "e-xhbnz",
     "skipped": [],
-    "open_deps": []
+    "open_deps": [],
+    "reason": null,
+    "held": null
   },
   "tasks": [
     {
-      "id": "t-zfjes",
+      "id": "t-7bnd4",
       "title": "Bake a rye loaf",
       "lane": "ready",
       "priority": 100,
-      "value": 4,
-      "effort": 2,
       "labels": [
         "recipe"
       ],
@@ -52,7 +56,7 @@
         "acme/bakery"
       ],
       "deps": [
-        "t-20m6q"
+        "t-k1xsx"
       ],
       "refs": [],
       "checklist": [
@@ -68,18 +72,25 @@
       "created": "2026-10-02T08:16:00Z",
       "updated": "2026-12-01T09:00:00Z",
       "closed": null,
-      "epic": "e-p9n4t",
+      "meta": {},
+      "value": 4,
+      "effort": 2,
+      "epic": "e-xhbnz",
+      "due": null,
+      "repeat": null,
+      "repeat_anchor": null,
+      "follows": null,
+      "assignee_repo": null,
+      "start": null,
       "actionable": true,
       "blocked_by": [],
       "stage": 0
     },
     {
-      "id": "t-yaqag",
+      "id": "t-dvwr3",
       "title": "Try a honey glaze on the rye loaf",
       "lane": "in-progress",
       "priority": 100,
-      "value": 3,
-      "effort": 2,
       "labels": [
         "kitchen",
         "recipe"
@@ -93,18 +104,25 @@
       "created": "2026-11-25T07:00:00Z",
       "updated": "2026-12-12T07:30:00Z",
       "closed": null,
-      "epic": "e-p9n4t",
+      "meta": {},
+      "value": 3,
+      "effort": 2,
+      "epic": "e-xhbnz",
+      "due": null,
+      "repeat": null,
+      "repeat_anchor": null,
+      "follows": null,
+      "assignee_repo": null,
+      "start": null,
       "actionable": true,
       "blocked_by": [],
       "stage": 0
     },
     {
-      "id": "t-20m6q",
+      "id": "t-k1xsx",
       "title": "Fix the \"sticky\" dough recipe",
       "lane": "done",
       "priority": 100,
-      "value": 5,
-      "effort": 2,
       "labels": [
         "kitchen",
         "recipe"
@@ -129,11 +147,20 @@
       "created": "2026-10-02T08:15:00Z",
       "updated": "2026-11-20T17:40:12Z",
       "closed": "2026-11-20T17:40:12Z",
-      "epic": "e-p9n4t",
+      "meta": {},
+      "value": 5,
+      "effort": 2,
+      "epic": "e-xhbnz",
+      "due": null,
+      "repeat": null,
+      "repeat_anchor": null,
+      "follows": null,
+      "assignee_repo": null,
+      "start": null,
       "actionable": false,
       "blocked_by": [],
       "stage": null
     }
   ],
-  "body": "# spring menu\n\n2026-12-22 08:22 activated\n"
+  "body": "# spring menu\n\n2026-12-30 17:24 someday → active\n"
 }

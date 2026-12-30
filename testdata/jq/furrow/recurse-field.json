@@ -4,11 +4,11 @@
     "-r"
   ],
   "input": "set.json",
-  "expected": "t-zfjes\nt-zfjes\n",
+  "expected": "t-7bnd4\nt-7bnd4\n",
   "count": 41,
   "note": "Find every id at any depth. Input: `furrow set <id> --value 5 --json`.",
   "sql": "select t.value as id from stdin, json_tree(stdin) t where t.key = 'id' order by t.id",
-  "duckdb": "[{\"id\":\"t-zfjes\"},\n{\"id\":\"t-zfjes\"}]\n",
+  "duckdb": "[{\"id\":\"t-7bnd4\"},\n{\"id\":\"t-7bnd4\"}]\n",
   "verdict": "same",
   "stage": 1,
   "gaps": [

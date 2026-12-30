@@ -1,14 +1,14 @@
 {
-  "jq": ".[] | select(.title|test(\"^(Someday|wishes|suppliers)$\";\"i\")) | \"\\(.id) \\(.title) standing=\\(.standing) active=\\(.active) repos=\\(.repos|join(\",\"))\"",
+  "jq": ".[] | select(.title|test(\"^(Someday|wishes|suppliers)$\";\"i\")) | \"\\(.id) \\(.title) lane=\\(.lane) repos=\\(.repos|join(\",\"))\"",
   "flags": [
     "-r"
   ],
   "input": "epic-ls.json",
-  "expected": "e-rpfha someday standing=true active=false repos=acme/bakery\ne-8txmz wishes standing=true active=false repos=acme/shop-site\n",
+  "expected": "e-n7cww wishes lane=standing repos=acme/shop-site\ne-vbrne someday lane=standing repos=acme/bakery\n",
   "count": 26,
   "note": "Keep the rows whose title matches a regular expression in any letter case. Input: `furrow epic ls --all --all-repos --json`.",
-  "sql": "select id, title, standing, active, repos from stdin where regexp_matches(title, '^(Someday|wishes|suppliers)$', 'i')",
-  "duckdb": "[{\"id\":\"e-rpfha\",\"title\":\"someday\",\"standing\":true,\"active\":false,\"repos\":[\"acme/bakery\"]},\n{\"id\":\"e-8txmz\",\"title\":\"wishes\",\"standing\":true,\"active\":false,\"repos\":[\"acme/shop-site\"]}]\n",
+  "sql": "select id, title, lane, repos from stdin where regexp_matches(title, '^(Someday|wishes|suppliers)$', 'i')",
+  "duckdb": "[{\"id\":\"e-n7cww\",\"title\":\"wishes\",\"lane\":\"standing\",\"repos\":[\"acme/shop-site\"]},\n{\"id\":\"e-vbrne\",\"title\":\"someday\",\"lane\":\"standing\",\"repos\":[\"acme/bakery\"]}]\n",
   "verdict": "shape",
   "stage": 4,
   "sql_note": "Columns instead of one string, with the list as JSON."

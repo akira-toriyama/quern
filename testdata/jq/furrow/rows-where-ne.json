@@ -4,11 +4,11 @@
     "-r"
   ],
   "input": "ls.json",
-  "expected": "t-5dj55\nt-j7gdw\nt-gbnwf\nt-zfjes\nt-px1xt\nt-yaqag\nt-8x1ja\nt-m3q7f\n",
+  "expected": "t-0t8nx\nt-mj66z\nt-vbpqb\nt-7bnd4\nt-837kq\nt-dvwr3\nt-n503j\nt-k3y95\n",
   "count": 50,
   "note": "Keep the rows whose value is not a given one. Input: `furrow ls --all --all-repos --json`.",
   "sql": "select id from stdin where lane <> 'done'",
-  "duckdb": "[{\"id\":\"t-5dj55\"},\n{\"id\":\"t-j7gdw\"},\n{\"id\":\"t-gbnwf\"},\n{\"id\":\"t-zfjes\"},\n{\"id\":\"t-px1xt\"},\n{\"id\":\"t-yaqag\"},\n{\"id\":\"t-8x1ja\"},\n{\"id\":\"t-m3q7f\"}]\n",
+  "duckdb": "[{\"id\":\"t-0t8nx\"},\n{\"id\":\"t-mj66z\"},\n{\"id\":\"t-vbpqb\"},\n{\"id\":\"t-7bnd4\"},\n{\"id\":\"t-837kq\"},\n{\"id\":\"t-dvwr3\"},\n{\"id\":\"t-n503j\"},\n{\"id\":\"t-k3y95\"}]\n",
   "verdict": "same",
   "stage": 1
 }

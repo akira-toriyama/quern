@@ -4,11 +4,11 @@
     "-r"
   ],
   "input": "doctor.json",
-  "expected": "no-boards\nenv-override\n",
+  "expected": "env-override\nno-boards\n",
   "count": 30,
   "note": "Find the objects at any depth that have a key, and take that key. Input: `furrow doctor --json`.",
   "sql": "select t.value as code from stdin, json_tree(stdin) t where t.key = 'code' order by t.id",
-  "duckdb": "[{\"code\":\"no-boards\"},\n{\"code\":\"env-override\"}]\n",
+  "duckdb": "[{\"code\":\"env-override\"},\n{\"code\":\"no-boards\"}]\n",
   "verdict": "same",
   "stage": 1,
   "gaps": [

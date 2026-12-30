@@ -1,5 +1,5 @@
 {
-  "id": "t-q209p",
+  "id": "t-8d5sd",
   "title": "Order more salt",
   "lane": "inbox",
   "priority": 120,
@@ -12,7 +12,19 @@
   "deps": [],
   "refs": [],
   "checklist": [],
-  "created": "2026-12-22T08:22:15Z",
-  "updated": "2026-12-22T08:22:15Z",
-  "closed": null
+  "created": "2026-12-30T17:24:25Z",
+  "updated": "2026-12-30T17:24:25Z",
+  "closed": null,
+  "meta": {},
+  "value": null,
+  "effort": null,
+  "epic": null,
+  "due": null,
+  "repeat": null,
+  "repeat_anchor": null,
+  "follows": null,
+  "assignee_repo": null,
+  "start": null,
+  "key": null,
+  "repeat_warnings": []
 }

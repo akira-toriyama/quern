@@ -4,11 +4,11 @@
     "-c"
   ],
   "input": "ls.json",
-  "expected": "[{\"backlog\":[\"t-j7gdw\",\"t-gbnwf\"]},{\"done\":[\"t-20m6q\",\"t-z59dc\"]},{\"icebox\":[\"t-m3q7f\"]},{\"in-progress\":[\"t-yaqag\"]},{\"inbox\":[\"t-5dj55\"]},{\"ready\":[\"t-zfjes\",\"t-px1xt\"]},{\"waiting\":[\"t-8x1ja\"]}]\n",
+  "expected": "[{\"backlog\":[\"t-mj66z\",\"t-vbpqb\"]},{\"done\":[\"t-k1xsx\",\"t-xck7k\"]},{\"icebox\":[\"t-k3y95\"]},{\"in-progress\":[\"t-dvwr3\"]},{\"inbox\":[\"t-0t8nx\"]},{\"ready\":[\"t-7bnd4\",\"t-837kq\"]},{\"waiting\":[\"t-n503j\"]}]\n",
   "count": 6,
   "note": "List the ids of each group. Input: `furrow ls --all --all-repos --json`.",
   "sql": "select lane, list(id) as ids from stdin group by lane order by lane",
-  "duckdb": "[{\"lane\":\"backlog\",\"ids\":[\"t-j7gdw\",\"t-gbnwf\"]},\n{\"lane\":\"done\",\"ids\":[\"t-20m6q\",\"t-z59dc\"]},\n{\"lane\":\"icebox\",\"ids\":[\"t-m3q7f\"]},\n{\"lane\":\"in-progress\",\"ids\":[\"t-yaqag\"]},\n{\"lane\":\"inbox\",\"ids\":[\"t-5dj55\"]},\n{\"lane\":\"ready\",\"ids\":[\"t-zfjes\",\"t-px1xt\"]},\n{\"lane\":\"waiting\",\"ids\":[\"t-8x1ja\"]}]\n",
+  "duckdb": "[{\"lane\":\"backlog\",\"ids\":[\"t-mj66z\",\"t-vbpqb\"]},\n{\"lane\":\"done\",\"ids\":[\"t-k1xsx\",\"t-xck7k\"]},\n{\"lane\":\"icebox\",\"ids\":[\"t-k3y95\"]},\n{\"lane\":\"in-progress\",\"ids\":[\"t-dvwr3\"]},\n{\"lane\":\"inbox\",\"ids\":[\"t-0t8nx\"]},\n{\"lane\":\"ready\",\"ids\":[\"t-7bnd4\",\"t-837kq\"]},\n{\"lane\":\"waiting\",\"ids\":[\"t-n503j\"]}]\n",
   "verdict": "shape",
   "stage": 2,
   "gaps": [

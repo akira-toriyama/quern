@@ -4,11 +4,11 @@
     "-r"
   ],
   "input": "error.json",
-  "expected": "epic \"o\" is ambiguous (e-rpfha, e-yz3gt)\n",
+  "expected": "epic \"o\" is ambiguous (e-m7hdx, e-vbrne)\n",
   "count": 104,
   "note": "Take a field one level down. Input: the error envelope that `furrow epic show o --json` writes to stderr.",
   "sql": "select error.message from stdin",
-  "duckdb": "[{\"message\":\"epic \\\"o\\\" is ambiguous (e-rpfha, e-yz3gt)\"}]\n",
+  "duckdb": "[{\"message\":\"epic \\\"o\\\" is ambiguous (e-m7hdx, e-vbrne)\"}]\n",
   "verdict": "same",
   "stage": 1
 }
