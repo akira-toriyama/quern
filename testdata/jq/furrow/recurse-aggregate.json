@@ -2,11 +2,11 @@
   "jq": "[.. | objects | select(has(\"id\") and has(\"lane\"))] | unique_by(.id) | length",
   "flags": [],
   "input": "brief.json",
-  "expected": "3\n",
+  "expected": "4\n",
   "count": 29,
   "note": "Count the distinct task objects at any depth. Input: `furrow brief --all-repos --json`.",
   "sql": "select count(distinct t.value->>'id') as n from stdin, json_tree(stdin) t where t.type = 'OBJECT' and t.value->>'id' is not null and t.value->>'lane' is not null",
-  "duckdb": "[{\"n\":3}]\n",
+  "duckdb": "[{\"n\":4}]\n",
   "verdict": "same",
   "stage": 2,
   "gaps": [

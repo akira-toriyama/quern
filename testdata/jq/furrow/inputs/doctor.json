@@ -1,10 +1,10 @@
 {
-  "config": "/private/tmp/claude/quern-board/home/.config/furrow/config.toml",
-  "env_furrow_dir": "/private/tmp/claude/quern-board/shop/.furrow",
+  "config": "/private/tmp/claude-501/s/372905251783/scratchpad/b3/home/.config/furrow/config.toml",
+  "env_furrow_dir": "/private/tmp/claude-501/s/372905251783/scratchpad/b3/shop/.furrow",
   "env_furrow_board": "",
   "boards": [
     {
-      "store": "/private/tmp/claude/quern-board/shop/.furrow",
+      "store": "/private/tmp/claude-501/s/372905251783/scratchpad/b3/shop/.furrow",
       "scopes": [],
       "repo": "",
       "exists": true,
@@ -16,7 +16,8 @@
         "in-progress",
         "waiting",
         "done",
-        "icebox"
+        "icebox",
+        "bin"
       ],
       "next_lanes": [
         "ready",
@@ -27,14 +28,53 @@
       "terminal": [
         "waiting",
         "done",
-        "icebox"
+        "icebox",
+        "bin"
+      ],
+      "start_ignore_lanes": [
+        "in-progress",
+        "done",
+        "icebox",
+        "bin"
+      ],
+      "due_ignore_lanes": [
+        "done",
+        "icebox",
+        "bin"
       ],
       "epic_id_prefix": "e-",
+      "epic_lanes": [
+        "active",
+        "shortlist",
+        "someday",
+        "standing",
+        "achieved",
+        "dropped"
+      ],
+      "epic_default_lane": "someday",
+      "epic_active_lane": "active",
+      "epic_standing_lane": "standing",
+      "epic_done_lane": "achieved",
+      "epic_closed_lanes": [
+        "achieved",
+        "dropped"
+      ],
+      "epic_max_active_per_repo": 2,
       "stale_days": 30,
       "archive_older_than_days": 30,
       "timezone": "UTC",
-      "schema_version": 13,
-      "binary_schema_version": 13,
+      "meta_keys": {
+        "owner": {
+          "type": "string",
+          "description": ""
+        },
+        "season": {
+          "type": "string",
+          "description": ""
+        }
+      },
+      "schema_version": 14,
+      "binary_schema_version": 14,
       "schema_state": "current",
       "writable": true,
       "git": {
@@ -46,27 +86,27 @@
   ],
   "resolutions": [
     {
-      "dir": "/private/tmp/claude/quern-board/shop",
+      "dir": "/private/tmp/claude-501/s/372905251783/scratchpad/b3/shop",
       "asserted": false,
       "resolved": true,
-      "store": "/private/tmp/claude/quern-board/shop/.furrow",
+      "store": "/private/tmp/claude-501/s/372905251783/scratchpad/b3/shop/.furrow",
       "source": "env",
       "scope_repo": ""
     }
   ],
   "problems": [
     {
-      "severity": "warn",
-      "code": "no-boards",
-      "id": "config",
-      "message": "no usable [[board]] is configured (the config file does not exist) — checkouts without a local .furrow/pointer resolve to no board (bare exit 2); run `furrow config init`, then add a [[board]] with path (the central .furrow), repo = \"auto\", and scopes covering your checkouts"
-    },
-    {
       "severity": "info",
       "code": "env-override",
       "id": "FURROW_DIR",
-      "message": "FURROW_DIR=\"/private/tmp/claude/quern-board/shop/.furrow\" is set — every invocation resolves there, shadowing the configured boards"
+      "message": "FURROW_DIR=\"/private/tmp/claude-501/s/372905251783/scratchpad/b3/shop/.furrow\" is set — every invocation resolves there, shadowing the configured boards"
+    },
+    {
+      "severity": "info",
+      "code": "no-boards",
+      "id": "config",
+      "message": "no [[board]] is configured (the config file does not exist), and none is needed while FURROW_DIR is set. Without it, a checkout with no .furrow or pointer of its own needs one — a central board, declared as a [[board]] entry in /private/tmp/claude-501/s/372905251783/scratchpad/b3/home/.config/furrow/config.toml"
     }
   ],
-  "healthy": false
+  "healthy": true
 }

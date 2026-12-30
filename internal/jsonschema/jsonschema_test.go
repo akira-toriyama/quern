@@ -95,19 +95,19 @@ repeat_anchor TIMESTAMP WITH TIME ZONE ?
 due TIMESTAMP WITH TIME ZONE ?
 follows VARCHAR ?
 assignee_repo VARCHAR ?
-claim STRUCT(by VARCHAR, until TIMESTAMP WITH TIME ZONE) ?
+start TIMESTAMP WITH TIME ZONE ?
+meta MAP(VARCHAR, "NULL")
 unchecked #/properties/value/minimum
 unchecked #/properties/value/maximum
 unchecked #/properties/effort/minimum
 unchecked #/properties/effort/maximum
 unchecked #/properties/repos/items/pattern
 unchecked #/properties/assignee_repo/pattern
-unchecked #/$defs/checklistItem/additionalProperties
-unchecked #/$defs/claim/additionalProperties
-unchecked #/$defs/claim/properties/by/pattern`
+unchecked #/$defs/checklistItem/additionalProperties`
 
 // furrow-task.json and furrow-epic.json are what `furrow schema task` and
-// `furrow schema epic` print, at furrow v11.0.0-17-g587f2c5.
+// `furrow schema epic` print, at furrow v12.0.1-0.20261228235501-7fdd39ee824e.
+// A value of meta may be any type but null, so the data decides its type.
 func TestRead_Furrow(t *testing.T) {
 	cases := []struct {
 		file string
@@ -117,20 +117,16 @@ func TestRead_Furrow(t *testing.T) {
 		{"furrow-epic.json", `id VARCHAR
 title VARCHAR
 goal VARCHAR
-active BOOLEAN
 labels VARCHAR[]
-repos VARCHAR[]
-meta MAP(VARCHAR, VARCHAR)
+meta MAP(VARCHAR, "NULL")
 created TIMESTAMP WITH TIME ZONE
 updated TIMESTAMP WITH TIME ZONE
 closed TIMESTAMP WITH TIME ZONE ?
 deps VARCHAR[]
-standing BOOLEAN
-pinned BOOLEAN
 anchor DATE ?
 successor VARCHAR ?
 activated TIMESTAMP WITH TIME ZONE ?
-unchecked #/properties/repos/items/pattern`},
+lane VARCHAR`},
 		// furrow writes no enum. This is furrow-task.json with one added by
 		// hand to lane and one to the items of labels.
 		{"furrow-task-enum.json", strings.NewReplacer(

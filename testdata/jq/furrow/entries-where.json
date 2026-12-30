@@ -4,11 +4,11 @@
     "-c"
   ],
   "input": "sync.json",
-  "expected": "{\"committed\":true,\"pulled\":true,\"pushed\":true,\"conflict\":false,\"committed_bodies\":[\"e-48qz6\",\"e-8txmz\",\"e-p9n4t\",\"e-rpfha\",\"e-yz3gt\",\"t-20m6q\",\"t-5dj55\",\"t-8x1ja\",\"t-gbnwf\",\"t-j7gdw\",\"t-m3q7f\",\"t-px1xt\",\"t-yaqag\",\"t-z59dc\",\"t-zfjes\"]}\n",
+  "expected": "{\"committed\":true,\"pulled\":true,\"pushed\":true,\"conflict\":false,\"committed_bodies\":[\"e-6fxne\",\"e-b5ta0\",\"e-c6a69\",\"e-k42ws\",\"e-m6k4y\",\"t-4payf\",\"t-61x44\",\"t-7g614\",\"t-8wzg0\",\"t-fb8km\",\"t-mrzf9\",\"t-n86pe\",\"t-sqdt6\",\"t-t4hbg\",\"t-zjszq\"]}\n",
   "count": 13,
   "note": "Keep the keys of an object whose name matches a pattern. Input: `furrow sync --json`.",
   "sql": "select committed, pulled, pushed, conflict, committed_bodies from stdin",
-  "duckdb": "[{\"committed\":true,\"pulled\":true,\"pushed\":true,\"conflict\":false,\"committed_bodies\":[\"e-48qz6\",\"e-8txmz\",\"e-p9n4t\",\"e-rpfha\",\"e-yz3gt\",\"t-20m6q\",\"t-5dj55\",\"t-8x1ja\",\"t-gbnwf\",\"t-j7gdw\",\"t-m3q7f\",\"t-px1xt\",\"t-yaqag\",\"t-z59dc\",\"t-zfjes\"]}]\n",
+  "duckdb": "[{\"committed\":true,\"pulled\":true,\"pushed\":true,\"conflict\":false,\"committed_bodies\":[\"e-6fxne\",\"e-b5ta0\",\"e-c6a69\",\"e-k42ws\",\"e-m6k4y\",\"t-4payf\",\"t-61x44\",\"t-7g614\",\"t-8wzg0\",\"t-fb8km\",\"t-mrzf9\",\"t-n86pe\",\"t-sqdt6\",\"t-t4hbg\",\"t-zjszq\"]}]\n",
   "verdict": "same",
   "stage": 1,
   "sql_note": "The keys are written out. columns('pushed|conflict|committed|pulled') picks them by the pattern of the jq program, and no stage has it."

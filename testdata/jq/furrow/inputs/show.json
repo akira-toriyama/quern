@@ -1,10 +1,8 @@
 {
-  "id": "t-zfjes",
+  "id": "t-7g614",
   "title": "Bake a rye loaf",
   "lane": "ready",
   "priority": 100,
-  "value": 4,
-  "effort": 2,
   "labels": [
     "recipe"
   ],
@@ -12,7 +10,7 @@
     "acme/bakery"
   ],
   "deps": [
-    "t-20m6q"
+    "t-fb8km"
   ],
   "refs": [],
   "checklist": [
@@ -28,8 +26,17 @@
   "created": "2026-10-02T08:16:00Z",
   "updated": "2026-12-01T09:00:00Z",
   "closed": null,
-  "epic": "e-p9n4t",
-  "body": "# Bake a rye loaf\n\nUse the dough from [[t-20m6q]].\n\n## Plan\n\n- mix the dough\n- rest it\n",
+  "meta": {},
+  "value": 4,
+  "effort": 2,
+  "epic": "e-6fxne",
+  "due": null,
+  "repeat": null,
+  "repeat_anchor": null,
+  "follows": null,
+  "assignee_repo": null,
+  "start": null,
+  "body": "# Bake a rye loaf\n\nUse the dough from [[t-fb8km]].\n\n## Plan\n\n- mix the dough\n- rest it\n",
   "actionable": true,
   "blocked_by": [],
   "blocks": [],

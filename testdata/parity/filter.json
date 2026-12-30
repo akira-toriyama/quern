@@ -134,7 +134,7 @@
   },
   {
     "name": "is-null-where-the-key-is-missing",
-    "input": "jq/furrow/inputs/ls.json",
+    "input": [{"id": 1, "epic": "e-1"}, {"id": 2, "epic": null}, {"id": 3}, {"id": 4, "epic": "e-2"}],
     "sql": "select id from stdin where epic is null",
     "expect": "same"
   },

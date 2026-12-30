@@ -1,14 +1,14 @@
 {
-  "jq": "\"\\(.id) \\(.title) repos=\\(.repos|map(sub(\"^acme/\";\"\"))|join(\"+\")) active=\\(.active)\"",
+  "jq": "\"\\(.id) \\(.title) repos=\\(.repos|map(sub(\"^acme/\";\"\"))|join(\"+\")) lane=\\(.lane)\"",
   "flags": [
     "-r"
   ],
   "input": "epic-show.json",
-  "expected": "e-p9n4t spring menu repos=bakery active=true\n",
+  "expected": "e-6fxne spring menu repos=bakery lane=active\n",
   "count": 11,
   "note": "Cut a prefix from each string of a list, and join them. Input: `furrow epic show <epic> --json`.",
-  "sql": "select id, title, repos, active from stdin",
-  "duckdb": "[{\"id\":\"e-p9n4t\",\"title\":\"spring menu\",\"repos\":[\"acme/bakery\"],\"active\":true}]\n",
+  "sql": "select id, title, repos, lane from stdin",
+  "duckdb": "[{\"id\":\"e-6fxne\",\"title\":\"spring menu\",\"repos\":[\"acme/bakery\"],\"lane\":\"active\"}]\n",
   "verdict": "shape",
   "stage": 1,
   "sql_note": "Columns instead of one string, with the list as JSON. The prefix acme/ stays on each repository."
