@@ -98,6 +98,11 @@ type maker struct {
 	// nil, and watch is the column that it guards.
 	guard *node
 	watch string
+	// lambdas is how many lambdas and list comprehensions are around what is
+	// made, chain says that a list for one is being made, and having that HAVING
+	// is.
+	lambdas       int
+	chain, having bool
 }
 
 // places returns the columns and everything inside them.
@@ -714,6 +719,7 @@ func init() {
 		{1, 9, "= any", func(g *maker) (*node, bool) { return g.contains("{0} = any({1})", anyOfLevel) }},
 		{1, 7, "list_contains", func(g *maker) (*node, bool) { return g.contains("list_contains({1}, {0})", primaryLevel) }},
 		{3, 6, "in a list", func(g *maker) (*node, bool) { return g.contains("{0} in {1}", memberLevel) }},
+		{3, 7, "in a picked list", (*maker).inPicked},
 		{1, 12, "flag", func(g *maker) (*node, bool) {
 			o, ok := g.ofKind(kBool, kNull)
 			return o.node, ok
@@ -771,6 +777,10 @@ const (
 )
 
 func (g *maker) failing() (*node, bool) {
+	if g.lambdas > 0 {
+		// Which elements a lambda computes is another matter (picked).
+		return nil, false
+	}
 	truth := scalar(kBool)
 	day := leaf(scalar(kDate), oneOf(g.r, []string{"cast('zz' as date)", "'zz'::date", "cast('2026-02-30' as date)"}))
 	text := op(primaryLevel, scalar(kText), "{0}::varchar", []int{primaryLevel}, day)
@@ -849,20 +859,35 @@ func (g *maker) both(form string, level int) (*node, bool) {
 	return op(level, scalar(kBool), form, []int{level, level + 1}, a, b), ok && too
 }
 
-// contains makes a test for a value in a list. {1} in form is the list.
+// contains makes a test for a value in a list. {1} in form is the list. DuckDB
+// reads `= any(…)` as a query, which it refuses in a lambda.
 func (g *maker) contains(form string, level int) (*node, bool) {
-	// DuckDB finds no function for IN with a NULL without parentheses.
-	bare := strings.HasSuffix(form, " in {1}")
 	asks := strings.Contains(form, "= any(")
+	if asks && g.lambdas > 0 {
+		return nil, false
+	}
 	l, ok := g.find(func(o operand) bool {
 		if asks && o.node.foldsNoColumn() {
 			return false
 		}
-		return o.kind() == kNull && !bare || o.kind() == kList && isScalar(o.node.typ.elem.kind) || o.kind() == kList && o.node.typ.elem.kind == kMixed
+		return searchable(o, form)
 	})
 	if !ok {
 		return nil, false
 	}
+	return g.containsIn(form, level, l), true
+}
+
+// searchable reports that the form of contains can look for a value in o. DuckDB
+// finds no function for IN with a NULL without parentheses.
+func searchable(o operand, form string) bool {
+	bare := strings.HasSuffix(form, " in {1}")
+	return o.kind() == kNull && !bare || o.kind() == kList && isScalar(o.node.typ.elem.kind) || o.kind() == kList && o.node.typ.elem.kind == kMixed
+}
+
+// containsIn is the test of contains for a value in the list l.
+func (g *maker) containsIn(form string, level int, l operand) *node {
+	bare := strings.HasSuffix(form, " in {1}")
 	listed, elem := l.node, scalar(kNull)
 	var values []value
 	if l.kind() == kList {
@@ -916,7 +941,7 @@ func (g *maker) contains(form string, level int) (*node, bool) {
 	if n.asks() || bare {
 		n.kids[1] = listed.change(g.qualifyUser)
 	}
-	return n, true
+	return n
 }
 
 // mixedIn is x, a value of a column that mixes types, and the list that it is

@@ -206,7 +206,8 @@ func changes(c *Case) []*Case {
 		if it.star && len(it.exclude) > 0 {
 			replace(item{star: true})
 		}
-		if it.star {
+		// An item that is no key of GROUP BY can be a constant, as a star can.
+		if it.star || it.expr.form != "1" && !slices.ContainsFunc(q.group, func(k groupKey) bool { return k.item == i }) {
 			replace(item{expr: leaf(scalar(kInt), "1"), alias: "one"})
 		}
 		for _, less := range it.expr.smaller() {
