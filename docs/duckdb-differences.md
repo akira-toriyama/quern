@@ -360,9 +360,8 @@ quern   [{"id":1,"r":null},{"id":2,"r":null}]
   true` keeps each row once, with NULL in `t`, as for an empty list (2026-12-27).
 - An element of such a column, as `closed[1]`, has the type `"NULL"` too, and so do its fields and its elements, as
   `closed[1].owner`. DuckDB gives the element the type `VARCHAR`, so it cannot choose between the forms of a function
-  for dates and times there either, cannot read a field of it, and cannot open it with `unnest`. A call of the element
-  has the type that it has for the column, as a `DOUBLE` for `median(closed[1])`, which is a `VARCHAR` in DuckDB. A cast
-  of the element, as `closed[1]::date`, is NULL in both.
+  for dates and times there either, cannot read a field of it, and cannot open it with `unnest`. A cast of the element,
+  as `closed[1]::date`, is NULL in both.
 - `closed in (1, 'a')` is NULL in every row, although the list mixes types. In DuckDB it depends on the place of the
   condition: at the right of an `or`, DuckDB converts `'a'` to a number and stops.
 
@@ -383,9 +382,6 @@ quern   [{"id":"a","m":null},{"id":"b","m":null}]
 query   select id from stdin where closed[1].owner = 'x'
 DuckDB  Binder Error: Cannot extract field 'owner' from expression "NULL::VARCHAR" because it is not a struct, union, map, json or geometry
 quern   []
-query   select coalesce(median(closed[1]), 1.5) as m from stdin
-DuckDB  Binder Error: Cannot mix values of type VARCHAR and DECIMAL(2,1) in COALESCE operator - an explicit cast is required
-quern   [{"m":1.5}]
 ```
 
 ## D-011 Whole numbers keep every digit below 2^127
@@ -1537,8 +1533,8 @@ quern   [{"id":"b","d":93.853715645}]
   and in `where`, DuckDB does not compute them either.
 - A side of an `and` at the top of `where` that reads no column of the last unnest of `from`. DuckDB computes it right
   after the last unnest whose column it reads, or before every unnest if it reads none, so also for a row that a later
-  unnest leaves out, as a row whose list is empty. That unnest can be one before the last, as `unnest(tags)` in
-  `from stdin, unnest(tags) as u(p) left join unnest(more) as w(q) on true`, where the `left join` leaves out no row.
+  unnest leaves out, as a row whose list is empty. That unnest can be one before the last, as `unnest(more)` in
+  `from stdin, unnest(more) as w(q) left join unnest(tags) as u(p) on true`, where the `left join` leaves out no row.
   quern computes the side for the rows that every unnest gives.
 - A side of `having` that reads only what the query groups by, beside an unnest of the select list that `group by`
   names, as `x > '2000-01-01'` in `select s::date as x from stdin group by unnest(c), s::date having x > '2000-01-01'`.
@@ -1552,9 +1548,10 @@ quern   [{"id":"b","d":93.853715645}]
   read, as `d` in `select 1 as one from (select tags, cast('zz' as date) as d from stdin) as t where 'm' = any(tags)`.
   Where it cannot take the outer `where` into that query, as for `date_trunc('quarter', x)`, it computes a column that
   the outer query reads also for a row that the outer `where` drops. Whether it does depends on its plan. Beside `= any`
-  or a query inside an expression in the outer `where`, and beside an unnest of the outer `from`, it does where the outer
-  select list reads no column of that query, as `count(*)`, `1` or `upper('a')`, and not where it reads one, as `id` or
-  `count(id)`. quern computes a column only where the outer query reads it, for the rows that the outer `where` keeps.
+  or a query inside an expression in the outer `where`, and beside an unnest of the outer `from` whose column the outer
+  `where` reads, it does where the outer select list reads no column of that query, as `count(*)`, `1` or `upper('a')`,
+  and not where it reads one, as `id` or `count(id)`. quern computes a column only where the outer query reads it, for
+  the rows that the outer `where` keeps.
 - A query inside the select list of a query in `from` or of `with`, beside a side of `having` that reads only what the
   outer query groups by, with or without an outer `where`, as `late` beside `lane = 'done'` in
   `… (select count(*) from unnest(due) as f where f::date > '2026-01-01') as late … group by lane having lane = 'done'`.
@@ -1723,8 +1720,9 @@ quern   [{"s":1.8}]
   makes a query of `= any`, and refuses a query in a lambda. A condition should not stop for the way in which it is
   written.
 - `= any` in a lambda and in a list comprehension gives what it gives outside them, as in DuckDB: true if the list holds
-  the value, NULL if it does not and holds a NULL, and false otherwise. `x in tags` and `list_contains(tags, x)` give
-  false where it is NULL. A query, an `unnest` and an aggregate still stop a lambda, as
+  the value, false if the list is empty or NULL, NULL if the value is NULL or the list holds a NULL, and false
+  otherwise. `x in tags` and `list_contains(tags, x)` differ in two places: they give false where the list holds a NULL
+  and not the value, and NULL where the list is NULL. A query, an `unnest` and an aggregate still stop a lambda, as
   [limits.md](limits.md#a-lambda) says.
 
 ```text
@@ -1750,8 +1748,8 @@ quern   [{"id":"a","k":[false,null]},{"id":"b","k":[]}]
   `GROUP BY`, inside an aggregate and in `FILTER`. In `HAVING` it seems to read a column `n`, which the query does not
   group by, and stops. The same lambda should mean the same in every clause.
 - quern reads the field of the element in `HAVING` too, in a lambda and in a list comprehension, also where `HAVING`
-  reads an item with such a lambda by its alias. DuckDB runs the query if it is written `(x).n`, or with
-  `group by all`. Where the input has a column `x`, `x.n` is a field of that column in `HAVING`, in both, as
+  reads an item with such a lambda by its alias. DuckDB runs the query if it is written `(x).n`. Where the input has a
+  column `x`, `x.n` is a field of that column in `HAVING`, in both, as
   [limits.md](limits.md#a-lambda) says.
 
 ```text
