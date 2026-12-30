@@ -1,14 +1,14 @@
 {
-  "jq": "\"\\(.id):\" + (if .closed then \"closed\" else \"open\" end) + (if .active then \"+active\" else \"\" end)",
+  "jq": "\"\\(.id):\" + (if .closed then \"closed\" else \"open\" end) + (if .lane == \"active\" then \"+active\" else \"\" end)",
   "flags": [
     "-r"
   ],
   "input": "epic-show.json",
-  "expected": "e-p9n4t:open+active\n",
+  "expected": "e-6fxne:open+active\n",
   "count": 17,
   "note": "Choose a word by a condition. Input: `furrow epic show <epic> --json`.",
-  "sql": "select id, case when closed is null then 'open' else 'closed' end as state, active from stdin",
-  "duckdb": "[{\"id\":\"e-p9n4t\",\"state\":\"open\",\"active\":true}]\n",
+  "sql": "select id, case when closed is null then 'open' else 'closed' end as state, lane = 'active' as active from stdin",
+  "duckdb": "[{\"id\":\"e-6fxne\",\"state\":\"open\",\"active\":true}]\n",
   "verdict": "shape",
   "stage": 4,
   "sql_note": "Columns instead of one string."

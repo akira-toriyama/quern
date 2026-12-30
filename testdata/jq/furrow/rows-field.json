@@ -4,11 +4,11 @@
     "-r"
   ],
   "input": "ls.json",
-  "expected": "t-5dj55\nt-j7gdw\nt-gbnwf\nt-zfjes\nt-px1xt\nt-yaqag\nt-8x1ja\nt-20m6q\nt-z59dc\nt-m3q7f\n",
+  "expected": "t-4payf\nt-zjszq\nt-mrzf9\nt-7g614\nt-61x44\nt-t4hbg\nt-8wzg0\nt-fb8km\nt-n86pe\nt-sqdt6\n",
   "count": 47,
   "note": "Print one column. Input: `furrow ls --all --all-repos --json`.",
   "sql": "select id from stdin",
-  "duckdb": "[{\"id\":\"t-5dj55\"},\n{\"id\":\"t-j7gdw\"},\n{\"id\":\"t-gbnwf\"},\n{\"id\":\"t-zfjes\"},\n{\"id\":\"t-px1xt\"},\n{\"id\":\"t-yaqag\"},\n{\"id\":\"t-8x1ja\"},\n{\"id\":\"t-20m6q\"},\n{\"id\":\"t-z59dc\"},\n{\"id\":\"t-m3q7f\"}]\n",
+  "duckdb": "[{\"id\":\"t-4payf\"},\n{\"id\":\"t-zjszq\"},\n{\"id\":\"t-mrzf9\"},\n{\"id\":\"t-7g614\"},\n{\"id\":\"t-61x44\"},\n{\"id\":\"t-t4hbg\"},\n{\"id\":\"t-8wzg0\"},\n{\"id\":\"t-fb8km\"},\n{\"id\":\"t-n86pe\"},\n{\"id\":\"t-sqdt6\"}]\n",
   "verdict": "same",
   "stage": 1
 }

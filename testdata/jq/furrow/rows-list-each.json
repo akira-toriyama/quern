@@ -4,11 +4,11 @@
     "-r"
   ],
   "input": "revisit.json",
-  "expected": "t-5dj55 A bread that sings — no-repo,value-unset,effort-unset\nt-j7gdw Paint the shop sign — stale\nt-zfjes Bake a rye loaf — dep-done\n",
+  "expected": "t-4payf A bread that sings — no-repo,value-unset,effort-unset\nt-zjszq Paint the shop sign — stale\nt-7g614 Bake a rye loaf — dep-done\nt-61x44 Clean the oven — stale\nt-8wzg0 Ask for a price list — stale\n",
   "count": 2,
   "note": "Pick columns, with one field of each nested object joined into one string. Input: `furrow revisit --all-repos --json`.",
   "sql": "select id, title, s.code from stdin, unnest(signals) u(s)",
-  "duckdb": "[{\"id\":\"t-5dj55\",\"title\":\"A bread that sings\",\"code\":\"no-repo\"},\n{\"id\":\"t-5dj55\",\"title\":\"A bread that sings\",\"code\":\"value-unset\"},\n{\"id\":\"t-5dj55\",\"title\":\"A bread that sings\",\"code\":\"effort-unset\"},\n{\"id\":\"t-j7gdw\",\"title\":\"Paint the shop sign\",\"code\":\"stale\"},\n{\"id\":\"t-zfjes\",\"title\":\"Bake a rye loaf\",\"code\":\"dep-done\"}]\n",
+  "duckdb": "[{\"id\":\"t-4payf\",\"title\":\"A bread that sings\",\"code\":\"no-repo\"},\n{\"id\":\"t-4payf\",\"title\":\"A bread that sings\",\"code\":\"value-unset\"},\n{\"id\":\"t-4payf\",\"title\":\"A bread that sings\",\"code\":\"effort-unset\"},\n{\"id\":\"t-zjszq\",\"title\":\"Paint the shop sign\",\"code\":\"stale\"},\n{\"id\":\"t-7g614\",\"title\":\"Bake a rye loaf\",\"code\":\"dep-done\"},\n{\"id\":\"t-61x44\",\"title\":\"Clean the oven\",\"code\":\"stale\"},\n{\"id\":\"t-8wzg0\",\"title\":\"Ask for a price list\",\"code\":\"stale\"}]\n",
   "verdict": "shape",
   "stage": 3,
   "sql_note": "One row per signal instead of the codes joined into one string."

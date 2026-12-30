@@ -4,9 +4,15 @@
     "-c"
   ],
   "input": "ls.json",
-  "expected": "[\"actionable\",\"blocked_by\",\"checklist\",\"closed\",\"created\",\"deps\",\"id\",\"labels\",\"lane\",\"priority\",\"refs\",\"repos\",\"title\",\"updated\"]\n",
+  "expected": "[\"actionable\",\"assignee_repo\",\"blocked_by\",\"checklist\",\"closed\",\"created\",\"deps\",\"due\",\"effort\",\"epic\",\"follows\",\"id\",\"labels\",\"lane\",\"meta\",\"priority\",\"refs\",\"repeat\",\"repeat_anchor\",\"repos\",\"start\",\"title\",\"updated\",\"value\"]\n",
   "count": 28,
-  "note": "List the keys of the first row. An optional key that the row does not have is not in the list. Input: `furrow ls --all --all-repos --json`.",
-  "verdict": "none",
-  "sql_note": "A key that is missing from a row and a key that is null there are both NULL, so the keys of one row are not known. --describe answers the question behind the program: which columns exist."
+  "note": "List the keys of the first row. Every row has every key, null where it has no value. Input: `furrow ls --all --all-repos --json`.",
+  "sql": "select column_name from (describe stdin) order by column_name",
+  "duckdb": "[{\"column_name\":\"actionable\"},\n{\"column_name\":\"assignee_repo\"},\n{\"column_name\":\"blocked_by\"},\n{\"column_name\":\"checklist\"},\n{\"column_name\":\"closed\"},\n{\"column_name\":\"created\"},\n{\"column_name\":\"deps\"},\n{\"column_name\":\"due\"},\n{\"column_name\":\"effort\"},\n{\"column_name\":\"epic\"},\n{\"column_name\":\"follows\"},\n{\"column_name\":\"id\"},\n{\"column_name\":\"labels\"},\n{\"column_name\":\"lane\"},\n{\"column_name\":\"meta\"},\n{\"column_name\":\"priority\"},\n{\"column_name\":\"refs\"},\n{\"column_name\":\"repeat\"},\n{\"column_name\":\"repeat_anchor\"},\n{\"column_name\":\"repos\"},\n{\"column_name\":\"start\"},\n{\"column_name\":\"title\"},\n{\"column_name\":\"updated\"},\n{\"column_name\":\"value\"}]\n",
+  "verdict": "same",
+  "stage": 1,
+  "gaps": [
+    "describe"
+  ],
+  "sql_note": "In quern this is --describe. Every row has every key, so the keys of the first row are the columns."
 }

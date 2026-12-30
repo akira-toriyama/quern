@@ -1,5 +1,5 @@
 {
-  "jq": "($e[0] | map(select(.standing and .closed==null) | .id)) as $s | [.[] | select(.epic as $x | $s | index($x)) | .lane] | group_by(.) | map(\"\\(.[0]) \\(length)\") | .[]",
+  "jq": "($e[0] | map(select(.lane==\"standing\" and .closed==null) | .id)) as $s | [.[] | select(.epic as $x | $s | index($x)) | .lane] | group_by(.) | map(\"\\(.[0]) \\(length)\") | .[]",
   "flags": [
     "-r",
     "--slurpfile",
@@ -10,7 +10,7 @@
   "expected": "icebox 1\nwaiting 1\n",
   "count": 6,
   "note": "Keep the rows whose epic passes a filter in a second input, then count per value. Input: `furrow ls --all --all-repos --json`.",
-  "sql": "select lane, count(*) as n from stdin where epic in (select id from read_json('inputs/epic-ls.json', sample_size=-1) where standing and closed is null) group by lane order by lane",
+  "sql": "select lane, count(*) as n from stdin where epic in (select id from read_json('inputs/epic-ls.json', sample_size=-1) where lane = 'standing' and closed is null) group by lane order by lane",
   "duckdb": "[{\"lane\":\"icebox\",\"n\":1},\n{\"lane\":\"waiting\",\"n\":1}]\n",
   "verdict": "shape",
   "stage": 2,
