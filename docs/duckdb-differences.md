@@ -1721,9 +1721,9 @@ quern   [{"s":1.8}]
   written.
 - `= any` in a lambda and in a list comprehension gives what it gives outside them, as in DuckDB: true if the list holds
   the value, false if the list is empty or NULL, NULL if the value is NULL or the list holds a NULL, and false
-  otherwise. `x in tags` and `list_contains(tags, x)` differ in two places: they give false where the list holds a NULL
-  and not the value, and NULL where the list is NULL. A query, an `unnest` and an aggregate still stop a lambda, as
-  [limits.md](limits.md#a-lambda) says.
+  otherwise. `x in tags` and `list_contains(tags, x)` differ in two places: they give false where the value is not NULL
+  and the list holds a NULL and not the value, and NULL where the list is NULL. A query, an `unnest` and an aggregate
+  still stop a lambda, as [limits.md](limits.md#a-lambda) says.
 
 ```text
 input   [{"id":"a","tags":["web","api"]},{"id":"b","tags":[]},{"id":"c","tags":null}]
