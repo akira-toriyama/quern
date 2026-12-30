@@ -4,11 +4,11 @@
     "-r"
   ],
   "input": "show.json",
-  "expected": "t-zfjes ready\n",
+  "expected": "t-7g614 ready\n",
   "count": 35,
   "note": "Format an object as text. Input: `furrow show <id> --json`.",
   "sql": "select id, lane from stdin",
-  "duckdb": "[{\"id\":\"t-zfjes\",\"lane\":\"ready\"}]\n",
+  "duckdb": "[{\"id\":\"t-7g614\",\"lane\":\"ready\"}]\n",
   "verdict": "shape",
   "stage": 1,
   "sql_note": "Columns instead of one string."

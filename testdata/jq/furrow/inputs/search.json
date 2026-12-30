@@ -1,11 +1,9 @@
 [
   {
-    "id": "t-zfjes",
+    "id": "t-7g614",
     "title": "Bake a rye loaf",
     "lane": "ready",
     "priority": 100,
-    "value": 4,
-    "effort": 2,
     "labels": [
       "recipe"
     ],
@@ -13,7 +11,7 @@
       "acme/bakery"
     ],
     "deps": [
-      "t-20m6q"
+      "t-fb8km"
     ],
     "refs": [],
     "checklist": [
@@ -29,14 +27,23 @@
     "created": "2026-10-02T08:16:00Z",
     "updated": "2026-12-01T09:00:00Z",
     "closed": null,
-    "epic": "e-p9n4t",
+    "meta": {},
+    "value": 4,
+    "effort": 2,
+    "epic": "e-6fxne",
+    "due": null,
+    "repeat": null,
+    "repeat_anchor": null,
+    "follows": null,
+    "assignee_repo": null,
+    "start": null,
     "matched_field": "body",
-    "snippet": "# Bake a rye loaf Use the dough from [[t-20m6q]]. ## Plan - mix the dough - rest it",
+    "snippet": "# Bake a rye loaf Use the dough from [[t-fb8km]]. ## Plan - mix the dough - rest it",
     "matches": [
       {
         "field": "body",
         "headings": [],
-        "snippet": "Use the dough from [[t-20m6q]]."
+        "snippet": "Use the dough from [[t-fb8km]]."
       },
       {
         "field": "body",
@@ -48,12 +55,10 @@
     ]
   },
   {
-    "id": "t-20m6q",
+    "id": "t-fb8km",
     "title": "Fix the \"sticky\" dough recipe",
     "lane": "done",
     "priority": 100,
-    "value": 5,
-    "effort": 2,
     "labels": [
       "kitchen",
       "recipe"
@@ -78,7 +83,16 @@
     "created": "2026-10-02T08:15:00Z",
     "updated": "2026-11-20T17:40:12Z",
     "closed": "2026-11-20T17:40:12Z",
-    "epic": "e-p9n4t",
+    "meta": {},
+    "value": 5,
+    "effort": 2,
+    "epic": "e-6fxne",
+    "due": null,
+    "repeat": null,
+    "repeat_anchor": null,
+    "follows": null,
+    "assignee_repo": null,
+    "start": null,
     "matched_field": "title",
     "snippet": "Fix the \"sticky\" dough recipe",
     "matches": [

@@ -4,11 +4,11 @@
     "-r"
   ],
   "input": "ls.json",
-  "expected": "t-5dj55\tinbox\tA bread that sings\nt-j7gdw\tbacklog\tPaint the shop sign\nt-gbnwf\tbacklog\t特設ページを作る — 開店 9 時\nt-zfjes\tready\tBake a rye loaf\nt-px1xt\tready\tClean the oven\nt-yaqag\tin-progress\tTry a honey glaze on the rye loaf\nt-8x1ja\twaiting\tAsk for a price list\nt-20m6q\tdone\tFix the \"sticky\" dough recipe\nt-z59dc\tdone\tSell the old oven\nt-m3q7f\ticebox\tFix the kitchen radio\n",
+  "expected": "t-4payf\tinbox\tA bread that sings\nt-zjszq\tbacklog\tPaint the shop sign\nt-mrzf9\tbacklog\t特設ページを作る — 開店 9 時\nt-7g614\tready\tBake a rye loaf\nt-61x44\tready\tClean the oven\nt-t4hbg\tin-progress\tTry a honey glaze on the rye loaf\nt-8wzg0\twaiting\tAsk for a price list\nt-fb8km\tdone\tFix the \"sticky\" dough recipe\nt-n86pe\tdone\tSell the old oven\nt-sqdt6\ticebox\tFix the kitchen radio\n",
   "count": 8,
   "note": "Pick columns as tab-separated text. Input: `furrow ls --all --all-repos --json`.",
   "sql": "select id, lane, title from stdin",
-  "duckdb": "[{\"id\":\"t-5dj55\",\"lane\":\"inbox\",\"title\":\"A bread that sings\"},\n{\"id\":\"t-j7gdw\",\"lane\":\"backlog\",\"title\":\"Paint the shop sign\"},\n{\"id\":\"t-gbnwf\",\"lane\":\"backlog\",\"title\":\"特設ページを作る — 開店 9 時\"},\n{\"id\":\"t-zfjes\",\"lane\":\"ready\",\"title\":\"Bake a rye loaf\"},\n{\"id\":\"t-px1xt\",\"lane\":\"ready\",\"title\":\"Clean the oven\"},\n{\"id\":\"t-yaqag\",\"lane\":\"in-progress\",\"title\":\"Try a honey glaze on the rye loaf\"},\n{\"id\":\"t-8x1ja\",\"lane\":\"waiting\",\"title\":\"Ask for a price list\"},\n{\"id\":\"t-20m6q\",\"lane\":\"done\",\"title\":\"Fix the \\\"sticky\\\" dough recipe\"},\n{\"id\":\"t-z59dc\",\"lane\":\"done\",\"title\":\"Sell the old oven\"},\n{\"id\":\"t-m3q7f\",\"lane\":\"icebox\",\"title\":\"Fix the kitchen radio\"}]\n",
+  "duckdb": "[{\"id\":\"t-4payf\",\"lane\":\"inbox\",\"title\":\"A bread that sings\"},\n{\"id\":\"t-zjszq\",\"lane\":\"backlog\",\"title\":\"Paint the shop sign\"},\n{\"id\":\"t-mrzf9\",\"lane\":\"backlog\",\"title\":\"特設ページを作る — 開店 9 時\"},\n{\"id\":\"t-7g614\",\"lane\":\"ready\",\"title\":\"Bake a rye loaf\"},\n{\"id\":\"t-61x44\",\"lane\":\"ready\",\"title\":\"Clean the oven\"},\n{\"id\":\"t-t4hbg\",\"lane\":\"in-progress\",\"title\":\"Try a honey glaze on the rye loaf\"},\n{\"id\":\"t-8wzg0\",\"lane\":\"waiting\",\"title\":\"Ask for a price list\"},\n{\"id\":\"t-fb8km\",\"lane\":\"done\",\"title\":\"Fix the \\\"sticky\\\" dough recipe\"},\n{\"id\":\"t-n86pe\",\"lane\":\"done\",\"title\":\"Sell the old oven\"},\n{\"id\":\"t-sqdt6\",\"lane\":\"icebox\",\"title\":\"Fix the kitchen radio\"}]\n",
   "verdict": "same",
   "stage": 1
 }

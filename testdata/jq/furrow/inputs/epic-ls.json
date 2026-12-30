@@ -1,123 +1,147 @@
 [
   {
-    "id": "e-p9n4t",
+    "id": "e-6fxne",
     "title": "spring menu",
     "goal": "12 breads on the shelf",
-    "active": true,
     "labels": [
       "menu"
-    ],
-    "repos": [
-      "acme/bakery"
     ],
     "meta": {
       "owner": "Ann \"Crumb\" Lee",
       "season": "spring"
     },
-    "created": "2026-12-22T08:22:13Z",
-    "updated": "2026-12-22T08:22:13Z",
+    "created": "2026-12-30T17:31:54Z",
+    "updated": "2026-12-30T17:31:55Z",
     "closed": null,
     "deps": [],
-    "standing": false,
-    "pinned": false,
-    "successor": "e-48qz6",
-    "activated": "2026-12-22T08:22:13Z",
+    "lane": "active",
+    "anchor": null,
+    "successor": "e-m6k4y",
+    "activated": "2026-12-30T17:31:55Z",
+    "repos": [
+      "acme/bakery"
+    ],
+    "slot_repos": [
+      "acme/bakery"
+    ],
     "progress": {
       "finished": 1,
       "total": 3
     },
-    "stuck": false
+    "stuck": false,
+    "open_deps": [],
+    "waiting": null
   },
   {
-    "id": "e-rpfha",
-    "title": "someday",
-    "goal": "",
-    "active": false,
-    "labels": [],
-    "repos": [
-      "acme/bakery"
-    ],
-    "meta": {},
-    "created": "2026-12-22T08:22:13Z",
-    "updated": "2026-12-22T08:22:13Z",
-    "closed": null,
-    "deps": [],
-    "standing": true,
-    "pinned": true,
-    "progress": {
-      "finished": 0,
-      "total": 1
-    },
-    "stuck": false
-  },
-  {
-    "id": "e-48qz6",
+    "id": "e-m6k4y",
     "title": "春のパン祭り",
     "goal": "来客 300 人",
-    "active": false,
     "labels": [
       "event"
     ],
+    "meta": {},
+    "created": "2026-12-30T17:31:55Z",
+    "updated": "2026-12-30T17:31:55Z",
+    "closed": null,
+    "deps": [],
+    "lane": "someday",
+    "anchor": "2027-04-03",
+    "successor": null,
+    "activated": null,
     "repos": [
       "acme/bakery",
       "acme/shop-site"
     ],
-    "meta": {},
-    "created": "2026-12-22T08:22:13Z",
-    "updated": "2026-12-22T08:22:13Z",
-    "closed": null,
-    "deps": [],
-    "standing": false,
-    "pinned": false,
-    "anchor": "2027-04-03",
+    "slot_repos": [
+      "acme/bakery",
+      "acme/shop-site"
+    ],
     "progress": {
       "finished": 0,
       "total": 2
     },
-    "stuck": false
+    "stuck": false,
+    "open_deps": [],
+    "waiting": null
   },
   {
-    "id": "e-8txmz",
-    "title": "wishes",
+    "id": "e-b5ta0",
+    "title": "someday",
     "goal": "",
-    "active": false,
     "labels": [],
-    "repos": [
-      "acme/shop-site"
-    ],
     "meta": {},
-    "created": "2026-12-22T08:22:13Z",
-    "updated": "2026-12-22T08:22:13Z",
+    "created": "2026-12-30T17:31:55Z",
+    "updated": "2026-12-30T17:31:55Z",
     "closed": null,
     "deps": [],
-    "standing": true,
-    "pinned": false,
+    "lane": "standing",
+    "anchor": null,
+    "successor": null,
+    "activated": null,
+    "repos": [
+      "acme/bakery"
+    ],
+    "slot_repos": [],
     "progress": {
       "finished": 0,
       "total": 1
     },
-    "stuck": false
+    "stuck": false,
+    "open_deps": [],
+    "waiting": null
   },
   {
-    "id": "e-yz3gt",
+    "id": "e-c6a69",
+    "title": "wishes",
+    "goal": "",
+    "labels": [],
+    "meta": {},
+    "created": "2026-12-30T17:31:55Z",
+    "updated": "2026-12-30T17:31:55Z",
+    "closed": null,
+    "deps": [],
+    "lane": "standing",
+    "anchor": null,
+    "successor": null,
+    "activated": null,
+    "repos": [
+      "acme/shop-site"
+    ],
+    "slot_repos": [
+      "acme/shop-site"
+    ],
+    "progress": {
+      "finished": 0,
+      "total": 1
+    },
+    "stuck": false,
+    "open_deps": [],
+    "waiting": null
+  },
+  {
+    "id": "e-k42ws",
     "title": "old oven",
     "goal": "the oven is sold",
-    "active": false,
     "labels": [],
+    "meta": {},
+    "created": "2026-12-30T17:31:55Z",
+    "updated": "2026-12-30T17:31:56Z",
+    "closed": "2026-12-30T17:31:56Z",
+    "deps": [],
+    "lane": "achieved",
+    "anchor": null,
+    "successor": null,
+    "activated": null,
     "repos": [
       "acme/oven"
     ],
-    "meta": {},
-    "created": "2026-12-22T08:22:13Z",
-    "updated": "2026-12-22T08:22:14Z",
-    "closed": "2026-12-22T08:22:14Z",
-    "deps": [],
-    "standing": false,
-    "pinned": false,
+    "slot_repos": [],
     "progress": {
       "finished": 1,
       "total": 1
     },
-    "stuck": false
+    "stuck": false,
+    "open_deps": [],
+    "waiting": null
   }
 ]
