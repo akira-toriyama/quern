@@ -63,6 +63,18 @@ template = '''
 # it (needs glyph v4.2.0 wherever this file is read — an older glyph refuses
 # the unknown key).
 [[patterns]]
+# This repository keeps the % sigil off main until its owner asks for v1.0.0.
+# A landed % commit moves every later draft to v1.0.0 for good: glyph keeps
+# counting a reverted commit (glyph's DESIGN §3), so neither a revert nor
+# anything after it brings a v0.x draft back (measured with glyph v8.1.3). A
+# revert of a % commit counts at % as well (the revert patterns below, at
+# either parity), so the optional prefix takes those in. It sits above the
+# grammar because the first match wins. v1.0.0 starts with a pull request
+# that removes this pattern.
+pattern = '^(?:Revert "|Reapply ")*:[a-z0-9_]+:(\([a-z0-9-]+\))?% '
+unlandable = '''the % sigil moves the version to 1.0.0, and this repository keeps v1.0.0 for its owner's explicit word: once a % commit lands, every later draft is v1.0.0, and a revert does not bring v0.x back, because glyph keeps counting a reverted commit (a revert of a % commit counts at % too). Give the change another sigil, = ~ ^ or ! (! steps the minor while the version is 0.x), with git commit --amend if it is the last commit (HEAD); a revert of a % commit goes away together with that commit. When the owner asks for v1.0.0, start with a pull request that removes this pattern from glyph.toml'''
+
+[[patterns]]
 # The subject group is the WHOLE line, gitmoji + scope + sigil included, so a
 # release-body line reads exactly as its commit does (`:sparkles:(cli)^ add
 # the thing`, which GitHub renders with the emoji) instead of the bare text
