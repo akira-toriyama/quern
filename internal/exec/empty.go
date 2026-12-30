@@ -709,10 +709,36 @@ func (s *search) near(t *valueCounts, w want, alone bool, left *int) (finding, b
 		return finding{}, true
 	}
 	if wanted.Kind() != value.KindVarchar {
-		return finding{values: t.around(wanted)}, true
+		as := t.as
+		if isMixed(w.test) && as.Kind != wanted.Kind() && as.Kind != value.KindJSON {
+			// The two sides of a comparison marked Mixed are brought to the type in
+			// which they compare, for each entry of an IN on its own (compiler.mixed):
+			// a HUGEINT that DuckDB has as a DOUBLE, beside a text of the input.
+			common, ok := value.CompareType(as, w.constant.Type(), false)
+			if !ok {
+				return finding{}, true
+			}
+			if wanted, err = value.Cast(wanted, w.constant.Type(), common, t.zone); err != nil {
+				return finding{}, true
+			}
+			as = common
+		}
+		return finding{values: t.around(wanted, as)}, true
 	}
 	found, ok := s.nearText(t, w, wanted.Str(), alone, left)
 	return found, ok
+}
+
+// isMixed reports whether test is a comparison marked Mixed, whose sides are
+// brought to a common type only when a row is read.
+func isMixed(test plan.Expr) bool {
+	switch e := test.(type) {
+	case *plan.Compare:
+		return e.Mixed
+	case *plan.In:
+		return e.Mixed
+	}
+	return false
 }
 
 // nearText is near for a constant that is the text written.
@@ -770,15 +796,16 @@ func (s *search) nearText(t *valueCounts, w want, written string, alone bool, le
 	return out, true
 }
 
-// around returns the values right below and above a number, a date or a time.
-func (t *valueCounts) around(wanted value.Value) []string {
-	if !ordered(wanted.Kind()) || t.as.Kind != wanted.Kind() {
+// around returns the values right below and above a number, a date or a time,
+// compared as the type as.
+func (t *valueCounts) around(wanted value.Value, as value.Type) []string {
+	if !ordered(wanted.Kind()) || as.Kind != wanted.Kind() {
 		return nil
 	}
 	var below, above value.Value
 	var out [2]string
 	for _, c := range t.values {
-		v, err := value.Cast(c.value, t.typ, t.as, t.zone)
+		v, err := value.Cast(c.value, t.typ, as, t.zone)
 		if err != nil {
 			continue
 		}

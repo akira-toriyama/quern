@@ -136,7 +136,11 @@ func (b *binder) inner() []InnerKey {
 // parentheses has only its alias, or the name that it has without one.
 func (b *binder) tableText() string {
 	from := b.query.From
-	if from == nil {
+	switch {
+	case from == nil && len(b.query.Unnests) == 0:
+		// A query without FROM, which readsAColumn binds over no table.
+		return b.src.Name
+	case from == nil:
 		// A query inside an expression, whose FROM starts with an UNNEST.
 		return textOf(b.sql, b.query.Unnests[0].Span)
 	}

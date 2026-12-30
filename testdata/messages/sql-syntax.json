@@ -666,6 +666,30 @@
       }
     },
     {
+      "name": "column-outside-group-by-in-an-unnest",
+      "input": "tasks",
+      "sql": "select unnest(tags) as tag, count(*) as n from stdin group by lane",
+      "try": [
+        "select unnest(tags) as tag, count(*) from stdin group by tag"
+      ],
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the query does not group by tags, so it has no single value for a group. An unnest opens it, and quern cannot open a list after the query groups, or one that any_value(tags) makes: group by the unnest, as in select unnest(tags) as tag, count(*) from stdin group by tag, or open the list in FROM, as in from stdin, unnest(tags) as t(tag), and group by tag"
+      }
+    },
+    {
+      "name": "column-beside-an-aggregate-in-an-unnest",
+      "input": "tasks",
+      "sql": "select unnest(tags) as tag, count(*) as n from stdin",
+      "try": [
+        "select unnest(tags) as tag, count(*) from stdin group by tag"
+      ],
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the query makes one row out of all, with an aggregate, and tags has no single value for it. An unnest opens it, and quern cannot open a list after the query groups, or one that any_value(tags) makes: group by the unnest, as in select unnest(tags) as tag, count(*) from stdin group by tag, or open the list in FROM, as in from stdin, unnest(tags) as t(tag), and group by tag"
+      }
+    },
+    {
       "name": "column-outside-group-by-all",
       "input": "tasks",
       "sql": "select lane, count(*) from stdin group by all order by id",

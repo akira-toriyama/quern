@@ -405,6 +405,10 @@ func (b *binder) lifted(x plan.Expr, at diag.Span) (plan.Expr, error) {
 }
 
 // ungrouped is the error for a column that has no value for a group.
+//
+// In the list of an unnest of the select list, neither of the usual ways out
+// runs: GROUP BY would open the list after the query groups, and any_value out
+// of an aggregate (unnestCall). The message then offers only what does.
 func (b *binder) ungrouped(col *plan.Column, at diag.Span) error {
 	g := b.agg
 	name := written(col.Name)
@@ -413,6 +417,13 @@ func (b *binder) ungrouped(col *plan.Column, at diag.Span) error {
 		return diag.Errorf(diag.SQLSyntax, "GROUP BY ALL groups by the items of the select list that have no aggregate, and this one has %s beside an aggregate: write %s as an item of its own", name, name).At(at)
 	case g.all:
 		return diag.Errorf(diag.SQLSyntax, "GROUP BY ALL groups by the items of the select list, and %s is not one of them, so it has no single value for a group: add it to the select list, or take one of its values with any_value(%s)", name, name).At(at)
+	case b.opening > 0:
+		what := "the query does not group by " + name + ", so it has no single value for a group"
+		if len(g.groups) == 0 {
+			what = "the query makes one row out of all, with an aggregate, and " + name + " has no single value for it"
+		}
+		return diag.Errorf(diag.SQLSyntax, "%s. An unnest opens it, and quern cannot open a list after the query groups, or one that any_value(%s) makes: group by the unnest, as in select unnest(tags) as tag, count(*) from %s group by tag, or open the list in FROM, as in from %s, unnest(tags) as t(tag), and group by tag",
+			what, name, b.tableText(), b.tableText()).At(at)
 	case len(g.groups) == 0:
 		return diag.Errorf(diag.SQLSyntax, "the query makes one row out of all, with an aggregate, and %s has no single value for it: take one of its values with any_value(%s), or add GROUP BY %s for a row for each of them", name, name, name).At(at)
 	}
