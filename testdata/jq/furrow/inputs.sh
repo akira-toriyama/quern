@@ -14,7 +14,7 @@
 # furrow-task.json and furrow-epic.json in testdata/schema are what
 # `furrow schema task` and `furrow schema epic` print.
 #
-# The inputs in this directory are furrow v12's.
+# The inputs in inputs/ are furrow v12's.
 set -eu
 DIR="${1:?usage: sh testdata/jq/furrow/inputs.sh <empty directory>}"
 OUT="$(cd "$(dirname "$0")" && pwd)/inputs"
