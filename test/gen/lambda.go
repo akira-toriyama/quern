@@ -131,6 +131,9 @@ func (g *maker) picked() (operand, bool, bool) {
 		at.reads = place
 		scope = append(scope, operand{node: at, values: places(l.values), column: place})
 	}
+	// perRow reads these alone: a value of the row can have as many values as
+	// there are elements.
+	own := len(scope)
 	if chance(g.r, 0.5) {
 		for _, o := range g.scope {
 			// quern takes a key of GROUP BY with a lambda for no key inside
@@ -199,7 +202,7 @@ func (g *maker) picked() (operand, bool, bool) {
 	if p.form == filterForm {
 		return operand{node: n, values: l.values}, true, false
 	}
-	values := perRow(l.values, scope, value)
+	values := perRow(l.values, scope[:own], value)
 	return operand{node: n, values: values}, true, values != nil && cond == nil
 }
 
