@@ -1,6 +1,7 @@
 package exec_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/akira-toriyama/quern/internal/diag"
@@ -214,6 +215,20 @@ func TestAggregated_ExtremeOfTexts_OtherGroups(t *testing.T) {
 		want []warning
 	}{
 		{"select g, max(s) from stdin group by g", []warning{{
+			"", nine + " Not every text that it reads is a number, as 'x' is not, and try_cast(s as double) makes those NULL.", nil, "",
+		}}},
+		// A group is called by the alias of the item that shows it.
+		{"select upper(g) as big, max(s) from stdin group by big", []warning{{
+			"", strings.Replace(nine, "g = 'a'", "big = 'A'", 1) + " Not every text that it reads is a number, as 'x' is not, and try_cast(s as double) makes those NULL.", nil, "",
+		}}},
+		{"select upper(g), max(s) from stdin group by 1", []warning{{
+			"", strings.Replace(nine, "g = 'a'", "upper(g) = 'A'", 1) + " Not every text that it reads is a number, as 'x' is not, and try_cast(s as double) makes those NULL.", nil, "",
+		}}},
+		// The parentheses around the expression and a comment are not the alias.
+		{"select (upper(g)) /* c */ as big, max(s) from stdin group by 1", []warning{{
+			"", strings.Replace(nine, "g = 'a'", "big = 'A'", 1) + " Not every text that it reads is a number, as 'x' is not, and try_cast(s as double) makes those NULL.", nil, "",
+		}}},
+		{"select (g), max(s) from stdin group by g", []warning{{
 			"", nine + " Not every text that it reads is a number, as 'x' is not, and try_cast(s as double) makes those NULL.", nil, "",
 		}}},
 		{"select g, max(d) from stdin group by g", []warning{{

@@ -113,7 +113,7 @@ type Source struct {
 func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warning, error) {
 	top, err := bindQuery(q, src, funcs, nil)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, withOrder(q, err)
 	}
 	var warnings []diag.Warning
 	if src.Open {
@@ -259,12 +259,6 @@ func withoutFrom(q *ast.Query, src Source, funcs *fn.Table) error {
 	// a query in FROM.
 	at, end := q.Select[len(q.Select)-1].Span.End(), q.Span.End()
 	from := q.Text[:at] + " from " + src.Name + q.Text[at:end]
-	r := newReads(q, src.Name)
-	alias := func(ref *ast.ColumnRef) bool {
-		return len(ref.Path) == 1 && slices.ContainsFunc(q.Select, func(item ast.SelectItem) bool {
-			return item.Alias != nil && value.EqualName(item.Alias.Name, ref.Path[0].Name)
-		})
-	}
 	exprs := []ast.Expr{q.Having}
 	for _, item := range q.Select {
 		exprs = append(exprs, item.Expr)
@@ -273,13 +267,25 @@ func withoutFrom(q *ast.Query, src Source, funcs *fn.Table) error {
 		exprs = append(exprs, o.Expr)
 	}
 	switch {
-	case r.all || slices.ContainsFunc(r.refs, func(ref *ast.ColumnRef) bool { return !alias(ref) }):
+	case newReads(q, src.Name).all || readsAColumn(q, src, funcs):
 		return err.WithHint(from + q.Text[end:])
 	case src.Rows == 0 || q.Limit != nil || q.Offset != nil || q.GroupBy != nil || q.GroupByAll ||
 		slices.ContainsFunc(exprs, func(e ast.Expr) bool { return aggregates(e, funcs) || hasUnnest(e) }):
 		return err
 	}
 	return err.WithHint(from + " limit 1" + q.Text[end:])
+}
+
+// readsAColumn reports whether q, a query without FROM, reads a column: a name
+// that is not an alias of its select list, nor a name of a query, a lambda or a
+// list comprehension inside it, such as the u of `exists (select 1 from
+// unnest(…) as u where u = 'b')`. Reads cannot tell these apart, so q is bound
+// over the one row without columns that DuckDB has there, and such a name stops
+// it as a column that is not found.
+func readsAColumn(q *ast.Query, src Source, funcs *fn.Table) bool {
+	b := &binder{query: q, sql: q.Text, funcs: funcs, src: Source{Zone: src.Zone}, scan: &plan.Scan{}}
+	_, err := b.bind(q)
+	return err != nil && kindOf(err) == diag.ColumnNotFound
 }
 
 // aggregates reports whether e calls an aggregate, outside the queries in it.

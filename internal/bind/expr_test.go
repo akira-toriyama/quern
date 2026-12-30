@@ -795,17 +795,24 @@ func TestBind_HugeIntThatDuckDBHasAsDouble(t *testing.T) {
 		})
 	}
 
+	asDouble := func(x string) string {
+		return ". DuckDB has " + x + " as a DOUBLE, and not a HUGEINT, because one of its values is 2^64 or more, or below -2^63"
+	}
+	asDoubles := func(x string) string {
+		return ". DuckDB has " + x + " as a list of DOUBLE, and not of HUGEINT, because one of its values is 2^64 or more, or below -2^63"
+	}
 	for _, c := range []struct {
 		sql     string
 		message string
 		hint    string
 	}{
 		// What DuckDB refuses for a DOUBLE.
-		{"«wide < done»", "wide is a HUGEINT, and done is a BOOLEAN: < does not order two values of these types. ::varchar after each compares them as texts", ""},
+		// The error says why a HUGEINT stops where one without the mark would not.
+		{"«wide < done»", "wide is a HUGEINT, and done is a BOOLEAN: < does not order two values of these types. ::varchar after each compares them as texts" + asDouble("wide"), ""},
 		{"«wide >= id»", "wide is a HUGEINT, and id is a text: >= does not order two values of these types. try_cast(id as double) is the number that a text holds, and NULL for any other text", ""},
-		{"«coalesce(wide, done)»", "coalesce cannot mix HUGEINT and BOOLEAN: convert one of them, for example with ::varchar", "coalesce(wide::varchar, done::varchar)"},
-		{"«list_contains(wides, done)»", "list_contains cannot look for the type BOOLEAN in a list of HUGEINT: look for a value of the type of the elements", ""},
-		{"«done = any(wides)»", "done is a BOOLEAN, and wides is a list of HUGEINT: = ANY does not compare values of these types. done::hugeint has the type of the elements", ""},
+		{"«coalesce(wide, done)»", "coalesce cannot mix HUGEINT and BOOLEAN: convert one of them, for example with ::varchar" + asDouble("wide"), "coalesce(wide::varchar, done::varchar)"},
+		{"«list_contains(wides, done)»", "list_contains cannot look for the type BOOLEAN in a list of HUGEINT: look for a value of the type of the elements" + asDoubles("wides"), ""},
+		{"«done = any(wides)»", "done is a BOOLEAN, and wides is a list of HUGEINT: = ANY does not compare values of these types. done::hugeint has the type of the elements" + asDoubles("wides"), ""},
 		// A text that is no number, as beside any number.
 		{"«wide = 'high'»", "wide is a HUGEINT, and 'high' is not a number", "wide::varchar = 'high'"},
 		// D-020 still stops beside a HUGEINT that DuckDB has too.

@@ -77,7 +77,17 @@ func (b *binder) arguments(e *ast.Call, f *fn.Func) ([]plan.Expr, *fn.Impl, erro
 	}
 	impl, err := f.Bind(operands)
 	if err != nil {
-		return nil, nil, b.mistake(e, f, operands, err)
+		err = b.mistake(e, f, operands, err)
+		if de, ok := errors.AsType[*diag.Error](err); ok && de.Kind == diag.TypeMismatch {
+			plain := make([]fn.Operand, len(operands))
+			for i, o := range operands {
+				plain[i], plain[i].Type = o, withoutMark(o.Type)
+			}
+			if _, bad := f.Bind(plain); bad == nil {
+				de.Message += b.asDouble(args, e.Args)
+			}
+		}
+		return nil, nil, err
 	}
 	if len(impl.Params) != len(args) {
 		return nil, nil, diag.Errorf(diag.Internal, "%s is bound to %d parameters for %d arguments", f.Name, len(impl.Params), len(args)).At(e.Span)

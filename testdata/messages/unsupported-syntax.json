@@ -1223,7 +1223,7 @@
       "sql": "with recursive t as (select id from t) select id from t",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot run a query that reads its own rows (WITH RECURSIVE) in this version: a query of WITH that reads only the input and the queries before it runs without the word. After that, table \"t\" not found: the input is the table stdin"
+        "message": "quern cannot run a query that reads its own rows (WITH RECURSIVE) in this version: a query of WITH that reads only the input and the queries before it runs without the word. After that, table \"t\" not found: a query of WITH reads only the queries before it, and this one is t itself"
       }
     },
     {
@@ -1318,6 +1318,47 @@
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern cannot run a query without FROM in this version: the input is the table stdin"
+      }
+    },
+    {
+      "name": "a-query-without-from-whose-query-inside-has-names",
+      "input": "tasks",
+      "sql": "select exists (select 1 from unnest(string_split('a,b', ',')) as u where u = 'b') as e",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query without FROM in this version: the input is the table stdin",
+        "hint": "select exists (select 1 from unnest(string_split('a,b', ',')) as u where u = 'b') as e from stdin limit 1"
+      }
+    },
+    {
+      "name": "a-query-without-from-with-a-lambda",
+      "input": "tasks",
+      "sql": "select list_filter(string_split('a,b', ','), lambda x: x = 'b') as l",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query without FROM in this version: the input is the table stdin",
+        "hint": "select list_filter(string_split('a,b', ','), lambda x: x = 'b') as l from stdin limit 1"
+      }
+    },
+    {
+      "name": "a-query-without-from-with-a-list-comprehension",
+      "input": "tasks",
+      "sql": "select [x for x in string_split('a,b', ',') if x = 'b'] as l",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query without FROM in this version: the input is the table stdin",
+        "hint": "select [x for x in string_split('a,b', ',') if x = 'b'] as l from stdin limit 1"
+      }
+    },
+    {
+      "name": "a-query-without-from-whose-query-inside-reads-a-column",
+      "input": "tasks",
+      "sql": "select exists (select 1 from unnest(tags) as u where u = 'web') as e",
+      "not_in_duckdb": "DuckDB stops it too: the query inside reads tags, and the query around it has no table to read it of",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot run a query without FROM in this version: the input is the table stdin",
+        "hint": "select exists (select 1 from unnest(tags) as u where u = 'web') as e from stdin"
       }
     }
   ]
