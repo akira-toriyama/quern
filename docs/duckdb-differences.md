@@ -360,8 +360,9 @@ quern   [{"id":1,"r":null},{"id":2,"r":null}]
   true` keeps each row once, with NULL in `t`, as for an empty list (2026-12-27).
 - An element of such a column, as `closed[1]`, has the type `"NULL"` too, and so do its fields and its elements, as
   `closed[1].owner`. DuckDB gives the element the type `VARCHAR`, so it cannot choose between the forms of a function
-  for dates and times there either, cannot read a field of it, and cannot open it with `unnest`. A cast of the element,
-  as `closed[1]::date`, is NULL in both.
+  for dates and times there either, cannot read a field of it, and cannot open it with `unnest`. A call of the element
+  has the type that it has for the column, as a `DOUBLE` for `median(closed[1])`, which is a `VARCHAR` in DuckDB. A cast
+  of the element, as `closed[1]::date`, is NULL in both.
 - `closed in (1, 'a')` is NULL in every row, although the list mixes types. In DuckDB it depends on the place of the
   condition: at the right of an `or`, DuckDB converts `'a'` to a number and stops.
 
@@ -382,6 +383,9 @@ quern   [{"id":"a","m":null},{"id":"b","m":null}]
 query   select id from stdin where closed[1].owner = 'x'
 DuckDB  Binder Error: Cannot extract field 'owner' from expression "NULL::VARCHAR" because it is not a struct, union, map, json or geometry
 quern   []
+query   select coalesce(median(closed[1]), 1.5) as m from stdin
+DuckDB  Binder Error: Cannot mix values of type VARCHAR and DECIMAL(2,1) in COALESCE operator - an explicit cast is required
+quern   [{"m":1.5}]
 ```
 
 ## D-011 Whole numbers keep every digit below 2^127

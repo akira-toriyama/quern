@@ -204,6 +204,13 @@
     "returns": {"columns": ["id", "t"], "rows": []}
   },
   {
+    "name": "aggregate-of-an-element-of-an-all-null-column",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select coalesce(median(closed[1]), 1.5) as m from stdin",
+    "expect": "differs: D-010",
+    "returns": {"columns": ["m"], "rows": [[1.5]]}
+  },
+  {
     "name": "mixed-list-after-in-of-an-all-null-column-alone",
     "input": [{"id": 1, "closed": null}, {"id": 2, "closed": null}],
     "sql": "select id, closed in (1, 'a') as c from stdin",
