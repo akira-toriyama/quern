@@ -8,7 +8,7 @@
   {
     "severity": "warn",
     "code": "due-overdue",
-    "id": "t-837kq",
-    "message": "due 2026-11-30 23:59 +00:00 has passed — do it, close it (`furrow done t-837kq`), or push the date (`furrow set t-837kq --due +1d`) / end the series (`--clear-repeat --clear-due`)"
+    "id": "t-61x44",
+    "message": "due 2026-11-30 23:59 +00:00 has passed — do it, close it (`furrow done t-61x44`), or push the date (`furrow set t-61x44 --due +1d`) / end the series (`--clear-repeat --clear-due`)"
   }
 ]

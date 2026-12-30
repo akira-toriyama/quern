@@ -4,11 +4,11 @@
     "-c"
   ],
   "input": "set-preview.json",
-  "expected": "{\"t-837kq\":\"R\",\"t-dvwr3\":\"-\"}\n",
+  "expected": "{\"t-61x44\":\"R\",\"t-t4hbg\":\"-\"}\n",
   "count": 11,
   "note": "Build one object whose keys are values of the rows. Input: `furrow set -q 'label:kitchen lane:ready,in-progress' --value 2 --json`.",
   "sql": "select t.id, case when t.repeat is not null then 'R' else '-' end as repeats from stdin, unnest(tasks) u(t)",
-  "duckdb": "[{\"id\":\"t-837kq\",\"repeats\":\"R\"},\n{\"id\":\"t-dvwr3\",\"repeats\":\"-\"}]\n",
+  "duckdb": "[{\"id\":\"t-61x44\",\"repeats\":\"R\"},\n{\"id\":\"t-t4hbg\",\"repeats\":\"-\"}]\n",
   "verdict": "shape",
   "stage": 4,
   "sql_note": "One row per task instead of one object."

@@ -4,11 +4,11 @@
     "-r"
   ],
   "input": "search.json",
-  "expected": "t-7bnd4\tready\te-xhbnz\tbody\tBake a rye loaf\nt-k1xsx\tdone\te-xhbnz\ttitle\tFix the \"sticky\" dou\n",
+  "expected": "t-7g614\tready\te-6fxne\tbody\tBake a rye loaf\nt-fb8km\tdone\te-6fxne\ttitle\tFix the \"sticky\" dou\n",
   "count": 24,
   "note": "Pick columns, with the title cut to a length. Input: `furrow search dough --all-repos --all-matches --json`.",
   "sql": "select id, lane, coalesce(epic, '-') as epic, matched_field, left(title, 20) as title from stdin",
-  "duckdb": "[{\"id\":\"t-7bnd4\",\"lane\":\"ready\",\"epic\":\"e-xhbnz\",\"matched_field\":\"body\",\"title\":\"Bake a rye loaf\"},\n{\"id\":\"t-k1xsx\",\"lane\":\"done\",\"epic\":\"e-xhbnz\",\"matched_field\":\"title\",\"title\":\"Fix the \\\"sticky\\\" dou\"}]\n",
+  "duckdb": "[{\"id\":\"t-7g614\",\"lane\":\"ready\",\"epic\":\"e-6fxne\",\"matched_field\":\"body\",\"title\":\"Bake a rye loaf\"},\n{\"id\":\"t-fb8km\",\"lane\":\"done\",\"epic\":\"e-6fxne\",\"matched_field\":\"title\",\"title\":\"Fix the \\\"sticky\\\" dou\"}]\n",
   "verdict": "same",
   "stage": 4
 }

@@ -4,11 +4,11 @@
     "-c"
   ],
   "input": "show.json",
-  "expected": "{\"id\":\"t-7bnd4\",\"title\":\"Bake a r\",\"lane\":\"ready\",\"epic\":\"e-xhbnz\",\"repos\":[\"acme/bakery\"],\"labels\":[\"recipe\"],\"priority\":100}\n",
+  "expected": "{\"id\":\"t-7g614\",\"title\":\"Bake a r\",\"lane\":\"ready\",\"epic\":\"e-6fxne\",\"repos\":[\"acme/bakery\"],\"labels\":[\"recipe\"],\"priority\":100}\n",
   "count": 20,
   "note": "Pick keys, with a string cut to a length. Input: `furrow show <id> --json`.",
   "sql": "select id, left(title, 8) as title, lane, epic, repos, labels, priority from stdin",
-  "duckdb": "[{\"id\":\"t-7bnd4\",\"title\":\"Bake a r\",\"lane\":\"ready\",\"epic\":\"e-xhbnz\",\"repos\":[\"acme/bakery\"],\"labels\":[\"recipe\"],\"priority\":100}]\n",
+  "duckdb": "[{\"id\":\"t-7g614\",\"title\":\"Bake a r\",\"lane\":\"ready\",\"epic\":\"e-6fxne\",\"repos\":[\"acme/bakery\"],\"labels\":[\"recipe\"],\"priority\":100}]\n",
   "verdict": "same",
   "stage": 4
 }

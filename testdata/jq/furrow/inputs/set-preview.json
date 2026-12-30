@@ -2,7 +2,7 @@
   "dry_run": true,
   "tasks": [
     {
-      "id": "t-837kq",
+      "id": "t-61x44",
       "title": "Clean the oven",
       "lane": "ready",
       "priority": 110,
@@ -30,7 +30,7 @@
       "start": null
     },
     {
-      "id": "t-dvwr3",
+      "id": "t-t4hbg",
       "title": "Try a honey glaze on the rye loaf",
       "lane": "in-progress",
       "priority": 100,
@@ -45,12 +45,12 @@
       "refs": [],
       "checklist": [],
       "created": "2026-11-25T07:00:00Z",
-      "updated": "2026-12-30T17:24:24Z",
+      "updated": "2026-12-30T17:32:02Z",
       "closed": null,
       "meta": {},
       "value": 3,
       "effort": 2,
-      "epic": "e-xhbnz",
+      "epic": "e-6fxne",
       "due": null,
       "repeat": null,
       "repeat_anchor": null,

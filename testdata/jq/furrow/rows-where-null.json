@@ -4,11 +4,11 @@
     "-r"
   ],
   "input": "ls.json",
-  "expected": "t-837kq\n",
+  "expected": "t-61x44\n",
   "count": 37,
   "note": "Keep the rows by null. repeat is null where the task does not repeat. Input: `furrow ls --all --all-repos --json`.",
   "sql": "select id from stdin where repeat is not null and closed is null",
-  "duckdb": "[{\"id\":\"t-837kq\"}]\n",
+  "duckdb": "[{\"id\":\"t-61x44\"}]\n",
   "verdict": "same",
   "stage": 1
 }

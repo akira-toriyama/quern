@@ -1,10 +1,10 @@
 {
-  "config": "/private/tmp/claude-501/s/372905251783/scratchpad/board/home/.config/furrow/config.toml",
-  "env_furrow_dir": "/private/tmp/claude-501/s/372905251783/scratchpad/board/shop/.furrow",
+  "config": "/private/tmp/claude-501/s/372905251783/scratchpad/b3/home/.config/furrow/config.toml",
+  "env_furrow_dir": "/private/tmp/claude-501/s/372905251783/scratchpad/b3/shop/.furrow",
   "env_furrow_board": "",
   "boards": [
     {
-      "store": "/private/tmp/claude-501/s/372905251783/scratchpad/board/shop/.furrow",
+      "store": "/private/tmp/claude-501/s/372905251783/scratchpad/b3/shop/.furrow",
       "scopes": [],
       "repo": "",
       "exists": true,
@@ -86,10 +86,10 @@
   ],
   "resolutions": [
     {
-      "dir": "/private/tmp/claude-501/s/372905251783/scratchpad/board/shop",
+      "dir": "/private/tmp/claude-501/s/372905251783/scratchpad/b3/shop",
       "asserted": false,
       "resolved": true,
-      "store": "/private/tmp/claude-501/s/372905251783/scratchpad/board/shop/.furrow",
+      "store": "/private/tmp/claude-501/s/372905251783/scratchpad/b3/shop/.furrow",
       "source": "env",
       "scope_repo": ""
     }
@@ -99,13 +99,13 @@
       "severity": "info",
       "code": "env-override",
       "id": "FURROW_DIR",
-      "message": "FURROW_DIR=\"/private/tmp/claude-501/s/372905251783/scratchpad/board/shop/.furrow\" is set — every invocation resolves there, shadowing the configured boards"
+      "message": "FURROW_DIR=\"/private/tmp/claude-501/s/372905251783/scratchpad/b3/shop/.furrow\" is set — every invocation resolves there, shadowing the configured boards"
     },
     {
       "severity": "info",
       "code": "no-boards",
       "id": "config",
-      "message": "no [[board]] is configured (the config file does not exist), and none is needed while FURROW_DIR is set. Without it, a checkout with no .furrow or pointer of its own needs one — a central board, declared as a [[board]] entry in /private/tmp/claude-501/s/372905251783/scratchpad/board/home/.config/furrow/config.toml"
+      "message": "no [[board]] is configured (the config file does not exist), and none is needed while FURROW_DIR is set. Without it, a checkout with no .furrow or pointer of its own needs one — a central board, declared as a [[board]] entry in /private/tmp/claude-501/s/372905251783/scratchpad/b3/home/.config/furrow/config.toml"
     }
   ],
   "healthy": true

@@ -4,11 +4,11 @@
     "-r"
   ],
   "input": "show.json",
-  "expected": "t-7bnd4\tready\te-xhbnz\n",
+  "expected": "t-7g614\tready\te-6fxne\n",
   "count": 6,
   "note": "Print an object only when it meets a condition. Input: `furrow show <id> --json`.",
   "sql": "select id, lane, coalesce(epic, '-') as epic from stdin where lane not in ('done', 'icebox')",
-  "duckdb": "[{\"id\":\"t-7bnd4\",\"lane\":\"ready\",\"epic\":\"e-xhbnz\"}]\n",
+  "duckdb": "[{\"id\":\"t-7g614\",\"lane\":\"ready\",\"epic\":\"e-6fxne\"}]\n",
   "verdict": "same",
   "stage": 1
 }

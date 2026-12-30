@@ -1,5 +1,5 @@
 {
-  "id": "e-xhbnz",
+  "id": "e-6fxne",
   "title": "spring menu",
   "goal": "12 breads on the shelf",
   "labels": [
@@ -9,14 +9,14 @@
     "owner": "Ann \"Crumb\" Lee",
     "season": "spring"
   },
-  "created": "2026-12-30T17:24:17Z",
-  "updated": "2026-12-30T17:24:18Z",
+  "created": "2026-12-30T17:31:54Z",
+  "updated": "2026-12-30T17:31:55Z",
   "closed": null,
   "deps": [],
   "lane": "active",
   "anchor": null,
-  "successor": "e-vnkh7",
-  "activated": "2026-12-30T17:24:18Z",
+  "successor": "e-m6k4y",
+  "activated": "2026-12-30T17:31:55Z",
   "repos": [
     "acme/bakery"
   ],
@@ -33,11 +33,11 @@
   "deps_resolved": [],
   "blocks": [],
   "successor_resolved": {
-    "id": "e-vnkh7",
+    "id": "e-m6k4y",
     "title": "春のパン祭り",
     "state": "open",
-    "declared": "e-vnkh7",
-    "declared_by": "e-xhbnz",
+    "declared": "e-m6k4y",
+    "declared_by": "e-6fxne",
     "skipped": [],
     "open_deps": [],
     "reason": null,
@@ -45,7 +45,7 @@
   },
   "tasks": [
     {
-      "id": "t-7bnd4",
+      "id": "t-7g614",
       "title": "Bake a rye loaf",
       "lane": "ready",
       "priority": 100,
@@ -56,7 +56,7 @@
         "acme/bakery"
       ],
       "deps": [
-        "t-k1xsx"
+        "t-fb8km"
       ],
       "refs": [],
       "checklist": [
@@ -75,7 +75,7 @@
       "meta": {},
       "value": 4,
       "effort": 2,
-      "epic": "e-xhbnz",
+      "epic": "e-6fxne",
       "due": null,
       "repeat": null,
       "repeat_anchor": null,
@@ -87,7 +87,7 @@
       "stage": 0
     },
     {
-      "id": "t-dvwr3",
+      "id": "t-t4hbg",
       "title": "Try a honey glaze on the rye loaf",
       "lane": "in-progress",
       "priority": 100,
@@ -107,7 +107,7 @@
       "meta": {},
       "value": 3,
       "effort": 2,
-      "epic": "e-xhbnz",
+      "epic": "e-6fxne",
       "due": null,
       "repeat": null,
       "repeat_anchor": null,
@@ -119,7 +119,7 @@
       "stage": 0
     },
     {
-      "id": "t-k1xsx",
+      "id": "t-fb8km",
       "title": "Fix the \"sticky\" dough recipe",
       "lane": "done",
       "priority": 100,
@@ -150,7 +150,7 @@
       "meta": {},
       "value": 5,
       "effort": 2,
-      "epic": "e-xhbnz",
+      "epic": "e-6fxne",
       "due": null,
       "repeat": null,
       "repeat_anchor": null,
@@ -162,5 +162,5 @@
       "stage": null
     }
   ],
-  "body": "# spring menu\n\n2026-12-30 17:24 someday → active\n"
+  "body": "# spring menu\n\n2026-12-30 17:31 someday → active\n"
 }

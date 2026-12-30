@@ -1,7 +1,7 @@
 [
   {
     "after": {
-      "id": "t-7bnd4",
+      "id": "t-7g614",
       "title": "Bake a rye loaf",
       "lane": "ready",
       "priority": 100,
@@ -12,7 +12,7 @@
         "acme/bakery"
       ],
       "deps": [
-        "t-k1xsx"
+        "t-fb8km"
       ],
       "refs": [],
       "checklist": [
@@ -26,12 +26,12 @@
         }
       ],
       "created": "2026-10-02T08:16:00Z",
-      "updated": "2026-12-30T17:24:25Z",
+      "updated": "2026-12-30T17:32:03Z",
       "closed": null,
       "meta": {},
       "value": 5,
       "effort": 2,
-      "epic": "e-xhbnz",
+      "epic": "e-6fxne",
       "due": null,
       "repeat": null,
       "repeat_anchor": null,
@@ -40,7 +40,7 @@
       "start": null
     },
     "before": {
-      "id": "t-7bnd4",
+      "id": "t-7g614",
       "title": "Bake a rye loaf",
       "lane": "ready",
       "priority": 100,
@@ -51,7 +51,7 @@
         "acme/bakery"
       ],
       "deps": [
-        "t-k1xsx"
+        "t-fb8km"
       ],
       "refs": [],
       "checklist": [
@@ -70,7 +70,7 @@
       "meta": {},
       "value": 4,
       "effort": 2,
-      "epic": "e-xhbnz",
+      "epic": "e-6fxne",
       "due": null,
       "repeat": null,
       "repeat_anchor": null,

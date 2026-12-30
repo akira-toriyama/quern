@@ -1,6 +1,6 @@
 [
   {
-    "id": "t-0t8nx",
+    "id": "t-4payf",
     "title": "A bread that sings",
     "lane": "inbox",
     "priority": 100,
@@ -38,7 +38,7 @@
     ]
   },
   {
-    "id": "t-mj66z",
+    "id": "t-zjszq",
     "title": "Paint the shop sign",
     "lane": "backlog",
     "priority": 100,
@@ -59,7 +59,7 @@
     "meta": {},
     "value": 2,
     "effort": 3,
-    "epic": "e-vnkh7",
+    "epic": "e-m6k4y",
     "due": null,
     "repeat": null,
     "repeat_anchor": null,
@@ -74,7 +74,7 @@
     ]
   },
   {
-    "id": "t-7bnd4",
+    "id": "t-7g614",
     "title": "Bake a rye loaf",
     "lane": "ready",
     "priority": 100,
@@ -85,7 +85,7 @@
       "acme/bakery"
     ],
     "deps": [
-      "t-k1xsx"
+      "t-fb8km"
     ],
     "refs": [],
     "checklist": [
@@ -104,7 +104,7 @@
     "meta": {},
     "value": 4,
     "effort": 2,
-    "epic": "e-xhbnz",
+    "epic": "e-6fxne",
     "due": null,
     "repeat": null,
     "repeat_anchor": null,
@@ -114,12 +114,12 @@
     "signals": [
       {
         "code": "dep-done",
-        "detail": "dep t-k1xsx is done"
+        "detail": "dep t-fb8km is done"
       }
     ]
   },
   {
-    "id": "t-837kq",
+    "id": "t-61x44",
     "title": "Clean the oven",
     "lane": "ready",
     "priority": 110,
@@ -153,7 +153,7 @@
     ]
   },
   {
-    "id": "t-n503j",
+    "id": "t-8wzg0",
     "title": "Ask for a price list",
     "lane": "waiting",
     "priority": 100,
@@ -172,7 +172,7 @@
     "meta": {},
     "value": 1,
     "effort": null,
-    "epic": "e-n7cww",
+    "epic": "e-c6a69",
     "due": null,
     "repeat": null,
     "repeat_anchor": null,

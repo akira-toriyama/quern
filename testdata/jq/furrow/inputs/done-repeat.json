@@ -1,7 +1,7 @@
 [
   {
     "after": {
-      "id": "t-837kq",
+      "id": "t-61x44",
       "title": "Clean the oven",
       "lane": "done",
       "priority": 120,
@@ -15,8 +15,8 @@
       "refs": [],
       "checklist": [],
       "created": "2026-11-01T06:00:00Z",
-      "updated": "2026-12-30T17:24:25Z",
-      "closed": "2026-12-30T17:24:25Z",
+      "updated": "2026-12-30T17:32:03Z",
+      "closed": "2026-12-30T17:32:03Z",
       "meta": {},
       "value": 3,
       "effort": 1,
@@ -29,7 +29,7 @@
       "start": null
     },
     "before": {
-      "id": "t-837kq",
+      "id": "t-61x44",
       "title": "Clean the oven",
       "lane": "ready",
       "priority": 110,
@@ -64,7 +64,7 @@
       "repeat_anchor"
     ],
     "repeat_report": {
-      "occurrence": "t-nqzzh",
+      "occurrence": "t-b2f3j",
       "start": null,
       "due": "2027-01-04T23:59:59Z",
       "lapsed": 4,

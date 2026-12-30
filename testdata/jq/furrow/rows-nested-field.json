@@ -4,11 +4,11 @@
     "-c"
   ],
   "input": "done-repeat.json",
-  "expected": "[\"t-nqzzh\"]\n",
+  "expected": "[\"t-b2f3j\"]\n",
   "count": 4,
   "note": "Take a field one level down from every row. Input: `furrow done <id> --json`.",
   "sql": "select repeat_report.occurrence from stdin",
-  "duckdb": "[{\"occurrence\":\"t-nqzzh\"}]\n",
+  "duckdb": "[{\"occurrence\":\"t-b2f3j\"}]\n",
   "verdict": "same",
   "stage": 1
 }

@@ -1,14 +1,14 @@
 {
-  "jq": ".[] | select(.id==\"e-xhbnz\" or .id==\"e-n7cww\" or .id==\"e-m7hdx\") | [.id, .lane, (.closed|tostring)] | @tsv",
+  "jq": ".[] | select(.id==\"e-6fxne\" or .id==\"e-c6a69\" or .id==\"e-k42ws\") | [.id, .lane, (.closed|tostring)] | @tsv",
   "flags": [
     "-r"
   ],
   "input": "epic-ls.json",
-  "expected": "e-xhbnz\tactive\tnull\ne-n7cww\tstanding\tnull\ne-m7hdx\tachieved\t2026-12-30T17:24:18Z\n",
+  "expected": "e-6fxne\tactive\tnull\ne-c6a69\tstanding\tnull\ne-k42ws\tachieved\t2026-12-30T17:31:56Z\n",
   "count": 38,
   "note": "Keep the rows whose value is one of several. closed is null in two of them, and prints as the word null. Input: `furrow epic ls --all --all-repos --json`.",
-  "sql": "select id, lane, closed from stdin where id in ('e-xhbnz', 'e-n7cww', 'e-m7hdx')",
-  "duckdb": "[{\"id\":\"e-xhbnz\",\"lane\":\"active\",\"closed\":null},\n{\"id\":\"e-n7cww\",\"lane\":\"standing\",\"closed\":null},\n{\"id\":\"e-m7hdx\",\"lane\":\"achieved\",\"closed\":\"2026-12-30 17:24:18+00\"}]\n",
+  "sql": "select id, lane, closed from stdin where id in ('e-6fxne', 'e-c6a69', 'e-k42ws')",
+  "duckdb": "[{\"id\":\"e-6fxne\",\"lane\":\"active\",\"closed\":null},\n{\"id\":\"e-c6a69\",\"lane\":\"standing\",\"closed\":null},\n{\"id\":\"e-k42ws\",\"lane\":\"achieved\",\"closed\":\"2026-12-30 17:31:56+00\"}]\n",
   "verdict": "same",
   "stage": 1
 }

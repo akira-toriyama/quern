@@ -4,11 +4,11 @@
     "-c"
   ],
   "input": "show.json",
-  "expected": "[\"t-k1xsx\"]\n",
+  "expected": "[\"t-fb8km\"]\n",
   "count": 27,
   "note": "Print a nested list as JSON. Input: `furrow show <id> --json`.",
   "sql": "select deps from stdin",
-  "duckdb": "[{\"deps\":[\"t-k1xsx\"]}]\n",
+  "duckdb": "[{\"deps\":[\"t-fb8km\"]}]\n",
   "verdict": "same",
   "stage": 1
 }

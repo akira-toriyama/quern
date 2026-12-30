@@ -4,11 +4,11 @@
     "-r"
   ],
   "input": "ls.json",
-  "expected": "t-0t8nx t-mj66z t-vbpqb t-7bnd4 t-837kq t-dvwr3 t-n503j t-k1xsx t-xck7k t-k3y95\n",
+  "expected": "t-4payf t-zjszq t-mrzf9 t-7g614 t-61x44 t-t4hbg t-8wzg0 t-fb8km t-n86pe t-sqdt6\n",
   "count": 12,
   "note": "Print one column on one line. Input: `furrow ls --all --all-repos --json`.",
   "sql": "select id from stdin",
-  "duckdb": "[{\"id\":\"t-0t8nx\"},\n{\"id\":\"t-mj66z\"},\n{\"id\":\"t-vbpqb\"},\n{\"id\":\"t-7bnd4\"},\n{\"id\":\"t-837kq\"},\n{\"id\":\"t-dvwr3\"},\n{\"id\":\"t-n503j\"},\n{\"id\":\"t-k1xsx\"},\n{\"id\":\"t-xck7k\"},\n{\"id\":\"t-k3y95\"}]\n",
+  "duckdb": "[{\"id\":\"t-4payf\"},\n{\"id\":\"t-zjszq\"},\n{\"id\":\"t-mrzf9\"},\n{\"id\":\"t-7g614\"},\n{\"id\":\"t-61x44\"},\n{\"id\":\"t-t4hbg\"},\n{\"id\":\"t-8wzg0\"},\n{\"id\":\"t-fb8km\"},\n{\"id\":\"t-n86pe\"},\n{\"id\":\"t-sqdt6\"}]\n",
   "verdict": "shape",
   "stage": 1,
   "sql_note": "One row per value instead of one line."

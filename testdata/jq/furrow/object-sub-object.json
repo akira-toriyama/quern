@@ -4,11 +4,11 @@
     "-c"
   ],
   "input": "stats.json",
-  "expected": "{\"since\":\"2026-11-01T00:00:00Z\",\"created_ids\":[\"t-837kq\",\"t-n503j\",\"t-dvwr3\",\"t-0t8nx\"],\"closed_ids\":[\"t-k1xsx\"]}\n",
+  "expected": "{\"since\":\"2026-11-01T00:00:00Z\",\"created_ids\":[\"t-61x44\",\"t-8wzg0\",\"t-t4hbg\",\"t-4payf\"],\"closed_ids\":[\"t-fb8km\"]}\n",
   "count": 18,
   "note": "Print a nested object as JSON. Input: `furrow stats --all-repos --since 2026-11-01 --json`.",
   "sql": "select \"window\" from stdin",
-  "duckdb": "[{\"window\":{\"since\":\"2026-11-01 00:00:00+00\",\"created_ids\":[\"t-837kq\",\"t-n503j\",\"t-dvwr3\",\"t-0t8nx\"],\"closed_ids\":[\"t-k1xsx\"]}}]\n",
+  "duckdb": "[{\"window\":{\"since\":\"2026-11-01 00:00:00+00\",\"created_ids\":[\"t-61x44\",\"t-8wzg0\",\"t-t4hbg\",\"t-4payf\"],\"closed_ids\":[\"t-fb8km\"]}}]\n",
   "verdict": "same",
   "stage": 1,
   "sql_note": "window is a reserved word, so it needs quotes. stdin.window works too."

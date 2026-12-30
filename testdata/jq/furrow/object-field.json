@@ -4,11 +4,11 @@
     "-r"
   ],
   "input": "add.json",
-  "expected": "t-8d5sd\n",
+  "expected": "t-a56a3\n",
   "count": 430,
   "note": "Take one field of an object. Input: `furrow add <title> --json`.",
   "sql": "select id from stdin",
-  "duckdb": "[{\"id\":\"t-8d5sd\"}]\n",
+  "duckdb": "[{\"id\":\"t-a56a3\"}]\n",
   "verdict": "same",
   "stage": 1
 }

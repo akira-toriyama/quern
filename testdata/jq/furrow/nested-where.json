@@ -4,11 +4,11 @@
     "-r"
   ],
   "input": "search.json",
-  "expected": "Use the dough from [[t-k1xsx]].\n",
+  "expected": "Use the dough from [[t-fb8km]].\n",
   "count": 2,
   "note": "Filter the nested list of the first row, partly by the length of a list. Input: `furrow search dough --all-repos --all-matches --json`.",
   "sql": "select left(m.snippet, 60) as snippet from (select matches from stdin limit 1) s, unnest(s.matches) u(m) where m.field = 'body' and len(m.headings) = 0",
-  "duckdb": "[{\"snippet\":\"Use the dough from [[t-k1xsx]].\"}]\n",
+  "duckdb": "[{\"snippet\":\"Use the dough from [[t-fb8km]].\"}]\n",
   "verdict": "same",
   "stage": 4,
   "gaps": [

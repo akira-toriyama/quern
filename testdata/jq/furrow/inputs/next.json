@@ -1,6 +1,6 @@
 [
   {
-    "id": "t-7bnd4",
+    "id": "t-7g614",
     "title": "Bake a rye loaf",
     "lane": "ready",
     "priority": 100,
@@ -11,7 +11,7 @@
       "acme/bakery"
     ],
     "deps": [
-      "t-k1xsx"
+      "t-fb8km"
     ],
     "refs": [],
     "checklist": [
@@ -30,7 +30,7 @@
     "meta": {},
     "value": 4,
     "effort": 2,
-    "epic": "e-xhbnz",
+    "epic": "e-6fxne",
     "due": null,
     "repeat": null,
     "repeat_anchor": null,
@@ -40,12 +40,12 @@
     "why": {
       "in_next_lane": "ready",
       "deps_satisfied": [
-        "t-k1xsx"
+        "t-fb8km"
       ]
     }
   },
   {
-    "id": "t-dvwr3",
+    "id": "t-t4hbg",
     "title": "Try a honey glaze on the rye loaf",
     "lane": "in-progress",
     "priority": 100,
@@ -65,7 +65,7 @@
     "meta": {},
     "value": 3,
     "effort": 2,
-    "epic": "e-xhbnz",
+    "epic": "e-6fxne",
     "due": null,
     "repeat": null,
     "repeat_anchor": null,
@@ -78,7 +78,7 @@
     }
   },
   {
-    "id": "t-837kq",
+    "id": "t-61x44",
     "title": "Clean the oven",
     "lane": "ready",
     "priority": 110,

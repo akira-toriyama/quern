@@ -4,11 +4,11 @@
     "-c"
   ],
   "input": "epic-ls.json",
-  "expected": "{\"id\":\"e-xhbnz\",\"title\":\"spring menu\",\"repos\":[\"acme/bakery\"],\"anchor\":null}\n{\"id\":\"e-vnkh7\",\"title\":\"春のパン祭り\",\"repos\":[\"acme/bakery\",\"acme/shop-site\"],\"anchor\":\"2027-04-03\"}\n",
+  "expected": "{\"id\":\"e-6fxne\",\"title\":\"spring menu\",\"repos\":[\"acme/bakery\"],\"anchor\":null}\n{\"id\":\"e-m6k4y\",\"title\":\"春のパン祭り\",\"repos\":[\"acme/bakery\",\"acme/shop-site\"],\"anchor\":\"2027-04-03\"}\n",
   "count": 2,
   "note": "Keep the rows that meet one of two conditions on different columns. Input: `furrow epic ls --all --all-repos --json`.",
   "sql": "select id, title, repos, anchor from stdin where lane = 'active' or anchor is not null",
-  "duckdb": "[{\"id\":\"e-xhbnz\",\"title\":\"spring menu\",\"repos\":[\"acme/bakery\"],\"anchor\":null},\n{\"id\":\"e-vnkh7\",\"title\":\"春のパン祭り\",\"repos\":[\"acme/bakery\",\"acme/shop-site\"],\"anchor\":\"2027-04-03\"}]\n",
+  "duckdb": "[{\"id\":\"e-6fxne\",\"title\":\"spring menu\",\"repos\":[\"acme/bakery\"],\"anchor\":null},\n{\"id\":\"e-m6k4y\",\"title\":\"春のパン祭り\",\"repos\":[\"acme/bakery\",\"acme/shop-site\"],\"anchor\":\"2027-04-03\"}]\n",
   "verdict": "same",
   "stage": 1
 }

@@ -4,11 +4,11 @@
     "-c"
   ],
   "input": "ls.json",
-  "expected": "[null,\"e-m7hdx\",\"e-n7cww\",\"e-vbrne\",\"e-vnkh7\",\"e-xhbnz\"]\n",
+  "expected": "[null,\"e-6fxne\",\"e-b5ta0\",\"e-c6a69\",\"e-k42ws\",\"e-m6k4y\"]\n",
   "count": 8,
   "note": "List the distinct values of a column. null is one of them. Input: `furrow ls --all --all-repos --json`.",
   "sql": "select distinct epic from stdin order by epic",
-  "duckdb": "[{\"epic\":\"e-m7hdx\"},\n{\"epic\":\"e-n7cww\"},\n{\"epic\":\"e-vbrne\"},\n{\"epic\":\"e-vnkh7\"},\n{\"epic\":\"e-xhbnz\"},\n{\"epic\":null}]\n",
+  "duckdb": "[{\"epic\":\"e-6fxne\"},\n{\"epic\":\"e-b5ta0\"},\n{\"epic\":\"e-c6a69\"},\n{\"epic\":\"e-k42ws\"},\n{\"epic\":\"e-m6k4y\"},\n{\"epic\":null}]\n",
   "verdict": "shape",
   "stage": 2,
   "sql_note": "NULL comes last instead of first."

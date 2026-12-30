@@ -4,11 +4,11 @@
     "-r"
   ],
   "input": "epic-ls.json",
-  "expected": "e-xhbnz\tspring menu\tacme/bakery\ne-vnkh7\t春のパン祭り\tacme/bakery,acme/shop-site\n",
+  "expected": "e-6fxne\tspring menu\tacme/bakery\ne-m6k4y\t春のパン祭り\tacme/bakery,acme/shop-site\n",
   "count": 1,
   "note": "Keep the rows whose value is none of several. Input: `furrow epic ls --all --all-repos --json`.",
   "sql": "select id, title, repos from stdin where closed is null and title not in ('someday', 'wishes', 'suppliers')",
-  "duckdb": "[{\"id\":\"e-xhbnz\",\"title\":\"spring menu\",\"repos\":[\"acme/bakery\"]},\n{\"id\":\"e-vnkh7\",\"title\":\"春のパン祭り\",\"repos\":[\"acme/bakery\",\"acme/shop-site\"]}]\n",
+  "duckdb": "[{\"id\":\"e-6fxne\",\"title\":\"spring menu\",\"repos\":[\"acme/bakery\"]},\n{\"id\":\"e-m6k4y\",\"title\":\"春のパン祭り\",\"repos\":[\"acme/bakery\",\"acme/shop-site\"]}]\n",
   "verdict": "shape",
   "stage": 1,
   "sql_note": "The list is JSON instead of one string."

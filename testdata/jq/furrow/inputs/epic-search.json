@@ -1,13 +1,13 @@
 [
   {
-    "id": "e-m7hdx",
+    "id": "e-k42ws",
     "title": "old oven",
     "goal": "the oven is sold",
     "labels": [],
     "meta": {},
-    "created": "2026-12-30T17:24:17Z",
-    "updated": "2026-12-30T17:24:18Z",
-    "closed": "2026-12-30T17:24:18Z",
+    "created": "2026-12-30T17:31:55Z",
+    "updated": "2026-12-30T17:31:56Z",
+    "closed": "2026-12-30T17:31:56Z",
     "deps": [],
     "lane": "achieved",
     "anchor": null,

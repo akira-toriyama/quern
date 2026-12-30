@@ -4,11 +4,11 @@
     "-r"
   ],
   "input": "epic-ls.json",
-  "expected": "e-n7cww wishes lane=standing repos=acme/shop-site\ne-vbrne someday lane=standing repos=acme/bakery\n",
+  "expected": "e-b5ta0 someday lane=standing repos=acme/bakery\ne-c6a69 wishes lane=standing repos=acme/shop-site\n",
   "count": 26,
   "note": "Keep the rows whose title matches a regular expression in any letter case. Input: `furrow epic ls --all --all-repos --json`.",
   "sql": "select id, title, lane, repos from stdin where regexp_matches(title, '^(Someday|wishes|suppliers)$', 'i')",
-  "duckdb": "[{\"id\":\"e-n7cww\",\"title\":\"wishes\",\"lane\":\"standing\",\"repos\":[\"acme/shop-site\"]},\n{\"id\":\"e-vbrne\",\"title\":\"someday\",\"lane\":\"standing\",\"repos\":[\"acme/bakery\"]}]\n",
+  "duckdb": "[{\"id\":\"e-b5ta0\",\"title\":\"someday\",\"lane\":\"standing\",\"repos\":[\"acme/bakery\"]},\n{\"id\":\"e-c6a69\",\"title\":\"wishes\",\"lane\":\"standing\",\"repos\":[\"acme/shop-site\"]}]\n",
   "verdict": "shape",
   "stage": 4,
   "sql_note": "Columns instead of one string, with the list as JSON."

@@ -1,6 +1,6 @@
 [
   {
-    "id": "e-xhbnz",
+    "id": "e-6fxne",
     "title": "spring menu",
     "goal": "12 breads on the shelf",
     "labels": [
@@ -10,14 +10,14 @@
       "owner": "Ann \"Crumb\" Lee",
       "season": "spring"
     },
-    "created": "2026-12-30T17:24:17Z",
-    "updated": "2026-12-30T17:24:18Z",
+    "created": "2026-12-30T17:31:54Z",
+    "updated": "2026-12-30T17:31:55Z",
     "closed": null,
     "deps": [],
     "lane": "active",
     "anchor": null,
-    "successor": "e-vnkh7",
-    "activated": "2026-12-30T17:24:18Z",
+    "successor": "e-m6k4y",
+    "activated": "2026-12-30T17:31:55Z",
     "repos": [
       "acme/bakery"
     ],
@@ -33,15 +33,15 @@
     "waiting": null
   },
   {
-    "id": "e-vnkh7",
+    "id": "e-m6k4y",
     "title": "春のパン祭り",
     "goal": "来客 300 人",
     "labels": [
       "event"
     ],
     "meta": {},
-    "created": "2026-12-30T17:24:17Z",
-    "updated": "2026-12-30T17:24:17Z",
+    "created": "2026-12-30T17:31:55Z",
+    "updated": "2026-12-30T17:31:55Z",
     "closed": null,
     "deps": [],
     "lane": "someday",
@@ -65,13 +65,39 @@
     "waiting": null
   },
   {
-    "id": "e-n7cww",
+    "id": "e-b5ta0",
+    "title": "someday",
+    "goal": "",
+    "labels": [],
+    "meta": {},
+    "created": "2026-12-30T17:31:55Z",
+    "updated": "2026-12-30T17:31:55Z",
+    "closed": null,
+    "deps": [],
+    "lane": "standing",
+    "anchor": null,
+    "successor": null,
+    "activated": null,
+    "repos": [
+      "acme/bakery"
+    ],
+    "slot_repos": [],
+    "progress": {
+      "finished": 0,
+      "total": 1
+    },
+    "stuck": false,
+    "open_deps": [],
+    "waiting": null
+  },
+  {
+    "id": "e-c6a69",
     "title": "wishes",
     "goal": "",
     "labels": [],
     "meta": {},
-    "created": "2026-12-30T17:24:18Z",
-    "updated": "2026-12-30T17:24:18Z",
+    "created": "2026-12-30T17:31:55Z",
+    "updated": "2026-12-30T17:31:55Z",
     "closed": null,
     "deps": [],
     "lane": "standing",
@@ -93,40 +119,14 @@
     "waiting": null
   },
   {
-    "id": "e-vbrne",
-    "title": "someday",
-    "goal": "",
-    "labels": [],
-    "meta": {},
-    "created": "2026-12-30T17:24:17Z",
-    "updated": "2026-12-30T17:24:17Z",
-    "closed": null,
-    "deps": [],
-    "lane": "standing",
-    "anchor": null,
-    "successor": null,
-    "activated": null,
-    "repos": [
-      "acme/bakery"
-    ],
-    "slot_repos": [],
-    "progress": {
-      "finished": 0,
-      "total": 1
-    },
-    "stuck": false,
-    "open_deps": [],
-    "waiting": null
-  },
-  {
-    "id": "e-m7hdx",
+    "id": "e-k42ws",
     "title": "old oven",
     "goal": "the oven is sold",
     "labels": [],
     "meta": {},
-    "created": "2026-12-30T17:24:17Z",
-    "updated": "2026-12-30T17:24:18Z",
-    "closed": "2026-12-30T17:24:18Z",
+    "created": "2026-12-30T17:31:55Z",
+    "updated": "2026-12-30T17:31:56Z",
+    "closed": "2026-12-30T17:31:56Z",
     "deps": [],
     "lane": "achieved",
     "anchor": null,

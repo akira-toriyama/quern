@@ -4,11 +4,11 @@
     "-c"
   ],
   "input": "show.json",
-  "expected": "[\"t-7bnd4\",\"ready\",[\"acme/bakery\"]]\n",
+  "expected": "[\"t-7g614\",\"ready\",[\"acme/bakery\"]]\n",
   "count": 14,
   "note": "Pick values into a JSON array. Input: `furrow show <id> --json`.",
   "sql": "select id, lane, repos from stdin",
-  "duckdb": "[{\"id\":\"t-7bnd4\",\"lane\":\"ready\",\"repos\":[\"acme/bakery\"]}]\n",
+  "duckdb": "[{\"id\":\"t-7g614\",\"lane\":\"ready\",\"repos\":[\"acme/bakery\"]}]\n",
   "verdict": "same",
   "stage": 1
 }

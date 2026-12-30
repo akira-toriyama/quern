@@ -4,12 +4,12 @@
     "-c"
   ],
   "input": "show.json",
-  "expected": "{\"id\":\"t-7bnd4\",\"due\":\"-\",\"epic\":\"e-xhbnz\"}\n",
+  "expected": "{\"id\":\"t-7g614\",\"due\":\"-\",\"epic\":\"e-6fxne\"}\n",
   "count": 57,
   "note": "Pick keys with a default for the null ones. This task has no due, so due is null. Input: `furrow show <id> --json`.",
   "sql": "select id, coalesce(due, '-') as due, coalesce(epic, '-') as epic from stdin",
   "verdict": "same",
   "stage": 1,
   "sql_note": "Every row has the key due, null where the task has none, so the column exists.",
-  "duckdb": "[{\"id\":\"t-7bnd4\",\"due\":\"-\",\"epic\":\"e-xhbnz\"}]\n"
+  "duckdb": "[{\"id\":\"t-7g614\",\"due\":\"-\",\"epic\":\"e-6fxne\"}]\n"
 }

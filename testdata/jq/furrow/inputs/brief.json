@@ -2,7 +2,7 @@
   "repo": "",
   "active_epics": [
     {
-      "id": "e-xhbnz",
+      "id": "e-6fxne",
       "title": "spring menu",
       "goal": "12 breads on the shelf",
       "labels": [
@@ -12,14 +12,14 @@
         "owner": "Ann \"Crumb\" Lee",
         "season": "spring"
       },
-      "created": "2026-12-30T17:24:17Z",
-      "updated": "2026-12-30T17:24:18Z",
+      "created": "2026-12-30T17:31:54Z",
+      "updated": "2026-12-30T17:31:55Z",
       "closed": null,
       "deps": [],
       "lane": "active",
       "anchor": null,
-      "successor": "e-vnkh7",
-      "activated": "2026-12-30T17:24:18Z",
+      "successor": "e-m6k4y",
+      "activated": "2026-12-30T17:31:55Z",
       "repos": [
         "acme/bakery"
       ],
@@ -39,7 +39,7 @@
   "due_now": {
     "overdue": [
       {
-        "id": "t-837kq",
+        "id": "t-61x44",
         "title": "Clean the oven",
         "lane": "ready",
         "priority": 110,
@@ -75,7 +75,7 @@
   "start_passed": [],
   "next": [
     {
-      "id": "t-7bnd4",
+      "id": "t-7g614",
       "title": "Bake a rye loaf",
       "lane": "ready",
       "priority": 100,
@@ -86,7 +86,7 @@
         "acme/bakery"
       ],
       "deps": [
-        "t-k1xsx"
+        "t-fb8km"
       ],
       "refs": [],
       "checklist": [
@@ -105,17 +105,17 @@
       "meta": {},
       "value": 4,
       "effort": 2,
-      "epic": "e-xhbnz",
+      "epic": "e-6fxne",
       "due": null,
       "repeat": null,
       "repeat_anchor": null,
       "follows": null,
       "assignee_repo": null,
       "start": null,
-      "body": "# Bake a rye loaf\n\nUse the dough from [[t-k1xsx]].\n\n## Plan\n\n- mix the dough\n- rest it\n"
+      "body": "# Bake a rye loaf\n\nUse the dough from [[t-fb8km]].\n\n## Plan\n\n- mix the dough\n- rest it\n"
     },
     {
-      "id": "t-dvwr3",
+      "id": "t-t4hbg",
       "title": "Try a honey glaze on the rye loaf",
       "lane": "in-progress",
       "priority": 100,
@@ -135,7 +135,7 @@
       "meta": {},
       "value": 3,
       "effort": 2,
-      "epic": "e-xhbnz",
+      "epic": "e-6fxne",
       "due": null,
       "repeat": null,
       "repeat_anchor": null,
@@ -145,7 +145,7 @@
       "body": "# Try a honey glaze on the rye loaf\n"
     },
     {
-      "id": "t-837kq",
+      "id": "t-61x44",
       "title": "Clean the oven",
       "lane": "ready",
       "priority": 110,
@@ -180,8 +180,8 @@
   "blocked_total": 1,
   "revisit": {
     "stale": [
-      "t-837kq",
-      "t-n503j"
+      "t-61x44",
+      "t-8wzg0"
     ],
     "epic-all-done": [],
     "epic-stuck": [],
