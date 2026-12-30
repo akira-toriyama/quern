@@ -183,6 +183,27 @@
     "duckdb": "select id from stdin where closed in (1, 'a') or id = 1"
   },
   {
+    "name": "element-of-an-all-null-column-in-a-function-for-dates",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, date_part('month', closed[1]) as m from stdin",
+    "expect": "differs: D-010",
+    "returns": {"columns": ["id", "m"], "rows": [["a", null], ["b", null]]}
+  },
+  {
+    "name": "field-of-an-element-of-an-all-null-column",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id from stdin where closed[1].owner = 'x'",
+    "expect": "differs: D-010",
+    "returns": {"columns": ["id"], "rows": []}
+  },
+  {
+    "name": "unnest-of-an-element-of-an-all-null-column",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, t from stdin, unnest(closed[1]) as u(t)",
+    "expect": "differs: D-010",
+    "returns": {"columns": ["id", "t"], "rows": []}
+  },
+  {
     "name": "mixed-list-after-in-of-an-all-null-column-alone",
     "input": [{"id": 1, "closed": null}, {"id": 2, "closed": null}],
     "sql": "select id, closed in (1, 'a') as c from stdin",
@@ -208,6 +229,20 @@
     "sql": "select n from stdin where n > 0.00000000000000000001",
     "expect": "differs: D-011",
     "duckdb": "select n from stdin where n > 0.5"
+  },
+  {
+    "name": "text-of-a-hugeint-that-duckdb-has-as-a-double",
+    "input": [{"n": 10000000000000000000000000000000000000}, {"n": 1}, {"n": 0}],
+    "sql": "select n::varchar as s from stdin",
+    "expect": "differs: D-011",
+    "returns": {"columns": ["s"], "rows": [["10000000000000000000000000000000000000"], ["1"], ["0"]]}
+  },
+  {
+    "name": "text-of-a-hugeint-that-duckdb-has-as-a-double-in-a-condition",
+    "input": [{"n": 10000000000000000000000000000000000000}, {"n": 1}, {"n": 0}],
+    "sql": "select n from stdin where n::varchar = '1'",
+    "expect": "differs: D-011",
+    "returns": {"columns": ["n"], "rows": [[1]]}
   },
   {
     "name": "field-of-a-rare-key",
@@ -1025,6 +1060,34 @@
     "duckdb": "select id from stdin where 'a' = any(tags) and try_cast(v as date) > '2025-01-01'"
   },
   {
+    "name": "having-drops-the-group-of-a-row-that-fails-in-where",
+    "input": [{"id": 1, "v": "2026-01-02", "tags": ["a"]}, {"id": 2, "v": "web", "tags": []}],
+    "sql": "select id from stdin where v::date > '2025-01-01' group by id, tags having 'a' = any(tags)",
+    "expect": "differs: D-029",
+    "duckdb": "select id from stdin where try_cast(v as date) > '2025-01-01' group by id, tags having 'a' = any(tags)"
+  },
+  {
+    "name": "having-drops-the-group-before-a-constant-that-fails",
+    "input": [{"id": 1, "v": "2026-01-02", "tags": ["a"]}, {"id": 2, "v": "web", "tags": []}],
+    "sql": "select count(id) as n from stdin having n < 1 and 'zz'::date = date '2026-12-16'",
+    "expect": "differs: D-029",
+    "duckdb": "select count(id) as n from stdin having n < 1 and try_cast('zz' as date) = date '2026-12-16'"
+  },
+  {
+    "name": "having-reads-an-and-of-the-select-list-by-its-alias",
+    "input": [{"id": 1, "v": "2026-01-02", "tags": ["a"]}, {"id": 2, "v": "web", "tags": []}],
+    "sql": "select id, count(*) > 1 and v::date > '2025-01-01' as ok from stdin group by id, v having ok",
+    "expect": "differs: D-029",
+    "duckdb": "select id, count(*) > 1 and try_cast(v as date) > '2025-01-01' as ok from stdin group by id, v having ok"
+  },
+  {
+    "name": "having-reads-an-and-of-the-select-list-from-the-left",
+    "input": [{"id": 1, "v": "2026-01-02", "tags": ["a"]}, {"id": 2, "v": "web", "tags": []}],
+    "sql": "select id, max(v)::date > '2000-01-01' and id = 1 as ok from stdin group by id having ok",
+    "expect": "differs: D-029",
+    "error": "conversion"
+  },
+  {
     "name": "split-part-0",
     "input": [{"title": "fix: tab"}, {"title": "none"}],
     "sql": "select split_part(title, ': ', 0) as s from stdin",
@@ -1058,6 +1121,20 @@
     "sql": "select list_distinct(tags) as t, list_distinct(v) as v from stdin",
     "expect": "differs: D-007",
     "duckdb": "select ['b', 'a'] as t, ['1'::json, '\"a\"'::json, '\"1\"'::json] as v from stdin"
+  },
+  {
+    "name": "left-join-of-an-unnest-keeps-the-order-of-the-input",
+    "input": [{"id": 1, "t": null}, {"id": 2, "t": ["a", "b"]}],
+    "sql": "select id, p from stdin left join unnest(t) as u(p) on true",
+    "expect": "differs: D-007",
+    "returns": {"columns": ["id", "p"], "rows": [[1, null], [2, "a"], [2, "b"]]}
+  },
+  {
+    "name": "unnest-of-a-field-keeps-the-order-of-the-elements",
+    "input": [{"id": 1, "o": {"c": ["a", "b", "c"]}}, {"id": 2, "o": {"c": ["d"]}}],
+    "sql": "select id, p from stdin, unnest(o.c) as u(p)",
+    "expect": "differs: D-007",
+    "returns": {"columns": ["id", "p"], "rows": [[1, "a"], [1, "b"], [1, "c"], [2, "d"]]}
   },
   {
     "name": "alias-with-the-same-spelling",
@@ -1748,6 +1825,13 @@
     "duckdb": "select id, nc = try_cast(x as date) as r, nc < try_cast(x as date) as q from stdin"
   },
   {
+    "name": "expression-twice-in-the-select-list-by-an-alias",
+    "input": [{"id": "r1", "x": "no", "nc": null, "o": {"p": null}}, {"id": "r2", "x": "2026-01-08", "nc": null, "o": {"p": null}}],
+    "sql": "select id, nc = x::date as r, not r as q from stdin",
+    "expect": "differs: D-049",
+    "duckdb": "select id, nc = try_cast(x as date) as r, not r as q from stdin"
+  },
+  {
     "name": "two-constant-sides-in-a-run-of-or",
     "input": [{"id": "r1", "x": "no", "nc": null, "o": {"p": null}}, {"id": "r2", "x": "2026-01-08", "nc": null, "o": {"p": null}}],
     "sql": "select id from stdin where 1 = 2 or 1 = 2 or id in ('r1', x::date::varchar)",
@@ -1867,11 +1951,109 @@
     "duckdb": "select lane, count(*) as n from (select id, lane, (select count(*) from unnest(due) as f where try_cast(f as date) > '2026-01-01') as late from stdin) as t where id <> 'r3' group by lane having lane = 'done'"
   },
   {
+    "name": "query-inside-an-expression-beside-1-or",
+    "input": [{"id": "r1", "x": "no", "due": [1]}, {"id": "r2", "x": "2026-01-08", "due": []}],
+    "sql": "select id from stdin where 1 = 1 or exists (select 1 from unnest(due) as f where x::date > '2026-01-01')",
+    "expect": "differs: D-049",
+    "duckdb": "select id from stdin where 1 = 1 or exists (select 1 from unnest(due) as f where try_cast(x as date) > '2026-01-01')"
+  },
+  {
+    "name": "query-inside-an-expression-beside-and-in-the-select-list",
+    "input": [{"id": "r1", "x": "no", "due": [1]}, {"id": "r2", "x": "2026-01-08", "due": []}],
+    "sql": "select id, 1 = 2 and exists (select 1 from unnest(due) as f where x::date > '2026-01-01') as r from stdin",
+    "expect": "differs: D-049",
+    "duckdb": "select id, 1 = 2 and exists (select 1 from unnest(due) as f where try_cast(x as date) > '2026-01-01') as r from stdin"
+  },
+  {
+    "name": "where-beside-an-unnest-of-from",
+    "input": [{"id": "r1", "x": "no", "tags": ["a"], "more": []}, {"id": "r2", "x": "2026-01-08", "tags": ["b"], "more": ["c"]}],
+    "sql": "select id, q from stdin, unnest(more) as w(q) where x::date > '2026-01-01'",
+    "expect": "differs: D-049",
+    "duckdb": "select id, q from stdin, unnest(more) as w(q) where try_cast(x as date) > '2026-01-01'"
+  },
+  {
+    "name": "where-reads-an-unnest-before-the-last",
+    "input": [{"id": "r1", "x": "no", "tags": ["a"], "more": []}, {"id": "r2", "x": "2026-01-08", "tags": ["b"], "more": ["c"]}],
+    "sql": "select id, p, q from stdin, unnest(tags) as u(p), unnest(more) as w(q) where p = 'z' or x::date > '2026-01-01'",
+    "expect": "differs: D-049",
+    "duckdb": "select id, p, q from stdin, unnest(tags) as u(p), unnest(more) as w(q) where p = 'z' or try_cast(x as date) > '2026-01-01'"
+  },
+  {
+    "name": "where-beside-an-unnest-before-a-left-join-of-one",
+    "input": [{"id": "r1", "x": "no", "tags": ["a"], "more": []}, {"id": "r2", "x": "2026-01-08", "tags": ["b"], "more": ["c"]}],
+    "sql": "select id, q, p from stdin, unnest(more) as w(q) left join unnest(tags) as u(p) on true where x::date > '2026-01-01'",
+    "expect": "differs: D-049",
+    "duckdb": "select id, q, p from stdin, unnest(more) as w(q) left join unnest(tags) as u(p) on true where try_cast(x as date) > '2026-01-01'"
+  },
+  {
+    "name": "unread-column-of-a-query-in-from-beside-a-query-inside",
+    "input": [{"id": "t1", "tags": ["web"], "meta": null}],
+    "sql": "select 1 as one from (select tags, 'web'::int as n from stdin) as t where (select count(*) from unnest(tags) as e) > 1",
+    "expect": "differs: D-049",
+    "duckdb": "select 1 as one from (select tags, try_cast('web' as int) as n from stdin) as t where (select count(*) from unnest(tags) as e) > 1"
+  },
+  {
+    "name": "query-inside-a-query-in-from-before-another-one",
+    "input": [{"id": 1, "v": 1, "marks": ["5"]}, {"id": 2, "v": 2, "marks": ["x"]}],
+    "sql": "select v from (select v, (select e from unnest(marks) as s(e) where e::int > 0) as n, (select e from unnest(marks) as s(e)) as m from stdin) as a where v = 1",
+    "expect": "differs: D-049",
+    "duckdb": "select v from (select v, (select e from unnest(marks) as s(e) where try_cast(e as int) > 0) as n, (select e from unnest(marks) as s(e)) as m from stdin) as a where v = 1"
+  },
+  {
+    "name": "query-inside-a-query-of-with-before-two-others",
+    "input": [{"id": 1, "v": 1, "marks": ["5"]}, {"id": 2, "v": 2, "marks": ["x"]}],
+    "sql": "with a as (select v, (select e from unnest(marks) as s(e)) as k, (select e from unnest(marks) as s(e) where e::int > 0) as n, (select e from unnest(marks) as s(e)) as m from stdin) select v from a where v = 1",
+    "expect": "differs: D-049",
+    "duckdb": "with a as (select v, (select e from unnest(marks) as s(e)) as k, (select e from unnest(marks) as s(e) where try_cast(e as int) > 0) as n, (select e from unnest(marks) as s(e)) as m from stdin) select v from a where v = 1"
+  },
+  {
     "name": "average-of-a-constant-double-over-a-left-join-of-an-unnest",
     "input": [{"id": 1, "tags": ["a", "b", "c", "d", "e", "f"]}, {"id": 2, "tags": []}],
     "sql": "select avg(0.3::double) as a from stdin left join unnest(tags) as u(t) on true",
     "expect": "differs: D-050",
     "returns": {"columns": ["a"], "rows": [[0.3]]}
+  },
+  {
+    "name": "any-in-a-lambda",
+    "input": [{"id": "a", "tags": ["web", "api"]}, {"id": "b", "tags": []}, {"id": "c", "tags": null}],
+    "sql": "select id, list_filter(tags, lambda x: x = any(tags)) as k from stdin order by id",
+    "expect": "differs: D-051",
+    "duckdb": "select id, list_filter(tags, lambda x: list_contains(tags, x)) as k from stdin order by id"
+  },
+  {
+    "name": "any-in-a-list-comprehension-over-fields",
+    "input": [{"id": "a", "steps": [{"n": "s1", "tags": ["web"]}, {"n": "s2", "tags": ["api", null]}]}, {"id": "b", "steps": []}],
+    "sql": "select id, [s.n for s in steps if 'web' = any(s.tags)] as k from stdin order by id",
+    "expect": "differs: D-051",
+    "duckdb": "select id, [s.n for s in steps if list_contains(s.tags, 'web')] as k from stdin order by id"
+  },
+  {
+    "name": "any-in-a-lambda-is-null-beside-a-null",
+    "input": [{"id": "a", "steps": [{"n": "s1", "tags": ["web"]}, {"n": "s2", "tags": ["api", null]}]}, {"id": "b", "steps": []}],
+    "sql": "select id, list_transform(steps, lambda s: 'zz' = any(s.tags)) as k from stdin order by id",
+    "expect": "differs: D-051",
+    "returns": {"columns": ["id", "k"], "rows": [["a", [false, null]], ["b", []]]}
+  },
+  {
+    "name": "field-of-the-element-of-a-lambda-in-having",
+    "input": [{"id": "a", "labels": [{"name": "bug", "n": 2}, {"name": "ui", "n": 1}]}, {"id": "b", "labels": [{"name": "doc", "n": 1}]}, {"id": "c", "labels": []}],
+    "sql": "select count(*) as c from stdin group by labels having len(list_filter(labels, lambda x: x.n > 1)) > 0",
+    "expect": "differs: D-052",
+    "duckdb": "select count(*) as c from stdin group by labels having len(list_filter(labels, lambda x: (x).n > 1)) > 0"
+  },
+  {
+    "name": "field-of-the-element-of-a-lambda-that-having-reads-by-an-alias",
+    "input": [{"id": "a", "labels": [{"name": "bug", "n": 2}, {"name": "ui", "n": 1}]}, {"id": "b", "labels": [{"name": "doc", "n": 1}]}, {"id": "c", "labels": []}],
+    "sql": "select len(list_filter(labels, lambda x: x.n > 1)) as k from stdin group by labels having k > 0",
+    "expect": "differs: D-052",
+    "duckdb": "select len(list_filter(labels, lambda x: (x).n > 1)) as k from stdin group by labels having k > 0"
+  },
+  {
+    "name": "field-of-the-element-of-a-list-comprehension-in-having",
+    "input": [{"id": "a", "labels": [{"name": "bug", "n": 2}, {"name": "ui", "n": 1}]}, {"id": "b", "labels": [{"name": "doc", "n": 1}]}, {"id": "c", "labels": []}],
+    "sql": "select count(*) as c from stdin group by labels having len([x for x in labels if x.n > 1]) > 0",
+    "expect": "differs: D-052",
+    "duckdb": "select count(*) as c from stdin group by labels having len([x for x in labels if (x).n > 1]) > 0"
   },
   {
     "name": "sum-of-a-constant-column-of-a-query-in-from-after-an-unnest",
