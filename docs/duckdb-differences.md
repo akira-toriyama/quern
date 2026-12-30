@@ -24,7 +24,7 @@ A different result is a **change**. Look at those first.
 | [D-007](#d-007-rows-have-a-fixed-order-without-order-by) | Rows have a fixed order without `ORDER BY` | add | you group or open a list in `from`, leave out `ORDER BY`, call `list_distinct`, or sort `select distinct` by a column that it leaves out |
 | [D-008](#d-008-a-computed-time-is-printed-in-rfc-3339) | A computed time is printed in RFC 3339 | change | you calculate a time |
 | [D-009](#d-009-an-array-or-object-that-is-empty-in-every-row-matches-any-type) | An array or object that is empty in every row matches any type | add | no row has a tag, for example |
-| [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row fits every function, and every list after `in` | add | no row has a value today |
+| [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row, and an element of it, fit every function, and every list after `in` | add | no row has a value today |
 | [D-011](#d-011-whole-numbers-keep-every-digit-below-2127) | Whole numbers keep every digit below 2^127 | change, add | an id is 2^64 or more |
 | [D-012](#d-012-an-object-always-has-fields) | An object always has fields, and never becomes a map | change | keys are rare, or there are 200 or more |
 | [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side) | A column that mixes types compares by the type of the other side | change, add, stop | one column holds `"10"` and `9` |
@@ -63,8 +63,10 @@ A different result is a **change**. Look at those first.
 | [D-046](#d-046-a-column-name-in-single-quotes-is-an-error) | A column name in single quotes is an error in a condition | stop | you write `'lane' = 'ready'` |
 | [D-047](#d-047-a-date-is-not-looked-for-among-values-that-mix-types) | A date or a time is not looked for among values that mix types | stop | you write `due = any(marks)`, and `marks` holds `["2026-12-16",1]` |
 | [D-048](#d-048-a-_-between-digits-never-counts-as-a-digit) | A `_` between the digits of a number never counts as a digit | change, add | a text such as `'123456789012345678901_2'` or `'93.85371564_5'` becomes a `DOUBLE` |
-| [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb) | A conversion that DuckDB computes ahead stops only DuckDB, and one after `offset` only quern | add, stop | a conversion fails in an item written twice, in a long list after `in` or one inside an aggregate, in `= any`, in a query inside an expression beside `1 = 1 or`, in a `where` beside an unnest or a `having` beside a `group by` of one, in a query in `from` or `with` whose rows or columns the outer query does not need, or near the rows that a `limit` of 8192 or more keeps |
+| [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb) | A conversion that DuckDB computes ahead stops only DuckDB, and one after `offset` only quern | add, stop | a conversion fails in an item written twice, beside a run of `or` with two sides that read no column, in a long list after `in` or one inside an aggregate, beside a list after `in` of five constants, in `= any`, in a query inside an expression beside `1 = 1 or` or before another one in the select list of a query in `from`, in a `where` beside an unnest or a `having` beside a `group by` of one, in a query in `from` or `with` whose rows or columns the outer query does not need, or near the rows that a `limit` of 8192 or more keeps |
 | [D-050](#d-050-sum-and-avg-of-a-constant-double-can-differ-in-the-last-digits) | `sum` and `avg` of a constant `DOUBLE` can differ in the last digits | change | you sum a value that reads no column, such as `0.3::double`, with `group by` over at least 128 rows, `left join unnest(…)` or a query in `from`, or over more than 2,048 rows |
+| [D-051](#d-051--any-runs-in-a-lambda) | `= any` runs in a lambda | add | you write `lambda x: x = any(tags)` or `[s for s in steps if 'web' = any(s.tags)]` |
+| [D-052](#d-052-a-field-of-the-element-of-a-lambda-can-be-read-in-having) | A field of the element of a lambda can be read in `HAVING` | add | you write `having len(list_filter(labels, lambda x: x.n > 1)) > 0` |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -84,9 +86,9 @@ the stronger the reason has to be:
 
 ## The examples
 
-The quern lines are what `quern --json` prints, measured on 2026-12-24, 2026-12-26, 2026-12-27, 2026-12-28 and
-2026-12-29. For a query that quern does not run yet, the line follows from the rules instead, and quern stops with
-`unsupported-syntax`. The examples of D-002, D-003 and D-004 follow from the rules too: they need
+The quern lines are what `quern --json` prints, measured on 2026-12-24, 2026-12-26, 2026-12-27, 2026-12-28,
+2026-12-29 and 2026-12-31. For a query that quern does not run yet, the line follows from the rules instead, and quern
+stops with `unsupported-syntax`. The examples of D-002, D-003 and D-004 follow from the rules too: they need
 [`--schema`](design.md#schema), which is not in this version.
 
 Each entry has cases in `testdata/parity/`, which the comparison tests check as soon as quern runs the query. The
@@ -100,10 +102,10 @@ The type of a column is compared as well, for the inputs in `testdata/infer/`. A
 this page.
 
 The DuckDB lines are the output of DuckDB 2.0.1, measured on 2026-12-23, 2026-12-24, 2026-12-26, 2026-12-27,
-2026-12-28 and 2026-12-29 in the time zone `Asia/Tokyo`, without its line breaks. Both sides are shown as JSON, and
-`…` stands for rows left out. An `input` that starts with `$` is a command that prints the input. With the input in
-`input.json`, this runs an example on DuckDB. The header of [`scripts/duckdb.sh`](../scripts/duckdb.sh) explains the
-options:
+2026-12-28, 2026-12-29 and 2026-12-31 in the time zone `Asia/Tokyo`, without its line breaks. Both sides are shown as
+JSON, and `…` stands for rows left out. An `input` that starts with `$` is a command that prints the input. With the
+input in `input.json`, this runs an example on DuckDB. The header of [`scripts/duckdb.sh`](../scripts/duckdb.sh)
+explains the options:
 
 ```sh
 TZ=Asia/Tokyo "$(sh scripts/duckdb.sh)" -no-init -json \
@@ -350,12 +352,16 @@ quern   [{"id":1,"r":null},{"id":2,"r":null}]
 ## D-010 A column that is null in every row fits every function
 
 - Kind: add
-- Date: 2026-12-23, and 2026-12-24 for a list after `in`
+- Date: 2026-12-23, 2026-12-24 for a list after `in`, and 2026-12-31 for an element
 - Reason: the same query should not stop on the day when no row has a value. DuckDB cannot choose between the forms of
   a function, most of which take dates and times.
 - One rule covers every function: an argument of the type `"NULL"` fits any parameter. If several forms of the function
   fit, the result is NULL. `unnest` of such a column in `FROM` gives no rows, and `left join unnest(closed) as u(t) on
   true` keeps each row once, with NULL in `t`, as for an empty list (2026-12-27).
+- An element of such a column, as `closed[1]`, has the type `"NULL"` too, and so do its fields and its elements, as
+  `closed[1].owner`. DuckDB gives the element the type `VARCHAR`, so it cannot choose between the forms of a function
+  for dates and times there either, cannot read a field of it, and cannot open it with `unnest`. A cast of the element,
+  as `closed[1]::date`, is NULL in both.
 - `closed in (1, 'a')` is NULL in every row, although the list mixes types. In DuckDB it depends on the place of the
   condition: at the right of an `or`, DuckDB converts `'a'` to a number and stops.
 
@@ -370,6 +376,12 @@ quern   []
 query   select id from stdin where id = 'a' or closed in (1, 'x')
 DuckDB  Conversion Error: Could not convert string 'x' to INT32
 quern   [{"id":"a"}]
+query   select id, date_part('month', closed[1]) as m from stdin
+DuckDB  Binder Error: Could not choose a best candidate function for the function call "date_part(STRING_LITERAL, STRING_LITERAL)".
+quern   [{"id":"a","m":null},{"id":"b","m":null}]
+query   select id from stdin where closed[1].owner = 'x'
+DuckDB  Binder Error: Cannot extract field 'owner' from expression "NULL::VARCHAR" because it is not a struct, union, map, json or geometry
+quern   []
 ```
 
 ## D-011 Whole numbers keep every digit below 2^127
@@ -397,6 +409,12 @@ input   [{"n":10000000000000000000000000000000000000},{"n":1},{"n":0}]
 query   select n from stdin where n > '0.5'
 DuckDB  [{"n":1e37},{"n":1.0}]
 quern   [{"n":10000000000000000000000000000000000000},{"n":1}]
+query   select n::varchar as s from stdin
+DuckDB  [{"s":"1e+37"},{"s":"1.0"},{"s":"0.0"}]
+quern   [{"s":"10000000000000000000000000000000000000"},{"s":"1"},{"s":"0"}]
+query   select n from stdin where n::varchar = '1'
+DuckDB  []
+quern   [{"n":1}]
 
 input   [{"id":18446744073709551617,"x":1},{"id":18446744073709551616,"x":2},{"id":5,"x":3}]
 query   select x from stdin where id = 18446744073709551617
@@ -989,7 +1007,9 @@ quern   [{"total":1}]
   side of the `AND` of `WHERE`, on the rows. quern tests the other sides on each group one after another, first those
   that are no comparison and then the comparisons, each in the order in which they are written, and the first side
   that is false or NULL drops the group before a later one is computed. DuckDB tests them in an order that is close to
-  this one and not the same, so either of the two can stop at a conversion for a group that the other drops.
+  this one and not the same, so either of the two can stop at a conversion for a group that the other drops. In a query
+  that groups by an unnest of the select list, quern tests every side on the groups, also one that reads only what the
+  query groups by: its `WHERE` reads the rows of the input, from before the unnest makes its rows.
 - It does not apply to an `AND` below `NOT` or in the select list, which stops as in DuckDB, but for an `AND` of the
   select list that `HAVING` reads by its alias. DuckDB takes the sides of that `AND` for sides of `HAVING`. quern
   computes it on each group as it is written, from the left, and the first side that is false or NULL drops the group
@@ -1476,10 +1496,14 @@ quern   [{"id":"b","d":93.853715645}]
 - Date: 2026-12-26, and 2026-12-27 for a list after `in` inside an aggregate, for a `where` beside an unnest and for a
   `having` beside a `group by` of an unnest, and 2026-12-28 for a query in `from` or `with`, for a query inside an
   expression beside a side that reads no column and for a query inside the select list of a query in `from` or `with`
-  beside a side of `having` that reads only the keys
+  beside a side of `having` that reads only the keys, and 2026-12-31 for a query inside the select list of a query in
+  `from` or `with` before another one
 - Reason: in a few forms, DuckDB computes a part of the query for more rows or more elements than the result needs, and
   stops if a conversion fails there. In these forms quern computes a part only where the result needs it, and gives the
-  result that DuckDB gives with `try_cast`. Where both give a result, it has the same rows.
+  result that DuckDB gives with `try_cast`. Where both give a result, it has the same rows. With an `offset` it is the
+  other way round: DuckDB computes the rows that `offset` skips too, and quern stops at them as DuckDB does. To do so it
+  computes every row, and does not count where the blocks of DuckDB end, so a row after the last block that DuckDB
+  computes stops only quern.
 - An expression that the select list has twice, or the select list and `order by`, as `x::date` in
   `nc = x::date as r, nc < x::date as q`, where `nc` is null in every row, also where an item reads the other by its
   alias, as `nc = x::date as r, not r as q`. DuckDB computes it once for every row, before the rest. If the two items
@@ -1507,9 +1531,11 @@ quern   [{"id":"b","d":93.853715645}]
   `filter` or in a key of `group by`, as `count_if(nc in (x::date::varchar, 'a'))`. DuckDB computes the elements there,
   also with only one of them. quern computes none, because the result is NULL whatever they are. In the select list
   and in `where`, DuckDB does not compute them either.
-- A side of an `and` at the top of `where` that reads no column of the last unnest of `from`. DuckDB computes it before
-  that unnest, also for a row that the unnest leaves out, as a row whose list is empty. quern computes it for the rows
-  that the unnest gives.
+- A side of an `and` at the top of `where` that reads no column of the last unnest of `from`. DuckDB computes it right
+  after the last unnest whose column it reads, or before every unnest if it reads none, so also for a row that a later
+  unnest leaves out, as a row whose list is empty. That unnest can be one before the last, as `unnest(more)` in
+  `from stdin, unnest(more) as w(q) left join unnest(tags) as u(p) on true`, where the `left join` leaves out no row.
+  quern computes the side for the rows that every unnest gives.
 - A side of `having` that reads only what the query groups by, beside an unnest of the select list that `group by`
   names, as `x > '2000-01-01'` in `select s::date as x from stdin group by unnest(c), s::date having x > '2000-01-01'`.
   DuckDB computes the side and the keys that it reads before that unnest, also for a row that the unnest leaves out, as
@@ -1521,9 +1547,11 @@ quern   [{"id":"b","d":93.853715645}]
   of the outer `from`, DuckDB can compute it for every row of that query, also a column that the outer query does not
   read, as `d` in `select 1 as one from (select tags, cast('zz' as date) as d from stdin) as t where 'm' = any(tags)`.
   Where it cannot take the outer `where` into that query, as for `date_trunc('quarter', x)`, it computes a column that
-  the outer query reads also for a row that the outer `where` drops. Whether it does depends on its plan: in the query
-  above it does not if the outer query reads `id` instead of `1`. quern computes a column only where the outer query
-  reads it, for the rows that the outer `where` keeps.
+  the outer query reads also for a row that the outer `where` drops. Whether it does depends on its plan. Beside `= any`
+  or a query inside an expression in the outer `where`, and beside an unnest of the outer `from` whose column the outer
+  `where` reads, it does where the outer select list reads no column of that query, as `count(*)`, `1` or `upper('a')`,
+  and not where it reads one, as `id` or `count(id)`. quern computes a column only where the outer query reads it, for
+  the rows that the outer `where` keeps.
 - A query inside the select list of a query in `from` or of `with`, beside a side of `having` that reads only what the
   outer query groups by, with or without an outer `where`, as `late` beside `lane = 'done'` in
   `… (select count(*) from unnest(due) as f where f::date > '2026-01-01') as late … group by lane having lane = 'done'`.
@@ -1531,6 +1559,11 @@ quern   [{"id":"b","d":93.853715645}]
   inside for each row that the outer `where` keeps, also for a row that the side drops, and its select list there too if
   the outer query reads its value, as `max(late)`. It looks for a second row of the query inside only in the rows that
   the side keeps too. quern computes the query inside only for those rows.
+- A query inside the select list of a query in `from` or of `with`, where a later item of that select list has a query
+  inside too, as `n` before `m` in the example with `marks` below. DuckDB computes the `from` and the `where` of every
+  such query but the last for every row of that query, before the outer `where`, so a row that the outer `where` drops
+  stops it, and so does a second row of the query inside there. quern computes each of them for the rows that the outer
+  `where` keeps, as DuckDB computes the last one (measured with two and three of them).
 - A `limit` of 8192 or more without `offset`. DuckDB computes the select list for blocks of 2,048 rows until it has the
   last row that it needs, so a row after that one in the same block stops it. quern gives the rows that the `limit`
   keeps. With an `offset` it is the other way round (stop): DuckDB computes the rows that `offset` skips and the block
@@ -1579,6 +1612,9 @@ quern   [{"id":"r2","q":"c"}]
 query   select id, p, q from stdin, unnest(tags) as u(p), unnest(more) as w(q) where p = 'z' or x::date > '2026-01-01'
 DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
 quern   [{"id":"r2","p":"b","q":"c"}]
+query   select id, q, p from stdin, unnest(more) as w(q) left join unnest(tags) as u(p) on true where x::date > '2026-01-01'
+DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
+quern   [{"id":"r2","q":"c","p":"b"}]
 
 input   [{"id":1,"c":["x"],"s":"2026-01-01"},{"id":2,"c":null,"s":"no"}]
 query   select s::date as x from stdin group by unnest(c), s::date having x > '2000-01-01'
@@ -1601,6 +1637,9 @@ quern   [{"c":0}]
 query   with base as (select *, '2026-02-30'::date as d from stdin) select count(*) as n from base where exists (select 1 from unnest(tags) as e where e = 'm')
 DuckDB  Conversion Error: date field value out of range: "2026-02-30"
 quern   [{"n":0}]
+query   select 1 as one from (select tags, 'web'::int as n from stdin) as t where (select count(*) from unnest(tags) as e) > 1
+DuckDB  Conversion Error: Could not convert string 'web' to INT32
+quern   []
 query   select * from (select *, 'web'::int as n from stdin) as t where date_trunc('quarter', try_cast(id as date)) is not null
 DuckDB  Conversion Error: Could not convert string 'web' to INT32
 quern   []
@@ -1609,6 +1648,11 @@ input   [{"id":"r1","lane":"todo","due":["no"]},{"id":"r2","lane":"done","due":[
 query   select lane, count(*) as n from (select id, lane, (select count(*) from unnest(due) as f where f::date > '2026-01-01') as late from stdin) as t where id <> 'r3' group by lane having lane = 'done'
 DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column f
 quern   [{"lane":"done","n":1}]
+
+input   [{"id":1,"v":1,"marks":["5"]},{"id":2,"v":2,"marks":["x"]}]
+query   select v from (select v, (select e from unnest(marks) as s(e) where e::int > 0) as n, (select e from unnest(marks) as s(e)) as m from stdin) as a where v = 1
+DuckDB  Conversion Error: Could not convert string 'x' to INT32 when casting from source column e
+quern   [{"v":1}]
 
 input   $ jq -cn '[range(1; 8195) | {id: ., x: (if . == 8194 then "no" else "2026-01-01" end)}]'
 query   select id, x::date as d from stdin limit 8193
@@ -1666,4 +1710,54 @@ quern   [{"a":0.3}]
 query   select sum(x) as s from (select 0.3::double as x, tags from stdin) as q, unnest(tags) as u(t)
 DuckDB  [{"s":1.7999999999999998}]
 quern   [{"s":1.8}]
+```
+
+## D-051 `= any` runs in a lambda
+
+- Kind: add
+- Date: 2026-12-31
+- Reason: `x in tags` and `list_contains(tags, x)` run in a lambda in DuckDB, and `x = any(tags)` asks the same. DuckDB
+  makes a query of `= any`, and refuses a query in a lambda. A condition should not stop for the way in which it is
+  written.
+- `= any` in a lambda and in a list comprehension gives what it gives outside them, as in DuckDB: true if the list holds
+  the value, false if the list is empty or NULL, NULL if the value is NULL or the list holds a NULL, and false
+  otherwise. `x in tags` and `list_contains(tags, x)` differ in two places: they give false where the value is not NULL
+  and the list holds a NULL and not the value, and NULL where the list is NULL. A query, an `unnest` and an aggregate
+  still stop a lambda, as [limits.md](limits.md#a-lambda) says.
+
+```text
+input   [{"id":"a","tags":["web","api"]},{"id":"b","tags":[]},{"id":"c","tags":null}]
+query   select id, list_filter(tags, lambda x: x = any(tags)) as k from stdin order by id
+DuckDB  Binder Error: subqueries in lambda expressions are not supported
+quern   [{"id":"a","k":["web","api"]},{"id":"b","k":[]},{"id":"c","k":null}]
+
+input   [{"id":"a","steps":[{"n":"s1","tags":["web"]},{"n":"s2","tags":["api",null]}]},{"id":"b","steps":[]}]
+query   select id, [s.n for s in steps if 'web' = any(s.tags)] as k from stdin order by id
+DuckDB  Binder Error: subqueries in lambda expressions are not supported
+quern   [{"id":"a","k":["s1"]},{"id":"b","k":[]}]
+query   select id, list_transform(steps, lambda s: 'zz' = any(s.tags)) as k from stdin order by id
+DuckDB  Binder Error: subqueries in lambda expressions are not supported
+quern   [{"id":"a","k":[false,null]},{"id":"b","k":[]}]
+```
+
+## D-052 A field of the element of a lambda can be read in `HAVING`
+
+- Kind: add
+- Date: 2026-12-31
+- Reason: DuckDB reads `x.n` after `lambda x:` as a field of the element in the select list, in `ORDER BY`, in a key of
+  `GROUP BY`, inside an aggregate and in `FILTER`. In `HAVING` it seems to read a column `n`, which the query does not
+  group by, and stops. The same lambda should mean the same in every clause.
+- quern reads the field of the element in `HAVING` too, in a lambda and in a list comprehension, also where `HAVING`
+  reads an item with such a lambda by its alias. DuckDB runs the query if it is written `(x).n`. Where the input has a
+  column `x`, `x.n` is a field of that column in `HAVING`, in both, as
+  [limits.md](limits.md#a-lambda) says.
+
+```text
+input   [{"id":"a","labels":[{"name":"bug","n":2},{"name":"ui","n":1}]},{"id":"b","labels":[{"name":"doc","n":1}]},{"id":"c","labels":[]}]
+query   select count(*) as c from stdin group by labels having len(list_filter(labels, lambda x: x.n > 1)) > 0
+DuckDB  Binder Error: column "n" must appear in the GROUP BY clause or be used in an aggregate function
+quern   [{"c":1}]
+query   select len(list_filter(labels, lambda x: x.n > 1)) as k from stdin group by labels having k > 0
+DuckDB  Binder Error: column "n" must appear in the GROUP BY clause or be used in an aggregate function
+quern   [{"k":1}]
 ```
