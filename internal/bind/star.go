@@ -141,7 +141,8 @@ func (b *binder) exclude(s *ast.Star, names []string, lists []*listTable, parent
 }
 
 func (b *binder) notInStar(ref *ast.ColumnRef, names []string) error {
-	return diag.Errorf(diag.ColumnNotFound, "EXCLUDE names %s, which is not in the *%s", textOf(b.sql, ref.Span), keysText("Its columns are", "Its only column is", names)).
+	text, unique := columnsText(names)
+	return diag.Errorf(diag.ColumnNotFound, "EXCLUDE names %s, which is not in the *%s", textOf(b.sql, ref.Span), text).
 		At(ref.Span).
-		WithCandidates(similar(names, lower(ref.Path[len(ref.Path)-1].Name))...)
+		WithCandidates(similar(unique, lower(ref.Path[len(ref.Path)-1].Name))...)
 }

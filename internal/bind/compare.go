@@ -101,8 +101,12 @@ func (b *binder) agree(c comparison) (left, right plan.Expr, mixed bool, err err
 	if !ok {
 		// DuckDB refuses the pair too, whatever the rows hold.
 		left, right := aEach(lt, rt)
-		return nil, nil, false, diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is %s: %s does not order two values of these types%s",
-			b.text(c.left), left, b.text(c.right), right, c.op, b.apart(c)).At(c.span)
+		why := ""
+		if _, plain := value.CompareType(withoutMark(lt), withoutMark(rt), c.ordering); plain {
+			why = b.asDouble([]plan.Expr{c.left.x, c.right.x}, []ast.Expr{c.left.at, c.right.at})
+		}
+		return nil, nil, false, diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is %s: %s does not order two values of these types%s%s",
+			b.text(c.left), left, b.text(c.right), right, c.op, b.apart(c), why).At(c.span)
 	}
 	if common.Kind == value.KindNumber {
 		// No type of a plan holds both sides without rounding one of them.
@@ -318,6 +322,35 @@ func fromText(t value.Type) bool {
 
 // text is the side as the query wrote it.
 func (b *binder) text(s side) string { return textOf(b.sql, s.at.Pos()) }
+
+// withoutMark is t without the mark of a HUGEINT that DuckDB has as a DOUBLE
+// (value.Type.DoubleInDuckDB), also on the elements of a list.
+func withoutMark(t value.Type) value.Type {
+	t.DoubleInDuckDB = false
+	if t.Elem != nil {
+		elem := withoutMark(*t.Elem)
+		t.Elem = &elem
+	}
+	return t
+}
+
+// asDouble says why an error names a HUGEINT where one would pass: DuckDB has
+// the first of xs with the mark (value.Type.DoubleInDuckDB) as a DOUBLE, and the
+// error is the one that DuckDB gives for that DOUBLE (D-011 in
+// docs/duckdb-differences.md). written are the expressions as the query has
+// them. It is "" without such an x. The caller has found that the same types
+// without the mark pass.
+func (b *binder) asDouble(xs []plan.Expr, written []ast.Expr) string {
+	for i, x := range xs {
+		switch t := x.Type(); {
+		case t.DoubleInDuckDB:
+			return ". DuckDB has " + textOf(b.sql, written[i].Pos()) + " as a DOUBLE, and not a HUGEINT, because one of its values is 2^64 or more, or below -2^63"
+		case t.Kind == value.KindList && t.Elem.DoubleInDuckDB:
+			return ". DuckDB has " + textOf(b.sql, written[i].Pos()) + " as a list of DOUBLE, and not of HUGEINT, because one of its values is 2^64 or more, or below -2^63"
+		}
+	}
+	return ""
+}
 
 // a is the type t in a message, with its article: "a BIGINT", "an INTEGER", "a
 // list".
@@ -601,8 +634,12 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 	}
 	common, ok := value.CompareType(xt, elem, true)
 	if !ok {
-		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list of %s: = ANY does not compare values of these types%s",
-			textOf(b.sql, e.X.Pos()), a(xt), listText, elem, b.asElement(e.X, xt, elem)).At(e.Span)
+		why := ""
+		if _, plain := value.CompareType(withoutMark(xt), withoutMark(elem), true); plain {
+			why = b.asDouble([]plan.Expr{x, list}, []ast.Expr{e.X, e.List})
+		}
+		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list of %s: = ANY does not compare values of these types%s%s",
+			textOf(b.sql, e.X.Pos()), a(xt), listText, elem, b.asElement(e.X, xt, elem), why).At(e.Span)
 	}
 	if common.Kind == value.KindNumber {
 		out.Mixed = true

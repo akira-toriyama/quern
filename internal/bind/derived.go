@@ -153,6 +153,9 @@ func bindQuery(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (
 	inner, scope, with := tableQuery(q, visible)
 	var in *level
 	if inner == nil {
+		if err := placeOfWith(q, src, visible); err != nil {
+			return nil, err
+		}
 		if err := checkShape(q, src, funcs); err != nil {
 			return nil, withQueries(err, visible)
 		}
@@ -187,6 +190,92 @@ func bindQuery(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (
 		return ok
 	}
 	return &level{root: root, open: b.src.Open && slices.ContainsFunc(q.Select, isStar), table: in, inside: inside}, nil
+}
+
+// placeOfWith is the error for a place after the name of a query of WITH, as in
+// `from a.b`, or nil. Only the input has places (D-023 in
+// docs/duckdb-differences.md), and the name of a query of WITH goes before it.
+func placeOfWith(q *ast.Query, src Source, visible []*ast.With) error {
+	from := q.From
+	if from.Query != nil || len(from.Place) == 0 || !slices.ContainsFunc(visible, func(w *ast.With) bool { return value.EqualName(w.Name.Name, from.Name.Name) }) {
+		return nil
+	}
+	last := from.Place[len(from.Place)-1].Span
+	at := from.Name.Span.Cover(last)
+	name, place := textOf(q.Text, from.Name.Span), textOf(q.Text, from.Place[0].Span.Cover(last))
+	err := diag.Errorf(diag.TableNotFound, "table %q not found: %s is a query of WITH, and only the input has places after a dot, as in from %s.%s. unnest opens a list column of %s, as in from %s, unnest(%s.%s) as t(x)",
+		textOf(q.Text, at), name, src.Name, place, name, name, name, place)
+	if value.EqualName(from.Name.Name, src.Name) {
+		err = diag.Errorf(diag.TableNotFound, "table %q not found: WITH defines %s, which hides the input, and only the input has places after a dot: give the query of WITH another name", textOf(q.Text, at), name)
+	}
+	return err.At(at)
+}
+
+// withOrder is err, unless it is the error for a table that a query of WITH
+// reads, and the same WITH defines it after that query, or is that query: it
+// then says so, and moves the later one to the front.
+func withOrder(root *ast.Query, err error) error {
+	de, ok := errors.AsType[*diag.Error](err)
+	if !ok || de.Kind != diag.TableNotFound || de.Span == nil {
+		return err
+	}
+	at := *de.Span
+	inside := func(outer diag.Span) bool { return outer.Offset <= at.Offset && at.End() <= outer.End() }
+	var out error
+	var look func(q *ast.Query)
+	look = func(q *ast.Query) {
+		for i, w := range q.With {
+			if !inside(w.Span) {
+				continue
+			}
+			if name := tableAt(w.Query, at); name != nil {
+				for j := i; j < len(q.With); j++ {
+					if !value.EqualName(q.With[j].Name.Name, name.Name) {
+						continue
+					}
+					if j == i {
+						out = diag.Errorf(diag.TableNotFound, "table %q not found: a query of WITH reads only the queries before it, and this one is %s itself", name.Name, written(w.Name.Name)).At(at)
+						break
+					}
+					later, sql := q.With[j], root.Text
+					out = diag.Errorf(diag.TableNotFound, "table %q not found: a query of WITH reads only the queries before it, and %s comes after %s: define %s first", name.Name, written(later.Name.Name), written(w.Name.Name), written(later.Name.Name)).
+						At(at).
+						WithHint(sql[:w.Span.Offset] + textOf(sql, later.Span) + ", " + sql[w.Span.Offset:q.With[j-1].Span.End()] + sql[later.Span.End():])
+					break
+				}
+			}
+			look(w.Query)
+		}
+		if q.From != nil && q.From.Query != nil {
+			look(q.From.Query)
+		}
+	}
+	look(root)
+	if out == nil {
+		return err
+	}
+	return out
+}
+
+// tableAt returns the name of the table of FROM that q, or a query in its FROM
+// or WITH, has at at, or nil.
+func tableAt(q *ast.Query, at diag.Span) *ast.Ident {
+	if from := q.From; from != nil {
+		if from.Query == nil && len(from.Place) == 0 && from.Name.Span == at {
+			return &from.Name
+		}
+		if from.Query != nil {
+			if name := tableAt(from.Query, at); name != nil {
+				return name
+			}
+		}
+	}
+	for _, w := range q.With {
+		if name := tableAt(w.Query, at); name != nil {
+			return name
+		}
+	}
+	return nil
 }
 
 // withQueries adds the queries of WITH to the error for a table that is not the

@@ -46,7 +46,9 @@ func TestUnnest_GroupedUnnestCountsTheRowsOfTheInput(t *testing.T) {
 }
 
 // The notices about the groups of a query that groups by an unnest of the select
-// list read the rows that the unnest made, and name the groups by them.
+// list read the rows that the unnest made, and name the groups by them: by the
+// alias of the item, which is the column of the result, and else as the query
+// writes the unnest.
 func TestUnnest_GroupedNoticesNameTheGroups(t *testing.T) {
 	input := `[{"id":1,"s":"9","ok":null,"day":"2026-01-02","tags":["a","b"],"n":null},{"id":2,"s":"100","ok":true,"day":"2026-01-01","tags":["a"],"n":2}]`
 	for _, c := range []struct {
@@ -55,11 +57,15 @@ func TestUnnest_GroupedNoticesNameTheGroups(t *testing.T) {
 		message string
 	}{
 		{"select unnest(tags) as tag, max(s) as m from stdin group by tag", diag.ComparedAsText,
-			"s is a text, so max(s) compared texts, character by character, and not numbers: in 1 group, the group where unnest(tags) = 'a', it is '9', and as a number '100' is larger."},
+			"s is a text, so max(s) compared texts, character by character, and not numbers: in 1 group, the group where tag = 'a', it is '9', and as a number '100' is larger."},
 		{"select unnest(tags) as tag, arg_max(ok, day) as last from stdin group by tag", diag.ArgSkippedNull,
-			"arg_max: in 1 group, the group where unnest(tags) = 'a', the row with the largest day has a NULL ok and was skipped; arg_max_null(ok, day) keeps it."},
+			"arg_max: in 1 group, the group where tag = 'a', the row with the largest day has a NULL ok and was skipped; arg_max_null(ok, day) keeps it."},
 		{"select unnest(tags) as tag, count(*) as c from stdin group by tag having sum(n) < 5", diag.RowsDroppedByNull,
-			"HAVING dropped 1 group because of a NULL in sum(n), which makes the condition NULL and not true. It is the group where unnest(tags) = 'b'."},
+			"HAVING dropped 1 group because of a NULL in sum(n), which makes the condition NULL and not true. It is the group where tag = 'b'."},
+		{"select unnest(tags), max(s) as m from stdin group by unnest(tags)", diag.ComparedAsText,
+			"s is a text, so max(s) compared texts, character by character, and not numbers: in 1 group, the group where unnest(tags) = 'a', it is '9', and as a number '100' is larger."},
+		{`select upper(unnest(tags)) as "the tag", max(s) as m from stdin group by 1`, diag.ComparedAsText,
+			`s is a text, so max(s) compared texts, character by character, and not numbers: in 1 group, the group where "the tag" = 'A', it is '9', and as a number '100' is larger.`},
 	} {
 		found := warningsOf(t, input, c.sql, c.kind)
 		if len(found) != 1 || found[0].Message != c.message {

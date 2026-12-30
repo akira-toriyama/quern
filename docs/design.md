@@ -128,7 +128,9 @@ Decided on 2026-12-18.
   `from stdin, unnest(stdin.repos)`.
 - `FROM` is required. If it were optional, `select 1` and a subquery without `FROM` would change meaning.
 - Another table name, or a missing `FROM`, is an error that shows how to fix the query. For a missing `FROM`, the hint
-  adds `from stdin`, and also `limit 1` where the query reads no column: DuckDB computes such a query over one row.
+  adds `from stdin`, and also `limit 1` where the query reads no column: DuckDB computes such a query over one row. A
+  name that a query, a lambda or a list comprehension inside it defines, as `u` in `exists (select 1 from
+  unnest(string_split('a,b', ',')) as u where u = 'b')`, is no column (2026-12-31).
   A query that aggregates, groups, opens a list with `unnest` or has a `LIMIT` of its own, or an input without rows,
   has no hint, because no query over the input gives that answer (2026-12-27).
 - quern detects the same input shapes as DuckDB: a JSON array, newline-delimited JSON, and a single object. It also
@@ -316,7 +318,8 @@ as equal to nothing.
 
 This covers `WHERE`, `HAVING` and `filter (where …)`. Of three rows with `done` as `true`, `false` and missing,
 `where not done` returns the second, and quern reports the third. `HAVING` counts groups, and names the first by what
-the query groups by: `the group where lane is NULL`. `count(*) filter (where not done)` counts the rows that it did not
+the query groups by: `the group where lane is NULL`. A group that an item of the select list shows under an alias goes
+by the alias, as the column of the result does: `the group where tag = 'a'` for `unnest(tags) as tag` (2026-12-31). `count(*) filter (where not done)` counts the rows that it did not
 count.
 
 quern tries the condition that it suggests on every row first. If no form of it brings back exactly the rows that were

@@ -246,6 +246,18 @@ func TestEmpty_Alias(t *testing.T) {
 		warning{`l = '\N'`, `No row matches l = '\N'. ` + lanes + ` quern prints NULL as \N.`, nil, "lane is null"})
 }
 
+// A HUGEINT that DuckDB has as a DOUBLE compares with a text of the input in an
+// IN pair by pair (D-011). The other entries still find the values close to them.
+func TestEmpty_HugeintBesideText(t *testing.T) {
+	const input = `[{"n":18446744073709551616,"t":"7"},{"n":9007199254740992,"t":"8"}]`
+	const values = "n has 2 values: 18446744073709551616, 9007199254740992. t has 2 values: '7', '8'."
+	for _, where := range []string{"n in (t, 5)", "n in (t, '5')"} {
+		sql := "select n from stdin where " + where
+		expect(t, sql, warned(t, input, sql, diag.NoRowsMatched),
+			warning{where, "No row matches " + where + ". " + values, []string{"9007199254740992"}, ""})
+	}
+}
+
 // A column with many values has their number and some of them.
 func TestEmpty_ManyValues(t *testing.T) {
 	var rows []string

@@ -1,5 +1,15 @@
 {
   "inputs": {
+    "ids": [
+      {
+        "id": 18446744073709551616,
+        "ok": true
+      },
+      {
+        "id": 7,
+        "ok": false
+      }
+    ],
     "notes": [
       {
         "id": "a",
@@ -470,6 +480,25 @@
       "error": {
         "kind": "type-mismatch",
         "message": "a list comprehension does not take (JSON): it takes a list after IN, as in [x.name for x in labels if x.n > 1]"
+      }
+    },
+    {
+      "name": "a-number-that-duckdb-has-as-a-double-beside-a-boolean",
+      "input": "ids",
+      "sql": "select coalesce(id, ok) as x from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "coalesce cannot mix HUGEINT and BOOLEAN: convert one of them, for example with ::varchar. DuckDB has id as a DOUBLE, and not a HUGEINT, because one of its values is 2^64 or more, or below -2^63",
+        "hint": "select coalesce(id::varchar, ok::varchar) as x from stdin"
+      }
+    },
+    {
+      "name": "a-number-that-duckdb-has-as-a-double-ordered-with-a-boolean",
+      "input": "ids",
+      "sql": "select id from stdin where id < ok",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "id is a HUGEINT, and ok is a BOOLEAN: < does not order two values of these types. ::varchar after each compares them as texts. DuckDB has id as a DOUBLE, and not a HUGEINT, because one of its values is 2^64 or more, or below -2^63"
       }
     }
   ]

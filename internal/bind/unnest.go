@@ -395,17 +395,20 @@ func (b *binder) unnestedAlias(o output, name ast.Ident) error {
 		// A group is there for HAVING and ORDER BY too, but not in WHERE or an aggregate.
 		return nil
 	}
-	return diag.Errorf(diag.SQLSyntax, "%s is the alias of an unnest of the select list, which makes its rows after %s is computed: open the list in FROM, as in from %s, unnest(tags) as t(tag), and name tag here",
-		textOf(b.sql, name.Span), whereOf(b.within), b.tableText()).At(name.Span)
+	return diag.Errorf(diag.SQLSyntax, "%s is the alias of an unnest of the select list, %s: open the list in FROM, as in from %s, unnest(tags) as t(tag), and name tag here",
+		textOf(b.sql, name.Span), whyNot(b.within), b.tableText()).At(name.Span)
 }
 
-// whereOf names the part of the query that within is, for a message.
-func whereOf(within string) string {
+// whyNot says why the part of the query that within is cannot read the alias of
+// an unnest, for a message. An aggregate and its FILTER read the rows that a
+// GROUP BY of the unnest makes too: DuckDB puts the unnest in the place of the
+// alias, and the aggregate cannot hold it.
+func whyNot(within string) string {
 	switch within {
-	case "aggregate":
-		return "an aggregate"
+	case "aggregate", "FILTER":
+		return "and an aggregate cannot hold an unnest"
 	case "FROM", "":
-		return "the list of another unnest"
+		return "which makes its rows after the list of another unnest is computed"
 	}
-	return within
+	return "which makes its rows after " + within + " is computed"
 }
