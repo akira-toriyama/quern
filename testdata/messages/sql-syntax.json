@@ -978,6 +978,15 @@
         "kind": "sql-syntax",
         "message": "expected IF or ] after `in tags`, found `from`"
       }
+    },
+    {
+      "name": "alias-of-an-unnest-in-an-aggregate",
+      "input": "tasks",
+      "sql": "select unnest(tags) as tag, max(tag) as m from stdin group by tag",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "tag is the alias of an unnest of the select list, and an aggregate cannot hold an unnest: open the list in FROM, as in from stdin, unnest(tags) as t(tag), and name tag here"
+      }
     }
   ]
 }

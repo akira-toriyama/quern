@@ -94,8 +94,9 @@ func (f *facts) groupNameOf(vals []value.Value, row int) string {
 		return "the group of no row"
 	}
 	c := f.run.quiet(f.agg.Input)
+	aliases := f.groupAliases(c)
 	var parts []string
-	for _, g := range f.agg.Groups {
+	for i, g := range f.agg.Groups {
 		eval, err := c.compile(g)
 		if err != nil {
 			return "the group of " + f.run.rowName(row)
@@ -104,14 +105,77 @@ func (f *facts) groupNameOf(vals []value.Value, row int) string {
 		if err != nil {
 			return "the group of " + f.run.rowName(row)
 		}
-		at := c.at(g)
+		name := aliases[i]
+		if name == "" {
+			name = c.quoted(c.at(g))
+		}
 		if v.IsNull() {
-			parts = append(parts, c.quoted(at)+" is NULL")
+			parts = append(parts, name+" is NULL")
 			continue
 		}
-		parts = append(parts, c.quoted(at)+" = "+(&valueCounts{typ: g.Type(), zone: c.run.zone}).literal(v))
+		parts = append(parts, name+" = "+(&valueCounts{typ: g.Type(), zone: c.run.zone}).literal(v))
 	}
 	return "the group where " + strings.Join(parts, " and ")
+}
+
+// groupAliases returns for each group of f.agg the alias that an item of the
+// select list that is the group gives it, as the query writes it, or "". A group
+// is called by the column of the result that shows it, so the alias tag goes
+// before the expression unnest(tags) that it stands for.
+func (f *facts) groupAliases(c compiler) []string {
+	out := make([]string, len(f.agg.Groups))
+	list := listOver(f.query.Root, f.agg)
+	if list == nil {
+		return out
+	}
+	for _, item := range list.Items {
+		col, ok := item.Expr.(*plan.Column)
+		if !ok || col.Index >= len(out) || out[col.Index] != "" {
+			continue
+		}
+		expr := col.Pos()
+		if expr.Offset < item.Span.Offset || expr.End() >= item.Span.End() {
+			continue // no alias, or a column of a *
+		}
+		alias := strings.TrimSpace(c.text(diag.Span{Offset: expr.End(), Length: item.Span.End() - expr.End()}))
+		if len(alias) > 3 && strings.EqualFold(alias[:3], "as ") {
+			alias = strings.TrimSpace(alias[3:])
+		}
+		out[col.Index] = alias
+	}
+	return out
+}
+
+// listOver returns the select list that reads the groups of agg: the Project
+// above it in the plan under root, or nil.
+func listOver(root plan.Node, agg *plan.Aggregate) *plan.Project {
+	var list *plan.Project
+	for n := root; n != nil; {
+		switch x := n.(type) {
+		case *plan.Project:
+			list, n = x, x.Input
+		case *plan.Limit:
+			n = x.Input
+		case *plan.Sort:
+			n = x.Input
+		case *plan.DistinctRows:
+			n = x.Input
+		case *plan.Filter:
+			n = x.Input
+		case *plan.Aggregate:
+			if x == agg {
+				return list
+			}
+			n = x.Input
+		case *plan.Unnest:
+			n = x.Input
+		case *plan.Scan:
+			n = x.From
+		default:
+			return nil
+		}
+	}
+	return nil
 }
 
 // groupRows returns of the rows of the input at the positions, one for each group:

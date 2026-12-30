@@ -149,7 +149,8 @@ func TestBind_UnnestErrors(t *testing.T) {
 			"quern cannot open a list after the query groups (UNNEST) in this version: group by the unnest, as in select unnest(tags) as tag, count(*) from stdin group by tag, or " + inFrom + ", and group by tag. For anything else, use jq or DuckDB", nil},
 		// DuckDB: "UNNEST not supported here". The group is not there below the Aggregate.
 		{"select unnest(tags) as tag, count(*) from stdin where «tag» = 'a' group by tag", diag.SQLSyntax, "tag is the alias of an unnest of the select list, which makes its rows after WHERE is computed: " + inFrom + ", and name tag here", nil},
-		{"select unnest(tags) as tag, max(«tag») from stdin group by tag", diag.SQLSyntax, "tag is the alias of an unnest of the select list, which makes its rows after an aggregate is computed: " + inFrom + ", and name tag here", nil},
+		{"select unnest(tags) as tag, max(«tag») from stdin group by tag", diag.SQLSyntax, "tag is the alias of an unnest of the select list, and an aggregate cannot hold an unnest: " + inFrom + ", and name tag here", nil},
+		{"select unnest(tags) as tag, count(*) filter (where «tag» = 'a') from stdin group by tag", diag.SQLSyntax, "tag is the alias of an unnest of the select list, and an aggregate cannot hold an unnest: " + inFrom + ", and name tag here", nil},
 		{"select unnest(«tags») as tag from stdin group by id", diag.SQLSyntax,
 			"the query does not group by tags, so it has no single value for a group. An unnest opens it, and quern cannot open a list after the query groups, or one that any_value(tags) makes: group by the unnest, as in select unnest(tags) as tag, count(*) from stdin group by tag, or " + inFrom + ", and group by tag", nil},
 		{"select unnest(«tags») as tag, count(*) from stdin", diag.SQLSyntax,
