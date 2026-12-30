@@ -453,6 +453,24 @@
         "kind": "type-mismatch",
         "message": "unnest makes rows of the elements of a list, and v is a list in some rows and another value in others: jq opens such a value"
       }
+    },
+    {
+      "name": "comprehension-over-what-is-no-list",
+      "input": "notes",
+      "sql": "select [x for x in due] from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "a list comprehension does not take (DATE): it takes a list after IN, as in [x.name for x in labels if x.n > 1]"
+      }
+    },
+    {
+      "name": "comprehension-over-a-column-that-mixes-types",
+      "input": "notes",
+      "sql": "select [x for x in v if x is not null] from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "a list comprehension does not take (JSON): it takes a list after IN, as in [x.name for x in labels if x.n > 1]"
+      }
     }
   ]
 }

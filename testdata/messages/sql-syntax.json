@@ -900,6 +900,60 @@
         "kind": "sql-syntax",
         "message": "an aggregate (max) is computed from the rows, and cannot read the parameter of a lambda, which is one element of one list: a function of the list, such as list_sum(list) or len(list), computes a value from its elements"
       }
+    },
+    {
+      "name": "comprehension-three-names",
+      "input": "tasks",
+      "sql": "select [x for x, i, j in tags if i > 1] from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "a list comprehension names an element and then its place in the list, which counts from 1, and nothing after them: leave out j"
+      }
+    },
+    {
+      "name": "comprehension-one-name-twice",
+      "input": "tasks",
+      "sql": "select [x for x, X in tags] from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "a list comprehension gives the name X to an element and to its place in the list: give one of them another name"
+      }
+    },
+    {
+      "name": "comprehension-with-a-query",
+      "input": "tasks",
+      "sql": "select [x for x in tags if exists (select 1 from unnest(tags) as t(u) where u = x)] from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "a list comprehension computes one value for an element from that element and the row, and cannot hold a query, in DuckDB either: open the list in FROM, as in from stdin, unnest(tags) as t(tag), where each element is a row"
+      }
+    },
+    {
+      "name": "comprehension-with-an-unnest",
+      "input": "tasks",
+      "sql": "select [unnest(tags) for x in tags] from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "a list comprehension computes one value for an element from that element and the row, and cannot hold an unnest, in DuckDB either: open the list in FROM, as in from stdin, unnest(tags) as t(tag), where each element is a row"
+      }
+    },
+    {
+      "name": "comprehension-in-an-aggregate",
+      "input": "tasks",
+      "sql": "select [x for x in any_value(tags) if x = max(x)] from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "an aggregate (max) is computed from the rows, and cannot read the name after FOR in a list comprehension, which is one element of one list: a function of the list, such as list_sum(list) or len(list), computes a value from its elements"
+      }
+    },
+    {
+      "name": "comprehension-not-closed",
+      "input": "tasks",
+      "sql": "select [x for x in tags from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "expected IF or ] after `in tags`, found `from`"
+      }
     }
   ]
 }

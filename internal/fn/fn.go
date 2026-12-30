@@ -121,15 +121,19 @@ type Impl struct {
 	// Aggregate returns the state for one group of rows.
 	Aggregate func() Accumulator
 	// Each computes a call whose last argument is a lambda (Func.Lambda) for one
-	// row. list is the first argument, and body computes the lambda for an element
-	// and its place in the list, which counts from 1. An error of body is passed
-	// on as it is.
-	Each func(list value.Value, body func(elem value.Value, place int64) (value.Value, error)) (value.Value, error)
+	// row. list is the first argument, and body computes the lambda for an element.
+	// A list comprehension with a condition has two of them (Comprehension). An
+	// error of a Body is passed on as it is.
+	Each func(list value.Value, body ...Body) (value.Value, error)
 	// Null says that the call is NULL in every row, which is known before any row
 	// is read. DuckDB makes such a call a constant, so a function of which it is an
 	// argument sees a NULL there (Operand.Null).
 	Null bool
 }
+
+// Body computes a lambda for an element of a list and its place in the list,
+// which counts from 1.
+type Body func(elem value.Value, place int64) (value.Value, error)
 
 // Args is the argument list of one call. An argument is computed when Arg asks
 // for it and not before, because DuckDB does the same: coalesce(a, 10 // b)

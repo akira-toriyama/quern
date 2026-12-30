@@ -293,25 +293,6 @@
       }
     },
     {
-      "name": "list-comprehension-search",
-      "input": "tasks",
-      "sql": "select id from stdin where list_contains([l.name for l in labels], 'bug')",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot run an expression for each element of a list ([… for … in …]) in this version: 'bug' = any(json_extract_string(labels, '$[*].name')) tells whether an object in the list labels has the name bug, and 'web' = any(tags) whether a list of texts has web. For anything else, use jq or DuckDB",
-        "hint": "select id from stdin where list_contains(json_extract_string(labels, '$[*].name'), 'bug')"
-      }
-    },
-    {
-      "name": "list-comprehension",
-      "input": "tasks",
-      "sql": "select [l.name for l in labels if l.name <> 'x'] from stdin",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot run an expression for each element of a list ([… for … in …]) in this version: 'bug' = any(json_extract_string(labels, '$[*].name')) tells whether an object in the list labels has the name bug, and 'web' = any(tags) whether a list of texts has web. For anything else, use jq or DuckDB"
-      }
-    },
-    {
       "name": "lambda-other-name",
       "input": "tasks",
       "sql": "select id from stdin where len(array_filter(labels, lambda l: l.name = 'bug')) > 0",

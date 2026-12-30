@@ -285,6 +285,15 @@ func dumpExpr(e plan.Expr) string {
 			return "exists (" + list(e.Outer) + ")"
 		}
 		return "(" + list(e.Outer) + ")"
+	case *plan.Lambda:
+		return "{" + dumpExpr(e.Body) + "}"
+	case *plan.Param:
+		// The element or its place, and how many lambdas out its lambda is.
+		name := "elem"
+		if e.Place {
+			name = "place"
+		}
+		return name + strings.Repeat("^", e.Up)
 	}
 	return fmt.Sprintf("%T", e)
 }
@@ -720,6 +729,10 @@ func TestReads(t *testing.T) {
 		{"select list(a order by b desc) filter (where c > d) from stdin group by all", []string{"a", "b", "c", "d"}},
 		{"select count(*) from stdin", []string{}},
 		{"select distinct a, b from stdin order by all", []string{"a", "b"}},
+		// A name after FOR is read as a column of that name would be, as the
+		// parameter of a lambda is: in some parts of a query it is that column.
+		{"select [x.k for x, i in l if y > i], list_filter(m, lambda z: z = w) from stdin", []string{"x", "k", "l", "y", "i", "m", "z", "w"}},
+		{"select [x for x in l] from stdin", []string{"x", "l"}},
 	}
 	for _, c := range cases {
 		t.Run(c.sql, func(t *testing.T) {

@@ -528,7 +528,7 @@ func (p *parser) in(start int, x ast.Expr, isNot bool) (ast.Expr, error) {
 		at := p.since(open.span.Offset)
 		text := p.sql[at.Offset:at.End()]
 		switch right.(type) {
-		case *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Slice, *ast.Call:
+		case *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Slice, *ast.Call, *ast.Comprehension:
 			return &ast.InList{Span: p.since(start), In: in.span, X: x, List: right, Not: isNot}, nil
 		}
 		// No other expression of this package is a list.
@@ -831,7 +831,10 @@ func (p *parser) punctuation() (ast.Expr, error) {
 	case "*":
 		return nil, cannot(t.span, "calculate with *", columnByColumn)
 	case "[":
-		return nil, p.listLiteral(t)
+		if p.loops() {
+			return p.comprehension()
+		}
+		return nil, cannot(t.span, "make a list ([…])", makeList)
 	case "{":
 		return nil, cannot(t.span, "make an object ({…})", makeJSON)
 	case "#":
@@ -1036,6 +1039,73 @@ func (p *parser) lambda() (ast.Expr, error) {
 	}
 	l.Body, l.Span = body, p.since(start.span.Offset)
 	return l, nil
+}
+
+// loops reports whether the bracket that is next starts a list comprehension:
+// whether a FOR stands in it, outside the parentheses and brackets that it
+// holds. A bracket that is never closed counts up to the end of the query. Any
+// other bracket is a list that is written out, as in [1, 2].
+func (p *parser) loops() bool {
+	depth := 0
+	for _, t := range p.tokens[p.at+1:] {
+		switch {
+		case t.isOp("("), t.isOp("["):
+			depth++
+		case t.isOp(")"), t.isOp("]"):
+			if depth--; depth < 0 {
+				return false
+			}
+		case depth == 0 && t.is("for"):
+			return true
+		}
+	}
+	return false
+}
+
+// comprehension reads a list comprehension, whose bracket is next: `[x.name for
+// x in labels]`, `[x for x in tags if x <> 'web']`, and `for x, i in` for the
+// place of the element too. DuckDB 2.0.1 reads a name in single quotes there,
+// and a comma after the last name, as after those of a lambda. How many names
+// there can be is the binder's question.
+func (p *parser) comprehension() (ast.Expr, error) {
+	open := p.next()
+	c := &ast.Comprehension{}
+	var err error
+	if c.Result, err = p.expr(); err != nil {
+		return nil, err
+	}
+	if t := p.peek(); !p.accept("for") {
+		return nil, p.unclosed(open, t, "FOR and a name for an element")
+	}
+	for {
+		name := p.peek()
+		if !isColumn(name) && (name.kind != tokString || name.prefix != 0) {
+			return nil, p.expected(name, "a name for an element after FOR")
+		}
+		p.next()
+		c.Params = append(c.Params, name.ident())
+		if !p.acceptOp(",") || p.peek().is("in") {
+			break
+		}
+	}
+	if t := p.peek(); !p.accept("in") {
+		return nil, p.unexpected(t, "IN and the list")
+	}
+	if c.List, err = p.expr(); err != nil {
+		return nil, err
+	}
+	want := "IF or ]"
+	if p.accept("if") {
+		if c.If, err = p.expr(); err != nil {
+			return nil, err
+		}
+		want = "]"
+	}
+	if t := p.peek(); !p.acceptOp("]") {
+		return nil, p.unclosed(open, t, want)
+	}
+	c.Span = p.since(open.span.Offset)
+	return c, nil
 }
 
 // takesLambda are the functions of DuckDB whose argument is a lambda.

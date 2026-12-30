@@ -41,13 +41,33 @@ import (
 // DuckDB refuses a query and an unnest in a lambda, and an aggregate that reads
 // a parameter. So does quern.
 
-// lambdaScope is a lambda whose expression is being bound.
+// lambdaScope is a lambda whose expression is being bound, or a list
+// comprehension, whose parts are bound as lambdas.
 type lambdaScope struct {
 	names []ast.Ident
 	// elem is the type of an element, and inferred says that the list is a
-	// column of the input, or a part of one (inferred).
+	// column of the input, or a part of one (inferred), or the elements that a
+	// list comprehension keeps of one.
 	elem     value.Type
 	inferred bool
+	// comprehension says that it is a list comprehension, for a message.
+	comprehension bool
+}
+
+// what names the scope in a message, and element the name that it gives to an
+// element.
+func (l *lambdaScope) what() string {
+	if l.comprehension {
+		return "a list comprehension"
+	}
+	return "a lambda"
+}
+
+func (l *lambdaScope) element() string {
+	if l.comprehension {
+		return "the name after FOR in a list comprehension"
+	}
+	return "the parameter of a lambda"
 }
 
 // param returns the parameter that name means, or nil.
@@ -107,13 +127,13 @@ func strayLambda(e *ast.Lambda) error {
 	return diag.Errorf(diag.SQLSyntax, "a lambda is the last argument of list_filter or list_transform, and stands nowhere else: write it there, as in list_filter(tags, lambda x: x = 'web')").At(e.Span)
 }
 
-// insideLambda is the error for what, which DuckDB refuses in a lambda too, or
-// nil outside one.
+// insideLambda is the error for what, which DuckDB refuses in a lambda and in a
+// list comprehension too, or nil outside them.
 func (b *binder) insideLambda(at diag.Span, what string) error {
 	if len(b.lambdas) == 0 {
 		return nil
 	}
-	return diag.Errorf(diag.SQLSyntax, "a lambda computes one value for an element from that element and the row, and cannot hold %s, in DuckDB either: open the list in FROM, as in from %s, unnest(tags) as t(tag), where each element is a row", what, b.tableText()).At(at)
+	return diag.Errorf(diag.SQLSyntax, "%s computes one value for an element from that element and the row, and cannot hold %s, in DuckDB either: open the list in FROM, as in from %s, unnest(tags) as t(tag), where each element is a row", b.lambdas[len(b.lambdas)-1].what(), what, b.tableText()).At(at)
 }
 
 // lambdaOf returns the lambda of the call e of f, which takes a list and a
@@ -135,49 +155,204 @@ func (b *binder) lambdaCall(e *ast.Call, f *fn.Func) (plan.Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	names := lambda.Params
-	switch {
-	case len(names) > 2:
-		return nil, diag.Errorf(diag.SQLSyntax, "the lambda of %s names an element and then its place in the list, which counts from 1, and nothing after them: leave out %s", f.Name, textOf(b.sql, names[2].Span)).At(names[2].Span)
-	case len(names) == 2 && value.EqualName(names[0].Name, names[1].Name):
-		return nil, diag.Errorf(diag.SQLSyntax, "the lambda gives the name %s to an element and to its place in the list: give one of them another name", textOf(b.sql, names[1].Span)).At(names[1].Span)
+	if err := b.paramNames(lambda.Params, "the lambda of "+f.Name, "the lambda"); err != nil {
+		return nil, err
 	}
 	list, err := b.operand(e.Args[0])
 	if err != nil {
 		return nil, err
 	}
-	scope := &lambdaScope{names: names, elem: value.NullType, inferred: inferred(list)}
-	switch t := list.Type(); {
-	case t.Kind == value.KindList && t.Elem != nil:
-		scope.elem = *t.Elem
-	case t.Kind != value.KindNull:
+	if t := list.Type(); !isList(t) {
 		// The function says what it takes.
 		if _, err := f.Bind([]fn.Operand{{Type: t}}); err != nil {
 			return nil, located(err, e.Args[0].Pos())
 		}
 	}
-	depth := len(b.lambdas)
-	b.lambdas = append(b.lambdas, scope)
-	body, err := b.operand(lambda.Body)
-	b.lambdas = b.lambdas[:depth]
+	each := eachElement{at: e.Span, list: list, fromInput: inferred(list)}
+	bodies, err := b.bodies(each, lambda)
 	if err != nil {
 		return nil, err
 	}
-	impl, err := f.Bind([]fn.Operand{
-		{Type: list.Type(), Null: nullConstant(list), Inferred: inferred(list)},
-		{Type: body.Type(), Null: nullConstant(body), Inferred: inferred(body)},
-	})
-	if err != nil {
-		return nil, located(err, e.Span)
+	return b.eachCall(each, f, bodies...)
+}
+
+// paramNames is the error for the names that a lambda or a list comprehension
+// gives to an element and to its place in the list, or nil. DuckDB refuses a
+// third name, and one name for both. of names the lambda or the comprehension in
+// the first error, and short in the second.
+func (b *binder) paramNames(names []ast.Ident, of, short string) error {
+	switch {
+	case len(names) > 2:
+		return diag.Errorf(diag.SQLSyntax, "%s names an element and then its place in the list, which counts from 1, and nothing after them: leave out %s", of, textOf(b.sql, names[2].Span)).At(names[2].Span)
+	case len(names) == 2 && value.EqualName(names[0].Name, names[1].Name):
+		return diag.Errorf(diag.SQLSyntax, "%s gives the name %s to an element and to its place in the list: give one of them another name", short, textOf(b.sql, names[1].Span)).At(names[1].Span)
 	}
-	if impl.Each == nil || len(impl.Params) != 2 {
-		return nil, diag.Errorf(diag.Internal, "%s takes a lambda and is bound to no function of one", f.Name).At(e.Span)
+	return nil
+}
+
+// isList reports whether t is the type of a list whose elements a lambda can be
+// computed for: a list, or the NULL of a column that is null in every row (D-010
+// in docs/duckdb-differences.md), which has none.
+func isList(t value.Type) bool {
+	return t.Kind == value.KindList && t.Elem != nil || t.Kind == value.KindNull
+}
+
+// eachElement is what the lambdas of a call are computed over: the list, which
+// is bound, and the span of the call. fromInput says that the elements are those
+// of a column of the input, or of a part of one (inferred), and comprehension
+// that the call is a list comprehension.
+type eachElement struct {
+	at            diag.Span
+	list          plan.Expr
+	fromInput     bool
+	comprehension bool
+}
+
+// bodies binds the expressions of lambdas, which have the same names, for the
+// elements of each.list: the lambda of a call, or the parts of a list
+// comprehension. Each comes back as a plan.Lambda.
+func (b *binder) bodies(each eachElement, lambdas ...*ast.Lambda) ([]*plan.Lambda, error) {
+	scope := &lambdaScope{names: lambdas[0].Params, elem: value.NullType, inferred: each.fromInput, comprehension: each.comprehension}
+	if t := each.list.Type(); t.Kind == value.KindList && t.Elem != nil {
+		scope.elem = *t.Elem
+	}
+	out := make([]*plan.Lambda, len(lambdas))
+	depth := len(b.lambdas)
+	for i, lambda := range lambdas {
+		b.lambdas = append(b.lambdas, scope)
+		body, err := b.operand(lambda.Body)
+		b.lambdas = b.lambdas[:depth]
+		if err != nil {
+			return nil, err
+		}
+		out[i] = &plan.Lambda{Span: lambda.Span, Body: body}
+	}
+	return out, nil
+}
+
+// eachCall binds f, a function that computes lambdas for each element of a
+// list, to each.list and to the lambdas that bodies made.
+func (b *binder) eachCall(each eachElement, f *fn.Func, lambdas ...*plan.Lambda) (plan.Expr, error) {
+	list := each.list
+	operands := []fn.Operand{{Type: list.Type(), Null: nullConstant(list), Inferred: each.fromInput}}
+	for _, l := range lambdas {
+		operands = append(operands, fn.Operand{Type: l.Body.Type(), Null: nullConstant(l.Body), Inferred: inferred(l.Body)})
+	}
+	impl, err := f.Bind(operands)
+	if err != nil {
+		return nil, located(err, each.at)
+	}
+	if impl.Each == nil || len(impl.Params) != len(operands) {
+		return nil, diag.Errorf(diag.Internal, "%s takes a lambda and is bound to no function of one", f.Name).At(each.at)
 	}
 	if list, err = b.convert(list, impl.Params[0], nil); err != nil {
 		return nil, err
 	}
-	if body, err = b.convert(body, impl.Params[1], nil); err != nil {
+	args := []plan.Expr{list}
+	for i, l := range lambdas {
+		body, err := b.convert(l.Body, impl.Params[i+1], nil)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, &plan.Lambda{Span: l.Span, Body: body})
+	}
+	return &plan.Call{Span: each.at, Func: f, Impl: impl, Args: args}, nil
+}
+
+// comprehension binds a list comprehension as the calls that DuckDB 2.0.1 makes
+// of it. The names after FOR are those of a lambda, and mean what they mean in
+// one (see the top of this file):
+//
+//   - `[v for x in l]` is list_transform(l, lambda x: v).
+//   - `[v for x in l if c]` is list_transform(list_filter(l, lambda x: c), lambda
+//     x: v), so v is not computed for an element that c drops.
+//   - DuckDB computes v for every element, and so stops at a v that fails for an
+//     element that c drops, in two cases (fn.Comprehension). One is a
+//     comprehension in a lambda or in the value or the condition of another
+//     comprehension: its optimizer, which writes the form above, does not look
+//     into a lambda. The other is `[v for x, i in l if c]` where v reads i or
+//     holds a call with a lambda (everyElement). The place is the one in l.
+//
+// Measured on 2026-12-31, with a cast in v that fails for a dropped element.
+func (b *binder) comprehension(e *ast.Comprehension) (plan.Expr, error) {
+	if err := b.paramNames(e.Params, "a list comprehension", "a list comprehension"); err != nil {
 		return nil, err
 	}
-	return &plan.Call{Span: e.Span, Func: f, Impl: impl, Args: []plan.Expr{list, &plan.Lambda{Span: lambda.Span, Body: body}}}, nil
+	inLambda := len(b.lambdas) > 0
+	list, err := b.operand(e.List)
+	if err != nil {
+		return nil, err
+	}
+	if t := list.Type(); !isList(t) {
+		// The function says what it takes.
+		_, err := fn.Comprehension.Bind([]fn.Operand{{Type: t}})
+		return nil, located(err, e.List.Pos())
+	}
+	transform, err := b.builtin("list_transform", e.Span)
+	if err != nil {
+		return nil, err
+	}
+	filter, err := b.builtin("list_filter", e.Span)
+	if err != nil {
+		return nil, err
+	}
+	each := eachElement{at: e.Span, list: list, fromInput: inferred(list), comprehension: true}
+	result := &ast.Lambda{Span: e.Result.Pos(), Params: e.Params, Body: e.Result}
+	if e.If == nil {
+		bodies, err := b.bodies(each, result)
+		if err != nil {
+			return nil, err
+		}
+		return b.eachCall(each, transform, bodies...)
+	}
+	// DuckDB binds the condition in front of the value, so its error comes first.
+	bodies, err := b.bodies(each, &ast.Lambda{Span: e.If.Pos(), Params: e.Params, Body: e.If}, result)
+	if err != nil {
+		return nil, err
+	}
+	if inLambda || len(e.Params) > 1 && everyElement(bodies[1].Body) {
+		return b.eachCall(each, fn.Comprehension, bodies...)
+	}
+	if each.list, err = b.eachCall(each, filter, bodies[0]); err != nil {
+		return nil, err
+	}
+	return b.eachCall(each, transform, bodies[1])
+}
+
+// builtin returns the function name, which a list comprehension is computed
+// with. at is the span of the comprehension.
+func (b *binder) builtin(name string, at diag.Span) (*fn.Func, error) {
+	f, ok := b.funcs.Lookup(name)
+	if !ok || !f.Lambda {
+		return nil, diag.Errorf(diag.Internal, "a list comprehension needs the function %s, which this build does not have", name).At(at)
+	}
+	return f, nil
+}
+
+// everyElement reports whether DuckDB computes v, the value of a list
+// comprehension that names the place of an element, for the elements that the
+// condition drops too. Its optimizer leaves the comprehension as the parser wrote
+// it if v reads the first value that the lambda is computed from, which is the
+// place. A call with a lambda in v reads it too, whatever its lambda reads:
+// DuckDB hands such a call every name of the lambdas around it
+// (UsesIndexParameter in src/optimizer/rule/list_comprehension_rewrite.cpp, and
+// BindLambdaFunction in src/planner/binder/expression/bind_function_expression.cpp).
+func everyElement(v plan.Expr) bool {
+	found := false
+	var see func(x plan.Expr) plan.Expr
+	see = func(x plan.Expr) plan.Expr {
+		switch x := x.(type) {
+		case *plan.Param:
+			// No lambda is between v and x: the walk stops at a call with one.
+			found = found || x.Place && x.Up == 0
+		case *plan.Call:
+			found = found || x.Func.Lambda
+		}
+		if !found {
+			rebuilt(x, see)
+		}
+		return x
+	}
+	see(v)
+	return found
 }

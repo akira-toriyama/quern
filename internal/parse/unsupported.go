@@ -102,7 +102,6 @@ const (
 	makeList      = "in ('a', 'b') compares with several values, and 'a' = any(tags) looks into a list. For the rest, " + elsewhere
 	aroundIt      = elsewhere + ". The rows of a group are next to each other if the query sorts by it"
 	withLambda    = "list_filter(labels, lambda x: x.name = 'bug') keeps the elements of a list that the condition after LAMBDA holds for, and list_transform(labels, lambda x: x.name) takes a value from each"
-	eachElement   = "'bug' = any(json_extract_string(labels, '$[*].name')) tells whether an object in the list labels has the name bug, and 'web' = any(tags) whether a list of texts has web. For anything else, " + elsewhere
 )
 
 // afterCall are the constructs that can follow the closing parenthesis of a

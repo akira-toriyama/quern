@@ -105,6 +105,8 @@ func (b *binder) operand(e ast.Expr) (plan.Expr, error) {
 		return b.subquery(e)
 	case *ast.Lambda:
 		return nil, strayLambda(e)
+	case *ast.Comprehension:
+		return b.comprehension(e)
 	}
 	return nil, cannot(e.Pos(), "run this expression", elsewhere)
 }

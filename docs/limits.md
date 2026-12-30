@@ -144,6 +144,11 @@ quern stops with an error at each of these.
 for each element of a list. The lambda reads its parameter, the place of the element (`lambda x, i:`) and the columns
 of the row, as in DuckDB.
 
+A list comprehension, `[x.name for x in labels if x.n > 1]`, is the two in one piece: the value before `for` of each
+element that the condition after `if` is true for, or of every element without an `if`. `for x, i in` also names the
+place of the element. DuckDB reads a comprehension as lambdas, so what the table below says about a lambda and its
+parameter holds for a comprehension and the names after `for` too.
+
 | What happens | When | What quern says | What to do |
 |---|---|---|---|
 | `x.name` after `lambda x:` reads a column of the row, and not the element | The input has a column `x`, and the lambda stands in the select list, `GROUP BY`, `HAVING` or `ORDER BY`. DuckDB 2.0.1 resolves a name with a dot to a column there before it binds the lambda, and quern gives the same answer. In `WHERE` and in `FROM` the same `x.name` reads the element. A table called `x` (`from stdin as x`, or `stdin` after `lambda stdin:`) goes before the element too, but in `FROM`, and `x.name` is then its column `name`. `x` alone is always the element. | Nothing, if the column is an object with that key. Else an error about the column | Give the parameter a name that no column or table has |
@@ -152,6 +157,9 @@ of the row, as in DuckDB.
 | A lambda stops for what it holds | A query (`exists (select …)`), an `unnest`, or an aggregate that reads the parameter, as in DuckDB | Error `sql-syntax` | Open the list in `FROM` with `unnest`, where each element is a row |
 | No warning about what a lambda compares | The warnings take a call with a lambda as one value, and do not look into the lambda: not at a text compared with a number there, nor at a condition that is true for no element | Nothing | Open the list in `FROM` with `unnest` to see the warnings for its elements |
 | `list_reduce` does not run | quern has `list_filter` and `list_transform` only | Error `unsupported-syntax` | `list_sum`, `list_min`, `list_max` and `array_to_string` compute one value from a list |
+| `[x::int for x in codes if x <> 'n/a']` runs, and the same comprehension stops in another place | The value before `for` is computed for the elements that the condition keeps. It is computed for every element, so that an element that the condition drops can stop the query, where the comprehension stands in a lambda or in the value or the condition of another comprehension, and where it names the place (`for x, i in`) and its value reads `i` or holds a call with a lambda. DuckDB 2.0.1 does the same: its optimizer writes only the other comprehensions as a `list_filter` under a `list_transform`. | Error `conversion`, with the query rewritten with `try_cast` | Run the hint, or write the condition so that the value converts for every element |
+| A list comprehension over a list that the query writes stops | `[x for x in [1, 2]]`: quern cannot make a list (`[1, 2]`) in this version | Error `unsupported-syntax` | A comprehension over a column, or over another comprehension |
+| A comprehension is not the same group as the call that it stands for | `select [x for x in tags] … group by list_transform(tags, lambda x: x)` stops, as in DuckDB, which writes a comprehension with another name of that function. Two comprehensions are one group if they are written with the same names. | Error `sql-syntax` | Write the same comprehension in both places, or `group by all` |
 
 ## A query in a query
 

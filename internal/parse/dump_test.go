@@ -174,6 +174,8 @@ func dumpExpr(x ast.Expr) string {
 		return list("in", n.Not, append([]ast.Expr{n.X}, n.List...)...)
 	case *ast.InText:
 		return list("in-text", n.Not, n.X, n.Text)
+	case *ast.InList:
+		return list("in-list", n.Not, n.X, n.List)
 	case *ast.EqualsAny:
 		return list("=any", false, n.X, n.List)
 	case *ast.Like:
@@ -222,6 +224,16 @@ func dumpExpr(x ast.Expr) string {
 			out += " " + name.Name
 		}
 		return out + ": " + dumpExpr(n.Body) + ")"
+	case *ast.Comprehension:
+		out := "(each"
+		for _, name := range n.Params {
+			out += " " + dumpIdent(name)
+		}
+		out += " in " + dumpExpr(n.List)
+		if n.If != nil {
+			out += " if " + dumpExpr(n.If)
+		}
+		return out + ": " + dumpExpr(n.Result) + ")"
 	}
 	return fmt.Sprintf("<%T>", x)
 }
@@ -257,6 +269,8 @@ func children(x ast.Expr) (exprs []ast.Expr, spans []diag.Span) {
 		exprs = append([]ast.Expr{n.X}, n.List...)
 	case *ast.InText:
 		exprs = []ast.Expr{n.X, n.Text}
+	case *ast.InList:
+		exprs, spans = []ast.Expr{n.X, n.List}, []diag.Span{n.In}
 	case *ast.EqualsAny:
 		exprs = []ast.Expr{n.X, n.List}
 	case *ast.Cast:
@@ -268,6 +282,19 @@ func children(x ast.Expr) (exprs []ast.Expr, spans []diag.Span) {
 		}
 	case *ast.Call:
 		exprs, spans = n.Args, []diag.Span{n.Name.Span}
+	case *ast.Lambda:
+		exprs = []ast.Expr{n.Body}
+		for _, name := range n.Params {
+			spans = append(spans, name.Span)
+		}
+	case *ast.Comprehension:
+		exprs = []ast.Expr{n.Result, n.List}
+		if n.If != nil {
+			exprs = append(exprs, n.If)
+		}
+		for _, name := range n.Params {
+			spans = append(spans, name.Span)
+		}
 	}
 	return exprs, spans
 }

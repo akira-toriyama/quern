@@ -75,45 +75,54 @@ var listFuncs = Group{Family: FamilyList, Funcs: []*Func{
 	},
 }}
 
-// eachOf returns the list and the type of the lambda of a call of f, a function
-// that computes a lambda for each element of a list. A NULL instead of the list,
-// and a column that is null in every row (D-010 in docs/duckdb-differences.md),
-// make the call NULL, as in DuckDB: null is then the Impl.
-func eachOf(f, want string, args []Operand) (list, lambda value.Type, null *Impl, err error) {
-	if len(args) != 2 {
-		return list, lambda, nil, refuse(f, want, args)
-	}
-	list, lambda = args[0].Type, args[1].Type
-	if lambda.Kind == value.KindStringLiteral {
-		lambda = value.VarcharType
-	}
-	switch list.Kind {
+// eachOf returns the type of the list of a call of f, a function that computes
+// its lambdas, the arguments after the list, for each element of it. A NULL
+// instead of the list, and a column that is null in every row (D-010 in
+// docs/duckdb-differences.md), make the call NULL, as in DuckDB: null is then the
+// Impl.
+func eachOf(f, want string, args []Operand) (list value.Type, null *Impl, err error) {
+	switch list = args[0].Type; list.Kind {
 	case value.KindList:
-		return list, lambda, nil, nil
+		return list, nil, nil
 	case value.KindNull:
-		return list, lambda, &Impl{
-			Params: []value.Type{list, lambda}, Result: value.NullType, Null: true,
-			Each: func(value.Value, func(value.Value, int64) (value.Value, error)) (value.Value, error) {
-				return value.Null, nil
-			},
-		}, nil
+		null = &Impl{
+			Params: []value.Type{list}, Result: value.NullType, Null: true,
+			Each: func(value.Value, ...Body) (value.Value, error) { return value.Null, nil },
+		}
+		for _, lambda := range args[1:] {
+			null.Params = append(null.Params, lambdaType(lambda))
+		}
+		return list, null, nil
 	}
-	return list, lambda, nil, refuse(f, want, args[:1])
+	return list, nil, refuse(f, want, args[:1])
+}
+
+// lambdaType is the type of what a lambda computes. A quoted string there is a
+// VARCHAR, as in DuckDB.
+func lambdaType(lambda Operand) value.Type {
+	if lambda.Type.Kind == value.KindStringLiteral {
+		return value.VarcharType
+	}
+	return lambda.Type
 }
 
 func bindListFilter(args []Operand) (*Impl, error) {
-	list, _, null, err := eachOf("list_filter", "it takes a list and a lambda with a condition for an element, as in list_filter(tags, lambda x: x = 'web')", args)
+	const want = "it takes a list and a lambda with a condition for an element, as in list_filter(tags, lambda x: x = 'web')"
+	if len(args) != 2 {
+		return nil, refuse("list_filter", want, args)
+	}
+	list, null, err := eachOf("list_filter", want, args)
 	if null != nil || err != nil {
 		return null, err
 	}
 	// DuckDB reads what the lambda gives as a BOOLEAN.
-	return &Impl{Params: []value.Type{list, value.BooleanType}, Result: list, Each: func(list value.Value, body func(value.Value, int64) (value.Value, error)) (value.Value, error) {
+	return &Impl{Params: []value.Type{list, value.BooleanType}, Result: list, Each: func(list value.Value, body ...Body) (value.Value, error) {
 		if list.IsNull() {
 			return value.Null, nil
 		}
 		kept := []value.Value{}
 		for i, elem := range list.Elems() {
-			keep, err := body(elem, int64(i+1))
+			keep, err := body[0](elem, int64(i+1))
 			if err != nil {
 				return value.Null, err
 			}
@@ -126,22 +135,83 @@ func bindListFilter(args []Operand) (*Impl, error) {
 }
 
 func bindListTransform(args []Operand) (*Impl, error) {
-	list, lambda, null, err := eachOf("list_transform", "it takes a list and a lambda with a value for an element, as in list_transform(labels, lambda x: x.name)", args)
+	const want = "it takes a list and a lambda with a value for an element, as in list_transform(labels, lambda x: x.name)"
+	if len(args) != 2 {
+		return nil, refuse("list_transform", want, args)
+	}
+	list, null, err := eachOf("list_transform", want, args)
 	if null != nil || err != nil {
 		return null, err
 	}
-	return &Impl{Params: []value.Type{list, lambda}, Result: value.ListOf(lambda), Each: func(list value.Value, body func(value.Value, int64) (value.Value, error)) (value.Value, error) {
+	lambda := lambdaType(args[1])
+	return &Impl{Params: []value.Type{list, lambda}, Result: value.ListOf(lambda), Each: func(list value.Value, body ...Body) (value.Value, error) {
 		if list.IsNull() {
 			return value.Null, nil
 		}
 		out := make([]value.Value, len(list.Elems()))
 		for i, elem := range list.Elems() {
 			var err error
-			if out[i], err = body(elem, int64(i+1)); err != nil {
+			if out[i], err = body[0](elem, int64(i+1)); err != nil {
 				return value.Null, err
 			}
 		}
 		return value.List(out), nil
+	}}, nil
+}
+
+// Comprehension is a list comprehension with a condition whose value DuckDB
+// 2.0.1 computes for every element: `[x = i for x, i in sizes if x > 0]`. It is
+// in no Table, because no query calls it by a name: the binder binds it to the
+// list, the condition and the value, in that order.
+//
+// It computes the condition and then the value for every element, with the
+// place that the element has in the list, and keeps the values of the elements
+// that the condition is true for. So a value that fails stops the query, also
+// for an element that the condition drops.
+//
+// That is how DuckDB's parser writes every comprehension with a condition. Its
+// optimizer then writes one as list_transform(list_filter(list, …), …), where
+// the value of a dropped element is not computed, and the binder binds such a
+// comprehension to those two functions. The optimizer leaves the others as they
+// are (bind's comprehension lists them; ListComprehensionRewriteRule in
+// src/optimizer/rule/list_comprehension_rewrite.cpp).
+var Comprehension = &Func{Name: "list comprehension", Lambda: true, Bind: bindComprehension}
+
+func bindComprehension(args []Operand) (*Impl, error) {
+	const want = "it takes a list after IN, as in [x.name for x in labels if x.n > 1]"
+	if len(args) != 3 {
+		return nil, refuse("a list comprehension", want, args)
+	}
+	list, null, err := eachOf("a list comprehension", want, args)
+	if null != nil || err != nil {
+		return null, err
+	}
+	result := lambdaType(args[2])
+	// DuckDB reads the condition as a BOOLEAN, as list_filter does.
+	return &Impl{Params: []value.Type{list, value.BooleanType, result}, Result: value.ListOf(result), Each: func(list value.Value, body ...Body) (value.Value, error) {
+		if list.IsNull() {
+			return value.Null, nil
+		}
+		elems := list.Elems()
+		keep := make([]bool, len(elems))
+		for i, elem := range elems {
+			cond, err := body[0](elem, int64(i+1))
+			if err != nil {
+				return value.Null, err
+			}
+			keep[i] = !cond.IsNull() && cond.Bool()
+		}
+		kept := []value.Value{}
+		for i, elem := range elems {
+			v, err := body[1](elem, int64(i+1))
+			if err != nil {
+				return value.Null, err
+			}
+			if keep[i] {
+				kept = append(kept, v)
+			}
+		}
+		return value.List(kept), nil
 	}}, nil
 }
 

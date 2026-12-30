@@ -35,6 +35,9 @@ const sqlHelp = `SQL:
               condition is true for, and list_transform(labels, lambda x: x.name) takes a value from
               each. lambda x, i: also names the place of the element, from 1. The lambda reads the
               columns of the row too. Give x a name that no column or table has: x.name can read it
+  for … in    [x.name for x in labels if x.n > 1] is a list of a value from each element that the
+              condition is true for, and from every element without the if. for x, i in also names
+              the place of the element, from 1. x is the x of a lambda, with the same rule for x.name
   group by    any value, an alias, 2 for the second column, or all; having is a condition on the groups
   order by    any value, an alias, 2 for the second column, or all for every column; asc, desc;
               nulls first, nulls last

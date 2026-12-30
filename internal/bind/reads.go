@@ -163,6 +163,12 @@ func (r *reads) expr(e ast.Expr) {
 		// A parameter is read as a column of its name would be: in some parts of
 		// a query it is that column (lambda.go).
 		r.expr(e.Body)
+	case *ast.Comprehension:
+		// So is a name after FOR.
+		r.exprs(e.Result, e.List)
+		if e.If != nil {
+			r.expr(e.If)
+		}
 	default:
 		r.all, r.row = true, true
 	}
