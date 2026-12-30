@@ -11,6 +11,7 @@ import (
 
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/fn"
+	"github.com/akira-toriyama/quern/internal/keyword"
 	"github.com/akira-toriyama/quern/internal/plan"
 	"github.com/akira-toriyama/quern/internal/value"
 )
@@ -119,9 +120,9 @@ func (f *facts) groupNameOf(vals []value.Value, row int) string {
 }
 
 // groupAliases returns for each group of f.agg the alias that an item of the
-// select list that is the group gives it, as the query writes it, or "". A group
-// is called by the column of the result that shows it, so the alias tag goes
-// before the expression unnest(tags) that it stands for.
+// select list that is the group gives it, as an identifier, or "". A group is
+// called by the column of the result that shows it, so the alias tag goes before
+// the expression unnest(tags) that it stands for.
 func (f *facts) groupAliases(c compiler) []string {
 	out := make([]string, len(f.agg.Groups))
 	list := listOver(f.query.Root, f.agg)
@@ -133,15 +134,14 @@ func (f *facts) groupAliases(c compiler) []string {
 		if !ok || col.Index >= len(out) || out[col.Index] != "" {
 			continue
 		}
+		// After the expression come the parentheses around it, and then the alias,
+		// with AS or a comment before it: `(g) /* c */ as x`.
 		expr := col.Pos()
-		if expr.Offset < item.Span.Offset || expr.End() >= item.Span.End() {
+		rest := strings.TrimSpace(c.text(diag.Span{Offset: expr.End(), Length: item.Span.End() - expr.End()}))
+		if expr.Offset < item.Span.Offset || rest == "" || strings.HasSuffix(rest, ")") {
 			continue // no alias, or a column of a *
 		}
-		alias := strings.TrimSpace(c.text(diag.Span{Offset: expr.End(), Length: item.Span.End() - expr.End()}))
-		if len(alias) > 3 && strings.EqualFold(alias[:3], "as ") {
-			alias = strings.TrimSpace(alias[3:])
-		}
-		out[col.Index] = alias
+		out[col.Index] = keyword.Quote(item.Name)
 	}
 	return out
 }

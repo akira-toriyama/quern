@@ -257,8 +257,6 @@ func (b *binder) everywhere(name ast.Ident, text string) string {
 	return sql
 }
 
-// keysText lists names for a message, or is "" if there are too many. many and
-// one lead to the list.
 // columnsText lists the columns of the result of a query for a message, each
 // name once. Two columns of one name keep it, and the name means the first of
 // them (derived.go), which the text then says. unique are the names in the list.
@@ -290,6 +288,8 @@ func columnsText(names []string) (text string, unique []string) {
 	return ". Its columns are: " + strings.Join(list, ", ") + ". A name means the first column that has it: give each column a name of its own with AS", unique
 }
 
+// keysText lists names for a message, or is "" if there are too many. many and
+// one lead to the list.
 func keysText(many, one string, names []string) string {
 	switch {
 	case len(names) == 0 || len(names) > maxKeys:
