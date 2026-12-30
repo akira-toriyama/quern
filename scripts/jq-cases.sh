@@ -7,8 +7,7 @@
 # A case is <directory>/<kind>.json. Its "input" names a file under
 # <directory>/inputs/. jq runs in <directory>, so a path in "flags" (a second
 # input for --slurpfile) starts with inputs/. A key this script does not know
-# keeps its value and its place. testdata/jq/furrow/inputs.sh writes the inputs
-# of testdata/jq/furrow again from a fictional board.
+# keeps its value and its place.
 #
 # In testdata/jq/furrow a kind is what a program asks, not how it is spelled.
 # Its name reads: the shape of the input (object, rows, nested, ...), then the
