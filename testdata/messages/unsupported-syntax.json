@@ -1223,7 +1223,7 @@
       "sql": "with recursive t as (select id from t) select id from t",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot run a query that reads its own rows (WITH RECURSIVE) in this version: a query of WITH that reads only the input and the queries before it runs without the word. After that, table \"t\" not found: the input is the table stdin"
+        "message": "quern cannot run a query that reads its own rows (WITH RECURSIVE) in this version: a query of WITH that reads only the input and the queries before it runs without the word. After that, table \"t\" not found: a query of WITH reads only the queries before it, and this one is t itself"
       }
     },
     {

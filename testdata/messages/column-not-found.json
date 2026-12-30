@@ -460,6 +460,18 @@
         "message": "the one row of stdin has no key \"id\". 2 of the 2 objects in items have it, and from stdin.items reads those objects as rows",
         "hint": "select id from (select id, lane from stdin.items) where lane = 'ready'"
       }
+    },
+    {
+      "name": "two-columns-of-one-name-in-a-query-of-with",
+      "input": "tasks",
+      "sql": "with a as (select lane, lane, id from stdin) select lane_1 from a",
+      "error": {
+        "kind": "column-not-found",
+        "message": "a has no column \"lane_1\". Its columns are: lane (twice), id. A name means the first column that has it: give each column a name of its own with AS",
+        "candidates": [
+          "lane"
+        ]
+      }
     }
   ]
 }

@@ -1,0 +1,90 @@
+{
+  "inputs": {
+    "tasks": [
+      {
+        "id": "a",
+        "lane": "ready",
+        "title": "fix",
+        "n": 2,
+        "meta": {
+          "owner": "kim",
+          "size": 3
+        },
+        "tags": [
+          "web"
+        ],
+        "labels": [
+          {
+            "name": "bug"
+          }
+        ],
+        "due": "2026-12-20"
+      },
+      {
+        "id": "b",
+        "lane": null,
+        "title": "xfix",
+        "n": null,
+        "meta": {
+          "owner": null,
+          "size": 1
+        },
+        "tags": null,
+        "labels": [],
+        "due": null
+      },
+      {
+        "id": "c",
+        "lane": "done",
+        "title": "",
+        "n": 5,
+        "meta": {
+          "owner": "lee",
+          "size": 2
+        },
+        "tags": [],
+        "labels": null,
+        "due": "2026-12-14"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "a-query-of-with-defined-later",
+      "input": "tasks",
+      "sql": "with a as (select id from b where lane = 'ready'), b as (select id, lane from stdin) select id from a",
+      "error": {
+        "kind": "table-not-found",
+        "message": "table \"b\" not found: a query of WITH reads only the queries before it, and b comes after a: define b first",
+        "hint": "with b as (select id, lane from stdin), a as (select id from b where lane = 'ready') select id from a"
+      }
+    },
+    {
+      "name": "a-query-of-with-that-reads-itself",
+      "input": "tasks",
+      "sql": "with a as (select id from a) select id from a",
+      "error": {
+        "kind": "table-not-found",
+        "message": "table \"a\" not found: a query of WITH reads only the queries before it, and this one is a itself"
+      }
+    },
+    {
+      "name": "a-place-after-a-query-of-with",
+      "input": "tasks",
+      "sql": "with a as (select id, tags from stdin) select * from a.tags",
+      "error": {
+        "kind": "table-not-found",
+        "message": "table \"a.tags\" not found: a is a query of WITH, and only the input has places after a dot, as in from stdin.tags. unnest opens a list column of a, as in from a, unnest(a.tags) as t(x)"
+      }
+    },
+    {
+      "name": "a-place-after-a-query-of-with-that-hides-the-input",
+      "input": "tasks",
+      "sql": "with stdin as (select id, meta from stdin) select * from stdin.meta",
+      "error": {
+        "kind": "table-not-found",
+        "message": "table \"stdin.meta\" not found: WITH defines stdin, which hides the input, and only the input has places after a dot: give the query of WITH another name"
+      }
+    }
+  ]
+}

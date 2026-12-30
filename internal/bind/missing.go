@@ -176,8 +176,9 @@ func (b *binder) missing(name ast.Ident) *diag.Error {
 		names := b.names()
 		if b.derived {
 			// What the query around another one can read are the columns of its result.
-			err.Message += keysText("Its columns are", "Its only column is", names)
-			return err.WithCandidates(similar(slices.Clone(names), name.Name)...)
+			text, unique := columnsText(names)
+			err.Message += text
+			return err.WithCandidates(similar(unique, name.Name)...)
 		}
 		err.Message += keysText("Its keys are", "Its only key is", names)
 		if len(names) == 1 && names[0] == "json" {
@@ -258,6 +259,37 @@ func (b *binder) everywhere(name ast.Ident, text string) string {
 
 // keysText lists names for a message, or is "" if there are too many. many and
 // one lead to the list.
+// columnsText lists the columns of the result of a query for a message, each
+// name once. Two columns of one name keep it, and the name means the first of
+// them (derived.go), which the text then says. unique are the names in the list.
+func columnsText(names []string) (text string, unique []string) {
+	count := map[string]int{}
+	for _, name := range names {
+		if count[name] == 0 {
+			unique = append(unique, name)
+		}
+		count[name]++
+	}
+	if len(unique) == len(names) {
+		return keysText("Its columns are", "Its only column is", names), unique
+	}
+	if len(names) > maxKeys {
+		return "", unique
+	}
+	list := make([]string, len(unique))
+	for i, name := range unique {
+		switch n := count[name]; n {
+		case 1:
+			list[i] = written(name)
+		case 2:
+			list[i] = written(name) + " (twice)"
+		default:
+			list[i] = fmt.Sprintf("%s (%d times)", written(name), n)
+		}
+	}
+	return ". Its columns are: " + strings.Join(list, ", ") + ". A name means the first column that has it: give each column a name of its own with AS", unique
+}
+
 func keysText(many, one string, names []string) string {
 	switch {
 	case len(names) == 0 || len(names) > maxKeys:

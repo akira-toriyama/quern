@@ -113,7 +113,7 @@ type Source struct {
 func Bind(q *ast.Query, src Source, funcs *fn.Table) (*plan.Query, []diag.Warning, error) {
 	top, err := bindQuery(q, src, funcs, nil)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, withOrder(q, err)
 	}
 	var warnings []diag.Warning
 	if src.Open {
