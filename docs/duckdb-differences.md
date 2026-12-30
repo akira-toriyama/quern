@@ -831,6 +831,11 @@ quern   [{"id":1}]
   only if a row is NULL.
 - The value is the string of the input, and the result is a `VARCHAR`. It applies to a date, a time or a UUID that was
   inferred from a string, together with a text that is not one, in `coalesce`, `ifnull`, `if`, `case` and a list.
+- It applies in a lambda and in a list comprehension, with or without `if`, over a list that is a column of the input
+  or a part of one: `list_transform(steps, lambda s: coalesce(s.due, '-'))` and
+  `[coalesce(s.due, '-') for s in steps if s.n > 1]`. Over a list that a function or another comprehension computes in
+  the same expression, as in `list_transform(list_filter(steps, …), lambda s: …)`, the query stops as in DuckDB, and
+  the hint converts the date with `::varchar`.
 - It does not apply to a number, to a column that a schema declares as a date or a time, to a comparison (`due = '-'` is
   an error), or to text functions.
 - Without a NULL, DuckDB runs the query and gives a date. There a calculation with the result, such as
