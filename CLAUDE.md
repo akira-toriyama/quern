@@ -118,6 +118,8 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。動く SQL の�
 - v1.0.0（`%` の commit が draft をそこへ上げる）は、持ち主の明示の指示があるまで publish しない。`%` の commit も、
   持ち主の明示の指示があるまで `main` に入れない。入ると、その後の draft がどれも v1.0.0 になり、v0.x を出せなく
   なる。revert しても戻らない: glyph は、revert された commit も数え続ける（`glyph.toml` の `[[patterns]]`）。
+  `glyph.toml` の最初の `[[patterns]]` が、`%` の commit とその revert を unlandable にして、CI の commit の check で
+  止める。v1.0.0 を出すときは、その pattern を外す pull request から始める。
 - 本体の依存は 0 を保つ（cgo も使わない）。`go.mod` に `require` を足さない。
 - error は stderr に、payload だけを stdout に出す。
 - テストは stdlib だけで書く（testify も `t.Parallel()` も使わない）。
