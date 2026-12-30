@@ -545,7 +545,7 @@ func (g *maker) grouped(q *query) {
 	q.groupAll = q.groupAll || !opens && g.everyKeyAnItem(q) && chance(g.r, 0.2) &&
 		!slices.ContainsFunc(g.keys, func(k operand) bool { return k.node.fixed() })
 	if chance(g.r, 0.3) {
-		g.depth = 1
+		g.depth, g.having = 1, true
 		// DuckDB refuses an alias inside `= any(…)` in HAVING, and takes a key that
 		// is an item for one. Beside GROUP BY ALL, it refuses a column in the list
 		// outside an aggregate (asksAColumn): it reads the list in a subquery, and
@@ -561,10 +561,11 @@ func (g *maker) grouped(q *query) {
 				n, ok = g.aroundAKey()
 			}
 		}
-		if ok && (!n.asks() || !n.aliased() && !readsAnItem(n, q.items) && (!q.groupAll || !n.asksAColumn())) && !g.joinsAKey(n) && !g.asksTheUnnested(n) {
+		if ok && (!n.asks() || !n.aliased() && !readsAnItem(n, q.items) && (!q.groupAll || !n.asksAColumn())) && !g.joinsAKey(n) && !g.asksTheUnnested(n) &&
+			!aliasesAPick(n, q.items) {
 			q.having = n
 		}
-		g.depth = 0
+		g.depth, g.having = 0, false
 	}
 	q.distinct = chance(g.r, 0.05)
 	g.sort(q)

@@ -272,6 +272,35 @@
 // that is empty in some rows alone, it does not compute it for those rows. A
 // query of WITH that no query reads counts for none of these: neither computes it.
 //
+// # Lambdas and list comprehensions
+//
+// Some values and conditions pick from a list, as stage 3 lets them:
+// `list_filter(l, lambda x: …)`, `list_transform(l, lambda x: …)` and
+// `[… for x in l]`, with IF or without it, and some name the place of the element
+// too, as `lambda x, i:` and `for x, i in`. A list is one that an unnest can open
+// (a place of the input or a slice of one: of objects, of lists, of values that mix
+// types, with a null element, or null or empty in every row), or what another one
+// picks. A pick stands as a list, as its len, as an element of it, and in
+// `= any(…)`, `list_contains` and IN. Its body reads the element, the fields and
+// elements of it as places, its place, and half the time what the clause around
+// it reads.
+// One can stand inside another, whose element is y and its place j. A few write
+// the element in capitals, a comma after it, or `for 'x' in`. They stand in every
+// clause, also in a query in a query and in one with groups.
+//
+// The body holds no `= any(…)`, which DuckDB reads as a query and refuses in a
+// lambda, no aggregate of the element, no query and no conversion that fails:
+// which elements DuckDB computes it for is up to its plan. In HAVING, the
+// element is written as (x): DuckDB 2.0.1 takes x.n there for a column n that the
+// query does not group by, and refuses the query. For the same reason HAVING does
+// not read the alias of an item with a pick. A list that is empty in every row is
+// `list_transform(l, lambda e: null)` for DuckDB (D-009).
+// A date of the element of a place is coalesced with a text in the way of D-022,
+// and one of a list that the query calculates as DuckDB does.
+//
+// The other names of the functions, as filter, apply and array_transform, are
+// left out: quern stops them as unsupported-syntax, and says which name to write.
+//
 // # A list of queries
 //
 // With -queries, the program checks queries that someone wrote, by hand or with a
@@ -411,6 +440,9 @@
 //     or ORDER BY that reads the column. DuckDB names the item by the key, takes
 //     the column in the list, which it reads in a subquery, for that alias, and
 //     refuses the query. It runs the query if the item has an alias.
+//   - `= any(…)` in a lambda or a list comprehension, and `x.n` of the element in
+//     HAVING, as "Lambdas and list comprehensions" says. DuckDB refuses both, and
+//     quern runs them.
 //
 // It leaves out these forms too, at which quern does not give the answer of DuckDB
 // today. Each goes back in when quern gives that answer, or when
@@ -418,11 +450,20 @@
 //
 //   - median of an element of a column of nulls, such as z[1]. quern takes it for a
 //     NULL, whose median is a DOUBLE, and DuckDB for a VARCHAR.
+//   - A list comprehension at the start of a WHERE or a HAVING that follows the
+//     select list, as `from stdin select id where [x for x in tags] = tags`. quern
+//     takes `where [` for a column where with an index, and stops. The
+//     comprehension is in parentheses there.
+//   - A key of GROUP BY with a lambda, inside another lambda that gives the element
+//     the same name: `list_transform(tags, lambda x: len(list_filter(sizes,
+//     lambda x: x > 0)))` beside `group by list_filter(sizes, lambda x: x > 0),
+//     tags`. quern does not take it for the key, and stops.
 //
 // # A new stage
 //
 // The SQL is that of stages 1 and 2 of docs/design.md, and the parts of stage 3
-// that open a list and put a query in a query. For the next one, add rules
+// that open a list, put a query in a query and pick from a list. For the next
+// one, add rules
 // with stage 3 to the lists operands, conditions, itemRules, aggregates and the
 // like, clauses to query, and raise the constant stage. A rule of a later stage is there already
 // where the form was written before its stage: a minus in front of a column is a

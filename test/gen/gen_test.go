@@ -94,7 +94,7 @@ func TestNew_MakesEveryForm(t *testing.T) {
 	for i := range n {
 		c := New(1, i)
 		sql := strings.ToLower(c.SQL())
-		for _, form := range slices.Concat(forms, groups, unnests) {
+		for _, form := range slices.Concat(forms, groups, unnests, lambdas) {
 			if strings.Contains(sql, form) {
 				made[form]++
 			}
@@ -117,13 +117,16 @@ func TestNew_MakesEveryForm(t *testing.T) {
 		for _, form := range subqueryForms(c) {
 			made[form]++
 		}
+		for _, form := range pickForms(c) {
+			made[form]++
+		}
 		made[c.Error]++
 		made[fmt.Sprint("shape ", c.input.shape)]++
 		for _, col := range c.input.columns() {
 			made[fmt.Sprint("kind ", col.typ.kind)]++
 		}
 	}
-	want := slices.Concat(forms, groups, unnests, opensForms, subqueries, []string{
+	want := slices.Concat(forms, groups, unnests, opensForms, subqueries, lambdas, picks, []string{
 		"D-005", "D-009", "D-010", "D-013", "D-015", "D-020", "D-021", "D-022", "D-023", "D-035", "D-042", "D-044", "D-045", "D-046", "D-047",
 		"column-not-found", "function-not-found", "type-mismatch", "zero-index", "sql-syntax",
 		"shape 0", "shape 1", "shape 2",
@@ -1460,6 +1463,87 @@ var opensForms = []string{
 	"an unnest of lists that are empty in every row", "an unnest of lists with a null", "an unnest of a column that some rows lack",
 	"two unnests in the select list", "a field of an unnest in the select list", "an unnest of a slice", "a table of unnest without an alias",
 	"in with a list", "a slice of a text", "a warning about unnest that is checked",
+}
+
+// lambdas is the SQL of stage 3 that picks from a list, and picks what pickForms
+// finds.
+var lambdas = []string{
+	"list_filter(", "list_transform(", "lambda x: ", "lambda x, i: ", "lambda x, : ", "lambda y", "lambda x: x", "lambda x: x.",
+	"[x for x in ", " for x in ", " for x, i in ", " for 'x' in ", " for x, in ", " for y in ", " if ",
+	"len(list_filter(", "list_contains(list_transform(", "= any(list_filter(", " in [",
+}
+
+var picks = []string{
+	"a lambda over a list of objects", "a lambda over a list of lists", "a lambda over a list that mixes types",
+	"a lambda over a column of nulls", "a lambda over lists that are empty in every row", "a lambda over lists with a null",
+	"a lambda over a slice", "a lambda inside another", "a lambda over another", "a comprehension with if",
+	"a comprehension without if", "the place of an element", "a parameter in capitals", "a lambda that reads the row",
+	"a lambda in the select list", "a lambda in WHERE", "a lambda in ORDER BY", "a lambda in a query in FROM",
+	"a lambda in a query inside an expression", "a lambda in the WHERE of a query with groups",
+	"a lambda in a key of GROUP BY", "a lambda in an aggregate", "a lambda in HAVING", "a date of D-022 in a lambda",
+}
+
+// pickForms are the forms of stage 3 that pick from a list in the case.
+func pickForms(c *Case) []string {
+	var out []string
+	add := func(form string, ok bool) {
+		if ok && !slices.Contains(out, form) {
+			out = append(out, form)
+		}
+	}
+	picks := func(n *node) bool { return !n.all(func(m *node) bool { return m.picks == nil }) }
+	q := c.query
+	q.each(func(n *node) bool {
+		p := n.picks
+		if p == nil {
+			if n.subquery != nil {
+				add("a lambda in a query inside an expression", picks(n.subquery.where))
+			}
+			add("a lambda in an aggregate", n.folds && picks(n))
+			return true
+		}
+		t := p.list.typ
+		add("a lambda over a list of objects", t.kind == kList && t.elem.kind == kStruct)
+		add("a lambda over a list of lists", t.kind == kList && t.elem.kind == kList)
+		add("a lambda over a list that mixes types", t.kind == kList && t.elem.kind == kMixed)
+		add("a lambda over a column of nulls", t.kind == kNull && p.list.reads != "")
+		add("a lambda over lists that are empty in every row", t.kind == kList && t.elem.kind == kNull)
+		add("a lambda over lists with a null", p.holes)
+		add("a lambda over a slice", strings.HasPrefix(p.list.form, "{0}[") && strings.Contains(p.list.form, ":"))
+		add("a lambda inside another", p.inner)
+		add("a lambda over another", p.chained)
+		add("a comprehension with if", p.cond)
+		add("a comprehension without if", p.form == comprehension && !p.cond)
+		add("the place of an element", p.place != "")
+		add("a parameter in capitals", strings.Contains(c.SQL(), " X") || strings.Contains(c.SQL(), "(X"))
+		add("a lambda that reads the row", !n.kids[1].all(func(m *node) bool {
+			return m.reads == "" || slices.Contains(elementNames, m.reads) || slices.Contains(placeNames, m.reads)
+		}))
+		body := n.kids[1:]
+		for _, b := range body {
+			add("a date of D-022 in a lambda", !b.all(func(m *node) bool { return m.diff != "D-022" }))
+		}
+		return true
+	})
+	for _, it := range q.items {
+		add("a lambda in the select list", !it.star && picks(it.expr))
+	}
+	add("a lambda in WHERE", q.where != nil && picks(q.where))
+	add("a lambda in the WHERE of a query with groups", q.grouped && q.where != nil && picks(q.where))
+	add("a lambda in HAVING", q.having != nil && picks(q.having))
+	for _, k := range q.group {
+		add("a lambda in a key of GROUP BY", k.item < 0 && picks(k.expr) || k.item >= 0 && picks(q.items[k.item].expr))
+	}
+	for _, o := range q.order {
+		add("a lambda in ORDER BY", picks(o.expr))
+	}
+	for _, inner := range q.allInner() {
+		inner.own(func(n *node) bool {
+			add("a lambda in a query in FROM", n.picks != nil)
+			return true
+		})
+	}
+	return out
 }
 
 // subqueries are the forms of stage 3 that put a query in a query, and what
