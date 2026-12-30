@@ -171,7 +171,7 @@ unlandable = 'the files of this commit carry no sigil until autosquash folds it 
 # and every gate that judges an existing commit — lint --range, --pr, bump,
 # the release walk — refuses it until rebase --autosquash has folded it away.
 # The claim reads the BODY, because the body is what lands: it covers only a
-# body that opens the way the first pattern's subject does (keep the two in
+# body that opens the way the grammar's subject does (keep the two in
 # step). Any other body stays unmatched, refused everywhere, the hook
 # included — above all the one --fixup=amend:<a fixup! commit> prepares, that
 # fixup!'s own line, which autosquash would land as the target's whole
