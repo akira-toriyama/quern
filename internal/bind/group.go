@@ -94,6 +94,11 @@ func children(e ast.Expr) []ast.Expr {
 		return []ast.Expr{e.X}
 	case *ast.Lambda:
 		return []ast.Expr{e.Body}
+	case *ast.Comprehension:
+		if e.If == nil {
+			return []ast.Expr{e.Result, e.List}
+		}
+		return []ast.Expr{e.Result, e.List, e.If}
 	case *ast.Call:
 		out := slices.Clone(e.Args)
 		for _, o := range e.OrderBy {
@@ -722,10 +727,21 @@ func (b *binder) same(x, y ast.Expr) bool {
 			(x.Filter == nil) == (y.Filter == nil) && (x.Filter == nil || b.same(x.Filter, y.Filter))
 	case *ast.Lambda:
 		y, ok := y.(*ast.Lambda)
-		return ok && b.same(x.Body, y.Body) &&
-			slices.EqualFunc(x.Params, y.Params, func(p, q ast.Ident) bool { return value.EqualName(p.Name, q.Name) })
+		return ok && b.same(x.Body, y.Body) && sameNames(x.Params, y.Params)
+	case *ast.Comprehension:
+		// It is no call of list_transform to DuckDB, which writes it with another
+		// name of that function.
+		y, ok := y.(*ast.Comprehension)
+		return ok && b.same(x.Result, y.Result) && sameNames(x.Params, y.Params) && b.same(x.List, y.List) &&
+			(x.If == nil) == (y.If == nil) && (x.If == nil || b.same(x.If, y.If))
 	}
 	return false
+}
+
+// sameNames reports whether two lambdas, or two list comprehensions, give the
+// same names to an element and to its place.
+func sameNames(x, y []ast.Ident) bool {
+	return slices.EqualFunc(x, y, func(p, q ast.Ident) bool { return value.EqualName(p.Name, q.Name) })
 }
 
 // sameRef reports whether two names mean the same column or field of a row of

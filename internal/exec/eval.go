@@ -587,6 +587,16 @@ type hintable struct {
 	// read its rows: the groups and the aggregates that the query wrote above it.
 	agg  *plan.Aggregate
 	refs []*plan.Column
+	// calls has the call that each lambda is an argument of.
+	calls map[*plan.Lambda]*plan.Call
+}
+
+// oneList reports whether the lambdas x and y are computed for the same
+// elements: they are one lambda, or two of one call, which are the condition and
+// the value of a list comprehension that computes both for every element
+// (fn.Comprehension).
+func (h hintable) oneList(x, y *plan.Lambda) bool {
+	return x == y || h.calls[x] != nil && h.calls[x] == h.calls[y]
 }
 
 // group returns the expression of the group that x reads, where x is a column
@@ -631,7 +641,7 @@ func (w where) in(l *plan.Lambda) where {
 // is left out. Of a call with a lambda, it looks into the lists and into the body
 // of the lambda, which reads the row too (plan.Lambda).
 func (c compiler) castsOf() hintable {
-	var out hintable
+	out := hintable{calls: map[*plan.Lambda]*plan.Call{}}
 	// Everything over the Aggregate reads its rows, if the query has one.
 	above := true
 	var look func(x plan.Expr, at where)
@@ -646,6 +656,7 @@ func (c compiler) castsOf() hintable {
 			if x.Impl.Each != nil {
 				for _, arg := range x.Args {
 					if l, ok := arg.(*plan.Lambda); ok {
+						out.calls[l] = x
 						look(l.Body, at.in(l))
 					} else {
 						look(arg, at)
@@ -803,9 +814,10 @@ func (c compiler) samePlace(x, y plan.Expr) bool {
 //     it: `group by x > 1 or cast('zz' as bigint) > 1 having (x > 1 or cast('zz'
 //     as bigint) > 1)`.
 //   - A Param is the element of a list, which is the same only in the body of the
-//     same lambda, or in the bodies of two lambdas that the comparison takes for
-//     the same at once: the t of `lambda t: t::int = 1` is no column t, and the x
-//     of one lambda is not the x of another.
+//     same lambda, in the bodies of the lambdas of one call (hintable.oneList),
+//     or in the bodies of two lambdas that the comparison takes for the same at
+//     once: the t of `lambda t: t::int = 1` is no column t, and the x of one
+//     lambda is not the x of another.
 //
 // A conversion that the binder added is a conversion as one that the query
 // wrote: the value is the same.
@@ -845,7 +857,7 @@ func (c compiler) sameValue(g hintable, x plan.Expr, a where, y plan.Expr, b whe
 				return false
 			}
 			lx, ly := a.lambdas[len(a.lambdas)-1-x.Up], b.lambdas[len(b.lambdas)-1-y.Up]
-			return lx == ly || slices.Contains(pairs, [2]*plan.Lambda{lx, ly})
+			return g.oneList(lx, ly) || slices.Contains(pairs, [2]*plan.Lambda{lx, ly})
 		}
 		return sameNode(x, y, func(x, y plan.Expr) bool { return same(x, a, y, b) })
 	}
@@ -1391,16 +1403,14 @@ func (c compiler) call(e *plan.Call) (evaluator, error) {
 	}, nil
 }
 
-// each compiles a call whose last argument is a lambda (fn.Impl.Each). The
-// lambda reads the row of the call, and its element from a frame that the call
-// fills for each element: one frame for all rows, because a call is not inside
-// itself.
+// each compiles a call whose arguments after the list are lambdas
+// (fn.Impl.Each): one for a function such as list_filter, and the condition and
+// the value of a list comprehension (fn.Comprehension). A lambda reads the row
+// of the call, and its element from a frame that the call fills for each
+// element: one frame for all rows and all lambdas of the call, because a call is
+// not inside itself.
 func (c compiler) each(e *plan.Call) (evaluator, error) {
-	var lambda *plan.Lambda
-	if len(e.Args) == 2 {
-		lambda, _ = e.Args[1].(*plan.Lambda)
-	}
-	if lambda == nil {
+	if len(e.Args) < 2 {
 		return nil, diag.Errorf(diag.Internal, "%s is bound to no lambda", e.Func.Name)
 	}
 	list, err := c.compile(e.Args[0])
@@ -1410,19 +1420,29 @@ func (c compiler) each(e *plan.Call) (evaluator, error) {
 	of, inside := &frame{}, c
 	inside.notFirst = true
 	inside.frames = append(slices.Clone(c.frames), of)
-	body, err := inside.compile(lambda.Body)
-	if err != nil {
-		return nil, err
+	bodies := make([]evaluator, len(e.Args)-1)
+	for i, arg := range e.Args[1:] {
+		lambda, ok := arg.(*plan.Lambda)
+		if !ok {
+			return nil, diag.Errorf(diag.Internal, "%s is bound to no lambda", e.Func.Name)
+		}
+		if bodies[i], err = inside.compile(lambda.Body); err != nil {
+			return nil, err
+		}
 	}
 	return func(row []value.Value) (value.Value, error) {
 		l, err := list(row)
 		if err != nil {
 			return value.Null, err
 		}
-		v, err := e.Impl.Each(l, func(elem value.Value, place int64) (value.Value, error) {
-			of.elem, of.place = elem, value.BigInt(place)
-			return body(row)
-		})
+		lambdas := make([]fn.Body, len(bodies))
+		for i, body := range bodies {
+			lambdas[i] = func(elem value.Value, place int64) (value.Value, error) {
+				of.elem, of.place = elem, value.BigInt(place)
+				return body(row)
+			}
+		}
+		v, err := e.Impl.Each(l, lambdas...)
 		if err != nil {
 			return value.Null, located(err, e.Span)
 		}

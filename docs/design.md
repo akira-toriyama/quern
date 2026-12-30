@@ -202,6 +202,11 @@ v0.2.0 and stage 3 is v0.3.0. The order follows how often past `jq` expressions 
   dot after it, a column of that name first in the select list, `GROUP BY`, `HAVING` and `ORDER BY`, and the parameter
   first in `WHERE` and `FROM`, where it goes before a table too. [docs/limits.md](limits.md#a-lambda) says what to do about it. The other names of
   `list_filter` and `list_transform` stop with the query rewritten, as the other names of `list_contains` do.
+- A list comprehension, `[x.name for x in labels if x.n > 1]`, is what DuckDB 2.0.1 makes of it (2026-12-31): a
+  `list_transform`, over a `list_filter` if it has an `if`. So its names mean what the names of a lambda mean, a
+  column that the query does not name has the name that DuckDB writes for those calls, and the value is computed for
+  the elements that the condition keeps. Where DuckDB computes the value for every element, quern does too:
+  [docs/limits.md](limits.md#a-lambda) says where. A list that the query writes, `[1, 2]`, comes with stage 4.
 - A path such as `$.a[*].b` can have a `*`, and the result is then a list, as in DuckDB (2026-12-23). One that looks at
   every depth, `$..b`, stops with `unsupported-syntax`: searching JSON of an unknown shape stays with `jq`.
 - **Added when someone asks**: map functions, reading files, a second input.

@@ -115,12 +115,38 @@ func (p *printer) expr(e ast.Expr) {
 		p.query(e.Query)
 		p.write(")")
 	case *ast.Lambda:
-		p.write("(lambda ")
-		for i, name := range e.Params {
-			p.write(choose(i > 0, ", ", ""), keyword.Quote(name.Name))
-		}
-		p.write(": ", e.Body, ")")
+		p.lambda(e.Params, e.Body)
+	case *ast.Comprehension:
+		p.comprehension(e)
 	}
+}
+
+// lambda writes a lambda: its names and what it computes.
+func (p *printer) lambda(names []ast.Ident, body ...any) {
+	p.write("(lambda ")
+	for i, name := range names {
+		p.write(choose(i > 0, ", ", ""), keyword.Quote(name.Name))
+	}
+	p.write(": ")
+	p.write(body...)
+	p.write(")")
+}
+
+// comprehension writes a list comprehension as the calls that the parser of
+// DuckDB 2.0.1 makes of it (TransformListComprehensionExpression in
+// src/parser/peg/transformer/transform_expression.cpp): a list_apply, and with a
+// condition one that packs the condition and the value, a list_filter and one
+// that unpacks the value.
+func (p *printer) comprehension(e *ast.Comprehension) {
+	if e.If == nil {
+		p.write("list_apply(", e.List, ", ")
+		p.lambda(e.Params, e.Result)
+		p.write(")")
+		return
+	}
+	p.write("list_apply(list_filter(list_apply(", e.List, ", ")
+	p.lambda(e.Params, `struct_pack("filter" := `, e.If, ", result := ", e.Result, ")")
+	p.write("), (lambda elem: struct_extract(elem, 'filter'))), (lambda elem: struct_extract(elem, 'result')))")
 }
 
 // query writes a query inside an expression as DuckDB 2.0.1 does: SELECT first,

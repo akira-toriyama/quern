@@ -12,8 +12,9 @@
 // column or a table, which type a number has and whether a function exists are
 // the binder's questions. The nodes are the ones that the stages of quern's
 // SQL need so far (select, where, group by, having, order by, limit, unnest as
-// a table of FROM, a query in FROM or in WITH, and a query inside an expression
-// that reads the lists of a row); a later stage adds its own. A call of unnest
+// a table of FROM, a query in FROM or in WITH, a query inside an expression
+// that reads the lists of a row, and a lambda or a list comprehension over the
+// elements of a list); a later stage adds its own. A call of unnest
 // in the select list is a Call like any other.
 //
 // A query that stands inside another one is a Query of its own, with the same
@@ -414,6 +415,22 @@ type Lambda struct {
 	Body   Expr
 }
 
+// Comprehension is a list comprehension, `[x.name for x in labels if x.n > 1]`:
+// Result for each element of List that If is true for, or for each element if If
+// is nil. Params are the names after FOR, the element and then its place in the
+// list, which counts from 1, as those of a Lambda. Result and If may read them,
+// and the columns of the row. The Span holds the brackets.
+type Comprehension struct {
+	Span   diag.Span
+	Result Expr
+	Params []Ident
+	List   Expr
+	If     Expr
+}
+
+// Pos returns the node's span.
+func (n *Comprehension) Pos() diag.Span { return n.Span }
+
 // Pos returns the node's span.
 func (n *Lambda) Pos() diag.Span { return n.Span }
 
@@ -471,22 +488,23 @@ func (n *Cast) Pos() diag.Span { return n.Span }
 // Pos returns the node's span.
 func (n *Call) Pos() diag.Span { return n.Span }
 
-func (*Star) expr()      {}
-func (*ColumnRef) expr() {}
-func (*Field) expr()     {}
-func (*Index) expr()     {}
-func (*Slice) expr()     {}
-func (*InList) expr()    {}
-func (*Literal) expr()   {}
-func (*Unary) expr()     {}
-func (*Binary) expr()    {}
-func (*IsNull) expr()    {}
-func (*In) expr()        {}
-func (*Like) expr()      {}
-func (*IsBool) expr()    {}
-func (*InText) expr()    {}
-func (*EqualsAny) expr() {}
-func (*Cast) expr()      {}
-func (*Call) expr()      {}
-func (*Subquery) expr()  {}
-func (*Lambda) expr()    {}
+func (*Star) expr()          {}
+func (*ColumnRef) expr()     {}
+func (*Field) expr()         {}
+func (*Index) expr()         {}
+func (*Slice) expr()         {}
+func (*InList) expr()        {}
+func (*Literal) expr()       {}
+func (*Unary) expr()         {}
+func (*Binary) expr()        {}
+func (*IsNull) expr()        {}
+func (*In) expr()            {}
+func (*Like) expr()          {}
+func (*IsBool) expr()        {}
+func (*InText) expr()        {}
+func (*EqualsAny) expr()     {}
+func (*Cast) expr()          {}
+func (*Call) expr()          {}
+func (*Subquery) expr()      {}
+func (*Lambda) expr()        {}
+func (*Comprehension) expr() {}

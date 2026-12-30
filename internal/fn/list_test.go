@@ -1,7 +1,10 @@
 package fn
 
 import (
+	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/akira-toriyama/quern/internal/diag"
@@ -250,5 +253,96 @@ func TestListFunctions_keepTheTextOfTheInput(t *testing.T) {
 	}
 	if want := []string{"1e0", "2.50"}; !slices.Equal(got, want) {
 		t.Errorf("list_sort has the texts %q, want %q", got, want)
+	}
+}
+
+// The hidden function of a list comprehension computes the condition for every
+// element, then the value for every element, each with the place of the element
+// in the list, and keeps the values where the condition is true. So a value that
+// fails stops it, also for an element that the condition drops.
+func TestComprehension(t *testing.T) {
+	ints := value.ListOf(value.BigIntType)
+	impl, err := Comprehension.Bind([]Operand{column(ints), computed(value.BigIntType), text("x")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := impl.Result.String(), "VARCHAR[]"; got != want {
+		t.Errorf("the result is a %s, want %s", got, want)
+	}
+	if got := impl.Params; len(got) != 3 || got[1].Kind != value.KindBoolean || got[2].Kind != value.KindVarchar {
+		t.Errorf("the parameters are %v, want the list, a BOOLEAN and a VARCHAR", got)
+	}
+
+	list := value.List([]value.Value{value.BigInt(5), value.BigInt(6), value.BigInt(7), value.BigInt(8)})
+	var calls []string
+	cond := func(elem value.Value, place int64) (value.Value, error) {
+		calls = append(calls, fmt.Sprintf("if %d@%d", elem.Int64(), place))
+		if elem.Int64() == 7 {
+			return value.Null, nil
+		}
+		return value.Boolean(elem.Int64() != 6), nil
+	}
+	val := func(elem value.Value, place int64) (value.Value, error) {
+		calls = append(calls, fmt.Sprintf("value %d@%d", elem.Int64(), place))
+		return value.BigInt(elem.Int64() * place), nil
+	}
+	got, err := impl.Each(list, cond, val)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 6 is dropped by a false and 7 by a NULL. 8 keeps the place 4 that it has in
+	// the list.
+	if kept := got.Elems(); len(kept) != 2 || kept[0].Int64() != 5 || kept[1].Int64() != 32 {
+		t.Errorf("the result is %v, want [5, 32]", kept)
+	}
+	want := "if 5@1, if 6@2, if 7@3, if 8@4, value 5@1, value 6@2, value 7@3, value 8@4"
+	if got := strings.Join(calls, ", "); got != want {
+		t.Errorf("the lambdas ran as %s, want %s", got, want)
+	}
+
+	stop := errors.New("stop")
+	_, err = impl.Each(list, cond, func(elem value.Value, _ int64) (value.Value, error) {
+		if elem.Int64() == 6 {
+			return value.Null, stop
+		}
+		return elem, nil
+	})
+	if !errors.Is(err, stop) {
+		t.Errorf("a value that fails for an element that the condition drops: the error is %v, want the one of the value", err)
+	}
+	if _, err = impl.Each(list, func(value.Value, int64) (value.Value, error) { return value.Null, stop }, val); !errors.Is(err, stop) {
+		t.Errorf("a condition that fails: the error is %v, want the one of the condition", err)
+	}
+
+	if got, err := impl.Each(value.Null, cond, val); err != nil || !got.IsNull() {
+		t.Errorf("a NULL list gives %v, %v, want NULL", got, err)
+	}
+	if got, err := impl.Each(value.List(nil), cond, val); err != nil || got.IsNull() || len(got.Elems()) != 0 {
+		t.Errorf("an empty list gives %v, %v, want []", got, err)
+	}
+
+	// A NULL instead of the list, and a column that is null in every row.
+	null, err := Comprehension.Bind([]Operand{column(value.NullType), computed(value.BooleanType), computed(value.BigIntType)})
+	if err != nil || !null.Null || len(null.Params) != 3 {
+		t.Fatalf("a list that is null in every row: %+v, %v, want an Impl that is NULL", null, err)
+	}
+	if got, err := null.Each(value.Null, cond, val); err != nil || !got.IsNull() {
+		t.Errorf("a list that is null in every row gives %v, %v, want NULL", got, err)
+	}
+
+	for _, c := range []struct {
+		args []Operand
+		want string
+	}{
+		{[]Operand{column(value.BigIntType)}, "a list comprehension does not take (BIGINT): it takes a list after IN, as in [x.name for x in labels if x.n > 1]"},
+		{[]Operand{column(value.VarcharType), computed(value.BooleanType), computed(value.BigIntType)}, "a list comprehension does not take (VARCHAR): it takes a list after IN, as in [x.name for x in labels if x.n > 1]"},
+		{[]Operand{column(ints), computed(value.BooleanType)}, "a list comprehension does not take (BIGINT[], BOOLEAN): it takes a list after IN, as in [x.name for x in labels if x.n > 1]"},
+	} {
+		if _, err := Comprehension.Bind(c.args); err == nil || err.Error() != c.want {
+			t.Errorf("Bind(%v): the error is %v, want %s", c.args, err, c.want)
+		}
+	}
+	if _, ok := Builtins().Lookup(Comprehension.Name); ok {
+		t.Errorf("the table has a function %q, which a query could call", Comprehension.Name)
 	}
 }

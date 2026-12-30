@@ -283,7 +283,7 @@ func isWordByte(c byte) bool {
 func (b *binder) operandText(e ast.Expr) string {
 	text := textOf(b.sql, e.Pos())
 	switch e.(type) {
-	case *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Slice, *ast.Call, *ast.Cast, *ast.Literal:
+	case *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Slice, *ast.Call, *ast.Cast, *ast.Literal, *ast.Comprehension:
 		return text
 	}
 	return "(" + text + ")"

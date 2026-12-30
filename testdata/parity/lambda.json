@@ -716,5 +716,1005 @@
     ],
     "sql": "select id, list_reduce(sizes, lambda a, b: a) as r from stdin where id = 1",
     "expect": "unsupported"
+  },
+  {
+    "name": "comprehension",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x for x in sizes] as r, [l.name for l in labels] as n from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-with-a-condition",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x for x in sizes if x > 0] as r, [l.name for l in labels if l.n > 1 and l.name = 'web'] as n from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-of-a-computed-value",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x > 0 for x in sizes if x is not null] as r, [upper(l.name) for l in labels if l.name like 'w%'] as n from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-place-in-the-list",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [i for x, i in sizes] as r, [x for x, i in sizes if i > 1] as f from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-place-of-what-is-kept",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [i for x, i in sizes if x > 0] as r, [i = 1 for l, i in labels if l.n > 1] as q from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-column-of-the-row",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x for x in sizes if x >= id] as r, [id for x in sizes if x >= stdin.id] as q from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-in-where",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id from stdin where len([l for l in labels if l.name = 'bug']) > 0",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-in-where-with-list-contains",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id from stdin where list_contains([l.name for l in labels], 'web')",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-in-order-by",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id from stdin order by len([x for x in sizes if x > 0]) desc, id",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-in-group-by",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select len([x for x in sizes if x > 0]) as n, count(*) as c from stdin group by len([x for x in sizes if x > 0]) order by n",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-in-group-by-with-other-letters",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [X for x in Sizes if x > 0] as r, count(*) as c from stdin group by [x for X in sizes if X > 0]",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-in-group-by-all",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [l.n for l in labels if l.n > 1], count(*) as c from stdin group by all",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-in-group-by-with-another-name",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [x for x in sizes if x > 0] as r, count(*) as c from stdin group by [y for y in sizes if y > 0]",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comprehension-in-group-by-as-a-lambda",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [x for x in sizes] as r, count(*) as c from stdin group by list_transform(sizes, lambda x: x)",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comprehension-in-having",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id from stdin group by id having len([x for x in any_value(sizes) if x > 0]) > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-in-an-aggregate",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select sum(len([x for x in sizes if x > 0])) as n from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-aggregate-in-it",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [x for x in any_value(sizes) if x > min(id)] as r from stdin where id = 1",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-indexed",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x for x in sizes if x > 0][1] as r, ([l.name for l in labels])[2] as n from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-after-in",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, 2 in [x for x in sizes if x > 0] as i, 'web' not in [l.name for l in labels] as n, 5 = any([x for x in sizes]) as a from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-after-in-column-label",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select 2 in [x for x in sizes], 'web' not in [l.name for l in labels if l.n > 1] from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-sorted",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_sort([l.n for l in labels], 'desc') as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-opened",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, u from stdin, unnest([l.name for l in labels if l.n > 1]) as t(u) order by id, u",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-name-of-a-column",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [id for id in sizes] as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-name-in-any-case",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x for \"X\" in sizes if X > 0] as r, [E for e in sizes] as q from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-name-in-single-quotes",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [e for 'e' in sizes] as r, [e for 'e', 'i' in sizes if i > 1] as q from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-comma-after-the-names",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [i for x, i, in sizes] as r, [between for between, in sizes if between > 0] as f from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-column-label",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [e for e in sizes], [L.name for L , I in Labels], [\"an e\" for \"an e\" in sizes] from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-column-label-with-a-condition",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [e for e in sizes if e > 1], [i for E, \"i\" in Sizes if not E = 2 and i in (1, 2)], [t for t in tags if t like 'w%' or true] from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-column-label-of-what-holds-it",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select len([e for e in sizes]), [e for e in sizes if e > 0][1], [[f for f in sizes if f >= e] for e in sizes] from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-dotted-name-of-a-column-in-select",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x.name for x in labels] as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-dotted-name-of-a-column-in-the-condition",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x.name for x in labels if x.n > 1] as r from stdin",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "comprehension-dotted-name-of-a-column-in-where",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id from stdin where list_contains([x.name for x in labels if x.n > 1], 'web')",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-dotted-name-of-a-column-in-order-by",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id from stdin where id < 3 order by len([x for x in labels if x.name = 'bug']), id",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-dotted-name-of-a-column-in-from",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, u from stdin, unnest([x.name for x in labels if x.n > 1]) as t(u) order by id, u",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-dotted-name-of-the-table-in-select",
+    "input": [
+      {"id": 1, "labels": [{"id": 10}, {"id": 20}], "tags": ["a"]},
+      {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
+    ],
+    "sql": "select id, [stdin.id for stdin in labels] as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-dotted-name-of-the-table-in-where",
+    "input": [
+      {"id": 1, "labels": [{"id": 10}, {"id": 20}], "tags": ["a"]},
+      {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
+    ],
+    "sql": "select id from stdin as x where list_contains([x.id for x in labels], 1)",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-dotted-name-of-the-table-in-from",
+    "input": [
+      {"id": 1, "labels": [{"id": 10}, {"id": 20}], "tags": ["a"]},
+      {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
+    ],
+    "sql": "select id, u from stdin as x, unnest([x.id for x in labels]) as t(u) order by id, u",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-field-of-a-name-in-parentheses",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [(x).name for x in labels if (x).n > 1] as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-in-a-comprehension",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [[s for s in sizes if s >= l.n] for l in labels] as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-in-a-comprehension-same-name",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [[l for l in sizes] for l in labels] as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-and-a-lambda",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(labels, lambda l: [s for s in sizes if s >= l.n]) as r, [list_filter(sizes, lambda s: s >= l.n) for l in labels if l.n > 1] as q from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-over-a-comprehension",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x for x in [l.n for l in labels if l.name = 'web'] if x > 2] as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-over-a-query-in-from",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [len(r) for x in sizes] as q from (select id, sizes, [y for y in sizes if y > 0] as r from stdin)",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-null-instead-of-the-list",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x for x in null if x > 1] as r, [e.a for e in null] as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-list-null-in-every-row",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x for x in closed if x > 1] as r, [e.a for e in closed] as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-list-empty-in-every-row",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x for x in none if x = 'web'] as r, [x.name for x in none] as t, [x for x in none if x > 1] as u from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-mixed-elements-not-null",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x for x in mixed if x is not null] as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-mixed-elements-equal-to-a-text",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x for x in mixed if x = '10'] as r from stdin",
+    "expect": "differs: D-013",
+    "returns": {"columns": ["id", "r"], "rows": [[1, ["10"]], [2, []], [3, null]]}
+  },
+  {
+    "name": "comprehension-null-elements",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x is null for x in sizes] as r, [x for x in sizes if x is null] as f from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-condition-of-a-number",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x for x in sizes if x] as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-condition-of-a-text",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x for x in tags if x] as r from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "comprehension-condition-null",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x for x in sizes if null] as r, [null for x in sizes] as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-condition-that-is-one-value",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x for x in sizes if true] as r, [x for x in sizes if 1] as q, [x for x in sizes if false] as f from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-cast",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x::varchar for x in sizes] as r, [try_cast(x as integer) for x in tags] as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-cast-that-fails",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x::integer for x in tags] as r from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id, [c::integer for c in codes if c in ('7', '8')] as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-by-its-place",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id, [c::integer for c, i in codes if i = 2 or c = '8'] as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-and-its-place",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id, [c::integer = i for c, i in codes if c in ('7', '8')] as r from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-and-its-place-further-in",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id, [[c::integer for d in codes if i = 2] for c, i in codes if c in ('7', '8')] as r from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-and-another-place",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id, [[c::integer for d, j in codes if j = 2] for c, i in codes if c in ('7', '8')] as r from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-and-a-lambda",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id, [len(list_filter(codes, lambda d: true)) = c::integer for c, i in codes if c in ('7', '8')] as r from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-and-a-comprehension",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id, [len([d for d in codes]) = c::integer for c, i in codes if c in ('7', '8')] as r from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-and-a-lambda-without-the-place",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id, [len(list_filter(codes, lambda d: true)) = c::integer for c in codes if c in ('7', '8')] as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-and-a-lambda-in-the-condition",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id, [c::integer for c, i in codes if c in ('7', '8') and len(list_filter(codes, lambda d: true)) > 0] as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-in-a-comprehension",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id, [[d::integer for d in codes if d in ('7', '8')] for c in codes] as r from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-in-a-condition",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id, [c for c in codes if len([d::integer for d in codes if d in ('7', '8')]) > 0] as r from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-in-a-lambda",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id, list_transform(codes, lambda c: [d::integer for d in codes if d in ('7', '8')]) as r from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-in-the-list-of-another",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id, [x for x in [d::integer for d in codes if d in ('7', '8')] if x > 7] as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-kept-in-a-comprehension",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id, [[c::integer for d in codes if false] for c in codes if c in ('7', '8')] as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-in-where",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id from stdin where len([d::integer for d in codes if d in ('7', '8')]) > 0",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-in-order-by",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id from stdin order by len([d::integer for d in codes if d = '7']), id",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-in-group-by",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select len([d::integer for d in codes if d in ('7', '8')]) as n, count(*) as c from stdin group by all",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-in-an-aggregate",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select max(len([d::integer for d in codes if d in ('7', '8')])) as n from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-in-from",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id, u from stdin, unnest([d::integer for d in codes if d in ('7', '8')]) as t(u) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-cast-of-what-is-left-out-in-a-query-in-from",
+    "input": [
+      {"id": 1, "codes": ["a", "7", "b"]},
+      {"id": 2, "codes": ["8"]}
+    ],
+    "sql": "select id, r from (select id, [d::integer for d in codes if d in ('7', '8')] as r from stdin)",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-default-for-a-date",
+    "input": [
+      {"id": 1, "steps": [{"due": "2026-12-20", "n": 1}, {"due": null, "n": 2}]},
+      {"id": 2, "steps": [{"due": "2026-12-28", "n": 3}]}
+    ],
+    "sql": "select id, [coalesce(s.due, '-') for s in steps] as r from stdin",
+    "expect": "differs: D-022",
+    "duckdb": "select id, [coalesce(s.due::varchar, '-') for s in steps] as r from stdin"
+  },
+  {
+    "name": "comprehension-default-for-a-date-with-a-condition",
+    "input": [
+      {"id": 1, "steps": [{"due": "2026-12-20", "n": 1}, {"due": null, "n": 2}]},
+      {"id": 2, "steps": [{"due": "2026-12-28", "n": 3}]}
+    ],
+    "sql": "select id, [coalesce(s.due, '-') for s in steps if s.n > 1] as r from stdin",
+    "expect": "differs: D-022",
+    "duckdb": "select id, [coalesce(s.due::varchar, '-') for s in steps if s.n > 1] as r from stdin"
+  },
+  {
+    "name": "comprehension-default-for-a-date-of-a-computed-list",
+    "input": [
+      {"id": 1, "steps": [{"due": "2026-12-20", "n": 1}, {"due": null, "n": 2}]},
+      {"id": 2, "steps": [{"due": "2026-12-28", "n": 3}]}
+    ],
+    "sql": "select id, [coalesce(t.due, '-') for t in [s for s in steps if s.n > 1]] as r from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "comprehension-three-names",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [x for x, i, j in sizes if i > 1] from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comprehension-one-name-twice",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [x for x, X in sizes] from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comprehension-two-loops",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [x for x in sizes for y in sizes] from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comprehension-where-for-if",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [x for x in sizes where x > 1] from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comprehension-two-values",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [x, 1 for x in sizes] from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comprehension-no-value",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [for x in sizes] from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comprehension-no-name",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [x for in sizes] from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comprehension-no-in",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [x for x sizes] from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comprehension-no-condition",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [x for x in sizes if] from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comprehension-name-that-is-a-keyword",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [x for select in sizes] from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comprehension-not-closed",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [x for x in sizes from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comprehension-not-a-list",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [x for x in id if x > 1] from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "comprehension-not-a-list-but-an-object",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [e for e in x] from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "comprehension-not-a-list-but-a-text",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [e for e in 'web'] from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "comprehension-query-in-it",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [x for x in sizes if exists (select 1 from unnest(sizes) as t(u) where u = x)] from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comprehension-unnest-in-it",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [unnest(sizes) for x in sizes] from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comprehension-aggregate-of-a-name",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [x for x in any_value(sizes) if x >= sum(x)] from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comprehension-unknown-field-of-an-element",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [l.nosuch for l in labels] from stdin",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "comprehension-unknown-column",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [x for x in closed if nosuch > 1] from stdin",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "comprehension-over-a-list-that-is-written",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [x for x in [1, 2] if x > 1] as r from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "comprehension-of-a-list-that-is-written",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, [[x, 1] for x in sizes] as r from stdin",
+    "expect": "unsupported"
   }
 ]

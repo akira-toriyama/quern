@@ -459,67 +459,6 @@ func (p *parser) closes(open int) int {
 	return open
 }
 
-// listLiteral is the error for a list or a list comprehension, which starts at t.
-func (p *parser) listLiteral(t token) *diag.Error {
-	end := p.closes(p.at)
-	if end == p.at {
-		return cannot(t.span, "make a list ([…])", makeList)
-	}
-	depth, loop := 0, -1
-	for i := p.at + 1; i < end; i++ {
-		switch u := p.tokens[i]; {
-		case u.isOp("("), u.isOp("["):
-			depth++
-		case u.isOp(")"), u.isOp("]"):
-			depth--
-		case depth == 0 && u.is("for") && loop < 0:
-			loop = i
-		}
-	}
-	if loop < 0 {
-		return cannot(t.span, "make a list ([…])", makeList)
-	}
-	err := cannot(t.span, "run an expression for each element of a list ([… for … in …])", eachElement)
-	err.Hint = p.keyOfEach(t, loop, end)
-	return err
-}
-
-// keyOfEach returns the query with `[x.name for x in labels]` as a JSON function,
-// or "". loop and end are the indexes of its FOR and its closing bracket. The
-// function gives texts, so it has the same answer only where the list is searched
-// for a text.
-func (p *parser) keyOfEach(t token, loop, end int) string {
-	at := func(i int) token { return p.tokens[max(0, min(i, len(p.tokens)-1))] }
-	name := p.at + 1
-	if !isColumn(at(name)) || !strings.EqualFold(at(loop+1).text, at(name).text) || !at(loop+2).is("in") {
-		return ""
-	}
-	path := "$[*]"
-	for i := name + 1; i < loop; i += 2 {
-		if !at(i).isOp(".") || !at(i+1).isName() {
-			return ""
-		}
-		step, ok := jsonPath(&ast.Literal{Kind: ast.LiteralString, Text: at(i + 1).text})
-		if !ok {
-			return ""
-		}
-		path += step
-	}
-	for i := loop + 3; i < end; i++ {
-		if at(i).is("if") {
-			return ""
-		}
-	}
-	before, after := at(p.at-2), at(end+1)
-	contains := (before.is("list_contains") || before.is("array_contains") || before.is("list_has") || before.is("array_has")) &&
-		after.isOp(",") && at(end+2).kind == tokString && at(end+3).isOp(")")
-	anyOf := before.is("any") && after.isOp(")") && at(p.at-3).isOp("=") && at(p.at-4).kind == tokString
-	if !contains && !anyOf || path == "$[*]" {
-		return ""
-	}
-	return p.rewrite(t.span.Cover(at(end).span), "json_extract_string("+p.text(loop+3, end)+", "+quoteString(path)+")")
-}
-
 // unescaped returns the text of a string with escapes, and false if one of them
 // is not a letter.
 func unescaped(text string) (string, bool) {

@@ -202,6 +202,65 @@ func TestStrptimeHint_correctsWhatTheQueryWroteAgain(t *testing.T) {
 	}
 }
 
+// A list comprehension is a call with a lambda to the hint. Its condition and
+// its value are two lambdas, and the element of one is the element of the other
+// only where the value is computed for every element: there the value that stops
+// the condition stops the value too, and the hint corrects both. Where the value
+// is computed for the elements that the condition keeps, the hint leaves it. The
+// query of the hint runs.
+func TestHint_inAListComprehension(t *testing.T) {
+	for _, c := range []struct{ rows, sql, hint string }{
+		{`[{"l":["1"]},{"l":["x"]}]`,
+			"select [x::int for x in l] as a from stdin",
+			"select [try_cast(x as integer) for x in l] as a from stdin"},
+		{`[{"l":["1"]},{"l":["x"]}]`,
+			"select [x::int for x in l if x <> ''] as a from stdin",
+			"select [try_cast(x as integer) for x in l if x <> ''] as a from stdin"},
+		// The value is not computed for an element that the condition drops.
+		{`[{"l":["1"]},{"l":["x"]}]`,
+			"select [x::int for x in l if x::int > 0] as a from stdin",
+			"select [x::int for x in l if try_cast(x as integer) > 0] as a from stdin"},
+		{`[{"l":["1"]},{"l":["x"]}]`,
+			"select [x::int for x, i in l if x::int > 0 and i > 0] as a from stdin",
+			"select [x::int for x, i in l if try_cast(x as integer) > 0 and i > 0] as a from stdin"},
+		// It is computed for every element.
+		{`[{"l":["1"]},{"l":["x"]}]`,
+			"select [x::int = i for x, i in l if x::int > 0] as a from stdin",
+			"select [try_cast(x as integer) = i for x, i in l if try_cast(x as integer) > 0] as a from stdin"},
+		{`[{"l":["1"]},{"l":["x"]}]`,
+			"select [[x::int for x in l if x::int > 0] for y in l] as a from stdin",
+			"select [[try_cast(x as integer) for x in l if try_cast(x as integer) > 0] for y in l] as a from stdin"},
+		{`[{"l":["1"]},{"l":["x"]}]`,
+			"select list_transform(l, lambda y: [x::int for x in l if x::int > 0 and y <> '']) as a from stdin",
+			"select list_transform(l, lambda y: [try_cast(x as integer) for x in l if try_cast(x as integer) > 0 and y <> '']) as a from stdin"},
+		// A value of the row, in the comprehension and outside.
+		{`[{"t":"1","l":[1]},{"t":"x","l":[2]}]`,
+			"select [x for x in l if x = t::int] as a, [t::int for x in l] as b, t::int as c from stdin",
+			"select [x for x in l if x = try_cast(t as integer)] as a, [try_cast(t as integer) for x in l] as b, try_cast(t as integer) as c from stdin"},
+		// The name after FOR is no column.
+		{`[{"t":"1","l":["1"]},{"t":"x","l":["2"]}]`,
+			"select t::int as b, [t::int for t in l if t::int = 1] as a from stdin",
+			"select try_cast(t as integer) as b, [t::int for t in l if t::int = 1] as a from stdin"},
+		// Nor the element of another list.
+		{`[{"l":["1"],"m":["1"]},{"l":["x"],"m":["2"]}]`,
+			"select [x::int = i for x, i in l if x::int > 0] as a, [x::int = i for x, i in m if x::int > 0] as b from stdin",
+			"select [try_cast(x as integer) = i for x, i in l if try_cast(x as integer) > 0] as a, [x::int = i for x, i in m if x::int > 0] as b from stdin"},
+	} {
+		_, err := quern.Run(strings.NewReader(c.rows), c.sql, quern.Options{})
+		failed, ok := errors.AsType[*quern.Error](err)
+		if !ok || failed.Kind != diag.Conversion {
+			t.Errorf("%s: %v, want an error that a value does not convert", c.sql, err)
+			continue
+		}
+		if failed.Hint != c.hint {
+			t.Errorf("%s\n got hint %s\nwant hint %s", c.sql, failed.Hint, c.hint)
+		}
+		if _, err := quern.Run(strings.NewReader(c.rows), failed.Hint, quern.Options{}); err != nil {
+			t.Errorf("%s\n    the hint stops: %s: %v", c.sql, failed.Hint, err)
+		}
+	}
+}
+
 // A call with a lambda holds values of the row in its lists and in the body of
 // the lambda, and the hint corrects each place there that holds the value that
 // stops, as it does outside. The element of the list is another value, though:

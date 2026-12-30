@@ -550,7 +550,7 @@ type Subquery struct {
 }
 
 // Lambda is the expression that a call computes for each element of a list, as
-// the last argument of that call (fn.Impl.Each): `lambda x: x.a = 1` in
+// an argument after the list of that call (fn.Impl.Each): `lambda x: x.a = 1` in
 // list_filter(items, lambda x: x.a = 1). Body reads the row that the call reads,
 // and the element and its place in the list as a Param. Its type is that of
 // Body. It has no value for a row by itself.
