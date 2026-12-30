@@ -111,6 +111,10 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。動く SQL の�
   tag は手で push しない: tag は publish のときに GitHub が作り、tag だけでは file が作られない。
   確かめ方と publish の手順の正本は、hub の
   [docs/go-release.md](https://github.com/akira-toriyama/.github/blob/main/docs/go-release.md)。
+- 機能（`^`）の commit を含む draft は、段の計画どおりに、その段の release としてだけ publish する。段と、段ごとの
+  版は [docs/design.md](docs/design.md#the-range-of-sql) にある。版を上げる commit が fix（`~`）だけの draft は、
+  誰が publish してもよい。
+- v1.0.0（`%` の commit が draft をそこへ上げる）は、持ち主の明示の指示があるまで publish しない。
 - 本体の依存は 0 を保つ（cgo も使わない）。`go.mod` に `require` を足さない。
 - error は stderr に、payload だけを stdout に出す。
 - テストは stdlib だけで書く（testify も `t.Parallel()` も使わない）。
