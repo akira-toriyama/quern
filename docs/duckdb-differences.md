@@ -1563,11 +1563,10 @@ quern   [{"id":"b","d":93.853715645}]
   the outer query reads its value, as `max(late)`. It looks for a second row of the query inside only in the rows that
   the side keeps too. quern computes the query inside only for those rows.
 - A query inside the select list of a query in `from` or of `with`, where a later item of that select list has a query
-  inside too, as `n` in `(select e from unnest(marks) as s(e) where e::int > 0) as n, (select e from unnest(marks) as
-  s(e)) as m`. DuckDB computes the `from` and the `where` of every such query but the last for every row of that query,
-  before the outer `where`, so a row that the outer `where` drops stops it, and so does a second row of the query
-  inside there. quern computes each of them for the rows that the outer `where` keeps, as DuckDB computes the last one
-  (measured with two and three of them).
+  inside too, as `n` before `m` in the example with `marks` below. DuckDB computes the `from` and the `where` of every
+  such query but the last for every row of that query, before the outer `where`, so a row that the outer `where` drops
+  stops it, and so does a second row of the query inside there. quern computes each of them for the rows that the outer
+  `where` keeps, as DuckDB computes the last one (measured with two and three of them).
 - A `limit` of 8192 or more without `offset`. DuckDB computes the select list for blocks of 2,048 rows until it has the
   last row that it needs, so a row after that one in the same block stops it. quern gives the rows that the `limit`
   keeps. With an `offset` it is the other way round (stop): DuckDB computes the rows that `offset` skips and the block
