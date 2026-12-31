@@ -286,12 +286,12 @@ func (n *Unnest) Columns() []value.Field {
 
 // ElementType returns the type of the elements of a list of the type list, which
 // an Unnest makes rows of. It is "NULL" for a list that is not a LIST: one of the
-// type "NULL", which no row has a value for.
+// type "NULL", which no row has a value for (value.NullIn).
 func ElementType(list value.Type) value.Type {
 	if list.Kind == value.KindList && list.Elem != nil {
 		return *list.Elem
 	}
-	return value.NullType
+	return value.NullIn(list)
 }
 
 // Columns returns the input's columns: a filter changes no column.

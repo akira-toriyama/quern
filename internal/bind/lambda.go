@@ -460,10 +460,7 @@ type eachElement struct {
 // elements of each.list: the lambda of a call, or the parts of a list
 // comprehension. Each comes back as a plan.Lambda.
 func (b *binder) bodies(each eachElement, lambdas ...*ast.Lambda) ([]*plan.Lambda, error) {
-	scope := &lambdaScope{names: lambdas[0].Params, elem: value.NullType, comprehension: each.comprehension}
-	if t := each.list.Type(); t.Kind == value.KindList && t.Elem != nil {
-		scope.elem = *t.Elem
-	}
+	scope := &lambdaScope{names: lambdas[0].Params, elem: plan.ElementType(each.list.Type()), comprehension: each.comprehension}
 	out := make([]*plan.Lambda, len(lambdas))
 	depth := len(b.lambdas)
 	for i, lambda := range lambdas {

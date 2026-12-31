@@ -1,5 +1,5 @@
 [
-  {"id": 1, "port": "8080", "host": "alpha", "zone": "al", "day": "2026-12-16", "seen": "2026-12-16 09:00:00", "clock": "09:00:00", "tags": ["b", "a"], "note": "a", "notes": ["a", 1], "extra": {"x": 1}, "gone": null, "refs": [], "meta": {}, "owner": {"name": "kim", "team": null}},
-  {"id": 2, "port": "web", "host": "beta", "zone": "zz", "day": "2025-01-05", "seen": "2025-01-05 10:11:12", "clock": "10:11:12", "tags": ["z"], "note": 2.5, "notes": [true], "extra": "t", "gone": null, "refs": [], "meta": {}, "owner": {"name": "lee", "team": null}},
-  {"id": 3, "port": "443", "host": "alto", "zone": "al", "day": "2026-12-17", "seen": "2026-12-17 09:00:00", "clock": "09:30:00", "tags": ["a", "c"], "note": null, "notes": [], "extra": null, "gone": null, "refs": [], "meta": {}, "owner": {"name": "kim", "team": null}}
+  {"id": 1, "port": "8080", "host": "alpha", "zone": "al", "day": "2026-12-16", "seen": "2026-12-16 09:00:00", "clock": "09:00:00", "tags": ["b", "a"], "note": "a", "notes": ["a", 1], "extra": {"x": 1}, "gone": null, "refs": [], "meta": {}, "owner": {"name": "kim", "team": null, "info": {}}, "nones": [null], "maybe": null},
+  {"id": 2, "port": "web", "host": "beta", "zone": "zz", "day": "2025-01-05", "seen": "2025-01-05 10:11:12", "clock": "10:11:12", "tags": ["z"], "note": 2.5, "notes": [true], "extra": "t", "gone": null, "refs": [], "meta": {}, "owner": {"name": "lee", "team": null, "info": {}}, "nones": [null, null], "maybe": {}},
+  {"id": 3, "port": "443", "host": "alto", "zone": "al", "day": "2026-12-17", "seen": "2026-12-17 09:00:00", "clock": "09:30:00", "tags": ["a", "c"], "note": null, "notes": [], "extra": null, "gone": null, "refs": [], "meta": {}, "owner": {"name": "kim", "team": null, "info": {}}, "nones": [], "maybe": null}
 ]

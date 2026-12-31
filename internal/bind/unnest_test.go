@@ -17,7 +17,7 @@ var shop = stdin(
 	field("steps", value.ListOf(value.StructOf(field("text", value.VarcharType), field("tags", value.ListOf(value.VarcharType))))),
 	field("grid", value.ListOf(value.ListOf(value.BigIntType))),
 	field("meta", value.StructOf(field("labels", value.ListOf(value.VarcharType)), field("k", value.BigIntType))),
-	field("closed", value.NullType),
+	field("closed", nullType),
 	field("none", value.ListOf(value.NullType)),
 	field("mix", mixed()),
 	field("u", value.StructOf(field("k", value.BigIntType))),

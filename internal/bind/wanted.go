@@ -443,10 +443,16 @@ const (
 // is a type of an extension, of whose conversions DuckDB knows nothing, and it
 // converts such a value before it compares it or gives it to a function. That is
 // a JSON of quern, and also a place where an object has no key or a list no
-// element in any row, which quern has as a NULL. A place that is null in every
-// row is a NULL in DuckDB too, and nothing fails that reads it; but the type of
-// quern does not tell the two apart, so both count as one that can fail. What
+// element in any row, and a place in either, which quern has as a NULL. What
 // reads such a value without a conversion cannot fail (asItIs).
+//
+// A place that is null in every row is a "NULL" in DuckDB too, and what reads
+// it fails only as it would for any other value: a comparison with it, a cast
+// of it and a function of it go through a select list (measured), but for a
+// conversion that DuckDB counts as failing whatever the value is (nullFails).
+// The type says which of the two a NULL is (value.Type.NullInDuckDB, maybeJSON).
+// One without the mark counts as the JSON, also where the query made it and
+// DuckDB knows better.
 //
 // A function is asked of its call as the query has it: DuckDB decides most of
 // them from the arguments, before it runs the query and so before it puts an
@@ -461,7 +467,7 @@ func canFail(e plan.Expr) bool {
 	if foldable(e) {
 		return false
 	}
-	if hasKind(t, value.KindNull) {
+	if maybeJSON(t) {
 		return true
 	}
 	fails := false
@@ -481,9 +487,12 @@ func canFail(e plan.Expr) bool {
 		if x := prefixOf(e); x != nil {
 			return canFail(x)
 		}
+		if e.Op != plan.Distinct && e.Op != plan.NotDistinct && besideNullConstant(e.Left, e.Right) {
+			return false
+		}
 		return e.Mixed || operands()
 	case *plan.In:
-		return e.Mixed || operands()
+		return e.Mixed && !besideNull(e) || operands()
 	case *plan.IsNull:
 		return !asItIs(e.X) && operands()
 	case *plan.Logic, *plan.Not, *plan.IsBool, *plan.Field:
@@ -500,12 +509,79 @@ func canFail(e plan.Expr) bool {
 		}
 		return true
 	case *plan.Like:
+		if e.Escape == nil && besideNullConstant(e.X, e.Pattern) {
+			return false
+		}
 		return e.Escape != nil || operands()
 	case *plan.Call:
 		return !looksAt(e) && (callFails(e) || operands())
 	}
 	// A slice, `= any`, a query inside, a lambda.
 	return true
+}
+
+// besideNullConstant reports whether one of a and b is a NULL constant, and the
+// other a place that quern has as NULL in every row (neverAValue). DuckDB 2.0.1
+// has a comparison with a NULL constant, and a LIKE with one, as a NULL before
+// it reads a row, whatever the other side is (measured, also below a LIMIT; not
+// IS DISTINCT FROM, nor IN). quern computes the other side, so this holds only
+// for a side that it reads without a conversion: a place in an object without a
+// key, which DuckDB would convert in each row, and never does here.
+func besideNullConstant(a, b plan.Expr) bool {
+	null := func(x plan.Expr) bool {
+		c, ok := x.(*plan.Const)
+		return ok && c.Value.IsNull()
+	}
+	return null(a) && neverAValue(b) || null(b) && neverAValue(a)
+}
+
+// neverAValue reports whether quern has e as NULL in every row, and reads it
+// without a conversion that can fail: a column, a field or an element, of the
+// type NULL, also under a conversion that the binder put around it.
+func neverAValue(e plan.Expr) bool {
+	if cast, ok := e.(*plan.Cast); ok && cast.Implicit {
+		e = cast.X
+	}
+	if e.Type().Kind != value.KindNull {
+		return false
+	}
+	for {
+		switch x := e.(type) {
+		case *plan.Column:
+			return true
+		case *plan.Field:
+			e = x.X
+		case *plan.Element:
+			if canFail(x.Index) {
+				return false
+			}
+			e = x.X
+		default:
+			return false
+		}
+	}
+}
+
+// besideNull reports whether the IN e, which has no one type for its sides
+// (plan.In, Mixed), has none only because its first operand is a "NULL" in
+// DuckDB (value.Type.NullInDuckDB), and cannot fail for it. DuckDB converts that
+// NULL to the type of the entries, and e can fail only where that conversion
+// counts as one that can (nullFails), or where the entries do not come to one
+// type without a conversion that can: `closed in (1, 'x')` reads 'x' as a number
+// in DuckDB (D-010).
+func besideNull(e *plan.In) bool {
+	if t := e.X.Type(); t.Kind != value.KindNull || !t.NullInDuckDB || len(e.List) == 0 {
+		return false
+	}
+	common := e.List[0].Type()
+	for _, entry := range e.List[1:] {
+		var ok bool
+		if common, ok = value.MixType(common, entry.Type()); !ok {
+			return false
+		}
+	}
+	return !nullFails(common) &&
+		!slices.ContainsFunc(e.List, func(entry plan.Expr) bool { return castFails(entry.Type(), common, false) })
 }
 
 // asItIs reports whether e reads a value of the row without a conversion: a
@@ -571,6 +647,15 @@ func callFails(e *plan.Call) bool {
 		return false
 	case "regexp_matches":
 		return len(e.Args) != 2 || !plainPattern(e.Args[1])
+	case "list_contains":
+		// Not of a "NULL" that a row gives in the place of the list: DuckDB
+		// converts it to a LIST, which counts as a conversion that can fail
+		// (nullFails).
+		if len(e.Args) == 0 {
+			return false
+		}
+		_, constant := e.Args[0].(*plan.Const)
+		return !constant && e.Args[0].Type().Kind == value.KindNull
 	}
 	if kinds, ok := timeParts[name]; ok {
 		return len(e.Args) != 1 || !slices.Contains(kinds, e.Args[0].Type().Kind)
@@ -683,13 +768,41 @@ func hasPrefixTest(e plan.Expr) bool {
 // hasKind reports whether t is of the kind k, or a LIST or a MAP of such a type.
 // A STRUCT with such a field is not one: its other fields are read as they are.
 func hasKind(t value.Type, k value.Kind) bool {
-	switch t.Kind {
-	case k:
+	return hasType(t, func(t value.Type) bool { return t.Kind == k })
+}
+
+// maybeJSON reports whether t is a NULL that DuckDB may have as a JSON, or a
+// LIST or a MAP of one: a NULL without the mark of a "NULL" in DuckDB
+// (value.Type.NullInDuckDB).
+func maybeJSON(t value.Type) bool {
+	return hasType(t, func(t value.Type) bool { return t.Kind == value.KindNull && !t.NullInDuckDB })
+}
+
+// hasType reports whether is holds for t, or for what a LIST or a MAP of the
+// type t holds.
+func hasType(t value.Type, is func(value.Type) bool) bool {
+	switch {
+	case is(t):
 		return true
-	case value.KindList:
-		return hasKind(*t.Elem, k)
-	case value.KindMap:
-		return hasKind(*t.Key, k) || hasKind(*t.Elem, k)
+	case t.Kind == value.KindList:
+		return hasType(*t.Elem, is)
+	case t.Kind == value.KindMap:
+		return hasType(*t.Key, is) || hasType(*t.Elem, is)
+	}
+	return false
+}
+
+// nullFails reports whether DuckDB 2.0.1 counts the conversion of a "NULL" to
+// the type to as one that can fail, though no NULL fails to convert
+// (CastCanThrow, measured): it does to a DECIMAL, to a TIMESTAMP with or without
+// a zone, and to a LIST, a STRUCT or a MAP, where it asks no further what the
+// value is. A condition that compares a column that is null in every row with a
+// value of such a type therefore stays above a select list.
+func nullFails(to value.Type) bool {
+	switch to.Kind {
+	case value.KindDecimal, value.KindTimestamp, value.KindTimestampTZ,
+		value.KindList, value.KindStruct, value.KindMap:
+		return true
 	}
 	return false
 }
@@ -700,8 +813,10 @@ func castFails(from, to value.Type, try bool) bool {
 	switch {
 	case from.Kind == value.KindJSON || to.Kind == value.KindJSON:
 		return true
-	case try || to.Kind == value.KindVarchar || from.Kind == value.KindNull:
+	case try || to.Kind == value.KindVarchar:
 		return false
+	case from.Kind == value.KindNull:
+		return nullFails(to)
 	case from.DoubleInDuckDB || to.DoubleInDuckDB:
 		// A DOUBLE in DuckDB, whose conversions are not those of a HUGEINT.
 		return true

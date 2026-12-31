@@ -86,7 +86,11 @@ func TestWanted(t *testing.T) {
 		{"such a side of its where, below an unnest of its from", "select tag from stdin, unnest(tags) as u(tag) where 1 = 2 and tag = 'a'", "where (1:INTEGER = 2:INTEGER) | unnest (1:INTEGER = 2:INTEGER)"},
 		{"such a side of its having, below an unnest of its select list", "select unnest(tags) as tag, count(*) as c from stdin group by tag having null", "having null:BOOLEAN | group null:BOOLEAN | unnest null:BOOLEAN"},
 		{"a side of having that reads no column goes into the table", "select l, max(k) as most from (select id as k, lane as l from stdin where n > 1 order by n limit 5) group by l having 1 = 2", "having (1:INTEGER = 2:INTEGER) | group (1:INTEGER = 2:INTEGER) | <- | list (1:INTEGER = 2:INTEGER) | sort (1:INTEGER = 2:INTEGER) | where (1:INTEGER = 2:INTEGER)"},
-		{"a value that DuckDB has as a JSON can fail where it is converted", "select k from (select id as k, meta as m, closed as c from stdin order by n) where m = 'x' and c = 1", "<-"},
+		{"a value that DuckDB has as a JSON can fail where it is converted", "select k from (select id as k, meta as m, closed as c from stdin order by n) where m = 'x'", "<-"},
+		{"a column that is null in every row cannot: it is a NULL in DuckDB too", "select k from (select id as k, meta as m, closed as c from stdin order by n) where c = 1 and c::varchar <> k",
+			"<- | list ((closed#6~>INTEGER = 1:INTEGER) and (closed#6::VARCHAR != id#0)) | sort ((closed#6~>INTEGER = 1:INTEGER) and (closed#6::VARCHAR != id#0))"},
+		{"a place in it is a NULL before a row is read, and goes everywhere", "select k from (select id as k, closed as c from stdin order by n limit 5) where c.at = 1",
+			"where (null:INTEGER = 1:INTEGER) | <- | list (null:INTEGER = 1:INTEGER) | sort (null:INTEGER = 1:INTEGER)"},
 		{"but not where it is read as it is", "select k from (select id as k, meta as m, closed as c from stdin order by n) where m is null and c is not null", "<- | list ((meta#7 is null) and (closed#6 is not null)) | sort ((meta#7 is null) and (closed#6 is not null))"},
 		{"a field of a struct cannot", "select k from (select id as k, facet as f from stdin order by n) where f.workspace = 'x'", "<- | list (facet#4.workspace#0 = 'x') | sort (facet#4.workspace#0 = 'x')"},
 		{"the functions that cannot fail", "select k from (select id as k, lane as l, tags from stdin order by n) where lower(l) = 'done' and list_contains(tags, 'a') and len(tags) > 1", "<- | list (((lower(lane#1) = 'done') and list_contains(tags#3, 'a')) and (len(tags#3) > 1:BIGINT)) | sort (((lower(lane#1) = 'done') and list_contains(tags#3, 'a')) and (len(tags#3) > 1:BIGINT))"},
@@ -137,7 +141,9 @@ func TestWanted(t *testing.T) {
 }
 
 // hosts is an input with the types of a time, and with the places that DuckDB
-// reads as a JSON or as a NULL.
+// reads as a JSON or as a NULL: gone, owner.team and the elements of nones are
+// null in every row, meta and owner.extra are an object without a key in every
+// row, and refs is a list without an element in every row.
 var hosts = stdin(
 	field("id", value.BigIntType),
 	field("host", value.VarcharType),
@@ -149,18 +155,20 @@ var hosts = stdin(
 	field("tags", value.ListOf(value.VarcharType)),
 	field("note", mixed()),
 	field("notes", value.ListOf(value.JSONType)),
-	field("gone", value.NullType),
+	field("gone", nullType),
 	field("refs", value.ListOf(value.NullType)),
-	field("owner", value.StructOf(field("name", value.VarcharType), field("team", value.NullType), field("note", value.JSONType))),
+	field("owner", value.StructOf(field("name", value.VarcharType), field("team", nullType), field("note", value.JSONType), field("extra", value.NullType))),
+	field("meta", value.NullType),
+	field("nones", value.ListOf(nullType)),
 )
 
 // A side of the outer WHERE goes through a select list unless it can fail
 // (canFail). DuckDB 2.0.1 was measured with each side here: it tests below the
 // list every one that cannot fail. Of the others, it tests most above the list
 // and refuses some. It tests a few below the list that quern still counts as
-// failing: a place that is null in every row, a number that is computed where
-// one has to be written, and a pattern with a character outside ASCII or with
-// an escaped one.
+// failing: a function that can fail of a place that is null in every row, a
+// number that is computed where one has to be written, and a pattern with a
+// character outside ASCII or with an escaped one.
 func TestCanFail(t *testing.T) {
 	for _, c := range []struct {
 		side  string
@@ -279,15 +287,102 @@ func TestCanFail(t *testing.T) {
 		{"json_type(note.x) = 'VARCHAR'", true},
 		{"len(json_keys(note, '$.a')) = 1", true},
 
-		// A JSON that is converted. A NULL of quern counts as one: DuckDB has an
-		// object without a key and an element of a list without elements as a
-		// JSON, and the type does not tell those from a place of nulls.
+		// A JSON that is converted. An object without a key and an element of a
+		// list without elements are one in DuckDB, and so is a place in either,
+		// which DuckDB looks up in each row.
 		{"note = 'a'", true},
 		{"note::varchar = 'a'", true},
-		{"gone = 1", true},
-		{"gone::varchar = 'a'", true},
-		{"owner.team = 1", true},
+		{"meta = 'a'", true},
+		{"meta::varchar = 'a'", true},
 		{"refs[1] = 1", true},
+		{"refs[1]::int = 1", true},
+		{"owner.extra::varchar = 'a'", true},
+		{"meta.gh = 1", true},
+		{"meta.gh is not null", true},
+		{"meta.gh::int = 1", true},
+		{"meta.gh.x = 1", true},
+		{"meta[1] = 1", true},
+		{"refs[1].gh = 1", true},
+		{"refs[1][1] = 1", true},
+		{"owner.extra.gh is null", true},
+		{"coalesce(meta.gh, 1) = 1", true},
+		{"meta.gh = 1 or host = 'a'", true},
+		{"coalesce(meta, gone)::varchar = 'a'", true},
+		{"coalesce(gone, meta)::varchar = 'a'", true},
+
+		// A place that is null in every row is a NULL in DuckDB too, and nothing
+		// fails that reads it but a function that can fail by itself.
+		{"gone = 1", false},
+		{"gone = 'a'", false},
+		{"gone = host", false},
+		{"gone::varchar = 'a'", false},
+		{"gone::int = id", false},
+		{"gone::date = date '2026-01-01'", false},
+		{"gone in (1, 2)", false},
+		{"gone in (id, 2)", false},
+		{"gone in ('a', host)", false},
+		{"gone like 'a%'", false},
+		{"lower(gone) = 'a'", false},
+		{"coalesce(gone, 5) = 1", false},
+		{"coalesce(gone, gone) = 1", false},
+		{"gone = 1 or host = 'a'", false},
+		{"not (gone = 1)", false},
+		{"gone is not distinct from 1", false},
+		{"owner.team = 1", false},
+		{"owner.team::date = day", false},
+		{"nones[1] = 1", false},
+		{"nones[1]::int = 1", false},
+		{"right(gone, 1) = 'a'", true},
+		{"gone in (1, host)", true},
+
+		// But what converts it to a DECIMAL, to a TIMESTAMP, to a LIST or to a
+		// STRUCT: DuckDB counts those conversions of a NULL as ones that can fail.
+		{"gone = 1.5", true},
+		{"gone = seen", true},
+		{"local > gone", true},
+		{"gone = tags", true},
+		{"gone = owner", true},
+		{"gone::timestamp is not null", true},
+		{"gone::decimal(5,2) is not null", true},
+		{"try_cast(gone as timestamp) is null", false},
+		{"gone in (seen)", true},
+		{"gone in (1.5, 2)", true},
+		{"seen in (gone)", true},
+		{"gone is distinct from seen", true},
+		{"coalesce(gone, seen) is null", true},
+		{"coalesce(tags, gone) is null", true},
+		{"owner.team = seen", true},
+		{"nones[1] = tags", true},
+		{"gone = day", false},
+		{"gone = clock", false},
+		{"list_contains(tags, gone)", false},
+		{"list_contains(gone, 'a')", true},
+		{"list_contains(owner.team, host)", true},
+		{"list_contains(null, host)", false},
+
+		// A place in it is a NULL before DuckDB reads a row, and so is a condition
+		// on that place alone: it goes everywhere (TestWanted has it below a LIMIT).
+		{"gone.gh = 1", false},
+		{"gone[1] = 'a'", false},
+		{"owner.team.gh is not null", false},
+		{"nones[1].gh = 1", false},
+
+		// A comparison with a NULL constant is a NULL before DuckDB reads a row,
+		// whatever its other side is. quern computes that side, so it counts the
+		// comparison only beside a place that no row has a value at.
+		{"meta.gh = gone.gh", false},
+		{"gone[1] <> meta.gh", false},
+		{"meta = gone.gh", false},
+		{"refs[1].gh < gone.gh", false},
+		{"meta.gh like gone.gh", false},
+		{"gone.gh not like meta.gh", false},
+		{"not (meta.gh = gone.gh) or host = 'a'", false},
+		{"meta.gh is distinct from gone.gh", true},
+		{"meta.gh in (gone.gh)", true},
+		{"meta.gh::int = gone.gh", true},
+		{"lower(meta.gh) = gone.gh", true},
+		{"note = gone.gh", true},
+		{"meta.gh like gone.gh escape host", true},
 	} {
 		t.Run(c.side, func(t *testing.T) {
 			q, _, err := bindSQL(t, "select id from (select * from stdin order by id) where "+c.side, hosts)

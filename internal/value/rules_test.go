@@ -123,3 +123,42 @@ func TestMixType_KeepsVarcharInDuckDB(t *testing.T) {
 		}
 	}
 }
+
+// Two NULLs are a "NULL" in DuckDB only where each of them is one: a JSON beside
+// a NULL is a JSON there, as coalesce(meta, closed) is for an object without
+// keys and a column of nulls (testdata/parity/subquery.json). NullIn gives what a
+// NULL holds the mark of the NULL.
+func TestMixType_KeepsNullInDuckDB(t *testing.T) {
+	null := Type{NullInDuckDB: true}
+	for _, c := range []struct {
+		a, b Type
+		mark bool
+	}{
+		{null, null, true},
+		{null, NullType, false},
+		{NullType, null, false},
+		{NullType, NullType, false},
+	} {
+		got, ok := MixType(c.a, c.b)
+		if !ok || got.Kind != KindNull || got.NullInDuckDB != c.mark {
+			t.Errorf("MixType(a NULL with the mark %t, one with the mark %t) = %s with the mark %t, %t; want a NULL with the mark %t",
+				c.a.NullInDuckDB, c.b.NullInDuckDB, got, got.NullInDuckDB, ok, c.mark)
+		}
+	}
+	if got, ok := MixType(null, BigIntType); !ok || !got.Equal(BigIntType) || got.NullInDuckDB {
+		t.Errorf("MixType(a NULL with the mark, BIGINT) = %s with the mark %t, %t; want BIGINT without it", got, got.NullInDuckDB, ok)
+	}
+	for _, c := range []struct {
+		of   Type
+		mark bool
+	}{
+		{null, true},
+		{NullType, false},
+		{ListOf(null), false},
+		{BigIntType, false},
+	} {
+		if got := NullIn(c.of); got.Kind != KindNull || got.NullInDuckDB != c.mark {
+			t.Errorf("NullIn(%s with the mark %t) = %s with the mark %t, want a NULL with the mark %t", c.of, c.of.NullInDuckDB, got, got.NullInDuckDB, c.mark)
+		}
+	}
+}

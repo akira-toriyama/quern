@@ -23,6 +23,12 @@ func mixed(keys ...value.Field) value.Type { return value.Type{Kind: value.KindJ
 
 func stdin(cols ...value.Field) Source { return Source{Name: "stdin", Columns: cols} }
 
+// nullType is the type of a place that is null in every row, which DuckDB has as
+// a "NULL" too (value.Type.NullInDuckDB). value.NullType is that of an object
+// without a key in any row, and of what a list without an element in any row
+// holds: DuckDB has those as a JSON.
+var nullType = value.Type{NullInDuckDB: true}
+
 // board is an input with a column of each shape that a name can lead through.
 var board = stdin(
 	field("id", value.VarcharType),
@@ -35,7 +41,7 @@ var board = stdin(
 		field("frame", value.StructOf(field("w", value.DoubleType))),
 	)),
 	field("steps", value.ListOf(value.StructOf(field("text", value.VarcharType), field("done", value.BooleanType)))),
-	field("closed", value.NullType),
+	field("closed", nullType),
 	field("meta", mixed(field("Owner", value.JSONType), field("at", mixed(field("x", value.JSONType))))),
 )
 
@@ -383,6 +389,9 @@ func TestBind(t *testing.T) {
 			"owner=meta#7.Owner:JSON, X=meta#7.at.x:JSON, nope=meta#7.nope:JSON, deeper=meta#7.nope.deeper:JSON"},
 		{"a field of nothing but null", board, "select closed.at, closed.at.x, closed[1], closed[-1].x from stdin",
 			`at=null:"NULL", x=null:"NULL", closed[1]=null:"NULL", (closed[-1]).x=null:"NULL"`},
+		{"a place that no row has is read in each row", stdin(field("id", value.BigIntType), field("empty", value.NullType), field("refs", value.ListOf(value.NullType))),
+			"select empty.gh, empty.gh.x, empty[1], refs[1].x, refs[1][2], empty[null] from stdin",
+			`gh=empty#1.gh:"NULL", x=empty#1.gh.x:"NULL", empty[1]=empty#1[1]:"NULL", (refs[1]).x=refs#2[1].x:"NULL", refs[1][2]=refs#2[1][2]:"NULL", empty[NULL]=null:"NULL"`},
 		{"a field after an expression", board, "select (facet).workspace, steps[1].text, steps[-1].DONE from stdin",
 			"(facet).workspace=facet#4.workspace#0:VARCHAR, (steps[1]).\"text\"=steps#5[1].text#0:VARCHAR, (steps[-1]).DONE=steps#5[-1].done#1:BOOLEAN"},
 		{"an element", board, "select tags[1], facet.tags[- 2], lane[1], meta[2], tags['3'], tags[1][1] from stdin",

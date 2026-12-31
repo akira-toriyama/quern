@@ -279,12 +279,13 @@ func (b *binder) columnAt(at int, span diag.Span) *plan.Column {
 
 // trust returns a column of the NULL type called name. Nothing says which
 // columns an input without rows has, so the name is taken on trust. No row will
-// ever be read through it.
+// ever be read through it, and it is null in every row that there is, as a
+// column that DuckDB has as a "NULL" too.
 func (b *binder) trust(name ast.Ident, start diag.Span) *plan.Column {
 	at := slices.IndexFunc(b.scan.Cols, func(f value.Field) bool { return f.Name == name.Name })
 	if at < 0 {
 		at = len(b.scan.Cols)
-		b.scan.Cols = append(b.scan.Cols[:at:at], value.Field{Name: name.Name, Type: value.NullType})
+		b.scan.Cols = append(b.scan.Cols[:at:at], value.Field{Name: name.Name, Type: value.Type{NullInDuckDB: true}})
 	}
 	return b.columnAt(at, start.Cover(name.Span))
 }
@@ -433,7 +434,16 @@ func (b *binder) field(x plan.Expr, name ast.Ident, span diag.Span) (plan.Expr, 
 	switch t.Kind {
 	case value.KindNull:
 		// No row has a value here, so nothing says what it would be (D-009).
-		c := null(span, value.NullType)
+		if readInEachRow(x) {
+			// The field is NULL in every row, and reads x in each, as DuckDB does.
+			f := &plan.Field{Span: span, X: x, Name: name.Name, Index: -1, Typ: value.NullIn(t)}
+			if b.spelled == nil {
+				b.spelled = map[*plan.Field]ast.Ident{}
+			}
+			b.spelled[f] = name
+			return f, nil
+		}
+		c := null(span, value.NullIn(t))
 		if b.nullFields == nil {
 			b.nullFields = map[*plan.Const]nullField{}
 		}
@@ -471,6 +481,41 @@ func (b *binder) field(x plan.Expr, name ast.Ident, span diag.Span) (plan.Expr, 
 
 func null(span diag.Span, t value.Type) *plan.Const {
 	return &plan.Const{Span: span, Value: value.Null, Typ: t}
+}
+
+// readInEachRow reports whether DuckDB 2.0.1 reads a place in x, a value that
+// quern has as a NULL, in each row: a field of it, or an element.
+//
+// It does not where x is a "NULL" to DuckDB too (value.Type.NullInDuckDB), as a
+// column that is null in every row is. A place in such a value is a NULL before
+// DuckDB reads a row, and a condition on it goes everywhere, also below a LIMIT
+// (measured). The plan then has it as a constant, and so it has a place in a
+// NULL that is a constant already.
+//
+// It does where x is anything else, which is an object without a key in any
+// row, an element of a list that has none in any row, or a place in either:
+// DuckDB has x as a JSON, looks the place up in each row, and converts what it
+// finds, so a condition on it stays above a select list (measured, D-009). The
+// plan then has the place as a Field or an Element of x, which is NULL in every
+// row: what reads it reads x, and wanted.go and unread.go see that as they see
+// any other value of a row.
+func readInEachRow(x plan.Expr) bool {
+	_, constant := x.(*plan.Const)
+	return !constant && !x.Type().NullInDuckDB
+}
+
+// inNothing reports whether x is a place that the plan reads in each row
+// (readInEachRow) and that no row has: a field or an element of an object
+// without a key in any row, of what a list without an element holds, or of a
+// place in either. It is NULL whatever the row holds.
+func inNothing(x plan.Expr) bool {
+	switch e := x.(type) {
+	case *plan.Field:
+		return e.X.Type().Kind == value.KindNull
+	case *plan.Element:
+		return e.X.Type().Kind == value.KindNull
+	}
+	return false
 }
 
 // element binds `x[i]`.
@@ -531,7 +576,7 @@ func (b *binder) element(x plan.Expr, e *ast.Index) (plan.Expr, error) {
 		// As in DuckDB, where the type is that of the element for a text and for a
 		// value of a column that mixes types.
 		return null(e.Span, value.NullType), nil
-	case n.IsNull() || t.Kind == value.KindNull && n.Int64() != 0:
+	case n.IsNull() || t.Kind == value.KindNull && n.Int64() != 0 && !readInEachRow(x):
 		return null(e.Span, elem), nil
 	case n.Int64() == 0:
 		part, whole := "element", "list"

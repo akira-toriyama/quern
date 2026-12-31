@@ -368,13 +368,17 @@ func (c compiler) foldKnown(e plan.Expr) (value.Value, bool) {
 }
 
 func (c compiler) field(e *plan.Field) (evaluator, error) {
-	if e.X.Type().Kind == value.KindJSON {
+	switch e.X.Type().Kind {
+	case value.KindJSON:
 		return c.map1(e.X, func(v value.Value) value.Value {
 			if v.IsNull() {
 				return value.Null
 			}
 			return value.JSONField(v.Str(), e.Name)
 		})
+	case value.KindNull:
+		// An object that has no key in any row, or a place in one.
+		return c.map1(e.X, func(value.Value) value.Value { return value.Null })
 	}
 	return c.map1(e.X, func(v value.Value) value.Value {
 		if v.IsNull() {
