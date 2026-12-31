@@ -922,6 +922,39 @@ func TestNew_NoAnyOfAColumnInHavingBesideGroupByAll(t *testing.T) {
 	}
 }
 
+// No list after IN without parentheses starts with a parenthesis, which makes
+// IN of a list of values. Without the check, seed 2 makes such a case (19276) of
+// 100,000, with the element of a lambda in HAVING: `having list_contains([… for
+// x in list_transform(…, lambda x: (X)[9] in (X))], '2026-12-14')`, which
+// compares a number with a list, and stops quern alone (D-020).
+func TestNew_NoParenthesisAfterABareIn(t *testing.T) {
+	bare := 0
+	for i := range 20000 {
+		c := New(2, i)
+		c.query.each(func(n *node) bool {
+			if !strings.HasSuffix(n.form, " in {1}") {
+				return true
+			}
+			bare++
+			for _, duck := range []bool{false, true} {
+				if l := n.kids[1].sql(anyLevel, duck); strings.HasPrefix(l, "(") {
+					t.Fatalf("case %d: the list %s follows IN: %s\nin DuckDB: %s", i, l, c.SQL(), c.DuckDB())
+				}
+			}
+			return true
+		})
+	}
+	if bare == 0 {
+		t.Fatal("no case has IN without parentheses")
+	}
+	x := leaf(&typ{kind: kList, elem: scalar(kDouble)}, "(x)")
+	for form, want := range map[string]bool{"{0} in {1}": false, "list_contains({1}, {0})": true} {
+		if got := searchable(operand{node: x}, form); got != want {
+			t.Errorf("searchable(%s, %q) = %v, want %v", x.form, form, got, want)
+		}
+	}
+}
+
 // No body of a lambda or a list comprehension holds an aggregate with another
 // one in it, at which DuckDB 2.0.1 stops with an internal error, whatever names
 // they give. Without foldsAPick, seed 7 makes four such cases of 100,000, as
@@ -1764,9 +1797,7 @@ func subqueryForms(c *Case) []string {
 				return !k.all(func(m *node) bool { return m.subquery == nil })
 			}))
 			lq := n.subquery
-			add("a column of the row in a query inside an expression", !lq.where.all(func(m *node) bool {
-				return !m.place || len(m.kids) > 0 || m.reads == "" || slices.Contains(askedColumns, m.reads) || m.reads == "unnest"
-			}))
+			add("a column of the row in a query inside an expression", lq.readsTheRow())
 			add("from first in a query inside an expression", strings.Contains(n.form, "(from "))
 		}
 		return true
@@ -2046,12 +2077,23 @@ func TestListedStop_InnerAskedBefore(t *testing.T) {
 // A field of the column of an unnest of FROM that DuckDB is given as unnest([])
 // reads no row in a query inside an expression: DuckDB computes the list after
 // IN beside nulls once there. The column itself, and an element of it, read the
-// row. Seed 1231 made such a case of 100,000, with elem.owner.
+// row. Seed 1231 made such a case of 100,000, with elem.owner. The element and
+// the place that a lambda names read no row either, and a column of the row in
+// the lambda does: seed 1 made a case of 100,000 with `lambda x: x.owner[1] =
+// 'done'`, which DuckDB computed once.
 func TestReadsTheRowBut(t *testing.T) {
 	elem := leaf(scalar(kNull), "elem")
 	elem.reads, elem.place = "elem", true
 	nc := leaf(scalar(kNull), "nc")
 	nc.reads, nc.place = "nc", true
+	named := func(name string) *node {
+		n := leaf(scalar(kNull), name)
+		n.reads, n.place = strings.ToLower(strings.Trim(name, "()")), true
+		return n
+	}
+	lambda := func(body *node) *node {
+		return op(primaryLevel, scalar(kNull), "list_filter({0}, lambda x, i: {1})", []int{primaryLevel, anyLevel}, named("unnest"), body)
+	}
 	at := func(form string, of *node) *node {
 		n := op(primaryLevel, scalar(kNull), "{0}"+form, []int{primaryLevel}, of)
 		n.place = true
@@ -2072,6 +2114,10 @@ func TestReadsTheRowBut(t *testing.T) {
 		{"the column", is(elem), empty, true},
 		{"an element", is(at("[1]", elem)), empty, true},
 		{"a field of an unnest of a list", is(at(".owner", elem)), list, true},
+		{"the element of a lambda", is(lambda(is(at("[1]", at(".owner", named("x")))))), list, false},
+		{"the element of a lambda in HAVING", is(lambda(is(at(".owner", named("(X)"))))), list, false},
+		{"the place of a lambda", is(lambda(is(named("i")))), list, false},
+		{"a column of the row in a lambda", is(lambda(is(named("id")))), list, true},
 	} {
 		q := &query{from: []*opened{tc.from}}
 		if got := q.readsTheRowBut(&listQuery{where: tc.where}); got != tc.want {
