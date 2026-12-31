@@ -427,7 +427,7 @@ func (c *Case) write(q *query, forDuckDB bool) string {
 	}
 	if q.where != nil {
 		w.word("where")
-		w.raw(afterList(q.where, q.fromFirst).sql(anyLevel, forDuckDB))
+		w.raw(q.where.sql(anyLevel, forDuckDB))
 	}
 	keys := q.groupBy(forDuckDB)
 	if keys != "" {
@@ -436,7 +436,7 @@ func (c *Case) write(q *query, forDuckDB bool) string {
 	}
 	if q.having != nil {
 		w.word("having")
-		w.raw(afterList(q.having, q.fromFirst && q.where == nil && keys == "").sql(anyLevel, forDuckDB))
+		w.raw(q.having.sql(anyLevel, forDuckDB))
 	}
 	if q.orderAll {
 		w.word("order by all")
@@ -457,19 +457,6 @@ func (c *Case) write(q *query, forDuckDB bool) string {
 		w.raw(q.offset)
 	}
 	return w.text.String()
-}
-
-// afterList is n, in parentheses if it follows the select list and starts with a
-// list comprehension. quern stops at `from stdin select id where [x for x in tags]
-// = tags`, which DuckDB runs: it takes the word for a column with an index, as in
-// where[1]. The parentheses are for that alone.
-func afterList(n *node, follows bool) *node {
-	if !follows || !strings.HasPrefix(n.sql(anyLevel, false), "[") {
-		return n
-	}
-	wrapped := *n
-	wrapped.extra = true
-	return &wrapped
 }
 
 // groupBy writes the keys of GROUP BY, or "" if there are none.

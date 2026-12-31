@@ -450,14 +450,6 @@
 //
 //   - median of an element of a column of nulls, such as z[1]. quern takes it for a
 //     NULL, whose median is a DOUBLE, and DuckDB for a VARCHAR.
-//   - A list comprehension at the start of a WHERE or a HAVING that follows the
-//     select list, as `from stdin select id where [x for x in tags] = tags`. quern
-//     takes `where [` for a column where with an index, and stops. The
-//     comprehension is in parentheses there.
-//   - A key of GROUP BY with a lambda, inside another lambda that gives the element
-//     the same name: `list_transform(tags, lambda x: len(list_filter(sizes,
-//     lambda x: x > 0)))` beside `group by list_filter(sizes, lambda x: x > 0),
-//     tags`. quern does not take it for the key, and stops.
 //
 // # A new stage
 //

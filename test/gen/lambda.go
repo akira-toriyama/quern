@@ -136,9 +136,7 @@ func (g *maker) picked() (operand, bool, bool) {
 	own := len(scope)
 	if chance(g.r, 0.5) {
 		for _, o := range g.scope {
-			// quern takes a key of GROUP BY with a lambda for no key inside
-			// another lambda that gives the element the same name (doc.go).
-			if !o.node.alias && (!g.grouping || !givesName(o.node, element)) {
+			if !o.node.alias {
 				scope = append(scope, o)
 			}
 		}
@@ -204,12 +202,6 @@ func (g *maker) picked() (operand, bool, bool) {
 	}
 	values := perRow(l.values, scope[:own], value)
 	return operand{node: n, values: values}, true, values != nil && cond == nil
-}
-
-// givesName reports that a lambda or a list comprehension in n gives an element the
-// name.
-func givesName(n *node, element string) bool {
-	return !n.all(func(m *node) bool { return m.picks == nil || m.picks.element != element })
 }
 
 // aliasesAPick reports that n reads the alias of an item with a lambda or a list

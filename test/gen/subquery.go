@@ -1015,7 +1015,7 @@ func (lq *listQuery) write(list string, fromFirst bool, tail string, kids *[]*no
 	from := "from " + at(lq.unnest) + lq.alias
 	where := ""
 	if lq.where != nil {
-		where = " where " + at(afterList(lq.where, fromFirst))
+		where = " where " + at(lq.where)
 	}
 	if fromFirst {
 		return "(" + from + " select " + list + where + tail + ")"
