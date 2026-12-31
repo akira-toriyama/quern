@@ -2273,7 +2273,9 @@ func TestReadsTheRowBut(t *testing.T) {
 // 2.0.1 over [{"id":1,"v":"2026-01-02","ok":true,"tags":["a"]},
 // {"id":2,"v":"web","ok":false,"tags":["b"]}], as `select id from (select id,
 // ok from stdin where v::date > '2025-01-01') as t where ok::double = 1`. The
-// rule finds none of the forms in which both stop there.
+// rule finds none of the forms in which both stop there, but a query inside an
+// expression in another side of the inner AND, which innerAnd counts before it
+// (see sideIntoInner).
 func TestSideIntoInner(t *testing.T) {
 	truth := scalar(kBool)
 	column := func(name string) *node {
