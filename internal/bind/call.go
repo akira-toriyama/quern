@@ -63,8 +63,13 @@ func (b *binder) arguments(e *ast.Call, f *fn.Func) ([]plan.Expr, *fn.Impl, erro
 			return nil, nil, err
 		}
 		args[i], operands[i] = x, fn.Operand{Type: x.Type(), Null: nullConstant(x), PerRow: !foldable(x)}
-		if c, ok := x.(*plan.Const); ok {
+		switch c, ok := x.(*plan.Const); {
+		case ok:
 			operands[i].Const = &c.Value
+		case inNothing(x):
+			// NULL whatever the row is, as the NULL that the query writes.
+			null := value.Null
+			operands[i].Const, operands[i].PerRow = &null, false
 		}
 	}
 	if f.Name == "list_contains" && len(args) == 2 {
@@ -234,6 +239,11 @@ func insideAll(from []value.Type, in func(value.Type) *value.Type) ([]value.Type
 // them, such as NULL::DATE or coalesce(NULL, NULL)::DATE. DuckDB computes it
 // before it reads a row, and a function with this argument can then be NULL
 // without reading the others (fn.Operand.Null).
+//
+// A place that no row has (inNothing) counts as one too. DuckDB looks it up in
+// each row, and quern has it as NULL whatever the row holds (D-009 in
+// docs/duckdb-differences.md): a function is told of it what it is told of a
+// NULL that the query writes.
 func nullConstant(x plan.Expr) bool {
 	for {
 		switch e := x.(type) {
@@ -244,7 +254,7 @@ func nullConstant(x plan.Expr) bool {
 		case *plan.Cast:
 			x = e.X
 		default:
-			return false
+			return inNothing(x)
 		}
 	}
 }

@@ -213,6 +213,51 @@ func TestRead_HugeIntThatDuckDBHasAsDouble(t *testing.T) {
 	}
 }
 
+// A place that is null in every row is a "NULL" in DuckDB too, and has the mark
+// of that: in a column, in a field and in a list. An object without a key in any
+// row and what a list without an element holds are a NULL here and a JSON in
+// DuckDB, and have none. The answers of DuckDB are in
+// testdata/parity/subquery.json, where a condition on the one goes into a query
+// in FROM and one on the other does not.
+func TestRead_NullThatDuckDBHasAsNull(t *testing.T) {
+	for _, c := range []struct {
+		values string
+		want   bool
+	}{
+		{`null, null`, true},
+		{`null`, true},
+		{`{}, {}`, false},
+		{`null, {}`, false},
+		{`{}, null`, false},
+	} {
+		var rows []string
+		for v := range strings.SplitSeq(c.values, ", ") {
+			rows = append(rows, `{"n":`+v+`,"o":{"n":`+v+`},"l":[`+v+`]}`)
+		}
+		in := load(t, "["+strings.Join(rows, ",")+"]", Options{})
+		n, o, l := in.Table.Columns[0].Type, in.Table.Columns[1].Type, in.Table.Columns[2].Type
+		for name, typ := range map[string]value.Type{"the column": n, "the field": o.Fields[0].Type, "the element": *l.Elem} {
+			if typ.Kind != value.KindNull || typ.NullInDuckDB != c.want {
+				t.Errorf("%s: %s is a %s with the mark %t, want a \"NULL\" with the mark %t", c.values, name, typ, typ.NullInDuckDB, c.want)
+			}
+		}
+	}
+
+	// A key that some rows leave out is null there, and what a list without an
+	// element holds is no value at all.
+	in := load(t, `[{"id":1,"gone":null,"refs":[],"nones":[]},{"id":2,"refs":[],"nones":[null]}]`, Options{})
+	for name, want := range map[string]bool{"gone": true, "refs": false, "nones": true} {
+		at := slices.IndexFunc(in.Table.Columns, func(f value.Field) bool { return f.Name == name })
+		typ := in.Table.Columns[at].Type
+		if typ.Elem != nil {
+			typ = *typ.Elem
+		}
+		if typ.Kind != value.KindNull || typ.NullInDuckDB != want {
+			t.Errorf("%s is a %s with the mark %t, want a \"NULL\" with the mark %t", name, typ, typ.NullInDuckDB, want)
+		}
+	}
+}
+
 // Every type that the values give has the mark of a value of the input, also
 // inside a list, an object and a column that mixes types (D-022).
 func TestRead_TypesOfTheInputAreInferred(t *testing.T) {

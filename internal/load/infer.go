@@ -309,7 +309,12 @@ func (p *place) infer() value.Type {
 		}
 		return value.StructOf(fields...)
 	}
-	return value.NullType
+	// The place has no value that says a type: every value is null, or an object
+	// without a key, or the place holds the elements of lists that have none. Only
+	// the first is a "NULL" in DuckDB too, which reads the other two as JSON.
+	typ := value.NullType
+	typ.NullInDuckDB = p.first == 0 && p.seen.Nulls > 0
+	return typ
 }
 
 // mixed returns the type of a place that mixes types: JSON, with the keys that

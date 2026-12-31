@@ -140,6 +140,24 @@ type Type struct {
 	// for a NULL. It is not part of the type: Equal and String ignore it, and no
 	// cast looks at it.
 	VarcharInDuckDB bool
+	// NullInDuckDB marks a NULL that DuckDB has as a "NULL" too: a place of the
+	// input that is null in every row, and a NULL that the query writes. DuckDB
+	// knows from the type that such a value is NULL, so nothing that reads it
+	// converts a value, and a place in it, as closed.owner, is a NULL before a row
+	// is read.
+	//
+	// A NULL without the mark may be a JSON in DuckDB: an object that has no key
+	// in any row, what a list holds that has no element in any row, and a place in
+	// either (D-009 in docs/duckdb-differences.md). DuckDB reads such a value in
+	// each row, and converts it wherever it is compared or given to a function,
+	// which can fail. Package load sets the mark, and a type that is copied keeps
+	// it, as that of a field, of an element and of a column of a query in FROM.
+	// Two NULLs that share a place keep it where both have it (MixType). Any other
+	// NULL is without it, which is the side that stops nothing in quern that
+	// stops DuckDB. It is not part of the type: Equal and String ignore it, and no
+	// cast looks at it. Only the binder looks at it, for where DuckDB tests a
+	// condition (bind/wanted.go) and for what a place in the value reads.
+	NullInDuckDB bool
 	// Inferred marks a value of the input, which has the type that the values of
 	// the input gave it, as no schema declares one: a date there was a string in
 	// the JSON (D-022 in docs/duckdb-differences.md). Package load sets it on the
@@ -249,6 +267,13 @@ var (
 	StringLiteralType = Type{Kind: KindStringLiteral}
 )
 
+// NullIn returns the type of what a value of the type t holds where t is a NULL,
+// which has no row with a value to say it: a place in it, or an element of it.
+// It is a NULL, and a "NULL" in DuckDB too where t is one (NullInDuckDB).
+func NullIn(t Type) Type {
+	return Type{Kind: KindNull, NullInDuckDB: t.Kind == KindNull && t.NullInDuckDB}
+}
+
 // DecimalOf returns DECIMAL(width, scale).
 func DecimalOf(width, scale uint8) Type {
 	return Type{Kind: KindDecimal, Width: width, Scale: scale}
@@ -270,8 +295,8 @@ func MapOf(key, val Type) Type {
 }
 
 // Equal reports whether t and u are the same type. Allowed, DoubleInDuckDB,
-// VarcharInDuckDB and Inferred do not count, and neither do the Fields and the
-// Elem of a JSON.
+// VarcharInDuckDB, NullInDuckDB and Inferred do not count, and neither do the
+// Fields and the Elem of a JSON.
 func (t Type) Equal(u Type) bool {
 	if t.Kind != u.Kind {
 		return false
