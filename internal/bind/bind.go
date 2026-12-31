@@ -136,6 +136,17 @@ func (b *binder) bind(q *ast.Query) (plan.Node, error) {
 		if err := b.groupBy(q); err != nil {
 			return nil, err
 		}
+		// Before a column that the query does not group by.
+		exprs := []ast.Expr{q.Having}
+		for _, item := range q.Select {
+			exprs = append(exprs, item.Expr)
+		}
+		for _, o := range q.OrderBy {
+			exprs = append(exprs, o.Expr)
+		}
+		if err := b.paramAggregates(exprs...); err != nil {
+			return nil, err
+		}
 		b.agg.above = true
 	}
 	var items []plan.Item

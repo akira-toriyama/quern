@@ -860,6 +860,87 @@
     "error": "sql-syntax"
   },
   {
+    "name": "lambda-in-group-by-read-in-a-lambda-with-the-same-name",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_transform(tags, lambda y: len(list_filter(sizes, lambda y: y > 0))) as k from stdin group by list_filter(sizes, lambda y: y > 0), tags",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-in-group-by-read-in-a-lambda-with-the-same-name",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_transform(tags, lambda y: len([y for y in sizes])) as k from stdin group by [y for y in sizes], tags",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-in-group-by-read-in-a-comprehension-with-the-same-name",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select [len([y for y in sizes if y > 0]) for y in tags] as k from stdin group by [y for y in sizes if y > 0], tags",
+    "expect": "same"
+  },
+  {
+    "name": "lambda-in-group-by-read-in-a-lambda-with-another-name",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select list_transform(tags, lambda y: len(list_filter(sizes, lambda z: z > 0))) as k from stdin group by list_filter(sizes, lambda y: y > 0), tags",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "comprehension-that-starts-where-right-after-the-select-list",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "from stdin select id where [y for y in tags] = tags",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-that-starts-where-after-a-trailing-comma",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "from stdin select id, where [y for y in tags] = tags",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-that-starts-having-right-after-the-select-list",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "from stdin select count(*) as c having [y for y in list(id order by id) if y > 1] = list_filter(list(id order by id), lambda y: y > 1)",
+    "expect": "same"
+  },
+  {
+    "name": "comprehension-that-starts-having-after-a-trailing-comma",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "from stdin select id group by id, having [y for y in any_value(sizes) if y > 0] = list_filter(any_value(sizes), lambda y: y > 0)",
+    "expect": "same"
+  },
+  {
     "name": "comprehension-in-having",
     "input": [
       {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},

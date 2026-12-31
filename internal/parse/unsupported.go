@@ -413,14 +413,30 @@ func knownOperator(op string) string {
 	return ""
 }
 
+// valueAfter are the keywords that a value follows which can start with the [ of
+// a list, as in `where [x for x in tags] = tags`. LIMIT and OFFSET are not among
+// them: their count starts with no list in a query that anyone writes, and limit
+// and offset are keys of many inputs, as in `select id, offset[1] = 0 from stdin`.
+var valueAfter = words("where having qualify case")
+
 // usedAsName reports that the next token, a word that can be no name without
 // quotes, stands where a name would: what follows it could not follow a
 // keyword.
 func (p *parser) usedAsName() bool {
 	after := p.peekAt(1)
+	if after.isOp("[") {
+		// After any other keyword, the [ reads a part of a name, as in order[1].
+		if !valueAfter[strings.ToLower(p.peek().text)] {
+			return true
+		}
+		// No comma, FROM or AS follows the value of these words: before one, the
+		// word is an item of a list, as in `select id, where[1] from stdin`.
+		end := p.peekAt(p.closes(p.at+1) - p.at + 1)
+		return end.isOp(",") || end.is("from") || end.is("as")
+	}
 	if after.kind == tokOp {
 		// A \ is what bash leaves in front of a !, as in `order \!= 1`.
-		return after.isOp(",") || after.isOp(")") || after.isOp(".") || after.isOp("::") || after.isOp("||") || after.isOp("[") || after.isOp(`\`) || comparisons[after.text] != 0
+		return after.isOp(",") || after.isOp(")") || after.isOp(".") || after.isOp("::") || after.isOp("||") || after.isOp(`\`) || comparisons[after.text] != 0
 	}
 	return after.is("from") || after.is("as") || after.is("is") || after.is("like") || after.is("in") || after.is("desc") || after.is("asc") ||
 		after.is("between") || after.is("ilike") || after.is("and") || after.is("or")
@@ -448,7 +464,9 @@ func (p *parser) noOperand(t token) error {
 		return diag.Errorf(diag.SQLSyntax, "NOT needs parentheses here: (not …)").At(t.span)
 	case t.kind == tokWord:
 		word := strings.ToLower(t.text)
-		if keyword.Lookup(word) != 0 && (p.usedAsName() || after.kind == tokEOF) {
+		// No value starts with this word, so a [ after it reads a part of a name
+		// here, even after WHERE, as in `where limit[1] > 0`.
+		if keyword.Lookup(word) != 0 && (p.usedAsName() || after.isOp("[") || after.kind == tokEOF) {
 			return diag.Errorf(diag.SQLSyntax, "%s is a keyword: a column with this name needs double quotes", strings.ToUpper(word)).
 				At(t.span).
 				WithHint(p.rewrite(t.span, `"`+t.text+`"`))

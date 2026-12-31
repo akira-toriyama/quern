@@ -796,6 +796,32 @@ func TestNew_NoAnyOfAColumnInHavingBesideGroupByAll(t *testing.T) {
 	}
 }
 
+// No body of a lambda or a list comprehension holds an aggregate with another
+// one in it, at which DuckDB 2.0.1 stops with an internal error, whatever names
+// they give. Without foldsAPick, seed 7 makes four such cases of 100,000, as
+// 63249: `list_filter(…, lambda x: arg_min(id, list_transform("日本", lambda x:
+// x)[2]) is not null)`.
+func TestNew_NoAggregateWithAPickInAPick(t *testing.T) {
+	picks := 0
+	for i := range 100000 {
+		c := New(7, i)
+		c.query.each(func(n *node) bool {
+			if n.picks == nil {
+				return true
+			}
+			picks++
+			// The first operand is the list, which is outside the body.
+			if slices.ContainsFunc(n.kids[1:], (*node).foldsAPick) {
+				t.Fatalf("case %d: %s\nin DuckDB: %s", i, c.SQL(), c.DuckDB())
+			}
+			return true
+		})
+	}
+	if picks == 0 {
+		t.Fatal("no case has a lambda or a list comprehension")
+	}
+}
+
 func TestAsksAColumn(t *testing.T) {
 	list := &typ{kind: kList, elem: scalar(kInt)}
 	marks := leaf(list, "marks")
