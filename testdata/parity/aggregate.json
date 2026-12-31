@@ -357,6 +357,72 @@
     "error": "sql-syntax"
   },
   {
+    "name": "a-field-of-a-column-of-nulls-beside-an-aggregate",
+    "input": [{"id": 1, "lane": "done", "closed": null, "meta": {}}, {"id": 2, "lane": "ready", "closed": null, "meta": {}}, {"id": 3, "lane": "done", "closed": null, "meta": {}}],
+    "sql": "select list(id) as ids, closed.owner as o from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "a-field-of-a-column-of-nulls-that-the-query-does-not-group-by",
+    "input": [{"id": 1, "lane": "done", "closed": null, "meta": {}}, {"id": 2, "lane": "ready", "closed": null, "meta": {}}, {"id": 3, "lane": "done", "closed": null, "meta": {}}],
+    "sql": "select count(*) as c, closed.owner as o from stdin group by lane",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "having-reads-a-field-of-an-object-without-keys-through-an-alias",
+    "input": [{"id": 1, "lane": "done", "closed": null, "meta": {}}, {"id": 2, "lane": "ready", "closed": null, "meta": {}}, {"id": 3, "lane": "done", "closed": null, "meta": {}}],
+    "sql": "select meta.owner as o from stdin having o > 1",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "having-reads-a-field-of-a-column-of-nulls",
+    "input": [{"id": 1, "lane": "done", "closed": null, "meta": {}}, {"id": 2, "lane": "ready", "closed": null, "meta": {}}, {"id": 3, "lane": "done", "closed": null, "meta": {}}],
+    "sql": "select count(*) as c from stdin group by lane having closed.owner is null",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "order-by-a-field-of-a-column-of-nulls-beside-an-aggregate",
+    "input": [{"id": 1, "lane": "done", "closed": null, "meta": {}}, {"id": 2, "lane": "ready", "closed": null, "meta": {}}, {"id": 3, "lane": "done", "closed": null, "meta": {}}],
+    "sql": "select count(*) as c from stdin order by closed.owner",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "group-by-a-field-of-a-column-of-nulls-and-read-another",
+    "input": [{"id": 1, "lane": "done", "closed": null, "meta": {}}, {"id": 2, "lane": "ready", "closed": null, "meta": {}}, {"id": 3, "lane": "done", "closed": null, "meta": {}}],
+    "sql": "select closed.other as o, count(*) as c from stdin group by closed.owner",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "group-by-a-column-of-nulls-and-read-a-field",
+    "input": [{"id": 1, "lane": "done", "closed": null, "meta": {}}, {"id": 2, "lane": "ready", "closed": null, "meta": {}}, {"id": 3, "lane": "done", "closed": null, "meta": {}}],
+    "sql": "select closed.owner as o, count(*) as c from stdin group by closed",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-a-field-of-a-column-of-nulls-with-the-table-in-front",
+    "input": [{"id": 1, "lane": "done", "closed": null, "meta": {}}, {"id": 2, "lane": "ready", "closed": null, "meta": {}}, {"id": 3, "lane": "done", "closed": null, "meta": {}}],
+    "sql": "select closed.owner as o, count(*) as c from stdin group by stdin.closed.owner",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-a-field-of-a-column-of-nulls-and-read-a-field-of-it",
+    "input": [{"id": 1, "lane": "done", "closed": null, "meta": {}}, {"id": 2, "lane": "ready", "closed": null, "meta": {}}, {"id": 3, "lane": "done", "closed": null, "meta": {}}],
+    "sql": "select closed.owner.at as o, count(*) as c from stdin group by closed.owner",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-all-groups-by-a-field-of-a-column-of-nulls-that-having-reads-also-without-a-row",
+    "input": [{"id": 1, "lane": "done", "closed": null, "meta": {}}, {"id": 2, "lane": "ready", "closed": null, "meta": {}}, {"id": 3, "lane": "done", "closed": null, "meta": {}}],
+    "sql": "select count(*) as c from stdin where id > 10 group by all having closed.owner is null",
+    "expect": "same"
+  },
+  {
     "name": "order-by-an-aggregate-outside-the-select-list",
     "input": "parity/inputs/tasks.json",
     "sql": "select lane from stdin group by lane order by count(*) desc, lane",

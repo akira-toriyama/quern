@@ -414,6 +414,17 @@ type binder struct {
 	// lambdas are the lambdas around the expression being bound, the innermost
 	// last (lambda.go).
 	lambdas []*lambdaScope
+	// nullFields are the NULLs that field made of a field of what is null in
+	// every row, with what they are a field of. A query that groups finds the
+	// column in it (lifted).
+	nullFields map[*plan.Const]nullField
+}
+
+// nullField is what a field of a value that is null in every row is the field
+// of, and its name as the query writes it.
+type nullField struct {
+	x    plan.Expr
+	name string
 }
 
 // output is a column of the result: one with an alias, or a column of the input

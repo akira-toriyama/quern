@@ -181,9 +181,10 @@
 // and their ORDER BY ends with id: the single thread of the oracle gives the first
 // row of each group of DuckDB, as quern does.
 //
-// The mistakes of stage 2 are a column that the query does not group by, an
-// aggregate in WHERE, an aggregate inside another, and the sum of texts. The
-// mistakes of stage 1 go into WHERE there, where no other error comes before them.
+// The mistakes of stage 2 are a column that the query does not group by, a field
+// or an element of one, also of a column of nulls (nc.owner), an aggregate in
+// WHERE, an aggregate inside another, and the sum of texts. The mistakes of stage
+// 1 go into WHERE there, where no other error comes before them.
 //
 // # Lists that are opened
 //

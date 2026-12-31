@@ -239,7 +239,7 @@ func (b *binder) addGroup(written ast.Expr) error {
 		if err != nil {
 			return err
 		}
-		if g.placeOf(x) < 0 && !slices.ContainsFunc(g.written, func(w ast.Expr) bool { return w != nil && b.same(written, w) }) {
+		if b.placeOf(x) < 0 && !slices.ContainsFunc(g.written, func(w ast.Expr) bool { return w != nil && b.same(written, w) }) {
 			g.add(written, x, label(b.sql, written))
 		}
 		return nil
@@ -303,22 +303,69 @@ func (g *grouping) add(written ast.Expr, x plan.Expr, name string) int {
 
 // placeOf returns the index of the group that is the column or the field x of a
 // row of the input, or -1.
-func (g *grouping) placeOf(x plan.Expr) int {
-	return slices.IndexFunc(g.groups, func(group plan.Expr) bool { return samePlace(x, group) })
+func (b *binder) placeOf(x plan.Expr) int {
+	return slices.IndexFunc(b.agg.groups, func(group plan.Expr) bool { return b.samePlace(x, group) })
 }
 
 // samePlace reports whether x and y are the same column of a row of the input,
-// or the same field in it.
-func samePlace(x, y plan.Expr) bool {
+// or the same field in it. A field of what is null in every row has no key to
+// find, and DuckDB compares its name as the query writes it: size.owner is not
+// size.OWNER there.
+func (b *binder) samePlace(x, y plan.Expr) bool {
 	switch x := x.(type) {
 	case *plan.Column:
 		y, ok := y.(*plan.Column)
 		return ok && x.Index == y.Index
 	case *plan.Field:
 		y, ok := y.(*plan.Field)
-		return ok && x.Index == y.Index && x.Name == y.Name && samePlace(x.X, y.X)
+		return ok && x.Index == y.Index && x.Name == y.Name && b.samePlace(x.X, y.X)
+	case *plan.Const:
+		y, ok := y.(*plan.Const)
+		if !ok {
+			return false
+		}
+		fx, isField := b.nullFields[x]
+		fy, alsoField := b.nullFields[y]
+		return isField && alsoField && fx.name == fy.name && b.samePlace(fx.x, fy.x)
 	}
 	return false
+}
+
+// isPlace reports whether x is a column of a row of the input, or a field in it,
+// also one of what is null in every row. Such a field of anything else, as of
+// the element of a lambda, is a NULL like any other.
+func (b *binder) isPlace(x plan.Expr) bool {
+	switch x := x.(type) {
+	case *plan.Column, *plan.Field:
+		return true
+	case *plan.Const:
+		parts, nulls := b.partsOf(x)
+		_, column := parts[len(parts)-1].(*plan.Column)
+		return nulls > 0 && column
+	}
+	return false
+}
+
+// partsOf returns x and what it is a field of, down to what is no field: the
+// NULLs of fields of what is null in every row first, nulls of them, and then
+// the fields of an object.
+func (b *binder) partsOf(x plan.Expr) (parts []plan.Expr, nulls int) {
+	parts = []plan.Expr{x}
+	for {
+		var of plan.Expr
+		switch part := parts[len(parts)-1].(type) {
+		case *plan.Field:
+			of = part.X
+		case *plan.Const:
+			if f, ok := b.nullFields[part]; ok {
+				of, nulls = f.x, nulls+1
+			}
+		}
+		if of == nil {
+			return parts, nulls
+		}
+		parts = append(parts, of)
+	}
 }
 
 // ref returns a column that reads group i of a row of the plan.Aggregate.
@@ -351,53 +398,53 @@ func (b *binder) groupOf(e ast.Expr) int {
 // over a row of the plan.Aggregate: the group that it is, or a field of the group
 // that it is in. at is where the query has it. Anything else is already such an
 // expression: an alias, which is bound for the place where it is used.
+//
+// A field of what is null in every row is a NULL (field), and stays one. The
+// query must still group by it or by a part of it, as by a field of an object,
+// as DuckDB asks: `select count(*), size.owner from stdin group by id` is an
+// error where size is null in every row, as size[1] is (D-009 and D-010 in
+// docs/duckdb-differences.md).
 func (b *binder) lifted(x plan.Expr, at diag.Span) (plan.Expr, error) {
 	g := b.agg
-	var fields []*plan.Field
-	bottom := x
-	for {
-		f, ok := bottom.(*plan.Field)
-		if !ok {
-			break
-		}
-		fields, bottom = append(fields, f), f.X
-	}
-	col, ok := bottom.(*plan.Column)
+	parts, nulls := b.partsOf(x)
+	col, ok := parts[len(parts)-1].(*plan.Column)
 	if !ok || g.made[col] {
 		return x, nil
 	}
 	// The longest part that the query groups by: the whole of it first.
 	found, depth := -1, 0
 	if !g.all || !g.mixes {
-		part := x
-		for ; depth <= len(fields); depth++ {
-			if found = g.placeOf(part); found >= 0 {
+		for depth = range parts {
+			if found = b.placeOf(parts[depth]); found >= 0 {
 				break
-			}
-			if depth < len(fields) {
-				part = fields[depth].X
 			}
 		}
 	}
 	switch {
 	case found >= 0:
 	case g.all && g.having:
-		// DuckDB groups by a column that the HAVING of GROUP BY ALL names.
+		// DuckDB groups by a column that the HAVING of GROUP BY ALL names. A
+		// field of what is null in every row, too: it has one group, and none
+		// where no row is left to group, as in DuckDB.
 		found, depth = g.add(nil, x, col.Name), 0
 	default:
 		return nil, b.ungrouped(col, at)
 	}
+	if nulls > 0 {
+		return x, nil
+	}
+	fields := parts[:len(parts)-1]
 	name := col.Name
 	if depth < len(fields) {
-		name = fields[depth].Name
+		name = fields[depth].(*plan.Field).Name
 	}
 	ref := g.ref(found, at, name)
 	if depth == 0 && len(fields) > 0 {
 		g.fields[ref] = true
 	}
 	var out plan.Expr = ref
-	for _, f := range slices.Backward(fields[:depth]) {
-		field := *f
+	for _, part := range slices.Backward(fields[:depth]) {
+		field := *part.(*plan.Field)
 		field.X = out
 		out = &field
 	}
@@ -436,7 +483,7 @@ func (b *binder) starGroups(items []plan.Item, from int) ([]plan.Item, error) {
 	g := b.agg
 	named := b.outputs[from:]
 	for i := range items {
-		if g.all && g.placeOf(items[i].Expr) < 0 {
+		if g.all && b.placeOf(items[i].Expr) < 0 {
 			g.add(nil, items[i].Expr, items[i].Name)
 		}
 		x, err := b.lifted(items[i].Expr, items[i].Expr.Pos())
@@ -767,10 +814,8 @@ func (b *binder) sameRef(x, y *ast.ColumnRef) bool {
 		py, err = b.ref(y)
 		return err
 	})
-	if err == nil && samePlace(px, py) {
+	if err == nil && b.samePlace(px, py) {
 		return true
 	}
-	_, isColumn := px.(*plan.Column)
-	_, isField := px.(*plan.Field)
-	return !isColumn && !isField && slices.EqualFunc(x.Path, y.Path, func(a, c ast.Ident) bool { return value.EqualName(a.Name, c.Name) })
+	return !b.isPlace(px) && slices.EqualFunc(x.Path, y.Path, func(a, c ast.Ident) bool { return value.EqualName(a.Name, c.Name) })
 }
