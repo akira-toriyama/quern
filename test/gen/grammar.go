@@ -205,11 +205,20 @@ func (g *maker) expand(o operand, depth int, out *[]operand) {
 			inside(form, noNull(form), "D-013", f.typ, func(v value) value { return v.get(f.name) })
 		}
 		if t.deep && len(t.fields) == 0 {
-			var firsts []value
-			for _, v := range o.values {
-				firsts = append(firsts, v.at(1))
+			// A place of the lists can hold any JSON: a list, an object, or a text
+			// that is no number. The values of [1] tell more, if the operand holds
+			// values. An alias holds none, and no values would make [1] a mix of
+			// numbers alone, as which asNumber converts a text that is no number,
+			// and DuckDB refuses the query.
+			first := &typ{kind: kMixed, deep: true}
+			if len(o.values) > 0 {
+				var firsts []value
+				for _, v := range o.values {
+					firsts = append(firsts, v.at(1))
+				}
+				first = inferMixed(slices.DeleteFunc(firsts, value.isNull))
 			}
-			inside("[1]", noNull("[0]"), "D-013", inferMixed(slices.DeleteFunc(firsts, value.isNull)), index(1))
+			inside("[1]", noNull("[0]"), "D-013", first, index(1))
 			inside("[-1]", noNull("[-1]"), "D-013", &typ{kind: kMixed, deep: true}, index(-1))
 		}
 	}
