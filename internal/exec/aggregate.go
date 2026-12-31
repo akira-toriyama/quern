@@ -48,7 +48,7 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 		key    []value.Value
 		states []aggState
 		index  int
-		// left says that the queries around do not want the group.
+		// left says that the group is not wanted.
 		left bool
 	}
 	var groups []*group
