@@ -33,6 +33,10 @@ import (
 //     conditions by then (the ExpressionRewriter runs first), so a few forms
 //     that are written with a function that can fail are tests that cannot:
 //     `left(x, 2) = 'ab'`, and regexp_matches with a pattern of plain characters.
+//     A side that reads an item with a query inside goes through the list too,
+//     and stays above that query: it is asked of no operator, and computes the
+//     item where it needs its value (level.through, and unread.go for what the
+//     list then computes of the item).
 //   - GROUP BY lets a side through that reads only what the query groups by
 //     (PushdownAggregate). A query that aggregates all its rows lets none through.
 //   - An unnest of the select list lets a side through that does not read its

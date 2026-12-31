@@ -33,6 +33,14 @@ import (
 //   - A query inside an item that nothing reads still runs for each row, but for
 //     its own select list (unreadQuery). The expression around it, as the cast of
 //     `cast((select …) as int)`, is not computed (measured).
+//   - An item that only sides of a WHERE around it read which DuckDB tests below
+//     the select list (FilterPushdown, wanted.go) is not computed in the list
+//     either. Such a side has the item in the place of the column, and computes
+//     it in the rows in which it needs the value: not where `or` or coalesce has
+//     a value without it (measured). The item stays in the plan, for the side,
+//     and the level says that it is such a one (level.lazy): where the item has
+//     a query inside, the query around computes the query alone for each row
+//     (join), and no longer the expression around it.
 //
 // The outermost query is read whole: its columns are the result.
 //
@@ -48,11 +56,11 @@ import (
 // unread takes out of lv, and of the queries below it, what nothing reads. read
 // says of each column of the result of lv whether a query around lv reads it,
 // and nil that all are read. listed says whether DuckDB then computes the column
-// in the select list of lv (level.listed), and lv keeps for the other columns
-// that are read that it does not (level.lazy). It runs before the plans are joined (bindQuery), as
-// want does, and after it: a side of an outer WHERE says what it asks in the
-// items of the select lists as the queries wrote them, and it reads no item that
-// unread takes away.
+// in the select list of lv (level.listed): of a column that is read and that it
+// does not compute there, lv keeps that (level.lazy). unread runs before the
+// plans are joined (bindQuery), as want does, and after it: a side of an outer
+// WHERE says what it asks in the items of the select lists as the queries wrote
+// them, and it reads no item that unread takes away.
 func (lv *level) unread(read, listed []bool) {
 	list, _ := selectList(lv.root)
 	if lv.open || list == nil {

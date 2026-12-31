@@ -85,6 +85,17 @@ import (
 // the list of the inner one, the inner query computes the one or the other with
 // its list.
 //
+// A side of the outer WHERE that DuckDB takes through the list is no such
+// reader: DuckDB tests it below the list, above the query inside, and the side
+// computes the item itself, in the rows in which it needs the value. So of an
+// item that only such sides read, the outer filter takes the queries inside
+// alone, as of one that nothing reads, and its condition has the item: `where
+// id > 0 or x > 0` computes the cast of x in no row with an id above 0
+// (measured). The item is whole again where any other place reads it, as the
+// outer select list, and where one of the sides can fail as it comes to the
+// list, which DuckDB then leaves above the list. unread decides which it is
+// (level.lazy), also through the queries between.
+//
 // An inner query that only selects, with no WHERE, no unnest and no query
 // inside its list, has the rows of its own table, and DuckDB looks through it
 // to the query below. So does the plan (through): where the outer query takes
@@ -100,11 +111,8 @@ import (
 // turn, DuckDB tests the outer filter with that WHERE, before the list below,
 // unless the inner query has a query inside its own list (measured). So the
 // outer filter takes those queries from the WHERE, and computes them in the rows
-// that both keep: of an item that the inner query reads and the outer one does
-// not, only the queries inside (measured). That is so also where only the WHERE
-// of the inner query reads the item, which computes it in a row only where `or`
-// or coalesce has no value without it (measured). Of an item that nothing reads,
-// only their rows (unread.go).
+// that both keep: the whole item, its queries inside alone or only their rows,
+// as it was decided for the list that has the item (unread.go).
 
 // unnamed is the name that DuckDB gives a query in FROM without an alias.
 const unnamed = "unnamed_subquery"

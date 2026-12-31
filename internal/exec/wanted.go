@@ -38,7 +38,8 @@ import (
 // of it. That is a query inside an expression, which DuckDB computes for every
 // row that reaches the operator: an error from inside it counts in every row
 // (run.within). In a filter whose condition holds such a query, it is more
-// (aheadOf).
+// (aheadOf). In a WHERE over an unnest of FROM, it is the sides of that WHERE
+// that DuckDB tests below the unnest (belowUnnest).
 
 // unwanted asks the Wanted of one operator of the rows that fail in it. A nil
 // one is that of an operator without Wanted, which drops nothing.
@@ -49,6 +50,9 @@ type unwanted struct {
 	// filter is the condition of the filter that asks, where it holds a query
 	// inside an expression, or nil (of).
 	filter plan.Expr
+	// below are the sides of the condition of the filter that asks which DuckDB
+	// tests below the last unnest of FROM, or nil (of).
+	below plan.Expr
 	// The rest is compiled when the first row fails.
 	compiled bool
 	// never says that a side of cond that reads no column is false or NULL, so
@@ -60,6 +64,9 @@ type unwanted struct {
 	// ahead computes what DuckDB computes of filter before it asks cond (aheadOf).
 	// It is nil without filter.
 	ahead evaluator
+	// early computes below, which DuckDB computes before it asks cond too. It is
+	// nil without below.
+	early evaluator
 }
 
 // unwanted returns what asks wanted of the rows of in, or nil without wanted.
@@ -70,11 +77,17 @@ func (r *run) unwanted(wanted plan.Expr, in plan.Node) *unwanted {
 	return &unwanted{run: r, in: in, cond: wanted}
 }
 
-// of returns u for the rows in which cond fails, the condition of the filter
-// that asks.
-func (u *unwanted) of(cond plan.Expr) *unwanted {
-	if u != nil && hasSubquery(cond) {
-		u.filter = cond
+// of returns u for the rows in which the condition of n fails, the filter that
+// asks.
+func (u *unwanted) of(n *plan.Filter) *unwanted {
+	if u == nil {
+		return nil
+	}
+	if hasSubquery(n.Cond) {
+		u.filter = n.Cond
+	}
+	if !n.Having {
+		u.below = belowUnnest(n.Cond, u.in)
 	}
 	return u
 }
@@ -89,8 +102,8 @@ func (u *unwanted) of(cond plan.Expr) *unwanted {
 // that came up inside a query inside an expression, which DuckDB computes for
 // every row before it looks at the row (run.within), and for a row in which a
 // part of the condition of a filter fails that DuckDB computes as early
-// (aheadOf). The second row of such a query is no such error: DuckDB looks for
-// it in the rows that are wanted.
+// (aheadOf, belowUnnest). The second row of such a query is no such error:
+// DuckDB looks for it in the rows that are wanted.
 func (u *unwanted) drops(err error, row []value.Value) bool {
 	if u == nil {
 		return false
@@ -112,15 +125,18 @@ func (u *unwanted) drops(err error, row []value.Value) bool {
 	if v, err := u.eval(row); err != nil || !v.IsNull() && v.Bool() {
 		return false
 	}
-	if u.ahead != nil {
-		if _, err := u.ahead(row); err != nil {
+	for _, ahead := range []evaluator{u.early, u.ahead} {
+		if ahead == nil {
+			continue
+		}
+		if _, err := ahead(row); err != nil {
 			return false
 		}
 	}
 	return true
 }
 
-// compile makes never, eval and ahead of u.
+// compile makes never, eval, ahead and early of u.
 func (u *unwanted) compile() {
 	c := u.run.compiler(u.in)
 	var cond plan.Expr
@@ -151,7 +167,50 @@ func (u *unwanted) compile() {
 			return
 		}
 	}
+	if u.below != nil {
+		// The same holds for it.
+		if u.early, err = c.condition(u.below); err != nil {
+			return
+		}
+	}
 	u.eval = eval
+}
+
+// belowUnnest returns the sides of the AND at the top of cond, the condition of
+// a filter over in, that DuckDB 2.0.1 tests below the last unnest of FROM: those
+// that do not read the column of that unnest. It is nil where in is no unnest of
+// FROM, and where every side reads the column.
+//
+// DuckDB tests such a side right after the last unnest whose column it reads,
+// or before every unnest (D-049 in docs/duckdb-differences.md has what that
+// means for a row that a later unnest leaves out). The sides that the queries
+// around the filter ask of a row stay above the last unnest, with the sides
+// that read its column (measured, also for LEFT JOIN … ON TRUE and with two
+// unnests). So what fails in a side below counts in every row, also in one that
+// those sides drop: `select id from (select id from stdin, unnest(tags) as u(t)
+// where v::int > 0) where id <> 2` stops at a v that is no number in the row
+// with the id 2. Among themselves the sides below are the sides of one AND: an
+// error counts in a row that the others keep.
+//
+// That is so for the WHERE alone. The sides of HAVING that DuckDB tests before
+// it groups stay above the unnest, with the sides that are asked (measured).
+func belowUnnest(cond plan.Expr, in plan.Node) plan.Expr {
+	u, ok := in.(*plan.Unnest)
+	if !ok || !u.FromTable {
+		return nil
+	}
+	last := len(u.Columns()) - 1
+	var below plan.Expr
+	for _, side := range chain(cond, plan.And) {
+		switch {
+		case !readsOnly(side, func(c *plan.Column) bool { return c.Index != last }):
+		case below == nil:
+			below = side
+		default:
+			below = &plan.Logic{Span: below.Pos().Cover(side.Pos()), Op: plan.And, Left: below, Right: side}
+		}
+	}
+	return below
 }
 
 // aheadOf compiles what DuckDB 2.0.1 computes of cond, the condition of a
