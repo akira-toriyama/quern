@@ -791,7 +791,7 @@ func (g *grouping) finish(node *plan.Aggregate) {
 // same reports whether x and y are written as the same expression: the same
 // operators and functions over the same columns and constants. The names of
 // columns and functions in them need not have the same case, and a column may
-// have its table in front. The name of a field must be written the same, and it
+// have its table in front. A field of a column must be written the same, and it
 // may follow a dot or the column in parentheses: t.owner, (t).owner and
 // stdin.t.owner are the same, and t.OWNER is another (samePlace). A field of
 // the element of a lambda or of a list comprehension is another matter: x.owner

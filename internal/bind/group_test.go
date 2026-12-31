@@ -216,7 +216,7 @@ func TestBind_FieldOfAnElementInAGroup(t *testing.T) {
 	}
 }
 
-// DuckDB 2.0.1 compares the names of fields as the query writes them, and the
+// DuckDB 2.0.1 compares the fields of a column as the query writes them, and the
 // names of columns in any case: a field in another case is not the group, also
 // where it reads the same key, and the field of a name in parentheses is the
 // same as the name with a dot. The error writes the field as the group does.
