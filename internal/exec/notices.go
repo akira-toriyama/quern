@@ -18,8 +18,8 @@ type facts struct {
 	where *plan.Filter
 	// kept are the rows for which the condition was true, in the order of the
 	// input, and null the ones for which it was NULL. left are the ones that it
-	// left out, because the condition failed and a query around this one drops
-	// them (plan.Node, Wanted). It was false for the rest.
+	// left out, because the condition failed and they are not wanted (plan.Node,
+	// Wanted). It was false for the rest.
 	kept, null, left []int
 	// passed is the number of rows for which the WHERE was true: more than
 	// len(kept) where a side of HAVING, which is tested with it, dropped a row.
