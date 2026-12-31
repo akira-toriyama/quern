@@ -238,9 +238,16 @@ type Limit struct {
 }
 
 // Project computes one row of Items from each input row.
+//
+// Also are computed for each input row too, and nothing reads their values. They
+// are the queries inside the items that no query around this one reads, where
+// this is the select list of a query in FROM: DuckDB computes no such item, but
+// still the rows of a query inside it, and stops where that query fails or gives
+// a second row. Such an item is a NULL in Items.
 type Project struct {
 	Input Node
 	Items []Item
+	Also  []Expr
 	// Wanted is what the queries around this one ask of a row of Input, or nil
 	// (Node).
 	Wanted Expr

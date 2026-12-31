@@ -1510,8 +1510,8 @@ quern   [{"id":"b","d":93.853715645}]
 - Date: 2026-12-26, and 2026-12-27 for a list after `in` inside an aggregate, for a `where` beside an unnest and for a
   `having` beside a `group by` of an unnest, and 2026-12-28 for a query in `from` or `with`, for a query inside an
   expression beside a side that reads no column and for a query inside the select list of a query in `from` or `with`
-  beside a side of `having` that reads only the keys, and 2026-12-31 for a query inside the select list of a query in
-  `from` or `with` before another one
+  beside a side of `having` that reads only the keys, and 2026-12-31 for such a query inside before another one, or in
+  a query of which the queries around it read no column
 - Reason: in a few forms, DuckDB computes a part of the query for more rows or more elements than the result needs, and
   stops if a conversion fails there. In these forms quern computes a part only where the result needs it, and gives the
   result that DuckDB gives with `try_cast`. Where both give a result, it has the same rows. With an `offset` it is the
@@ -1564,8 +1564,12 @@ quern   [{"id":"b","d":93.853715645}]
   the outer query reads also for a row that the outer `where` drops. Whether it does depends on its plan. Beside `= any`
   or a query inside an expression in the outer `where`, and beside an unnest of the outer `from` whose column the outer
   `where` reads, it does where the outer select list reads no column of that query, as `count(*)`, `1` or `upper('a')`,
-  and not where it reads one, as `id` or `count(id)`. quern computes a column only where the outer query reads it, for
-  the rows that the outer `where` keeps.
+  and not where it reads one, as `id` or `count(id)`. It does the same beside a query inside an expression in the
+  select list of that query: where the queries around it read no column of that query, or only a constant one, as
+  `count(*)` in `select count(*) as c from (select id, (select max(e::int) from unnest(marks) as s(e)) as n from stdin) as t`,
+  it computes the select list of the query inside for every row, and every column of a query in `from` below it, and
+  with `count(id)` it computes neither. quern computes a column only where the outer query reads it, for the rows that
+  the outer `where` keeps, and so computes neither in both.
 - A query inside the select list of a query in `from` or of `with`, beside a side of `having` that reads only what the
   outer query groups by, with or without an outer `where`, as `late` beside `lane = 'done'` in
   `… (select count(*) from unnest(due) as f where f::date > '2026-01-01') as late … group by lane having lane = 'done'`.
@@ -1657,6 +1661,17 @@ quern   []
 query   select * from (select *, 'web'::int as n from stdin) as t where date_trunc('quarter', try_cast(id as date)) is not null
 DuckDB  Conversion Error: Could not convert string 'web' to INT32
 quern   []
+
+input   [{"id":1,"w":"12","marks":["7"]},{"id":2,"w":"web","marks":["x"]},{"id":3,"w":"7","marks":[]}]
+query   select count(*) as c from (select id, (select max(e::int) from unnest(marks) as s(e)) as n from stdin) as t
+DuckDB  Conversion Error: Could not convert string 'x' to INT32 when casting from source column e
+quern   [{"c":3}]
+query   select count(*) as c from (select *, (select count(*) from unnest(marks) as s(e)) as k from (select id, marks, w::int as n from stdin) as a) as t
+DuckDB  Conversion Error: Could not convert string 'web' to INT32 when casting from source column w
+quern   [{"c":3}]
+query   select one from (select 1 as one, (select e::int from unnest(marks) as s(e) limit 1) as n from stdin) as t
+DuckDB  Conversion Error: Could not convert string 'x' to INT32 when casting from source column e
+quern   [{"one":1},{"one":1},{"one":1}]
 
 input   [{"id":"r1","lane":"todo","due":["no"]},{"id":"r2","lane":"done","due":["2026-01-08"]}]
 query   select lane, count(*) as n from (select id, lane, (select count(*) from unnest(due) as f where f::date > '2026-01-01') as late from stdin) as t where id <> 'r3' group by lane having lane = 'done'

@@ -66,10 +66,12 @@ func (b *binder) subquery(e *ast.Subquery) (plan.Expr, error) {
 	}
 	out := &plan.Subquery{Span: e.Span, Exists: e.Exists, Outer: inner.params, Root: root, Typ: value.BooleanType}
 	if e.Exists {
-		// DuckDB does not compute what EXISTS does not read.
+		// DuckDB does not compute what EXISTS does not read: the select list, and
+		// the aggregates that only the list reads (unread.go).
 		for i, item := range list.Items {
 			list.Items[i].Expr = null(item.Expr.Pos(), item.Expr.Type())
 		}
+		unusedCalls(list)
 		return out, nil
 	}
 	if n := len(list.Items); n != 1 {

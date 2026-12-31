@@ -68,7 +68,8 @@ func bindSQL(t *testing.T, sql string, src Source) (*plan.Query, []diag.Warning,
 // dump prints a plan from the result to the input, one operator after the other:
 // the items of the select list as name=expression:type, then what is done to the
 // rows below them. A filter shows after also what it computes for each row that
-// passes (plan.Filter.Also).
+// passes (plan.Filter.Also), and a select list what it computes for each row
+// without a column for it (plan.Project.Also).
 func dump(q *plan.Query) string {
 	var out []string
 	for node := q.Root; ; {
@@ -84,7 +85,11 @@ func dump(q *plan.Query) string {
 				}
 				items = append(items, item)
 			}
-			out = append(out, strings.Join(items, ", "))
+			text := strings.Join(items, ", ")
+			for _, x := range n.Also {
+				text += " also " + dumpExpr(x)
+			}
+			out = append(out, text)
 			node = n.Input
 		case *plan.Limit:
 			count := "all"
@@ -201,7 +206,8 @@ var compareText = map[plan.CompareOp]string{
 // dumpExpr prints a column as name#index, a field as .name#index (one that is
 // looked up by its name has no index), and a constant as value:TYPE. A cast that
 // the query wrote is x::TYPE, and one that the binder added is x~>TYPE. A query
-// inside an expression is the values that it reads of the row, in parentheses.
+// inside an expression is the values that it reads of the row, in parentheses,
+// after "rows" where its select list computes nothing (unreadQuery).
 func dumpExpr(e plan.Expr) string {
 	not := func(negated bool) string {
 		if negated {
@@ -283,6 +289,12 @@ func dumpExpr(e plan.Expr) string {
 	case *plan.Subquery:
 		if e.Exists {
 			return "exists (" + list(e.Outer) + ")"
+		}
+		if items := itemsOf(e.Root); !slices.ContainsFunc(items, func(it plan.Item) bool {
+			c, ok := it.Expr.(*plan.Const)
+			return !ok || !c.Value.IsNull()
+		}) {
+			return "rows(" + list(e.Outer) + ")"
 		}
 		return "(" + list(e.Outer) + ")"
 	case *plan.Lambda:
