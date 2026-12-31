@@ -1,9 +1,12 @@
 package bind
 
 import (
+	"slices"
 	"testing"
 
+	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/parse"
+	"github.com/akira-toriyama/quern/internal/value"
 )
 
 // A list comprehension is bound to the calls that DuckDB 2.0.1 computes it
@@ -125,5 +128,97 @@ func TestBind_ListComprehensionAsAGroup(t *testing.T) {
 		if _, _, err := bindSQL(t, c.sql, typed); (err == nil) != c.same {
 			t.Errorf("Bind(%q): %v, and the two are the same group: %t", c.sql, err, c.same)
 		}
+	}
+}
+
+// A dotted name whose first name is a parameter of a lambda, or the name after
+// FOR, and also a column or a table of the query stops in every clause (D-055 in
+// docs/duckdb-differences.md). The hint renames the parameter in every lambda of
+// the query that gives it, but inside an aggregate, where it can only mean the
+// column.
+func TestBind_LambdaParameterWithTheNameOfAColumn(t *testing.T) {
+	src := stdin(
+		field("id", value.BigIntType),
+		field("x", value.StructOf(field("k", value.VarcharType), field("a", value.BigIntType))),
+		field("s", value.ListOf(value.StructOf(field("k", value.VarcharType)))),
+		field("tags", value.ListOf(value.VarcharType)),
+	)
+	withX1 := stdin(append(slices.Clone(src.Columns), field("x1", value.BigIntType))...)
+	const column = "x is the parameter of a lambda and also a column of the query, so x.k could read either, and DuckDB reads one or the other by the clause: give x a name that no column or table has"
+	cases := []struct {
+		name    string
+		src     Source
+		sql     string
+		message string
+		hint    string
+	}{
+		{"the select list", src, "select list_transform(s, lambda x: «x.k») from stdin", column,
+			"select list_transform(s, lambda x1: x1.k) from stdin"},
+		{"WHERE", src, "select id from stdin where len(list_filter(s, lambda x: «x.k» = 'a')) > 0", column,
+			"select id from stdin where len(list_filter(s, lambda x1: x1.k = 'a')) > 0"},
+		{"GROUP BY, and the same lambda in the select list", src, "select list_transform(s, lambda x: x.k) as r from stdin group by list_transform(s, lambda x: «x.k»)", column,
+			"select list_transform(s, lambda x1: x1.k) as r from stdin group by list_transform(s, lambda x1: x1.k)"},
+		{"HAVING", src, "select count(*) from stdin group by s having len(list_filter(s, lambda x: «x.k» = 'a')) > 0", column,
+			"select count(*) from stdin group by s having len(list_filter(s, lambda x1: x1.k = 'a')) > 0"},
+		{"ORDER BY", src, "select id from stdin order by len(list_filter(s, lambda x: «x.k» = 'a'))", column,
+			"select id from stdin order by len(list_filter(s, lambda x1: x1.k = 'a'))"},
+		{"an aggregate", src, "select string_agg(list_transform(s, lambda x: «x.k»)[1], ',') from stdin", column,
+			"select string_agg(list_transform(s, lambda x1: x1.k)[1], ',') from stdin"},
+		{"an unnest of FROM", src, "select u from stdin, unnest(list_transform(s, lambda x: «x.k»)) as t(u)", column,
+			"select u from stdin, unnest(list_transform(s, lambda x1: x1.k)) as t(u)"},
+		{"an aggregate in the lambda reads the column", src, "select list_transform(any_value(s), lambda x: max(«x.a»)) from stdin",
+			"x is the parameter of a lambda and also a column of the query, so x.a could read either, and DuckDB reads one or the other by the clause: give x a name that no column or table has",
+			"select list_transform(any_value(s), lambda x1: max(x.a)) from stdin"},
+		{"a list comprehension, whose condition is bound first", src, "select [x.k for x in s if «x.k» <> 'b'] from stdin",
+			"x is the name after FOR in a list comprehension and also a column of the query, so x.k could read either, and DuckDB reads one or the other by the clause: give x a name that no column or table has",
+			"select [x1.k for x1 in s if x1.k <> 'b'] from stdin"},
+		{"a parameter of a lambda around another", src, "select list_transform(s, lambda x: list_transform(tags, lambda y: concat(«x.k», y))) from stdin", column,
+			"select list_transform(s, lambda x1: list_transform(tags, lambda y: concat(x1.k, y))) from stdin"},
+		{"in capitals", src, "select list_transform(s, lambda X: «X.k») from stdin",
+			"X is the parameter of a lambda and also a column of the query, so X.k could read either, and DuckDB reads one or the other by the clause: give X a name that no column or table has",
+			"select list_transform(s, lambda X1: X1.k) from stdin"},
+		{"a new name that no column has and the query does not write", withX1, "select list_transform(s, lambda x: list_transform(tags, lambda x2: concat(«x.k», x2))) from stdin", column,
+			"select list_transform(s, lambda x3: list_transform(tags, lambda x2: concat(x3.k, x2))) from stdin"},
+		{"the alias of the table", src, "select list_transform(s, lambda t: «t.k») from stdin as t",
+			"t is the parameter of a lambda and also a table of the query, so t.k could read either, and DuckDB reads one or the other by the clause: give t a name that no column or table has",
+			"select list_transform(s, lambda t1: t1.k) from stdin as t"},
+		{"the input", src, "select list_transform(s, lambda stdin: «stdin.k») from stdin",
+			"stdin is the parameter of a lambda and also a table of the query, so stdin.k could read either, and DuckDB reads one or the other by the clause: give stdin a name that no column or table has",
+			"select list_transform(s, lambda stdin1: stdin1.k) from stdin"},
+		{"an unnest of FROM", src, "select list_transform(s, lambda t: «t.k») from stdin, unnest(tags) as t(v)",
+			"t is the parameter of a lambda and also a table of the query, so t.k could read either, and DuckDB reads one or the other by the clause: give t a name that no column or table has",
+			"select list_transform(s, lambda t1: t1.k) from stdin, unnest(tags) as t(v)"},
+		{"a column of an unnest of FROM", src, "select list_transform(s, lambda v: «v.k») from stdin, unnest(tags) as t(v)",
+			"v is the parameter of a lambda and also a column of the query, so v.k could read either, and DuckDB reads one or the other by the clause: give v a name that no column or table has",
+			"select list_transform(s, lambda v1: v1.k) from stdin, unnest(tags) as t(v)"},
+		{"a column of a query in FROM", src, "select list_transform(s, lambda x: «x.k») from (select s, x from stdin) as q", column,
+			"select list_transform(s, lambda x1: x1.k) from (select s, x from stdin) as q"},
+		{"an input without rows, and an alias", Source{Name: "stdin", Open: true}, "select list_transform(s, lambda t: «t.k») from stdin as t",
+			"t is the parameter of a lambda and also a table of the query, so t.k could read either, and DuckDB reads one or the other by the clause: give t a name that no column or table has",
+			"select list_transform(s, lambda t1: t1.k) from stdin as t"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, _, err := bindSQL(t, unmarked(c.sql), c.src)
+			checkError(t, err, c.sql, diag.SQLSyntax, c.message, c.hint, nil)
+		})
+	}
+
+	// The element, as in DuckDB.
+	for _, sql := range []string{
+		"select list_transform(s, lambda x: (x).k) from stdin",
+		"select list_transform(s, lambda x: x) from stdin",
+		"select list_transform(s, lambda e: e.k) from stdin",
+		"select [(x).k for x in s] from stdin",
+		"select (select list_transform(s, lambda x: x.k) from unnest(tags) as t(v) limit 1) from stdin",
+	} {
+		if _, _, err := bindSQL(t, sql, src); err != nil {
+			t.Errorf("Bind(%q): %v", sql, err)
+		}
+	}
+	// The columns of an input without rows are unknown.
+	open := Source{Name: "stdin", Open: true, Columns: make([]value.Field, 0, 8)}
+	if _, _, err := bindSQL(t, "select x, list_transform(s, lambda x: x.k) from stdin", open); err != nil {
+		t.Errorf("over an input without rows: %v", err)
 	}
 }

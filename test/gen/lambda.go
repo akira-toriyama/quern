@@ -13,8 +13,9 @@ import (
 // place in the list: the first for one inside no other, the second for one inside
 // another. No key of keyNames, alias of aliases, field of objectOf, name of an
 // unnest or of a query in a query has them, and the generator writes none of them
-// as a text. So x.text reads the element in every clause, where DuckDB would read
-// a column or a table x in the select list (docs/limits.md, "A lambda").
+// as a text. So x.text reads the element in every clause: with a column or a
+// table x, DuckDB would read that in some clauses, and quern stops (D-055 in
+// docs/duckdb-differences.md).
 var (
 	elementNames = []string{"x", "y"}
 	placeNames   = []string{"i", "j"}

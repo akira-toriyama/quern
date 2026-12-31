@@ -16,6 +16,41 @@
         "by": "lee"
       }
     ],
+    "lambdas": [
+      {
+        "id": 1,
+        "x": {
+          "k": "col",
+          "a": 1
+        },
+        "s": [
+          {
+            "k": "a"
+          },
+          {
+            "k": "b"
+          }
+        ],
+        "tags": [
+          "web"
+        ]
+      },
+      {
+        "id": 2,
+        "x": {
+          "k": "col2",
+          "a": 2
+        },
+        "s": [
+          {
+            "k": "c"
+          }
+        ],
+        "tags": [
+          "db"
+        ]
+      }
+    ],
     "tasks": [
       {
         "id": "a",
@@ -1043,6 +1078,66 @@
       "error": {
         "kind": "sql-syntax",
         "message": "tag is the alias of an unnest of the select list, and an aggregate cannot hold an unnest: open the list in FROM, as in from stdin, unnest(tags) as t(tag), and name tag here"
+      }
+    },
+    {
+      "name": "lambda-parameter-and-column",
+      "input": "lambdas",
+      "sql": "select id, list_transform(s, lambda x: x.k) as r from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "x is the parameter of a lambda and also a column of the query, so x.k could read either, and DuckDB reads one or the other by the clause: give x a name that no column or table has",
+        "hint": "select id, list_transform(s, lambda x1: x1.k) as r from stdin"
+      }
+    },
+    {
+      "name": "lambda-parameter-and-table",
+      "input": "lambdas",
+      "sql": "select id, list_transform(s, lambda x: x.k) as r from stdin as x",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "x is the parameter of a lambda and also a table of the query, so x.k could read either, and DuckDB reads one or the other by the clause: give x a name that no column or table has",
+        "hint": "select id, list_transform(s, lambda x1: x1.k) as r from stdin as x"
+      }
+    },
+    {
+      "name": "lambda-parameter-and-column-of-an-unnest",
+      "input": "lambdas",
+      "sql": "select id, list_transform(s, lambda v: v.k) as r from stdin, unnest(tags) as t(v)",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "v is the parameter of a lambda and also a column of the query, so v.k could read either, and DuckDB reads one or the other by the clause: give v a name that no column or table has",
+        "hint": "select id, list_transform(s, lambda v1: v1.k) as r from stdin, unnest(tags) as t(v)"
+      }
+    },
+    {
+      "name": "lambda-parameter-and-column-in-group-by",
+      "input": "lambdas",
+      "sql": "select list_transform(s, lambda x: x.k) as r, count(*) as c from stdin group by list_transform(s, lambda x: x.k)",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "x is the parameter of a lambda and also a column of the query, so x.k could read either, and DuckDB reads one or the other by the clause: give x a name that no column or table has",
+        "hint": "select list_transform(s, lambda x1: x1.k) as r, count(*) as c from stdin group by list_transform(s, lambda x1: x1.k)"
+      }
+    },
+    {
+      "name": "lambda-parameter-and-column-before-an-aggregate",
+      "input": "lambdas",
+      "sql": "select list_transform(any_value(s), lambda x: max(x.a)) as m from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "x is the parameter of a lambda and also a column of the query, so x.a could read either, and DuckDB reads one or the other by the clause: give x a name that no column or table has",
+        "hint": "select list_transform(any_value(s), lambda x1: max(x.a)) as m from stdin"
+      }
+    },
+    {
+      "name": "comprehension-name-and-column",
+      "input": "lambdas",
+      "sql": "select id, [x.k for x in s if x.k <> 'b'] as r from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "x is the name after FOR in a list comprehension and also a column of the query, so x.k could read either, and DuckDB reads one or the other by the clause: give x a name that no column or table has",
+        "hint": "select id, [x1.k for x1 in s if x1.k <> 'b'] as r from stdin"
       }
     }
   ]

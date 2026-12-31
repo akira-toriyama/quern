@@ -197,7 +197,8 @@
       {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
     ],
     "sql": "select id, list_transform(labels, lambda x: x.name) as r from stdin",
-    "expect": "same"
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
   },
   {
     "name": "dotted-name-of-a-column-in-where",
@@ -207,7 +208,8 @@
       {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
     ],
     "sql": "select id from stdin where list_contains(list_transform(labels, lambda x: x.name), 'bug')",
-    "expect": "same"
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
   },
   {
     "name": "dotted-name-of-a-column-in-order-by",
@@ -217,7 +219,8 @@
       {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
     ],
     "sql": "select id from stdin where id < 3 order by len(list_filter(labels, lambda x: x.name = 'bug')), id",
-    "expect": "same"
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
   },
   {
     "name": "dotted-name-of-a-column-in-from",
@@ -227,7 +230,8 @@
       {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
     ],
     "sql": "select id, u from stdin, unnest(list_transform(labels, lambda x: x.name)) as t(u) order by id, u",
-    "expect": "same"
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
   },
   {
     "name": "dotted-name-of-the-table-in-select",
@@ -236,7 +240,8 @@
       {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
     ],
     "sql": "select id, list_transform(labels, lambda stdin: stdin.id) as r from stdin",
-    "expect": "same"
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
   },
   {
     "name": "dotted-name-of-the-table-in-where",
@@ -245,7 +250,8 @@
       {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
     ],
     "sql": "select id from stdin as x where list_contains(list_transform(labels, lambda x: x.id), 1)",
-    "expect": "same"
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
   },
   {
     "name": "dotted-name-of-the-table-in-from",
@@ -254,7 +260,8 @@
       {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
     ],
     "sql": "select id, u from stdin as x, unnest(list_transform(labels, lambda x: x.id)) as t(u) order by id, u",
-    "expect": "same"
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
   },
   {
     "name": "dotted-name-of-the-input-in-from",
@@ -263,7 +270,8 @@
       {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
     ],
     "sql": "select id, u from stdin left join unnest(list_transform(labels, lambda stdin: stdin.id)) as t(u) on true order by id, u",
-    "expect": "same"
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
   },
   {
     "name": "dotted-name-of-an-unnest-in-from",
@@ -273,7 +281,7 @@
     ],
     "sql": "select id, u from stdin, unnest(tags) as t(tag), unnest(list_transform(labels, lambda t: t.tag)) as v(u)",
     "expect": "same",
-    "error": "column-not-found"
+    "error": "sql-syntax"
   },
   {
     "name": "dotted-name-of-a-list-column",
@@ -284,7 +292,27 @@
     ],
     "sql": "select list_transform(labels, lambda tags: tags.name) as r from stdin",
     "expect": "same",
-    "error": "type-mismatch"
+    "error": "sql-syntax"
+  },
+  {
+    "name": "parameter-alone-with-the-name-of-a-column",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, list_transform(labels, lambda x: x) as r, [x for x in tags] as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "dotted-name-of-a-column-of-the-query-around",
+    "input": [
+      {"id": 1, "sizes": [1, 0, 2], "labels": [{"name": "bug", "n": 1}, {"name": "web", "n": 2}], "tags": ["web", "api"], "x": {"name": "col"}, "closed": null, "none": [], "mixed": ["10", 9, null, true]},
+      {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
+      {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
+    ],
+    "sql": "select id, (select list_transform(labels, lambda x: x.name) from unnest(sizes) as t(v) limit 1) as r from stdin",
+    "expect": "same"
   },
   {
     "name": "field-of-a-parameter-in-parentheses",
@@ -353,7 +381,7 @@
       {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
       {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
     ],
-    "sql": "select id, list_filter(none, lambda x: x = 'web') as r, list_transform(none, lambda x: x.name) as t, list_filter(none, lambda x: x > 1) as u from stdin",
+    "sql": "select id, list_filter(none, lambda x: x = 'web') as r, list_transform(none, lambda e: e.name) as t, list_filter(none, lambda x: x > 1) as u from stdin",
     "expect": "same"
   },
   {
@@ -1098,7 +1126,8 @@
       {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
     ],
     "sql": "select id, [x.name for x in labels] as r from stdin",
-    "expect": "same"
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
   },
   {
     "name": "comprehension-dotted-name-of-a-column-in-the-condition",
@@ -1109,7 +1138,7 @@
     ],
     "sql": "select id, [x.name for x in labels if x.n > 1] as r from stdin",
     "expect": "same",
-    "error": "column-not-found"
+    "error": "sql-syntax"
   },
   {
     "name": "comprehension-dotted-name-of-a-column-in-where",
@@ -1119,7 +1148,8 @@
       {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
     ],
     "sql": "select id from stdin where list_contains([x.name for x in labels if x.n > 1], 'web')",
-    "expect": "same"
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
   },
   {
     "name": "comprehension-dotted-name-of-a-column-in-order-by",
@@ -1129,7 +1159,8 @@
       {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
     ],
     "sql": "select id from stdin where id < 3 order by len([x for x in labels if x.name = 'bug']), id",
-    "expect": "same"
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
   },
   {
     "name": "comprehension-dotted-name-of-a-column-in-from",
@@ -1139,7 +1170,8 @@
       {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
     ],
     "sql": "select id, u from stdin, unnest([x.name for x in labels if x.n > 1]) as t(u) order by id, u",
-    "expect": "same"
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
   },
   {
     "name": "comprehension-dotted-name-of-the-table-in-select",
@@ -1148,7 +1180,8 @@
       {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
     ],
     "sql": "select id, [stdin.id for stdin in labels] as r from stdin",
-    "expect": "same"
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
   },
   {
     "name": "comprehension-dotted-name-of-the-table-in-where",
@@ -1157,7 +1190,8 @@
       {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
     ],
     "sql": "select id from stdin as x where list_contains([x.id for x in labels], 1)",
-    "expect": "same"
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
   },
   {
     "name": "comprehension-dotted-name-of-the-table-in-from",
@@ -1166,7 +1200,8 @@
       {"id": 2, "labels": [{"id": 30}], "tags": ["b"]}
     ],
     "sql": "select id, u from stdin as x, unnest([x.id for x in labels]) as t(u) order by id, u",
-    "expect": "same"
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
   },
   {
     "name": "comprehension-field-of-a-name-in-parentheses",
@@ -1255,7 +1290,7 @@
       {"id": 2, "sizes": [0], "labels": [{"name": "web", "n": 5}], "tags": [], "x": {"name": "col2"}, "closed": null, "none": [], "mixed": [10.5, "x"]},
       {"id": 3, "sizes": [null, 5], "labels": null, "tags": null, "x": null, "closed": null, "none": [], "mixed": null}
     ],
-    "sql": "select id, [x for x in none if x = 'web'] as r, [x.name for x in none] as t, [x for x in none if x > 1] as u from stdin",
+    "sql": "select id, [x for x in none if x = 'web'] as r, [e.name for e in none] as t, [x for x in none if x > 1] as u from stdin",
     "expect": "same"
   },
   {

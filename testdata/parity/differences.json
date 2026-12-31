@@ -2098,5 +2098,75 @@
     "sql": "select date_trunc('hour', t) as h from stdin",
     "expect": "differs: D-054",
     "duckdb": "select '2026-10-25T00:00:00Z'::timestamptz as h from stdin"
+  },
+  {
+    "name": "lambda-parameter-and-column-in-select",
+    "input": [{"id": 1, "x": {"k": "col"}, "s": [{"k": "a"}, {"k": "b"}]}, {"id": 2, "x": {"k": "col2"}, "s": [{"k": "c"}]}],
+    "sql": "select id, list_transform(s, lambda x: x.k) as r from stdin order by id",
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "lambda-parameter-and-column-in-where",
+    "input": [{"id": 1, "x": {"k": "col"}, "s": [{"k": "a"}, {"k": "b"}]}, {"id": 2, "x": {"k": "col2"}, "s": [{"k": "c"}]}],
+    "sql": "select id from stdin where list_transform(s, lambda x: x.k)[1] = 'a'",
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "lambda-parameter-and-column-in-group-by",
+    "input": [{"id": 1, "x": {"k": "col"}, "s": [{"k": "a"}, {"k": "b"}]}, {"id": 2, "x": {"k": "col2"}, "s": [{"k": "c"}]}],
+    "sql": "select list_transform(s, lambda x: x.k) as r, count(*) as c from stdin group by list_transform(s, lambda x: x.k)",
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "lambda-parameter-and-column-in-having",
+    "input": [{"id": 1, "x": {"k": "col"}, "s": [{"k": "a"}, {"k": "b"}]}, {"id": 2, "x": {"k": "col2"}, "s": [{"k": "c"}]}],
+    "sql": "select count(*) as c from stdin group by s, x having list_transform(s, lambda x: x.k)[1] = 'col'",
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "lambda-parameter-and-column-in-order-by",
+    "input": [{"id": 1, "x": {"k": "col"}, "s": [{"k": "a"}, {"k": "b"}]}, {"id": 2, "x": {"k": "col2"}, "s": [{"k": "c"}]}],
+    "sql": "select id from stdin order by list_transform(s, lambda x: x.k)[1]",
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "lambda-parameter-and-column-inside-an-aggregate",
+    "input": [{"id": 1, "x": {"k": "col"}, "s": [{"k": "a"}, {"k": "b"}]}, {"id": 2, "x": {"k": "col2"}, "s": [{"k": "c"}]}],
+    "sql": "select string_agg(list_transform(s, lambda x: x.k)[1], ',') as a from stdin",
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "lambda-parameter-and-column-in-from",
+    "input": [{"id": 1, "x": {"k": "col"}, "s": [{"k": "a"}, {"k": "b"}]}, {"id": 2, "x": {"k": "col2"}, "s": [{"k": "c"}]}],
+    "sql": "select id, u from stdin, unnest(list_transform(s, lambda x: x.k)) as t(u)",
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "lambda-parameter-and-column-in-an-aggregate-in-the-lambda",
+    "input": [{"x": {"a": 1}, "tags": ["web", "api"]}, {"x": {"a": 2}, "tags": ["db"]}],
+    "sql": "select list_transform(any_value(tags), lambda x: max(x.a)) as k from stdin",
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "lambda-parameter-and-alias-of-the-table",
+    "input": [{"id": 1, "s": [{"id": 10}, {"id": 20}]}, {"id": 2, "s": [{"id": 30}]}],
+    "sql": "select id, list_transform(s, lambda x: x.id) as r from stdin as x",
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "list-comprehension-name-and-column",
+    "input": [{"id": 1, "x": {"k": "col"}, "s": [{"k": "a"}, {"k": "b"}]}, {"id": 2, "x": {"k": "col2"}, "s": [{"k": "c"}]}],
+    "sql": "select id, [x.k for x in s] as r from stdin",
+    "expect": "differs: D-055",
+    "error": "sql-syntax"
   }
 ]
