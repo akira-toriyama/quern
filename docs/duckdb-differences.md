@@ -69,6 +69,7 @@ A different result is a **change**. Look at those first.
 | [D-052](#d-052-a-field-of-the-element-of-a-lambda-can-be-read-in-having) | A field of the element of a lambda can be read in `HAVING` | add | you write `having len(list_filter(labels, lambda x: x.n > 1)) > 0` |
 | [D-053](#d-053-strftime-with-the-format-first-is-an-error-for-a-timestamptz) | `strftime` with the format first is an error for a `TIMESTAMPTZ` | stop | you write `strftime('%H:%M', at)` for a time with an offset |
 | [D-054](#d-054-date_trunc-to-the-hour-is-never-after-the-time) | `date_trunc` to the hour is never after the time | change | the clocks go back, such as from 02:00 to 01:00, and you cut a time in the first of the two hours to the hour |
+| [D-055](#d-055-a-parameter-of-a-lambda-with-the-name-of-a-column-is-an-error-before-a-dot) | A parameter of a lambda with the name of a column or a table is an error before a dot | stop | you write `lambda x: x.k`, and the query has a column `x` or reads `from stdin as x` |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -1761,9 +1762,9 @@ quern   [{"id":"a","k":[false,null]},{"id":"b","k":[]}]
   `GROUP BY`, inside an aggregate and in `FILTER`. In `HAVING` it seems to read a column `n`, which the query does not
   group by, and stops. The same lambda should mean the same in every clause.
 - quern reads the field of the element in `HAVING` too, in a lambda and in a list comprehension, also where `HAVING`
-  reads an item with such a lambda by its alias. DuckDB runs the query if it is written `(x).n`. Where the input has a
-  column `x`, `x.n` is a field of that column in `HAVING`, in both, as
-  [limits.md](limits.md#a-lambda) says.
+  reads an item with such a lambda by its alias. DuckDB runs the query if it is written `(x).n`. Where the query has a
+  column or a table `x`, `x.n` is an error in quern, as [D-055](#d-055-a-parameter-of-a-lambda-with-the-name-of-a-column-is-an-error-before-a-dot)
+  says.
 
 ```text
 input   [{"id":"a","labels":[{"name":"bug","n":2},{"name":"ui","n":1}]},{"id":"b","labels":[{"name":"doc","n":1}]},{"id":"c","labels":[]}]
@@ -1821,4 +1822,43 @@ input   [{"t":"2026-11-01T05:30:00Z"},{"t":"2026-11-01T06:30:00Z"}]
 query   select t, date_trunc('hour', t) as h from stdin
 DuckDB  [{"t":"2026-11-01 01:30:00-04","h":"2026-11-01 01:00:00-05"},{"t":"2026-11-01 01:30:00-05","h":"2026-11-01 01:00:00-05"}]
 quern   [{"t":"2026-11-01T05:30:00Z","h":"2026-11-01T01:00:00-04:00"},{"t":"2026-11-01T06:30:00Z","h":"2026-11-01T01:00:00-05:00"}]
+```
+
+## D-055 A parameter of a lambda with the name of a column is an error before a dot
+
+- Kind: stop
+- Date: 2026-12-31
+- Reason: after `lambda x:`, DuckDB reads `x.k` as the field `k` of a column `x` in the select list, `GROUP BY`,
+  `HAVING`, `ORDER BY` and an aggregate, and as the field of the element in `WHERE` and in an unnest of `FROM`. The
+  same lambda gives other values in another clause, and nothing says so: the rows of an unnest that a warning tells
+  to move to `FROM` change their values there. No one gives a parameter the name of a column to read the column, and
+  the one way to correct it is another name for the parameter.
+- `x.k` is an error in every clause where `x` is a parameter of a lambda, or the name after `for` in a list
+  comprehension, and also a column or a table of the query: a column of the input, of a query in `from` or of an
+  unnest of `from`, or a table, also with an alias, as `from stdin as x`. The hint gives the parameter a new name in
+  every lambda of the query that gives it, so that the lambda reads the element. Inside an aggregate in the lambda,
+  which cannot read the element, `x.k` keeps its name in the hint, and reads the column, as in DuckDB.
+- `(x).k`, `x` alone, and `x.k` where `x` is no column or table of the query read the element, as in DuckDB. So
+  does `x.k` where `x` is a column of a query around the query with the lambda: DuckDB reads the element there in
+  every clause. Over an input without rows, whose columns are unknown, only a table and an unnest count.
+
+```text
+input   [{"id":1,"x":{"k":"col"},"s":[{"k":"a"},{"k":"b"}]},{"id":2,"x":{"k":"col2"},"s":[{"k":"c"}]}]
+query   select id, list_transform(s, lambda x: x.k) as r from stdin order by id
+DuckDB  [{"id":1,"r":["col","col"]},{"id":2,"r":["col2"]}]
+quern   error sql-syntax
+query   select id, u from stdin, unnest(list_transform(s, lambda x: x.k)) as t(u) order by id, u
+DuckDB  [{"id":1,"u":"a"},{"id":1,"u":"b"},{"id":2,"u":"c"}]
+quern   error sql-syntax
+query   select id, list_transform(s, lambda x1: x1.k) as r from stdin order by id
+DuckDB  [{"id":1,"r":["a","b"]},{"id":2,"r":["c"]}]
+quern   [{"id":1,"r":["a","b"]},{"id":2,"r":["c"]}]
+
+input   [{"x":{"a":1},"tags":["web","api"]},{"x":{"a":2},"tags":["db"]}]
+query   select list_transform(any_value(tags), lambda x: max(x.a)) as k from stdin
+DuckDB  [{"k":[2,2]}]
+quern   error sql-syntax
+query   select list_transform(any_value(tags), lambda x1: max(x.a)) as k from stdin
+DuckDB  [{"k":[2,2]}]
+quern   [{"k":[2,2]}]
 ```

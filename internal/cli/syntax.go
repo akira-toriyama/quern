@@ -34,7 +34,7 @@ const sqlHelp = `SQL:
   lambda      list_filter(labels, lambda x: x.name = 'bug') keeps the elements of a list that the
               condition is true for, and list_transform(labels, lambda x: x.name) takes a value from
               each. lambda x, i: also names the place of the element, from 1. The lambda reads the
-              columns of the row too. Give x a name that no column or table has: x.name can read it
+              columns of the row too. Give x a name that no column or table has, or x.name stops
   for … in    [x.name for x in labels if x.n > 1] is a list of a value from each element that the
               condition is true for, and from every element without the if. for x, i in also names
               the place of the element, from 1. x is the x of a lambda, with the same rule for x.name
