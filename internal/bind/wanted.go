@@ -467,10 +467,10 @@ func canFail(e plan.Expr) bool {
 }
 
 // asItIs reports whether e reads a value of the row without a conversion: a
-// column, a field of such a STRUCT, or an element of such a LIST. `e is null`
-// and `e is not null` then cannot fail, whatever the type of e is (measured, also
-// for a JSON, a NULL and a list of either). A field or an element of a JSON is
-// looked up in each row, and can fail.
+// column, a field of such a STRUCT, or an element of such a LIST at a place that
+// cannot fail. `e is null` and `e is not null` then cannot fail, whatever the
+// type of e is (measured, also for a JSON, a NULL and a list of either). A field
+// or an element of a JSON is looked up in each row, and can fail.
 func asItIs(e plan.Expr) bool {
 	switch e := e.(type) {
 	case *plan.Column:
@@ -478,7 +478,7 @@ func asItIs(e plan.Expr) bool {
 	case *plan.Field:
 		return e.X.Type().Kind == value.KindStruct && asItIs(e.X)
 	case *plan.Element:
-		return e.X.Type().Kind == value.KindList && asItIs(e.X)
+		return e.X.Type().Kind == value.KindList && asItIs(e.X) && !canFail(e.Index)
 	}
 	return false
 }
