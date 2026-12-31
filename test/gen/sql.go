@@ -129,14 +129,25 @@ func (n *node) differs() bool {
 
 // fixed reports that n is a constant in the form for DuckDB: it reads no column,
 // alias or aggregate there. A listed difference can make the word null of a place.
-func (n *node) fixed() bool {
+// The element of a lambda or a list comprehension, and its place, are no column:
+// a pick of a list that is a constant is one too, as `list_filter(null, lambda
+// x: x.owner = 'a')`, unless its body reads the row.
+func (n *node) fixed() bool { return n.fixedBeside(nil) }
+
+// fixedBeside is fixed, where the names in params are those of the elements and
+// places of the picks around n.
+func (n *node) fixedBeside(params []string) bool {
 	switch {
 	case n.duck == "null":
 		return true
-	case n.reads != "" || n.folds || n.alias:
+	case n.reads != "" && !slices.Contains(params, n.reads) || n.folds || n.alias:
 		return false
+	case n.picks != nil:
+		// The first operand is the list, which is outside the body.
+		inner := append(slices.Clone(params), n.picks.element, n.picks.place)
+		return n.kids[0].fixedBeside(params) && !slices.ContainsFunc(n.kids[1:], func(kid *node) bool { return !kid.fixedBeside(inner) })
 	}
-	return !slices.ContainsFunc(n.kids, func(kid *node) bool { return !kid.fixed() })
+	return !slices.ContainsFunc(n.kids, func(kid *node) bool { return !kid.fixedBeside(params) })
 }
 
 // foldsNoColumn reports that n holds an aggregate that reads no column in the

@@ -537,6 +537,96 @@ func TestDropped(t *testing.T) {
 	}
 }
 
+// A warning about the WHERE of a query in FROM or of WITH is checked on that
+// query alone, without its LIMIT, after the queries of WITH before it: the WHERE
+// around it drops rows too. A query with DISTINCT is left out.
+func TestDropped_AQueryInAQuery(t *testing.T) {
+	inner := func() *query {
+		q := caseOf(condition()).query
+		q.limit = "1"
+		return q
+	}
+	key := leaf(scalar(kInt), "id")
+	key.reads = "id"
+	outer := op(comparisonLevel, scalar(kBool), "{0} <> {1}", []int{memberLevel}, key, leaf(scalar(kInt), "3"))
+	inFrom := caseOf(outer)
+	inFrom.query.source = &fromQuery{query: inner(), alias: "sub"}
+	first := &withQuery{name: "a", query: inner()}
+	second := &withQuery{name: "b", query: inner()}
+	second.query.source, second.query.where = &fromQuery{with: first}, condition()
+	ofWith := caseOf(outer)
+	ofWith.query.with = []*withQuery{first, second}
+	ofWith.query.source = &fromQuery{with: second}
+	read := &withQuery{name: "a", query: inner()}
+	overWith := caseOf(outer)
+	overWith.query.with = []*withQuery{read}
+	overWith.query.source = &fromQuery{query: inner(), alias: "sub"}
+	overWith.query.source.query.source = &fromQuery{with: read}
+	distinct := caseOf(outer)
+	distinct.query.source = &fromQuery{query: inner(), alias: "sub"}
+	distinct.query.source.query.distinct = true
+	for _, tc := range []struct {
+		name  string
+		c     *Case
+		sql   string
+		alone map[string]*compare.Output
+		rows  int
+		want  string
+	}{
+		{
+			"a query in FROM", inFrom, "select id from (select id from stdin where n > 6) as sub where id <> 3",
+			map[string]*compare.Output{
+				"select id from stdin where n > 6":              result("3"),
+				"select id from stdin where coalesce(n, 9) > 6": result("2", "3"),
+			}, 1, "",
+		},
+		{
+			"a wrong number", inFrom, "select id from (select id from stdin where n > 6) as sub where id <> 3",
+			map[string]*compare.Output{
+				"select id from stdin where n > 6":              result("3"),
+				"select id from stdin where coalesce(n, 9) > 6": result("2", "3"),
+			}, 2, "counts 2 rows, and its query has 1 more",
+		},
+		{
+			"a query of WITH that reads another one", ofWith,
+			"with a as (select id from stdin where n > 6), b as (select id from a where n > 6) select id from b where id <> 3",
+			map[string]*compare.Output{
+				"with a as (select id from stdin where n > 6) select id from a where n > 6":              result("3"),
+				"with a as (select id from stdin where n > 6) select id from a where coalesce(n, 9) > 6": result("2", "3"),
+			}, 1, "",
+		},
+		{
+			"a query in FROM that reads a query of WITH", overWith,
+			"with a as (select id from stdin where n > 6) select id from (select id from a where n > 6) as sub where id <> 3",
+			map[string]*compare.Output{
+				"with a as (select id from stdin where n > 6) select id from a where n > 6":              result("3"),
+				"with a as (select id from stdin where n > 6) select id from a where coalesce(n, 9) > 6": result("2", "3"),
+			}, 1, "",
+		},
+		{"a query with DISTINCT", distinct, "select id from (select distinct id from stdin where n > 6) as sub where id <> 3", nil, 1, ""},
+	} {
+		// The warning is about the last `n > 6` of the SQL.
+		at := strings.LastIndex(tc.sql, "n > 6")
+		engine := func(in io.Reader, asked string) (*compare.Output, []quern.Warning) {
+			if asked == tc.sql {
+				w := quern.Warning{Kind: diag.RowsDroppedByNull, Rows: tc.rows, Hint: "coalesce(n, 9) > 6", Span: &diag.Span{Offset: at, Length: len("n > 6")}}
+				return result(), []quern.Warning{w}
+			}
+			return answers(tc.alone).run(in, asked)
+		}
+		if got := tc.c.with(func(q *query) { *q = *q.unlimited() }).SQL(); got != tc.sql {
+			t.Fatalf("%s: the SQL is %s", tc.name, got)
+		}
+		checked := 1
+		if tc.c.query.source.readOrNil().distinct {
+			checked = 0
+		}
+		if problem, n := Dropped(engine, tc.c); n != checked || (problem == "") != (tc.want == "") || !strings.Contains(problem, tc.want) {
+			t.Errorf("%s: %q after %d warnings, want %q after %d", tc.name, problem, n, tc.want, checked)
+		}
+	}
+}
+
 // What is left after shrinking has the problem, a small input and nothing
 // besides it. The query still fits the types of its input.
 func TestShrink(t *testing.T) {
@@ -1714,4 +1804,264 @@ func unnestForms(c *Case) []string {
 		add("a warning about unnest that is checked", true)
 	}
 	return out
+}
+
+// A lambda or a list comprehension over a list that is a constant for DuckDB is a
+// constant too, unless its body reads the row: GROUP BY ALL leaves such a key out
+// in DuckDB, which then has one group. Seed 31 made such a case (46764) of
+// 100,000, `group by all` beside `len(list_filter(title.owner, lambda x: …))`,
+// where title is an object without keys in every row (D-009).
+func TestFixed_APick(t *testing.T) {
+	list := &typ{kind: kList, elem: scalar(kText)}
+	place := func(form string) *node {
+		n := leaf(list, form)
+		n.reads, n.place = form, true
+		return n
+	}
+	null := place("title.owner").inDuckDB("D-009", "null")
+	element := func(name string) *node {
+		n := leaf(scalar(kText), name)
+		n.reads = name
+		return n
+	}
+	is := func(x *node) *node { return op(comparisonLevel, scalar(kBool), "{0} = 'a'", []int{memberLevel}, x) }
+	filter := func(l, cond *node, element, at string) *node {
+		n := call(list, "list_filter({0}, lambda "+element+": {1})", l, cond)
+		n.picks = &lambdaPick{form: filterForm, list: l, element: element, place: at}
+		return n
+	}
+	for _, tc := range []struct {
+		name string
+		n    *node
+		want bool
+	}{
+		{"a lambda over a constant that reads its element", filter(null, is(element("x")), "x", ""), true},
+		{"a lambda over a constant that reads its place", filter(null, is(element("i")), "x", "i"), true},
+		{"a lambda over a constant that reads the row", filter(null, is(place("tags")), "x", ""), false},
+		{"a lambda over a column", filter(place("tags"), is(element("x")), "x", ""), false},
+		{"a lambda in a lambda over a constant", filter(null, call(scalar(kBool), "len({0}) > 0", filter(null, is(element("x")), "y", "")), "x", ""), true},
+		{"a lambda that reads the element of another one", filter(null, is(element("y")), "x", ""), false},
+	} {
+		if got := tc.n.fixed(); got != tc.want {
+			t.Errorf("%s: fixed() = %v for %s, want %v", tc.name, got, tc.n.sql(anyLevel, true), tc.want)
+		}
+	}
+}
+
+// A list after IN beside a value that is null in every row has no number in
+// quotes beside a number without them: DuckDB stops at `null in ('10', 2.5)`.
+// Seed 31 made such a case (18707) of 100,000.
+func TestUnquotedBeside(t *testing.T) {
+	forms := func(list []*node) string {
+		var out []string
+		for _, n := range list {
+			out = append(out, n.form)
+		}
+		return strings.Join(out, ", ")
+	}
+	for _, tc := range []struct{ list, want string }{
+		{"'10', 2.5", "10, 2.5"},
+		{"'2.5', 10, '-1'", "2.5, 10, -1"},
+		{"'10', 1e1", "10, 1e1"},
+		{"'10', '2.5'", "'10', '2.5'"},
+		{"'10'", "'10'"},
+		{"'a', 2.5", "'a', 2.5"},
+		{"'true', true", "'true', true"},
+	} {
+		var list []*node
+		for _, form := range strings.Split(tc.list, ", ") {
+			list = append(list, leaf(scalar(kText), form))
+		}
+		if got := forms(unquotedBeside(list)); got != tc.want {
+			t.Errorf("unquotedBeside(%s) = %s, want %s", tc.list, got, tc.want)
+		}
+	}
+}
+
+// The list of `= any(…)` in a query with groups has no lambda whose body reads a
+// key that holds a lambda that gives its element the same name: DuckDB refuses
+// it. Seed 20261231 made such a case (27878) of 100,000.
+func TestShadowsAKey(t *testing.T) {
+	list := &typ{kind: kList, elem: scalar(kText)}
+	m, l := leaf(list, "m"), leaf(list, "l")
+	m.reads, m.place, l.reads, l.place = "m", true, "l", true
+	element := func(name string) *node {
+		n := leaf(scalar(kText), name)
+		n.reads = name
+		return n
+	}
+	over := func(element string, value *node) *node {
+		n := op(primaryLevel, list, "[{1} for "+element+" in {0}]", []int{primaryLevel, anyLevel}, m, value)
+		n.picks = &lambdaPick{form: comprehension, list: m, element: element}
+		return n
+	}
+	filter := func(element string, cond *node) *node {
+		n := call(list, "list_filter({0}, lambda "+element+": {1})", l, cond)
+		n.picks = &lambdaPick{form: filterForm, list: l, element: element}
+		return n
+	}
+	key := over("x", element("x"))
+	notNull := func(x *node) *node { return op(testLevel, scalar(kBool), "{0} is not null", []int{testLevel}, x) }
+	g := &maker{keys: []operand{{node: key}}}
+	for _, tc := range []struct {
+		name string
+		n    *node
+		want bool
+	}{
+		{"the key in a lambda of the same name", filter("x", notNull(key)), true},
+		{"the key in a lambda of another name", filter("y", notNull(key)), false},
+		{"the key outside a lambda", key, false},
+		{"the key again in a lambda of the same name", filter("x", notNull(over("x", element("x")))), true},
+		{"another comprehension in a lambda of the same name", filter("x", notNull(over("x", notNull(element("x"))))), false},
+	} {
+		if got := g.shadowsAKey(tc.n); got != tc.want {
+			t.Errorf("%s: shadowsAKey(%s) = %v, want %v", tc.name, tc.n.sql(anyLevel, false), got, tc.want)
+		}
+	}
+}
+
+// HAVING reads no alias of an item that reads the alias of an item with a lambda:
+// DuckDB binds both again there. Seed 20261231 made such a case (84243) of
+// 100,000.
+func TestAliasesAPick_ThroughAnAlias(t *testing.T) {
+	list := &typ{kind: kList, elem: scalar(kText)}
+	m := leaf(list, "m")
+	m.reads, m.place = "m", true
+	x := leaf(scalar(kText), "x")
+	x.reads = "x"
+	pick := op(primaryLevel, list, "[{1} for x in {0}]", []int{primaryLevel, anyLevel}, m, x)
+	pick.picks = &lambdaPick{form: comprehension, list: m, element: "x"}
+	alias := func(name string) *node {
+		n := leaf(scalar(kText), name)
+		n.alias = true
+		return n
+	}
+	items := []item{
+		{expr: pick, alias: "flag"},
+		{expr: call(scalar(kBool), "len({0}) > 0", alias("flag")), alias: "x1"},
+		{expr: m, alias: "plain"},
+		{expr: call(scalar(kBool), "len({0}) > 0", alias("plain")), alias: "x2"},
+	}
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{{"flag", true}, {"x1", true}, {"plain", false}, {"x2", false}} {
+		if got := aliasesAPick(alias(tc.name), items); got != tc.want {
+			t.Errorf("aliasesAPick(%s) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A conversion in a list after IN beside nulls in an aggregate is D-049, also
+// beside an AND: the rules of D-029 look for an AND, and not for the conversion.
+func TestListedStop_InAFoldBeforeAnAnd(t *testing.T) {
+	id := leaf(scalar(kInt), "id")
+	id.reads, id.place = "id", true
+	is := op(comparisonLevel, scalar(kBool), "{0} = 1", []int{memberLevel}, id)
+	and := op(andLevel, scalar(kBool), "{0} and {1}", []int{andLevel, notLevel}, is, is)
+	in := op(memberLevel, scalar(kBool), "null in ({0})", []int{anyLevel}, leaf(scalar(kDate), "cast('zz' as date)"))
+	in.fails = inAFold
+	counted := call(scalar(kInt), "count_if({0})", in)
+	counted.folds = true
+	c := caseOf(and)
+	c.query.items = []item{{expr: counted, alias: "n"}}
+	c.query.grouped = true
+	if diff, rule := c.listedStop(false); diff != "D-049" || rule != "inAFold" {
+		t.Errorf("listedStop(false) = %q by %q for %s, want D-049 by inAFold", diff, rule, c.SQL())
+	}
+}
+
+// Only DuckDB stops at a conversion in the WHERE of a query inside an item of a
+// query in FROM, before another item with a query inside (D-049).
+func TestListedStop_InnerAskedBefore(t *testing.T) {
+	truth := scalar(kBool)
+	id := leaf(scalar(kText), "id")
+	id.reads, id.place = "id", true
+	tags := leaf(&typ{kind: kList, elem: scalar(kText)}, "tags")
+	tags.reads, tags.place = "tags", true
+	e := leaf(scalar(kText), "e")
+	e.reads, e.place = "e", true
+	bad := op(testLevel, truth, "{0} is null", []int{testLevel}, op(primaryLevel, scalar(kNull), "{0}::bigint", []int{primaryLevel}, e))
+	bad.fails = "of a column"
+	asked := func(where *node) *node {
+		lq := &listQuery{unnest: call(scalar(kText), "unnest({0})", tags), alias: " as s(e)", column: "e", where: where}
+		var kids []*node
+		n := call(scalar(kText), lq.write("e", false, "", &kids), kids...)
+		n.subquery = lq
+		return n
+	}
+	for _, tc := range []struct {
+		name  string
+		items []item
+		want  string
+	}{
+		{"before another one", []item{{star: true}, {expr: asked(bad), alias: "n"}, {expr: asked(nil), alias: "m"}}, "D-049"},
+		{"before two others", []item{{star: true}, {expr: asked(bad), alias: "n"}, {expr: id, alias: "k"}, {expr: asked(nil), alias: "m"}}, "D-049"},
+		{"after another one", []item{{star: true}, {expr: asked(nil), alias: "m"}, {expr: asked(bad), alias: "n"}}, ""},
+		{"alone", []item{{star: true}, {expr: asked(bad), alias: "n"}}, ""},
+	} {
+		c := caseOf(nil)
+		c.query.source = &fromQuery{query: &query{items: tc.items}, alias: "a"}
+		diff, rule := c.listedStop(false)
+		if tc.want != "" && (diff != tc.want || rule != "innerAskedBefore") || tc.want == "" && rule == "innerAskedBefore" {
+			t.Errorf("%s: listedStop(false) = %q by %q for %s, want %q", tc.name, diff, rule, c.SQL(), tc.want)
+		}
+	}
+}
+
+// A field of the column of an unnest of FROM that DuckDB is given as unnest([])
+// reads no row in a query inside an expression: DuckDB computes the list after
+// IN beside nulls once there. The column itself, and an element of it, read the
+// row. Seed 1231 made such a case of 100,000, with elem.owner.
+func TestReadsTheRowBut(t *testing.T) {
+	elem := leaf(scalar(kNull), "elem")
+	elem.reads, elem.place = "elem", true
+	nc := leaf(scalar(kNull), "nc")
+	nc.reads, nc.place = "nc", true
+	at := func(form string, of *node) *node {
+		n := op(primaryLevel, scalar(kNull), "{0}"+form, []int{primaryLevel}, of)
+		n.place = true
+		return n
+	}
+	is := func(x *node) *node { return op(testLevel, scalar(kBool), "{0} is null", []int{testLevel}, x) }
+	empty := &opened{call: call(scalar(kNull), "unnest({0})", nc).inDuckDB("D-010", "unnest([])"), elem: elem, table: "w", column: "elem", join: leftJoin}
+	list := &opened{call: call(scalar(kNull), "unnest({0})", nc), elem: elem, table: "w", column: "elem", join: leftJoin}
+	for _, tc := range []struct {
+		name  string
+		where *node
+		from  *opened
+		want  bool
+	}{
+		{"a field", is(at(".owner", elem)), empty, false},
+		{"a field of a field", is(at(".owner", at(".owner", elem))), empty, false},
+		{"an element of a field", is(at("[1]", at(".owner", elem))), empty, false},
+		{"the column", is(elem), empty, true},
+		{"an element", is(at("[1]", elem)), empty, true},
+		{"a field of an unnest of a list", is(at(".owner", elem)), list, true},
+	} {
+		q := &query{from: []*opened{tc.from}}
+		if got := q.readsTheRowBut(&listQuery{where: tc.where}); got != tc.want {
+			t.Errorf("%s: readsTheRowBut(%s) = %v, want %v", tc.name, tc.where.sql(anyLevel, false), got, tc.want)
+		}
+	}
+}
+
+// An expect of a list names any difference by which listedStop lets one of the
+// two stop alone.
+func TestStopsAlone_HasWhatListedStopFinds(t *testing.T) {
+	found := 0
+	for i := range 20000 {
+		c := New(1, i)
+		for _, quern := range []bool{true, false} {
+			if diff, rule := c.listedStop(quern); diff != "" {
+				found++
+				if !slices.Contains(stopsAlone[quern], diff) {
+					t.Errorf("case %d: listedStop(%v) = %s by %s, which stopsAlone does not have", i, quern, diff, rule)
+				}
+			}
+		}
+	}
+	if found == 0 {
+		t.Fatal("listedStop finds no difference")
+	}
 }
