@@ -478,6 +478,13 @@
     "duckdb": "select 0 as n"
   },
   {
+    "name": "null-in-every-row-grouped-by-a-key-that-cannot-convert",
+    "input": [{"id": "a1", "closed": null}, {"id": "7", "closed": null}],
+    "sql": "select id::bigint is null as no_number, count(*) as n from stdin, unnest(closed) as u(t) group by id::bigint is null having weekofyear(date '2026-12-16') = 53 or no_number and count(*) > 0",
+    "expect": "differs: D-010",
+    "returns": {"columns": ["no_number", "n"], "rows": []}
+  },
+  {
     "name": "null-in-every-row-in-the-select-list",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, unnest(closed) as t from stdin",
