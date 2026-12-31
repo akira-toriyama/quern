@@ -145,8 +145,9 @@ func (f *Format) read(text string, literal *string, shorthand bool) error {
 // monthForMinute stops at a format of the query in which %M, the minute, stands
 // for the month, or %m for the minute (D-034 in docs/duckdb-differences.md): one
 // with a year and minutes but no month, and one with an hour and two months but no
-// minutes. DuckDB reads January from the first, and a wrong month from the second.
-// arg is the number of the argument.
+// minutes. strptime reads January from the first, and a wrong month from the
+// second, and strftime writes the minute for the month and the month for the
+// minute. arg is the number of the argument.
 func (f *Format) monthForMinute(arg int) error {
 	count := map[rune]int{}
 	for _, d := range f.directives {

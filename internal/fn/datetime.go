@@ -171,8 +171,8 @@ func bindToTimestamp(args []Operand) (*Impl, error) {
 
 // bindStrftime binds both orders of the arguments. DuckDB has one more form for a
 // TIMESTAMPTZ that is first, which writes it in the time zone of the query and
-// takes a format from a column too. After the format, a TIMESTAMPTZ is written in
-// UTC.
+// takes a format from a column too. After the format, DuckDB writes a TIMESTAMPTZ
+// in UTC, and quern stops (D-053 in docs/duckdb-differences.md).
 func bindStrftime(args []Operand) (*Impl, error) {
 	const call = "strftime(time, '%Y-%m-%d')"
 	if len(args) != 2 {
@@ -212,8 +212,18 @@ func bindStrftime(args []Operand) (*Impl, error) {
 		if fixed, wrong = parseFormat("strftime", c.Str()); wrong != nil && !zoned {
 			return nil, wrong
 		}
-	case !zoned:
+		if fixed != nil {
+			if err := fixed.monthForMinute(format); err != nil {
+				return nil, err
+			}
+		}
+	case !zoned && of.Kind != value.KindTimestampTZ:
 		return nil, diag.Errorf(diag.TypeMismatch, "the format of strftime has to be a string in the query for a %s: %s", of, call)
+	}
+	if of.Kind == value.KindTimestampTZ && !zoned {
+		// The time first takes a format of a column too.
+		return nil, &Mistake{Arg: format, Order: []int{at, format}, Err: diag.Errorf(diag.SQLSyntax,
+			"strftime with the format first writes a %s in UTC, and not in the time zone of the query: write the time first", of)}
 	}
 	impl.Scalar = func(args Args) (value.Value, error) {
 		vals, err := present(args)
@@ -227,9 +237,6 @@ func bindStrftime(args []Operand) (*Impl, error) {
 		}
 		if err != nil {
 			return value.Null, err
-		}
-		if v.Kind() == value.KindTimestampTZ && !zoned {
-			v, zone = value.Timestamp(v.Int64()), nil
 		}
 		text, err := f.write(v, zone)
 		return value.Varchar(text), err

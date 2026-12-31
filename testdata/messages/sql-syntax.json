@@ -630,6 +630,36 @@
       }
     },
     {
+      "name": "minute-for-the-month-in-strftime",
+      "input": "tasks",
+      "sql": "select strftime(due, '%Y-%M') as month from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "%M in the format '%Y-%M' is the minute, and the format has no month: %m is the month",
+        "hint": "select strftime(due, '%Y-%m') as month from stdin"
+      }
+    },
+    {
+      "name": "format-before-a-time-with-an-offset",
+      "input": "tasks",
+      "sql": "select strftime('%H:%M', due::timestamptz) as at from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "strftime with the format first writes a TIMESTAMP WITH TIME ZONE in UTC, and not in the time zone of the query: write the time first",
+        "hint": "select strftime(due::timestamptz, '%H:%M') as at from stdin"
+      }
+    },
+    {
+      "name": "format-of-a-column-before-a-time-with-an-offset",
+      "input": "tasks",
+      "sql": "select strftime(lane, due::timestamptz) as at from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "strftime with the format first writes a TIMESTAMP WITH TIME ZONE in UTC, and not in the time zone of the query: write the time first",
+        "hint": "select strftime(due::timestamptz, lane) as at from stdin"
+      }
+    },
+    {
       "name": "filter-of-jq",
       "input": "keys",
       "sql": ".[] | select(.id == \"a\")",

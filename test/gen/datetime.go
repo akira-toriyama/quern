@@ -360,8 +360,8 @@ func (g *maker) strftime() (operand, bool) {
 		return o, false
 	}
 	format := leaf(scalar(kText), literalText(oneOf(g.r, formats)))
-	// A TIMESTAMPTZ after the format is in UTC, and before it in the zone.
-	if chance(g.r, 0.3) {
+	// quern stops at a TIMESTAMPTZ after the format (D-053): timeMistake.
+	if o.kind() != kStampTZ && chance(g.r, 0.3) {
 		return operand{node: call(scalar(kText), "strftime({0}, {1})", format, o.node)}, true
 	}
 	return operand{node: call(scalar(kText), "strftime({0}, {1})", o.node, format)}, true
@@ -418,11 +418,13 @@ func numbers(texts []string) []value {
 }
 
 // timeMistake is a call of a function of a time that quern stops at before any
-// row, and DuckDB too, and the kind of quern's error.
-func (g *maker) timeMistake() (*node, string, bool) {
+// row, the kind of quern's error, and the difference that lets DuckDB run it, or
+// "" if DuckDB stops too.
+func (g *maker) timeMistake() (*node, string, string, bool) {
 	type mistake struct {
-		node *node
-		err  string
+		node  *node
+		err   string
+		stops string
 	}
 	m, ok := choose(g, []rule[mistake]{
 		{1, 3, "a text as a time", func(g *maker) (mistake, bool) {
@@ -433,14 +435,14 @@ func (g *maker) timeMistake() (*node, string, bool) {
 			return mistake{call(scalar(kNull), oneOf(g.r, []string{
 				"year({0})", "date_trunc('day', {0})", "date_part('month', {0})", "strftime({0}, '%Y')", "strftime('%Y', {0})",
 				"last_day({0})", "epoch({0})", "date_diff('day', {0}, date '2026-12-16')", "to_timestamp({0})",
-			}), o.node), "type-mismatch"}, true
+			}), o.node), "type-mismatch", ""}, true
 		}},
 		{1, 2, "a text in quotes as a time", func(g *maker) (mistake, bool) {
 			return mistake{leaf(scalar(kNull), oneOf(g.r, []string{
 				"year('2026-12-16')", "date_trunc('day', '2026-12-16 17:10:00')", "date_part('day', '2026-12-16')",
 				"strftime('2026-12-16', '%Y')", "last_day('2026-12-16')", "epoch('2026-12-16T00:00:00Z')",
 				"date_diff('day', '2026-12-16', '2026-12-18')",
-			})), "type-mismatch"}, true
+			})), "type-mismatch", ""}, true
 		}},
 		{1, 3, "a part that a TIME has not", func(g *maker) (mistake, bool) {
 			o, ok := g.moment(true, false)
@@ -450,12 +452,12 @@ func (g *maker) timeMistake() (*node, string, bool) {
 			return mistake{call(scalar(kNull), oneOf(g.r, []string{
 				"year({0})", "dayname({0})", "last_day({0})", "era({0})", "date_trunc('hour', {0})", "strftime({0}, '%H')",
 				"date_part('day', {0})", "date_part('dow', {0})", "date_diff('day', {0}, date '2026-12-16')",
-			}), o.node), "type-mismatch"}, true
+			}), o.node), "type-mismatch", ""}, true
 		}},
 		{1, 2, "a unit that date_trunc has not", func(g *maker) (mistake, bool) {
 			o, ok := g.ofKind(kDate, kStamp)
 			form := oneOf(g.r, []string{"date_trunc('era', {0})", "date_trunc('timezone', {0})", "date_trunc('timezone_hour', {0})"})
-			return mistake{call(scalar(kNull), form, o.node), "type-mismatch"}, ok
+			return mistake{call(scalar(kNull), form, o.node), "type-mismatch", ""}, ok
 		}},
 		{1, 3, "a unit that does not exist", func(g *maker) (mistake, bool) {
 			// Of a column of nulls, quern gives NULL before it reads the unit (D-010).
@@ -467,7 +469,7 @@ func (g *maker) timeMistake() (*node, string, bool) {
 			if k := o.kind(); (k == kDate || k == kStamp) && chance(g.r, 0.5) {
 				form = "date_trunc({0}, {1})"
 			}
-			return mistake{call(scalar(kNull), form, g.typo(), o.node), "sql-syntax"}, true
+			return mistake{call(scalar(kNull), form, g.typo(), o.node), "sql-syntax", ""}, true
 		}},
 		{1, 3, "a format that does not exist", func(g *maker) (mistake, bool) {
 			o, ok := g.moment(false, false)
@@ -477,12 +479,28 @@ func (g *maker) timeMistake() (*node, string, bool) {
 			format := leaf(scalar(kText), literalText(oneOf(g.r, wrongFormats)))
 			// DuckDB reads the format after a TIMESTAMPTZ for each row: rowMistake.
 			if o.kind() == kStampTZ || chance(g.r, 0.3) {
-				return mistake{call(scalar(kNull), "strftime({0}, {1})", format, o.node), "sql-syntax"}, true
+				return mistake{call(scalar(kNull), "strftime({0}, {1})", format, o.node), "sql-syntax", ""}, true
 			}
-			return mistake{call(scalar(kNull), "strftime({0}, {1})", o.node, format), "sql-syntax"}, true
+			return mistake{call(scalar(kNull), "strftime({0}, {1})", o.node, format), "sql-syntax", ""}, true
+		}},
+		{1, 2, "a format before a TIMESTAMPTZ", func(g *maker) (mistake, bool) {
+			o, ok := g.ofKind(kStampTZ)
+			if !ok || nullInside(o.node) {
+				return mistake{}, false
+			}
+			format := leaf(scalar(kText), literalText(oneOf(g.r, formats)))
+			return mistake{call(scalar(kNull), "strftime({0}, {1})", format, o.node), "sql-syntax", "D-053"}, true
+		}},
+		{1, 2, "the minute for the month in a format", func(g *maker) (mistake, bool) {
+			o, ok := g.moment(false, false)
+			if !ok || nullInside(o.node) {
+				return mistake{}, false
+			}
+			format := leaf(scalar(kText), literalText(oneOf(g.r, []string{"%Y-%M", "%Y-%M-%d", "%d/%M/%y", "%H:%m %d.%m"})))
+			return mistake{call(scalar(kNull), "strftime({0}, {1})", o.node, format), "sql-syntax", "D-034"}, true
 		}},
 	})
-	return m.node, m.err, ok
+	return m.node, m.err, m.stops, ok
 }
 
 // rowMistake is a call of a function of a time that quern stops at, and DuckDB

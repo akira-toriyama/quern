@@ -48,7 +48,7 @@ A different result is a **change**. Look at those first.
 | [D-031](#d-031-the-json-functions-see-the-keys-of-the-row) | The JSON functions see only the keys that the object of the row has | change | the objects of a column have different keys |
 | [D-032](#d-032-a-json-path-without--is-an-error) | A JSON path without `$` is an error | stop | you write `'owner.name'` for `'$.owner.name'` |
 | [D-033](#d-033-in-needs-a-list-in-parentheses) | `in` needs a list in parentheses | stop | you write `lane in 'ready'` |
-| [D-034](#d-034-a-format-that-mixes-up-the-month-and-the-minute-is-an-error) | A format that mixes up the month and the minute is an error | stop | you write `'%Y-%M-%d'` |
+| [D-034](#d-034-a-format-that-mixes-up-the-month-and-the-minute-is-an-error) | A format that mixes up the month and the minute is an error | stop | you write `'%Y-%M-%d'` in `strptime` or `strftime` |
 | [D-035](#d-035-where-types-are-mixed-a-number-in-a-list-is-found-by-its-value) | Where types are mixed, a number or a boolean in a list is found by its value, and never stops the query | change, add | you look for `10` in `["a",10.0]`, or for the values of a column that mixes types in `[10]` |
 | [D-036](#d-036-order-by-2-counts-only-the-columns-of-the-result) | `ORDER BY 2` counts only the columns of the result | stop | the number is larger than the number of columns |
 | [D-037](#d-037-the-time-zones-of-systemv-are-unknown) | The time zones of `SystemV/` are unknown | stop, change | you read `SystemV/EST5EDT` with `%Z` |
@@ -67,6 +67,8 @@ A different result is a **change**. Look at those first.
 | [D-050](#d-050-sum-and-avg-of-a-constant-double-can-differ-in-the-last-digits) | `sum` and `avg` of a constant `DOUBLE` can differ in the last digits | change | you sum a value that reads no column, such as `0.3::double`, with `group by` over at least 128 rows, `left join unnest(…)` or a query in `from`, or over more than 2,048 rows |
 | [D-051](#d-051--any-runs-in-a-lambda) | `= any` runs in a lambda | add | you write `lambda x: x = any(tags)` or `[s for s in steps if 'web' = any(s.tags)]` |
 | [D-052](#d-052-a-field-of-the-element-of-a-lambda-can-be-read-in-having) | A field of the element of a lambda can be read in `HAVING` | add | you write `having len(list_filter(labels, lambda x: x.n > 1)) > 0` |
+| [D-053](#d-053-strftime-with-the-format-first-is-an-error-for-a-timestamptz) | `strftime` with the format first is an error for a `TIMESTAMPTZ` | stop | you write `strftime('%H:%M', at)` for a time with an offset |
+| [D-054](#d-054-date_trunc-to-the-hour-is-never-after-the-time) | `date_trunc` to the hour is never after the time | change | the clocks go back, such as from 02:00 to 01:00, and you cut a time in the first of the two hours to the hour |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -102,7 +104,8 @@ The type of a column is compared as well, for the inputs in `testdata/infer/`. A
 this page.
 
 The DuckDB lines are the output of DuckDB 2.0.1, measured on 2026-12-23, 2026-12-24, 2026-12-26, 2026-12-27,
-2026-12-28, 2026-12-29 and 2026-12-31 in the time zone `Asia/Tokyo`, without its line breaks. Both sides are shown as
+2026-12-28, 2026-12-29 and 2026-12-31 in the time zone `Asia/Tokyo`, or in the one that the entry names, without its
+line breaks. Both sides are shown as
 JSON, and `…` stands for rows left out. An `input` that starts with `$` is a command that prints the input. With the
 input in `input.json`, this runs an example on DuckDB. The header of [`scripts/duckdb.sh`](../scripts/duckdb.sh)
 explains the options:
@@ -1123,14 +1126,16 @@ quern   error sql-syntax
 ## D-034 A format that mixes up the month and the minute is an error
 
 - Kind: stop
-- Date: 2026-12-23
+- Date: 2026-12-23, and 2026-12-31 for `strftime`
 - Reason: `%m` is the month and `%M` the minute. DuckDB takes either in the place of the other and gives a wrong time,
-  such as one in January.
-- A format of `strptime` or `try_strptime` is an error in two cases: it has a year and `%M`, and nothing that says the
-  month (`%m`, `%b`, `%B`, the day of the year or a week), or it has an hour and two `%m`, and no `%M`. `'%M:%S'` alone
-  is a format of minutes and seconds.
-- A call whose text the query makes NULL before any row is read, such as `NULL::VARCHAR` or `lower(NULL)`, is NULL as
-  in DuckDB, whatever the format.
+  such as one in January, or a wrong text, such as `2026-00`. The same format should stop in `strptime` and in
+  `strftime`.
+- A format of `strptime`, `try_strptime` or `strftime` in the query is an error in two cases: it has a year and `%M`,
+  and nothing that says the month (`%m`, `%b`, `%B`, the day of the year or a week), or it has an hour and two `%m`, and
+  no `%M`. `'%M:%S'` alone is a format of minutes and seconds. The hint has the other letter. A format of a column is
+  read in each row, as in DuckDB.
+- A call whose text or time the query makes NULL before any row is read, such as `NULL::VARCHAR`, `lower(NULL)` or
+  `NULL::DATE`, is NULL as in DuckDB, whatever the format.
 
 ```text
 input   [{"d":"2026-12-16 09:05"}]
@@ -1139,6 +1144,14 @@ DuckDB  [{"t":"2026-01-16 09:05:00"}]
 quern   error sql-syntax
 query   select strptime(d, '%Y-%m-%d %H:%m') as t from stdin
 DuckDB  [{"t":"2026-05-16 09:00:00"}]
+quern   error sql-syntax
+
+input   [{"d":"2026-12-16","t":"2026-12-16 09:05:00"}]
+query   select strftime(d, '%Y-%M') as m from stdin
+DuckDB  [{"m":"2026-00"}]
+quern   error sql-syntax
+query   select strftime(t::timestamp, '%d.%m %H:%m') as m from stdin
+DuckDB  [{"m":"16.12 09:12"}]
 quern   error sql-syntax
 ```
 
@@ -1760,4 +1773,52 @@ quern   [{"c":1}]
 query   select len(list_filter(labels, lambda x: x.n > 1)) as k from stdin group by labels having k > 0
 DuckDB  Binder Error: column "n" must appear in the GROUP BY clause or be used in an aggregate function
 quern   [{"k":1}]
+```
+
+## D-053 `strftime` with the format first is an error for a `TIMESTAMPTZ`
+
+- Kind: stop
+- Date: 2026-12-31
+- Reason: DuckDB takes the time and the format in either order. With the time first, it writes a `TIMESTAMPTZ` in the
+  time zone of the query, and with the format first, in UTC: the order of the two changes the time in the text, and
+  nothing says so. No one swaps them to get UTC, and the one way to correct it is to write the time first.
+- `strftime(format, time)` is an error for a `TIMESTAMPTZ`, also with a format of a column, which DuckDB refuses there.
+  The hint writes the time first. For a `DATE` and a `TIMESTAMP`, the two orders give the same text, as in DuckDB. A call
+  whose time or format the query makes NULL before any row is read is NULL, as in DuckDB. A time in UTC comes from
+  `TZ=UTC`.
+
+```text
+input   [{"t":"2026-12-16T00:30:00Z"}]
+query   select strftime('%Y-%m-%d %H:%M', t) as day from stdin
+DuckDB  [{"day":"2026-12-16 00:30"}]
+quern   error sql-syntax
+query   select strftime(t, '%Y-%m-%d %H:%M') as day from stdin
+DuckDB  [{"day":"2026-12-16 09:30"}]
+quern   [{"day":"2026-12-16 09:30"}]
+```
+
+## D-054 `date_trunc` to the hour is never after the time
+
+- Kind: change
+- Date: 2026-12-31
+- Reason: the start of an hour cannot come after a time in it, and a wrong answer that nothing reports comes before the
+  answer of DuckDB. Where the clocks go back, they show the start of an hour twice, and DuckDB gives the later of the
+  two instants: for a time in the first of the two hours, that is after the time. It depends on the values, so no error
+  can stop it before a row is read.
+- Where the start that DuckDB gives for a `TIMESTAMPTZ` is after the time, `date_trunc('hour', …)` and
+  `datetrunc('hour', …)` give the start of the hour that the time is in: the instant at which the clocks show the start
+  with the offset of the time, or the change of the clocks, if they skipped the start. Everywhere else they give the
+  start of DuckDB, also for a time in the second of the two hours. Each of the two hours then has its own start, as
+  every hour does. It happens in most time zones with summer time, once a year.
+- The longer units follow DuckDB. Where the clocks go back to midnight, as in `Atlantic/Azores`, the day of DuckDB starts
+  at the second midnight, after the times of the first hour of the day. To start before them, every time of that day
+  would need another start than in DuckDB. `date_diff` counts as DuckDB does.
+
+In the time zone `America/New_York`, whose clocks go back from 02:00 to 01:00 on 2026-11-01:
+
+```text
+input   [{"t":"2026-11-01T05:30:00Z"},{"t":"2026-11-01T06:30:00Z"}]
+query   select t, date_trunc('hour', t) as h from stdin
+DuckDB  [{"t":"2026-11-01 01:30:00-04","h":"2026-11-01 01:00:00-05"},{"t":"2026-11-01 01:30:00-05","h":"2026-11-01 01:00:00-05"}]
+quern   [{"t":"2026-11-01T05:30:00Z","h":"2026-11-01T01:00:00-04:00"},{"t":"2026-11-01T06:30:00Z","h":"2026-11-01T01:00:00-05:00"}]
 ```

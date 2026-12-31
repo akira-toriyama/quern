@@ -143,10 +143,18 @@ func (b *binder) mistake(e *ast.Call, f *fn.Func, operands []fn.Operand, err err
 		return out
 	}
 	out := *m.Err
-	if m.Instead != nil || m.Name != "" {
+	if m.Instead != nil || m.Order != nil || m.Name != "" {
 		out.Hint = b.sql
 	}
 	for i, arg := range slices.Backward(e.Args) {
+		if m.Order != nil {
+			text, ok := m.Instead[m.Order[i]]
+			if !ok {
+				text = textOf(b.sql, e.Args[m.Order[i]].Pos())
+			}
+			out.Hint = rewrite(out.Hint, arg.Pos(), text)
+			continue
+		}
 		text, ok := m.Instead[i]
 		if !ok {
 			continue

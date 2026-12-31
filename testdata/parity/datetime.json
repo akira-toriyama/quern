@@ -210,5 +210,39 @@
     "sql": "select to_timestamp('-inf'::double) as t from stdin",
     "expect": "same",
     "error": "conversion"
+  },
+  {
+    "name": "format-before-a-date",
+    "input": [{"d": "2026-12-16", "t": "2026-12-16 09:05:00"}],
+    "sql": "select strftime('%d/%m/%Y', d) as day, strftime('%H:%M', t::timestamp) as at from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "format-of-a-column-before-a-time-with-an-offset",
+    "input": [{"t": "2026-12-16T00:30:00Z", "f": "%H:%M"}],
+    "sql": "select strftime(f, t) as day from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "time-with-an-offset-before-the-format",
+    "input": [{"t": "2026-12-16T00:30:00Z", "f": "%H:%M"}],
+    "zone": "America/New_York",
+    "sql": "select strftime(t, '%Y-%m-%d %H:%M') as day, strftime(t, f) as at from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "date-trunc-in-the-second-of-two-hours",
+    "input": [{"t": "2026-11-01T06:30:00Z"}, {"t": "2026-11-01T04:30:00Z"}, {"t": "2026-11-01T07:30:00Z"}],
+    "zone": "America/New_York",
+    "sql": "select t, date_trunc('hour', t) as h, date_trunc('day', t) as d from stdin order by t",
+    "expect": "same"
+  },
+  {
+    "name": "date-trunc-of-a-day-whose-midnight-the-clocks-show-twice",
+    "input": [{"t": "2026-10-25T00:30:00Z"}, {"t": "2026-10-25T01:30:00Z"}, {"t": "2026-10-25T12:00:00Z"}],
+    "zone": "Atlantic/Azores",
+    "sql": "select t, date_trunc('day', t) as d, date_trunc('week', t) as w from stdin order by t",
+    "expect": "same"
   }
 ]

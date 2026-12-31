@@ -1334,6 +1334,20 @@
     "error": "sql-syntax"
   },
   {
+    "name": "minute-for-the-month-in-strftime",
+    "input": [{"d": "2026-12-16"}],
+    "sql": "select strftime(d, '%Y-%M') as m from stdin",
+    "expect": "differs: D-034",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "month-for-the-minute-in-strftime",
+    "input": [{"t": "2026-12-16 09:05:00"}],
+    "sql": "select strftime('%d.%m %H:%m', t::timestamp) as m from stdin",
+    "expect": "differs: D-034",
+    "error": "sql-syntax"
+  },
+  {
     "name": "minutes-and-seconds",
     "input": [{"t": "09m05s"}],
     "sql": "select strptime(t, '%Mm%Ss') as t from stdin",
@@ -2061,5 +2075,28 @@
     "sql": "select sum(x) as s from (select 0.3::double as x, tags from stdin) as q, unnest(tags) as u(t)",
     "expect": "differs: D-050",
     "returns": {"columns": ["s"], "rows": [[1.8]]}
+  },
+  {
+    "name": "format-before-a-time-with-an-offset",
+    "input": [{"t": "2026-12-16T00:30:00Z"}],
+    "sql": "select strftime('%Y-%m-%d %H:%M', t) as day from stdin",
+    "expect": "differs: D-053",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "date-trunc-in-the-first-of-two-hours",
+    "input": [{"t": "2026-11-01T05:30:00Z"}],
+    "zone": "America/New_York",
+    "sql": "select date_trunc('hour', t) as h from stdin",
+    "expect": "differs: D-054",
+    "duckdb": "select '2026-11-01T05:00:00Z'::timestamptz as h from stdin"
+  },
+  {
+    "name": "date-trunc-in-the-first-of-two-hours-from-midnight",
+    "input": [{"t": "2026-10-25T00:30:00Z"}],
+    "zone": "Atlantic/Azores",
+    "sql": "select date_trunc('hour', t) as h from stdin",
+    "expect": "differs: D-054",
+    "duckdb": "select '2026-10-25T00:00:00Z'::timestamptz as h from stdin"
   }
 ]
