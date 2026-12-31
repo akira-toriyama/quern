@@ -313,8 +313,9 @@ func (b *binder) placeOf(x plan.Expr) int {
 // writes them, and the names of the columns in any case: t.owner is the group of
 // `group by T.owner`, and t.OWNER is not, also where both read the key owner.
 // DuckDB makes the two struct_extract(t, 'owner') and struct_extract(t,
-// 'OWNER'), and compares the texts. A field of what is null in every row, which
-// has no key to find, is compared the same way.
+// 'OWNER'), and compares the texts. A field of what is null in every row, and one
+// of an object that has no key in any row, has no key to find, and is compared
+// the same way.
 func (b *binder) samePlace(x, y plan.Expr) bool {
 	return b.matchPlace(x, y, func(a, c string) bool { return a == c })
 }
@@ -331,7 +332,13 @@ func (b *binder) matchPlace(x, y plan.Expr, is func(a, c string) bool) bool {
 		return ok && x.Index == y.Index
 	case *plan.Field:
 		y, ok := y.(*plan.Field)
-		return ok && x.Index == y.Index && x.Name == y.Name && is(nx.Name, ny.Name) && b.matchPlace(of, alsoOf, is)
+		if !ok || x.Index != y.Index {
+			return false
+		}
+		// A field of a NULL has no key, and its name is the one that the query
+		// writes, which is compares.
+		null := x.X.Type().Kind == value.KindNull && y.X.Type().Kind == value.KindNull
+		return (null || x.Name == y.Name) && is(nx.Name, ny.Name) && b.matchPlace(of, alsoOf, is)
 	case *plan.Const:
 		_, ok := y.(*plan.Const)
 		return ok && of != nil && alsoOf != nil && is(nx.Name, ny.Name) && b.matchPlace(of, alsoOf, is)

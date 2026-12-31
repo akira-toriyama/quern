@@ -7438,6 +7438,315 @@
     "error": "conversion"
   },
   {
+    "name": "an-outer-where-that-compares-a-column-of-nulls-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone from stdin order by id) where gone = 1",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-converts-a-column-of-nulls-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone from stdin order by id) where gone::date > date '2026-01-01'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-a-column-of-nulls-before-a-list-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone from stdin order by id) where gone in (1, 2)",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-like-of-a-column-of-nulls-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone from stdin order by id) where gone like 'a%'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-coalesce-of-a-column-of-nulls-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone from stdin order by id) where coalesce(gone, 5) = 1",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-column-of-nulls-beside-or-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone, host from stdin order by id) where gone = 1 or host = 'alto'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-field-of-nulls-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, owner from stdin order by id) where owner.team = 'x'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-compares-an-element-of-a-list-of-nulls-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, nones from stdin order by id) where nones[1] = 1",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-column-of-nulls-goes-below-distinct",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select distinct port::int as n, gone from stdin) where gone = 1 order by n",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-column-of-nulls-goes-into-the-inner-where",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from (select id, gone from stdin where port::int > 0 order by id) where gone = 1",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-column-of-nulls-goes-into-a-query-of-with",
+    "input": "parity/inputs/hosts.json",
+    "sql": "with a as (select port::int as n, gone from stdin order by id) select n from a where gone = 1",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-null-that-the-inner-query-writes-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, null as x from stdin order by id) where x = 1",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-compares-the-coalesce-of-columns-of-nulls-that-the-inner-query-writes-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, coalesce(gone, gone) as x from stdin order by id) where x = 1",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-column-of-nulls-stays-above-limit",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone from stdin order by id limit 3) where gone = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-on-a-key-of-a-column-of-nulls-goes-below-limit",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone from stdin order by id limit 3) where gone.gh = 1",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-column-of-nulls-with-a-date-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone, day from stdin order by id) where gone = day",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-looks-for-a-column-of-nulls-in-a-list-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone, tags from stdin order by id) where list_contains(tags, gone)",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-column-of-nulls-with-a-timestamp-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone, seen from stdin order by id) where gone = seen",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-column-of-nulls-with-a-decimal-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone from stdin order by id) where gone = 1.5",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-column-of-nulls-with-a-list-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone, tags from stdin order by id) where gone = tags",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-column-of-nulls-with-an-object-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone, owner from stdin order by id) where gone = owner",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-that-converts-a-column-of-nulls-to-a-timestamp-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone from stdin order by id) where gone::timestamp is not null",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-a-column-of-nulls-before-a-list-of-a-timestamp-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone, seen from stdin order by id) where gone in (seen)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-coalesce-of-a-column-of-nulls-and-a-timestamp-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone, seen from stdin order by id) where coalesce(gone, seen) is null",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-field-of-nulls-with-a-timestamp-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, owner, seen from stdin order by id) where owner.team = seen",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-that-looks-in-a-column-of-nulls-as-a-list-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone from stdin order by id) where list_contains(gone, 'a')",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-is-not-null-of-a-key-of-an-object-without-keys-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, meta from stdin order by id) where meta.gh is not null",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-key-of-an-object-without-keys-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, meta from stdin order by id) where meta.gh = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-that-converts-a-key-of-an-object-without-keys-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, meta from stdin order by id) where meta.gh::int = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-on-a-key-below-a-key-of-an-object-without-keys-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, meta from stdin order by id) where meta.gh.x = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-on-a-position-in-an-object-without-keys-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, meta from stdin order by id) where meta[1] = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-on-a-key-of-an-element-of-a-list-without-elements-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, refs from stdin order by id) where refs[1].gh = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-on-a-key-of-an-object-without-keys-in-an-object-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, owner from stdin order by id) where owner.info.gh = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-on-a-key-of-an-object-that-is-null-or-without-keys-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, maybe from stdin order by id) where maybe.gh = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-on-a-key-of-an-object-without-keys-stays-above-distinct",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select distinct port::int as n, meta from stdin) where meta.gh = 1 order by n",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-on-a-key-of-an-object-without-keys-stays-out-of-the-inner-where",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from (select id, meta from stdin where port::int > 0 order by id) where meta.gh = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-on-a-key-of-an-object-without-keys-stays-out-of-a-query-of-with",
+    "input": "parity/inputs/hosts.json",
+    "sql": "with a as (select port::int as n, meta from stdin order by id) select n from a where meta.gh is not null",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-on-a-key-of-an-object-without-keys-stays-above-two-select-lists",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select n, meta from (select port::int as n, meta, id from stdin order by id) as a order by n) as b where meta.gh = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-on-a-key-of-an-object-without-keys-that-the-inner-query-renames-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, meta as x from stdin order by id) where x.gh = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-key-of-an-object-without-keys-that-the-inner-query-reads-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, meta.gh as x from stdin order by id) where x = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-is-not-null-of-a-key-of-an-object-without-keys-that-the-inner-query-reads-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, meta.gh as x from stdin order by id) where x is not null",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-converts-the-coalesce-of-an-object-without-keys-and-a-column-of-nulls-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, coalesce(gone, meta) as x from stdin order by id) where x::varchar = 'q'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-key-of-an-object-without-keys-with-a-null-constant-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, meta, gone from stdin order by id) where meta.gh = gone.gh",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-like-of-a-key-of-an-object-without-keys-and-a-null-constant-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, meta, gone from stdin order by id) where meta.gh like gone.gh",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-compares-an-element-of-a-list-without-elements-with-a-null-constant-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, refs, gone from stdin order by id) where refs[1].gh <> gone[1]",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-is-distinct-from-of-a-key-of-an-object-without-keys-and-a-null-constant-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, meta, gone from stdin order by id) where meta.gh is distinct from gone.gh",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-a-key-of-an-object-without-keys-before-a-list-of-a-null-constant-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, meta, gone from stdin order by id) where meta.gh in (gone.gh)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
     "name": "an-outer-where-with-replace-goes-below-distinct",
     "input": "parity/inputs/hosts.json",
     "sql": "select n from (select distinct port::int as n, host from stdin) where replace(host, 'al', 'x') <> 'beta' order by n",

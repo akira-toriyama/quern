@@ -140,6 +140,10 @@ func constant(e ast.Expr) (c *plan.Const, ok bool) {
 		c.Value, c.Typ = value.Boolean(lit.Text == "true"), value.BooleanType
 	case ast.LiteralString:
 		c.Value, c.Typ = value.Varchar(lit.Text), value.VarcharType
+	case ast.LiteralNull:
+		// A "NULL" in DuckDB too, as a column of it is where a query in FROM has
+		// `null as x`.
+		c.Typ.NullInDuckDB = true
 	}
 	return c, true
 }

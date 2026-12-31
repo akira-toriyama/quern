@@ -28,7 +28,7 @@ var typed = stdin(
 	field("ns", value.ListOf(value.BigIntType)),
 	field("none", value.ListOf(value.NullType)),
 	field("o", value.StructOf(field("k", value.BigIntType), field("p", value.JSONType))),
-	field("closed", value.NullType),
+	field("closed", nullType),
 	field("mix", value.JSONType),
 	field("mixes", value.ListOf(value.JSONType)),
 	field("big", value.HugeIntType),
