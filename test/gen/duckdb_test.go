@@ -373,6 +373,65 @@ func TestCheckQueries_AsCheckDoes(t *testing.T) {
 	}
 }
 
+// A query of a list that names a case and changes its SQL has the verdict of the
+// same query written out with its input and its SQL for DuckDB. The change here
+// leaves out the WHERE, and the case has a part in another form somewhere.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestCheckQueries_AChangedCase(t *testing.T) {
+	db := oracle.Open(t)
+	dir := t.TempDir()
+	var named, full []string
+	for i := 0; len(named) < 200; i++ {
+		c := New(1, i)
+		if c.Error != "" || c.query.where == nil || c.DuckDB() == c.SQL() {
+			continue
+		}
+		other := c.with(func(q *query) { q.where = nil })
+		if _, err := carry(c.SQL(), c.DuckDB(), other.SQL()); err != nil {
+			continue
+		}
+		written := asQuery(t, other, dir)
+		for _, q := range []Query{{Case: fmt.Sprintf("1/%d", i), SQL: written.SQL, Expect: written.Expect}, written} {
+			line, err := json.Marshal(q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if q.Case != "" {
+				named = append(named, string(line))
+			} else {
+				full = append(full, string(line))
+			}
+		}
+	}
+	check := func(name string, lines []string) []Verdict {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		queries, err := ReadQueries(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		verdicts, err := CheckQueries(t.Context(), db, compare.QuernWarnings, queries, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return verdicts
+	}
+	got, want := check("named.json", named), check("full.json", full)
+	classes := map[Class]int{}
+	for i := range want {
+		classes[want[i].Class]++
+		if got[i] != want[i] {
+			t.Errorf("%s: %+v, and %+v written out\n%s", named[i], got[i], want[i], full[i])
+		}
+	}
+	if classes[Same]+classes[Listed] < len(want)/2 {
+		t.Errorf("the queries are in these classes: %v", classes)
+	}
+}
+
 // keyColumnInput is the input of keyColumnCases. id, name and a.name each put the
 // rows in another order.
 const keyColumnInput = `[{"id":3,"name":"b","a":{"name":"x"}},{"id":1,"name":"c","a":{"name":"y"}},{"id":2,"name":"a","a":{"name":"z"}}]`

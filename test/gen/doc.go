@@ -10,6 +10,7 @@
 //	go run ./test/gen/run -rules | grep 'by twice'     # the cases of the rule twice
 //	go run ./test/gen/run -zone America/New_York       # in another time zone
 //	go run ./test/gen/run -queries list.json           # the queries of a list
+//	go run ./test/gen/run -queries changed.json        # cases with another SQL
 //	go run ./test/gen/run -queries list.json -zone UTC # in another time zone
 //
 // The seed and the number of a case make it, as long as this package does not
@@ -376,6 +377,27 @@
 //	  ["4"]
 //	quern answers 3 rows:
 //	  …
+//
+// # A case with another SQL
+//
+// A query of a list may name a case of the generator, by its seed and its number,
+// to run the case with another SQL: to find the part of it that makes the
+// difference. The case gives the input, so the query has no input:
+//
+//	{"case": "2/76897", "sql": "select val, id from (select due val, id from stdin) as t"}
+//
+// DuckDB is given the SQL of the case for DuckDB, which -print shows, with the
+// changes that sql makes to the SQL of the case. So the form of a nested input
+// (D-023) and the forms of the values (D-009, D-013 and the others) carry over. The
+// program compares the texts by their parts between spaces and commas. A change may
+// delete a part that DuckDB has in another form, with the text around it, and may
+// add text next to one, but it may not change one: its form for DuckDB depends on
+// what it is. Then the program stops and says which part it is, and the query
+// needs duckdb, the SQL that DuckDB is given instead. What a change adds goes to
+// DuckDB as it is, so a column that needs another form there makes the two answer
+// differently. After each query of a case that it prints, the report prints the SQL
+// that DuckDB was given if it differs. The case says nothing of expect and error,
+// which the query gives as any other does.
 //
 // # What it does not make
 //

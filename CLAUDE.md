@@ -108,7 +108,8 @@ quern は、標準入力の JSON を SQL で読む CLI（Go）。動く SQL の�
   理由は、package `test/gen` の doc comment にある。
 - 手で書いた query の一覧を DuckDB と比べるときは、`oracle.Run` を 1 本ずつ呼ぶ test を書かずに、
   `go run ./test/gen/run -queries <一覧>` で流す。生成器と同じ分類で数え、違った query を出す。一覧の形は、package
-  `test/gen` の doc comment の「A list of queries」にある。
+  `test/gen` の doc comment の「A list of queries」にある。生成器の事例の SQL を変えて流すときも、一覧の行に
+  `"case": "<seed>/<番号>"` と変えた SQL を書いて同じに流す（同じ doc comment の「A case with another SQL」）。
 - release は、`main` への push のたびに `release.yml` が作り直す draft を publish して切る。
   tag は手で push しない: tag は publish のときに GitHub が作り、tag だけでは file が作られない。
   確かめ方と publish の手順の正本は、hub の
