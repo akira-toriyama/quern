@@ -192,6 +192,9 @@ func tryMaxType(a, b Type, force bool) (Type, bool) {
 		return DecimalOf(before+scale, scale), true
 	case KindHugeInt:
 		a.DoubleInDuckDB = a.DoubleInDuckDB || b.DoubleInDuckDB
+	case KindNull:
+		// A VARCHAR beside a NULL is a VARCHAR in DuckDB.
+		a.VarcharInDuckDB = a.VarcharInDuckDB || b.VarcharInDuckDB
 	case KindList:
 		elem, ok := maxType(*a.Elem, *b.Elem, force)
 		return ListOf(elem), ok

@@ -447,13 +447,6 @@
 //     and list comprehensions" says. DuckDB refuses the three, and quern runs
 //     them.
 //
-// It leaves out these forms too, at which quern does not give the answer of DuckDB
-// today. Each goes back in when quern gives that answer, or when
-// docs/duckdb-differences.md lists the difference:
-//
-//   - median of an element of a column of nulls, such as z[1]. quern takes it for a
-//     NULL, whose median is a DOUBLE, and DuckDB for a VARCHAR.
-//
 // # A new stage
 //
 // The SQL is that of stages 1 and 2 of docs/design.md, and the parts of stage 3

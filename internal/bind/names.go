@@ -479,10 +479,14 @@ func (b *binder) element(x plan.Expr, e *ast.Index) (plan.Expr, error) {
 			}
 			return nil, diag.Errorf(diag.TypeMismatch, "%s is an object, and only a list has a position [n]: a key of the object is after a dot, as in %s.%s", parent, parent, key).At(at)
 		}
-		if t.Kind == value.KindJSON {
+		switch t.Kind {
+		case value.KindJSON:
 			if elem = value.JSONType; t.Elem != nil {
 				elem = *t.Elem
 			}
+		case value.KindNull:
+			// A NULL to fit every function, which DuckDB has as a VARCHAR (D-010).
+			elem.VarcharInDuckDB = true
 		}
 	case value.KindList:
 		elem = *t.Elem

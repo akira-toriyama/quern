@@ -158,6 +158,7 @@ var groups = []string{
 	" group by ", " group by all", " having ", "select distinct ", " order by all",
 	"an aggregate", "groups", "an aggregate with distinct", "an aggregate with order by",
 	"an aggregate of a column that mixes types", "an aggregate of a column of nulls", "an aggregate of a key that some rows lack",
+	"median of an element of a column of nulls",
 	"a key that is an expression", "a key by its number", "a key by its alias",
 	"a key of a column that mixes types", "a key of a column of nulls", "a key that some rows lack",
 	"a column outside the groups", "group by all of constants alone", "a key below the other of and and or", "a having that is a key",
@@ -186,6 +187,7 @@ func groupForms(c *Case) []string {
 				add("an aggregate of a column that mixes types", arg.typ.kind == kMixed)
 				add("an aggregate of a column of nulls", arg.place && arg.typ.kind == kNull)
 				add("an aggregate of a key that some rows lack", lacked(arg))
+				add("median of an element of a column of nulls", a.name == "median" && nullElement(arg))
 			}
 		}
 		return true
