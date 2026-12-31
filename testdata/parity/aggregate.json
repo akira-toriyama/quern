@@ -423,6 +423,102 @@
     "expect": "same"
   },
   {
+    "name": "a-field-in-another-case-is-not-the-group",
+    "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
+    "sql": "select meta.OWNER as o, count(*) as c from stdin group by meta.owner",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "a-field-is-not-the-group-in-another-case",
+    "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
+    "sql": "select meta.owner as o, count(*) as c from stdin group by meta.OWNER",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "a-part-of-a-field-in-another-case-is-not-the-group",
+    "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
+    "sql": "select meta.AT.day as d, count(*) as c from stdin group by meta.at",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "a-field-of-a-column-of-nulls-in-another-case-is-not-the-group",
+    "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
+    "sql": "select closed.OWNER as o, count(*) as c from stdin group by closed.owner",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "having-reads-a-field-in-another-case-than-the-group",
+    "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
+    "sql": "select count(*) as c from stdin group by meta.owner having meta.OWNER = 'ann'",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "a-column-in-another-case-is-the-group",
+    "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
+    "sql": "select META.owner as o, count(*) as c from stdin group by meta.owner order by o",
+    "expect": "same"
+  },
+  {
+    "name": "a-field-in-quotes-is-the-group",
+    "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
+    "sql": "select meta.\"owner\" as o, count(*) as c from stdin group by meta.owner order by o",
+    "expect": "same"
+  },
+  {
+    "name": "a-field-of-a-name-in-parentheses-is-the-group",
+    "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
+    "sql": "select (meta).owner as o, count(*) as c from stdin group by meta.owner order by o",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-a-field-of-a-name-in-parentheses",
+    "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
+    "sql": "select meta.owner as o, count(*) as c from stdin group by (meta).owner order by o",
+    "expect": "same"
+  },
+  {
+    "name": "fields-of-fields-in-parentheses-are-the-group",
+    "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
+    "sql": "select ((meta).at).day as d, (meta.at).day as e, (meta).at.day as f, count(*) as c from stdin group by meta.at.day order by d",
+    "expect": "same"
+  },
+  {
+    "name": "having-reads-a-field-of-a-name-in-parentheses",
+    "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
+    "sql": "select count(*) as c from stdin group by meta.owner having (meta).owner = 'ann'",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-all-groups-by-a-field-written-in-two-ways",
+    "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
+    "sql": "select meta.owner as o, (meta).owner as p, count(*) as c from stdin group by all order by o",
+    "expect": "same"
+  },
+  {
+    "name": "a-field-of-a-column-of-nulls-in-parentheses-is-the-group",
+    "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
+    "sql": "select (closed).owner as o, count(*) as c from stdin group by closed.owner",
+    "expect": "same"
+  },
+  {
+    "name": "a-distinct-aggregate-sorts-by-its-argument-in-parentheses",
+    "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
+    "sql": "select list(distinct meta.owner order by (meta).owner desc) as l from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "a-distinct-aggregate-sorts-by-its-argument-in-another-case",
+    "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
+    "sql": "select list(distinct meta.owner order by meta.OWNER desc) as l from stdin",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
     "name": "order-by-an-aggregate-outside-the-select-list",
     "input": "parity/inputs/tasks.json",
     "sql": "select lane from stdin group by lane order by count(*) desc, lane",

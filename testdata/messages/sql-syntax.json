@@ -722,6 +722,16 @@
       }
     },
     {
+      "name": "field-in-another-case-than-group-by",
+      "input": "tasks",
+      "sql": "select meta.OWNER as o, count(*) from stdin group by meta.owner",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the query does not group by meta, so it has no single value for a group: add it to GROUP BY, or take one of its values with any_value(meta). A field is the same as a group only in the same case: write meta.OWNER as meta.owner, which the query groups by",
+        "hint": "select meta.owner as o, count(*) from stdin group by meta.owner"
+      }
+    },
+    {
       "name": "column-beside-an-aggregate",
       "input": "tasks",
       "sql": "select id, count(*) from stdin",
