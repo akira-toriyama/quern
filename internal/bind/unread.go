@@ -1,0 +1,213 @@
+package bind
+
+import (
+	"slices"
+
+	"github.com/akira-toriyama/quern/internal/plan"
+)
+
+// This file takes out of the plan of a query that is the table of another one
+// what no query around it reads.
+//
+// DuckDB 2.0.1 takes a column that nothing reads out of its plan before it runs
+// the query (RemoveUnusedColumns in src/optimizer/remove_unused_columns.cpp), so
+// a value that does not convert in such a column stops nothing. Whether a column
+// is read is in the SQL alone, and is the same for every row. So the plan of
+// quern loses the column too (unread), where the sides of an outer WHERE, which
+// drop one row and keep another, are asked while the query runs (wanted.go).
+//
+// The rules are those of DuckDB, as its source has them and as it was measured:
+//
+//   - An item of a select list that the query around it does not read is not
+//     computed (LOGICAL_PROJECTION). It is a NULL in the plan.
+//   - What only such an item read is not read either, so the same holds for the
+//     query below, and for the one below that: `select id from (select * from
+//     (select id, v::int as n from stdin order by id) as a limit 5) as t` never
+//     converts v.
+//   - An aggregate that nothing reads any more is not computed
+//     (LOGICAL_AGGREGATE_AND_GROUP_BY). What a query groups by is computed also
+//     where nothing reads it.
+//   - SELECT DISTINCT reads every column of its query (LOGICAL_DISTINCT).
+//   - A WHERE, a HAVING, an ORDER BY and an unnest read what they read, whatever
+//     reads the result.
+//   - A query inside an item that nothing reads still runs for each row, but for
+//     its own select list (unreadQuery). The expression around it, as the cast of
+//     `cast((select …) as int)`, is not computed (measured).
+//
+// The outermost query is read whole: its columns are the result.
+
+// unread takes out of lv, and of the queries below it, what nothing reads. read
+// says of each column of the result of lv whether a query around lv reads it,
+// and nil that all are read. It runs before the plans are joined (bindQuery), as
+// want does, and after it: a side of an outer WHERE says what it asks in the
+// items of the select lists as the queries wrote them, and it reads no item that
+// unread takes away.
+func (lv *level) unread(read []bool) {
+	list, _ := selectList(lv.root)
+	if lv.open || list == nil {
+		return
+	}
+	if read != nil && !hasDistinct(list.Input) {
+		for i, item := range list.Items {
+			if i >= len(read) || read[i] {
+				continue
+			}
+			for _, s := range subqueries(item.Expr) {
+				list.Also = append(list.Also, unreadQuery(s.(*plan.Subquery)))
+			}
+			list.Items[i].Expr = null(item.Expr.Pos(), item.Expr.Type())
+		}
+		unusedCalls(list)
+	}
+	if lv.table == nil {
+		return
+	}
+	// What is left of lv reads these columns of the query that is its table.
+	used := make([]bool, len(lv.b.scan.Cols))
+	var see func(e plan.Expr) plan.Expr
+	see = func(e plan.Expr) plan.Expr {
+		if col, ok := e.(*plan.Column); ok {
+			if col.Index < len(used) {
+				used[col.Index] = true
+			}
+			return e
+		}
+		rebuilt(e, see)
+		return e
+	}
+	overRows(lv.root, see)
+	lv.table.unread(used)
+}
+
+// unreadQuery returns the query inside an expression s as DuckDB 2.0.1 runs it
+// where nothing reads its value: with its FROM, its WHERE, what it groups by, its
+// HAVING, its DISTINCT and its ORDER BY, and without its select list and the
+// aggregates that only the list reads (measured). It still stops where it gives a
+// second row. s itself is not changed: an ORDER BY of the query around it can
+// read the same query.
+func unreadQuery(s *plan.Subquery) *plan.Subquery {
+	if s.Exists {
+		// EXISTS reads no select list as it is (subquery).
+		return s
+	}
+	out := *s
+	out.Root = withoutList(s.Root)
+	return &out
+}
+
+// withoutList returns a copy of the plan root of a query, whose select list is
+// NULL in every item. The copy shares the operators that it does not change.
+func withoutList(root plan.Node) plan.Node {
+	switch n := root.(type) {
+	case *plan.Limit:
+		out := *n
+		out.Input = withoutList(n.Input)
+		return &out
+	case *plan.Project:
+		out := *n
+		out.Items, out.Input = slices.Clone(n.Items), ownCalls(n.Input)
+		for i, item := range out.Items {
+			out.Items[i].Expr = null(item.Expr.Pos(), item.Expr.Type())
+		}
+		unusedCalls(&out)
+		return &out
+	}
+	return root
+}
+
+// ownCalls returns n with a copy of each operator from n down to the Aggregate
+// that unusedCalls changes the calls of, and of those calls. It is n where
+// unusedCalls finds no Aggregate.
+func ownCalls(n plan.Node) plan.Node {
+	switch x := n.(type) {
+	case *plan.Aggregate:
+		out := *x
+		out.Calls = slices.Clone(x.Calls)
+		for i, call := range out.Calls {
+			out.Calls[i].Args = slices.Clone(call.Args)
+		}
+		return &out
+	case *plan.Limit:
+		if below := ownCalls(x.Input); below != x.Input {
+			out := *x
+			out.Input = below
+			return &out
+		}
+	case *plan.Sort:
+		if below := ownCalls(x.Input); below != x.Input {
+			out := *x
+			out.Input = below
+			return &out
+		}
+	case *plan.Filter:
+		if below := ownCalls(x.Input); below != x.Input {
+			out := *x
+			out.Input = below
+			return &out
+		}
+	}
+	return n
+}
+
+// unusedCalls takes the arguments from the calls of aggregates that nothing
+// above the Aggregate below list reads any more: DuckDB does not compute an
+// aggregate that the query around it leaves out. Such a call then gets a NULL
+// for each argument, in every row.
+func unusedCalls(list *plan.Project) {
+	readers := slices.Clone(list.Also)
+	for _, item := range list.Items {
+		readers = append(readers, item.Expr)
+	}
+	// What the queries around ask of a group reads no aggregate that the list
+	// does not read, and it is here so that this holds whatever they ask.
+	asked := func(wanted plan.Expr) {
+		if wanted != nil {
+			readers = append(readers, wanted)
+		}
+	}
+	asked(list.Wanted)
+	var agg *plan.Aggregate
+	for n := list.Input; agg == nil; {
+		switch x := n.(type) {
+		case *plan.Aggregate:
+			agg = x
+		case *plan.Limit:
+			n = x.Input
+		case *plan.Sort:
+			for _, key := range x.Keys {
+				readers = append(readers, key.Expr)
+			}
+			asked(x.Wanted)
+			n = x.Input
+		case *plan.Filter:
+			readers = append(readers, x.Cond)
+			asked(x.Wanted)
+			n = x.Input
+		default:
+			return
+		}
+	}
+	used := make([]bool, len(agg.Groups)+len(agg.Calls))
+	var see func(e plan.Expr) plan.Expr
+	see = func(e plan.Expr) plan.Expr {
+		if col, ok := e.(*plan.Column); ok {
+			if col.Index < len(used) {
+				used[col.Index] = true
+			}
+			return e
+		}
+		rebuilt(e, see)
+		return e
+	}
+	for _, e := range readers {
+		see(e)
+	}
+	for i := range agg.Calls {
+		if call := &agg.Calls[i]; !used[len(agg.Groups)+i] {
+			for j, arg := range call.Args {
+				call.Args[j] = null(arg.Pos(), arg.Type())
+			}
+			call.Filter, call.OrderBy, call.Distinct = nil, nil, false
+		}
+	}
+}

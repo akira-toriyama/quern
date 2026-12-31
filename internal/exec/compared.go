@@ -782,9 +782,14 @@ func changed(n plan.Node, change func(plan.Expr) plan.Expr) plan.Node {
 		}
 		return out
 	case *plan.Project:
-		out := &plan.Project{Input: changed(n.Input, change), Items: slices.Clone(n.Items), Wanted: n.Wanted}
+		out := &plan.Project{
+			Input: changed(n.Input, change), Items: slices.Clone(n.Items), Also: slices.Clone(n.Also), Wanted: n.Wanted,
+		}
 		for i, item := range n.Items {
 			out.Items[i].Expr = change(item.Expr)
+		}
+		for i, x := range n.Also {
+			out.Also[i] = change(x)
 		}
 		return out
 	case *plan.DistinctRows:

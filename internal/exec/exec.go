@@ -341,20 +341,39 @@ func (r *run) project(n *plan.Project) (rows, error) {
 			return rows{}, err
 		}
 	}
+	also, err := c.compileAll(n.Also...)
+	if err != nil {
+		return rows{}, err
+	}
 	out := rows{vals: make([][]value.Value, len(in.vals)), from: in.from}
 	cells := make([]value.Value, len(in.vals)*len(items))
 	unwanted := r.unwanted(n.Wanted, n.Input)
 	var left []int
+	// compute fills in the row of the result for row, and computes what nothing
+	// reads of it (plan.Project.Also).
+	compute := func(row, into []value.Value) error {
+		for j, item := range items {
+			v, err := item(row)
+			if err != nil {
+				return err
+			}
+			into[j] = v
+		}
+		for _, eval := range also {
+			if _, err := eval(row); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	for i, row := range in.vals {
 		out.vals[i], cells = cells[:len(items):len(items)], cells[len(items):]
-		for j, item := range items {
-			if out.vals[i][j], err = item(row); err != nil {
-				if unwanted.drops(err, row) {
-					left = append(left, i)
-					break
-				}
-				return rows{}, r.inRow(err, in.input(i))
+		if err := compute(row, out.vals[i]); err != nil {
+			if unwanted.drops(err, row) {
+				left = append(left, i)
+				continue
 			}
+			return rows{}, r.inRow(err, in.input(i))
 		}
 	}
 	if left != nil {
