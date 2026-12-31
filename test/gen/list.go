@@ -198,7 +198,7 @@ func (q *Query) oracle() oracle.Query {
 
 // expect says what the list says of q. Nothing says whether a conversion in it
 // fails, so each of the two may stop to convert, as in a case of New that has
-// one.
+// one. DuckDB may refuse the query where expect names a difference of refusals.
 func (q *Query) expect() expectation {
 	e := expectation{
 		err: q.Error, converts: true, differs: q.differs != "", ordered: compare.EndsInOrderBy(q.SQL), sorted: q.sorted,
@@ -211,6 +211,9 @@ func (q *Query) expect() expectation {
 			return q.differs, ""
 		}
 		return "", ""
+	}
+	if says, ok := refusals[q.differs]; ok {
+		e.refused = &refusal{diff: q.differs, says: says}
 	}
 	return e
 }

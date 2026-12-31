@@ -83,7 +83,7 @@ func parse(args []string, stderr io.Writer) (options, bool) {
 	flags.StringVar(&o.plan.Zone, "zone", oracle.Zone, "the time zone of the cases or of the queries of a list, such as UTC or America/New_York")
 	flags.Var(&o.show, "print", "print the cases and run nothing; -print=sql prints the SQL of each case on a line of its own")
 	flags.StringVar(&o.list, "queries", "", "check the queries of this list instead of making cases")
-	flags.BoolVar(&o.plan.Rules, "rules", false, "print each case at which only DuckDB or only quern stops to convert and that a listed difference lets stop, with the rule that counted it (a name in the comment of listedStop in test/gen/case.go), and count them by the rule")
+	flags.BoolVar(&o.plan.Rules, "rules", false, "print each case at which only DuckDB or only quern stops to convert and that a listed difference lets stop, and each that DuckDB refuses as one lets it, with the rule that counted it (a name in the comment of listedStop or of listedRefusal in test/gen/case.go), and count them by the rule")
 	if err := flags.Parse(args); err != nil {
 		return o, false
 	}

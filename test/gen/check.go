@@ -28,7 +28,10 @@ const (
 	// gave the right kind of error.
 	Same Class = iota
 	// Listed: quern did what docs/duckdb-differences.md says, where DuckDB does
-	// something else with the same SQL.
+	// something else with the same SQL. Where DuckDB refuses that SQL and no
+	// other has the result of quern (listedRefusal), nothing says that the rows
+	// of quern are right: the case counts that the form was made and that quern
+	// ran it, and the cases of testdata/parity compare the rows.
 	Listed
 	// Unsupported: quern stopped with unsupported-syntax. The generator makes the
 	// SQL of the stages that quern has, so either a rule has the wrong stage or
@@ -36,8 +39,9 @@ const (
 	Unsupported
 	// ToFix: quern did anything else.
 	ToFix
-	// Mistake: this package made SQL that DuckDB refuses, or expected an error
-	// that DuckDB does not give. It says nothing about quern.
+	// Mistake: this package made SQL that DuckDB refuses where no listed
+	// difference lets it, or expected an error that DuckDB does not give. It says
+	// nothing about quern.
 	Mistake
 	// QuernStops: the query has a conversion that fails, DuckDB answers, quern stops
 	// at the conversion, and docs/duckdb-differences.md does not list the form
@@ -84,9 +88,13 @@ type Verdict struct {
 	// Empty says that the right result has no row.
 	Empty bool
 	// Stop is the listed difference by which only one of the two stopped at a
-	// conversion that fails, or "", and Rule is the rule of listedStop that found
-	// it in a case of New, or "".
+	// conversion that fails, or by which DuckDB refused the query, or "", and Rule
+	// is the rule of listedStop or of listedRefusal that found it in a case of
+	// New, or "".
 	Stop, Rule string
+	// Refused says that DuckDB refused the query, as Stop lets it, and gave no
+	// answer to compare with.
+	Refused bool
 	// Planted is the form of a conversion that fails where neither has to compute
 	// it (Case.planted), and which of the two stopped, or "".
 	Planted string
@@ -149,12 +157,16 @@ type expectation struct {
 	// inside is the form of the one conversion that fails, if it is a form of a
 	// query in a query, or "". It names the problem.
 	inside string
+	// refused is the listed difference by which DuckDB refuses the query that
+	// quern runs, or nil.
+	refused *refusal
 }
 
 func (c *Case) expect() expectation {
 	return expectation{
 		err: c.Error, stops: c.stops, converts: c.Failing() != "", listedStop: c.listedStop,
 		differs: len(c.Differences()) > 0, ordered: c.Ordered(), planted: c.planted(), inside: c.inside(),
+		refused: c.listedRefusal(),
 	}
 }
 
@@ -191,6 +203,19 @@ func judge(e expectation, right *oracle.Result, got *compare.Output) Verdict {
 		v.Class = QuernStops
 		if v.Stop, v.Rule = e.listedStop(true); v.Stop != "" {
 			v.Class = Listed
+		}
+	case e.err == "" && e.refused != nil && strings.Contains(right.Err, e.refused.says):
+		// DuckDB has no answer, so nothing says that the rows of quern are right.
+		// quern has to run the query, or to stop at a conversion that fails.
+		switch {
+		case got.Broken != "":
+			v.Problem = "quern broke the contract of its output\n" + got.Broken
+		case got.Kind == string(diag.UnsupportedSyntax):
+			v.Class, v.Problem = Unsupported, unsupported
+		case got.Kind == "" || e.converts && quernConverts:
+			v.Class, v.Stop, v.Rule, v.Refused = Listed, e.refused.diff, e.refused.rule, true
+		default:
+			v.Problem = "quern " + got.Did() + ", and has to run the query, which DuckDB refuses (" + e.refused.diff + ")\n" + got.Stderr
 		}
 	case right.Err != "" && e.err == "":
 		v.Class, v.Problem = Mistake, "DuckDB refuses the query: "+right.Err

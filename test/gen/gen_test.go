@@ -366,6 +366,26 @@ func TestJudge(t *testing.T) {
 	unreadAndMore := caseOf(bad("a constant"))
 	unreadAndMore.query.with = unread.query.with
 
+	// An aggregate with a lambda in it in the body of another one, which DuckDB
+	// refuses with an internal error (D-056), and that beside a constant that
+	// fails.
+	inBody := func() item {
+		list := &typ{kind: kList, elem: scalar(kInt)}
+		marks := leaf(list, "marks")
+		inner := call(list, "list_filter({0}, lambda y: {1})", marks, leaf(scalar(kBool), "y > 1"))
+		inner.picks = &lambdaPick{}
+		sum := call(scalar(kInt), "sum(len({0}))", inner)
+		sum.folds = true
+		outer := call(list, "list_filter({0}, lambda x: {1})", marks, op(comparisonLevel, scalar(kBool), "{0} > 1", []int{memberLevel}, sum))
+		outer.picks = &lambdaPick{}
+		return item{expr: outer, alias: "k"}
+	}
+	pickInPick := caseOf(nil)
+	pickInPick.query.items = append(pickInPick.query.items, inBody())
+	pickInPickFails := caseOf(bad("a constant"))
+	pickInPickFails.query.items = append(pickInPickFails.query.items, inBody())
+	internal := &oracle.Result{Err: "INTERNAL Error: BoundReferenceExpression should not be used here yet!\n\nStack Trace:\n\n0 duckdb"}
+
 	right := &oracle.Result{Columns: []oracle.Column{{Name: "id", Type: "BIGINT"}}}
 	for _, n := range []string{"1", "2"} {
 		right.Rows = append(right.Rows, []jsontext.Value{jsontext.Value(n)})
@@ -417,6 +437,17 @@ func TestJudge(t *testing.T) {
 		{"only DuckDB computes a conversion that it need not", unread, converts, result("1", "2"), ToFix},
 		{"both compute a conversion that they need not", unread, converts, stop("conversion"), Same},
 		{"only quern stops beside another conversion", unreadAndMore, right, stop("conversion"), QuernStops},
+		{"DuckDB refuses a listed form that quern runs", pickInPick, internal, result("1", "2"), Listed},
+		{"DuckDB refuses a listed form that quern does not support", pickInPick, internal, stop("unsupported-syntax"), Unsupported},
+		{"DuckDB refuses a listed form at which quern stops", pickInPick, internal, stop("sql-syntax"), ToFix},
+		{"DuckDB refuses a listed form, and quern converts where nothing fails", pickInPick, internal, stop("conversion"), ToFix},
+		{"DuckDB refuses a listed form at which quern panics", pickInPick, internal, &compare.Output{Broken: "it panics"}, ToFix},
+		{"DuckDB refuses a listed form for another reason", pickInPick, refused, result("1", "2"), Mistake},
+		{"DuckDB runs a listed form that it refuses elsewhere", pickInPick, right, result("1", "2"), Same},
+		{"DuckDB refuses a listed form, and quern stops to convert", pickInPickFails, internal, stop("conversion"), Listed},
+		{"DuckDB refuses a listed form beside a conversion that quern does not compute", pickInPickFails, internal, result("1", "2"), Listed},
+		{"DuckDB stops to convert before it refuses a listed form", pickInPickFails, converts, stop("conversion"), Same},
+		{"DuckDB refuses another form with the same error", plain, internal, result("1", "2"), Mistake},
 	}
 	for _, c := range cases {
 		v := judge(c.c.expect(), c.right, c.got)
@@ -429,23 +460,77 @@ func TestJudge(t *testing.T) {
 	}
 
 	// A stop of one of the two that a listed difference lets has the rule of
-	// listedStop that found it, which -rules prints.
+	// listedStop that found it, which -rules prints, and so has a query that
+	// DuckDB refuses as one lets it, with the rule of listedRefusal.
 	for _, c := range []struct {
 		name       string
 		c          *Case
 		right      *oracle.Result
 		got        *compare.Output
 		stop, rule string
+		refused    bool
 	}{
-		{"only DuckDB stops to convert in a side of an AND", failsInAnd, converts, result("1", "2"), "D-029", "andText"},
-		{"only quern stops to convert in a list with its value", failsInIn, right, stop("conversion"), "D-038", "inTheListWithItsValue"},
-		{"only DuckDB stops to convert in a list in a fold", failsInAFold, converts, result("1", "2"), "D-049", "inAFold"},
-		{"only DuckDB stops to convert", fails, converts, result("1", "2"), "", ""},
-		{"only quern stops to convert", fails, right, stop("conversion"), "", ""},
+		{"only DuckDB stops to convert in a side of an AND", failsInAnd, converts, result("1", "2"), "D-029", "andText", false},
+		{"only quern stops to convert in a list with its value", failsInIn, right, stop("conversion"), "D-038", "inTheListWithItsValue", false},
+		{"only DuckDB stops to convert in a list in a fold", failsInAFold, converts, result("1", "2"), "D-049", "inAFold", false},
+		{"only DuckDB stops to convert", fails, converts, result("1", "2"), "", "", false},
+		{"only quern stops to convert", fails, right, stop("conversion"), "", "", false},
+		{"DuckDB refuses a listed form that quern runs", pickInPick, internal, result("1", "2"), "D-056", "foldOfAPickInAPick", true},
+		{"DuckDB refuses a listed form, and quern stops to convert", pickInPickFails, internal, stop("conversion"), "D-056", "foldOfAPickInAPick", true},
+		{"DuckDB refuses a listed form at which quern stops", pickInPick, internal, stop("sql-syntax"), "", "", false},
+		{"DuckDB runs a listed form that it refuses elsewhere", pickInPick, right, result("1", "2"), "", "", false},
 	} {
-		if v := judge(c.c.expect(), c.right, c.got); v.Stop != c.stop || v.Rule != c.rule {
-			t.Errorf("%s: listed as %q by %q, want %q by %q", c.name, v.Stop, v.Rule, c.stop, c.rule)
+		if v := judge(c.c.expect(), c.right, c.got); v.Stop != c.stop || v.Rule != c.rule || v.Refused != c.refused {
+			t.Errorf("%s: listed as %q by %q, refused %v, want %q by %q, refused %v", c.name, v.Stop, v.Rule, v.Refused, c.stop, c.rule, c.refused)
 		}
+	}
+}
+
+// The rule of each refusal that listedRefusal returns is named in its comment, in
+// parentheses, as -rules says, and is no rule of listedStop. Its difference is
+// one of refusals, which a list can name.
+func TestListedRefusal_RulesAreInItsComment(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "case.go", nil, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, decl := range file.Decls {
+		f, ok := decl.(*goast.FuncDecl)
+		if !ok {
+			continue
+		}
+		doc := strings.Join(strings.Fields(f.Doc.Text()), " ")
+		goast.Inspect(f.Body, func(n goast.Node) bool {
+			lit, ok := n.(*goast.CompositeLit)
+			if !ok {
+				return true
+			}
+			if id, ok := lit.Type.(*goast.Ident); !ok || id.Name != "refusal" {
+				return true
+			}
+			fields := map[string]string{}
+			for _, e := range lit.Elts {
+				kv := e.(*goast.KeyValueExpr)
+				if value, ok := kv.Value.(*goast.BasicLit); ok {
+					fields[kv.Key.(*goast.Ident).Name], _ = strconv.Unquote(value.Value)
+				}
+			}
+			found++
+			if f.Name.Name != "listedRefusal" {
+				t.Errorf("%s makes the refusal %q, which the comment of listedRefusal has to name", f.Name.Name, fields)
+			}
+			if rule := fields["rule"]; rule == "" || !strings.Contains(doc, "("+rule+")") {
+				t.Errorf("the comment of listedRefusal does not name the rule (%s)", rule)
+			}
+			if _, ok := refusals[fields["diff"]]; !ok {
+				t.Errorf("listedRefusal returns %s, which refusals does not have", fields["diff"])
+			}
+			return true
+		})
+	}
+	if found != len(refusals) {
+		t.Errorf("listedRefusal returns %d refusals, and refusals has %d", found, len(refusals))
 	}
 }
 
@@ -955,29 +1040,84 @@ func TestNew_NoParenthesisAfterABareIn(t *testing.T) {
 	}
 }
 
-// No body of a lambda or a list comprehension holds an aggregate with another
+// Some bodies of a lambda or a list comprehension hold an aggregate with another
 // one in it, at which DuckDB 2.0.1 stops with an internal error, whatever names
-// they give. Without foldsAPick, seed 7 makes four such cases of 100,000, as
-// 63249: `list_filter(…, lambda x: arg_min(id, list_transform("日本", lambda x:
-// x)[2]) is not null)`.
-func TestNew_NoAggregateWithAPickInAPick(t *testing.T) {
-	picks := 0
+// they give, and which quern runs (D-056). Seed 7 makes three such cases of
+// 100,000, as 63249: `list_filter(…, lambda x: arg_min(id,
+// list_transform("日本", lambda x: x)[2]) is not null)`. No body holds an
+// aggregate whose form for DuckDB alone has a lambda: DuckDB would stop at it in
+// the same way, where the SQL of quern has no such aggregate.
+func TestNew_AggregateWithAPickInAPick(t *testing.T) {
+	found := 0
 	for i := range 100000 {
 		c := New(7, i)
 		c.query.each(func(n *node) bool {
-			if n.picks == nil {
-				return true
-			}
-			picks++
-			// The first operand is the list, which is outside the body.
-			if slices.ContainsFunc(n.kids[1:], (*node).foldsAPick) {
+			// The first operand of a pick is the list, which is outside the body.
+			if n.picks != nil && slices.ContainsFunc(n.kids[1:], (*node).foldsALambdaOfDuckDB) {
 				t.Fatalf("case %d: %s\nin DuckDB: %s", i, c.SQL(), c.DuckDB())
 			}
 			return true
 		})
+		r := c.listedRefusal()
+		if r == nil {
+			continue
+		}
+		found++
+		if r.diff != "D-056" || r.rule != "foldOfAPickInAPick" || r.says != refusals["D-056"] {
+			t.Errorf("case %d: listedRefusal = %+v", i, r)
+		}
 	}
-	if picks == 0 {
-		t.Fatal("no case has a lambda or a list comprehension")
+	if found == 0 {
+		t.Fatal("no case has an aggregate with a lambda in it in the body of another one")
+	}
+}
+
+// foldsAPickInAPick finds an aggregate with a lambda or a list comprehension in
+// it in the body of another one, and not in the list that the other one reads,
+// nor an aggregate without one in such a body.
+func TestFoldsAPickInAPick(t *testing.T) {
+	list := &typ{kind: kList, elem: scalar(kInt)}
+	marks := leaf(list, "marks")
+	marks.reads = "marks"
+	pick := func(of, body *node) *node {
+		n := call(list, "list_filter({0}, lambda x: {1})", of, body)
+		n.picks = &lambdaPick{}
+		return n
+	}
+	fold := func(form string, of *node) *node {
+		n := call(scalar(kInt), form, of)
+		n.folds = true
+		return n
+	}
+	more := func(n *node) *node { return op(comparisonLevel, scalar(kBool), "{0} > 1", []int{memberLevel}, n) }
+	inner := pick(marks, leaf(scalar(kBool), "x > 1"))
+	for _, tc := range []struct {
+		name string
+		n    *node
+		want bool
+	}{
+		{"an aggregate with a lambda in the body", pick(fold("max({0})", marks), more(fold("sum(len({0}))", inner))), true},
+		{"an aggregate without a lambda in the body", pick(fold("max({0})", marks), more(fold("sum(len({0}))", marks))), false},
+		{"an aggregate with a lambda in the list", pick(fold("list(len({0}))", inner), leaf(scalar(kBool), "x > 1")), false},
+		{"a lambda in the body without an aggregate", pick(marks, more(call(scalar(kInt), "len({0})", inner))), false},
+		{"an aggregate with a lambda outside a lambda", more(fold("sum(len({0}))", inner)), false},
+	} {
+		c := caseOf(nil)
+		c.query.items = append(c.query.items, item{expr: tc.n, alias: "k"})
+		if got := c.query.foldsAPickInAPick(); got != tc.want {
+			t.Errorf("%s: foldsAPickInAPick = %v for %s, want %v", tc.name, got, c.SQL(), tc.want)
+		}
+		if got := c.listedRefusal() != nil; got != tc.want {
+			t.Errorf("%s: listedRefusal finds %v for %s, want %v", tc.name, got, c.SQL(), tc.want)
+		}
+	}
+	// A query of WITH that no query reads counts for none: DuckDB does not bind
+	// it, and runs the query.
+	unread := caseOf(nil)
+	form := pick(fold("max({0})", marks), more(fold("sum(len({0}))", inner)))
+	unread.query.with = []*withQuery{{name: "base", query: &query{items: []item{{expr: form, alias: "k"}}}}}
+	if r := unread.listedRefusal(); r != nil {
+		t.Errorf("a query of WITH that no query reads: listedRefusal = %+v for %s", r, unread.SQL())
 	}
 }
 
@@ -2124,6 +2264,130 @@ func TestReadsTheRowBut(t *testing.T) {
 		if got := q.readsTheRowBut(&listQuery{where: tc.where}); got != tc.want {
 			t.Errorf("%s: readsTheRowBut(%s) = %v, want %v", tc.name, tc.where.sql(anyLevel, false), got, tc.want)
 		}
+	}
+}
+
+// A conversion that fails in the WHERE of a query in FROM or of WITH is D-029
+// when DuckDB alone stops, beside a side of the WHERE of a query around it, or
+// of its HAVING on keys, that comes into the inner query: measured with DuckDB
+// 2.0.1 over [{"id":1,"v":"2026-01-02","ok":true,"tags":["a"]},
+// {"id":2,"v":"web","ok":false,"tags":["b"]}], as `select id from (select id,
+// ok from stdin where v::date > '2025-01-01') as t where ok::double = 1`. The
+// forms in which both stop there are none.
+func TestSideIntoInner(t *testing.T) {
+	truth := scalar(kBool)
+	column := func(name string) *node {
+		n := leaf(truth, name)
+		n.reads = name
+		return n
+	}
+	ok := column("ok")
+	fails := func() *node {
+		n := leaf(truth, "v::date > '2025-01-01'")
+		n.fails = "of a column"
+		return n
+	}
+	side := func() *node { return op(comparisonLevel, truth, "{0}::double = 1", []int{primaryLevel}, ok) }
+	anyOf := func() *node { return leaf(truth, "'a' = any(tags)") }
+	inside := func() *node {
+		n := leaf(truth, "exists (select 1 from unnest(tags) as e where e = 'a')")
+		n.subquery = &listQuery{}
+		return n
+	}
+	lambda := func() *node {
+		n := leaf(truth, "len(list_filter(tags, lambda x: x = 'a')) > 0")
+		n.picks = &lambdaPick{}
+		return n
+	}
+	and := func(a, b *node) *node { return op(andLevel, truth, "{0} and {1}", []int{andLevel}, a, b) }
+	or := func(a, b *node) *node { return op(orLevel, truth, "{0} or {1}", []int{orLevel, andLevel}, a, b) }
+	count := call(scalar(kInt), "count(*)")
+	count.folds = true
+	many := op(comparisonLevel, truth, "{0} > 5", []int{memberLevel}, count)
+	opens := leaf(scalar(kText), "unnest(tags)")
+	opens.opens = true
+	tags := leaf(&typ{kind: kList, elem: scalar(kText)}, "tags")
+	tags.reads = "tags"
+
+	// read is a query over the query in, and the innermost one has the WHERE.
+	star := func(where *node) *query { return &query{items: []item{{star: true}}, where: where} }
+	read := func(q, in *query) *query {
+		q.source = &fromQuery{query: in, alias: "t"}
+		return q
+	}
+	grouped := func(having *node, keys ...*node) *query {
+		q := &query{items: []item{{expr: count, alias: "c"}}, grouped: true, having: having}
+		for _, k := range keys {
+			q.group = append(q.group, groupKey{expr: k, item: -1})
+		}
+		return q
+	}
+	with := func(q *query, change func(*query)) *query {
+		change(q)
+		return q
+	}
+	for _, tc := range []struct {
+		name string
+		q    *query
+		want bool
+	}{
+		{"a WHERE around the query", read(star(side()), star(fails())), true},
+		{"a WHERE around a query around the query", read(star(side()), read(star(nil), star(fails()))), true},
+		{"a WHERE of a query between, below a query without one", read(star(nil), read(star(side()), star(fails()))), true},
+		{"a HAVING on a key", read(grouped(side(), ok), star(fails())), true},
+		{"a HAVING on a key beside one on an aggregate", read(grouped(and(side(), many), ok), star(fails())), true},
+		{"a side beside = any in the outer WHERE", read(star(and(side(), anyOf())), star(fails())), true},
+		{"a side beside a lambda in the outer WHERE", read(star(and(lambda(), side())), star(fails())), true},
+		{"a side of a query between beside = any", read(star(nil), read(star(and(side(), anyOf())), star(fails()))), true},
+		{"an inner WHERE with = any beside the conversion", read(star(side()), star(or(fails(), anyOf()))), true},
+		{"an inner WHERE with a query inside beside the conversion", read(star(side()), star(or(fails(), inside()))), true},
+		{"an outer query with ORDER BY and DISTINCT", read(with(star(side()), func(q *query) { q.distinct, q.order = true, []order{{expr: ok, value: ok}} }), star(fails())), true},
+		{"an outer query with LIMIT", read(with(star(side()), func(q *query) { q.limit = "5" }), star(fails())), true},
+		{"an inner query with DISTINCT and ORDER BY", read(star(side()), with(star(fails()), func(q *query) { q.distinct, q.order = true, []order{{expr: ok, value: ok}} })), true},
+
+		{"no WHERE around the query", read(star(nil), star(fails())), false},
+		{"no conversion in the inner WHERE", read(star(side()), star(ok)), false},
+		{"the conversion in the outer WHERE", read(star(fails()), star(side())), false},
+		{"no query in FROM", star(and(side(), fails())), false},
+		{"a HAVING on an aggregate", read(grouped(many, ok), star(fails())), false},
+		{"a HAVING on a key in a query that groups by an unnest", read(grouped(side(), opens, ok), star(fails())), false},
+		{"= any alone in the outer WHERE", read(star(anyOf()), star(fails())), false},
+		{"a lambda alone in the outer WHERE", read(star(lambda()), star(fails())), false},
+		{"a query inside the outer WHERE", read(star(and(side(), inside())), star(fails())), false},
+		{"an unnest in the FROM of the outer query", read(with(star(side()), func(q *query) {
+			q.from = []*opened{{call: call(scalar(kText), "unnest({0})", tags), elem: leaf(scalar(kText), "elem"), table: "u", column: "elem", join: comma}}
+		}), star(fails())), false},
+		{"an inner query with LIMIT", read(star(side()), with(star(fails()), func(q *query) { q.limit = "5" })), false},
+		{"an inner query with OFFSET", read(star(side()), with(star(fails()), func(q *query) { q.offset = "0" })), false},
+		{"a query between with LIMIT", read(star(side()), read(with(star(nil), func(q *query) { q.limit = "5" }), star(fails()))), false},
+		{"a query between whose WHERE is = any", read(star(side()), read(star(anyOf()), star(fails()))), false},
+		{"a query between whose WHERE has a query inside", read(star(side()), read(star(and(side(), inside())), star(fails()))), false},
+		{"an inner select list with a query inside", read(star(side()), with(star(fails()), func(q *query) { q.items = append(q.items, item{expr: inside(), alias: "n"}) })), false},
+		{"an inner ORDER BY with a query inside", read(star(side()), with(star(fails()), func(q *query) { q.order = []order{{expr: inside(), value: inside()}} })), false},
+		{"an inner WHERE with = any and a query inside", read(star(side()), star(or(or(fails(), inside()), anyOf()))), false},
+	} {
+		c := caseOf(nil)
+		c.query = tc.q
+		if got := tc.q.sideIntoInner(); got != tc.want {
+			t.Errorf("%s: sideIntoInner = %v for %s, want %v", tc.name, got, c.SQL(), tc.want)
+		}
+	}
+
+	// listedStop names the rule where no rule before it does: with no AND in the
+	// query, and only where DuckDB alone stops.
+	c := caseOf(nil)
+	c.query = read(star(side()), star(fails()))
+	if diff, rule := c.listedStop(false); diff != "D-029" || rule != "sideIntoInner" {
+		t.Errorf("listedStop(false) = %q by %q for %s, want D-029 by sideIntoInner", diff, rule, c.SQL())
+	}
+	if diff, rule := c.listedStop(true); diff != "" {
+		t.Errorf("listedStop(true) = %q by %q for %s, want none", diff, rule, c.SQL())
+	}
+	// A query of WITH that no query reads counts for none.
+	unread := caseOf(side())
+	unread.query.with = []*withQuery{{name: "base", query: star(fails())}}
+	if diff, rule := unread.listedStop(false); diff != "" {
+		t.Errorf("a query of WITH that no query reads: listedStop(false) = %q by %q for %s, want none", diff, rule, unread.SQL())
 	}
 }
 
