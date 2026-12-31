@@ -33,16 +33,19 @@ type Query struct {
 
 // Node is an operator: it turns the rows of its input into its own rows.
 //
-// An operator of a query that is the table of another query can hold Wanted:
-// what the queries around it ask of a row, written for a row of the input of
-// the operator. Those are the sides of the WHERE of such a query, and the sides
-// of its HAVING that are tested with it, which DuckDB 2.0.1 tests below the
-// operator, before it computes anything there (the binder has the rules). A row
-// for which Wanted is false or NULL is no row of the result, so what fails in
-// it stops nothing: where the operator cannot compute such a row, the executor
-// leaves the row out. It computes Wanted only then, so a run in which nothing
-// fails is the same with and without it. The Wanted of an Aggregate reads only
-// what the query groups by, and so it is one value for the rows of a group.
+// An operator can hold Wanted: what is asked of a row before the operator
+// computes anything in it, written for a row of the input of the operator.
+// Those are the conditions that DuckDB 2.0.1 tests below the operator (the
+// binder has the rules). Where the query of the operator is the table of
+// another one, the queries around it ask the sides of their WHERE, and the
+// sides of their HAVING that are tested with it. The WHERE and the HAVING of
+// its own query ask their sides that read no column, as `1 = 2`, so an operator
+// of any query can hold Wanted. A row for which Wanted is false or NULL is no
+// row of the result, so what fails in it stops nothing: where the operator
+// cannot compute such a row, the executor leaves the row out. It computes
+// Wanted only then, so a run in which nothing fails is the same with and
+// without it. The Wanted of an Aggregate reads only what the query groups by,
+// and so it is one value for the rows of a group.
 type Node interface {
 	// Columns are the names and types of the rows the node produces.
 	Columns() []value.Field
@@ -113,8 +116,8 @@ type Unnest struct {
 	// table, which the select list reads in the place of the call. Keep is "" where
 	// no table keeps the same rows: for the calls of unnest side by side.
 	Keep, KeepAs string
-	// Wanted is what the queries around this one ask of a row of Input, or nil
-	// (Node).
+	// Wanted is what is asked of a row of Input before it is computed here, or
+	// nil (Node).
 	Wanted Expr
 }
 
@@ -141,8 +144,8 @@ type Filter struct {
 	Grouped Expr
 	Having  bool
 	Also    []Expr
-	// Wanted is what the queries around this one ask of a row of Input, or nil
-	// (Node).
+	// Wanted is what is asked of a row of Input before it is computed here, or
+	// nil (Node).
 	Wanted Expr
 }
 
@@ -159,8 +162,8 @@ type Aggregate struct {
 	Calls  []AggCall
 	// Names are the names of the columns, which are for a message only.
 	Names []string
-	// Wanted is what the queries around this one ask of a row of Input, or nil
-	// (Node). The executor asks it of the first row of a group.
+	// Wanted is what is asked of a row of Input before it is computed here, or
+	// nil (Node). The executor asks it of the first row of a group.
 	Wanted Expr
 }
 
@@ -199,8 +202,8 @@ type DistinctRows struct {
 	Input    Node
 	Values   []Expr
 	Computed []Expr
-	// Wanted is what the queries around this one ask of a row of Input, or nil
-	// (Node).
+	// Wanted is what is asked of a row of Input before it is computed here, or
+	// nil (Node).
 	Wanted Expr
 }
 
@@ -213,8 +216,8 @@ type Sort struct {
 	Input Node
 	Keys  []SortKey
 	All   diag.Span
-	// Wanted is what the queries around this one ask of a row of Input, or nil
-	// (Node).
+	// Wanted is what is asked of a row of Input before it is computed here, or
+	// nil (Node).
 	Wanted Expr
 }
 
@@ -248,8 +251,8 @@ type Project struct {
 	Input Node
 	Items []Item
 	Also  []Expr
-	// Wanted is what the queries around this one ask of a row of Input, or nil
-	// (Node).
+	// Wanted is what is asked of a row of Input before it is computed here, or
+	// nil (Node).
 	Wanted Expr
 }
 

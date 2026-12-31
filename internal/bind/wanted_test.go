@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/akira-toriyama/quern/internal/plan"
+	"github.com/akira-toriyama/quern/internal/value"
 )
 
 // dumpWanted prints what the operators of a plan are asked by the queries around
@@ -85,7 +86,8 @@ func TestWanted(t *testing.T) {
 		{"such a side of its where, below an unnest of its from", "select tag from stdin, unnest(tags) as u(tag) where 1 = 2 and tag = 'a'", "where (1:INTEGER = 2:INTEGER) | unnest (1:INTEGER = 2:INTEGER)"},
 		{"such a side of its having, below an unnest of its select list", "select unnest(tags) as tag, count(*) as c from stdin group by tag having null", "having null:BOOLEAN | group null:BOOLEAN | unnest null:BOOLEAN"},
 		{"a side of having that reads no column goes into the table", "select l, max(k) as most from (select id as k, lane as l from stdin where n > 1 order by n limit 5) group by l having 1 = 2", "having (1:INTEGER = 2:INTEGER) | group (1:INTEGER = 2:INTEGER) | <- | list (1:INTEGER = 2:INTEGER) | sort (1:INTEGER = 2:INTEGER) | where (1:INTEGER = 2:INTEGER)"},
-		{"a value that DuckDB has as a JSON can fail", "select k from (select id as k, meta as m, closed as c from stdin order by n) where m = 'x' and c is null", "<-"},
+		{"a value that DuckDB has as a JSON can fail where it is converted", "select k from (select id as k, meta as m, closed as c from stdin order by n) where m = 'x' and c = 1", "<-"},
+		{"but not where it is read as it is", "select k from (select id as k, meta as m, closed as c from stdin order by n) where m is null and c is not null", "<- | list ((meta#7 is null) and (closed#6 is not null)) | sort ((meta#7 is null) and (closed#6 is not null))"},
 		{"a field of a struct cannot", "select k from (select id as k, facet as f from stdin order by n) where f.workspace = 'x'", "<- | list (facet#4.workspace#0 = 'x') | sort (facet#4.workspace#0 = 'x')"},
 		{"the functions that cannot fail", "select k from (select id as k, lane as l, tags from stdin order by n) where lower(l) = 'done' and list_contains(tags, 'a') and len(tags) > 1", "<- | list (((lower(lane#1) = 'done') and list_contains(tags#3, 'a')) and (len(tags#3) > 1:BIGINT)) | sort (((lower(lane#1) = 'done') and list_contains(tags#3, 'a')) and (len(tags#3) > 1:BIGINT))"},
 		{"a cast to a text, to a wider number, and a try_cast cannot fail",
@@ -94,9 +96,17 @@ func TestWanted(t *testing.T) {
 			"select k from (select id as k, lane as l, n from stdin order by id) where n::int > 1 or l::date is null or n::decimal(5, 2) > 1", "<-"},
 		{"like can fail with an escape alone",
 			"select k from (select id as k, lane as l from stdin order by n) where l like 'd%' and l like 'd!%' escape '!'", "<- | list (lane#1 like 'd%') | sort (lane#1 like 'd%')"},
-		{"an element of a list cannot fail, and a character of a text can",
-			"select k from (select id as k, lane as l, tags from stdin order by n) where tags[1] = 'a' and l[1] = 'd'", "<- | list (tags#3[1] = 'a') | sort (tags#3[1] = 'a')"},
-		{"any other function can", "select k from (select id as k, lane as l from stdin order by n) where left(l, 1) = 'd'", "<-"},
+		{"an element of a list and a character of a text cannot fail",
+			"select k from (select id as k, lane as l, tags from stdin order by n) where tags[1] = 'a' and l[1] = 'd'", "<- | list ((tags#3[1] = 'a') and (lane#1[1] = 'd')) | sort ((tags#3[1] = 'a') and (lane#1[1] = 'd'))"},
+		{"any other function can", "select k from (select id as k, lane as l from stdin order by n) where right(l, 1) = 'd'", "<-"},
+		{"left compared with a text is a test of the first characters, which cannot fail",
+			"select k from (select id as k, lane as l from stdin order by n) where left(l, 1) = 'd'", "<- | list (left(lane#1, 1:BIGINT) = 'd') | sort (left(lane#1, 1:BIGINT) = 'd')"},
+		{"also where an inner item has the comparison",
+			"select k from (select k, left(l, 1) = 'd' as found from (select id as k, lane as l from stdin order by n) as a order by k) as b where found",
+			"<- | list (left(l#1, 1:BIGINT) = 'd') | sort (left(l#1, 1:BIGINT) = 'd') | <- | list (left(lane#1, 1:BIGINT) = 'd') | sort (left(lane#1, 1:BIGINT) = 'd')"},
+		{"but not where the item is put into a comparison of the outer query",
+			"select k from (select k, left(l, 1) as start from (select id as k, lane as l from stdin order by n) as a order by k) as b where start = 'd'",
+			"<- | list (left(l#1, 1:BIGINT) = 'd') | sort (left(l#1, 1:BIGINT) = 'd') | <-"},
 		{"a where with a query inside is asked, and lets nothing into the table",
 			"select k from (select k, l from (select id as k, lane as l, tags from stdin order by n) as a where exists (select 1 from unnest(a.tags) as u(tag)) order by k) as b where l = 'done'", "<- | list (l#1 = 'done') | sort (l#1 = 'done') | where (l#1 = 'done') | <-"},
 		{"but not a side that can fail there",
@@ -115,6 +125,171 @@ func TestWanted(t *testing.T) {
 			}
 			if got := dumpWanted(q); got != c.want {
 				t.Errorf("%s\n got %s\nwant %s", c.sql, got, c.want)
+			}
+		})
+	}
+}
+
+// hosts is an input with the types of a time, and with the places that DuckDB
+// reads as a JSON or as a NULL.
+var hosts = stdin(
+	field("id", value.BigIntType),
+	field("host", value.VarcharType),
+	field("zone", value.VarcharType),
+	field("day", value.DateType),
+	field("seen", value.TimestampType),
+	field("local", value.TimestampTZType),
+	field("clock", value.TimeType),
+	field("tags", value.ListOf(value.VarcharType)),
+	field("note", mixed()),
+	field("notes", value.ListOf(value.JSONType)),
+	field("gone", value.NullType),
+	field("refs", value.ListOf(value.NullType)),
+	field("owner", value.StructOf(field("name", value.VarcharType), field("team", value.NullType), field("note", value.JSONType))),
+)
+
+// A side of the outer WHERE goes through a select list unless it can fail
+// (canFail). DuckDB 2.0.1 was measured with each side here: it tests below the
+// list every one that cannot fail. Of the others, it tests most above the list
+// and refuses some. It tests a few below the list that quern still counts as
+// failing: a place that is null in every row, a number that is computed where
+// one has to be written, and a pattern with a character outside ASCII or with
+// an escaped one.
+func TestCanFail(t *testing.T) {
+	for _, c := range []struct {
+		side  string
+		fails bool
+	}{
+		// Functions that never fail, whatever their arguments are.
+		{"replace(host, zone, 'x') = 'a'", false},
+		{"split_part(host, zone, id) = 'a'", false},
+		{"len(string_split(host, zone)) = 2", false},
+		{"concat(host, id, day) = 'a'", false},
+		{"concat_ws(zone, host, tags) = 'a'", false},
+		{"list_sort(tags, 'desc')[1] = 'a'", false},
+		{"list_distinct(tags)[1] = 'a'", false},
+		{"replace(host::int::varchar, 'a', 'x') = 'a'", true},
+
+		// A part of a text, at a place that the query has as a number.
+		{"substring(host, 2) = 'a'", false},
+		{"substr(host, -2, 1) = 'a'", false},
+		{"substring(host, id) = 'a'", true},
+		{"substring(host, 1, id) = 'a'", true},
+		{"substring(host, cast('2' as int)) = 'a'", true},
+		{"substring(host, 4294967296) = 'a'", true},
+		{"substring(host, 1, -4294967297) = 'a'", true},
+		{"host[1] = 'a'", false},
+		{"host[-1] = 'a'", false},
+		{"host[4294967296] = 'a'", true},
+
+		// A regular expression that the query has as a text.
+		{"regexp_extract(host, 'a(l)', 1) = 'l'", false},
+		{"regexp_extract(host, zone) = 'l'", true},
+		{"regexp_extract(host, null) = 'l'", true},
+		{"regexp_replace(host, 'a', 'b', 'g') = 'x'", false},
+		{"regexp_replace(host, zone, 'b') = 'x'", true},
+		{"regexp_replace(host, 'a', zone) = 'x'", true},
+
+		// regexp_matches is a contains or a LIKE where the pattern is plain.
+		{"regexp_matches(host, 'al')", false},
+		{"regexp_matches(host, '^al')", false},
+		{"regexp_matches(host, 'al$')", false},
+		{"regexp_matches(host, '^a-l$')", false},
+		{"regexp_matches(host, 'a_l%')", false},
+		{"regexp_matches(host, '^a_l')", true},
+		{"regexp_matches(host, 'a%l$')", true},
+		{"regexp_matches(host, 'a.l')", true},
+		{"regexp_matches(host, 'a\\.l')", true},
+		{"regexp_matches(host, 'a|l')", true},
+		{"regexp_matches(host, '(al)')", true},
+		{"regexp_matches(host, '[al]')", true},
+		{"regexp_matches(host, 'al?')", true},
+		{"regexp_matches(host, 'a^l')", true},
+		{"regexp_matches(host, '^')", true},
+		{"regexp_matches(host, '')", true},
+		{"regexp_matches(host, 'é')", true},
+		{"regexp_matches(host, 'al', 'i')", true},
+		{"regexp_matches(host, zone)", true},
+
+		// left(x, n) = 'text' is a test of the first characters. Any other use of
+		// left can fail, and so can right.
+		{"left(host, 2) = 'al'", false},
+		{"'al' = left(host, 2)", false},
+		{"left(lower(host), 0) = ''", false},
+		{"not (left(host, 2) = 'al')", false},
+		{"left(host::int::varchar, 2) = 'al'", true},
+		{"left(host, 2) <> 'al'", true},
+		{"left(host, 2) = zone", true},
+		{"left(host, id) = 'al'", true},
+		{"left(host, -1) = 'al'", true},
+		{"left(host, 4294967296) = 'al'", true},
+		{"left(host, 2) in ('al')", true},
+		{"left(host, 2) is not distinct from 'al'", true},
+		{"lower(left(host, 2)) = 'al'", true},
+		{"right(host, 2) = 'al'", true},
+
+		// The parts of a time that a clock has, and the names of a day.
+		{"hour(seen) = 9", false},
+		{"hour(day) = 0", false},
+		{"hour(clock) = 9", false},
+		{"minute(seen) = 0", false},
+		{"second(clock) = 0", false},
+		{"millisecond(seen) = 0", false},
+		{"microsecond(day) = 0", false},
+		{"nanosecond(clock) = 0", false},
+		{"epoch(seen) > 0", false},
+		{"epoch(clock) > 0", false},
+		{"dayname(day) = 'Monday'", false},
+		{"monthname(seen) = 'May'", false},
+		{"julian(day) > 0", false},
+		{"hour(local) = 9", true},
+		{"nanosecond(local) = 0", true},
+		{"dayname(local) = 'Monday'", true},
+		{"year(seen) = 2026", true},
+		{"month(day) = 1", true},
+		{"week(day) = 1", true},
+		{"date_trunc('day', seen) = seen", true},
+
+		// What reads a value without a conversion, whatever its type is.
+		{"note is null", false},
+		{"gone is not null", false},
+		{"refs is null", false},
+		{"notes is not null", false},
+		{"owner.team is null", false},
+		{"owner.note is not null", false},
+		{"notes[1] is null", false},
+		{"refs[1] is not null", false},
+		{"note.x is null", true},
+		{"note[1] is null", true},
+		{"host::int is null", true},
+		{"len(refs) > 0", false},
+		{"len(notes) > 0", false},
+		{"length(notes) > 0", false},
+		{"json_type(note) = 'VARCHAR'", false},
+		{"json_type(notes[1]) = 'VARCHAR'", false},
+		{"json_type(owner.note) = 'VARCHAR'", false},
+		{"len(json_keys(note)) = 1", false},
+		{"json_type(note, '$.a') = 'VARCHAR'", true},
+		{"json_type(note.x) = 'VARCHAR'", true},
+		{"len(json_keys(note, '$.a')) = 1", true},
+
+		// A JSON that is converted. A NULL of quern counts as one: DuckDB has an
+		// object without a key and an element of a list without elements as a
+		// JSON, and the type does not tell those from a place of nulls.
+		{"note = 'a'", true},
+		{"note::varchar = 'a'", true},
+		{"gone = 1", true},
+		{"gone::varchar = 'a'", true},
+		{"owner.team = 1", true},
+		{"refs[1] = 1", true},
+	} {
+		t.Run(c.side, func(t *testing.T) {
+			q, _, err := bindSQL(t, "select id from (select * from stdin order by id) where "+c.side, hosts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fails := dumpWanted(q) == "<-"; fails != c.fails {
+				t.Errorf("can fail: got %t, want %t (asked %s)", fails, c.fails, dumpWanted(q))
 			}
 		})
 	}

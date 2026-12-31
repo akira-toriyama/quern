@@ -126,7 +126,7 @@ func TestWanted_StopsForARowThatTheOuterWhereKeeps(t *testing.T) {
 		"select n from (select v::int as n, lane from stdin order by id) where lane <> 'ready'":                                     na,
 		"select n from (select v::int as n, lane from stdin order by id) where n > 100":                                             web,
 		"select n from (select v::int as n, lane from stdin order by id) where n > 100 and lane = 'todo'":                           na,
-		"select n from (select v::int as n, lane from stdin order by id) where left(lane, 1) = 'r'":                                 web,
+		"select n from (select v::int as n, lane from stdin order by id) where right(lane, 1) = 'y'":                                web,
 		"select n from (select v::int as n, lane from stdin order by id limit 9) where lane = 'ready'":                              web,
 		"select id from (select id, lane from stdin order by v::int) where lane = 'todo'":                                           na,
 		"select n from (select distinct v::int as n, lane from stdin) where lane = 'todo'":                                          na,
