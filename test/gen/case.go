@@ -484,13 +484,52 @@ func (q *query) failsOnKeysBut(side *node, skip func(*node) bool) bool {
 
 // havingSides are the sides of HAVING that DuckDB tests as filters of their own,
 // and may compute below the groups: those of the run of ANDs at its top (sides),
-// and those that it makes of a side that is a NOT (filters).
+// those that it makes of a side that is a NOT (filters), and those of the other
+// side of an OR of two whose one side is a constant (folded).
 func (q *query) havingSides() []*node {
 	var out []*node
-	for _, side := range sides(q.having) {
+	var add func(side *node)
+	add = func(side *node) {
 		out = append(out, q.filters(side)...)
+		if other := folded(side); other != nil {
+			for _, s := range sides(other) {
+				add(s)
+			}
+		}
+	}
+	for _, side := range sides(q.having) {
+		add(side)
 	}
 	return out
+}
+
+// folded returns the other side of an OR of two sides whose one side is a
+// constant, or nil. DuckDB computes the constant before it plans the query, and
+// takes the OR for the other side if the constant is FALSE or NULL (its rule
+// ConjunctionSimplification), whose sides it then tests as filters of their own:
+// of `weekofyear(date '2026-12-16') = 53 or (k and count(*) > 1)` beside
+// unnest([]), it computes the key k for each row of the input (measured with
+// DuckDB 2.0.1). A constant that holds a conversion that fails stays where it is:
+// DuckDB cannot compute it. Of an OR of more sides, as `a or b or c` and `a or (b
+// or c)`, DuckDB takes out one constant without asking again, and the OR stays
+// (measured, of `false or false or (k and count(*) > 1)`). Without the value of
+// the constant, which only FALSE or NULL makes the other side, this is wider than
+// DuckDB, and counts only where DuckDB alone stops.
+func folded(side *node) *node {
+	const or = "{0} or {1}"
+	if side.form != or || side.kids[0].form == or || side.kids[1].form == or {
+		return nil
+	}
+	constant := func(n *node) bool {
+		return n.fixed() && n.all(func(m *node) bool { return m.fails == "" && m.subquery == nil })
+	}
+	switch a, b := side.kids[0], side.kids[1]; {
+	case constant(a) && !constant(b):
+		return b
+	case constant(b) && !constant(a):
+		return a
+	}
+	return nil
 }
 
 // filters are the filters that DuckDB makes of a side of HAVING. It writes
