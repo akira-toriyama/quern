@@ -418,13 +418,17 @@ type binder struct {
 	// every row, with what they are a field of. A query that groups finds the
 	// column in it (lifted).
 	nullFields map[*plan.Const]nullField
+	// spelled are the names of the fields of an object as the query writes them.
+	// A plan.Field has the name as the object has it, and a query that groups
+	// compares the written one (samePlace).
+	spelled map[*plan.Field]ast.Ident
 }
 
 // nullField is what a field of a value that is null in every row is the field
 // of, and its name as the query writes it.
 type nullField struct {
 	x    plan.Expr
-	name string
+	name ast.Ident
 }
 
 // output is a column of the result: one with an alias, or a column of the input

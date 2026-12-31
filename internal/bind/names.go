@@ -437,20 +437,28 @@ func (b *binder) field(x plan.Expr, name ast.Ident, span diag.Span) (plan.Expr, 
 		if b.nullFields == nil {
 			b.nullFields = map[*plan.Const]nullField{}
 		}
-		b.nullFields[c] = nullField{x: x, name: name.Name}
+		b.nullFields[c] = nullField{x: x, name: name}
 		return c, nil
 	case value.KindStruct, value.KindJSON:
 		names := fieldNames(t.Fields)
 		at, several := find(names, name.Name)
+		var f *plan.Field
 		switch {
 		case len(several) > 0:
 			return nil, ambiguous(name, "keys of "+parent, several)
 		case t.Kind == value.KindStruct && at >= 0:
-			return &plan.Field{Span: span, X: x, Name: names[at], Index: at, Typ: t.Fields[at].Type}, nil
+			f = &plan.Field{Span: span, X: x, Name: names[at], Index: at, Typ: t.Fields[at].Type}
 		case at >= 0:
-			return &plan.Field{Span: span, X: x, Name: names[at], Index: -1, Typ: t.Fields[at].Type}, nil
+			f = &plan.Field{Span: span, X: x, Name: names[at], Index: -1, Typ: t.Fields[at].Type}
 		case t.Kind == value.KindJSON:
-			return &plan.Field{Span: span, X: x, Name: name.Name, Index: -1, Typ: value.JSONType}, nil
+			f = &plan.Field{Span: span, X: x, Name: name.Name, Index: -1, Typ: value.JSONType}
+		}
+		if f != nil {
+			if b.spelled == nil {
+				b.spelled = map[*plan.Field]ast.Ident{}
+			}
+			b.spelled[f] = name
+			return f, nil
 		}
 		return nil, diag.Errorf(diag.ColumnNotFound, "no object in %s has the key %q%s", parent, name.Name, keysText("Its keys are", "Its only key is", names)).
 			At(name.Span).
