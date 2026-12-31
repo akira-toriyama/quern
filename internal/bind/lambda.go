@@ -481,13 +481,12 @@ func (b *binder) bodies(each eachElement, lambdas ...*ast.Lambda) ([]*plan.Lambd
 // eachCall binds f, a function that computes lambdas for each element of a
 // list, to each.list and to the lambdas that bodies made.
 //
-// The result keeps the mark of the values of the input that it carries
-// unchanged (value.Type.Inferred), as its type is copied from theirs:
-// list_filter keeps elements of the list, and each element of what
-// list_transform and a list comprehension give is the value of the lambda, such
-// as the element itself, as in [s for s in steps if s.n > 1], or a field of it.
-// A value that the lambda makes, such as coalesce(s.due, '-'), has no mark, and
-// neither has the result of a function without a lambda (call).
+// The result has the mark of the values of the input that it carries unchanged
+// (value.Type.Inferred), as the result of any function has (kept): list_filter
+// keeps elements of the list, and each element of what list_transform and a list
+// comprehension give is the value of the lambda, such as the element itself, as
+// in [s for s in steps if s.n > 1], or a field of it. A value that the lambda
+// makes, such as coalesce(s.due, '-'), has no mark.
 func (b *binder) eachCall(each eachElement, f *fn.Func, lambdas ...*plan.Lambda) (plan.Expr, error) {
 	list := each.list
 	operands := []fn.Operand{{Type: list.Type(), Null: nullConstant(list)}}
@@ -512,7 +511,9 @@ func (b *binder) eachCall(each eachElement, f *fn.Func, lambdas ...*plan.Lambda)
 		}
 		args = append(args, &plan.Lambda{Span: l.Span, Body: body})
 	}
-	return &plan.Call{Span: each.at, Func: f, Impl: impl, Args: args}, nil
+	out := *impl
+	out.Result = kept(f, impl.Result, args)
+	return &plan.Call{Span: each.at, Func: f, Impl: &out, Args: args}, nil
 }
 
 // comprehension binds a list comprehension as the calls that DuckDB 2.0.1 makes

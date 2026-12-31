@@ -45,12 +45,14 @@ var aggregates = []*Func{
 		Usage:   "min(value)",
 		Summary: "the smallest value",
 		Bind:    byType(func(args []value.Type) (*Impl, error) { return bindExtreme("min", -1, args) }),
+		Keeps:   &Keep{Shape: Itself},
 	},
 	{
 		Name:    "max",
 		Usage:   "max(value)",
 		Summary: "the largest value",
 		Bind:    byType(func(args []value.Type) (*Impl, error) { return bindExtreme("max", 1, args) }),
+		Keeps:   &Keep{Shape: Itself},
 	},
 	{
 		Name:    "avg",
@@ -63,6 +65,7 @@ var aggregates = []*Func{
 		Usage:   "list(value)",
 		Summary: "a list of the values, with the NULLs; NULL if there are no rows",
 		Bind:    byType(bindList),
+		Keeps:   &Keep{Shape: ListOf},
 	},
 	{
 		Name:    "string_agg",
@@ -75,30 +78,35 @@ var aggregates = []*Func{
 		Usage:   "arg_max(value, order)",
 		Summary: "the value in the row with the largest order; skips the rows where one of them is NULL",
 		Bind:    byType(func(args []value.Type) (*Impl, error) { return bindArgExtreme("arg_max", 1, false, args) }),
+		Keeps:   &Keep{Shape: Itself, Of: []int{0}},
 	},
 	{
 		Name:    "arg_min",
 		Usage:   "arg_min(value, order)",
 		Summary: "the value in the row with the smallest order; skips the rows where one of them is NULL",
 		Bind:    byType(func(args []value.Type) (*Impl, error) { return bindArgExtreme("arg_min", -1, false, args) }),
+		Keeps:   &Keep{Shape: Itself, Of: []int{0}},
 	},
 	{
 		Name:    "arg_max_null",
 		Usage:   "arg_max_null(value, order)",
 		Summary: "the value in the row with the largest order, also if that value is NULL",
 		Bind:    byType(func(args []value.Type) (*Impl, error) { return bindArgExtreme("arg_max_null", 1, true, args) }),
+		Keeps:   &Keep{Shape: Itself, Of: []int{0}},
 	},
 	{
 		Name:    "arg_min_null",
 		Usage:   "arg_min_null(value, order)",
 		Summary: "the value in the row with the smallest order, also if that value is NULL",
 		Bind:    byType(func(args []value.Type) (*Impl, error) { return bindArgExtreme("arg_min_null", -1, true, args) }),
+		Keeps:   &Keep{Shape: Itself, Of: []int{0}},
 	},
 	{
 		Name:    "any_value",
 		Usage:   "any_value(value)",
 		Summary: "the first value that is not NULL",
 		Bind:    byType(bindAnyValue),
+		Keeps:   &Keep{Shape: Itself},
 	},
 	{
 		Name:    "count_if",

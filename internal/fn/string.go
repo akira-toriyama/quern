@@ -58,6 +58,7 @@ var stringFuncs = Group{Family: FamilyString, Funcs: []*Func{
 		Usage:   "concat(value, ...)",
 		Summary: "the values as one text, without the NULLs; or the lists as one list",
 		Bind:    byType(bindConcat),
+		Keeps:   &Keep{Shape: Elements},
 	},
 	{
 		Name:    "concat_ws",
