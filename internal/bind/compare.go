@@ -669,7 +669,7 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 // in the list, as list_contains(list, x) does. The right side has to be a list
 // or a NULL: beside a text, or a value of a column that mixes types, DuckDB
 // looks for x inside the text, as it does beside a text in the query, and quern
-// stops (D-033 in docs/duckdb-differences.md). Beside any other value, as of
+// stops (D-033 in docs/duckdb-differences.md). Beside any other value, as in
 // `n in 5`, both stop.
 func (b *binder) inList(e *ast.InList) (plan.Expr, error) {
 	list, err := b.expr(e.List)
