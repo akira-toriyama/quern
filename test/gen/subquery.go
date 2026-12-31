@@ -213,13 +213,15 @@ func (q *query) emptyAsked() string {
 // of it: the IN is NULL whatever the list is. DuckDB computes no element beside a
 // query that reads the row, as the SQL of quern does in DuckDB, and none without
 // such a query (measured with DuckDB 2.0.1, beside a query in the select list, in
-// ORDER BY and in a side of an AND of WHERE).
+// ORDER BY and in a side of an AND of WHERE). A field of the column of an unnest
+// of FROM that DuckDB is given as unnest([]) is no column of the row there
+// (readsTheRowBut).
 func (q *query) inBesideTheEmpty() string {
 	for _, r := range append([]*query{q.computed()}, q.computed().allInner()...) {
 		in, diff := false, ""
 		r.own(func(n *node) bool {
 			in = in || (n.fails == besideNulls || n.fails == besidePlaceOfNulls) && strings.Contains(n.form, " in (")
-			if lq := n.subquery; lq != nil && diff == "" && strings.HasSuffix(lq.unnest.duck, "([])") && !lq.readsTheRow() {
+			if lq := n.subquery; lq != nil && diff == "" && strings.HasSuffix(lq.unnest.duck, "([])") && !r.readsTheRowBut(lq) {
 				diff = lq.unnest.diff
 			}
 			return true
@@ -335,8 +337,70 @@ func failsInAsked(n *node) bool {
 // readsTheRow reports that the WHERE of a query inside an expression reads a
 // column of the row around it, and not only the elements of its unnest.
 func (lq *listQuery) readsTheRow() bool {
-	return !lq.where.all(func(m *node) bool {
-		return !m.place || len(m.kids) > 0 || m.reads == "" || slices.Contains(askedColumns, m.reads) || m.reads == "unnest"
+	return !lq.where.all(func(m *node) bool { return !readsARow(m) })
+}
+
+// readsARow reports that n is a column of the row around a query inside an
+// expression, and not the column of its unnest.
+func readsARow(n *node) bool {
+	return n.place && len(n.kids) == 0 && n.reads != "" && !slices.Contains(askedColumns, n.reads) && n.reads != "unnest"
+}
+
+// readsTheRowBut is readsTheRow of a query inside an expression in q, where a
+// field of the column of an unnest of FROM of q that DuckDB is given as
+// unnest([]), also one below another, as elem.owner.owner, reads no column
+// (readsOnlyTheEmpty). DuckDB knows that it is NULL, and computes the query once,
+// as for one that reads no column. It does not so for the column itself or an
+// element of it, as elem[1] (measured with DuckDB 2.0.1, beside a list after IN
+// with a conversion that fails whose value is null in every row).
+func (q *query) readsTheRowBut(lq *listQuery) bool {
+	var reads func(n *node) bool
+	reads = func(n *node) bool {
+		switch {
+		case n == nil || q.readsOnlyTheEmpty(n):
+			return false
+		case readsARow(n):
+			return true
+		}
+		return slices.ContainsFunc(n.kids, reads)
+	}
+	return reads(lq.where)
+}
+
+// readsOnlyTheEmpty reports that n is a field of the column of an unnest of FROM
+// of q that DuckDB is given as unnest([]), or a field of one.
+func (q *query) readsOnlyTheEmpty(n *node) bool {
+	if !n.place || len(n.kids) != 1 || !strings.HasPrefix(n.form, "{0}.") {
+		return false
+	}
+	base := n.kids[0]
+	if len(base.kids) > 0 {
+		return q.readsOnlyTheEmpty(base)
+	}
+	return slices.ContainsFunc(q.from, func(u *opened) bool { return u.emptyInDuckDB() && base.reads == u.column })
+}
+
+// innerAskedBefore reports that a query in FROM or of WITH has a query inside an
+// item of its select list whose WHERE holds a conversion that fails, before a
+// later item that holds a query inside too. DuckDB computes the FROM and the
+// WHERE of each such query but the last for every row of the query in FROM,
+// before the WHERE around it, as of n in `(select v, (select e from
+// unnest(marks) as s(e) where e::int > 0) as n, (select e from unnest(marks) as
+// s(e)) as m from stdin)` (D-049, measured with DuckDB 2.0.1 with two and three
+// of them). quern computes each for the rows that the WHERE around keeps.
+func (q *query) innerAskedBefore() bool {
+	return slices.ContainsFunc(q.computed().allInner(), func(inner *query) bool {
+		later := false
+		for _, it := range slices.Backward(inner.items) {
+			switch {
+			case it.star:
+			case later && failsInAsked(it.expr):
+				return true
+			default:
+				later = later || !it.expr.all(func(n *node) bool { return n.subquery == nil })
+			}
+		}
+		return false
 	})
 }
 

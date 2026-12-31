@@ -38,11 +38,14 @@
 // Three more checks need quern alone. Partition compares the three parts of a
 // WHERE with the whole, which is known as ternary logic partitioning. Dropped
 // compares the number in the warning rows-dropped-by-null with the query that the
-// warning suggests. Unnested compares the number in the warning
-// rows-dropped-by-unnest about the last unnest of FROM with the query that has
-// LEFT JOIN … ON TRUE there, without LIMIT and OFFSET. It leaves out the queries
-// in which a row of the input does not count once for each element: of groups, of
-// distinct rows, and with an unnest in the select list.
+// warning suggests, without LIMIT and OFFSET. Of a warning about the WHERE of a
+// query in FROM or of WITH, it compares that query alone, after the queries of
+// WITH that it may read: the WHERE around it can drop the rows that the warning
+// counts. Unnested compares the number in the warning rows-dropped-by-unnest
+// about the last unnest of FROM with the query that has LEFT JOIN … ON TRUE
+// there, without LIMIT and OFFSET. They leave out the queries in which a row of
+// the input does not count once for each element: of groups, of distinct rows,
+// and with an unnest in the select list.
 //
 // # Listed differences
 //
@@ -101,12 +104,14 @@
 //     for D-038 (only quern stops, and the value of an IN is an element of its
 //     list after the conversion) and for D-049 (only DuckDB stops, and the value
 //     of an IN with the conversion in its list is null in every row, in an
-//     aggregate or a key, or the conversion is in a side of an AND at the top of
+//     aggregate or a key, also beside an AND, or the conversion is in a side of an AND at the top of
 //     WHERE that reads no column of the last unnest of FROM, or in a side of
 //     HAVING that reads other keys alone in a query that groups by an unnest of
 //     the select list, or in the select list of a query in FROM or of WITH that
 //     DuckDB may compute for rows or columns that the outer query does not need,
-//     as "Queries in a query" says, or in the WHERE of a query inside an
+//     as "Queries in a query" says, or in the WHERE of a query inside an item of
+//     the select list of a query in FROM or of WITH before a later item that holds
+//     a query inside too, or in the WHERE of a query inside an
 //     expression beside a side of an OR or an AND that reads no column, which
 //     quern takes out before it computes the query, or twice in the select list
 //     and ORDER BY, also by the alias of an item). A column of an unnest that
@@ -125,8 +130,9 @@
 //     beside such a place elsewhere it does not. So is a list after IN
 //     with the conversion whose value is null in every row, in a query that holds
 //     a query inside an expression that DuckDB is given as unnest([]) and that
-//     reads no column of the row: DuckDB computes the list there, and not with
-//     the SQL of quern, whose query reads the row. So is a side of an AND at the
+//     reads no column of the row, where a field of the column of an unnest of
+//     FROM that DuckDB is given as unnest([]) is none: DuckDB computes the list
+//     there, and not with the SQL of quern, whose query reads the row. So is a side of an AND at the
 //     top of WHERE with the conversion that reads no column but such a query:
 //     DuckDB computes it once, also where no row reaches the WHERE, as beside an
 //     unnest of FROM that makes none. A side of HAVING is one of an AND at its top,
@@ -331,8 +337,9 @@
 //
 //   - It does not say whether a conversion fails. So either of the two may stop to
 //     convert, as in a case that has one: a query at which quern alone stops is
-//     "stops in quern alone", and one at which DuckDB alone stops is "to fix",
-//     unless expect names D-038 or D-029.
+//     "stops in quern alone", unless expect names D-038, and one at which DuckDB
+//     alone stops is "to fix", unless expect names D-009, D-010, D-023, D-029 or
+//     D-049. These are the ids that "A conversion that fails" lists for the cases.
 //   - A query that DuckDB refuses needs error. Without it, the query is a mistake
 //     of the list.
 //   - The order of the rows counts if the query ends in an ORDER BY, but not among
@@ -417,6 +424,8 @@
 //     in another order in each run. They are ordered by their argument.
 //   - GROUP BY ALL beside a key that is a constant in the form for DuckDB, which
 //     DuckDB does not group by, or beside an ORDER BY of a column that mixes types.
+//     A lambda over a list that is a constant there is one too, as
+//     `list_filter(null, lambda x: x.owner = 'a')`, unless its body reads the row.
 //   - An alias inside `= any(…)` in HAVING, and a key that is an item there, which
 //     DuckDB takes for an alias. DuckDB refuses both. Beside GROUP BY ALL, it
 //     refuses any column in such a list outside an aggregate, also a key: it reads
@@ -443,18 +452,30 @@
 //     the column in the list, which it reads in a subquery, for that alias, and
 //     refuses the query. It runs the query if the item has an alias.
 //   - `= any(…)` in a lambda or a list comprehension, `x.n` of the element in
-//     HAVING, and an aggregate with a pick in it inside another pick, as "Lambdas
-//     and list comprehensions" says. DuckDB refuses the three, and quern runs
+//     HAVING, also in an item whose alias HAVING reads, or that reads the alias
+//     of such an item, and an aggregate with a pick in it inside another pick, as
+//     "Lambdas and list comprehensions" says. DuckDB refuses them, and quern runs
 //     them.
+//   - The list of `= any(…)` with a lambda whose body reads a key of GROUP BY
+//     that holds a lambda that gives its element the same name, as
+//     `-1 = any(list_filter(l, lambda x: [x.a for x in m] is not null))` beside
+//     `group by l, [x.a for x in m]`. DuckDB does not take it for the key there,
+//     and refuses the query. quern runs it.
+//   - A list after IN beside a value that is null in every row, with a number in
+//     quotes and one without, as `null in ('10', 2.5)`. DuckDB gives the list the
+//     type of the numbers, DECIMAL(2,1) there, and stops at a text that does not
+//     fit it. The generator writes the number in quotes without them there.
 //
 // # A new stage
 //
-// The SQL is that of stages 1 and 2 of docs/design.md, and the parts of stage 3
-// that open a list, put a query in a query and pick from a list. For the next
-// one, add rules
-// with stage 3 to the lists operands, conditions, itemRules, aggregates and the
-// like, clauses to query, and raise the constant stage. A rule of a later stage is there already
-// where the form was written before its stage: a minus in front of a column is a
-// calculation of stage 4. TestNew_MakesEveryForm lists the forms that have to
-// appear.
+// The SQL is that of stages 1, 2 and 3 of docs/design.md, and the constant stage
+// is 3. Of stage 3, it does not make the functions of lists and of JSON, as
+// list_sum, list_sort, json_each, json_keys, -> and ->> in the SQL of quern, or
+// to_json. To add one of those, add a rule with stage 3 to the lists operands,
+// conditions, itemRules, aggregates and the like. For stage 4, add its rules
+// with stage 4, and its clauses to query where g.stage is 4 or more, and raise
+// the constant stage when quern has the stage. A rule of a later stage is there
+// already where the form was written before its stage: a minus in front of a
+// column is a calculation of stage 4. TestNew_MakesEveryForm lists the forms that
+// have to appear.
 package gen
