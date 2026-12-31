@@ -359,18 +359,13 @@ func (b *binder) fieldOf(x plan.Expr) (name ast.Ident, of plan.Expr, written boo
 }
 
 // isPlace reports whether x is a column of a row of the input, or a field in it,
-// also one of what is null in every row. Such a field of anything else, as of
-// the element of a lambda, is a NULL like any other.
+// also one of what is null in every row. A field of anything else, as of the
+// element of a lambda, is no place: a field of an object there is a value of
+// the element, and one of what is null there is a NULL like any other.
 func (b *binder) isPlace(x plan.Expr) bool {
-	switch x := x.(type) {
-	case *plan.Column, *plan.Field:
-		return true
-	case *plan.Const:
-		parts, nulls := b.partsOf(x)
-		_, column := parts[len(parts)-1].(*plan.Column)
-		return nulls > 0 && column
-	}
-	return false
+	parts, _ := b.partsOf(x)
+	_, column := parts[len(parts)-1].(*plan.Column)
+	return column
 }
 
 // partsOf returns x and what it is a field of, down to what is no field: the
@@ -796,9 +791,11 @@ func (g *grouping) finish(node *plan.Aggregate) {
 // same reports whether x and y are written as the same expression: the same
 // operators and functions over the same columns and constants. The names of
 // columns and functions in them need not have the same case, and a column may
-// have its table in front. The name of a field must be written the same, and it
+// have its table in front. A field of a column must be written the same, and it
 // may follow a dot or the column in parentheses: t.owner, (t).owner and
-// stdin.t.owner are the same, and t.OWNER is another (samePlace). A run of ANDs
+// stdin.t.owner are the same, and t.OWNER is another (samePlace). A field of
+// the element of a lambda or of a list comprehension is another matter: x.owner
+// and x.OWNER are the same in [x.owner for x in tags] (sameRef). A run of ANDs
 // or of ORs is the list of its sides (sidesOf).
 func (b *binder) same(x, y ast.Expr) bool {
 	switch x := x.(type) {
@@ -915,8 +912,13 @@ func isPath(e ast.Expr) bool {
 }
 
 // sameRef reports whether two names mean the same column or field of a row of
-// the input. Names that are neither, such as an alias, are the same if they are
-// written the same.
+// the input. Names that are neither are the same if they are written the same,
+// in any case: an alias, and a field of the element of a lambda or of a list
+// comprehension, also where a lambda around the two gives its own element the
+// same name. DuckDB leaves a name that starts with a parameter as the query
+// writes it, and compares its names in any case (src/planner/column_qualifier.cpp,
+// and ColumnRefExpression::Equals in src/common/util/util_parsed_expression.cpp
+// of DuckDB 2.0.1).
 func (b *binder) sameRef(x, y *ast.ColumnRef) bool {
 	var px, py plan.Expr
 	err := b.perRow(b.within, func() (err error) {
