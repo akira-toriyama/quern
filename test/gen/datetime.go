@@ -292,7 +292,15 @@ func (g *maker) dateDiff() (operand, bool) {
 			of = higher
 		}
 	}
-	_, u := g.unit(func(u timeUnit) bool { return u.divides(of) })
+	// The start of the era is in the year 1, when a place had the time of its sun.
+	// From there to a time of the input, the clocks of a time zone have changed by
+	// minutes and seconds, and quern counts the hour and the minute that start at
+	// such a change, which DuckDB does not (D-054). No form for DuckDB counts them.
+	ofEra := func(n *node) bool { return n.diff == "D-054" }
+	old := !a.node.all(func(n *node) bool { return !ofEra(n) }) || !b.node.all(func(n *node) bool { return !ofEra(n) })
+	_, u := g.unit(func(u timeUnit) bool {
+		return u.divides(of) && (!old || u.words[0] != "hour" && u.words[0] != "minute")
+	})
 	n := call(scalar(kInt), oneOf(g.r, []string{"date_diff", "date_diff", "date_diff", "datediff"})+"({0}, {1}, {2})", u, a.node, b.node)
 	return ofTime(n, numbers([]string{"0", "1", "2", "-1", "365", "1021"}), a.kind() == kNull && b.kind() == kNull), true
 }
