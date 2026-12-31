@@ -522,6 +522,68 @@
     "error": "type-mismatch"
   },
   {
+    "name": "in-a-number-without-parentheses",
+    "input": [{"id": 1, "n": 2, "due": "2026-12-20", "done": true, "meta": {"owner": "kim"}, "labels": ["web"]}, {"id": 2, "n": 5, "due": "2026-12-28", "done": false, "meta": {"owner": "bo"}, "labels": []}],
+    "sql": "select id from stdin where n in 5",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "not-in-a-negative-number-without-parentheses",
+    "input": [{"id": 1, "n": 2, "due": "2026-12-20", "done": true, "meta": {"owner": "kim"}, "labels": ["web"]}, {"id": 2, "n": 5, "due": "2026-12-28", "done": false, "meta": {"owner": "bo"}, "labels": []}],
+    "sql": "select id from stdin where n not in -1",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "in-a-boolean-without-parentheses",
+    "input": [{"id": 1, "n": 2, "due": "2026-12-20", "done": true, "meta": {"owner": "kim"}, "labels": ["web"]}, {"id": 2, "n": 5, "due": "2026-12-28", "done": false, "meta": {"owner": "bo"}, "labels": []}],
+    "sql": "select id, n in true as a from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "in-a-date-without-parentheses",
+    "input": [{"id": 1, "n": 2, "due": "2026-12-20", "done": true, "meta": {"owner": "kim"}, "labels": ["web"]}, {"id": 2, "n": 5, "due": "2026-12-28", "done": false, "meta": {"owner": "bo"}, "labels": []}],
+    "sql": "select id from stdin where due in date '2026-12-20'",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "in-a-column-of-numbers-without-parentheses",
+    "input": [{"id": 1, "n": 2, "due": "2026-12-20", "done": true, "meta": {"owner": "kim"}, "labels": ["web"]}, {"id": 2, "n": 5, "due": "2026-12-28", "done": false, "meta": {"owner": "bo"}, "labels": []}],
+    "sql": "select id from stdin where 'web' in n",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "not-in-a-column-of-dates-without-parentheses",
+    "input": [{"id": 1, "n": 2, "due": "2026-12-20", "done": true, "meta": {"owner": "kim"}, "labels": ["web"]}, {"id": 2, "n": 5, "due": "2026-12-28", "done": false, "meta": {"owner": "bo"}, "labels": []}],
+    "sql": "select id from stdin where '2026-12-20' not in due",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "in-a-column-of-booleans-without-parentheses",
+    "input": [{"id": 1, "n": 2, "due": "2026-12-20", "done": true, "meta": {"owner": "kim"}, "labels": ["web"]}, {"id": 2, "n": 5, "due": "2026-12-28", "done": false, "meta": {"owner": "bo"}, "labels": []}],
+    "sql": "select id from stdin where 'web' in done",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "in-an-object-without-parentheses",
+    "input": [{"id": 1, "n": 2, "due": "2026-12-20", "done": true, "meta": {"owner": "kim"}, "labels": ["web"]}, {"id": 2, "n": 5, "due": "2026-12-28", "done": false, "meta": {"owner": "bo"}, "labels": []}],
+    "sql": "select id from stdin where 'kim' in meta",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "in-null-without-parentheses",
+    "input": [{"id": 1, "n": 2, "due": "2026-12-20", "done": true, "meta": {"owner": "kim"}, "labels": ["web"]}, {"id": 2, "n": 5, "due": "2026-12-28", "done": false, "meta": {"owner": "bo"}, "labels": []}],
+    "sql": "select id, n in null as a, n not in null as b, 'web' in null as c from stdin",
+    "expect": "same"
+  },
+  {
     "name": "null-column-before-a-constant-that-fails",
     "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
     "sql": "select id from stdin where nc = cast('zz' as date)",
