@@ -178,6 +178,44 @@ func TestBind_FieldOfNullOutsideAnAggregate(t *testing.T) {
 	}
 }
 
+// A field of the element of a lambda or of a list comprehension in a group is no
+// place of a row of the input: it is the same as the field of the group if it is
+// written the same, in any case, also where a lambda around it gives its own
+// element the same name. DuckDB 2.0.1 runs each of these. Another field of the
+// element is not the group, and its list then has no value for a group.
+func TestBind_FieldOfAnElementInAGroup(t *testing.T) {
+	runs := []string{
+		"select list_transform(steps, lambda x: [x.text for x in closed.owner.owner]) from stdin group by [x.text for x in closed.owner.owner], steps",
+		"select list_transform(steps, lambda x: [x.text for x in steps]) from stdin group by [x.text for x in steps], steps",
+		"select list_transform(steps, lambda x: [x.TEXT for x in steps]) from stdin group by [x.text for x in steps], steps",
+		"select list_transform(steps, lambda x: [X.text for X in steps]) from stdin group by [x.text for x in steps], steps",
+		"select list_transform(steps, lambda x: [x.text for x in steps if x.done]) from stdin group by [x.text for x in steps if x.done], steps",
+		"select list_transform(steps, lambda x: list_transform(steps, lambda x: x.text)) from stdin group by list_transform(steps, lambda x: x.text), steps",
+		"select list_transform(steps, lambda y: [x.text for x in steps]) from stdin group by [x.text for x in steps], steps",
+		"select [x.TEXT for x in steps], count(*) from stdin group by [x.text for x in steps]",
+	}
+	for _, sql := range runs {
+		t.Run(sql, func(t *testing.T) {
+			if _, _, err := bindSQL(t, sql, board); err != nil {
+				t.Errorf("Bind(%q): %v", sql, err)
+			}
+		})
+	}
+	errs := []struct{ sql, column string }{
+		{"select list_transform(tags, lambda x: [x.done for x in «steps»]) from stdin group by [x.text for x in steps], tags", "steps"},
+		{"select list_transform(steps, lambda x: [x.text for x in «closed.owner.other»]) from stdin group by [x.text for x in closed.owner.owner], steps", "closed"},
+	}
+	for _, c := range errs {
+		t.Run(c.sql, func(t *testing.T) {
+			q, _, err := bindSQL(t, unmarked(c.sql), board)
+			if err == nil {
+				t.Fatalf("Bind = %s, want an error", dump(q))
+			}
+			checkError(t, err, c.sql, diag.SQLSyntax, "the query does not group by "+c.column+", so it has no single value for a group: add it to GROUP BY, or take one of its values with any_value("+c.column+")", "", nil)
+		})
+	}
+}
+
 // DuckDB 2.0.1 compares the names of fields as the query writes them, and the
 // names of columns in any case: a field in another case is not the group, also
 // where it reads the same key, and the field of a name in parentheses is the

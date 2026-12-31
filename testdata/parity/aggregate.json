@@ -417,6 +417,37 @@
     "expect": "same"
   },
   {
+    "name": "group-by-a-comprehension-over-a-field-of-a-column-of-nulls-in-a-lambda-of-the-same-name",
+    "input": [{"user": null, "lane": [{"count": -1, "due": 2.5, "owner": 10}]}],
+    "sql": "select list_filter(coalesce(lane, lane), lambda x: [x.owner for x in user.owner.owner] not like '%B%') <= coalesce(lane, lane) as flag from stdin group by [x.owner for x in user.owner.owner], coalesce(lane, lane)",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-a-comprehension-in-a-lambda-of-the-same-name",
+    "input": [{"id": 1, "user": null, "tags": [{"owner": "ann", "n": 1}, {"owner": "bo", "n": 2}], "lane": [{"owner": "ann", "n": 3}]}, {"id": 2, "user": null, "tags": [{"owner": "cy", "n": 1}], "lane": [{"owner": "bo", "n": 4}, {"owner": "cy", "n": 5}]}, {"id": 3, "user": null, "tags": [{"owner": "ann", "n": 1}, {"owner": "bo", "n": 2}], "lane": [{"owner": "dee", "n": 6}]}],
+    "sql": "select [x.owner for x in tags] as k, list_transform(lane, lambda x: [x.owner for x in tags]) as f from stdin group by [x.owner for x in tags], lane order by all",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-a-comprehension-with-a-field-of-the-element-in-another-case",
+    "input": [{"id": 1, "user": null, "tags": [{"owner": "ann", "n": 1}, {"owner": "bo", "n": 2}], "lane": [{"owner": "ann", "n": 3}]}, {"id": 2, "user": null, "tags": [{"owner": "cy", "n": 1}], "lane": [{"owner": "bo", "n": 4}, {"owner": "cy", "n": 5}]}, {"id": 3, "user": null, "tags": [{"owner": "ann", "n": 1}, {"owner": "bo", "n": 2}], "lane": [{"owner": "dee", "n": 6}]}],
+    "sql": "select list_transform(lane, lambda x: [x.OWNER for x in tags]) as f, count(*) as c from stdin group by [x.owner for x in tags], lane order by all",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-a-lambda-in-a-lambda-of-the-same-name",
+    "input": [{"id": 1, "user": null, "tags": [{"owner": "ann", "n": 1}, {"owner": "bo", "n": 2}], "lane": [{"owner": "ann", "n": 3}]}, {"id": 2, "user": null, "tags": [{"owner": "cy", "n": 1}], "lane": [{"owner": "bo", "n": 4}, {"owner": "cy", "n": 5}]}, {"id": 3, "user": null, "tags": [{"owner": "ann", "n": 1}, {"owner": "bo", "n": 2}], "lane": [{"owner": "dee", "n": 6}]}],
+    "sql": "select list_transform(lane, lambda x: list_transform(tags, lambda x: x.owner)) as f from stdin group by list_transform(tags, lambda x: x.owner), lane order by all",
+    "expect": "same"
+  },
+  {
+    "name": "another-field-of-the-element-of-a-comprehension-is-not-the-group",
+    "input": [{"id": 1, "user": null, "tags": [{"owner": "ann", "n": 1}, {"owner": "bo", "n": 2}], "lane": [{"owner": "ann", "n": 3}]}, {"id": 2, "user": null, "tags": [{"owner": "cy", "n": 1}], "lane": [{"owner": "bo", "n": 4}, {"owner": "cy", "n": 5}]}, {"id": 3, "user": null, "tags": [{"owner": "ann", "n": 1}, {"owner": "bo", "n": 2}], "lane": [{"owner": "dee", "n": 6}]}],
+    "sql": "select list_transform(lane, lambda x: [x.n for x in tags]) as f from stdin group by [x.owner for x in tags], lane order by all",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
     "name": "group-by-all-groups-by-a-field-of-a-column-of-nulls-that-having-reads-also-without-a-row",
     "input": [{"id": 1, "lane": "done", "closed": null, "meta": {}}, {"id": 2, "lane": "ready", "closed": null, "meta": {}}, {"id": 3, "lane": "done", "closed": null, "meta": {}}],
     "sql": "select count(*) as c from stdin where id > 10 group by all having closed.owner is null",
