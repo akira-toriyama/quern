@@ -341,9 +341,16 @@ func (lq *listQuery) readsTheRow() bool {
 }
 
 // readsARow reports that n is a column of the row around a query inside an
-// expression, and not the column of its unnest.
+// expression, and not the column of its unnest, nor the element or the place
+// that a lambda or a list comprehension names, as x in `list_filter(unnest.owner,
+// lambda x: x.owner[1] = 'done')`. DuckDB computes a query that reads only those
+// once, as one that reads no column (measured with DuckDB 2.0.1, beside a list
+// after IN with a conversion that fails whose value is null in every row: of x
+// and of i in `[x for x, i in unnest.owner if i = 1]`, it computes the list, and
+// of `lambda x: x.owner[1] = id::varchar` it does not).
 func readsARow(n *node) bool {
-	return n.place && len(n.kids) == 0 && n.reads != "" && !slices.Contains(askedColumns, n.reads) && n.reads != "unnest"
+	return n.place && len(n.kids) == 0 && n.reads != "" && !slices.Contains(askedColumns, n.reads) && n.reads != "unnest" &&
+		!slices.Contains(elementNames, n.reads) && !slices.Contains(placeNames, n.reads)
 }
 
 // readsTheRowBut is readsTheRow of a query inside an expression in q, where a
