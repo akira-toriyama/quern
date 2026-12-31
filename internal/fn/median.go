@@ -16,6 +16,11 @@ func bindMedian(args []value.Type) (*Impl, error) {
 	if err != nil {
 		return nil, err
 	}
+	if t.VarcharInDuckDB {
+		// An element of a column that is null in every row, as closed[1]: its
+		// median is a VARCHAR, as in DuckDB, and not the DOUBLE of the column.
+		t = value.VarcharType
+	}
 	param, result := t, t
 	var halfway func(a, b value.Value) value.Value
 	switch t.Kind {
