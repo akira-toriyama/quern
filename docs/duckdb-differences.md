@@ -1022,21 +1022,24 @@ quern   [{"total":1}]
   `len(tags) > 0` or `list_contains(tags, 'a')`, and stops if it is `'a' = any(tags)`.
 - In `WHERE`, a conversion that fails in one side of an `AND` stops the query only for a row for which the other side is
   true. A row for which the other side is false or NULL is dropped, in either order of the two sides.
-- A query in the place of a value that gives a second row counts as a conversion that fails does: it stops the query
-  only for a row that the other sides keep. With the second input below, DuckDB runs the query if the other side is
+- A query in the place of a value that gives a second row counts as a conversion that fails: it stops the query only
+  for a row that the other sides keep. With the second input below, DuckDB runs the query if the other side is
   `id = 1`, `len(tags) = 1` or `list_contains(tags, '1')`, or if `'1' = any(tags)` is written first. It stops if
   `'1' = any(tags)` or an `exists (…)` over the tags is written after the query in the place of a value.
 - The `WHERE` of a query in `from` or of `with` has one more side for each side of the `WHERE` around it that quern
   tests in that query, also through the queries between the two. Those are the sides that
-  [cannot fail by their form](limits.md#a-query-in-a-query), and the sides of the outer `HAVING` that the next rule
-  puts beside its `WHERE`. So a conversion that fails in the inner `WHERE` stops the query only for a row that these
-  sides keep. DuckDB takes them into the inner query too, and tests them with the inner `WHERE` in its own order: with
-  the third input below, it runs if the outer side is `ok` or `id = 1`, and stops if it is `ok::double = 1`.
+  [cannot fail by their form](limits.md#a-query-in-a-query), and the sides of the outer `HAVING` that the rule for
+  `HAVING` below puts beside its `WHERE`. So a conversion that fails in the inner `WHERE` stops the query only for a
+  row that these sides keep. DuckDB takes them into the inner query too, and tests them with the inner `WHERE` in its
+  own order: with the third input below, it runs if the outer side is `ok` or `id = 1`, and stops if it is
+  `ok::double = 1`.
 - A side that reads a column does not come into a query from above its `LIMIT` or `OFFSET`, nor from above a select
   list or an `ORDER BY` with a query inside an expression. None goes on into the query that a query with an `unnest`
   in `from`, or with a query inside an expression in its `WHERE`, reads. Beside `= any` in a `WHERE`, only the sides
   of that `WHERE` go on. A side with `= any`, with a query inside an expression or with a lambda stays where it is.
-  Both stop in these forms.
+  The sides that come into the inner `WHERE` do not count there either if it has both `= any` and a query inside an
+  expression, or a query inside an expression in another side of its `AND` than the conversion, as in
+  `where v::date > '2025-01-01' and exists (…)`. Both stop in these forms.
 - In `HAVING`, the whole of it or a side of an `AND` at its top that reads only what the query groups by is one more
   side of the `AND` of `WHERE`, on the rows. quern tests the other sides on each group one after another, first those
   that are no comparison and then the comparisons, each in the order in which they are written, and the first side
@@ -1954,8 +1957,8 @@ quern   [{"k":[2,2]}]
 - Date: 2026-12-31
 - Reason: DuckDB runs an aggregate in the body of a lambda, as `lambda x: count(*)`: it computes the aggregate over the
   rows of the group, and the lambda reads its value for each element. Where that aggregate has a lambda or a list
-  comprehension in it, DuckDB stops with an internal error. That is a defect and no rule of SQL, so quern has nothing
-  to tell the user to write instead, and the query has one natural answer.
+  comprehension in it, DuckDB stops with an internal error. That is a defect and no rule of SQL: a stop there would
+  follow no rule that quern could explain, and the query has one natural answer.
 - quern computes the aggregate over the rows of the group first, as outside a lambda, and the body reads its value. So
   the query gives what DuckDB gives if the aggregate is computed in a query in `from`, as in the last example.
 - It applies to a lambda and a list comprehension around the aggregate, and to either of them in its argument, in its

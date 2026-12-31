@@ -703,6 +703,12 @@ func (c *Case) innerAnd() bool {
 //     its WHERE lets the sides of that WHERE through, and not those of the
 //     queries around it.
 //   - A WHERE with both `= any` and a query inside an expression is asked none.
+//
+// Both stop too where a query inside an expression is in another side of the
+// AND of the inner WHERE than the conversion, as `v::date > '2025-01-01' and
+// exists (…)` (measured). The rule does not leave that out: the AND is in the
+// text of the query, so innerAnd counts a stop of DuckDB alone there before
+// this rule is asked.
 func (q *query) sideIntoInner() bool {
 	inside := func(n *node) bool { return !n.all(func(n *node) bool { return n.subquery == nil }) }
 	plain := func(side *node) bool {
