@@ -848,16 +848,23 @@ quern   [{"id":1}]
 ## D-022 `coalesce` of a date and a text is a text
 
 - Kind: add
-- Date: 2026-12-23
+- Date: 2026-12-23, and 2026-12-31 for a value that the query carries unchanged however it writes it
 - Reason: in the JSON the date is a string, and a default such as `'-'` is a common way to print it. DuckDB stops, but
   only if a row is NULL.
 - The value is the string of the input, and the result is a `VARCHAR`. It applies to a date, a time or a UUID that was
   inferred from a string, together with a text that is not one, in `coalesce`, `ifnull`, `if`, `case` and a list.
-- It applies in a lambda and in a list comprehension, with or without `if`, over a list that is a column of the input
-  or a part of one: `list_transform(steps, lambda s: coalesce(s.due, '-'))` and
-  `[coalesce(s.due, '-') for s in steps if s.n > 1]`. Over a list that a function or another comprehension computes in
-  the same expression, as in `list_transform(list_filter(steps, …), lambda s: …)`, the query stops as in DuckDB, and
-  the hint converts the date with `::varchar`.
+- It applies to such a value wherever the query carries it unchanged, whatever the form or the place: a column, a field,
+  an element or a slice of one (`steps[2:]`), an element of a list that `list_filter` or a list comprehension keeps, with
+  or without `if`, also as a field of it (`[s.due for s in steps]`), a column of a query in FROM or WITH, or a query in
+  the place of a value, that is one of these, and what an aggregate that returns one of the values (`min`, `max`,
+  `arg_min`, `arg_max`, `arg_min_null`, `arg_max_null`, `any_value`) or a list of them (`list`) returns of it. So
+  `[coalesce(s.due, '-') for s in steps if s.n > 1]`, `[coalesce(t.due, '-') for t in [s for s in steps if s.n > 1]]`,
+  `list_transform(list_filter(steps, lambda s: s.n > 1), lambda s: coalesce(s.due, '-'))`, and the same over a column
+  `k` of `(select [s for s in steps if s.n > 1] as k from stdin)`, give the same answer.
+- A value that the query makes is not the string of the input, and the query stops as in DuckDB, with a hint that
+  converts the date with `::varchar`: what any other function returns, also of values of the input, such as
+  `list_sort(…)` or `coalesce(due, start)`, a list whose elements the lambda of `list_transform` or a comprehension
+  makes (`[s.due::date for s in steps]`), a cast, and a column of a query in FROM that is one of these.
 - It does not apply to a number, to a column that a schema declares as a date or a time, to a comparison (`due = '-'` is
   an error), or to text functions.
 - Without a NULL, DuckDB runs the query and gives a date. There a calculation with the result, such as

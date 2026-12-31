@@ -157,7 +157,7 @@ func operandsOf(t *testing.T, call *ast.Call, columns map[string]callColumn) (*F
 		args[i].Type, vals[i] = callArgument(t, arg, columns)
 		switch arg.(type) {
 		case *ast.ColumnRef:
-			args[i].Inferred = true
+			args[i].Type.Inferred = true
 		case *ast.Cast:
 			// As the binder has it: a cast is no literal, and one of a NULL is NULL
 			// before any row.

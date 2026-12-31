@@ -2,6 +2,7 @@ package bind
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/akira-toriyama/quern/internal/diag"
@@ -101,6 +102,54 @@ func TestLabel_ListComprehension(t *testing.T) {
 			}
 			if got := label(q.Text, q.Select[0].Expr); got != c.want {
 				t.Errorf("label = %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+// A date of the input beside a text is the string of the input (D-022) wherever
+// the query carries it unchanged, whatever the form of the list that it is in or
+// the query it comes through. A date that the query makes stays a date, and the
+// text is converted to one, as in DuckDB.
+func TestBind_DateOfTheInputWhereverTheQueryCarriesIt(t *testing.T) {
+	cases := []struct {
+		sql      string
+		asString bool
+	}{
+		{"select [coalesce(d, '-') for d in dues] as r from stdin", true},
+		{"select [coalesce(d, '-') for d in [x for x in dues if x > due]] as r from stdin", true},
+		{"select [coalesce(d, '-') for d in [x for x in dues]] as r from stdin", true},
+		{"select list_transform(list_filter(dues, lambda x: x > due), lambda d: coalesce(d, '-')) as r from stdin", true},
+		{"select [coalesce(d, '-') for d in dues[2:]] as r from stdin", true},
+		{"select [coalesce(d, '-') for d in [x for x in dues[2:] if x > due][1:]] as r from stdin", true},
+		{"select [coalesce(d, '-') for d in k] as r from (select [x for x in dues if x > due] as k from stdin)", true},
+		{"select [coalesce(d, '-') for d in k] as r from (select k from (select dues[2:] as k from stdin))", true},
+		{"with w as (select list_filter(dues, lambda x: x > due) as k from stdin) select [coalesce(d, '-') for d in k] as r from w", true},
+		{"select coalesce(d, '-') as r from (select dues[1] as d from stdin)", true},
+		{"select coalesce(d, '-') as r from stdin, unnest(list_filter(dues, lambda x: x > due)) as t(d)", true},
+		{"select coalesce((select d from unnest(dues) as t(d) where d > due), '-') as r from stdin", true},
+		{"select coalesce(max(due), '-') as r from stdin group by lane", true},
+		{"select coalesce(due, '-') as r from stdin group by due", true},
+
+		{"select [coalesce(d, '-') for d in list_sort(dues)] as r from stdin", false},
+		{"select [coalesce(d, '-') for d in [x::date for x in dues]] as r from stdin", false},
+		{"select [coalesce(d, '-') for d in list_transform(dues, lambda x: coalesce(x, due))] as r from stdin", false},
+		{"select [coalesce(d, '-') for d in k] as r from (select list_sort(dues) as k from stdin)", false},
+		{"select coalesce(d, '-') as r from (select coalesce(due, due) as d from stdin)", false},
+		{"select coalesce(d, '-') as r from stdin, unnest(list_sort(dues)) as t(d)", false},
+		{"select coalesce(max(coalesce(due, due)), '-') as r from stdin group by lane", false},
+		{"select coalesce(coalesce(due, due), '-') as r from stdin group by coalesce(due, due)", false},
+	}
+	for _, c := range cases {
+		t.Run(c.sql, func(t *testing.T) {
+			q, _, err := bindSQL(t, c.sql, typed)
+			if err != nil {
+				t.Fatalf("Bind: %v", err)
+			}
+			got := dump(q)
+			asString, asDate := strings.Contains(got, "~>VARCHAR as written, '-'"), strings.Contains(got, "'-'~>DATE")
+			if asString != c.asString || asDate == c.asString {
+				t.Errorf("Bind(%q) = %s, want the date as the string of the input: %t", c.sql, got, c.asString)
 			}
 		})
 	}

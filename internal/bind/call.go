@@ -48,7 +48,11 @@ func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 	if impl.Scalar == nil {
 		return nil, diag.Errorf(diag.Internal, "%s is in no aggregate family and is bound to no scalar function", f.Name).At(e.Span)
 	}
-	return &plan.Call{Span: e.Span, Func: f, Impl: impl, Args: args}, nil
+	// The function makes its result, also of values of the input, as
+	// list_sort(steps) does: its type has no mark of one (value.Type.Inferred).
+	made := *impl
+	made.Result = impl.Result.Made()
+	return &plan.Call{Span: e.Span, Func: f, Impl: &made, Args: args}, nil
 }
 
 // arguments binds the arguments of the call e of f, and f to them. Each argument
@@ -61,7 +65,7 @@ func (b *binder) arguments(e *ast.Call, f *fn.Func) ([]plan.Expr, *fn.Impl, erro
 		if err != nil {
 			return nil, nil, err
 		}
-		args[i], operands[i] = x, fn.Operand{Type: x.Type(), Null: nullConstant(x), Inferred: inferred(x)}
+		args[i], operands[i] = x, fn.Operand{Type: x.Type(), Null: nullConstant(x)}
 		if c, ok := x.(*plan.Const); ok {
 			operands[i].Const = &c.Value
 		}
