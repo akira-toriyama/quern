@@ -131,6 +131,14 @@ type Type struct {
 	// DuckDB wherever that is not a whole number. It is not part of the type:
 	// Equal and String ignore it, and no cast looks at it.
 	DoubleInDuckDB bool
+	// VarcharInDuckDB marks a NULL that DuckDB has as a VARCHAR: an element of a
+	// column that is null in every row, such as closed[1], and an element of such
+	// an element (D-010 in docs/duckdb-differences.md). It fits every function as
+	// any NULL does. Only median looks at it: of the functions that answer for
+	// both types, it is the one whose result for a VARCHAR has another type than
+	// for a NULL. It is not part of the type: Equal and String ignore it, and no
+	// cast looks at it.
+	VarcharInDuckDB bool
 }
 
 // Field is a named, typed member: a field of a STRUCT or a column of a Table.
@@ -215,8 +223,9 @@ func MapOf(key, val Type) Type {
 	return Type{Kind: KindMap, Key: &key, Elem: &val}
 }
 
-// Equal reports whether t and u are the same type. Allowed and DoubleInDuckDB do
-// not count, and neither do the Fields and the Elem of a JSON.
+// Equal reports whether t and u are the same type. Allowed, DoubleInDuckDB and
+// VarcharInDuckDB do not count, and neither do the Fields and the Elem of a
+// JSON.
 func (t Type) Equal(u Type) bool {
 	if t.Kind != u.Kind {
 		return false
