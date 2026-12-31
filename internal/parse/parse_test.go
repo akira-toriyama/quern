@@ -538,6 +538,8 @@ func TestParse_WrongSQL(t *testing.T) {
 		{"select id, «group» from stdin", "GROUP is a keyword: a column with this name needs double quotes", `select id, "group" from stdin`},
 		{"select id, «order»[1] from stdin", "ORDER is a keyword: a column with this name needs double quotes", `select id, "order"[1] from stdin`},
 		{"select id, «limit»[1] from stdin", "LIMIT is a keyword: a column with this name needs double quotes", `select id, "limit"[1] from stdin`},
+		{"select id, «offset»[1] = 0 from stdin", "OFFSET is a keyword: a column with this name needs double quotes", `select id, "offset"[1] = 0 from stdin`},
+		{"select id from stdin order by id, «limit»[1]", "LIMIT is a keyword: a column with this name needs double quotes", `select id from stdin order by id, "limit"[1]`},
 		{"select id, «where»[1] as w from stdin", "WHERE is a keyword: a column with this name needs double quotes", `select id, "where"[1] as w from stdin`},
 		{"select id from stdin where «limit»[1] > 0", "LIMIT is a keyword: a column with this name needs double quotes", `select id from stdin where "limit"[1] > 0`},
 		{"select «case»[1] from stdin", "CASE is a keyword: a column with this name needs double quotes", `select "case"[1] from stdin`},

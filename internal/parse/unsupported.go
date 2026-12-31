@@ -413,9 +413,11 @@ func knownOperator(op string) string {
 	return ""
 }
 
-// valueAfter are the keywords that a value follows. A value can start with the
-// [ of a list, as in `where [x for x in tags] = tags`.
-var valueAfter = words("where having qualify limit offset case")
+// valueAfter are the keywords that a value follows which can start with the [ of
+// a list, as in `where [x for x in tags] = tags`. LIMIT and OFFSET are not among
+// them: their count starts with no list in a query that anyone writes, and limit
+// and offset are keys of many inputs, as in `select id, offset[1] = 0 from stdin`.
+var valueAfter = words("where having qualify case")
 
 // usedAsName reports that the next token, a word that can be no name without
 // quotes, stands where a name would: what follows it could not follow a
@@ -428,7 +430,7 @@ func (p *parser) usedAsName() bool {
 			return true
 		}
 		// No comma, FROM or AS follows the value of these words: before one, the
-		// word is an item of a list, as in `select id, limit[1] from stdin`.
+		// word is an item of a list, as in `select id, where[1] from stdin`.
 		end := p.peekAt(p.closes(p.at+1) - p.at + 1)
 		return end.isOp(",") || end.is("from") || end.is("as")
 	}
