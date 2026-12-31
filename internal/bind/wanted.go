@@ -106,19 +106,32 @@ func (a asked) expr() plan.Expr {
 	return out
 }
 
-// add takes the sides of the AND at the top of e. It leaves out a side with
-// `= any`, with a query inside or with a lambda: DuckDB runs the first two as a
-// join, and has no value for the third before it runs the query.
-func (a asked) add(e plan.Expr) asked {
-	for _, s := range sidesOfAnd(e) {
-		switch {
-		case foldable(s):
-			a.always = append(a.always[:len(a.always):len(a.always)], s)
-		case hasSubquery(s) || hasEqualsAny(s) || !readsRow(s):
-			a.lost = true
-		default:
-			a.sides = append(a.sides[:len(a.sides):len(a.sides)], s)
+// add takes the sides of the AND at the top of each of es. It leaves out a side
+// with `= any`, with a query inside or with a lambda: DuckDB runs the first two
+// as a join, and has no value for the third before it runs the query.
+//
+// It copies the sides of a once, with all those of es, into a new array: the
+// asked that it was given keeps its own, and a WHERE of many sides takes time
+// and memory in their number, not in its square.
+func (a asked) add(es ...plan.Expr) asked {
+	var always, sides []plan.Expr
+	for _, e := range es {
+		for _, s := range sidesOfAnd(e) {
+			switch {
+			case foldable(s):
+				always = append(always, s)
+			case hasSubquery(s) || hasEqualsAny(s) || !readsRow(s):
+				a.lost = true
+			default:
+				sides = append(sides, s)
+			}
 		}
+	}
+	if len(always) > 0 {
+		a.always = slices.Concat(a.always, always)
+	}
+	if len(sides) > 0 {
+		a.sides = slices.Concat(a.sides, sides)
 	}
 	return a
 }
@@ -139,6 +152,7 @@ func (a asked) safe() asked {
 // their own, as in DuckDB (LogicalFilter::SplitPredicates).
 func (a asked) with(keep func(plan.Expr) bool, change func(plan.Expr) plan.Expr) asked {
 	out := asked{always: a.always, lost: a.lost}
+	var kept []plan.Expr
 	for _, s := range a.sides {
 		if !keep(s) {
 			out.lost = true
@@ -147,9 +161,9 @@ func (a asked) with(keep func(plan.Expr) bool, change func(plan.Expr) plan.Expr)
 		if change != nil {
 			s = change(s)
 		}
-		out = out.add(s)
+		kept = append(kept, s)
 	}
-	return out
+	return out.add(kept...)
 }
 
 // none are the sides of a that go everywhere.
@@ -272,8 +286,11 @@ func (lv *level) want(from asked) {
 			grouped = where.Cond
 		}
 		if grouped != nil && slices.ContainsFunc(keys, isLeft) {
-			ofHaving := sidesOfAnd(grouped)
-			own = slices.DeleteFunc(own, func(s plan.Expr) bool { return slices.Contains(ofHaving, s) && hasPrefixTest(s) })
+			ofHaving := map[plan.Expr]bool{}
+			for _, s := range sidesOfAnd(grouped) {
+				ofHaving[s] = true
+			}
+			own = slices.DeleteFunc(own, func(s plan.Expr) bool { return ofHaving[s] && hasPrefixTest(s) })
 		}
 		n = where.Input
 	}
@@ -293,10 +310,16 @@ func (lv *level) want(from asked) {
 
 // sidesOfAnd returns the sides of the AND at the top of e, in their order, or e.
 func sidesOfAnd(e plan.Expr) []plan.Expr {
+	return appendSidesOfAnd(nil, e)
+}
+
+// appendSidesOfAnd appends the sides of the AND at the top of e to out. It
+// copies no side twice, also where an AND is the right side of another.
+func appendSidesOfAnd(out []plan.Expr, e plan.Expr) []plan.Expr {
 	if logic, ok := e.(*plan.Logic); ok && logic.Op == plan.And {
-		return append(sidesOfAnd(logic.Left), sidesOfAnd(logic.Right)...)
+		return appendSidesOfAnd(appendSidesOfAnd(out, logic.Left), logic.Right)
 	}
-	return []plan.Expr{e}
+	return append(out, e)
 }
 
 // readsOnly reports whether ok is true for every column that e reads.
