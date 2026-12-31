@@ -2,6 +2,7 @@ package gen
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -21,14 +23,19 @@ import (
 )
 
 // Query is a query of a list, which someone wrote instead of this package. Its
-// keys are those of a case of testdata/parity, so that a query can move there.
+// keys are those of a case of testdata/parity, so that a query can move there, but
+// for case.
 type Query struct {
 	// Name may be left out.
 	Name string `json:"name,omitempty"`
+	// Case is the seed and the number of a case of New, as "2/76897", or "". The
+	// case then gives the input, and the SQL for DuckDB if DuckDB is "": that of
+	// the case, with the changes that SQL makes to the SQL of the case (carry).
+	Case string `json:"case,omitempty"`
 	// Input is the path of a file with the JSON if it is a string, and the JSON
 	// itself if it is anything else. A relative path starts at the directory of
-	// the list.
-	Input jsontext.Value `json:"input"`
+	// the list. A query with a case has none.
+	Input jsontext.Value `json:"input,omitzero"`
 	SQL   string         `json:"sql"`
 	// Expect is "same", which it is if it is left out, or "differs: D-005" for a
 	// difference of docs/duckdb-differences.md. Then DuckDB or Error says what
@@ -42,13 +49,18 @@ type Query struct {
 
 	// json is the input itself, and path the file it is in, or "".
 	json, path string
+	// carried is the SQL for DuckDB that the case gives, or "".
+	carried string
 	// differs is the id in Expect, or "".
 	differs string
 	// sorted is the query that DuckDB runs, as sortedBy reads it.
 	sorted *ast.Query
 }
 
-var differsForm = regexp.MustCompile(`^differs: (D-\d{3})$`)
+var (
+	differsForm = regexp.MustCompile(`^differs: (D-\d{3})$`)
+	caseForm    = regexp.MustCompile(`^(\d+)/(\d+)$`)
+)
 
 // ReadQueries reads a list: a JSON array of queries, or one query after another,
 // one on each line as `jq -c` writes them.
@@ -103,9 +115,29 @@ func (q *Query) prepare(dir string, files map[string]string) error {
 	case strings.TrimSpace(q.SQL) == "":
 		return errors.New("it has no sql")
 	}
+	if q.Case != "" {
+		if err := q.fromCase(); err != nil {
+			return err
+		}
+	} else if err := q.read(dir, files); err != nil {
+		return err
+	}
+	switch m := differsForm.FindStringSubmatch(q.Expect); {
+	case q.Expect == "" || q.Expect == "same":
+	case m == nil:
+		return fmt.Errorf("expect is %q: a list takes \"same\" or \"differs: D-005\", and the rest of what a case of testdata/parity takes belongs there", q.Expect)
+	default:
+		q.differs = m[1]
+	}
+	q.sorted = sortedBy(q.oracle().SQL)
+	return nil
+}
+
+// read reads the input of q.
+func (q *Query) read(dir string, files map[string]string) error {
 	switch q.Input.Kind() {
 	case jsontext.KindInvalid, jsontext.KindNull:
-		return errors.New("it has no input: a path, or the JSON itself")
+		return errors.New("it has no input: a path, the JSON itself, or a case")
 	case jsontext.KindString:
 		var path string
 		if err := json.Unmarshal(q.Input, &path); err != nil {
@@ -127,23 +159,37 @@ func (q *Query) prepare(dir string, files map[string]string) error {
 	default:
 		q.json = string(q.Input)
 	}
-	switch m := differsForm.FindStringSubmatch(q.Expect); {
-	case q.Expect == "" || q.Expect == "same":
-	case m == nil:
-		return fmt.Errorf("expect is %q: a list takes \"same\" or \"differs: D-005\", and the rest of what a case of testdata/parity takes belongs there", q.Expect)
-	default:
-		q.differs = m[1]
+	return nil
+}
+
+// fromCase takes the input of q from its case, and the SQL for DuckDB unless q
+// has it.
+func (q *Query) fromCase() error {
+	m := caseForm.FindStringSubmatch(q.Case)
+	if m == nil {
+		return fmt.Errorf("case is %q: a case is its seed and its number, as \"2/76897\" for case 76897 of seed 2", q.Case)
 	}
-	q.sorted = sortedBy(q.oracle().SQL)
+	seed, err := strconv.ParseUint(m[1], 10, 64)
+	index, err2 := strconv.Atoi(m[2])
+	if err = cmp.Or(err, err2); err != nil {
+		return fmt.Errorf("case is %q: %w", q.Case, err)
+	}
+	if q.Input != nil {
+		return fmt.Errorf("it has an input and case %s, which gives the input", q.Case)
+	}
+	c := New(seed, index)
+	q.json = c.Input()
+	if q.DuckDB == "" {
+		if q.carried, err = carry(c.SQL(), c.DuckDB(), q.SQL); err != nil {
+			return fmt.Errorf("case %s: %w: give duckdb, the SQL that has its result in DuckDB", q.Case, err)
+		}
+	}
 	return nil
 }
 
 // oracle is q in the form for DuckDB.
 func (q *Query) oracle() oracle.Query {
-	sql := q.SQL
-	if q.DuckDB != "" {
-		sql = q.DuckDB
-	}
+	sql := cmp.Or(q.DuckDB, q.carried, q.SQL)
 	if q.path != "" {
 		return oracle.Query{Input: q.path, SQL: sql}
 	}
@@ -299,6 +345,9 @@ func (l listed) describe() string {
 	_ = q.Input.Compact()
 	text, _ := json.Marshal(q)
 	described := fmt.Sprintf("query %d%s: %s: %s\n  %s\n", l.at, name, l.verdict.Class.name(true), about, text)
+	if sql := l.q.carried; sql != "" && sql != l.q.SQL {
+		described += "  DuckDB was given: " + sql + "\n"
+	}
 	// The problem has only the rows that differ, which are easy to take for the
 	// whole result.
 	if l.right == nil || l.right.Err != "" || l.got.Kind != "" || l.got.Broken != "" {
