@@ -114,8 +114,8 @@ func TestParts(t *testing.T) {
 // another SQL. Most of these changes keep clear of the parts that DuckDB has in
 // another form, or delete them whole. Of the 139,614 changes of the cases of seeds
 // 1 to 30, 17 give another SQL (measured on 2027-01-01): each takes away the first
-// or the last item next to a * that DuckDB has as its columns one by one, and the
-// texts pair one of those columns with the item.
+// or the last item, a * that DuckDB has as its columns one by one or the item next
+// to one, and the texts pair one of those columns with the item next to the *.
 func TestCarry_AsTheGeneratorWrites(t *testing.T) {
 	changes := []struct {
 		name   string
