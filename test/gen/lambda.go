@@ -136,7 +136,7 @@ func (g *maker) picked() (operand, bool, bool) {
 	own := len(scope)
 	if chance(g.r, 0.5) {
 		for _, o := range g.scope {
-			if !o.node.alias {
+			if !o.node.alias && !o.node.foldsAPick() {
 				scope = append(scope, o)
 			}
 		}
@@ -202,6 +202,17 @@ func (g *maker) picked() (operand, bool, bool) {
 	}
 	values := perRow(l.values, scope[:own], value)
 	return operand{node: n, values: values}, true, values != nil && cond == nil
+}
+
+// foldsAPick reports that n has an aggregate with a lambda or a list
+// comprehension in it, in the SQL of quern or in that of DuckDB. DuckDB 2.0.1
+// stops at such an aggregate inside another pick, whatever names they give:
+// "INTERNAL Error: BoundReferenceExpression should not be used here yet!", and
+// quern runs it.
+func (n *node) foldsAPick() bool {
+	return !n.all(func(m *node) bool {
+		return !m.folds || m.all(func(k *node) bool { return k.picks == nil && !strings.Contains(k.duck, "lambda ") })
+	})
 }
 
 // aliasesAPick reports that n reads the alias of an item with a lambda or a list
