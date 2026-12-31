@@ -68,6 +68,55 @@ func TestReadQueries(t *testing.T) {
 	}
 }
 
+// A query with a case takes the input of the case. DuckDB is given the SQL of the
+// case for DuckDB, with the change that the query makes to the SQL of the case, or
+// the SQL of duckdb if the query has it. A change of a part that DuckDB has in
+// another form is an error that names the case.
+func TestReadQueries_Case(t *testing.T) {
+	// A case with a part in another form in its WHERE and one elsewhere.
+	var c, other *Case
+	for i := 0; c == nil; i++ {
+		if d := New(1, i); d.Error == "" && d.query.where != nil && d.query.where.differs() {
+			if o := d.with(func(q *query) { q.where = nil }); o.DuckDB() != o.SQL() {
+				c, other = d, o
+			}
+		}
+	}
+	name := fmt.Sprintf("1/%d", c.Index)
+	lines := []string{
+		`{"case": "` + name + `", "sql": ` + quote(c.SQL()) + `}`,
+		`{"case": "` + name + `", "sql": ` + quote(other.SQL()) + `}`,
+		`{"case": "` + name + `", "sql": "select 1", "duckdb": "select 2"}`,
+	}
+	path := filepath.Join(t.TempDir(), "list.json")
+	writeFile(t, path, strings.Join(lines, "\n"))
+	queries, err := ReadQueries(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{c.DuckDB(), other.DuckDB(), "select 2"} {
+		if q := queries[i]; q.json != c.Input() || q.oracle() != (oracle.Query{JSON: c.Input(), SQL: want}) {
+			t.Errorf("query %d of case %s: quern reads %s, and DuckDB is asked %+v; want %s and %s", i, name, q.json, q.oracle(), c.Input(), want)
+		}
+	}
+	// The report prints what DuckDB was given where it is not the SQL of the query.
+	l := listed{q: queries[1], verdict: Verdict{Class: ToFix, Problem: "no"}}
+	if text := l.describe(); !strings.Contains(text, `{"case":"`+name+`","sql":`) || !strings.Contains(text, "\n  DuckDB was given: "+other.DuckDB()+"\n") {
+		t.Errorf("the report of a query of case %s:\n%s", name, text)
+	}
+
+	another := c.with(func(q *query) { q.where = leaf(scalar(kBool), "true") })
+	writeFile(t, path, `{"case": "`+name+`", "sql": `+quote(another.SQL())+`}`)
+	if _, err := ReadQueries(path); err == nil || !strings.Contains(err.Error(), "case "+name+": the case gives DuckDB ") || !strings.HasSuffix(err.Error(), ": give duckdb, the SQL that has its result in DuckDB") {
+		t.Errorf("another WHERE of case %s: %v, want an error that names the part", name, err)
+	}
+}
+
+func quote(s string) string {
+	text, _ := jsontext.AppendQuote(nil, s)
+	return string(text)
+}
+
 // What a list cannot run is an error that says which query it is.
 func TestReadQueries_Refuses(t *testing.T) {
 	dir := t.TempDir()
@@ -81,6 +130,9 @@ func TestReadQueries_Refuses(t *testing.T) {
 		{"a key of testdata/parity alone", `[{"input":[],"sql":"select 1","returns":{"columns":[],"rows":[]}}]`, "returns"},
 		{"another expect", `[{"input":[],"sql":"select 1","expect":"unsupported"}]`, `"unsupported"`},
 		{"a number", `[{"input":[],"sql":"select 1"}] 7`, "an array of objects"},
+		{"a case and an input", `[{"case":"1/7","input":[],"sql":"select 1"}]`, "gives the input"},
+		{"a case without its seed", `[{"case":"7","sql":"select 1"}]`, `as "2/76897"`},
+		{"a case beyond int", `[{"case":"1/99999999999999999999","sql":"select 1"}]`, "out of range"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			writeFile(t, filepath.Join(dir, "rows.json"), "[]")
