@@ -223,8 +223,9 @@ func MapOf(key, val Type) Type {
 	return Type{Kind: KindMap, Key: &key, Elem: &val}
 }
 
-// Equal reports whether t and u are the same type. Allowed and DoubleInDuckDB do
-// not count, and neither do the Fields and the Elem of a JSON.
+// Equal reports whether t and u are the same type. Allowed, DoubleInDuckDB and
+// VarcharInDuckDB do not count, and neither do the Fields and the Elem of a
+// JSON.
 func (t Type) Equal(u Type) bool {
 	if t.Kind != u.Kind {
 		return false
