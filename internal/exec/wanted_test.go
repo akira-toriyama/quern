@@ -203,7 +203,7 @@ func TestWanted_AWhereWithAQueryInside(t *testing.T) {
 // A side of an inner WHERE over an UNNEST of FROM that does not read the column
 // of the last UNNEST stops the query also in a row that the outer WHERE drops:
 // DuckDB 2.0.1 tests such a side below that UNNEST, and the sides of the outer
-// WHERE above it (belowUnnest), also a side with a lambda. A side that reads the
+// WHERE after it (belowUnnest), also a side with a lambda. A side that reads the
 // column is tested with them, and so are a side with = ANY and the sides of
 // HAVING that DuckDB tests before it groups. The answers are those of DuckDB.
 func TestWanted_ASideBelowAnUnnestOfFrom(t *testing.T) {

@@ -184,13 +184,16 @@ func (u *unwanted) compile() {
 // DuckDB tests such a side right after the last unnest whose column it reads,
 // or before every unnest (D-049 in docs/duckdb-differences.md has what that
 // means for a row that a later unnest leaves out). The sides that the queries
-// around the filter ask of a row stay above the last unnest, with the sides
-// that read its column (measured, also for LEFT JOIN … ON TRUE and with two
+// around the filter ask of a row come after them, in the same filter where such
+// a side compares (its plan, also for LEFT JOIN … ON TRUE and with two
 // unnests). So what fails in a side below counts in every row, also in one that
 // those sides drop: `select id from (select id from stdin, unnest(tags) as u(t)
 // where v::int > 0) where id <> 2` stops at a v that is no number in the row
 // with the id 2. Among themselves the sides below are the sides of one AND: an
 // error counts in a row that the others keep.
+// Of the sides that the queries around ask, DuckDB tests an `or`, an `in` list,
+// `not like` and `is distinct from` first (its plan): there quern stops where
+// DuckDB does not.
 //
 // A side with a lambda is such a side too, where the lambda does not read the
 // column either. One with a query inside an expression or with = ANY is not:
