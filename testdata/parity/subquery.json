@@ -6967,5 +6967,519 @@
     "sql": "select id, x from (select id, x from (select id, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0 or x > 0) as t where id > 1 order by id",
     "expect": "same",
     "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-replace-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where replace(host, 'al', 'x') <> 'beta'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-replace-by-a-column-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host, zone from stdin order by id) where replace(host, zone, 'x') <> 'beta'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-split-part-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where split_part(host, 'l', 1) = 'a'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-split-part-at-a-column-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host, id from stdin order by id) where split_part(host, 'l', id) = 'a'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-string-split-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where len(string_split(host, 'l')) = 2",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-concat-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host, id from stdin order by id) where concat(host, id) <> 'beta2'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-concat-ws-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host, tags from stdin order by id) where concat_ws('-', host, tags) <> 'beta-z'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-list-sort-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, tags from stdin order by id) where list_sort(tags)[1] = 'a'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-list-sort-in-an-order-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, tags from stdin order by id) where list_sort(tags, 'desc', 'nulls first')[1] <> 'z'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-list-distinct-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, tags from stdin order by id) where len(list_distinct(tags)) = 2",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-substring-from-a-number-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where substring(host, 1, 2) <> 'be'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-substr-from-a-number-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where substr(host, 2) <> 'eta'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-substring-from-a-column-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host, id from stdin order by id) where substring(host, id) <> 'eta'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-substring-of-a-length-in-a-column-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host, id from stdin order by id) where substring(host, 1, id) <> 'be'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-a-character-of-a-text-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where host[1] <> 'b'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-the-last-character-of-a-text-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where host[-1] <> 'a' or host = 'alpha'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-regexp-extract-of-a-written-pattern-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where regexp_extract(host, '^(al)', 1) <> ''",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-regexp-extract-of-a-pattern-in-a-column-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host, zone from stdin order by id) where regexp_extract(host, zone) <> ''",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-regexp-replace-of-a-written-pattern-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where regexp_replace(host, '^al', 'x') <> 'beta'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-regexp-replace-of-every-match-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where regexp_replace(host, '(a)', '\\1\\1', 'g') <> 'betaa'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-regexp-replace-of-a-pattern-in-a-column-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host, zone from stdin order by id) where regexp_replace(host, zone, 'x') <> 'beta'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-regexp-replace-by-a-column-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host, zone from stdin order by id) where regexp_replace(host, 'al', zone) <> 'beta'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-regexp-matches-of-plain-characters-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where regexp_matches(host, 'al')",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-regexp-matches-of-plain-characters-at-the-start-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where regexp_matches(host, '^al')",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-regexp-matches-of-plain-characters-at-the-end-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where not regexp_matches(host, 'eta$')",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-regexp-matches-of-a-whole-text-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where regexp_matches(host, '^alpha$')",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-regexp-matches-of-an-underscore-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where regexp_matches(host, 'a_b') or host <> 'beta'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-regexp-matches-of-a-pattern-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where regexp_matches(host, 'a.*l')",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-regexp-matches-of-an-underscore-at-the-start-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where regexp_matches(host, '^a_') or host <> 'beta'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-regexp-matches-and-options-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where regexp_matches(host, 'AL', 'i')",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-regexp-matches-of-a-pattern-in-a-column-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host, zone from stdin order by id) where regexp_matches(host, zone)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-that-compares-left-with-a-text-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where left(host, 2) = 'al'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-text-with-left-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where 'al' = left(lower(host), 2)",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-compares-left-with-not-equal-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where left(host, 2) <> 'be'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-that-compares-left-with-a-column-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host, zone from stdin order by id) where left(host, 2) = zone",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-left-of-a-count-in-a-column-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host, id from stdin order by id) where left(host, id) = 'a' or host <> 'beta'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-left-from-the-end-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where left(host, -1) = 'alph'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-left-in-a-list-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where left(host, 2) in ('al')",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-right-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, host from stdin order by id) where right(host, 2) <> 'ta'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-that-compares-left-written-in-an-inner-item-goes-through-two-queries",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select n, left(host, 2) = 'al' as found, id from (select port::int as n, host, id from stdin order by id) order by id) where found",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-on-an-inner-item-with-left-stays-above-the-query-below-it",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select n, left(host, 2) as start, id from (select port::int as n, host, id from stdin order by id) order by id) where start = 'al'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-on-an-inner-item-with-left-goes-below-the-list-with-the-item",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, left(host, 2) as start from stdin order by id) where start = 'al'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-the-hour-of-a-time-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, seen from stdin order by id) where hour(seen) = 9",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-the-hour-of-a-time-of-day-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, clock from stdin order by id) where hour(clock) = 9",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-the-hour-of-a-date-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, day, host from stdin order by id) where hour(day) = 0 and host <> 'beta'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-the-minute-of-a-time-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, seen from stdin order by id) where minute(seen) = 0",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-the-second-of-a-time-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, seen from stdin order by id) where second(seen) = 0",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-the-millisecond-of-a-time-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, seen from stdin order by id) where millisecond(seen) = 0",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-the-microsecond-of-a-time-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, seen from stdin order by id) where microsecond(seen) = 0",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-the-nanosecond-of-a-time-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, seen from stdin order by id) where nanosecond(seen) = 0",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-the-epoch-of-a-time-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, seen from stdin order by id) where epoch(seen) > 1750000000",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-the-name-of-the-day-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, day from stdin order by id) where dayname(day) <> 'Sunday'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-the-name-of-the-month-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, seen from stdin order by id) where monthname(seen) = 'December'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-the-julian-day-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, day from stdin order by id) where julian(day) > 2461000",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-the-year-of-a-time-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, seen from stdin order by id) where year(seen) <> 2025",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-the-month-of-a-date-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, day from stdin order by id) where month(day) <> 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-the-day-of-the-week-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, day from stdin order by id) where dayofweek(day) <> 0",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-is-null-of-a-column-that-mixes-types-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, note from stdin order by id) where note is null",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-is-not-null-of-a-column-of-nulls-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, gone from stdin order by id) where gone is not null",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-is-null-of-a-list-without-elements-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, refs from stdin order by id) where refs is null",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-is-null-of-an-object-without-keys-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, meta from stdin order by id) where meta is null",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-is-not-null-of-a-field-of-nulls-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, owner from stdin order by id) where owner.team is not null",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-is-null-of-an-element-that-mixes-types-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, notes from stdin order by id) where notes[1] is null",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-is-not-null-of-an-element-of-a-list-without-elements-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, refs from stdin order by id) where refs[1] is not null",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-is-null-of-a-key-of-a-column-that-mixes-types-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, extra from stdin order by id) where extra.x is not null",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-that-compares-a-column-that-mixes-types-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, extra, host from stdin order by id) where extra::varchar = 't' or host = 'alto'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-len-of-a-list-without-elements-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, refs from stdin order by id) where len(refs) > 0",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-len-of-a-list-that-mixes-types-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, notes from stdin order by id) where len(notes) = 2",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-json-type-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, note from stdin order by id) where json_type(note) = 'VARCHAR'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-json-type-at-a-path-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, note from stdin order by id) where json_type(note, '$') = 'VARCHAR'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-json-keys-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, extra from stdin order by id) where len(json_keys(extra)) = 1",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-json-keys-at-a-path-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, extra from stdin order by id) where len(json_keys(extra, '$')) = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-that-converts-an-object-without-keys-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, meta from stdin order by id) where meta::varchar = 'x'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-that-compares-an-element-of-a-list-without-elements-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select port::int as n, refs from stdin order by id) where refs[1] = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-with-replace-goes-below-distinct",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select n from (select distinct port::int as n, host from stdin) where replace(host, 'al', 'x') <> 'beta' order by n",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-is-null-on-a-key-goes-below-group-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select c from (select note, count(port::int) as c from stdin group by note) where note is null",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-compares-left-with-a-text-goes-into-a-where-with-a-query-inside",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from (select id, host from stdin where (select t from unnest(tags) as u(t)) is not null order by id) where left(host, 2) = 'be'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-with-right-stays-out-of-a-where-with-a-query-inside",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from (select id, host from stdin where (select t from unnest(tags) as u(t)) is not null order by id) where right(host, 2) = 'ta'",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "a-having-that-compares-left-of-a-key-with-a-text-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, count(n) as c from (select port::int as n, host from stdin order by id) group by host having left(host, 2) = 'al' order by host",
+    "expect": "same"
+  },
+  {
+    "name": "a-having-that-compares-a-key-that-is-written-with-left-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select left(host, 2) as start, count(n) as c from (select port::int as n, host from stdin order by id) group by left(host, 2) having left(host, 2) = 'al'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-having-that-compares-an-alias-of-a-key-that-is-written-with-left-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select left(host, 2) as start, count(n) as c from (select port::int as n, host from stdin order by id) group by all having start = 'al'",
+    "expect": "same",
+    "error": "conversion"
   }
 ]

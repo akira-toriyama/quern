@@ -2,6 +2,7 @@ package bind
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/akira-toriyama/quern/internal/plan"
 	"github.com/akira-toriyama/quern/internal/value"
@@ -28,7 +29,10 @@ import (
 //   - The select list lets a side through that cannot fail (canFail), with the
 //     items in the place of the columns that it reads. Whether it can fail is
 //     asked of the side as the outer query wrote it: `n > 100` goes through also
-//     where n is `v::int` (PushdownProjection).
+//     where n is `v::int` (PushdownProjection). DuckDB has rewritten the
+//     conditions by then (the ExpressionRewriter runs first), so a few forms
+//     that are written with a function that can fail are tests that cannot:
+//     `left(x, 2) = 'ab'`, and regexp_matches with a pattern of plain characters.
 //   - GROUP BY lets a side through that reads only what the query groups by
 //     (PushdownAggregate). A query that aggregates all its rows lets none through.
 //   - An unnest of the select list lets a side through that does not read its
@@ -196,8 +200,10 @@ func (lv *level) want(from asked) {
 		a = a.constants(having.Cond)
 		having.Wanted, n = a.expr(), having.Input
 	}
+	var keys []plan.Expr
 	if agg, ok := n.(*plan.Aggregate); ok {
 		groups := len(agg.Groups)
+		keys = agg.Groups
 		a = a.with(func(s plan.Expr) bool {
 			return readsOnly(s, func(c *plan.Column) bool { return c.Index < groups })
 		}, func(s plan.Expr) plan.Expr {
@@ -235,6 +241,21 @@ func (lv *level) want(from asked) {
 		default:
 			where.Wanted = a.expr()
 			own = asked{}.add(cond).sides
+		}
+		// A key of GROUP BY is one value to DuckDB in a side of HAVING, also where
+		// the side writes the key out. So `left(g, 2) = 'al'` is no test of the
+		// first characters there (prefixOf) where the query groups by `left(g,
+		// 2)`, and goes no further than any other use of left (measured). Which
+		// call of a side is a key is known from the syntax tree alone, so where a
+		// key is a call of left, the table is asked no side of HAVING with such a
+		// comparison.
+		grouped := where.Grouped
+		if where.Having {
+			grouped = where.Cond
+		}
+		if grouped != nil && slices.ContainsFunc(keys, isLeft) {
+			ofHaving := sidesOfAnd(grouped)
+			own = slices.DeleteFunc(own, func(s plan.Expr) bool { return slices.Contains(ofHaving, s) && hasPrefixTest(s) })
 		}
 		n = where.Input
 	}
@@ -326,16 +347,45 @@ func hasEqualsAny(e plan.Expr) bool {
 }
 
 // neverFails are the functions that DuckDB 2.0.1 does not mark as fallible
-// (ScalarFunction::SetFallible), among those that quern has. A call of any other
-// function counts as one that can fail.
+// (ScalarFunction::SetFallible) whatever their arguments are, among those that
+// quern has. A call of any other function counts as one that can fail, but for
+// those that callFails knows by their arguments.
 var neverFails = map[string]bool{
 	"coalesce": true,
 	"lower":    true, "upper": true, "trim": true, "ltrim": true, "rtrim": true,
 	"length": true, "len": true,
 	"starts_with": true, "ends_with": true, "contains": true,
-	"list_contains": true,
-	"try_strptime":  true,
+	"replace": true, "split_part": true, "string_split": true,
+	"concat": true, "concat_ws": true,
+	"list_contains": true, "list_sort": true, "list_distinct": true,
+	"try_strptime": true,
 }
+
+// The types of a time that the functions of timeParts were measured with.
+var (
+	clockTimes    = []value.Kind{value.KindDate, value.KindTime, value.KindTimestamp}
+	calendarTimes = []value.Kind{value.KindDate, value.KindTimestamp}
+)
+
+// timeParts are the functions for a part of a time that DuckDB 2.0.1 does not
+// mark as fallible, each with the types of the time for which that was measured.
+// It marks the parts that a calendar counts, as year, month, day and week, and
+// with them last_day, date_trunc and date_part; and every part of a time with a
+// zone but nanosecond, which is left out here with them.
+var timeParts = map[string][]value.Kind{
+	"hour": clockTimes, "minute": clockTimes, "second": clockTimes,
+	"millisecond": clockTimes, "microsecond": clockTimes, "nanosecond": clockTimes,
+	"epoch":   clockTimes,
+	"dayname": calendarTimes, "monthname": calendarTimes, "julian": calendarTimes,
+}
+
+// The places of a text that DuckDB 2.0.1 counts in: a start, a length or the
+// number of a character outside them is an error before it reads a row
+// (SubstringBind and StringExtractBind give "outside of supported range").
+const (
+	firstPlace = -1 << 32
+	lastPlace  = 1<<32 - 1
+)
 
 // canFail reports whether DuckDB 2.0.1 counts e as an expression that can stop
 // the query in a row (Expression::CanThrow), which it then does not take through
@@ -347,10 +397,20 @@ var neverFails = map[string]bool{
 // value before it looks. If the part has none, the side stays where it is, which
 // the executor finds out (exec/wanted.go).
 //
-// A value that DuckDB has as a JSON can fail wherever it is used: DuckDB
-// converts it first, and its JSON is a type of an extension, of whose
-// conversions it knows nothing. That is a JSON of quern, and also a place that
-// is null or an empty list in every row, which quern has as a NULL.
+// A value that DuckDB has as a JSON can fail wherever it is converted: its JSON
+// is a type of an extension, of whose conversions DuckDB knows nothing, and it
+// converts such a value before it compares it or gives it to a function. That is
+// a JSON of quern, and also a place where an object has no key or a list no
+// element in any row, which quern has as a NULL. A place that is null in every
+// row is a NULL in DuckDB too, and nothing fails that reads it; but the type of
+// quern does not tell the two apart, so both count as one that can fail. What
+// reads such a value without a conversion cannot fail (asItIs).
+//
+// A function is asked of its call as the query has it: DuckDB decides most of
+// them from the arguments, before it runs the query and so before it puts an
+// item of an inner select list in the place of a column. A call with a column
+// where a number or a text has to be written counts as one that can fail, and so
+// it never comes here with the value of an item there.
 func canFail(e plan.Expr) bool {
 	t := e.Type()
 	if hasKind(t, value.KindJSON) {
@@ -376,21 +436,206 @@ func canFail(e plan.Expr) bool {
 	case *plan.Cast:
 		return castFails(e.X.Type(), e.To, e.Try) || operands()
 	case *plan.Compare:
+		if x := prefixOf(e); x != nil {
+			return canFail(x)
+		}
 		return e.Mixed || operands()
 	case *plan.In:
 		return e.Mixed || operands()
-	case *plan.Logic, *plan.Not, *plan.IsNull, *plan.IsBool, *plan.Field:
+	case *plan.IsNull:
+		return !asItIs(e.X) && operands()
+	case *plan.Logic, *plan.Not, *plan.IsBool, *plan.Field:
 		return operands()
 	case *plan.Element:
-		// An element of a text can fail, and one of a list is NULL out of range.
-		return e.X.Type().Kind != value.KindList || operands()
+		switch e.X.Type().Kind {
+		case value.KindList:
+			// NULL out of range.
+			return operands()
+		case value.KindVarchar:
+			// A character, at a place that the query has as a number
+			// (StringExtractBind).
+			return !wholeIn(e.Index, firstPlace, lastPlace) || operands()
+		}
+		return true
 	case *plan.Like:
 		return e.Escape != nil || operands()
 	case *plan.Call:
-		return !neverFails[e.Func.Name] || operands()
+		return !looksAt(e) && (callFails(e) || operands())
 	}
 	// A slice, `= any`, a query inside, a lambda.
 	return true
+}
+
+// asItIs reports whether e reads a value of the row without a conversion: a
+// column, a field of such a STRUCT, or an element of such a LIST at a place that
+// cannot fail. `e is null` and `e is not null` then cannot fail, whatever the
+// type of e is (measured, also for a JSON, a NULL and a list of either). A field
+// or an element of a JSON is looked up in each row, and can fail.
+func asItIs(e plan.Expr) bool {
+	switch e := e.(type) {
+	case *plan.Column:
+		return true
+	case *plan.Field:
+		return e.X.Type().Kind == value.KindStruct && asItIs(e.X)
+	case *plan.Element:
+		return e.X.Type().Kind == value.KindList && asItIs(e.X) && !canFail(e.Index)
+	}
+	return false
+}
+
+// looksAt reports whether the call e only looks at a value that it reads
+// without a conversion (asItIs), and so cannot fail though the value is a JSON,
+// a NULL or a list of either: len of a list, and json_type and json_keys of a
+// JSON without a path (measured). With a path, and of any other type, DuckDB
+// converts first.
+func looksAt(e *plan.Call) bool {
+	if len(e.Args) != 1 || !asItIs(e.Args[0]) {
+		return false
+	}
+	switch kind := e.Args[0].Type().Kind; e.Func.Name {
+	case "len", "length":
+		return kind == value.KindList
+	case "json_type", "json_keys":
+		return kind == value.KindJSON
+	}
+	return false
+}
+
+// callFails reports whether DuckDB 2.0.1 counts the call e as one that can fail,
+// apart from what its arguments compute. It was measured for each function and
+// each form of its arguments here (the cases of testdata/parity/subquery.json
+// show them).
+func callFails(e *plan.Call) bool {
+	name := e.Func.Name
+	switch name {
+	case "substring", "substr":
+		// Not with a start and a length that the query has as numbers
+		// (SubstringBind).
+		for _, arg := range e.Args[1:] {
+			if !wholeIn(arg, firstPlace, lastPlace) {
+				return true
+			}
+		}
+		return false
+	case "regexp_extract", "regexp_replace":
+		// Not with a pattern, and all after it, that the query has as values:
+		// DuckDB then knows that the pattern and the new text are valid
+		// (RegexExtractBind, RegexReplaceBind).
+		for _, arg := range e.Args[1:] {
+			if _, ok := asValue(arg); !ok {
+				return true
+			}
+		}
+		return false
+	case "regexp_matches":
+		return len(e.Args) != 2 || !plainPattern(e.Args[1])
+	}
+	if kinds, ok := timeParts[name]; ok {
+		return len(e.Args) != 1 || !slices.Contains(kinds, e.Args[0].Type().Kind)
+	}
+	return !neverFails[name]
+}
+
+// asValue returns the value of e where the query has it as a value that is not
+// NULL: a number or a text as it is written, and not what DuckDB would compute
+// to one, as cast('1' as int).
+func asValue(e plan.Expr) (value.Value, bool) {
+	c, ok := e.(*plan.Const)
+	if !ok || c.Value.IsNull() {
+		return value.Value{}, false
+	}
+	return c.Value, true
+}
+
+// wholeIn reports whether the query has e as a whole number from lo to hi.
+func wholeIn(e plan.Expr, lo, hi int64) bool {
+	v, ok := asValue(e)
+	if !ok || v.Kind() != value.KindInteger && v.Kind() != value.KindBigInt {
+		return false
+	}
+	return lo <= v.Int64() && v.Int64() <= hi
+}
+
+// plainPattern reports whether e is a pattern of regexp_matches that DuckDB
+// 2.0.1 does not run as a regular expression: characters that stand for
+// themselves, with a ^ before them, a $ after them, or both. DuckDB looks for
+// such a text with contains or LIKE, neither of which can fail
+// (RegexOptimizationRule). With a ^ or a $, a % or a _ would mean something to
+// LIKE, and the pattern stays one.
+//
+// Only the printable characters of ASCII count here. DuckDB decides about any
+// other by each of its bytes with iscntrl of C, whose answer for a byte above
+// 127 depends on the locale of the process.
+func plainPattern(e plan.Expr) bool {
+	v, ok := asValue(e)
+	if !ok || v.Kind() != value.KindVarchar {
+		return false
+	}
+	text := strings.TrimSuffix(strings.TrimPrefix(v.Str(), "^"), "$")
+	anchored := len(text) != len(v.Str())
+	if text == "" {
+		return false
+	}
+	for _, r := range text {
+		switch {
+		case r < ' ' || r > '~', strings.ContainsRune(`\.+*?()|[]{}^$`, r), anchored && (r == '%' || r == '_'):
+			return false
+		}
+	}
+	return true
+}
+
+// prefixOf returns x where e is `left(x, n) = 'text'`, with either side first,
+// written so in the query, and nil for any other comparison. DuckDB 2.0.1 makes
+// a test of the first characters of x of it before it takes any condition into a
+// query (StringPrefixRule), and such a test cannot fail, so e can fail only
+// where x can. left can fail by itself: any other use of it stays where it is.
+//
+// The comparison has to be written around the call. Where the call comes into
+// it later, as an item of an inner select list in the place of a column, DuckDB
+// has no such test: `q = 'a'` goes through the list that has `left(x, 1) as q`,
+// and no further (measured). Nor has it one in a side of HAVING for a call that
+// is a key of GROUP BY, which want leaves out.
+func prefixOf(e *plan.Compare) plan.Expr {
+	if e.Op != plan.Eq {
+		return nil
+	}
+	for _, sides := range [][2]plan.Expr{{e.Left, e.Right}, {e.Right, e.Left}} {
+		call, ok := sides[0].(*plan.Call)
+		if !ok || !isLeft(call) || len(call.Args) != 2 {
+			continue
+		}
+		text, ok := asValue(sides[1])
+		inside := e.Span.Offset <= call.Span.Offset && call.Span.End() <= e.Span.End()
+		if ok && text.Kind() == value.KindVarchar && inside && wholeIn(call.Args[1], 0, lastPlace) {
+			return call.Args[0]
+		}
+	}
+	return nil
+}
+
+// isLeft reports whether e is a call of left.
+func isLeft(e plan.Expr) bool {
+	call, ok := e.(*plan.Call)
+	return ok && call.Func.Name == "left"
+}
+
+// hasPrefixTest reports whether a comparison that prefixOf knows is among e and
+// its operands.
+func hasPrefixTest(e plan.Expr) bool {
+	found := false
+	var see func(x plan.Expr) plan.Expr
+	see = func(x plan.Expr) plan.Expr {
+		if c, ok := x.(*plan.Compare); ok && prefixOf(c) != nil {
+			found = true
+		}
+		if !found {
+			rebuilt(x, see)
+		}
+		return x
+	}
+	see(e)
+	return found
 }
 
 // hasKind reports whether t is of the kind k, or a LIST or a MAP of such a type.
