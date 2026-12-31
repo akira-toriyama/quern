@@ -287,25 +287,42 @@ func alwaysNull(e plan.Expr) bool {
 // A side that is NULL or that fails stays, and so does a side that reads a
 // column, also if it is the same for every row.
 func (c compiler) reduce(e plan.Expr) plan.Expr {
+	e, _ = c.reducing(e)
+	return e
+}
+
+// reducing is reduce, and reports whether what it returns reads no column
+// (foldable). An AND or an OR reads none where neither of its sides does, so a
+// run of ANDs is looked through once, and not once more for each AND in it,
+// which would take time in the square of its length.
+func (c compiler) reducing(e plan.Expr) (plan.Expr, bool) {
 	logic, ok := e.(*plan.Logic)
 	if !ok {
-		return e
+		return e, foldable(e)
 	}
-	left, right := c.reduce(logic.Left), c.reduce(logic.Right)
-	for _, sides := range [][2]plan.Expr{{left, right}, {right, left}} {
-		v, ok := c.fold(sides[0])
+	left, leftFolds := c.reducing(logic.Left)
+	right, rightFolds := c.reducing(logic.Right)
+	for _, sides := range []struct {
+		side, other       plan.Expr
+		folds, otherFolds bool
+	}{{left, right, leftFolds, rightFolds}, {right, left, rightFolds, leftFolds}} {
+		if !sides.folds {
+			continue
+		}
+		v, ok := c.foldKnown(sides.side)
 		if !ok || v.Kind() != value.KindBoolean {
 			continue
 		}
 		if v.Bool() == (logic.Op == plan.Or) {
-			return &plan.Const{Span: logic.Span, Value: v, Typ: value.BooleanType}
+			return &plan.Const{Span: logic.Span, Value: v, Typ: value.BooleanType}, true
 		}
-		return sides[1]
+		return sides.other, sides.otherFolds
 	}
+	folds := leftFolds && rightFolds
 	if left == logic.Left && right == logic.Right {
-		return e
+		return e, folds
 	}
-	return &plan.Logic{Span: logic.Span, Op: logic.Op, Left: left, Right: right}
+	return &plan.Logic{Span: logic.Span, Op: logic.Op, Left: left, Right: right}, folds
 }
 
 // folded is the value of an expression that reads no column, if it has one.
@@ -328,6 +345,11 @@ func (c compiler) fold(e plan.Expr) (value.Value, bool) {
 	if !foldable(e) {
 		return value.Null, false
 	}
+	return c.foldKnown(e)
+}
+
+// foldKnown is fold of an e that is known to read no column (foldable).
+func (c compiler) foldKnown(e plan.Expr) (value.Value, bool) {
 	if was, ok := c.run.folds[e]; ok {
 		return was.v, was.ok
 	}

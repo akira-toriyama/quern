@@ -47,6 +47,36 @@ func TestRun(t *testing.T) {
 	}
 }
 
+// A WHERE or a HAVING of many sides runs in time that grows with their number,
+// at every stage: the binder hands each side on once (internal/bind/wanted.go),
+// and the executor looks through a run of ANDs once, not once more for each AND
+// in it (internal/exec/eval.go, reduce). The answer is the one of a single side.
+func TestRun_LongChainOfConditions(t *testing.T) {
+	const sides = 100_000
+	input := `[{"id":"ab-1","n":1},{"id":"ab-2","n":2},{"id":"cd-3","n":1}]`
+	for _, c := range []struct{ name, sql, want string }{
+		{"and", "select id from stdin where n = 1" + strings.Repeat(" and n = 1", sides), "id\nab-1\ncd-3\n"},
+		{"or", "select id from stdin where n = 2" + strings.Repeat(" or n = 2", sides), "id\nab-2\n"},
+		{"over a query in from", "select id from (select id, n from stdin order by id) where n = 1" + strings.Repeat(" and n = 1", sides), "id\nab-1\ncd-3\n"},
+		{"having over a key that is a call of left",
+			"select left(id, 2) as g, count(*) as c from stdin where n = 1 group by left(id, 2) having left(id, 2) = 'ab'" + strings.Repeat(" and left(id, 2) = 'ab'", sides),
+			"g\tc\nab\t1\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			result, err := Run(strings.NewReader(input), c.sql, Options{})
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if len(result.Warnings) != 0 {
+				t.Errorf("Warnings = %+v, want none", result.Warnings)
+			}
+			if got := text(t, result, Format{}); got != c.want {
+				t.Errorf("TSV = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 // A nested value reaches TSV as JSON that another program can read, on one line
 // and in one cell however the input was laid out.
 func TestRun_NestedValueInTSVIsJSON(t *testing.T) {
