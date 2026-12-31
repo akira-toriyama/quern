@@ -76,7 +76,7 @@ func TestBind_Groups(t *testing.T) {
 			"lane=lane#0:VARCHAR, s=sum(n)#1:HUGEINT | sort sum(n)#1 | group lane#1: sum(n#2):HUGEINT"},
 		{"order by a column of the result in another case reads its group", "select id from stdin where n > 1 group by lane, id order by ID",
 			"id=id#1:VARCHAR | sort id#1 | group lane#1, id#0:  | where (n#2 > 1:BIGINT)"},
-		{"a group that is a field is named as the query writes it", "select facet.WORKSPACE, count(*) from stdin group by facet.workspace",
+		{"a group that is a field is named as the query writes it", "select facet.WORKSPACE, count(*) from stdin group by facet.WORKSPACE",
 			"WORKSPACE=workspace#0:VARCHAR, count_star()=count_star()#1:BIGINT | group facet#4.workspace#0: count():BIGINT"},
 		{"distinct groups", "select distinct count(*) as c from stdin group by lane order by c",
 			"c=count_star()#1:BIGINT | sort count_star()#1 | distinct count_star()#1 | group lane#1: count():BIGINT"},
@@ -135,9 +135,9 @@ func TestBind_FieldOfNullOutsideAnAggregate(t *testing.T) {
 		{"select «stdin.closed.owner», count(*) from stdin group by id", notGrouped},
 		{"select «elem.owner» as flag, flag like 'A%' as x1 from stdin left join unnest(closed) as u(elem) on true having x1",
 			"the query makes one row out of all, with an aggregate, and elem has no single value for it: take one of its values with any_value(elem), or add GROUP BY elem for a row for each of them"},
-		// Another field, and the same in another case, are not the group.
+		// Another field, and the same in another case (TestBind_FieldInAnotherCase),
+		// are not the group.
 		{"select «closed.other», count(*) from stdin group by closed.owner", notGrouped},
-		{"select «closed.OWNER», count(*) from stdin group by closed.owner", notGrouped},
 		{"select «closed.OWNER» is null, count(*) from stdin group by closed.owner is null", notGrouped},
 		{"select count(*) from stdin group by closed.owner having «closed.other» is null", notGrouped},
 	}
@@ -168,6 +168,92 @@ func TestBind_FieldOfNullOutsideAnAggregate(t *testing.T) {
 		// the key is that of the key in the list comprehension, whose x is
 		// another element.
 		"select [list_filter(closed.owner, lambda x: x.k is null) for x in list_filter(closed.owner, lambda x: x.k is null)], count(*) from stdin group by list_filter(closed.owner, lambda x: x.k is null)",
+	}
+	for _, sql := range runs {
+		t.Run(sql, func(t *testing.T) {
+			if _, _, err := bindSQL(t, sql, board); err != nil {
+				t.Errorf("Bind(%q): %v", sql, err)
+			}
+		})
+	}
+}
+
+// DuckDB 2.0.1 compares the names of fields as the query writes them, and the
+// names of columns in any case: a field in another case is not the group, also
+// where it reads the same key, and the field of a name in parentheses is the
+// same as the name with a dot. The error writes the field as the group does.
+func TestBind_FieldInAnotherCase(t *testing.T) {
+	notGrouped := func(column, was, is string) string {
+		return "the query does not group by " + column + ", so it has no single value for a group: add it to GROUP BY, or take one of its values with any_value(" + column +
+			"). A field is the same as a group only in the same case: write " + was + " as " + is + ", which the query groups by"
+	}
+	errs := []struct {
+		src                Source
+		sql, message, hint string
+	}{
+		{board, "select «facet.WORKSPACE», count(*) from stdin group by facet.workspace",
+			notGrouped("facet", "facet.WORKSPACE", "facet.workspace"), "select facet.workspace, count(*) from stdin group by facet.workspace"},
+		{board, "select «facet.workspace», count(*) from stdin group by facet.WORKSPACE",
+			notGrouped("facet", "facet.workspace", "facet.WORKSPACE"), "select facet.WORKSPACE, count(*) from stdin group by facet.WORKSPACE"},
+		{board, "select «stdin.facet.Workspace», count(*) from stdin group by (facet).workspace",
+			notGrouped("facet", "stdin.facet.Workspace", "stdin.facet.workspace"), "select stdin.facet.workspace, count(*) from stdin group by (facet).workspace"},
+		{board, `select «facet."WORKSPACE"», count(*) from stdin group by facet.workspace`,
+			notGrouped("facet", `facet."WORKSPACE"`, "facet.workspace"), "select facet.workspace, count(*) from stdin group by facet.workspace"},
+		// Each name of the field that differs, and only the part that the query
+		// groups by.
+		{board, "select «facet.FRAME.W», count(*) from stdin group by facet.frame.w",
+			notGrouped("facet", "facet.FRAME.W", "facet.frame.w"), "select facet.frame.w, count(*) from stdin group by facet.frame.w"},
+		{board, "select «facet.FRAME.W», count(*) from stdin group by facet.frame",
+			notGrouped("facet", "facet.FRAME", "facet.frame"), "select facet.frame.W, count(*) from stdin group by facet.frame"},
+		{board, "select count(*) from stdin group by facet.workspace having «facet.Workspace» = 'a'",
+			notGrouped("facet", "facet.Workspace", "facet.workspace"), "select count(*) from stdin group by facet.workspace having facet.workspace = 'a'"},
+		{board, "select count(*) from stdin group by facet.workspace order by «facet.Workspace»",
+			notGrouped("facet", "facet.Workspace", "facet.workspace"), "select count(*) from stdin group by facet.workspace order by facet.workspace"},
+		{board, "select «meta.owner», count(*) from stdin group by meta.Owner",
+			notGrouped("meta", "meta.owner", "meta.Owner"), "select meta.Owner, count(*) from stdin group by meta.Owner"},
+		{board, "select «closed.OWNER», count(*) from stdin group by closed.owner",
+			notGrouped("closed", "closed.OWNER", "closed.owner"), "select closed.owner, count(*) from stdin group by closed.owner"},
+		{board, "select facet.workspace, count(*) from stdin group by all order by «facet.WORKSPACE»",
+			"GROUP BY ALL groups by the items of the select list, and facet is not one of them, so it has no single value for a group: add it to the select list, or take one of its values with any_value(facet). A field is the same as a group only in the same case: write facet.WORKSPACE as facet.workspace, which the query groups by",
+			"select facet.workspace, count(*) from stdin group by all order by facet.workspace"},
+		// Nothing to write otherwise: the keys k and K are two, the fields of a *
+		// have no name in the query, and the group is no field.
+		{both, "select «o.K», count(*) from stdin group by o.k",
+			"the query does not group by o, so it has no single value for a group: add it to GROUP BY, or take one of its values with any_value(o)", ""},
+		{board, "select «facet.*» from stdin group by facet.WORKSPACE, facet.tags, facet.frame",
+			"the query does not group by facet, so it has no single value for a group: add it to GROUP BY, or take one of its values with any_value(facet)", ""},
+		{board, "select lower(«facet.WORKSPACE»), count(*) from stdin group by lower(facet.workspace)",
+			"the query does not group by facet, so it has no single value for a group: add it to GROUP BY, or take one of its values with any_value(facet)", ""},
+		{board, "select («facet»).WORKSPACE, count(*) from stdin group by (facet).workspace",
+			"the query does not group by facet, so it has no single value for a group: add it to GROUP BY, or take one of its values with any_value(facet)", ""},
+	}
+	for _, c := range errs {
+		t.Run(c.sql, func(t *testing.T) {
+			q, _, err := bindSQL(t, unmarked(c.sql), c.src)
+			if err == nil {
+				t.Fatalf("Bind = %s, want an error", dump(q))
+			}
+			checkError(t, err, c.sql, diag.SQLSyntax, c.message, c.hint, nil)
+		})
+	}
+	runs := []string{
+		"select FACET.workspace, count(*) from stdin group by facet.workspace",
+		"select facet.WORKSPACE, count(*) from stdin group by facet",
+		"select facet.frame.W, count(*) from stdin group by facet.frame",
+		`select facet."workspace", count(*) from stdin group by facet.workspace`,
+		"select facet.*, count(*) from stdin group by facet.workspace, facet.tags, facet.frame",
+		"select (facet).workspace, count(*) from stdin group by facet.workspace",
+		"select facet.workspace, count(*) from stdin group by (facet).workspace",
+		"select (stdin.facet).workspace, count(*) from stdin group by stdin.facet.workspace",
+		"select ((facet).frame).w, (facet.frame).w, (facet).frame.w, count(*) from stdin group by facet.frame.w",
+		"select (facet).frame.w, count(*) from stdin group by facet.frame",
+		"select lower((facet).workspace), count(*) from stdin group by lower(facet.workspace)",
+		"select count(*) from stdin group by facet.workspace having (facet).workspace = 'a' order by (facet).workspace",
+		"select facet.workspace, (facet).workspace, count(*) from stdin group by all",
+		"select facet.WORKSPACE, facet.workspace, count(*) from stdin group by all",
+		"select (meta).Owner, count(*) from stdin group by meta.Owner",
+		"select (closed).owner, count(*) from stdin group by closed.owner",
+		"select closed.owner, count(*) from stdin group by (closed).owner",
 	}
 	for _, sql := range runs {
 		t.Run(sql, func(t *testing.T) {
