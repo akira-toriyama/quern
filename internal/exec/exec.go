@@ -21,6 +21,11 @@
 // A query whose table is another query (a plan.Scan with From) is a run of its
 // own over the rows of that query, which is run first (derived.go). Each of the
 // two has its notices, those of the inner one first.
+//
+// An operator of such an inner query can hold what the queries around it ask of
+// its rows (plan.Node, Wanted). A row in which it fails, and which they drop, is
+// left out, and the run goes on (wanted.go): the row is in no result, and in no
+// notice of the operators above.
 package exec
 
 import (
@@ -159,7 +164,12 @@ type run struct {
 	kept    []int
 	null    []int
 	passed  int
-	order   *plan.Sort
+	// left are the rows that the WHERE left out, and havingLeft the groups that
+	// the filter over the groups did: the condition failed for them, and a query
+	// around this one drops them (unwanted).
+	left       []int
+	havingLeft []int
+	order      *plan.Sort
 	// distinct are the rows of the input that a plan.DistinctRows kept, in their
 	// order, or nil.
 	distinct []int
@@ -185,6 +195,9 @@ type run struct {
 	havingKept int
 	// ofQuery are the errors of constants, which are not about a row.
 	ofQuery []error
+	// within is the last error that came up inside a query inside an expression
+	// of this run, while it was computed for a row (subquery.go).
+	within error
 	// failedInRow says that the error of the run came up while a row was computed
 	// (inRow), and not while the query was prepared.
 	failedInRow bool
@@ -254,16 +267,26 @@ func (r *run) filter(n *plan.Filter) (rows, error) {
 		}
 		cond = eitherFalse(where, grouped)
 	}
-	var kept, null, toGroup []int
+	var kept, null, toGroup, left []int
 	passed := 0
+	unwanted := r.unwanted(n.Wanted, n.Input)
+rows:
 	for i, row := range in.vals {
 		v, err := cond(row)
 		if err != nil {
+			if unwanted.drops(err, row) {
+				left = append(left, i)
+				continue
+			}
 			return rows{}, r.inRow(err, in.input(i))
 		}
 		if !v.IsNull() && v.Bool() {
 			for _, eval := range also {
 				if _, err := eval(row); err != nil {
+					if unwanted.drops(err, row) {
+						left = append(left, i)
+						continue rows
+					}
 					return rows{}, r.inRow(err, in.input(i))
 				}
 			}
@@ -292,18 +315,15 @@ func (r *run) filter(n *plan.Filter) (rows, error) {
 	}
 	switch {
 	case overScan && n.Having:
-		r.grouped, r.toGroup = n, nil
-		for i := range in.vals {
-			r.toGroup = append(r.toGroup, i)
-		}
+		r.grouped, r.toGroup = n, except(len(in.vals), left)
 	case overScan:
-		r.where, r.kept, r.null, r.passed = n, out.from, null, passed
+		r.where, r.kept, r.null, r.left, r.passed = n, out.from, null, left, passed
 		if n.Grouped != nil {
 			r.grouped, r.toGroup = n, toGroup
 		}
 	default:
 		if _, ok := n.Input.(*plan.Aggregate); ok {
-			r.having, r.groups, r.havingNull, r.havingKept = n, in.vals, null, len(kept)
+			r.having, r.groups, r.havingNull, r.havingLeft, r.havingKept = n, in.vals, null, left, len(kept)
 		}
 	}
 	return out, nil
@@ -323,13 +343,22 @@ func (r *run) project(n *plan.Project) (rows, error) {
 	}
 	out := rows{vals: make([][]value.Value, len(in.vals)), from: in.from}
 	cells := make([]value.Value, len(in.vals)*len(items))
+	unwanted := r.unwanted(n.Wanted, n.Input)
+	var left []int
 	for i, row := range in.vals {
 		out.vals[i], cells = cells[:len(items):len(items)], cells[len(items):]
 		for j, item := range items {
 			if out.vals[i][j], err = item(row); err != nil {
+				if unwanted.drops(err, row) {
+					left = append(left, i)
+					break
+				}
 				return rows{}, r.inRow(err, in.input(i))
 			}
 		}
+	}
+	if left != nil {
+		out = out.pick(except(len(in.vals), left))
 	}
 	return out, nil
 }
@@ -359,19 +388,29 @@ func (r *run) distinctRows(n *plan.DistinctRows) (rows, error) {
 	seen := map[string]bool{}
 	var kept []int
 	var key []byte
-	for i, row := range in.vals {
+	unwanted := r.unwanted(n.Wanted, n.Input)
+	compute := func(row []value.Value) error {
 		key = key[:0]
 		for _, eval := range values {
 			v, err := eval(row)
 			if err != nil {
-				return rows{}, r.inRow(err, in.input(i))
+				return err
 			}
 			key = v.AppendKey(key)
 		}
 		for _, eval := range computed {
 			if _, err := eval(row); err != nil {
-				return rows{}, r.inRow(err, in.input(i))
+				return err
 			}
+		}
+		return nil
+	}
+	for i, row := range in.vals {
+		if err := compute(row); err != nil {
+			if unwanted.drops(err, row) {
+				continue
+			}
+			return rows{}, r.inRow(err, in.input(i))
 		}
 		if !seen[string(key)] {
 			seen[string(key)] = true
@@ -397,17 +436,20 @@ func (r *run) sort(n *plan.Sort) (rows, error) {
 	}
 	// Each key is computed once per row, and not once per comparison.
 	cells := make([]value.Value, len(in.vals)*len(keys))
+	unwanted := r.unwanted(n.Wanted, n.Input)
+	var left []int
 	for i, row := range in.vals {
 		for j, key := range keys {
 			if cells[i*len(keys)+j], err = key(row); err != nil {
+				if unwanted.drops(err, row) {
+					left = append(left, i)
+					break
+				}
 				return rows{}, r.inRow(err, in.input(i))
 			}
 		}
 	}
-	order := make([]int, len(in.vals))
-	for i := range order {
-		order[i] = i
-	}
+	order := except(len(in.vals), left)
 	slices.SortStableFunc(order, func(a, b int) int {
 		for j, key := range n.Keys {
 			if c := value.Order(cells[a*len(keys)+j], cells[b*len(keys)+j], key.Desc, key.NullsFirst); c != 0 {

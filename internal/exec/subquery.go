@@ -71,6 +71,7 @@ func (c compiler) subquery(e *plan.Subquery) (evaluator, error) {
 		for i, eval := range outer {
 			v, err := eval(row)
 			if err != nil {
+				r.within = err
 				return value.Null, err
 			}
 			vals[i] = v
@@ -82,7 +83,7 @@ func (c compiler) subquery(e *plan.Subquery) (evaluator, error) {
 		}
 		out, err := sub.node(e.Root)
 		if err != nil {
-			r.ofQuery = append(r.ofQuery, sub.ofQuery...)
+			r.ofQuery, r.within = append(r.ofQuery, sub.ofQuery...), err
 			return value.Null, err
 		}
 		switch n := len(out.vals); {

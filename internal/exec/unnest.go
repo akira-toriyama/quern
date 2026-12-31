@@ -30,11 +30,17 @@ func (r *run) unnest(n *plan.Unnest) (rows, error) {
 	counts := make([]int, len(in.vals))
 	total := 0
 	gone := leftOut{node: n}
+	unwanted := r.unwanted(n.Wanted, n.Input)
+rows:
 	for i, row := range in.vals {
 		null := false
 		for j, list := range lists {
 			v, err := list(row)
 			if err != nil {
+				if unwanted.drops(err, row) {
+					counts[i] = 0
+					continue rows
+				}
 				return rows{}, r.inRow(err, in.input(i))
 			}
 			if v.Kind() == value.KindList {

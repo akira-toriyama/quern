@@ -20,6 +20,11 @@ const noRow = -1
 // What is in an aggregate is computed for every row of every group, also for a
 // row that its FILTER leaves out, as in DuckDB: a value that does not convert
 // stops the query wherever it is.
+//
+// Where the queries around do not want a group (plan.Aggregate, Wanted), what
+// fails in a row of it stops nothing: a row whose keys fail is left out, and so
+// is all of a group in which an aggregate fails. A group is unwanted if both the
+// row that failed and its first row say so.
 func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 	in, err := r.node(n.Input)
 	if err != nil {
@@ -43,6 +48,8 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 		key    []value.Value
 		states []aggState
 		index  int
+		// left says that the queries around do not want the group.
+		left bool
 	}
 	var groups []*group
 	groupOf := make([]int, len(in.vals))
@@ -69,6 +76,15 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 	}
 	index := map[string]*group{}
 	var text []byte
+	unwanted := r.unwanted(n.Wanted, n.Input)
+	// drops reports whether the queries around do not want g, in whose row i
+	// something failed with err.
+	drops := func(g *group, err error, i int) bool {
+		at := firstIn[g.index]
+		return at != noRow && unwanted.drops(err, in.vals[at]) && (i == at || i == noRow || unwanted.drops(err, in.vals[i]))
+	}
+	left := false
+rows:
 	for i, row := range in.vals {
 		var g *group
 		if len(keys) == 0 {
@@ -78,6 +94,10 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 			text = text[:0]
 			for j, eval := range keys {
 				if key[j], err = eval(row); err != nil {
+					if unwanted.drops(err, row) {
+						groupOf[i], left = noRow, true
+						continue rows
+					}
 					return rows{}, r.inRow(err, in.input(i))
 				}
 				text = key[j].AppendKey(text)
@@ -88,24 +108,74 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 			}
 		}
 		groupOf[i] = g.index
+		if g.left {
+			continue
+		}
 		block := r.place(in.input(i)) / vectorSize
 		for j, call := range calls {
 			if err := call.step(&g.states[j], row, block); err != nil {
-				return rows{}, r.inRow(err, in.input(i))
+				if !drops(g, err, i) {
+					return rows{}, r.inRow(err, in.input(i))
+				}
+				g.left, left = true, true
+				break
 			}
 		}
 	}
-	out := rows{vals: make([][]value.Value, len(groups)), from: make([]int, len(groups))}
-	for i, g := range groups {
+	out := rows{vals: make([][]value.Value, 0, len(groups)), from: make([]int, 0, len(groups))}
+groups:
+	for _, g := range groups {
+		if g.left {
+			continue
+		}
 		vals := slices.Grow(g.key, len(calls))
 		for j, call := range calls {
 			v, err := call.result(&g.states[j])
 			if err != nil {
+				if drops(g, err, noRow) {
+					g.left, left = true, true
+					continue groups
+				}
 				return rows{}, r.inRow(err, noRow)
 			}
 			vals = append(vals, v)
 		}
-		out.vals[i], out.from[i] = vals, noRow
+		out.vals, out.from = append(out.vals, vals), append(out.from, noRow)
+	}
+	if left {
+		// The rows and the groups that are left out are as if the input did not
+		// have them, also for the notices.
+		at := make([]int, len(groups))
+		var keptFirst, keptFirstIn []int
+		for i, g := range groups {
+			at[i] = noRow
+			if !g.left {
+				at[i] = len(keptFirst)
+				keptFirst, keptFirstIn = append(keptFirst, first[i]), append(keptFirstIn, firstIn[i])
+			}
+		}
+		var kept, keptGroupOf []int
+		rowAt := make([]int, len(in.vals))
+		for i, g := range groupOf {
+			if g != noRow && at[g] != noRow {
+				rowAt[i] = len(kept)
+				kept, keptGroupOf = append(kept, i), append(keptGroupOf, at[g])
+			}
+		}
+		for i, row := range keptFirstIn {
+			if row != noRow {
+				keptFirstIn[i] = rowAt[row]
+			}
+		}
+		if r.grouped != nil {
+			// The rows of FROM of which no row came to a group any more.
+			gone, came := map[int]bool{}, map[int]bool{}
+			for i, g := range groupOf {
+				gone[in.input(i)], came[in.input(i)] = g == noRow, came[in.input(i)] || g != noRow
+			}
+			r.toGroup = slices.DeleteFunc(slices.Clone(r.toGroup), func(at int) bool { return gone[at] && !came[at] })
+		}
+		in, groupOf, first, firstIn = in.pick(kept), keptGroupOf, keptFirst, keptFirstIn
 	}
 	// The notices read these only once every row has its group. A row that fails
 	// stops the run before that, and below a LIMIT of 0 the run goes on (limit):
