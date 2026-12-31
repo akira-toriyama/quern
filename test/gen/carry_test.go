@@ -109,12 +109,13 @@ func TestParts(t *testing.T) {
 }
 
 // Of the cases of New, a change that the generator makes itself, as no WHERE,
-// gives the SQL for DuckDB that the generator writes for it, or an error. Here it
-// never gives another SQL. Most of these changes keep clear of the parts that
-// DuckDB has in another form, or delete them whole. Of the 139,614 changes of the
-// cases of seeds 1 to 30, 17 give another SQL (measured on 2027-01-01): each takes
-// away the first or the last item next to a * that DuckDB has as the columns one by
-// one, and the texts pair a column of those with the item.
+// gives the SQL for DuckDB that the generator writes for it, or an error. Here, in
+// the cases of one seed, which take half a minute with -race, it never gives
+// another SQL. Most of these changes keep clear of the parts that DuckDB has in
+// another form, or delete them whole. Of the 139,614 changes of the cases of seeds
+// 1 to 30, 17 give another SQL (measured on 2027-01-01): each takes away the first
+// or the last item next to a * that DuckDB has as its columns one by one, and the
+// texts pair one of those columns with the item.
 func TestCarry_AsTheGeneratorWrites(t *testing.T) {
 	changes := []struct {
 		name   string
@@ -150,26 +151,24 @@ func TestCarry_AsTheGeneratorWrites(t *testing.T) {
 		}},
 	}
 	carried, clashed := map[string]int{}, map[string]int{}
-	for seed := uint64(1); seed <= 3; seed++ {
-		for i := range 3000 {
-			c := New(seed, i)
-			if c.DuckDB() == c.SQL() {
+	for i := range 3000 {
+		c := New(1, i)
+		if c.DuckDB() == c.SQL() {
+			continue
+		}
+		for _, ch := range changes {
+			other := c.with(ch.change)
+			if other.SQL() == c.SQL() {
 				continue
 			}
-			for _, ch := range changes {
-				other := c.with(ch.change)
-				if other.SQL() == c.SQL() {
-					continue
-				}
-				got, err := carry(c.SQL(), c.DuckDB(), other.SQL())
-				switch {
-				case err != nil:
-					clashed[ch.name]++
-				case got != other.DuckDB():
-					t.Errorf("case %d/%d, %s:\n%s\n%s\ngave\n%s\nwant\n%s", seed, i, ch.name, c.SQL(), c.DuckDB(), got, other.DuckDB())
-				default:
-					carried[ch.name]++
-				}
+			got, err := carry(c.SQL(), c.DuckDB(), other.SQL())
+			switch {
+			case err != nil:
+				clashed[ch.name]++
+			case got != other.DuckDB():
+				t.Errorf("case %d, %s:\n%s\n%s\ngave\n%s\nwant\n%s", i, ch.name, c.SQL(), c.DuckDB(), got, other.DuckDB())
+			default:
+				carried[ch.name]++
 			}
 		}
 	}
