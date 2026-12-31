@@ -220,6 +220,8 @@ func TestBind_FieldInAnotherCase(t *testing.T) {
 		// have no name in the query, and the group is no field.
 		{both, "select «o.K», count(*) from stdin group by o.k",
 			"the query does not group by o, so it has no single value for a group: add it to GROUP BY, or take one of its values with any_value(o)", ""},
+		{both, "select «m.K», count(*) from stdin group by m.k",
+			"the query does not group by m, so it has no single value for a group: add it to GROUP BY, or take one of its values with any_value(m)", ""},
 		{board, "select «facet.*» from stdin group by facet.WORKSPACE, facet.tags, facet.frame",
 			"the query does not group by facet, so it has no single value for a group: add it to GROUP BY, or take one of its values with any_value(facet)", ""},
 		{board, "select lower(«facet.WORKSPACE»), count(*) from stdin group by lower(facet.workspace)",

@@ -319,7 +319,9 @@ func (b *binder) samePlace(x, y plan.Expr) bool {
 	return b.matchPlace(x, y, func(a, c string) bool { return a == c })
 }
 
-// matchPlace is samePlace with is to compare the names of two fields.
+// matchPlace is samePlace with is to compare the names of two fields as the query
+// writes them. Two fields of an object also read the same key: m.K and m.k of
+// the keys k and K are two, also where m holds values of several types.
 func (b *binder) matchPlace(x, y plan.Expr, is func(a, c string) bool) bool {
 	nx, of, _ := b.fieldOf(x)
 	ny, alsoOf, _ := b.fieldOf(y)
@@ -329,7 +331,7 @@ func (b *binder) matchPlace(x, y plan.Expr, is func(a, c string) bool) bool {
 		return ok && x.Index == y.Index
 	case *plan.Field:
 		y, ok := y.(*plan.Field)
-		return ok && x.Index == y.Index && is(nx.Name, ny.Name) && b.matchPlace(of, alsoOf, is)
+		return ok && x.Index == y.Index && x.Name == y.Name && is(nx.Name, ny.Name) && b.matchPlace(of, alsoOf, is)
 	case *plan.Const:
 		_, ok := y.(*plan.Const)
 		return ok && of != nil && alsoOf != nil && is(nx.Name, ny.Name) && b.matchPlace(of, alsoOf, is)
