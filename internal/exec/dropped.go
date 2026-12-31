@@ -242,8 +242,8 @@ func nullFor(r *run, filter *plan.Filter, rows [][]value.Value) []int {
 // promises, there is no warning. They end at the condition: the select list can
 // still fail for a row that is back, and that error names the row.
 //
-// left has the positions of the rows that the filter left out, because a query
-// around it drops them (plan.Node, Wanted), in ascending order. The condition
+// left has the positions of the rows that the filter left out, because they are
+// not wanted (plan.Node, Wanted), in ascending order. The condition
 // failed for them, and no rewrite brings them into the result, so the promises
 // are not about them.
 //

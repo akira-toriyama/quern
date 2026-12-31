@@ -43,18 +43,18 @@ func counted(report, name string, n int) bool {
 const sameQuery = `{"input": [{"id": 1}], "sql": "select id from stdin order by id"}`
 
 // Of a list, the program prints each query that stops in quern alone, with its
-// number in the list, without -stops. DuckDB leaves out the keys of the groups
-// that HAVING false leaves out, and quern stops at the first one: 2^63 seconds
-// are no time.
+// number in the list, without -stops. DuckDB computes nothing of a comparison
+// with NULL, which is NULL in every row, and quern computes the other side first
+// and stops at it: 2^63 seconds are no time.
 //
 // bite-exempt: needs the build tag parity, which go-bite does not pass
 func TestRun_PrintsTheQueriesOfAListThatStopQuernAlone(t *testing.T) {
-	const stops = `{"name": "no time", "input": [{"id": 1, "lane": 9223372036854775808}, {"id": 2, "lane": null}], "sql": "select min(id) as m from stdin group by to_timestamp(lane) having false"}`
+	const stops = `{"name": "no time", "input": [{"id": 1, "lane": 9223372036854775808}, {"id": 2, "lane": null}], "sql": "select id from stdin where to_timestamp(lane) <= null"}`
 	report := runList(t, "-queries", writeList(t, t.TempDir(), sameQuery, stops))
 	if !counted(report, "stops in quern alone", 1) {
 		t.Fatalf("no query stops in quern alone:\n%s", report)
 	}
-	if want := "\nquery 1 (no time): stops in quern alone: "; !strings.Contains(report, want) || !strings.Contains(report, `group by to_timestamp(lane) having false`) {
+	if want := "\nquery 1 (no time): stops in quern alone: "; !strings.Contains(report, want) || !strings.Contains(report, `where to_timestamp(lane) <= null`) {
 		t.Errorf("the report does not print the query with %q:\n%s", want, report)
 	}
 }

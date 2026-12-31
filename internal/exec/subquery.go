@@ -57,42 +57,22 @@ func (c compiler) eagerly(e plan.Expr, compile func(compiler, plan.Expr) (evalua
 // subquery compiles a query inside an expression. Its value is the one that
 // eagerly computed for the row.
 func (c compiler) subquery(e *plan.Subquery) (evaluator, error) {
-	outer, err := c.compileAll(e.Outer...)
+	inside, err := c.inside(e)
 	if err != nil {
 		return nil, err
 	}
-	cols := make([]value.Field, len(e.Outer))
-	for i, x := range e.Outer {
-		cols[i] = value.Field{Type: x.Type()}
-	}
-	r := c.run
 	run := func(row []value.Value) (value.Value, error) {
-		vals := make([]value.Value, len(outer))
-		for i, eval := range outer {
-			v, err := eval(row)
-			if err != nil {
-				r.within = err
-				return value.Null, err
-			}
-			vals[i] = v
-		}
-		in := value.Table{Columns: cols, Rows: [][]value.Value{vals}, Zone: r.in.Zone}
-		sub := &run{
-			query: &plan.Query{SQL: r.query.SQL, Root: e.Root},
-			in:    in, source: in, of: "the input", zone: r.zone, matched: -1, inside: true,
-		}
-		out, err := sub.node(e.Root)
+		out, err := inside(row)
 		if err != nil {
-			r.ofQuery, r.within = append(r.ofQuery, sub.ofQuery...), err
 			return value.Null, err
 		}
-		switch n := len(out.vals); {
+		switch n := len(out); {
 		case e.Exists:
 			return value.Boolean(n > 0), nil
 		case n == 0:
 			return value.Null, nil
 		case n == 1:
-			return out.vals[0][0], nil
+			return out[0][0], nil
 		default:
 			return value.Null, diag.Errorf(diag.TooManyRows, "the query in the place of a value gives %d rows for this row, and it has to give one: keep one row with a condition or limit 1, or make one value of them with an aggregate, as in list(%s)", n, e.Column).At(e.Span)
 		}
@@ -105,6 +85,44 @@ func (c compiler) subquery(e *plan.Subquery) (evaluator, error) {
 	c.pending.vals = append(c.pending.vals, value.Null)
 	slots := c.pending
 	return func([]value.Value) (value.Value, error) { return slots.vals[at], nil }, nil
+}
+
+// inside compiles the rows that a query inside an expression gives for a row.
+// An error of it came up inside the query (run.within), which DuckDB computes
+// for every row that reaches the operator. That the query gives a second row is
+// none: DuckDB finds that out where it reads the value (subquery).
+func (c compiler) inside(e *plan.Subquery) (func(row []value.Value) ([][]value.Value, error), error) {
+	outer, err := c.compileAll(e.Outer...)
+	if err != nil {
+		return nil, err
+	}
+	cols := make([]value.Field, len(e.Outer))
+	for i, x := range e.Outer {
+		cols[i] = value.Field{Type: x.Type()}
+	}
+	r := c.run
+	return func(row []value.Value) ([][]value.Value, error) {
+		vals := make([]value.Value, len(outer))
+		for i, eval := range outer {
+			v, err := eval(row)
+			if err != nil {
+				r.within = err
+				return nil, err
+			}
+			vals[i] = v
+		}
+		in := value.Table{Columns: cols, Rows: [][]value.Value{vals}, Zone: r.in.Zone}
+		sub := &run{
+			query: &plan.Query{SQL: r.query.SQL, Root: e.Root},
+			in:    in, source: in, of: "the input", zone: r.zone, matched: -1, inside: true,
+		}
+		out, err := sub.node(e.Root)
+		if err != nil {
+			r.ofQuery, r.within = append(r.ofQuery, sub.ofQuery...), err
+			return nil, err
+		}
+		return out.vals, nil
+	}, nil
 }
 
 // hasSubquery reports whether e or one of its operands is a Subquery. It does not

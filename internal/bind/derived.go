@@ -58,7 +58,9 @@ import (
 // query holds the sides that DuckDB tests below it (plan.Node, Wanted): a row in
 // which the operator fails, and which those sides drop, is left out. wanted.go
 // has the rules, and bindQuery gives the sides out (want) before the plans of
-// the queries are joined.
+// the queries are joined. An operator of any query holds the sides of the WHERE
+// and the HAVING of its own query that read no column in the same way: DuckDB
+// computes nothing below one that is false or NULL.
 //
 // A query inside an item of the list is the exception: DuckDB computes its rows
 // for each row that reaches the list, also where the outer query reads none of

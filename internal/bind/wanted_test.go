@@ -55,8 +55,9 @@ func dumpWanted(q *plan.Query) string {
 }
 
 // An operator of a query in FROM or of WITH is asked the sides of the WHERE of
-// the queries around it that DuckDB 2.0.1 tests below it (wanted.go has the
-// rules, and testdata/parity/subquery.json the queries that show them).
+// the queries around it that DuckDB 2.0.1 tests below it, and an operator of any
+// query the sides of its own WHERE and HAVING that read no column (wanted.go has
+// the rules, and testdata/parity/subquery.json the queries that show them).
 func TestWanted(t *testing.T) {
 	for _, c := range []struct{ name, sql, want string }{
 		{"nothing, without a query around it", "select id from stdin where lane = 'done' order by n", ""},
@@ -67,7 +68,7 @@ func TestWanted(t *testing.T) {
 		{"a side that can fail stays", "select k from (select id as k, lane as l from stdin order by n) where l::int = 1 and k <> 'a'", "<- | list (id#0 != 'a') | sort (id#0 != 'a')"},
 		{"it is asked of what the outer query wrote", "select k from (select id::int as k, lane as l from stdin order by n) where k > 1", "<- | list (id#0::INTEGER > 1:INTEGER) | sort (id#0::INTEGER > 1:INTEGER)"},
 		{"a limit lets nothing through", "select k from (select id as k, lane as l from stdin order by n limit 5) where l = 'done'", "<-"},
-		{"but a side that reads no column", "select k from (select id as k, lane as l from stdin where n > 1 order by n limit 5) where l = 'done' and 1 = 2", "<- | list (1:INTEGER = 2:INTEGER) | sort (1:INTEGER = 2:INTEGER) | where (1:INTEGER = 2:INTEGER)"},
+		{"but a side that reads no column", "select k from (select id as k, lane as l from stdin where n > 1 order by n limit 5) where l = 'done' and 1 = 2", "where (1:INTEGER = 2:INTEGER) | <- | list (1:INTEGER = 2:INTEGER) | sort (1:INTEGER = 2:INTEGER) | where (1:INTEGER = 2:INTEGER)"},
 		{"a side on a key goes below group by", "select l from (select lane as l, max(n) as most from stdin where n > 1 group by lane having max(n) > 2) where l = 'done' and most > 3", "<- | list ((lane#0 = 'done') and (max(n)#1 > 3:BIGINT)) | having ((lane#0 = 'done') and (max(n)#1 > 3:BIGINT)) | group (lane#1 = 'done') | where (lane#1 = 'done')"},
 		{"none below an aggregate of all rows", "select most from (select max(n) as most from stdin where n > 1) where most > 3", "<- | list (max(n)#0 > 3:BIGINT)"},
 		{"a side that does not read the element goes below an unnest of the select list",
@@ -79,8 +80,11 @@ func TestWanted(t *testing.T) {
 		{"a side beside = any goes in", "select k from (select id as k, lane as l, tags from stdin order by n) where l = 'done' and 'a' = any(tags)", "<- | list (lane#1 = 'done') | sort (lane#1 = 'done')"},
 		{"but not through a where with = any", "select k from (select k, l from (select id as k, lane as l, tags from stdin order by n) as a where 'a' = any(tags) and k <> 'b' order by k) as b where l = 'done'", "<- | list (l#1 = 'done') | sort (l#1 = 'done') | where (l#1 = 'done') | <- | list (id#0 != 'b') | sort (id#0 != 'b')"},
 		{"a side of having on a key", "select l, count(*) as c from (select id as k, lane as l from stdin order by n) group by l having l = 'done'", "<- | list (lane#1 = 'done') | sort (lane#1 = 'done')"},
-		{"nothing by its own query", "select lane, max(n) as most from stdin where 1 = 2 group by lane having 1 = 2", ""},
-		{"a side of having that reads no column goes into the table", "select l, max(k) as most from (select id as k, lane as l from stdin where n > 1 order by n limit 5) group by l having 1 = 2", "<- | list (1:INTEGER = 2:INTEGER) | sort (1:INTEGER = 2:INTEGER) | where (1:INTEGER = 2:INTEGER)"},
+		{"nothing by a side of its own query that reads a column", "select lane, max(n) as most from stdin where n > 1 group by lane having max(n) > 2 order by lane", ""},
+		{"a side of its own query that reads no column, from the filter that has it on down", "select lane, max(n) as most from stdin where 1 = 2 group by lane having 3 = 4 order by lane", "having (3:INTEGER = 4:INTEGER) | group (3:INTEGER = 4:INTEGER) | where ((3:INTEGER = 4:INTEGER) and (1:INTEGER = 2:INTEGER))"},
+		{"such a side of its where, below an unnest of its from", "select tag from stdin, unnest(tags) as u(tag) where 1 = 2 and tag = 'a'", "where (1:INTEGER = 2:INTEGER) | unnest (1:INTEGER = 2:INTEGER)"},
+		{"such a side of its having, below an unnest of its select list", "select unnest(tags) as tag, count(*) as c from stdin group by tag having null", "having null:BOOLEAN | group null:BOOLEAN | unnest null:BOOLEAN"},
+		{"a side of having that reads no column goes into the table", "select l, max(k) as most from (select id as k, lane as l from stdin where n > 1 order by n limit 5) group by l having 1 = 2", "having (1:INTEGER = 2:INTEGER) | group (1:INTEGER = 2:INTEGER) | <- | list (1:INTEGER = 2:INTEGER) | sort (1:INTEGER = 2:INTEGER) | where (1:INTEGER = 2:INTEGER)"},
 		{"a value that DuckDB has as a JSON can fail", "select k from (select id as k, meta as m, closed as c from stdin order by n) where m = 'x' and c is null", "<-"},
 		{"a field of a struct cannot", "select k from (select id as k, facet as f from stdin order by n) where f.workspace = 'x'", "<- | list (facet#4.workspace#0 = 'x') | sort (facet#4.workspace#0 = 'x')"},
 		{"the functions that cannot fail", "select k from (select id as k, lane as l, tags from stdin order by n) where lower(l) = 'done' and list_contains(tags, 'a') and len(tags) > 1", "<- | list (((lower(lane#1) = 'done') and list_contains(tags#3, 'a')) and (len(tags#3) > 1:BIGINT)) | sort (((lower(lane#1) = 'done') and list_contains(tags#3, 'a')) and (len(tags#3) > 1:BIGINT))"},
@@ -93,6 +97,14 @@ func TestWanted(t *testing.T) {
 		{"an element of a list cannot fail, and a character of a text can",
 			"select k from (select id as k, lane as l, tags from stdin order by n) where tags[1] = 'a' and l[1] = 'd'", "<- | list (tags#3[1] = 'a') | sort (tags#3[1] = 'a')"},
 		{"any other function can", "select k from (select id as k, lane as l from stdin order by n) where left(l, 1) = 'd'", "<-"},
+		{"a where with a query inside is asked, and lets nothing into the table",
+			"select k from (select k, l from (select id as k, lane as l, tags from stdin order by n) as a where exists (select 1 from unnest(a.tags) as u(tag)) order by k) as b where l = 'done'", "<- | list (l#1 = 'done') | sort (l#1 = 'done') | where (l#1 = 'done') | <-"},
+		{"but not a side that can fail there",
+			"select k from (select n::int as k, lane as l from stdin where exists (select 1 from unnest(tags) as u(tag)) order by id) where k > 1 and l = 'done'", "<- | list ((n#2::INTEGER > 1:INTEGER) and (lane#1 = 'done')) | sort ((n#2::INTEGER > 1:INTEGER) and (lane#1 = 'done')) | where (lane#1 = 'done')"},
+		{"nor a side that reads a key that can fail",
+			"select k from (select n::int as k, count(*) as c from stdin where exists (select 1 from unnest(tags) as u(tag)) group by n::int) where k > 1", "<- | list (CAST(n AS INTEGER)#0 > 1:INTEGER) | group (n#2::INTEGER > 1:INTEGER)"},
+		{"and none beside = any",
+			"select k from (select id as k, lane as l from stdin where exists (select 1 from unnest(tags) as u(tag)) and 'a' = any(tags) order by n) where l = 'done'", "<- | list (lane#1 = 'done') | sort (lane#1 = 'done')"},
 		{"a list after the select list with a query inside lets nothing below itself",
 			"select k from (select id as k, lane as l, (select count(*) from unnest(tags) as t) as c from stdin where n > 1 order by n) where l = 'done'", "<- | list (lane#1 = 'done') | sort (lane#1 = 'done')"},
 	} {
