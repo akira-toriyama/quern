@@ -916,9 +916,16 @@ func (g *maker) contains(form string, level int) (*node, bool) {
 }
 
 // searchable reports that the form of contains can look for a value in o. DuckDB
-// finds no function for IN with a NULL without parentheses.
+// finds no function for IN with a NULL without parentheses. A list that starts
+// with a parenthesis, as the element (x) of a lambda in HAVING, cannot follow
+// IN without them: both read `v in (x)` as IN of a list of values, which compares
+// v with the list x and is D-020 in quern, and `v in (x)[1:2]` as an error of the
+// syntax (measured with DuckDB 2.0.1).
 func searchable(o operand, form string) bool {
 	bare := strings.HasSuffix(form, " in {1}")
+	if bare && (strings.HasPrefix(o.node.sql(anyLevel, false), "(") || strings.HasPrefix(o.node.sql(anyLevel, true), "(")) {
+		return false
+	}
 	return o.kind() == kNull && !bare || o.kind() == kList && isScalar(o.node.typ.elem.kind) || o.kind() == kList && o.node.typ.elem.kind == kMixed
 }
 
