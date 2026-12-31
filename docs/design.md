@@ -185,10 +185,11 @@ v0.2.0 and stage 3 is v0.3.0. The order follows how often past `jq` expressions 
   the code.
 - The warnings and errors for the [silent traps](#silent-traps) are part of the stage that adds the SQL they are about.
 - A query in `FROM` or in `WITH` computes what DuckDB computes of it (2026-12-27): a column that the outer query does
-  not use is not computed, and where the inner query only selects and filters, neither is a row that the outer `WHERE`
-  drops, unless the outer query opens a list in `FROM` or has a query inside its `WHERE`, as in DuckDB. So a value that
-  does not convert stops the query only where the result needs it.
-  [The other forms](limits.md#a-query-in-a-query) are computed before the outer `WHERE`. `with recursive` and
+  not use is not computed, and neither is a row that the outer `WHERE` drops, where DuckDB tests that `WHERE` first.
+  It does below the `ORDER BY`, the `DISTINCT`, the `GROUP BY` and an `unnest` of the inner select list too
+  (2026-12-31), and not below a `LIMIT`, nor where the outer query opens a list in `FROM` or has a query inside its
+  `WHERE`. So a value that does not convert stops the query only where the result needs it.
+  [A few forms](limits.md#a-query-in-a-query) still stop quern alone. `with recursive` and
   `as materialized` stop with `unsupported-syntax`.
 - A query inside an expression, `exists (select … from unnest(tags) …)` or `(select … from unnest(tags) …)`, reads the
   lists of the row around it, and its other columns by their names, as in DuckDB (2026-12-27): a name of the inner

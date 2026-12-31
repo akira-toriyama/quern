@@ -17,8 +17,10 @@ type facts struct {
 	// groups (HAVING) is another filter, and not here.
 	where *plan.Filter
 	// kept are the rows for which the condition was true, in the order of the
-	// input, and null the ones for which it was NULL. It was false for the rest.
-	kept, null []int
+	// input, and null the ones for which it was NULL. left are the ones that it
+	// left out, because the condition failed and a query around this one drops
+	// them (plan.Node, Wanted). It was false for the rest.
+	kept, null, left []int
 	// passed is the number of rows for which the WHERE was true: more than
 	// len(kept) where a side of HAVING, which is tested with it, dropped a row.
 	passed int
@@ -45,11 +47,12 @@ type facts struct {
 	first   []int
 	firstIn []int
 	// having is the filter over the groups, or nil. groups are the rows that it
-	// read, havingNull those for which it was NULL, and havingKept the number that
-	// it kept.
+	// read, havingNull those for which it was NULL, havingLeft those that it left
+	// out as left has them, and havingKept the number that it kept.
 	having     *plan.Filter
 	groups     [][]value.Value
 	havingNull []int
+	havingLeft []int
 	havingKept int
 
 	run *run
@@ -60,11 +63,11 @@ type facts struct {
 func (r *run) facts(rows int) *facts {
 	return &facts{
 		query: r.query, in: r.in,
-		where: r.where, kept: r.kept, null: r.null, passed: r.passed, order: r.order, distinct: r.distinct,
+		where: r.where, kept: r.kept, null: r.null, left: r.left, passed: r.passed, order: r.order, distinct: r.distinct,
 		matched: r.matched, rows: rows, shown: r.shown,
 		grouped: r.grouped, toGroup: r.toGroup,
 		agg: r.agg, aggIn: r.aggIn, groupOf: r.groupOf, first: r.first, firstIn: r.firstIn,
-		having: r.having, groups: r.groups, havingNull: r.havingNull, havingKept: r.havingKept,
+		having: r.having, groups: r.groups, havingNull: r.havingNull, havingLeft: r.havingLeft, havingKept: r.havingKept,
 		run: r,
 	}
 }

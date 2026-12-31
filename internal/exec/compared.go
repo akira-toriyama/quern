@@ -738,6 +738,12 @@ func canFail(e plan.Expr) bool {
 }
 
 // changed returns n with change made to every expression in it and below it.
+//
+// What the queries around n ask of an operator (plan.Node, Wanted) stays as it
+// is: a row that the first run left out is left out of this one too. So where a
+// comparison that change rewrites is part of what they ask, this run can pass
+// where the rewritten query stops, for a row that the comparison keeps only with
+// values.
 func changed(n plan.Node, change func(plan.Expr) plan.Expr) plan.Node {
 	switch n := n.(type) {
 	case *plan.Unnest:
@@ -748,13 +754,16 @@ func changed(n plan.Node, change func(plan.Expr) plan.Expr) plan.Node {
 		}
 		return &out
 	case *plan.Filter:
-		out := &plan.Filter{Input: changed(n.Input, change), Cond: change(n.Cond), Having: n.Having}
+		out := &plan.Filter{Input: changed(n.Input, change), Cond: change(n.Cond), Having: n.Having, Wanted: n.Wanted}
 		if n.Grouped != nil {
 			out.Grouped = change(n.Grouped)
 		}
 		return out
 	case *plan.Aggregate:
-		out := &plan.Aggregate{Input: changed(n.Input, change), Groups: make([]plan.Expr, len(n.Groups)), Calls: slices.Clone(n.Calls), Names: n.Names}
+		out := &plan.Aggregate{
+			Input: changed(n.Input, change), Groups: make([]plan.Expr, len(n.Groups)), Calls: slices.Clone(n.Calls), Names: n.Names,
+			Wanted: n.Wanted,
+		}
 		for i, group := range n.Groups {
 			out.Groups[i] = change(group)
 		}
@@ -773,13 +782,15 @@ func changed(n plan.Node, change func(plan.Expr) plan.Expr) plan.Node {
 		}
 		return out
 	case *plan.Project:
-		out := &plan.Project{Input: changed(n.Input, change), Items: slices.Clone(n.Items)}
+		out := &plan.Project{Input: changed(n.Input, change), Items: slices.Clone(n.Items), Wanted: n.Wanted}
 		for i, item := range n.Items {
 			out.Items[i].Expr = change(item.Expr)
 		}
 		return out
 	case *plan.DistinctRows:
-		out := &plan.DistinctRows{Input: changed(n.Input, change), Values: slices.Clone(n.Values), Computed: slices.Clone(n.Computed)}
+		out := &plan.DistinctRows{
+			Input: changed(n.Input, change), Values: slices.Clone(n.Values), Computed: slices.Clone(n.Computed), Wanted: n.Wanted,
+		}
 		for i, x := range n.Values {
 			out.Values[i] = change(x)
 		}
@@ -788,7 +799,7 @@ func changed(n plan.Node, change func(plan.Expr) plan.Expr) plan.Node {
 		}
 		return out
 	case *plan.Sort:
-		out := &plan.Sort{Input: changed(n.Input, change), Keys: slices.Clone(n.Keys)}
+		out := &plan.Sort{Input: changed(n.Input, change), Keys: slices.Clone(n.Keys), Wanted: n.Wanted}
 		for i, key := range n.Keys {
 			out.Keys[i].Expr = change(key.Expr)
 		}

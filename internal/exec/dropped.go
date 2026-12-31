@@ -21,7 +21,7 @@ import (
 func dropped(f *facts) []diag.Warning {
 	var out []diag.Warning
 	if f.where != nil {
-		out = append(out, droppedByNull(f.run, "WHERE", f.run.ofInput(), f.where, f.in.Rows, f.null, nil)...)
+		out = append(out, droppedByNull(f.run, "WHERE", f.run.ofInput(), f.where, f.in.Rows, f.null, f.left, nil)...)
 	}
 	if f.grouped != nil && f.agg != nil {
 		cond := f.grouped.Grouped
@@ -34,10 +34,10 @@ func dropped(f *facts) []diag.Warning {
 		for i, at := range reps {
 			rows[i] = f.in.Rows[at]
 		}
-		out = append(out, droppedByNull(f.run, "HAVING", among{"group", func(at int) string { return f.groupName(reps[at]) }}, filter, rows, nullFor(f.run, filter, rows), f.agg.Groups)...)
+		out = append(out, droppedByNull(f.run, "HAVING", among{"group", func(at int) string { return f.groupName(reps[at]) }}, filter, rows, nullFor(f.run, filter, rows), nil, f.agg.Groups)...)
 	}
 	if f.having != nil {
-		out = append(out, droppedByNull(f.run, "HAVING", f.ofGroups(), f.having, f.groups, f.havingNull, nil)...)
+		out = append(out, droppedByNull(f.run, "HAVING", f.ofGroups(), f.having, f.groups, f.havingNull, f.havingLeft, nil)...)
 	}
 	if f.agg != nil {
 		for i := range f.agg.Calls {
@@ -46,7 +46,7 @@ func dropped(f *facts) []diag.Warning {
 				continue
 			}
 			filter := &plan.Filter{Input: f.agg.Input, Cond: call.Filter}
-			out = append(out, droppedByNull(f.run, "FILTER", among{"row", func(at int) string { return f.run.ofInput().name(f.aggIn.input(at)) }}, filter, f.aggIn.vals, nullFor(f.run, filter, f.aggIn.vals), nil)...)
+			out = append(out, droppedByNull(f.run, "FILTER", among{"row", func(at int) string { return f.run.ofInput().name(f.aggIn.input(at)) }}, filter, f.aggIn.vals, nullFor(f.run, filter, f.aggIn.vals), nil, nil)...)
 		}
 	}
 	return out
@@ -242,15 +242,20 @@ func nullFor(r *run, filter *plan.Filter, rows [][]value.Value) []int {
 // promises, there is no warning. They end at the condition: the select list can
 // still fail for a row that is back, and that error names the row.
 //
+// left has the positions of the rows that the filter left out, because a query
+// around it drops them (plan.Node, Wanted), in ascending order. The condition
+// failed for them, and no rewrite brings them into the result, so the promises
+// are not about them.
+//
 // groups are what the query groups by, for the sides of HAVING that are tested on
 // the rows of the input (plan.Filter.Grouped), and nil for any other filter.
-func droppedByNull(r *run, clause string, of among, filter *plan.Filter, rows [][]value.Value, null []int, groups []plan.Expr) []diag.Warning {
+func droppedByNull(r *run, clause string, of among, filter *plan.Filter, rows [][]value.Value, null, left []int, groups []plan.Expr) []diag.Warning {
 	if len(null) == 0 {
 		return nil
 	}
 	quiet := *r // as in facts.eval
 	quiet.zone = &value.Zone{Loc: r.zone.Loc}
-	d := &drops{c: compiler{run: &quiet, width: len(filter.Input.Columns())}, groups: map[string]*lost{}}
+	d := &drops{c: compiler{run: &quiet, width: len(filter.Input.Columns())}, groups: map[string]*lost{}, left: left}
 	d.written = d.c.writtenGroups(groups)
 	at, named := d.pos(filter.Cond)
 	root, err := d.part(filter.Cond, at, !named, spot{place: split})
@@ -265,6 +270,9 @@ func droppedByNull(r *run, clause string, of among, filter *plan.Filter, rows []
 		return nil
 	}
 	for at, row := range rows {
+		if _, gone := slices.BinarySearch(left, at); gone {
+			continue
+		}
 		if slices.ContainsFunc(d.tests, func(t *test) bool { _, err := t.eval(row); return err != nil }) {
 			d.failed = append(d.failed, at)
 		}
@@ -292,7 +300,10 @@ type drops struct {
 	groups map[string]*lost
 	// failed has the positions of the rows for which a test fails. The rest of the
 	// condition kept that error from the query, and a rewrite can bring it out.
+	// left are the rows that the filter left out (droppedByNull), which are not
+	// among them.
 	failed []int
+	left   []int
 	// found are the sets of tests of the last call of ways, one after the other, and
 	// ends is where each ends. key is that of the group. They are here to be used
 	// again for the next row.
@@ -1447,6 +1458,9 @@ func (d *drops) right(t *test, rows [][]value.Value, null []int) bool {
 		dropped := len(null) > 0 && null[0] == i
 		if dropped {
 			null = null[1:]
+		}
+		if _, gone := slices.BinarySearch(d.left, i); gone {
+			continue
 		}
 		is, got := truthOf(t.eval(row)), truthOf(t.fixes[0].eval(row))
 		if is == isNull && !dropped {
