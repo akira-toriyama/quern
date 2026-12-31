@@ -3931,7 +3931,7 @@
     "error": "conversion"
   },
   {
-    "name": "a-having-that-no-group-passes-drops-the-rows-that-fail",
+    "name": "an-outer-having-that-no-group-passes-goes-into-the-query-in-from",
     "input": [
       {
         "id": 1,
@@ -3975,7 +3975,7 @@
         ]
       }
     ],
-    "sql": "select kind, max(v::int) as top from stdin group by kind having 1 = 2",
+    "sql": "select kind, max(n) as top from (select v::int as n, kind from stdin order by id) group by kind having 1 = 2",
     "expect": "same"
   },
   {

@@ -1,6 +1,8 @@
 package bind
 
 import (
+	"slices"
+
 	"github.com/akira-toriyama/quern/internal/plan"
 	"github.com/akira-toriyama/quern/internal/value"
 )
@@ -37,9 +39,13 @@ import (
 //     LIMIT: DuckDB has its value before it runs the query, and where that is
 //     false or NULL, it computes nothing below the filter that has the side
 //     (FilterCombiner::AddFilter gives UNSATISFIABLE). So does a side that reads
-//     none any more once the items are in the place of its columns, and a side of
-//     HAVING, in the query that has it too. A side without a value, because it
-//     fails, stays where it is (the executor finds that out: exec/wanted.go).
+//     none any more once the items are in the place of its columns, and such a
+//     side of HAVING. A side without a value, because it fails, stays where it is
+//     (the executor finds that out: exec/wanted.go).
+//   - The WHERE and the HAVING of a query ask the query that is its table, and
+//     not the operators of their own query, which run as they did: DuckDB
+//     computes nothing for `select max(v::int) from stdin having 1 = 2`, and
+//     quern still stops at a v that is no number.
 //   - A query with an unnest in FROM, or with a query inside an expression in
 //     its WHERE, lets nothing into the query that is its table: DuckDB numbers the
 //     rows of that table first, with a window that no filter passes (measured).
@@ -116,16 +122,25 @@ func (a asked) with(keep func(plan.Expr) bool, change func(plan.Expr) plan.Expr)
 // none are the sides of a that go everywhere.
 func (a asked) none() asked { return asked{always: a.always} }
 
+// and are the sides of a and those of b.
+func (a asked) and(b asked) asked {
+	return asked{always: slices.Concat(a.always, b.always), sides: slices.Concat(a.sides, b.sides)}
+}
+
 // want gives each operator of the query lv, and of the queries below it, what
 // the queries around it ask of its rows. from is what they ask of the rows of
 // the result of lv. It runs before the plans are joined (bindQuery), so a column
 // of a Scan is still a column of the select list below.
+//
+// An operator of lv is asked nothing by lv itself: the WHERE and the HAVING of
+// lv ask the query that is its table (own).
 func (lv *level) want(from asked) {
 	list, _ := selectList(lv.root)
 	if lv.open || list == nil {
 		return
 	}
 	a := from
+	var own asked
 	n := list.Input
 	if _, cut := lv.root.(*plan.Limit); cut {
 		a = a.none()
@@ -159,7 +174,7 @@ func (lv *level) want(from asked) {
 	}
 	if having, ok := n.(*plan.Filter); ok && !fromRows(having.Input) {
 		having.Wanted, n = a.expr(), having.Input
-		a = a.constants(having.Cond)
+		own = own.constants(having.Cond)
 	}
 	if agg, ok := n.(*plan.Aggregate); ok {
 		groups := len(agg.Groups)
@@ -182,21 +197,21 @@ func (lv *level) want(from asked) {
 		u.Wanted, n = a.expr(), u.Input
 	}
 	if where, ok := n.(*plan.Filter); ok {
-		own := where.Cond
+		cond := where.Cond
 		if where.Grouped != nil {
-			own = allOf(own, where.Grouped)
+			cond = allOf(cond, where.Grouped)
 		}
 		switch {
-		case hasSubquery(own):
+		case hasSubquery(cond):
 			a = a.none()
 			where.Wanted = a.expr()
-			a = a.constants(own)
-		case hasEqualsAny(own):
+			own = own.constants(cond)
+		case hasEqualsAny(cond):
 			where.Wanted = a.expr()
-			a = a.none().add(own)
+			a, own = a.none(), own.add(cond)
 		default:
 			where.Wanted = a.expr()
-			a = a.add(own)
+			own = own.add(cond)
 		}
 		n = where.Input
 	}
@@ -205,11 +220,11 @@ func (lv *level) want(from asked) {
 		if !ok {
 			break
 		}
-		a = a.none()
+		a, own = a.none(), own.none()
 		u.Wanted, n = a.expr(), u.Input
 	}
 	if lv.table != nil {
-		lv.table.want(a)
+		lv.table.want(a.and(own))
 	}
 }
 

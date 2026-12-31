@@ -40,7 +40,7 @@ func TestWanted_LeavesOutTheRowsThatTheOuterWhereDrops(t *testing.T) {
 		"select n from (select n, lane from (select v::int as n, lane, id from stdin order by id) as a order by n) as b where lane = 'ready'": "n|22|8080",
 		"select n from (select v::int as n, lane, id from stdin order by id) where lane <> 'done' and id < 5":                                 "n|8080|22",
 		"select lane, max(n) as m from (select v::int as n, lane from stdin order by id) group by lane having lane = 'ready'":                 "lane\tm|ready\t8080",
-		"select lane, max(v::int) as m from stdin group by lane having 1 = 2":                                                                 "lane\tm",
+		"select lane, max(n) as m from (select v::int as n, lane from stdin order by id) group by lane having 1 = 2":                          "lane\tm",
 		"select n from (select v::int as n from stdin order by id limit 9) where 1 = 2":                                                       "n",
 	} {
 		res, err := quern.Run(strings.NewReader(wantedRows), sql, quern.Options{})
@@ -67,8 +67,10 @@ func TestWanted_LeavesOutTheRowsThatTheOuterWhereDrops(t *testing.T) {
 
 // The value still stops the query in a row that the outer WHERE keeps, and where
 // DuckDB tests that WHERE after the value: above a LIMIT, where the side reads an
-// aggregate or the value itself, and where it can fail. The error names the row of
-// the input, and the first one that the outer WHERE does not drop.
+// aggregate or the value itself, and where it can fail. So it does where the query
+// that drops the row is the one that computes the value, and not one around it.
+// The error names the row of the input, and the first one that the outer WHERE
+// does not drop.
 func TestWanted_StopsForARowThatTheOuterWhereKeeps(t *testing.T) {
 	const web, na = "row 2 of the input: in v, the string 'web' cannot be converted to INTEGER", "row 5 of the input: in v, the string 'n/a' cannot be converted to INTEGER"
 	for sql, want := range map[string]string{
@@ -84,6 +86,8 @@ func TestWanted_StopsForARowThatTheOuterWhereKeeps(t *testing.T) {
 		"select lane, m from (select lane, max(v::int) as m from stdin group by lane) where m > 100":                                web,
 		"select lane, m from (select lane, max(v::int) as m from stdin group by lane) where lane = 'todo'":                          na,
 		"select m from (select max(v::int) as m from stdin) where 1 = 1":                                                            web,
+		"select lane, max(v::int) as m from stdin group by lane having 1 = 2":                                                       web,
+		"select tag from stdin, unnest(list_filter(tags, lambda x: v::int > 0)) as u(tag) where 1 = 2":                              web,
 		"select n, tag from (select v::int as n, lane, unnest(tags) as tag from stdin) where tag = 'x'":                             web,
 		"select id from (select id, lane from stdin where v::int > 100 order by id) where lane = 'todo'":                            na,
 		"select n from (select v::int as n, lane, tags from stdin order by id) as s, unnest(s.tags) as u(tag) where lane = 'ready'": web,
