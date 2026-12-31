@@ -417,6 +417,12 @@
     "expect": "same"
   },
   {
+    "name": "group-by-all-groups-by-a-field-of-a-column-of-nulls-that-having-reads-also-without-a-row",
+    "input": [{"id": 1, "lane": "done", "closed": null, "meta": {}}, {"id": 2, "lane": "ready", "closed": null, "meta": {}}, {"id": 3, "lane": "done", "closed": null, "meta": {}}],
+    "sql": "select count(*) as c from stdin where id > 10 group by all having closed.owner is null",
+    "expect": "same"
+  },
+  {
     "name": "order-by-an-aggregate-outside-the-select-list",
     "input": "parity/inputs/tasks.json",
     "sql": "select lane from stdin group by lane order by count(*) desc, lane",

@@ -422,11 +422,10 @@ func (b *binder) lifted(x plan.Expr, at diag.Span) (plan.Expr, error) {
 	}
 	switch {
 	case found >= 0:
-	case g.all && g.having && nulls > 0:
-		// The NULL of every group: a group for it would change no group.
-		return x, nil
 	case g.all && g.having:
-		// DuckDB groups by a column that the HAVING of GROUP BY ALL names.
+		// DuckDB groups by a column that the HAVING of GROUP BY ALL names. A
+		// field of what is null in every row, too: it has one group, and none
+		// where no row is left to group, as in DuckDB.
 		found, depth = g.add(nil, x, col.Name), 0
 	default:
 		return nil, b.ungrouped(col, at)
