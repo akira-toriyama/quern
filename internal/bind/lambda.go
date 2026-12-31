@@ -54,11 +54,9 @@ import (
 // comprehension, whose parts are bound as lambdas.
 type lambdaScope struct {
 	names []ast.Ident
-	// elem is the type of an element, and inferred says that the list is a
-	// column of the input, or a part of one (inferred), or the elements that a
-	// list comprehension keeps of one.
-	elem     value.Type
-	inferred bool
+	// elem is the type of an element, with the mark of a value of the input if
+	// the list has it on its elements (value.Type.Inferred).
+	elem value.Type
 	// comprehension says that it is a list comprehension, for a message.
 	comprehension bool
 }
@@ -88,7 +86,7 @@ func (b *binder) param(name ast.Ident) *plan.Param {
 	case i > 0:
 		return &plan.Param{Span: name.Span, Name: l.names[i].Name, Up: up, Place: true, Typ: value.BigIntType}
 	}
-	return &plan.Param{Span: name.Span, Name: l.names[i].Name, Up: up, Typ: l.elem, Inferred: l.inferred}
+	return &plan.Param{Span: name.Span, Name: l.names[i].Name, Up: up, Typ: l.elem}
 }
 
 // scopeOf returns the innermost lambda of b.lambdas that gives the name name,
@@ -420,7 +418,7 @@ func (b *binder) lambdaCall(e *ast.Call, f *fn.Func) (plan.Expr, error) {
 			return nil, located(err, e.Args[0].Pos())
 		}
 	}
-	each := eachElement{at: e.Span, list: list, fromInput: inferred(list)}
+	each := eachElement{at: e.Span, list: list}
 	bodies, err := b.bodies(each, lambda)
 	if err != nil {
 		return nil, err
@@ -450,13 +448,11 @@ func isList(t value.Type) bool {
 }
 
 // eachElement is what the lambdas of a call are computed over: the list, which
-// is bound, and the span of the call. fromInput says that the elements are those
-// of a column of the input, or of a part of one (inferred), and comprehension
-// that the call is a list comprehension.
+// is bound, and the span of the call. comprehension says that the call is a
+// list comprehension.
 type eachElement struct {
 	at            diag.Span
 	list          plan.Expr
-	fromInput     bool
 	comprehension bool
 }
 
@@ -464,7 +460,7 @@ type eachElement struct {
 // elements of each.list: the lambda of a call, or the parts of a list
 // comprehension. Each comes back as a plan.Lambda.
 func (b *binder) bodies(each eachElement, lambdas ...*ast.Lambda) ([]*plan.Lambda, error) {
-	scope := &lambdaScope{names: lambdas[0].Params, elem: value.NullType, inferred: each.fromInput, comprehension: each.comprehension}
+	scope := &lambdaScope{names: lambdas[0].Params, elem: value.NullType, comprehension: each.comprehension}
 	if t := each.list.Type(); t.Kind == value.KindList && t.Elem != nil {
 		scope.elem = *t.Elem
 	}
@@ -484,11 +480,19 @@ func (b *binder) bodies(each eachElement, lambdas ...*ast.Lambda) ([]*plan.Lambd
 
 // eachCall binds f, a function that computes lambdas for each element of a
 // list, to each.list and to the lambdas that bodies made.
+//
+// The result keeps the mark of the values of the input that it carries
+// unchanged (value.Type.Inferred), as its type is copied from theirs:
+// list_filter keeps elements of the list, and each element of what
+// list_transform and a list comprehension give is the value of the lambda, such
+// as the element itself, as in [s for s in steps if s.n > 1], or a field of it.
+// A value that the lambda makes, such as coalesce(s.due, '-'), has no mark, and
+// neither has the result of a function without a lambda (call).
 func (b *binder) eachCall(each eachElement, f *fn.Func, lambdas ...*plan.Lambda) (plan.Expr, error) {
 	list := each.list
-	operands := []fn.Operand{{Type: list.Type(), Null: nullConstant(list), Inferred: each.fromInput}}
+	operands := []fn.Operand{{Type: list.Type(), Null: nullConstant(list)}}
 	for _, l := range lambdas {
-		operands = append(operands, fn.Operand{Type: l.Body.Type(), Null: nullConstant(l.Body), Inferred: inferred(l.Body)})
+		operands = append(operands, fn.Operand{Type: l.Body.Type(), Null: nullConstant(l.Body)})
 	}
 	impl, err := f.Bind(operands)
 	if err != nil {
@@ -548,7 +552,7 @@ func (b *binder) comprehension(e *ast.Comprehension) (plan.Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	each := eachElement{at: e.Span, list: list, fromInput: inferred(list), comprehension: true}
+	each := eachElement{at: e.Span, list: list, comprehension: true}
 	result := &ast.Lambda{Span: e.Result.Pos(), Params: e.Params, Body: e.Result}
 	if e.If == nil {
 		bodies, err := b.bodies(each, result)

@@ -1595,14 +1595,14 @@
     "duckdb": "select id, [coalesce(s.due::varchar, '-') for s in steps if s.n > 1] as r from stdin"
   },
   {
-    "name": "comprehension-default-for-a-date-of-a-computed-list",
+    "name": "comprehension-default-for-a-date-of-the-elements-that-a-comprehension-keeps",
     "input": [
       {"id": 1, "steps": [{"due": "2026-12-20", "n": 1}, {"due": null, "n": 2}]},
       {"id": 2, "steps": [{"due": "2026-12-28", "n": 3}]}
     ],
     "sql": "select id, [coalesce(t.due, '-') for t in [s for s in steps if s.n > 1]] as r from stdin",
-    "expect": "same",
-    "error": "conversion"
+    "expect": "differs: D-022",
+    "duckdb": "select id, [coalesce(t.due::varchar, '-') for t in [s for s in steps if s.n > 1]] as r from stdin"
   },
   {
     "name": "comprehension-three-names",

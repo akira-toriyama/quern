@@ -156,7 +156,7 @@ func call(name string, args ...plan.Expr) *plan.Call {
 				operands[i].Type = value.StringLiteralType
 			}
 		case *plan.Column:
-			operands[i].Inferred = true
+			operands[i].Type.Inferred = true
 		}
 	}
 	impl, err := f.Bind(operands)
