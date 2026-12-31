@@ -5619,5 +5619,120 @@
     "sql": "select id from stdin where exists (select distinct max(e::int) from unnest(marks) as s(e))",
     "expect": "same",
     "error": "conversion"
+  },
+  {
+    "name": "a-query-inside-an-item-that-only-an-or-of-the-where-between-reads",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "marks": []
+      },
+      {
+        "id": 4,
+        "w": "n/a",
+        "marks": null
+      },
+      {
+        "id": 5,
+        "w": "40",
+        "marks": [
+          "9"
+        ]
+      }
+    ],
+    "sql": "select id from (select id from (select id, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0 or x > 0) as t where id > 1 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-query-inside-an-item-that-only-a-coalesce-of-the-where-between-reads",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "marks": []
+      },
+      {
+        "id": 4,
+        "w": "n/a",
+        "marks": null
+      },
+      {
+        "id": 5,
+        "w": "40",
+        "marks": [
+          "9"
+        ]
+      }
+    ],
+    "sql": "select count(*) as c from (select id from (select id, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where coalesce(id, x) > 0) as t where id > 1",
+    "expect": "same"
+  },
+  {
+    "name": "a-query-inside-an-item-that-the-where-between-and-the-outer-query-read",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "marks": []
+      },
+      {
+        "id": 4,
+        "w": "n/a",
+        "marks": null
+      },
+      {
+        "id": 5,
+        "w": "40",
+        "marks": [
+          "9"
+        ]
+      }
+    ],
+    "sql": "select id, x from (select id, x from (select id, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0 or x > 0) as t where id > 1 order by id",
+    "expect": "same",
+    "error": "conversion"
   }
 ]
