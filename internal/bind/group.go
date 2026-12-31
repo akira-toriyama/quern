@@ -1,6 +1,7 @@
 package bind
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 
@@ -308,27 +309,53 @@ func (b *binder) placeOf(x plan.Expr) int {
 }
 
 // samePlace reports whether x and y are the same column of a row of the input,
-// or the same field in it. A field of what is null in every row has no key to
-// find, and DuckDB compares its name as the query writes it: size.owner is not
-// size.OWNER there.
+// or the same field in it. DuckDB compares the names of the fields as the query
+// writes them, and the names of the columns in any case: t.owner is the group of
+// `group by T.owner`, and t.OWNER is not, also where both read the key owner.
+// DuckDB makes the two struct_extract(t, 'owner') and struct_extract(t,
+// 'OWNER'), and compares the texts. A field of what is null in every row, which
+// has no key to find, is compared the same way.
 func (b *binder) samePlace(x, y plan.Expr) bool {
+	return b.matchPlace(x, y, func(a, c string) bool { return a == c })
+}
+
+// matchPlace is samePlace with is to compare the names of two fields as the query
+// writes them. Two fields of an object also read the same key: m.K and m.k of
+// the keys k and K are two, also where m holds values of several types.
+func (b *binder) matchPlace(x, y plan.Expr, is func(a, c string) bool) bool {
+	nx, of, _ := b.fieldOf(x)
+	ny, alsoOf, _ := b.fieldOf(y)
 	switch x := x.(type) {
 	case *plan.Column:
 		y, ok := y.(*plan.Column)
 		return ok && x.Index == y.Index
 	case *plan.Field:
 		y, ok := y.(*plan.Field)
-		return ok && x.Index == y.Index && x.Name == y.Name && b.samePlace(x.X, y.X)
+		return ok && x.Index == y.Index && x.Name == y.Name && is(nx.Name, ny.Name) && b.matchPlace(of, alsoOf, is)
 	case *plan.Const:
-		y, ok := y.(*plan.Const)
-		if !ok {
-			return false
-		}
-		fx, isField := b.nullFields[x]
-		fy, alsoField := b.nullFields[y]
-		return isField && alsoField && fx.name == fy.name && b.samePlace(fx.x, fy.x)
+		_, ok := y.(*plan.Const)
+		return ok && of != nil && alsoOf != nil && is(nx.Name, ny.Name) && b.matchPlace(of, alsoOf, is)
 	}
 	return false
+}
+
+// fieldOf returns the name of the field x as the query writes it, and what x is
+// a field of: an object, or what is null in every row. of is nil if x is no
+// field. A field that `*` made has the name of the key, and written is false:
+// the query has no name for it.
+func (b *binder) fieldOf(x plan.Expr) (name ast.Ident, of plan.Expr, written bool) {
+	switch x := x.(type) {
+	case *plan.Field:
+		if name, ok := b.spelled[x]; ok {
+			return name, x.X, true
+		}
+		return ast.Ident{Name: x.Name}, x.X, false
+	case *plan.Const:
+		if f, ok := b.nullFields[x]; ok {
+			return f.name, f.x, true
+		}
+	}
+	return ast.Ident{}, nil, false
 }
 
 // isPlace reports whether x is a column of a row of the input, or a field in it,
@@ -352,20 +379,58 @@ func (b *binder) isPlace(x plan.Expr) bool {
 func (b *binder) partsOf(x plan.Expr) (parts []plan.Expr, nulls int) {
 	parts = []plan.Expr{x}
 	for {
-		var of plan.Expr
-		switch part := parts[len(parts)-1].(type) {
-		case *plan.Field:
-			of = part.X
-		case *plan.Const:
-			if f, ok := b.nullFields[part]; ok {
-				of, nulls = f.x, nulls+1
-			}
-		}
+		part := parts[len(parts)-1]
+		_, of, _ := b.fieldOf(part)
 		if of == nil {
 			return parts, nulls
 		}
+		if _, null := part.(*plan.Const); null {
+			nulls++
+		}
 		parts = append(parts, of)
 	}
+}
+
+// A respelling is the query with a field written as a group of the query that
+// differs from it only in case.
+type respelling struct {
+	sql string
+	// was and is are the field as the query writes it, and as the group does.
+	was, is string
+}
+
+// respelled returns the respelling of the longest of parts, x and what it is a
+// field of, that is a group in another case, or nil if there is none. A field
+// that `*` made has no name in the query to write in another case.
+func (b *binder) respelled(parts []plan.Expr) *respelling {
+	for _, part := range parts {
+		for _, group := range b.agg.groups {
+			if !b.matchPlace(part, group, value.EqualName) {
+				continue
+			}
+			// The names from the last on, so that a change leaves the place of
+			// the ones before it as it is.
+			sql, at := b.sql, part.Pos()
+			for x, y := part, group; ; {
+				nx, of, written := b.fieldOf(x)
+				ny, alsoOf, _ := b.fieldOf(y)
+				if of == nil {
+					break
+				}
+				if nx.Name != ny.Name {
+					if !written {
+						return nil
+					}
+					text := afterDot(ny.Name)
+					sql = rewrite(sql, nx.Span, text)
+					at.Length += len(text) - nx.Span.Length
+				}
+				x, y = of, alsoOf
+			}
+			return &respelling{sql: sql, was: textOf(b.sql, part.Pos()), is: textOf(sql, at)}
+		}
+	}
+	return nil
 }
 
 // ref returns a column that reads group i of a row of the plan.Aggregate.
@@ -413,7 +478,8 @@ func (b *binder) lifted(x plan.Expr, at diag.Span) (plan.Expr, error) {
 	}
 	// The longest part that the query groups by: the whole of it first.
 	found, depth := -1, 0
-	if !g.all || !g.mixes {
+	looked := !g.all || !g.mixes
+	if looked {
 		for depth = range parts {
 			if found = b.placeOf(parts[depth]); found >= 0 {
 				break
@@ -428,7 +494,15 @@ func (b *binder) lifted(x plan.Expr, at diag.Span) (plan.Expr, error) {
 		// where no row is left to group, as in DuckDB.
 		found, depth = g.add(nil, x, col.Name), 0
 	default:
-		return nil, b.ungrouped(col, at)
+		err := b.ungrouped(col, at)
+		if !looked {
+			return nil, err
+		}
+		if r := b.respelled(parts); r != nil {
+			err.Message += fmt.Sprintf(". A field is the same as a group only in the same case: write %s as %s, which the query groups by", r.was, r.is)
+			err = err.WithHint(r.sql)
+		}
+		return nil, err
 	}
 	if nulls > 0 {
 		return x, nil
@@ -456,7 +530,7 @@ func (b *binder) lifted(x plan.Expr, at diag.Span) (plan.Expr, error) {
 // In the list of an unnest of the select list, neither of the usual ways out
 // runs: GROUP BY would open the list after the query groups, and any_value out
 // of an aggregate (unnestCall). The message then offers only what does.
-func (b *binder) ungrouped(col *plan.Column, at diag.Span) error {
+func (b *binder) ungrouped(col *plan.Column, at diag.Span) *diag.Error {
 	g := b.agg
 	name := written(col.Name)
 	switch {
@@ -720,17 +794,25 @@ func (g *grouping) finish(node *plan.Aggregate) {
 }
 
 // same reports whether x and y are written as the same expression: the same
-// operators and functions over the same columns and constants. The names in them
-// need not have the same case, and a column may have its table in front. A run of
-// ANDs or of ORs is the list of its sides (sidesOf).
+// operators and functions over the same columns and constants. The names of
+// columns and functions in them need not have the same case, and a column may
+// have its table in front. The name of a field must be written the same, and it
+// may follow a dot or the column in parentheses: t.owner, (t).owner and
+// stdin.t.owner are the same, and t.OWNER is another (samePlace). A run of ANDs
+// or of ORs is the list of its sides (sidesOf).
 func (b *binder) same(x, y ast.Expr) bool {
 	switch x := x.(type) {
 	case *ast.ColumnRef:
-		y, ok := y.(*ast.ColumnRef)
-		return ok && b.sameRef(x, y)
+		if y, ok := y.(*ast.ColumnRef); ok {
+			return b.sameRef(x, y)
+		}
+		return b.samePath(x, y)
 	case *ast.Field:
-		y, ok := y.(*ast.Field)
-		return ok && value.EqualName(x.Name.Name, y.Name.Name) && b.same(x.X, y.X)
+		if y, ok := y.(*ast.Field); ok {
+			// The name is a text to DuckDB: struct_extract(x, 'name').
+			return x.Name.Name == y.Name.Name && b.same(x.X, y.X)
+		}
+		return b.samePath(x, y)
 	case *ast.Index:
 		y, ok := y.(*ast.Index)
 		return ok && b.same(x.X, y.X) && b.same(x.Index, y.Index)
@@ -800,6 +882,36 @@ func (b *binder) same(x, y ast.Expr) bool {
 // same names to an element and to its place.
 func sameNames(x, y []ast.Ident) bool {
 	return slices.EqualFunc(x, y, func(p, q ast.Ident) bool { return value.EqualName(p.Name, q.Name) })
+}
+
+// samePath reports whether x and y, each a name or a field of one in
+// parentheses, are the same column or field of a row of the input. DuckDB makes
+// both t.owner and (t).owner struct_extract(t, 'owner').
+func (b *binder) samePath(x, y ast.Expr) bool {
+	if !isPath(x) || !isPath(y) {
+		return false
+	}
+	var px, py plan.Expr
+	err := b.perRow(b.within, func() (err error) {
+		if px, err = b.operand(x); err != nil {
+			return err
+		}
+		py, err = b.operand(y)
+		return err
+	})
+	return err == nil && b.samePlace(px, py)
+}
+
+// isPath reports whether e is a name, or a field of one, as (t).owner and
+// (t.x).y are.
+func isPath(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.ColumnRef:
+		return true
+	case *ast.Field:
+		return isPath(e.X)
+	}
+	return false
 }
 
 // sameRef reports whether two names mean the same column or field of a row of
