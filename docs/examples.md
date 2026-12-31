@@ -537,7 +537,7 @@ id	title
 ### Does `in` need parentheses?
 
 Yes. DuckDB takes `lane in 'ready'` for a search inside the text `ready`, which also finds the lane `read`
-([D-033](duckdb-differences.md#d-033-in-needs-a-list-in-parentheses)).
+([D-033](duckdb-differences.md#d-033-in-without-parentheses-needs-a-list)).
 
 ```console
 $ quern "select id from stdin where lane in 'ready'" < pages.json

@@ -47,7 +47,7 @@ A different result is a **change**. Look at those first.
 | [D-030](#d-030-a-group-that-the-pattern-lacks-and-the-options-m-and-n-are-errors) | A group that the pattern lacks, and the options `m` and `n`, are errors | stop | you count the groups of `regexp_extract` wrong, or pass `'m'` to match at every line |
 | [D-031](#d-031-the-json-functions-see-the-keys-of-the-row) | The JSON functions see only the keys that the object of the row has | change | the objects of a column have different keys |
 | [D-032](#d-032-a-json-path-without--is-an-error) | A JSON path without `$` is an error | stop | you write `'owner.name'` for `'$.owner.name'` |
-| [D-033](#d-033-in-needs-a-list-in-parentheses) | `in` needs a list in parentheses | stop | you write `lane in 'ready'` |
+| [D-033](#d-033-in-without-parentheses-needs-a-list) | `in` without parentheses needs a list | stop | you write `lane in 'ready'`, or `'web' in title` for a column of texts |
 | [D-034](#d-034-a-format-that-mixes-up-the-month-and-the-minute-is-an-error) | A format that mixes up the month and the minute is an error | stop | you write `'%Y-%M-%d'` in `strptime` or `strftime` |
 | [D-035](#d-035-where-types-are-mixed-a-number-in-a-list-is-found-by-its-value) | Where types are mixed, a number or a boolean in a list is found by its value, and never stops the query | change, add | you look for `10` in `["a",10.0]`, or for the values of a column that mixes types in `[10]` |
 | [D-036](#d-036-order-by-2-counts-only-the-columns-of-the-result) | `ORDER BY 2` counts only the columns of the result | stop | the number is larger than the number of columns |
@@ -1121,18 +1121,36 @@ DuckDB  [{"n":null}]
 quern   error sql-syntax
 ```
 
-## D-033 `in` needs a list in parentheses
+## D-033 `in` without parentheses needs a list
 
 - Kind: stop
-- Date: 2026-12-23
+- Date: 2026-12-23, and 2026-12-31 for a text of the input and a column that mixes types
 - Reason: without the parentheses, DuckDB looks for the value inside the text. `lane in 'ready'` then also finds `read`
-  and an empty text.
-- It covers a text in the query after `in` and `not in`. To search inside a text, write `contains('ready', lane)`.
+  and an empty text, and `'web' in title` finds `website` and `cobweb`. In a column that mixes types, DuckDB looks
+  inside the text of each value, and inside the JSON text of a list, such as `["web","x"]`. The same `in` should not
+  stop one way beside a text in the query and another way beside a column of texts.
+- After `in` and `not in` without parentheses, quern takes a list, such as `'web' in labels`, and a column that is
+  empty or null in every row ([D-009](#d-009-an-array-or-object-that-is-empty-in-every-row-matches-any-type),
+  [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function)). It stops at a text: a text in the query, a
+  column or an expression of texts, such as `lower(title)` or `n::varchar`, and a value of a column that mixes types
+  ([D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side)). Beside a text in the query, the hint puts
+  the text in parentheses, and `contains('ready', lane)` is the search. Beside any other text, `title = 'web'`
+  compares the whole value, and `contains(title, 'web')` is the search.
 
 ```text
 input   [{"id":"a","lane":"ready"},{"id":"b","lane":"read"},{"id":"c","lane":""}]
 query   select id from stdin where lane in 'ready'
 DuckDB  [{"id":"a"},{"id":"b"},{"id":"c"}]
+quern   error sql-syntax
+
+input   [{"id":1,"title":"web"},{"id":2,"title":"website"},{"id":3,"title":"cobweb"},{"id":4,"title":"cli"}]
+query   select id from stdin where 'web' in title
+DuckDB  [{"id":1},{"id":2},{"id":3}]
+quern   error sql-syntax
+
+input   [{"id":1,"k":["web","x"]},{"id":2,"k":"website"},{"id":3,"k":["cli"]},{"id":4,"k":"web"}]
+query   select id from stdin where 'web' in k
+DuckDB  [{"id":1},{"id":2},{"id":4}]
 quern   error sql-syntax
 ```
 

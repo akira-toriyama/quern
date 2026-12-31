@@ -524,14 +524,14 @@ func (p *parser) in(start int, x ast.Expr, isNot bool) (ast.Expr, error) {
 			return &ast.InText{Span: p.since(start), X: x, Text: text, Not: isNot}, nil
 		}
 		// DuckDB also takes a list or a column of strings here: `'x' in tags`. The
-		// binder knows which of the two it is.
+		// binder knows which of the two it is, and stops at a text (D-033).
 		at := p.since(open.span.Offset)
 		text := p.sql[at.Offset:at.End()]
 		switch right.(type) {
-		case *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Slice, *ast.Call, *ast.Comprehension:
+		case *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Slice, *ast.Call, *ast.Comprehension, *ast.Cast:
 			return &ast.InList{Span: p.since(start), In: in.span, X: x, List: right, Not: isNot}, nil
 		}
-		// No other expression of this package is a list.
+		// No other expression of this package is a list or a text.
 		return nil, cannot(in.span, "read IN without parentheses", "put the value in them").WithHint(p.rewrite(at, "("+text+")"))
 	case p.queryAhead(1):
 		return nil, p.queryInside(0, open.span, "run a query inside a query")
