@@ -7828,5 +7828,31 @@
     "sql": "select id from (select id, cast((select e from unnest(marks) as s(e)) as int) as x from stdin) as a where id > 0 or x > 0 order by id",
     "expect": "same",
     "error": "too-many-rows"
+  },
+  {
+    "name": "a-side-of-a-where-with-a-lambda-below-an-unnest-of-from-stops-in-a-row-that-the-outer-where-drops",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where len(list_filter(more, lambda m: v::int > 0)) >= 0 order by id) where id <> 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-with-a-comprehension-below-an-unnest-of-from-stops-in-a-row-that-the-outer-where-drops",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where len([m for m in more if v::int > 0]) >= 0 order by id) where id <> 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-with-a-lambda-that-reads-an-unnest-of-from-is-tested-with-the-outer-where",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where len(list_filter(more, lambda m: t::int > 0)) >= 0 order by id) where id <> 2",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-a-where-with-any-over-an-unnest-of-from-is-tested-with-the-outer-where",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where v::int::varchar = any(tags) or id > 0 order by id) where id <> 2",
+    "expect": "same"
   }
 ]

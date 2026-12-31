@@ -192,6 +192,11 @@ func (u *unwanted) compile() {
 // with the id 2. Among themselves the sides below are the sides of one AND: an
 // error counts in a row that the others keep.
 //
+// A side with a lambda is such a side too, where the lambda does not read the
+// column either. One with a query inside an expression or with = ANY is not:
+// DuckDB computes those in a place of their own (aheadOf has what counts of a
+// query inside in every row).
+//
 // That is so for the WHERE alone. The sides of HAVING that DuckDB tests before
 // it groups stay above the unnest, with the sides that are asked (measured).
 func belowUnnest(cond plan.Expr, in plan.Node) plan.Expr {
@@ -203,7 +208,7 @@ func belowUnnest(cond plan.Expr, in plan.Node) plan.Expr {
 	var below plan.Expr
 	for _, side := range chain(cond, plan.And) {
 		switch {
-		case !readsOnly(side, func(c *plan.Column) bool { return c.Index != last }):
+		case !readsOnlyIn(side, func(c *plan.Column) bool { return c.Index != last }, true):
 		case below == nil:
 			below = side
 		default:

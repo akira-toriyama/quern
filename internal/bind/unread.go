@@ -120,10 +120,14 @@ func (lv *level) unread(read, listed []bool) {
 // (level.above) is such a place again.
 func (lv *level) listed(list *plan.Project) []bool {
 	out := make([]bool, len(lv.b.scan.Cols))
+	through := make(map[plan.Expr]bool, len(lv.table.through))
+	for _, s := range lv.table.through {
+		through[s] = true
+	}
 	var see func(e plan.Expr) plan.Expr
 	see = func(e plan.Expr) plan.Expr {
 		switch col, ok := e.(*plan.Column); {
-		case slices.Contains(lv.table.through, e):
+		case through[e]:
 		case !ok:
 			rebuilt(e, see)
 		case col.Index < len(out):
