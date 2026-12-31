@@ -1284,6 +1284,74 @@
     "error": "conversion"
   },
   {
+    "name": "and-drops-the-row-in-which-a-query-inside-gives-a-second-row",
+    "input": [{"id": 1, "tags": ["1"]}, {"id": 2, "tags": ["x", "y"]}],
+    "sql": "select id from stdin where (select t from unnest(tags) as t) is not null and '1' = any(tags)",
+    "expect": "differs: D-029",
+    "duckdb": "select id from stdin where (select t from unnest(tags) as t limit 1) is not null and '1' = any(tags)"
+  },
+  {
+    "name": "and-with-any-before-a-query-inside-that-gives-a-second-row",
+    "input": [{"id": 1, "tags": ["1"]}, {"id": 2, "tags": ["x", "y"]}],
+    "sql": "select id from stdin where '1' = any(tags) and (select t from unnest(tags) as t) is not null",
+    "expect": "same"
+  },
+  {
+    "name": "having-drops-the-group-of-a-row-in-which-a-query-inside-gives-a-second-row",
+    "input": [{"id": 1, "tags": ["1"]}, {"id": 2, "tags": ["x", "y"]}],
+    "sql": "select id, count(*) as n from stdin where (select t from unnest(tags) as t) is not null group by id, tags having '1' = any(tags)",
+    "expect": "differs: D-029",
+    "duckdb": "select id, count(*) as n from stdin where (select t from unnest(tags) as t limit 1) is not null group by id, tags having '1' = any(tags)"
+  },
+  {
+    "name": "outer-where-drops-the-row-that-fails-in-the-where-of-a-query-in-from",
+    "input": [{"id": 1, "v": "2026-01-02", "ok": true}, {"id": 2, "v": "web", "ok": false}],
+    "sql": "select id from (select id, ok from stdin where v::date > '2025-01-01') as t where ok::double = 1",
+    "expect": "differs: D-029",
+    "duckdb": "select id from (select id, ok from stdin where try_cast(v as date) > '2025-01-01') as t where ok::double = 1"
+  },
+  {
+    "name": "outer-where-drops-the-row-that-fails-in-the-where-of-a-query-of-with-through-another",
+    "input": [{"id": 1, "v": "2026-01-02", "ok": true}, {"id": 2, "v": "web", "ok": false}],
+    "sql": "with t as (select id, ok from stdin where v::date > '2025-01-01'), u as (select * from t) select id from u where ok::double = 1",
+    "expect": "differs: D-029",
+    "duckdb": "with t as (select id, ok from stdin where try_cast(v as date) > '2025-01-01'), u as (select * from t) select id from u where ok::double = 1"
+  },
+  {
+    "name": "outer-having-on-a-key-drops-the-row-that-fails-in-the-where-of-a-query-in-from",
+    "input": [{"id": 1, "v": "2026-01-02", "ok": true}, {"id": 2, "v": "web", "ok": false}],
+    "sql": "select ok, count(*) as n from (select id, ok from stdin where v::date > '2025-01-01') as t group by ok having ok::double = 1",
+    "expect": "differs: D-029",
+    "duckdb": "select ok, count(*) as n from (select id, ok from stdin where try_cast(v as date) > '2025-01-01') as t group by ok having ok::double = 1"
+  },
+  {
+    "name": "outer-where-on-a-column-beside-the-where-of-a-query-in-from-that-fails",
+    "input": [{"id": 1, "v": "2026-01-02", "ok": true}, {"id": 2, "v": "web", "ok": false}],
+    "sql": "select id from (select id, ok from stdin where v::date > '2025-01-01') as t where ok",
+    "expect": "same"
+  },
+  {
+    "name": "outer-where-with-any-beside-a-side-that-drops-the-row-that-fails-in-the-inner-where",
+    "input": [{"id": 1, "v": "2026-01-02", "ok": true, "tags": ["a"]}, {"id": 2, "v": "web", "ok": false, "tags": ["b"]}],
+    "sql": "select id from (select id, ok, tags from stdin where v::date > '2025-01-01') as t where ok::double = 1 and 'a' = any(tags)",
+    "expect": "differs: D-029",
+    "duckdb": "select id from (select id, ok, tags from stdin where try_cast(v as date) > '2025-01-01') as t where ok::double = 1 and 'a' = any(tags)"
+  },
+  {
+    "name": "outer-where-drops-every-row-before-a-constant-that-fails-in-the-where-of-a-query-of-with",
+    "input": [{"id": 13, "n": "2026-12-13T15:00:00Z"}, {"id": 2, "n": "2026-12-16T17:10:00+09:00"}],
+    "sql": "with ready as not materialized (select strftime(n, '[%Z] %z') as amt from stdin where cast('zz' as date) = date '2026-12-16'), stdin as (select 1 as one from ready where ready.amt = '2026-12-15') select 1 as one from stdin",
+    "expect": "differs: D-029",
+    "duckdb": "with ready as not materialized (select strftime(n, '[%Z] %z') as amt from stdin where try_cast('zz' as date) = date '2026-12-16'), stdin as (select 1 as one from ready where ready.amt = '2026-12-15') select 1 as one from stdin"
+  },
+  {
+    "name": "outer-where-drops-the-row-that-fails-in-the-where-of-a-query-of-with-named-stdin",
+    "input": [{"flag": true, "day": "none"}],
+    "sql": "with stdin as (select stdin.flag as p from stdin where day::date is null), src as (select * from stdin) select 1 as one from src where p::double = '2.5'",
+    "expect": "differs: D-029",
+    "duckdb": "with stdin as (select stdin.flag as p from stdin where try_cast(day as date) is null), src as (select * from stdin) select 1 as one from src where p::double = '2.5'"
+  },
+  {
     "name": "split-part-0",
     "input": [{"title": "fix: tab"}, {"title": "none"}],
     "sql": "select split_part(title, ': ', 0) as s from stdin",
@@ -2449,5 +2517,86 @@
     "sql": "select id, [x.k for x in s] as r from stdin",
     "expect": "differs: D-055",
     "error": "sql-syntax"
+  },
+  {
+    "name": "aggregate-with-a-lambda-inside-a-lambda",
+    "input": [{"g": "a", "tags": ["web", "api"]}, {"g": "a", "tags": ["db"]}, {"g": "b", "tags": []}],
+    "sql": "select list_filter(max(tags), lambda x: 10 != sum(len(list_filter(tags, lambda y: y = 'web')))) as k from stdin",
+    "expect": "differs: D-056",
+    "duckdb": "select list_filter(m, lambda x: 10 != n) as k from (select max(tags) as m, sum(len(list_filter(tags, lambda y: y = 'web'))) as n from stdin) as t"
+  },
+  {
+    "name": "aggregate-with-a-lambda-inside-a-lambda-of-the-same-name",
+    "input": [{"g": "a", "tags": ["web", "api"]}, {"g": "a", "tags": ["db"]}, {"g": "b", "tags": []}],
+    "sql": "select list_filter(max(tags), lambda x: 10 != sum(len(list_filter(tags, lambda x: x = 'web')))) as k from stdin",
+    "expect": "differs: D-056",
+    "duckdb": "select list_filter(m, lambda x: 10 != n) as k from (select max(tags) as m, sum(len(list_filter(tags, lambda x: x = 'web'))) as n from stdin) as t"
+  },
+  {
+    "name": "aggregate-with-a-list-comprehension-inside-one-in-each-group",
+    "input": [{"g": "a", "tags": ["web", "api"]}, {"g": "a", "tags": ["db"]}, {"g": "b", "tags": []}],
+    "sql": "select g, [sum(len([y for y in tags])) for x in max(tags)] as k from stdin group by g order by g",
+    "expect": "differs: D-056",
+    "duckdb": "select g, [n for x in m] as k from (select g, max(tags) as m, sum(len([y for y in tags])) as n from stdin group by g) as t order by g"
+  },
+  {
+    "name": "aggregate-with-a-list-comprehension-inside-one-in-having",
+    "input": [{"g": "a", "tags": ["web", "api"]}, {"g": "a", "tags": ["db"]}, {"g": "b", "tags": []}],
+    "sql": "select g from stdin group by g having len([x for x in max(tags) if sum(len([y for y in tags])) > 1]) > 0",
+    "expect": "differs: D-056",
+    "duckdb": "select g from (select g, max(tags) as m, sum(len([y for y in tags])) as n from stdin group by g) as t where len([x for x in m if n > 1]) > 0"
+  },
+  {
+    "name": "aggregate-with-a-list-comprehension-inside-one-in-order-by",
+    "input": [{"g": "a", "tags": ["web", "api"]}, {"g": "a", "tags": ["db"]}, {"g": "b", "tags": []}],
+    "sql": "select g from stdin group by g order by len([x for x in max(tags) if sum(len([y for y in tags])) > 1]) desc, g",
+    "expect": "differs: D-056",
+    "duckdb": "select g from (select g, max(tags) as m, sum(len([y for y in tags])) as n from stdin group by g) as t order by len([x for x in m if n > 1]) desc, g"
+  },
+  {
+    "name": "aggregate-with-a-list-comprehension-that-one-reads-by-an-alias",
+    "input": [{"g": "a", "tags": ["web", "api"]}, {"g": "a", "tags": ["db"]}, {"g": "b", "tags": []}],
+    "sql": "select sum(len([y for y in tags])) as n, [n for x in max(tags)] as k from stdin",
+    "expect": "differs: D-056",
+    "duckdb": "select n, [n for x in m] as k from (select max(tags) as m, sum(len([y for y in tags])) as n from stdin) as t"
+  },
+  {
+    "name": "aggregate-with-a-list-comprehension-in-its-filter-inside-a-lambda",
+    "input": [{"g": "a", "tags": ["web", "api"]}, {"g": "a", "tags": ["db"]}, {"g": "b", "tags": []}],
+    "sql": "select list_transform(max(tags), lambda x: count(*) filter (where len([y for y in tags]) > 1)) as k from stdin",
+    "expect": "differs: D-056",
+    "duckdb": "select list_transform(m, lambda x: c) as k from (select max(tags) as m, count(*) filter (where len([y for y in tags]) > 1) as c from stdin) as t"
+  },
+  {
+    "name": "aggregate-with-a-list-comprehension-in-its-order-inside-a-lambda",
+    "input": [{"g": "a", "tags": ["web", "api"]}, {"g": "a", "tags": ["db"]}, {"g": "b", "tags": []}],
+    "sql": "select list_transform(max(tags), lambda x: string_agg(g, ',' order by len([y for y in tags]), g)) as k from stdin",
+    "expect": "differs: D-056",
+    "duckdb": "select list_transform(m, lambda x: s) as k from (select max(tags) as m, string_agg(g, ',' order by len([y for y in tags]), g) as s from stdin) as t"
+  },
+  {
+    "name": "aggregate-without-a-lambda-inside-a-list-comprehension",
+    "input": [{"g": "a", "tags": ["web", "api"]}, {"g": "a", "tags": ["db"]}, {"g": "b", "tags": []}],
+    "sql": "select g, [sum(len(tags)) for x in max(tags)] as k from stdin group by g order by g",
+    "expect": "same"
+  },
+  {
+    "name": "aggregate-with-a-list-comprehension-in-the-list-of-a-lambda",
+    "input": [{"g": "a", "tags": ["web", "api"]}, {"g": "a", "tags": ["db"]}, {"g": "b", "tags": []}],
+    "sql": "select list_filter(list(len([y for y in tags])), lambda x: x > 1) as k from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "aggregate-of-the-element-of-a-lambda",
+    "input": [{"g": "a", "tags": ["web", "api"]}, {"g": "a", "tags": ["db"]}, {"g": "b", "tags": []}],
+    "sql": "select list_transform(max(tags), lambda x: sum(len(x))) as k from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "aggregate-of-a-query-in-from-read-inside-a-list-comprehension",
+    "input": [{"g": "a", "tags": ["web", "api"]}, {"g": "a", "tags": ["db"]}, {"g": "b", "tags": []}],
+    "sql": "select g, [n for x in m] as k from (select g, max(tags) as m, sum(len([y for y in tags])) as n from stdin group by g) as t order by g",
+    "expect": "same"
   }
 ]

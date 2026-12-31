@@ -28,8 +28,9 @@ type Plan struct {
 	// oracle.Zone. The engine has to run quern in the same one.
 	Zone string
 	// Rules says that Run prints each case at which only one of the two stopped to
-	// convert and that listedStop counts as a listed difference, with the rule that
-	// counted it, and counts these cases by the rule.
+	// convert and that listedStop counts as a listed difference, and each that
+	// DuckDB refused as listedRefusal lets it, with the rule that counted it, and
+	// counts these cases by the rule.
 	Rules bool
 }
 
@@ -43,13 +44,14 @@ type Report struct {
 	// failed, and the queries of a list that are CutTies, by what is wrong. Stops
 	// counts the cases at which only one of the two stopped to convert and that did
 	// not fail: by the listed difference, or by the form of the conversion where
-	// quern alone stopped.
+	// quern alone stopped. It counts by the listed difference too the cases that
+	// DuckDB refused as one lets it.
 	Kinds, Problems, Stops map[string]int
 	// Planted counts the cases with a conversion that fails where neither of the
 	// two has to compute it, by its form and by which of the two stopped.
 	Planted map[string]int
 	// Rules counts the cases of Ruled by the listed difference and the rule of
-	// listedStop that counted it.
+	// listedStop or of listedRefusal that counted it.
 	Rules map[string]int
 	// Partitions is how many cases Partition ran on, Warnings how many warnings
 	// Dropped checked, and Unnests how many Unnested checked.
@@ -61,7 +63,7 @@ type Report struct {
 	// list that are CutTies, in the order of their numbers, and Stopped the first
 	// that stop in quern alone. Ruled describes, if Plan.Rules is set, every case
 	// at which only one of the two stopped to convert and that a listed difference
-	// lets stop.
+	// lets stop, and every case that DuckDB refused as one lets it.
 	Failures, Stopped, Ruled []string
 
 	// list says that the queries came from a list, which has no Partition and no
@@ -243,8 +245,8 @@ func (r *Report) add(other *Report) {
 }
 
 // check returns what it counted, the cases that failed, those that stop in quern
-// alone, and those at which only one of the two stops to convert where a listed
-// difference lets it.
+// alone, and those at which only one of the two stops to convert, or which
+// DuckDB refuses, where a listed difference lets it.
 func check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case) (_ *Report, failures, stopped, ruled []failure, _ error) {
 	verdicts, err := Check(ctx, db, engine, cases)
 	if err != nil {
@@ -278,7 +280,12 @@ func check(ctx context.Context, db *oracle.DuckDB, engine Engine, cases []*Case)
 		if v.Stop != "" {
 			report.Stops["listed as "+v.Stop]++
 			ruled = append(ruled, failure{c: c, verdict: v})
-			continue
+			// The checks below need quern alone, and are all that checks a query
+			// that DuckDB refuses. Where one of the two stopped to convert, a
+			// part of the query may stop quern.
+			if !v.Refused {
+				continue
+			}
 		}
 		problem, ran := Partition(engine, c)
 		if ran {
@@ -335,17 +342,23 @@ func (f failure) describeStop(engine Engine) string {
 	return fmt.Sprintf("case %d of seed %d: %s at %s: %s\n  sql    %s\n  input  %s\n", c.Index, c.Seed, f.verdict.Class, c.Failing(), said, c.SQL(), c.Input())
 }
 
-// describeRule says which of the two alone stopped to convert, the listed
-// difference that lets it and the rule of listedStop that found that, and how to
-// repeat it. quern has the kind of its error if it stopped.
+// describeRule says which of the two alone stopped to convert, or that DuckDB
+// refused the query, the listed difference that lets it and the rule of
+// listedStop or of listedRefusal that found that, and how to repeat it. quern
+// has the kind of its error if it stopped.
 func (f failure) describeRule() string {
 	c, v := f.c, f.verdict
-	who := "DuckDB"
-	if v.Kind != "" {
-		who = "quern"
+	did := "DuckDB alone stops: " + c.Failing()
+	switch {
+	case v.Refused && v.Kind != "":
+		did = "DuckDB refuses the query, and quern stops: " + c.Failing()
+	case v.Refused:
+		did = "DuckDB refuses the query"
+	case v.Kind != "":
+		did = "quern alone stops: " + c.Failing()
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "case %d of seed %d: listed as %s by %s, %s alone stops: %s\n  sql    %s\n", c.Index, c.Seed, v.Stop, v.Rule, who, c.Failing(), c.SQL())
+	fmt.Fprintf(&b, "case %d of seed %d: listed as %s by %s, %s\n  sql    %s\n", c.Index, c.Seed, v.Stop, v.Rule, did, c.SQL())
 	if sql := c.DuckDB(); sql != c.SQL() {
 		fmt.Fprintf(&b, "  duckdb %s\n", sql)
 	}

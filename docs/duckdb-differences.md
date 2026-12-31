@@ -43,7 +43,7 @@ A different result is a **change**. Look at those first.
 | [D-026](#d-026---json-stops-at-two-columns-of-one-name) | `--json` stops at two columns of one name | stop | you select `before.value, after.value` |
 | [D-027](#d-027-null-is-n-in-tsv) | NULL is `\N` in TSV | change | a result has a NULL |
 | [D-028](#d-028-one-object-may-be-larger-than-16-mib) | One object may be larger than 16 MiB, and the used values may take 1.5 GB of memory | add, stop | the input is large |
-| [D-029](#d-029-an-error-in-one-side-of-and-counts-only-if-the-other-side-keeps-the-row) | An error in one side of `AND` counts only if the other side keeps the row | add, stop | one side of an `AND` in `WHERE` or `HAVING` cannot be computed for a row or a group that the other side drops |
+| [D-029](#d-029-an-error-in-one-side-of-and-counts-only-if-the-other-side-keeps-the-row) | An error in one side of `AND` counts only if the other side keeps the row | add, stop | one side of an `AND` in `WHERE` or `HAVING` cannot be computed for a row or a group that the other side drops, also where the other side is in the `WHERE` of a query around a query in `from` or of `with` |
 | [D-030](#d-030-a-group-that-the-pattern-lacks-and-the-options-m-and-n-are-errors) | A group that the pattern lacks, and the options `m` and `n`, are errors | stop | you count the groups of `regexp_extract` wrong, or pass `'m'` to match at every line |
 | [D-031](#d-031-the-json-functions-see-the-keys-of-the-row) | The JSON functions see only the keys that the object of the row has | change | the objects of a column have different keys |
 | [D-032](#d-032-a-json-path-without--is-an-error) | A JSON path without `$` is an error | stop | you write `'owner.name'` for `'$.owner.name'` |
@@ -70,6 +70,7 @@ A different result is a **change**. Look at those first.
 | [D-053](#d-053-strftime-with-the-format-first-is-an-error-for-a-timestamptz) | `strftime` with the format first is an error for a `TIMESTAMPTZ` | stop | you write `strftime('%H:%M', at)` for a time with an offset |
 | [D-054](#d-054-date_trunc-to-the-hour-is-never-after-the-time) | `date_trunc` to the hour is never after the time | change | the clocks go back, such as from 02:00 to 01:00, and you cut a time in the first of the two hours to the hour |
 | [D-055](#d-055-a-parameter-of-a-lambda-with-the-name-of-a-column-is-an-error-before-a-dot) | A parameter of a lambda with the name of a column is an error before a dot | stop | you write `lambda x: x.k`, and the query has a column `x` or reads `from stdin as x` |
+| [D-056](#d-056-an-aggregate-with-a-lambda-in-it-runs-inside-another-lambda) | An aggregate with a lambda in it runs inside another lambda | add | you write `[sum(len([y for y in tags])) for x in max(tags)]` |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -90,9 +91,9 @@ the stronger the reason has to be:
 ## The examples
 
 The quern lines are what `quern --json` prints, measured on 2026-12-24, 2026-12-26, 2026-12-27, 2026-12-28,
-2026-12-29 and 2026-12-31. For a query that quern does not run yet, the line follows from the rules instead, and quern
-stops with `unsupported-syntax`. The examples of D-002, D-003 and D-004 follow from the rules too: they need
-[`--schema`](design.md#schema), which is not in this version.
+2026-12-29, 2026-12-31 and 2027-01-01. For a query that quern does not run yet, the line follows from the rules
+instead, and quern stops with `unsupported-syntax`. The examples of D-002, D-003 and D-004 follow from the rules too:
+they need [`--schema`](design.md#schema), which is not in this version.
 
 Each entry has cases in `testdata/parity/`, which the comparison tests check as soon as quern runs the query. The
 exceptions are D-025, D-026, D-027 and D-028: the tests compare values, read quern's TSV and keep their inputs in the
@@ -105,8 +106,8 @@ The type of a column is compared as well, for the inputs in `testdata/infer/`. A
 this page.
 
 The DuckDB lines are the output of DuckDB 2.0.1, measured on 2026-12-23, 2026-12-24, 2026-12-26, 2026-12-27,
-2026-12-28, 2026-12-29 and 2026-12-31 in the time zone `Asia/Tokyo`, or in the one that the entry names, without its
-line breaks. Both sides are shown as
+2026-12-28, 2026-12-29, 2026-12-31 and 2027-01-01 in the time zone `Asia/Tokyo`, or in the one that the entry names,
+without its line breaks or the stack trace of an internal error. Both sides are shown as
 JSON, and `…` stands for rows left out. An `input` that starts with `$` is a command that prints the input. With the
 input in `input.json`, this runs an example on DuckDB. The header of [`scripts/duckdb.sh`](../scripts/duckdb.sh)
 explains the options:
@@ -1012,13 +1013,33 @@ quern   [{"total":1}]
 ## D-029 An error in one side of `AND` counts only if the other side keeps the row
 
 - Kind: add, stop
-- Date: 2026-12-23, 2026-12-27 for `HAVING`, and 2026-12-28 for an `AND` that `HAVING` reads by an alias
+- Date: 2026-12-23, 2026-12-27 for `HAVING`, 2026-12-28 for an `AND` that `HAVING` reads by an alias, and 2026-12-31
+  for a side of the query around a query in `from` or of `with`, and for a second row of a query in the place of a
+  value
 - Reason: one side of an `AND` often says which rows the other side can read, as in
   `kind = 'day' and v::date > '2026-01-01'`. DuckDB runs such a query for some forms of the other side and stops for
   others, in either order of the two sides. With the input below it runs if the other side is `id = 1`,
   `len(tags) > 0` or `list_contains(tags, 'a')`, and stops if it is `'a' = any(tags)`.
 - In `WHERE`, a conversion that fails in one side of an `AND` stops the query only for a row for which the other side is
   true. A row for which the other side is false or NULL is dropped, in either order of the two sides.
+- A query in the place of a value that gives a second row counts as a conversion that fails: it stops the query only
+  for a row that the other sides keep. With the second input below, DuckDB runs the query if the other side is
+  `id = 1`, `len(tags) = 1` or `list_contains(tags, '1')`, or if `'1' = any(tags)` is written first. It stops if
+  `'1' = any(tags)` or an `exists (…)` over the tags is written after the query in the place of a value.
+- The `WHERE` of a query in `from` or of `with` has one more side for each side of the `WHERE` around it that quern
+  tests in that query, also through the queries between the two. Those are the sides that
+  [cannot fail by their form](limits.md#a-query-in-a-query), and the sides of the outer `HAVING` that the rule for
+  `HAVING` below puts beside its `WHERE`. So a conversion that fails in the inner `WHERE` stops the query only for a
+  row that these sides keep. DuckDB takes them into the inner query too, and tests them with the inner `WHERE` in its
+  own order: with the third input below, it runs if the outer side is `ok` or `id = 1`, and stops if it is
+  `ok::double = 1`.
+- A side that reads a column does not come into a query from above its `LIMIT` or `OFFSET`, nor from above a select
+  list or an `ORDER BY` with a query inside an expression. None goes on into the query that a query with an `unnest`
+  in `from`, or with a query inside an expression in its `WHERE`, reads. Beside `= any` in a `WHERE`, only the sides
+  of that `WHERE` go on. A side with `= any`, with a query inside an expression or with a lambda stays where it is.
+  The sides that come into the inner `WHERE` do not count there either if it has both `= any` and a query inside an
+  expression, or a query inside an expression in another side of its `AND` than the conversion, as in
+  `where v::date > '2025-01-01' and exists (…)`. Both stop in these forms.
 - In `HAVING`, the whole of it or a side of an `AND` at its top that reads only what the query groups by is one more
   side of the `AND` of `WHERE`, on the rows. quern tests the other sides on each group one after another, first those
   that are no comparison and then the comparisons, each in the order in which they are written, and the first side
@@ -1053,6 +1074,28 @@ quern   []
 query   select id, max(v)::date > '2000-01-01' and id = 1 as ok from stdin group by id having ok
 DuckDB  [{"id":1,"ok":true}]
 quern   error conversion
+
+input   [{"id":1,"tags":["1"]},{"id":2,"tags":["x","y"]}]
+query   select id from stdin where (select t from unnest(tags) as t) is not null and '1' = any(tags)
+DuckDB  Invalid Input Error: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+quern   [{"id":1}]
+query   select id from stdin where '1' = any(tags) and (select t from unnest(tags) as t) is not null
+DuckDB  [{"id":1}]
+quern   [{"id":1}]
+
+input   [{"id":1,"v":"2026-01-02","ok":true},{"id":2,"v":"web","ok":false}]
+query   select id from (select id, ok from stdin where v::date > '2025-01-01') as t where ok::double = 1
+DuckDB  Conversion Error: invalid date field format: "web", expected format is (YYYY-MM-DD) when casting from source column v
+quern   [{"id":1}]
+query   with t as (select id, ok from stdin where v::date > '2025-01-01'), u as (select * from t) select id from u where ok::double = 1
+DuckDB  Conversion Error: invalid date field format: "web", expected format is (YYYY-MM-DD) when casting from source column v
+quern   [{"id":1}]
+query   select ok, count(*) as n from (select id, ok from stdin where v::date > '2025-01-01') as t group by ok having ok::double = 1
+DuckDB  Conversion Error: invalid date field format: "web", expected format is (YYYY-MM-DD) when casting from source column v
+quern   [{"ok":true,"n":1}]
+query   select id from (select id, ok from stdin where v::date > '2025-01-01') as t where ok
+DuckDB  [{"id":1}]
+quern   [{"id":1}]
 ```
 
 ## D-030 A group that the pattern lacks, and the options `m` and `n`, are errors
@@ -1906,4 +1949,44 @@ quern   error sql-syntax
 query   select list_transform(any_value(tags), lambda x1: max(x.a)) as k from stdin
 DuckDB  [{"k":[2,2]}]
 quern   [{"k":[2,2]}]
+```
+
+## D-056 An aggregate with a lambda in it runs inside another lambda
+
+- Kind: add
+- Date: 2026-12-31
+- Reason: DuckDB runs an aggregate in the body of a lambda, as `lambda x: count(*)`: it computes the aggregate over the
+  rows of the group, and the lambda reads its value for each element. Where that aggregate has a lambda or a list
+  comprehension in it, DuckDB stops with an internal error. That is a defect and no rule of SQL: a stop there would
+  follow no rule that quern could explain, and the query has one natural answer.
+- quern computes the aggregate over the rows of the group first, as outside a lambda, and the body reads its value. So
+  the query gives what DuckDB gives if the aggregate is computed in a query in `from`, as in the last example.
+- It applies to a lambda and a list comprehension around the aggregate, and to either of them in its argument, in its
+  `FILTER` or in its `ORDER BY`, whatever names the two give their elements. It applies in the select list, in
+  `HAVING` and in `ORDER BY`, with and without `GROUP BY`, and where the body reads the aggregate by the alias of an
+  item. DuckDB stops in all of these (measured).
+- Where the aggregate has no lambda in it, as `lambda x: max(len(tags))`, and where it stands in the list that the
+  lambda reads, as `list_filter(list(len([y for y in tags])), lambda x: x > 1)`, DuckDB runs the query, and quern gives
+  its result. An aggregate that reads the element, as `lambda x: sum(len(x))`, is an error in both.
+
+```text
+input   [{"g":"a","tags":["web","api"]},{"g":"a","tags":["db"]},{"g":"b","tags":[]}]
+query   select list_filter(max(tags), lambda x: 10 != sum(len(list_filter(tags, lambda y: y = 'web')))) as k from stdin
+DuckDB  INTERNAL Error: BoundReferenceExpression should not be used here yet!
+quern   [{"k":["web","api"]}]
+query   select g, [sum(len([y for y in tags])) for x in max(tags)] as k from stdin group by g order by g
+DuckDB  INTERNAL Error: BoundReferenceExpression should not be used here yet!
+quern   [{"g":"a","k":[3,3]},{"g":"b","k":[]}]
+query   select g from stdin group by g having len([x for x in max(tags) if sum(len([y for y in tags])) > 1]) > 0
+DuckDB  INTERNAL Error: BoundReferenceExpression should not be used here yet!
+quern   [{"g":"a"}]
+query   select sum(len([y for y in tags])) as n, [n for x in max(tags)] as k from stdin
+DuckDB  INTERNAL Error: BoundReferenceExpression should not be used here yet!
+quern   [{"n":3,"k":[3,3]}]
+query   select g, [sum(len(tags)) for x in max(tags)] as k from stdin group by g order by g
+DuckDB  [{"g":"a","k":[3,3]},{"g":"b","k":[]}]
+quern   [{"g":"a","k":[3,3]},{"g":"b","k":[]}]
+query   select g, [n for x in m] as k from (select g, max(tags) as m, sum(len([y for y in tags])) as n from stdin group by g) as t order by g
+DuckDB  [{"g":"a","k":[3,3]},{"g":"b","k":[]}]
+quern   [{"g":"a","k":[3,3]},{"g":"b","k":[]}]
 ```

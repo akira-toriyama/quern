@@ -97,7 +97,10 @@ func (c *Case) Failing() string {
 //     the select list counts if the WHERE names its alias, so any AND in the query
 //     does here. So does an AND of HAVING, and HAVING beside a WHERE
 //     (andInHaving), and an AND in a query in FROM or of WITH that has a WHERE,
-//     also in a query in the FROM of such a query (innerAnd).
+//     also in a query in the FROM of such a query (innerAnd). So does a WHERE of
+//     such a query with the conversion, beside a side of the WHERE or of the
+//     HAVING of a query around it that DuckDB tests in that query, as one more
+//     side of the AND of its WHERE (sideIntoInner).
 //   - D-009 or D-010, only DuckDB: the conversion is in a side of WHERE that reads
 //     no column, beside a query inside an expression that DuckDB is given as
 //     unnest([]) and that reads no column of the row (whereBesideTheEmpty).
@@ -156,6 +159,8 @@ func (c *Case) listedStop(quern bool) (diff, rule string) {
 		return "D-029", "andText"
 	case !quern && c.innerAnd():
 		return "D-029", "innerAnd"
+	case !quern && q.sideIntoInner():
+		return "D-029", "sideIntoInner"
 	case !quern && q.andInHaving():
 		return "D-029", "andInHaving"
 	case !quern && q.whereBesideTheEmpty() != "":
@@ -187,6 +192,40 @@ func (c *Case) listedStop(quern bool) (diff, rule string) {
 	}
 	return "", ""
 }
+
+// refusal is a listed difference by which DuckDB refuses a query that quern
+// runs: DuckDB has no answer to compare that of quern with.
+type refusal struct {
+	// diff is the id of the difference, and rule the name of the check that found
+	// its form in the query, which -rules of the program prints as it prints a
+	// rule of listedStop.
+	diff, rule string
+	// says is a part of the error of DuckDB.
+	says string
+}
+
+// listedRefusal returns the difference of docs/duckdb-differences.md by which
+// DuckDB refuses the query and quern runs it, or nil. A query of WITH that no
+// query reads counts for none: neither computes it.
+//
+//   - D-056: the body of a lambda or a list comprehension holds an aggregate
+//     with another one in it (foldOfAPickInAPick). DuckDB 2.0.1 stops with an
+//     internal error, and quern computes the aggregate over the rows of the
+//     group, as outside the body.
+func (c *Case) listedRefusal() *refusal {
+	if c.query.computed().foldsAPickInAPick() {
+		return &refusal{diff: "D-056", rule: "foldOfAPickInAPick", says: refusals["D-056"]}
+	}
+	return nil
+}
+
+// refusals has, for each listed difference by which DuckDB 2.0.1 refuses a query
+// that quern runs, a part of the error of DuckDB. An expect of a list names one
+// of them where DuckDB refuses the query so.
+//
+// D-056 is "INTERNAL Error: BoundReferenceExpression should not be used here
+// yet!".
+var refusals = map[string]string{"D-056": "BoundReferenceExpression should not be used here yet"}
 
 // andInHaving reports that HAVING is an AND at its top, which quern splits into
 // sides, or that a side of HAVING reads keys of GROUP BY beside a WHERE. quern
@@ -633,6 +672,70 @@ func (c *Case) innerAnd() bool {
 	return slices.ContainsFunc(c.query.computed().allInner(), func(q *query) bool {
 		return q.where != nil && strings.Contains(strings.ToLower(c.write(q, false)), " and ")
 	})
+}
+
+// sideIntoInner reports that a conversion fails in the WHERE of a query in FROM
+// or of WITH, and that a side of the WHERE of a query around it, or a side of
+// its HAVING that reads keys of GROUP BY alone, comes into that inner query.
+// DuckDB 2.0.1 takes such a side into the query that the WHERE reads the rows
+// of, also through the queries between the two, and there it is one more side
+// of the AND of the inner WHERE, which DuckDB tests in its own order. quern
+// tests first the sides that it takes into the inner query, and leaves out a
+// row that they drop (D-029). So `select id from (select id, ok from stdin where
+// v::date > '2025-01-01') as t where ok::double = 1` stops DuckDB alone at a row
+// whose v is no date and whose ok is false, and so does `having ok::double = 1`
+// after `group by ok` (measured).
+//
+// The rule follows what was measured, and not all of it: quern takes in the
+// sides that cannot fail by their form, and stops beside any other, where
+// DuckDB may run the query. The rule does not ask which of the two a side is,
+// because it counts only where DuckDB alone stops. It leaves out the forms in
+// which both were measured to stop, so a stop of DuckDB alone is "to fix"
+// there:
+//
+//   - A side with `= any`, with a query inside an expression or with a lambda
+//     stays where it is. So does a side of HAVING in a query that groups by an
+//     unnest of the select list.
+//   - No side comes into a query from above its LIMIT or OFFSET, nor from above
+//     a select list or an ORDER BY with a query inside an expression.
+//   - A query with an unnest in its FROM, or with a query inside an expression
+//     in its WHERE, lets none into the query that it reads. One with `= any` in
+//     its WHERE lets the sides of that WHERE through, and not those of the
+//     queries around it.
+//   - A WHERE with both `= any` and a query inside an expression is asked none.
+//
+// Both stop too where a query inside an expression is in another side of the
+// AND of the inner WHERE than the conversion, as `v::date > '2025-01-01' and
+// exists (…)` (measured). The rule does not leave that out: the AND is in the
+// text of the query, so innerAnd counts a stop of DuckDB alone there before
+// this rule is asked.
+func (q *query) sideIntoInner() bool {
+	inside := func(n *node) bool { return !n.all(func(n *node) bool { return n.subquery == nil }) }
+	plain := func(side *node) bool {
+		return !side.asks() && side.all(func(n *node) bool { return n.picks == nil })
+	}
+	// comes says that a side of a query above comes into at.
+	comes := false
+	for at := q; at != nil; at = at.source.readOrNil() {
+		if at.limit != "" || at.offset != "" ||
+			slices.ContainsFunc(at.items, func(it item) bool { return !it.star && inside(it.expr) }) ||
+			slices.ContainsFunc(at.order, func(o order) bool { return inside(o.expr) }) {
+			comes = false
+		}
+		both := inside(at.where) && !at.where.all(func(n *node) bool { return !strings.Contains(n.form, "= any(") })
+		if comes && !both && !at.through(at.where, func(n *node) bool { return n.fails == "" }) {
+			return true
+		}
+		switch {
+		case len(at.from) > 0 || inside(at.where):
+			comes = false
+		default:
+			opened := slices.ContainsFunc(at.group, func(k groupKey) bool { return k.expr.opened() })
+			comes = comes && !at.where.asks() || slices.ContainsFunc(sides(at.where), plain) ||
+				!opened && slices.ContainsFunc(sides(at.having), func(side *node) bool { return plain(side) && at.readsKeysAlone(side) })
+		}
+	}
+	return false
 }
 
 // failures are the forms of all the conversions in the query that fail.

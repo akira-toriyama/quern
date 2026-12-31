@@ -148,13 +148,15 @@ func TestReadQueries_Refuses(t *testing.T) {
 
 // A query of a list is judged as a case of New with the same parts: a listed
 // difference, an error that quern has to stop with and the one that lets DuckDB
-// run it, and the order of the rows. Each of the two may stop to convert.
+// run it, and the order of the rows. Each of the two may stop to convert, and
+// DuckDB may refuse a query whose expect names a difference of refusals.
 func TestQuery_Expect(t *testing.T) {
 	right := &oracle.Result{Columns: []oracle.Column{{Name: "id", Type: "BIGINT"}}}
 	for _, n := range []string{"1", "2"} {
 		right.Rows = append(right.Rows, []jsontext.Value{jsontext.Value(n)})
 	}
 	converts := &oracle.Result{Err: "Conversion Error: invalid date field format"}
+	internal := &oracle.Result{Err: "INTERNAL Error: BoundReferenceExpression should not be used here yet!"}
 	for _, c := range []struct {
 		name  string
 		q     Query
@@ -174,6 +176,12 @@ func TestQuery_Expect(t *testing.T) {
 		{"only DuckDB stops to convert, as D-029 lets it", Query{SQL: "select id from stdin", differs: "D-029"}, converts, result("1", "2"), Listed},
 		{"only quern stops to convert, and D-029 lets DuckDB stop", Query{SQL: "select id from stdin", differs: "D-029"}, right, stop("conversion"), QuernStops},
 		{"both stop to convert", Query{SQL: "select id from stdin"}, converts, stop("conversion"), Same},
+		{"DuckDB refuses the query, as D-056 lets it", Query{SQL: "select id from stdin", differs: "D-056"}, internal, result("1", "2"), Listed},
+		{"DuckDB refuses the query, as D-056 lets it, and quern stops", Query{SQL: "select id from stdin", differs: "D-056"}, internal, stop("sql-syntax"), ToFix},
+		{"DuckDB refuses the query for another reason than D-056 has", Query{SQL: "select id from stdin", differs: "D-056"}, &oracle.Result{Err: "Binder Error: no"}, result("1", "2"), Mistake},
+		{"DuckDB refuses the query, and no difference lets it", Query{SQL: "select id from stdin"}, internal, result("1", "2"), Mistake},
+		{"DuckDB refuses the query, and D-029 lets it stop to convert", Query{SQL: "select id from stdin", differs: "D-029"}, internal, result("1", "2"), Mistake},
+		{"DuckDB runs the SQL that has the result of D-056", Query{SQL: "select id from stdin", differs: "D-056", DuckDB: "select id from (select id from stdin) as t"}, right, result("1", "2"), Listed},
 	} {
 		if v := judge(c.q.expect(), c.right, c.got); v.Class != c.want {
 			t.Errorf("%s: %s (%s), want %s", c.name, v.Class, v.Problem, c.want)

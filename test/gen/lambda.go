@@ -137,7 +137,7 @@ func (g *maker) picked() (operand, bool, bool) {
 	own := len(scope)
 	if chance(g.r, 0.5) {
 		for _, o := range g.scope {
-			if !o.node.alias && !o.node.foldsAPick() {
+			if !o.node.alias && !o.node.foldsALambdaOfDuckDB() {
 				scope = append(scope, o)
 			}
 		}
@@ -206,14 +206,38 @@ func (g *maker) picked() (operand, bool, bool) {
 }
 
 // foldsAPick reports that n has an aggregate with a lambda or a list
-// comprehension in it, in the SQL of quern or in that of DuckDB. DuckDB 2.0.1
-// stops at such an aggregate inside another pick, whatever names they give:
-// "INTERNAL Error: BoundReferenceExpression should not be used here yet!", and
-// quern runs it.
+// comprehension in it: in its argument, its ORDER BY or its FILTER. DuckDB 2.0.1
+// stops at such an aggregate in the body of another pick, whatever names they
+// give, and quern runs it (D-056, foldOfAPickInAPick).
 func (n *node) foldsAPick() bool {
 	return !n.all(func(m *node) bool {
-		return !m.folds || m.all(func(k *node) bool { return k.picks == nil && !strings.Contains(k.duck, "lambda ") })
+		return !m.folds || m.all(func(k *node) bool { return k.picks == nil })
 	})
+}
+
+// foldsALambdaOfDuckDB reports that n has an aggregate with a lambda in it that
+// only the SQL for DuckDB has, as `list_transform(l, lambda e: null)` for a list
+// that is empty in every row (D-009). In the body of a pick, DuckDB 2.0.1 stops
+// at it as at an aggregate with a pick (foldsAPick), so that SQL would not have
+// the result of quern, whose SQL has no such aggregate.
+func (n *node) foldsALambdaOfDuckDB() bool {
+	return !n.all(func(m *node) bool {
+		return !m.folds || m.all(func(k *node) bool { return !strings.Contains(k.duck, "lambda ") })
+	})
+}
+
+// foldsAPickInAPick reports that the body of a lambda or a list comprehension
+// in q, or in a query inside it, holds an aggregate with another one in it
+// (foldsAPick). The list of a pick is outside its body: DuckDB runs
+// `list_filter(list(len([y for y in tags])), lambda x: x > 1)`.
+func (q *query) foldsAPickInAPick() bool {
+	found := false
+	q.each(func(n *node) bool {
+		// The first operand is the list.
+		found = found || n.picks != nil && slices.ContainsFunc(n.kids[1:], (*node).foldsAPick)
+		return !found
+	})
+	return found
 }
 
 // aliasesAPick reports that n reads the alias of an item with a lambda or a list

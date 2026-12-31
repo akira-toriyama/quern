@@ -491,6 +491,7 @@ func keysInOrder(keys []ast.OrderItem, at []int, a, b []jsontext.Value) bool {
 
 // With Rules, Run prints each case at which one of the two alone stops to convert
 // where a listed difference lets it, with the rule of listedStop that found it,
+// and each that DuckDB refuses as one lets it, with the rule of listedRefusal,
 // and counts these cases by the rule, as many as by the difference. Without it,
 // the report is as it was.
 //
@@ -527,7 +528,7 @@ func TestRun_Rules(t *testing.T) {
 		}
 	}
 
-	header := regexp.MustCompile(`^case (\d+) of seed 1: listed as (D-\d{3}) by (\w+), (DuckDB|quern) alone stops: `)
+	header := regexp.MustCompile(`^case (\d+) of seed 1: listed as (D-\d{3}) by (\w+), (?:(DuckDB|quern) alone stops: |DuckDB refuses the query(?:, and quern stops: .+)?\n)`)
 	who := map[string]int{}
 	for _, text := range with.Ruled {
 		m := header.FindStringSubmatch(text)
@@ -538,7 +539,11 @@ func TestRun_Rules(t *testing.T) {
 		who[m[4]]++
 		i, _ := strconv.Atoi(m[1])
 		c := New(1, i)
-		if diff, rule := c.listedStop(m[4] == "quern"); diff != m[2] || rule != m[3] {
+		if m[4] == "" {
+			if r := c.listedRefusal(); r == nil || r.diff != m[2] || r.rule != m[3] {
+				t.Errorf("case %d is listed as %s by %s, and listedRefusal says %+v", i, m[2], m[3], r)
+			}
+		} else if diff, rule := c.listedStop(m[4] == "quern"); diff != m[2] || rule != m[3] {
 			t.Errorf("case %d is listed as %s by %s, and listedStop says %s by %s", i, m[2], m[3], diff, rule)
 		}
 		if !strings.Contains(text, "\n  sql    "+c.SQL()+"\n") || !strings.HasSuffix(text, "\n  input  "+c.Input()+"\n") {

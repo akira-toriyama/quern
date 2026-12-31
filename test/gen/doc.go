@@ -28,8 +28,9 @@
 //
 // Every case is in one of the classes that the constants of Class describe. "to
 // fix" is what this package is for. A "mistake of the generator" is SQL that
-// DuckDB refuses, and has to stay at 0: such a case tests nothing. So does
-// "unsupported-syntax": the SQL is that of the stages that quern has.
+// DuckDB refuses where no listed difference lets it, and has to stay at 0: such
+// a case tests nothing. So does "unsupported-syntax": the SQL is that of the
+// stages that quern has.
 //
 // The program makes the first failures smaller and prints them in the form of
 // testdata/parity, so that one can be pasted there. Give it a name. With -stops it
@@ -89,6 +90,16 @@
 // D-006, D-008 and D-027 are about how a value is printed, and package compare
 // knows them.
 //
+// D-056 has no second form. DuckDB 2.0.1 refuses an aggregate with a lambda or a
+// list comprehension in it in the body of another one, with an internal error,
+// and the SQL that has the result of quern there is another query: one that
+// computes the aggregate in a query in FROM. So such a case is a listed
+// difference if DuckDB refuses it with that error and quern runs it, or stops
+// at a conversion that fails, and "to fix" if quern does anything else. Nothing
+// says that the rows of quern are right there. The cases of testdata/parity
+// compare them with the query in FROM, and Partition, Dropped and Unnested run
+// as on any other case. The report counts the case as "listed as D-056".
+//
 // # A conversion that fails
 //
 // Some conditions hold a conversion that has no value: of a constant, as in
@@ -101,7 +112,8 @@
 //     in its WHERE or its HAVING, also one that HAVING reads by the alias of an
 //     item, or a HAVING that reads keys beside a WHERE,
 //     or a side of HAVING beside a WHERE that reads keys and holds the
-//     conversion),
+//     conversion, or the conversion in the WHERE of a query in FROM or of WITH
+//     beside a side of a query around it, as "Queries in a query" says),
 //     for D-038 (only quern stops, and the value of an IN is an element of its
 //     list after the conversion) and for D-049 (only DuckDB stops, and the value
 //     of an IN with the conversion in its list is null in every row, in an
@@ -156,6 +168,10 @@
 // in the order of their numbers: the rule, which of the two stopped, the form of
 // the conversion as Failing names it, the SQL, the SQL for DuckDB if it is
 // another, and the input. The rules are the names in the comment of listedStop.
+// A case that DuckDB refuses (D-056) is counted and printed with them, by the
+// rule in the comment of listedRefusal: its line ends in "DuckDB refuses the
+// query", and in "DuckDB refuses the query, and quern stops: " and the form of
+// the conversion if quern stops to convert.
 //
 //	case 251 of seed 1: listed as D-029 by andText, DuckDB alone stops: of a column
 //	  sql    from stdin … where exists (…) and 'say "hi"' = any(value) …
@@ -273,7 +289,21 @@
 // outer WHERE. A conversion in the select list of an inner query is D-023 there
 // when DuckDB alone stops, and such a case is not planted. An AND in an inner
 // query with a WHERE, also in one in the FROM of another, counts for D-029 as
-// one in the outer query does. A
+// one in the outer query does. So does the WHERE of an inner query with the
+// conversion, without an AND, beside a side of the WHERE of a query around it,
+// or of its HAVING that reads keys alone: DuckDB takes such a side into the
+// inner query, also through the queries between the two, and tests it with the
+// inner WHERE in its own order, as in
+// `select id from (select id, ok from stdin where v::date > '2025-01-01') as t where ok::double = 1`.
+// A side with `= any(…)`, with a query inside an expression or with a lambda
+// stays where it is, and so does a side of HAVING in a query that groups by an
+// unnest of the select list. No side comes into a query from above its LIMIT or
+// OFFSET, or from above a select list or an ORDER BY with a query inside an
+// expression. None goes on from a query with an unnest in its FROM or with a
+// query inside an expression in its WHERE, and one that stands beside `= any(…)`
+// in a WHERE goes on only if it is of that WHERE. An inner WHERE with both
+// `= any(…)` and a query inside an expression is asked none. Both stop in those
+// forms, so a stop of DuckDB alone is "to fix" there (sideIntoInner). A
 // conversion in the WHERE of a query inside an expression whose unnest DuckDB is
 // given as unnest([]) is D-009 or D-010, as the unnest is, when DuckDB alone
 // stops: DuckDB computes that WHERE, although there is no element. Over a list
@@ -298,9 +328,13 @@
 //
 // The body holds no `= any(…)`, which DuckDB reads as a query and refuses in a
 // lambda, no aggregate of the element, no query and no conversion that fails:
-// which elements DuckDB computes it for is up to its plan. Nor does it hold an
-// aggregate with a pick in it, with any names, where DuckDB 2.0.1 stops with an
-// internal error (BoundReferenceExpression should not be used here yet!). In HAVING, the
+// which elements DuckDB computes it for is up to its plan. It does hold an
+// aggregate with a pick in it, with any names, at which DuckDB 2.0.1 stops with
+// an internal error (BoundReferenceExpression should not be used here yet!) and
+// which quern runs (D-056): "Listed differences" says how such a case counts. It
+// holds no aggregate whose form for DuckDB alone has a lambda (D-009, D-013 and
+// D-035): DuckDB would stop at it in the same way, and the SQL of quern has no
+// such aggregate. In HAVING, the
 // element is written as (x): DuckDB 2.0.1 takes x.n there for a column n that the
 // query does not group by, and refuses the query. For the same reason HAVING does
 // not read the alias of an item with a pick. A list that is empty in every row is
@@ -343,7 +377,10 @@
 //     alone stops is "to fix", unless expect names D-009, D-010, D-023, D-029 or
 //     D-049. These are the ids that "A conversion that fails" lists for the cases.
 //   - A query that DuckDB refuses needs error. Without it, the query is a mistake
-//     of the list.
+//     of the list, unless expect names D-056 and DuckDB refuses it with the
+//     internal error of that entry: then it is a listed difference if quern runs
+//     it, with nothing to compare its rows with. With duckdb, the SQL that
+//     computes the aggregate in a query in FROM, the rows are compared.
 //   - The order of the rows counts if the query ends in an ORDER BY, but not among
 //     rows with the same keys, which DuckDB puts in any order. A key that is no
 //     column of the result (by its place, its alias, the same expression or a
@@ -477,11 +514,14 @@
 //     or ORDER BY that reads the column. DuckDB names the item by the key, takes
 //     the column in the list, which it reads in a subquery, for that alias, and
 //     refuses the query. It runs the query if the item has an alias.
-//   - `= any(…)` in a lambda or a list comprehension, `x.n` of the element in
+//   - `= any(…)` in a lambda or a list comprehension, and `x.n` of the element in
 //     HAVING, also in an item whose alias HAVING reads, or that reads the alias
-//     of such an item, and an aggregate with a pick in it inside another pick, as
-//     "Lambdas and list comprehensions" says. DuckDB refuses them, and quern runs
-//     them.
+//     of such an item, as "Lambdas and list comprehensions" says. DuckDB refuses
+//     them, and quern runs them.
+//   - In the body of a lambda or a list comprehension, an aggregate whose form
+//     for DuckDB alone has a lambda (D-009, D-013 and D-035), and the alias of an
+//     item. DuckDB refuses the first as it refuses D-056, where the SQL of quern
+//     has no such aggregate.
 //   - The list of `= any(…)` with a lambda whose body reads a key of GROUP BY
 //     that holds a lambda that gives its element the same name, as
 //     `-1 = any(list_filter(l, lambda x: [x.a for x in m] is not null))` beside
