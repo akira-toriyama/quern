@@ -808,6 +808,13 @@
     "expect": "same"
   },
   {
+    "name": "place-in-an-object-without-keys-before-a-constant-that-fails-in-an-and-of-the-select-list",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id, meta.gh is not null and ('1.5.2'::double > 1) as x from stdin order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
     "name": "place-in-a-null-column-in-a-list-that-fails-in-the-second-side-of-an-or",
     "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
     "sql": "select id from stdin where id = 'r2' or nc.owner in (x::date::varchar, 'a')",
