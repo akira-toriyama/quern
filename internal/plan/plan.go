@@ -32,6 +32,17 @@ type Query struct {
 }
 
 // Node is an operator: it turns the rows of its input into its own rows.
+//
+// An operator of a query that is the table of another query can hold Wanted:
+// what the queries around it ask of a row, written for a row of the input of
+// the operator. Those are the sides of the WHERE of such a query, and the sides
+// of its HAVING that are tested with it, which DuckDB 2.0.1 tests below the
+// operator, before it computes anything there (the binder has the rules). A row
+// for which Wanted is false or NULL is no row of the result, so what fails in
+// it stops nothing: where the operator cannot compute such a row, the executor
+// leaves the row out. It computes Wanted only then, so a run in which nothing
+// fails is the same with and without it. The Wanted of an Aggregate reads only
+// what the query groups by, and so it is one value for the rows of a group.
 type Node interface {
 	// Columns are the names and types of the rows the node produces.
 	Columns() []value.Field
@@ -102,6 +113,9 @@ type Unnest struct {
 	// table, which the select list reads in the place of the call. Keep is "" where
 	// no table keeps the same rows: for the calls of unnest side by side.
 	Keep, KeepAs string
+	// Wanted is what the queries around this one ask of a row of Input, or nil
+	// (Node).
+	Wanted Expr
 }
 
 // Filter keeps the rows for which Cond is true, and drops those for which it
@@ -127,6 +141,9 @@ type Filter struct {
 	Grouped Expr
 	Having  bool
 	Also    []Expr
+	// Wanted is what the queries around this one ask of a row of Input, or nil
+	// (Node).
+	Wanted Expr
 }
 
 // Aggregate makes one row for each group of the rows of its input: the rows for
@@ -142,6 +159,9 @@ type Aggregate struct {
 	Calls  []AggCall
 	// Names are the names of the columns, which are for a message only.
 	Names []string
+	// Wanted is what the queries around this one ask of a row of Input, or nil
+	// (Node). The executor asks it of the first row of a group.
+	Wanted Expr
 }
 
 // AggCall is one call of an aggregate. Its expressions read a row of the input
@@ -179,6 +199,9 @@ type DistinctRows struct {
 	Input    Node
 	Values   []Expr
 	Computed []Expr
+	// Wanted is what the queries around this one ask of a row of Input, or nil
+	// (Node).
+	Wanted Expr
 }
 
 // Sort orders the rows by Keys, the first key first. Rows that compare equal
@@ -190,6 +213,9 @@ type Sort struct {
 	Input Node
 	Keys  []SortKey
 	All   diag.Span
+	// Wanted is what the queries around this one ask of a row of Input, or nil
+	// (Node).
+	Wanted Expr
 }
 
 // SortKey is one ORDER BY entry. NullsFirst is always decided: the binder
@@ -215,6 +241,9 @@ type Limit struct {
 type Project struct {
 	Input Node
 	Items []Item
+	// Wanted is what the queries around this one ask of a row of Input, or nil
+	// (Node).
+	Wanted Expr
 }
 
 // Item is one output column of a Project: its name in the result and the

@@ -2486,5 +2486,1866 @@
     "sql": "select id from stdin where exists (select 1 from unnest(tags) as t where t = user) order by id",
     "expect": "differs: D-021",
     "duckdb": "select id from stdin where exists (select 1 from unnest(tags) as t where t = stdin.user) order by id"
+  },
+  {
+    "name": "the-outer-where-drops-the-row-that-fails-in-the-inner-where",
+    "input": [
+      {
+        "id": 1,
+        "steps": [
+          "2026-03-04 10:00:00"
+        ]
+      },
+      {
+        "id": 2,
+        "steps": [
+          "later"
+        ]
+      }
+    ],
+    "sql": "select * from (select id, steps[1]::date as day from stdin where steps[1]::timestamp is not null) as sub where id in (1)",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-keeps-the-row-that-fails-in-the-inner-where",
+    "input": [
+      {
+        "id": 1,
+        "steps": [
+          "2026-03-04 10:00:00"
+        ]
+      },
+      {
+        "id": 2,
+        "steps": [
+          "later"
+        ]
+      }
+    ],
+    "sql": "select * from (select id, steps[1]::date as day from stdin where steps[1]::timestamp is not null) as sub where id in (1, 2)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-outer-where-goes-below-order-by",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select n, kind from (select v::int as n, kind from stdin order by id) where kind = 'port'",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-goes-below-order-by-and-its-key",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select n from (select v::int as n, kind from stdin order by v::int desc) where kind = 'port'",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-the-outer-where-goes-below-order-by-beside-one-that-reads-the-cast",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select n from (select v::int as n, kind from stdin order by id) where n > 100 and kind = 'port'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-converts-stays-above-order-by",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select n from (select v::int as n, id::varchar as k from stdin order by id) where k::int in (1, 3)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-on-the-cast-alone-stays-above-order-by",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select n from (select v::int as n, kind from stdin order by id) where n > 100",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-outer-where-stays-above-limit",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select n from (select v::int as n, kind from stdin order by id limit 10) where kind = 'port'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-outer-where-stays-above-offset",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select n from (select v::int as n, kind from stdin offset 0) where kind = 'port'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-outer-where-goes-below-distinct",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select kind, n from (select distinct kind, v::int as n from stdin) where kind = 'port' order by n",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-converts-stays-above-distinct",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select kind, n from (select distinct kind, v::int as n, id::varchar as k from stdin) where k::int in (1, 3)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-outer-where-on-a-key-goes-below-group-by",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select kind, top from (select kind, max(v::int) as top from stdin group by kind) where kind = 'port'",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-on-a-key-goes-below-group-by-beside-one-on-an-aggregate",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select kind, top from (select kind, max(v::int) as top from stdin group by kind) where kind = 'port' and top > 100",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-on-a-key-goes-below-group-by-and-having",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select kind, top from (select kind, max(v::int) as top from stdin group by kind having max(v::int) > 100 order by top) where kind = 'port'",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-on-a-key-drops-the-row-whose-other-key-fails",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select kind, n from (select kind, v::int as n, count(*) as c from stdin group by kind, v::int) where kind = 'port' order by n",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-on-an-aggregate-stays-above-group-by",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select kind, top from (select kind, max(v::int) as top from stdin group by kind) where top > 100",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-outer-where-stays-above-an-aggregate-of-all-rows",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select top from (select max(v::int) as top from stdin) where top > 100",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-outer-where-goes-below-an-unnest-of-the-select-list",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select kind, n, tag from (select kind, v::int as n, unnest(tags) as tag from stdin) where kind = 'port' order by n, tag",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-on-the-element-goes-below-the-select-list-over-an-unnest",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select kind, n, tag from (select kind, v::int as n, unnest(tags) as tag from stdin) where tag = 'a'",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-goes-into-a-query-of-with",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "with t as (select v::int as n, kind from stdin order by id) select n from t where kind = 'port'",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-goes-into-a-query-of-with-that-groups",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "with t as (select kind, max(v::int) as top from stdin group by kind) select top from t where kind = 'port'",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-stays-above-the-limit-of-a-query-of-with",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "with t as (select v::int as n, kind from stdin order by id limit 10) select n from t where kind = 'port'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-outer-where-goes-through-two-queries",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select n from (select n, kind from (select v::int as n, kind from stdin order by id) as a order by kind) as b where n > 100 and kind = 'port'",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-goes-into-the-where-of-the-innermost-query",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select id from (select id, kind from (select id, kind from stdin where v::int > 0) as a order by id) as b where kind = 'port'",
+    "expect": "same"
+  },
+  {
+    "name": "the-outer-where-stays-out-beside-an-unnest-of-the-outer-from",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select n, tag from (select v::int as n, kind, tags from stdin order by id) as s, unnest(s.tags) as u(tag) where kind = 'port'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-outer-where-stays-out-beside-a-query-inside-it",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select n from (select v::int as n, kind, tags from stdin order by id) as s where exists (select 1 from unnest(s.tags) as u(tag) where tag = 'a') and kind = 'port'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-the-outer-where-goes-in-beside-equals-any",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select n from (select v::int as n, kind, tags from stdin order by id) where 'b' = any(tags) and kind = 'port'",
+    "expect": "same"
+  },
+  {
+    "name": "equals-any-in-the-outer-where-stays-out",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select n from (select v::int as n, kind, tags from stdin order by id) where 'b' = any(tags)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-an-outer-having-on-a-key-goes-below-order-by",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select kind, max(n) as top from (select v::int as n, kind from stdin order by id) group by kind having kind = 'port'",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-no-row-passes-goes-below-limit",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select n from (select v::int as n from stdin order by id limit 10) where 1 = 2",
+    "expect": "same"
+  },
+  {
+    "name": "an-outer-where-that-fails-itself-goes-nowhere",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select n from (select v::int as n from stdin order by id) where 'zz'::int = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-having-that-no-group-passes-goes-into-the-query-in-from",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select kind, max(n) as top from (select v::int as n, kind from stdin order by id) group by kind having 1 = 2",
+    "expect": "same"
+  },
+  {
+    "name": "a-second-row-of-a-query-inside-in-a-row-that-the-outer-where-drops-below-order-by",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select kind, one from (select kind, (select e from unnest(tags) as u(e)) as one from stdin order by id) where kind = 'host' order by one",
+    "expect": "same"
+  },
+  {
+    "name": "a-cast-in-a-query-inside-stops-in-a-row-that-the-outer-where-drops-below-order-by",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select kind, top from (select kind, (select max(e::int) from unnest(tags) as u(e)) as top from stdin order by id) where kind = 'none'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-outer-where-on-the-element-stays-above-an-unnest-of-the-select-list",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select kind, tag from (select kind, unnest(tags) as tag from stdin where v::int > 0) where tag = 'a'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-outer-where-goes-below-an-unnest-of-the-select-list-into-the-where",
+    "input": [
+      {
+        "id": 1,
+        "kind": "port",
+        "v": "8080",
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": 2,
+        "kind": "host",
+        "v": "web",
+        "tags": [
+          "x"
+        ]
+      },
+      {
+        "id": 3,
+        "kind": "port",
+        "v": "22",
+        "tags": [
+          "a"
+        ]
+      },
+      {
+        "id": 4,
+        "kind": null,
+        "v": "n/a",
+        "tags": [
+          "y"
+        ]
+      },
+      {
+        "id": 5,
+        "kind": "host",
+        "v": "db",
+        "tags": [
+          "c"
+        ]
+      }
+    ],
+    "sql": "select kind, tag from (select kind, unnest(tags) as tag from stdin where v::int > 0) where kind = 'port' order by tag",
+    "expect": "same"
+  },
+  {
+    "name": "a-cast-around-a-query-inside-in-a-row-that-the-outer-where-drops-below-order-by",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "tags": [
+          "1"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "tags": [
+          "x",
+          "y"
+        ]
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "tags": [
+          "2"
+        ]
+      }
+    ],
+    "sql": "select id, n from (select id, cast((select max(t) from unnest(tags) as t) as int) as n from stdin order by id) where id <> 2",
+    "expect": "same"
+  },
+  {
+    "name": "a-query-inside-a-sort-key-in-a-row-that-the-outer-where-drops",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "tags": [
+          "1"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "tags": [
+          "x",
+          "y"
+        ]
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "tags": [
+          "2"
+        ]
+      }
+    ],
+    "sql": "select id from (select id from stdin order by cast((select max(t) from unnest(tags) as t) as int)) where id <> 2",
+    "expect": "same"
+  },
+  {
+    "name": "a-value-beside-a-query-inside-the-select-list-in-a-row-that-the-outer-where-drops-through-two-queries",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "tags": [
+          "1"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "tags": [
+          "x",
+          "y"
+        ]
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "tags": [
+          "2"
+        ]
+      }
+    ],
+    "sql": "select id, n from (select id, n from (select id, v::int as n, (select count(*) from unnest(tags) as t) as c from stdin) as a order by id) as b where id <> 2",
+    "expect": "same"
+  },
+  {
+    "name": "a-value-below-an-inner-where-with-a-query-inside-in-a-row-that-the-outer-where-drops",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "tags": [
+          "1"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "tags": [
+          "x",
+          "y"
+        ]
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "tags": [
+          "2"
+        ]
+      }
+    ],
+    "sql": "select id, n from (select id, v::int as n from stdin where (select count(*) from unnest(tags) as t) > 0 order by id) where id <> 2",
+    "expect": "same"
+  },
+  {
+    "name": "a-value-beside-a-query-inside-the-inner-where-stops-in-a-row-that-the-outer-where-drops",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "tags": [
+          "1"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "tags": [
+          "x",
+          "y"
+        ]
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "tags": [
+          "2"
+        ]
+      }
+    ],
+    "sql": "select id from (select id from stdin where v::int > 0 and exists (select 1 from unnest(tags) as t) order by id) where id <> 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-cast-in-a-query-inside-the-inner-where-stops-in-a-row-that-the-outer-where-drops",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "tags": [
+          "1"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "tags": [
+          "x",
+          "y"
+        ]
+      },
+      {
+        "id": 3,
+        "v": "443",
+        "tags": [
+          "2"
+        ]
+      }
+    ],
+    "sql": "select id from (select id from stdin where exists (select 1 from unnest(tags) as t where t::int > 0) order by id) where id <> 2",
+    "expect": "same",
+    "error": "conversion"
   }
 ]

@@ -48,6 +48,14 @@ import (
 //     query does not read is NULL in the place of its expression, unless the
 //     inner query is SELECT DISTINCT, which compares every column.
 //
+// DuckDB tests sides of the outer WHERE below an inner query of the second kind
+// too: below its ORDER BY, its DISTINCT, its GROUP BY and an unnest of its
+// list. The plan keeps the WHERE where it is, and each operator of the inner
+// query holds the sides that DuckDB tests below it (plan.Node, Wanted): a row in
+// which the operator fails, and which those sides drop, is left out. wanted.go
+// has the rules, and bindQuery gives the sides out (want) before the plans of
+// the queries are joined.
+//
 // A query inside an item of the list is the exception: DuckDB computes it for
 // each row that reaches the list, also where the outer query reads none of its
 // values. After the outer filter over the rows of FROM, so the outer query takes
@@ -105,6 +113,8 @@ type level struct {
 	// written, holds a query inside: one of its own, and not one of the list
 	// below that it took.
 	inside bool
+	// b is the binder of the query, which joins its plan with that of table.
+	b *binder
 }
 
 // tableQuery returns the query that the FROM of q reads in the place of the
@@ -143,8 +153,35 @@ func Base(q *ast.Query) *ast.Query {
 	}
 }
 
-// bindQuery binds q, and first the query that is its table, if it has one.
+// bindQuery binds q, and first the query that is its table, if it has one. It
+// returns nil for a query without a FROM.
+//
+// Every query is bound over the result of the one below it before any two
+// plans are joined: what the queries around an operator ask of its rows
+// (wanted.go) is said in the columns of the select lists, which joining takes
+// away.
 func bindQuery(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (*level, error) {
+	top, err := bound(q, src, funcs, visible)
+	if err != nil || top == nil {
+		return top, err
+	}
+	top.want(asked{})
+	top.join()
+	return top, nil
+}
+
+// join joins the plan of each query with that of the query that is its table,
+// the innermost two first (joined).
+func (lv *level) join() {
+	if lv.table == nil {
+		return
+	}
+	lv.table.join()
+	lv.b.joined(lv.root, lv.table)
+}
+
+// bound is bindQuery before the plans are joined.
+func bound(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (*level, error) {
 	if q.From == nil {
 		return nil, checkShape(q, src, funcs)
 	}
@@ -169,7 +206,7 @@ func bindQuery(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (
 		}
 	} else {
 		var err error
-		if in, err = bindQuery(inner, src, funcs, scope); err != nil {
+		if in, err = bound(inner, src, funcs, scope); err != nil {
 			return nil, err
 		}
 		if err = b.derive(in, with, src); err != nil {
@@ -182,14 +219,11 @@ func bindQuery(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (
 	}
 	list, _ := selectList(root)
 	inside := list != nil && slices.ContainsFunc(list.Items, func(item plan.Item) bool { return hasSubquery(item.Expr) })
-	if in != nil {
-		b.joined(root, in)
-	}
 	isStar := func(item ast.SelectItem) bool {
 		_, ok := item.Expr.(*ast.Star)
 		return ok
 	}
-	return &level{root: root, open: b.src.Open && slices.ContainsFunc(q.Select, isStar), table: in, inside: inside}, nil
+	return &level{root: root, open: b.src.Open && slices.ContainsFunc(q.Select, isStar), table: in, inside: inside, b: b}, nil
 }
 
 // placeOfWith is the error for a place after the name of a query of WITH, as in
@@ -540,6 +574,14 @@ func unusedCalls(list *plan.Project) {
 	for _, item := range list.Items {
 		readers = append(readers, item.Expr)
 	}
+	// What the queries around ask of a group reads no aggregate that the list
+	// does not read, and it is here so that this holds whatever they ask.
+	asked := func(wanted plan.Expr) {
+		if wanted != nil {
+			readers = append(readers, wanted)
+		}
+	}
+	asked(list.Wanted)
 	var agg *plan.Aggregate
 	for n := list.Input; agg == nil; {
 		switch x := n.(type) {
@@ -551,9 +593,11 @@ func unusedCalls(list *plan.Project) {
 			for _, key := range x.Keys {
 				readers = append(readers, key.Expr)
 			}
+			asked(x.Wanted)
 			n = x.Input
 		case *plan.Filter:
 			readers = append(readers, x.Cond)
+			asked(x.Wanted)
 			n = x.Input
 		default:
 			return
@@ -673,12 +717,18 @@ func hasDistinct(n plan.Node) bool {
 // a query that does not group, and in one that does, those of the Aggregate and
 // of what stands below it. It reports whether n groups.
 func overRows(n plan.Node, change func(plan.Expr) plan.Expr) (groups bool) {
+	asked := func(wanted *plan.Expr) {
+		if *wanted != nil {
+			*wanted = change(*wanted)
+		}
+	}
 	switch n := n.(type) {
 	case *plan.Unnest:
 		overRows(n.Input, change)
 		for i, list := range n.Lists {
 			n.Lists[i] = change(list)
 		}
+		asked(&n.Wanted)
 	case *plan.Filter:
 		if overRows(n.Input, change) {
 			return true
@@ -690,8 +740,10 @@ func overRows(n plan.Node, change func(plan.Expr) plan.Expr) (groups bool) {
 		for i, x := range n.Also {
 			n.Also[i] = change(x)
 		}
+		asked(&n.Wanted)
 	case *plan.Aggregate:
 		overRows(n.Input, change)
+		asked(&n.Wanted)
 		for i, group := range n.Groups {
 			n.Groups[i] = change(group)
 		}
@@ -718,6 +770,7 @@ func overRows(n plan.Node, change func(plan.Expr) plan.Expr) (groups bool) {
 		for i, x := range n.Computed {
 			n.Computed[i] = change(x)
 		}
+		asked(&n.Wanted)
 	case *plan.Sort:
 		if overRows(n.Input, change) {
 			return true
@@ -725,6 +778,7 @@ func overRows(n plan.Node, change func(plan.Expr) plan.Expr) (groups bool) {
 		for i := range n.Keys {
 			n.Keys[i].Expr = change(n.Keys[i].Expr)
 		}
+		asked(&n.Wanted)
 	case *plan.Limit:
 		return overRows(n.Input, change)
 	case *plan.Project:
@@ -734,6 +788,7 @@ func overRows(n plan.Node, change func(plan.Expr) plan.Expr) (groups bool) {
 		for i := range n.Items {
 			n.Items[i].Expr = change(n.Items[i].Expr)
 		}
+		asked(&n.Wanted)
 	}
 	return false
 }
