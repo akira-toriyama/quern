@@ -291,7 +291,11 @@ func bindDateTrunc(name string) func([]Operand) (*Impl, error) {
 			if err != nil {
 				return value.Null, err
 			}
-			return truncate(vals[1], unit, args.Zone())
+			start, err := truncate(vals[1], unit, args.Zone())
+			if err != nil || of.Kind != value.KindTimestampTZ || unit != unitHour {
+				return start, err
+			}
+			return hourNotAfter(start, vals[1], args.Zone())
 		}
 		return impl, nil
 	}

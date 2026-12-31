@@ -234,6 +234,10 @@ type Mistake struct {
 	// leaves out the argument, which is the last of several. It is nil if there is
 	// nothing to suggest.
 	Instead map[int]string
+	// Order is the argument to write at each place, for arguments in the wrong
+	// order, and nil to keep the order. Instead then gives another text for an
+	// argument, by the place where the query has it.
+	Order []int
 	// Name is the function that takes the arguments as they are, and "" if this
 	// one is the right one.
 	Name string

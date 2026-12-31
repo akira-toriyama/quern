@@ -1098,8 +1098,8 @@ func (g *maker) spoil(c *Case) {
 			return mistake{op(primaryLevel, scalar(kNull), "{0}[0]", []int{primaryLevel}, o.node), "zero-index", "D-005"}, ok
 		}},
 		{1, 8, "a function of a time", func(g *maker) (mistake, bool) {
-			n, err, ok := g.timeMistake()
-			return mistake{n, err, ""}, ok
+			n, err, stops, ok := g.timeMistake()
+			return mistake{n, err, stops}, ok
 		}},
 		{1, 3, "a function of a time, in a row", func(g *maker) (mistake, bool) {
 			if q.grouped {

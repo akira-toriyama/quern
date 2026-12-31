@@ -475,6 +475,28 @@ func truncate(v value.Value, u unit, zone *value.Zone) (value.Value, error) {
 	return instantOf(c.startDay(u), c.clock, zone)
 }
 
+// hourNotAfter returns start, the start of the hour that truncate gives for v, a
+// TIMESTAMPTZ, or the start of the hour that v is in if start is after v (D-054 in
+// docs/duckdb-differences.md). Where the clocks go back, they show the start of an
+// hour twice, and DuckDB gives the later instant, which is after a time in the
+// first of the two hours. That hour starts where the clocks show its start with
+// the offset of v. Where they skip the start, DuckDB reads it with the offset from
+// before the change, which can be after v too: the hour then starts at the change.
+func hourNotAfter(start, v value.Value, zone *value.Zone) (value.Value, error) {
+	if !finite(v) || start.Int64() <= v.Int64() || zone == nil || zone.Loc == nil {
+		return start, nil
+	}
+	c, err := civilOf(v, zone)
+	if err != nil {
+		return value.Null, err
+	}
+	at := c.days*microsPerDay + c.clock/microsPerHour*microsPerHour - c.offset
+	if since, _ := time.UnixMicro(v.Int64()).In(zone.Loc).ZoneBounds(); !since.IsZero() {
+		at = max(at, since.UnixMicro())
+	}
+	return value.TimestampTZ(at), nil
+}
+
 func outOfRange() error {
 	return diag.Errorf(diag.Conversion, "the result is a time out of the range of a TIMESTAMP, which ends in the years 290309 BC and 294247")
 }

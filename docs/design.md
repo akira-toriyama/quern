@@ -339,7 +339,10 @@ Decided on 2026-12-18, and confirmed on 2026-12-22 by [measuring DuckDB 2.0.1](d
   result depends on it says so on stderr: `time zone: Asia/Tokyo, from this machine (set TZ to change it)`.
 - `date_trunc`, `date_diff`, `strftime` and the functions for a part of a time calculate with a `TIMESTAMPTZ` in this
   time zone, and with a `DATE` or a `TIMESTAMP` as written. A query that uses the time zone in this way has the line
-  `time zone:` too. `strftime` with the format first writes a `TIMESTAMPTZ` in UTC, as DuckDB does.
+  `time zone:` too. `strftime` with the format first is an error for a `TIMESTAMPTZ`, which DuckDB writes in UTC
+  ([D-053](duckdb-differences.md#d-053-strftime-with-the-format-first-is-an-error-for-a-timestamptz)), and
+  `date_trunc` to the hour never gives a start after the time
+  ([D-054](duckdb-differences.md#d-054-date_trunc-to-the-hour-is-never-after-the-time)).
 - A name in `TZ` that quern does not know is a `usage` error. DuckDB 2.0.1 then uses the time zone of the machine and
   says nothing (measured on 2026-12-24).
 - A computed `TIMESTAMPTZ` is printed in RFC 3339 with the offset of this time zone. A computed `TIMESTAMP` has no
