@@ -24,7 +24,7 @@ func TestParse_OperatorWithoutItsOperand(t *testing.T) {
 // A suggestion is read again, and its own error can have a suggestion. This has to
 // end, and soon.
 func TestParse_SuggestionsInSuggestions(t *testing.T) {
-	many := strings.Repeat("n in 5 and ", 40)
+	many := strings.Repeat("'x' = some(r) and ", 40)
 	for _, sql := range []string{
 		"select top 5 from stdin where count(*) > 1 union select 1",
 		"select a from stdin where " + many + "c",
