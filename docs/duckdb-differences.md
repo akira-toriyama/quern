@@ -856,7 +856,8 @@ quern   [{"id":1}]
 - It applies to such a value wherever the query carries it unchanged, whatever the form or the place: a column, a field,
   an element or a slice of one (`steps[2:]`), an element of a list that `list_filter` or a list comprehension keeps, with
   or without `if`, also as a field of it (`[s.due for s in steps]`), a column of a query in FROM or WITH, or a query in
-  the place of a value, that is one of these, and what `min`, `max`, `arg_min`, `arg_max` and `list` return of it. So
+  the place of a value, that is one of these, and what an aggregate that returns one of the values (`min`, `max`,
+  `arg_min`, `arg_max`, `arg_min_null`, `arg_max_null`, `any_value`) or a list of them (`list`) returns of it. So
   `[coalesce(s.due, '-') for s in steps if s.n > 1]`, `[coalesce(t.due, '-') for t in [s for s in steps if s.n > 1]]`,
   `list_transform(list_filter(steps, lambda s: s.n > 1), lambda s: coalesce(s.due, '-'))`, and the same over a column
   `k` of `(select [s for s in steps if s.n > 1] as k from stdin)`, give the same answer.
