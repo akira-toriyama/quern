@@ -265,6 +265,36 @@ func TestInfer(t *testing.T) {
 	}
 }
 
+// The first element of a list in a column that mixes types has the type of its
+// values, and that of any JSON in an operand that holds no values, as an alias.
+// Without the check, seed 3134 makes such a case (52586) of 100,000: `select size
+// "条件" from stdin where false = any(list_filter("条件", lambda x: x.count[1] in
+// (0)))`, where x.count[1] is 'it's'. The generator converts it to DOUBLE for
+// DuckDB (asNumber), and DuckDB refuses the query.
+func TestExpand_TheFirstOfAList(t *testing.T) {
+	lists := &typ{kind: kMixed, deep: true}
+	for _, tc := range []struct {
+		name   string
+		values []value
+		want   *typ
+	}{
+		{"a text", []value{list(text("10")), list(text("it's")), number("5")}, &typ{kind: kMixed}},
+		{"numbers", []value{list(text("10")), list(number("1"), text("x")), null}, &typ{kind: kMixed, numeric: true}},
+		{"a list", []value{list(list(text("x"))), list(number("1"))}, &typ{kind: kMixed, numeric: true, deep: true}},
+		{"no values", nil, &typ{kind: kMixed, deep: true}},
+	} {
+		var out []operand
+		(&maker{}).expand(operand{node: leaf(lists, "a"), values: tc.values}, 1, &out)
+		at := slices.IndexFunc(out, func(o operand) bool { return o.node.form == "{0}[1]" })
+		if at < 0 {
+			t.Fatalf("%s: no [1] among %d places", tc.name, len(out))
+		}
+		if got := out[at].node.typ; !got.equal(tc.want) {
+			t.Errorf("%s: [1] has the type %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+}
+
 // In a mix, quern keeps the spelling of a number and DuckDB does not, so a text
 // test of 2.50 would look like a bug of quern.
 func TestNew_AMixHasNoNumberThatDuckDBSpellsAnew(t *testing.T) {
