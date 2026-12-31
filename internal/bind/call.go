@@ -33,7 +33,7 @@ func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 		return nil, b.unknownFunction(e)
 	case b.funcs.Aggregate(f):
 		if b.mentionsParam(e) {
-			return nil, diag.Errorf(diag.SQLSyntax, "an aggregate (%s) is computed from the rows, and cannot read %s, which is one element of one list: a function of the list, such as list_sum(list) or len(list), computes a value from its elements", f.Name, b.lambdas[len(b.lambdas)-1].element()).At(e.Span)
+			return nil, b.paramAggregate(e, f)
 		}
 		return b.aggregate(e, f)
 	case e.Star || e.Distinct || len(e.OrderBy) > 0 || e.Filter != nil:

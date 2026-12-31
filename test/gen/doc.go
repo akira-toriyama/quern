@@ -290,7 +290,9 @@
 //
 // The body holds no `= any(…)`, which DuckDB reads as a query and refuses in a
 // lambda, no aggregate of the element, no query and no conversion that fails:
-// which elements DuckDB computes it for is up to its plan. In HAVING, the
+// which elements DuckDB computes it for is up to its plan. Nor does it hold an
+// aggregate with a pick in it, with any names, where DuckDB 2.0.1 stops with an
+// internal error (BoundReferenceExpression should not be used here yet!). In HAVING, the
 // element is written as (x): DuckDB 2.0.1 takes x.n there for a column n that the
 // query does not group by, and refuses the query. For the same reason HAVING does
 // not read the alias of an item with a pick. A list that is empty in every row is
@@ -440,9 +442,10 @@
 //     or ORDER BY that reads the column. DuckDB names the item by the key, takes
 //     the column in the list, which it reads in a subquery, for that alias, and
 //     refuses the query. It runs the query if the item has an alias.
-//   - `= any(…)` in a lambda or a list comprehension, and `x.n` of the element in
-//     HAVING, as "Lambdas and list comprehensions" says. DuckDB refuses both, and
-//     quern runs them.
+//   - `= any(…)` in a lambda or a list comprehension, `x.n` of the element in
+//     HAVING, and an aggregate with a pick in it inside another pick, as "Lambdas
+//     and list comprehensions" says. DuckDB refuses the three, and quern runs
+//     them.
 //
 // It leaves out these forms too, at which quern does not give the answer of DuckDB
 // today. Each goes back in when quern gives that answer, or when
@@ -450,14 +453,6 @@
 //
 //   - median of an element of a column of nulls, such as z[1]. quern takes it for a
 //     NULL, whose median is a DOUBLE, and DuckDB for a VARCHAR.
-//   - A list comprehension at the start of a WHERE or a HAVING that follows the
-//     select list, as `from stdin select id where [x for x in tags] = tags`. quern
-//     takes `where [` for a column where with an index, and stops. The
-//     comprehension is in parentheses there.
-//   - A key of GROUP BY with a lambda, inside another lambda that gives the element
-//     the same name: `list_transform(tags, lambda x: len(list_filter(sizes,
-//     lambda x: x > 0)))` beside `group by list_filter(sizes, lambda x: x > 0),
-//     tags`. quern does not take it for the key, and stops.
 //
 // # A new stage
 //

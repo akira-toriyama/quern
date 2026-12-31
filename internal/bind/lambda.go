@@ -111,15 +111,81 @@ func (b *binder) paramFields(path []ast.Ident) (plan.Expr, error) {
 }
 
 // mentionsParam reports whether e has a name in it that starts with a parameter
-// of a lambda around it.
+// of a lambda around it. A lambda or a list comprehension in e hides those
+// parameters behind its own names: in list_filter(sizes, lambda x: x > 0), x is
+// no parameter of a lambda x around it.
 func (b *binder) mentionsParam(e ast.Expr) bool {
 	if len(b.lambdas) == 0 {
 		return false
 	}
-	if ref, ok := e.(*ast.ColumnRef); ok {
-		return b.param(ref.Path[0]) != nil
+	return b.mentionsParamBehind(e, nil)
+}
+
+// mentionsParamBehind is mentionsParam inside lambdas of e that give the names
+// own.
+func (b *binder) mentionsParamBehind(e ast.Expr, own []ast.Ident) bool {
+	in := func(own []ast.Ident) func(ast.Expr) bool {
+		return func(e ast.Expr) bool { return b.mentionsParamBehind(e, own) }
 	}
-	return slices.ContainsFunc(children(e), b.mentionsParam)
+	switch e := e.(type) {
+	case *ast.ColumnRef:
+		name := e.Path[0]
+		return !slices.ContainsFunc(own, func(o ast.Ident) bool { return value.EqualName(o.Name, name.Name) }) && b.param(name) != nil
+	case *ast.Lambda:
+		return in(append(own[:len(own):len(own)], e.Params...))(e.Body)
+	case *ast.Comprehension:
+		// The list is outside the names that the comprehension gives.
+		inner := in(append(own[:len(own):len(own)], e.Params...))
+		return in(own)(e.List) || inner(e.Result) || e.If != nil && inner(e.If)
+	}
+	return slices.ContainsFunc(children(e), in(own))
+}
+
+// paramAggregate is the error for the call e of the aggregate f, which reads a
+// parameter of the lambda around it, the last of b.lambdas.
+func (b *binder) paramAggregate(e *ast.Call, f *fn.Func) error {
+	return diag.Errorf(diag.SQLSyntax, "an aggregate (%s) is computed from the rows, and cannot read %s, which is one element of one list, in DuckDB either: a function of the list, such as list_sum(list) or len(list), computes a value from its elements", f.Name, b.lambdas[len(b.lambdas)-1].element()).At(e.Span)
+}
+
+// paramAggregates is the error for the first aggregate in exprs that reads a
+// parameter of a lambda, or of a list comprehension, around it there, or nil.
+//
+// The query groups its rows because of such an aggregate, and then a column
+// beside it has no value for a group. DuckDB says the aggregate first: it looks
+// for such columns once the whole select list is bound. So does quern, which
+// binds the expressions of a query that groups after this: the hint of the
+// other error would leave the aggregate where it cannot run.
+func (b *binder) paramAggregates(exprs ...ast.Expr) error {
+	in := func(names []ast.Ident, comprehension bool, exprs ...ast.Expr) error {
+		depth := len(b.lambdas)
+		b.lambdas = append(b.lambdas, &lambdaScope{names: names, elem: value.NullType, comprehension: comprehension})
+		defer func() { b.lambdas = b.lambdas[:depth] }()
+		return b.paramAggregates(exprs...)
+	}
+	for _, e := range exprs {
+		var err error
+		switch e := e.(type) {
+		case nil:
+		case *ast.Call:
+			if f, ok := b.funcs.Lookup(e.Name.Name); ok && b.funcs.Aggregate(f) && b.mentionsParam(e) {
+				return b.paramAggregate(e, f)
+			}
+			err = b.paramAggregates(children(e)...)
+		case *ast.Lambda:
+			err = in(e.Params, false, e.Body)
+		case *ast.Comprehension:
+			// The list is outside the names that the comprehension gives.
+			if err = b.paramAggregates(e.List); err == nil {
+				err = in(e.Params, true, e.Result, e.If)
+			}
+		default:
+			err = b.paramAggregates(children(e)...)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // strayLambda is the error for a lambda where no function takes one.
