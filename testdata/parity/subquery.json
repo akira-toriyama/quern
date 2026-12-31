@@ -4347,5 +4347,1277 @@
     "sql": "select id from (select id from stdin where exists (select 1 from unnest(tags) as t where t::int > 0) order by id) where id <> 2",
     "expect": "same",
     "error": "conversion"
+  },
+  {
+    "name": "an-unread-column-below-a-query-with-a-where",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "kind": "port"
+      }
+    ],
+    "sql": "select id from (select * from (select id, w::int as n from stdin order by id) as a where id > 0) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-unread-column-below-a-query-that-sorts",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "kind": "port"
+      }
+    ],
+    "sql": "select id from (select * from (select id, w::int as n from stdin order by id) as a order by id desc) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-unread-column-below-a-query-that-cuts-its-rows",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "kind": "port"
+      }
+    ],
+    "sql": "select id from (select * from (select id, w::int as n from stdin order by id) as a limit 5) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-unread-column-below-a-query-with-an-unnest-in-its-list",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select id from (select id, n, unnest(marks) as m from (select id, marks, w::int as n from stdin order by id) as a) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-unread-column-below-an-unread-aggregate",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "kind": "port"
+      }
+    ],
+    "sql": "select id from (select id, max(n) as m from (select id, w::int as n from stdin order by id) as a group by id) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-unread-aggregate-below-a-query-that-sorts",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "kind": "port"
+      }
+    ],
+    "sql": "select id from (select * from (select id, max(w::int) as n from stdin group by id) as a order by id) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-unread-aggregate-below-a-query-with-a-where",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "kind": "port"
+      }
+    ],
+    "sql": "select id from (select * from (select id, max(w::int) as n from stdin group by id) as a where id > 0) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-unread-column-through-three-queries",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "kind": "port"
+      }
+    ],
+    "sql": "select id from (select * from (select * from (select id, w::int as n from stdin order by id) as a order by id) as b limit 5) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-unread-column-below-a-query-that-counts-its-rows",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "kind": "port"
+      }
+    ],
+    "sql": "select count(*) as c from (select * from (select id, w::int as n from stdin order by id) as a order by id) as t",
+    "expect": "same"
+  },
+  {
+    "name": "an-unread-column-under-with",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "kind": "port"
+      }
+    ],
+    "sql": "with a as (select id, w::int as n from stdin order by id), b as (select * from a where id > 0) select id from b order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-unread-column-below-a-query-with-a-query-inside-its-list",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select id from (select *, (select count(*) from unnest(marks) as s(e)) as k from (select id, marks, w::int as n from stdin order by id) as a) as t where id = 1",
+    "expect": "same"
+  },
+  {
+    "name": "an-unread-column-below-a-query-with-a-query-inside-its-list-without-a-where",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "marks": [
+          "5",
+          "6"
+        ]
+      }
+    ],
+    "sql": "select id from (select *, (select count(*) from unnest(marks) as s(e)) as k from (select id, marks, w::int as n from stdin order by id) as a) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-column-that-the-outer-query-reads-through-a-query-that-sorts",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "kind": "port"
+      }
+    ],
+    "sql": "select n from (select * from (select id, w::int as n from stdin order by id) as a order by id desc) as t",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-column-that-select-distinct-reads-between",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "kind": "port"
+      }
+    ],
+    "sql": "select id from (select distinct id, n from (select id, w::int as n from stdin order by id) as a) as t",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-column-that-the-where-between-reads",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "kind": "port"
+      }
+    ],
+    "sql": "select id from (select id from (select id, w::int as n from stdin order by id) as a where n > 0) as t",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-column-that-the-order-by-between-reads",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "kind": "port"
+      }
+    ],
+    "sql": "select id from (select id from (select id, w::int as n from stdin order by id) as a order by n) as t",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-column-that-the-group-by-between-reads",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "kind": "port"
+      }
+    ],
+    "sql": "select c from (select n, count(*) as c from (select id, w::int as n from stdin order by id) as a group by n) as t",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-aggregate-that-the-having-between-reads",
+    "input": [
+      {
+        "id": 1,
+        "w": "12",
+        "kind": "port"
+      },
+      {
+        "id": 2,
+        "w": "web",
+        "kind": "host"
+      },
+      {
+        "id": 3,
+        "w": "7",
+        "kind": "port"
+      }
+    ],
+    "sql": "select id from (select id from (select id, max(w::int) as n from stdin group by id) as a where n > 0) as t",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-unread-cast-around-a-query-inside",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, cast((select e from unnest(marks) as s(e)) as int) as n from stdin) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-unread-cast-around-a-query-inside-a-query-that-sorts",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, cast((select e from unnest(marks) as s(e)) as int) as n from stdin order by id) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-unread-cast-around-a-query-inside-a-query-that-cuts-its-rows",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, cast((select e from unnest(marks) as s(e)) as int) as n from stdin limit 5) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-select-list-of-an-unread-query-inside",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, (select e::bigint from unnest(marks) as s(e)) as n from stdin) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-select-list-of-an-unread-query-inside-a-query-that-sorts",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, (select e::bigint from unnest(marks) as s(e)) as n from stdin order by id) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-select-list-of-an-unread-query-inside-after-the-outer-where",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, (select e::bigint from unnest(marks) as s(e)) as n from stdin) as t where id > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-select-list-of-an-unread-query-inside-with-a-limit",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, (select e::int from unnest(marks) as s(e) limit 1) as n from stdin order by id) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-aggregate-of-an-unread-query-inside",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, (select max(e::bigint) from unnest(marks) as s(e)) as n from stdin) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-aggregate-of-an-unread-query-inside-a-query-that-sorts",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, (select max(e::bigint) from unnest(marks) as s(e)) as n from stdin order by id) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-aggregate-of-an-unread-query-inside-after-the-outer-where",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, (select max(e::bigint) from unnest(marks) as s(e)) as n from stdin) as t where id > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-unread-query-inside-through-two-queries",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, n from (select id, (select e::int from unnest(marks) as s(e)) as n from stdin order by id) as a order by id) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-unread-query-inside-through-a-query-that-only-selects",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, n from (select id, (select e::int from unnest(marks) as s(e)) as n from stdin) as a) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "two-unread-queries-inside-one-item",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, coalesce((select e::int from unnest(marks) as s(e)), (select max(e::int) from unnest(marks) as s(e))) as n from stdin order by id) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-where-of-an-unread-query-inside",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, (select count(*) from unnest(marks) as s(e) where e::int > 0) as n from stdin order by id) as t",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-where-of-an-unread-exists",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, exists (select 1 from unnest(marks) as s(e) where e::int > 0) as n from stdin order by id) as t",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-order-by-of-an-unread-query-inside",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, (select e from unnest(marks) as s(e) order by e::int limit 1) as n from stdin order by id) as t",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-group-by-of-an-unread-query-inside",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, (select max(e) from unnest(marks) as s(e) group by e::int) as n from stdin order by id) as t",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-having-of-an-unread-query-inside",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, (select max(e) from unnest(marks) as s(e) having max(e::int) > 0) as n from stdin order by id) as t",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-distinct-of-an-unread-query-inside",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, (select distinct e::int from unnest(marks) as s(e)) as n from stdin order by id) as t",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-second-row-of-an-unread-query-inside-a-query-that-sorts",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      }
+    ],
+    "sql": "select id from (select id, (select e from unnest(marks) as s(e)) as n from stdin order by id) as t",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "the-second-row-of-an-unread-query-inside-a-query-that-cuts-its-rows",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      }
+    ],
+    "sql": "select id from (select id, (select e from unnest(marks) as s(e)) as n from stdin limit 5) as t",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "the-second-row-of-an-unread-query-inside-through-two-queries",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5",
+          "6"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      }
+    ],
+    "sql": "select id from (select id, n from (select id, (select e from unnest(marks) as s(e)) as n from stdin order by id) as a order by id) as t",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "a-query-inside-that-the-order-by-of-its-query-reads",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from (select id, (select e::int from unnest(marks) as s(e)) as n from stdin order by n) as t",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-query-inside-that-the-outer-query-reads-through-two-queries",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select n from (select id, n from (select id, (select e::int from unnest(marks) as s(e)) as n from stdin order by id) as a order by id) as t",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "exists-reads-no-aggregate",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from stdin where exists (select max(e::int) from unnest(marks) as s(e)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "exists-reads-no-aggregate-in-the-select-list",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id, exists (select max(e::int) from unnest(marks) as s(e)) as n from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "exists-reads-no-filter-of-an-aggregate",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from stdin where exists (select count(*) filter (where e::int > 0) from unnest(marks) as s(e)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "exists-reads-no-order-of-an-aggregate",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from stdin where exists (select string_agg(e, ',' order by e::int) from unnest(marks) as s(e)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "exists-over-a-having-that-reads-the-aggregate",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from stdin where exists (select max(e::int) from unnest(marks) as s(e) having max(e::int) > 0)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "exists-over-a-group-by",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from stdin where exists (select max(e) from unnest(marks) as s(e) group by e::int)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "exists-over-an-order-by-that-reads-the-aggregate",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from stdin where exists (select max(e::int) from unnest(marks) as s(e) order by max(e::int))",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "exists-over-select-distinct",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "5"
+        ]
+      },
+      {
+        "id": 3,
+        "marks": []
+      },
+      {
+        "id": 4,
+        "marks": null
+      }
+    ],
+    "sql": "select id from stdin where exists (select distinct max(e::int) from unnest(marks) as s(e))",
+    "expect": "same",
+    "error": "conversion"
   }
 ]

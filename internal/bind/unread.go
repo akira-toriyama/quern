@@ -35,6 +35,15 @@ import (
 //     `cast((select …) as int)`, is not computed (measured).
 //
 // The outermost query is read whole: its columns are the result.
+//
+// In one place DuckDB keeps what nothing reads. It runs a query inside an
+// expression as a join with the rows of the query around it, and where nothing
+// above that join reads a column of it, it takes nothing out below it
+// (LOGICAL_MATERIALIZED_CTE, prune_rhs_outputs): not the select list of that
+// query inside, and no column of the query that is the table there. That is so
+// for `select count(*) from (select id, (select …) as n from stdin) as t`, and
+// not for `select count(id) from …`. quern takes those out there too, and gives
+// the result where a value in them stops DuckDB.
 
 // unread takes out of lv, and of the queries below it, what nothing reads. read
 // says of each column of the result of lv whether a query around lv reads it,

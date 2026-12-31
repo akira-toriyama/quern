@@ -67,7 +67,8 @@ func TestSubquery_Values(t *testing.T) {
 // DuckDB 2.0.1 computes a query inside an expression for every row that reaches
 // the clause where it stands, so its error stops the query also where the
 // expression around it has a value without it, where the LIMIT drops the row,
-// and where the outer query reads none of its values. A side of an AND counts
+// and where the outer query reads none of its values: its rows then, and not its
+// select list (unread_test.go). A side of an AND counts
 // only where the other sides are true, as DuckDB tests those first. The error
 // names the row of the outer query.
 func TestSubquery_ComputedForEveryRow(t *testing.T) {

@@ -44,9 +44,13 @@ import (
 //     (plan.Scan.Whole). Not where the outer FROM opens a list, or the outer
 //     WHERE holds a query inside an expression: DuckDB computes the inner list
 //     first there.
-//   - Any other inner query keeps its list, and a column of it that the outer
-//     query does not read is NULL in the place of its expression, unless the
-//     inner query is SELECT DISTINCT, which compares every column.
+//   - Any other inner query keeps its list.
+//
+// Either way a column that no query around the inner one reads is a NULL in the
+// place of its expression, unless the inner query is SELECT DISTINCT, which
+// compares every column. What only such a column read is not read either, so
+// that goes on through every query below (unread.go, which bindQuery runs before
+// the plans are joined).
 //
 // DuckDB tests sides of the outer WHERE below an inner query of the second kind
 // too: below its ORDER BY, its DISTINCT, its GROUP BY and an unnest of its
@@ -56,9 +60,10 @@ import (
 // has the rules, and bindQuery gives the sides out (want) before the plans of
 // the queries are joined.
 //
-// A query inside an item of the list is the exception: DuckDB computes it for
-// each row that reaches the list, also where the outer query reads none of its
-// values. After the outer filter over the rows of FROM, so the outer query takes
+// A query inside an item of the list is the exception: DuckDB computes its rows
+// for each row that reaches the list, also where the outer query reads none of
+// its values (plan.Project.Also has it then, without its select list). After the
+// outer filter over the rows of FROM, so the outer query takes
 // it (plan.Filter.Also) only if it has one; else the inner query computes its
 // list. That filter is the WHERE, the sides of HAVING that read only what the
 // query groups by, which DuckDB tests with the WHERE before it groups, or both.
@@ -74,10 +79,9 @@ import (
 // `cast((select …) as int)`. Of one that it reads, it computes the whole item
 // in each row that reaches the list, also where the outer query reads the value
 // in a row only after another value, as the second one of coalesce (measured).
-// The outer filter takes the one or the other (alsoOf). Where the outer query
-// leaves the list of the inner one, the inner query computes such an item whole
-// in each row: a value that does not convert around the query inside then stops
-// quern alone.
+// The outer filter takes the one or the other, and where the outer query leaves
+// the list of the inner one, the inner query computes the one or the other with
+// its list.
 //
 // An inner query that only selects, with no WHERE, no unnest and no query
 // inside its list, has the rows of its own table, and DuckDB looks through it
@@ -94,8 +98,8 @@ import (
 // turn, DuckDB tests the outer filter with that WHERE, before the list below,
 // unless the inner query has a query inside its own list (measured). So the
 // outer filter takes those queries from the WHERE, and computes them in the rows
-// that both keep: of an item that the inner query reads and the outer one does
-// not, only the queries inside (measured).
+// that both keep: of an item that the inner query selects and the outer one does
+// not read, only the queries inside (measured).
 
 // unnamed is the name that DuckDB gives a query in FROM without an alias.
 const unnamed = "unnamed_subquery"
