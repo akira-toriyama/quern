@@ -510,7 +510,7 @@ func (p *parser) membership() (ast.Expr, error) {
 	}
 }
 
-// in reads IN and the list in parentheses or the string after it. x started at
+// in reads IN and the list in parentheses or the value after it. x started at
 // start. NOT is read already if isNot is set.
 func (p *parser) in(start int, x ast.Expr, isNot bool) (ast.Expr, error) {
 	in, open := p.next(), p.peek()
@@ -523,16 +523,10 @@ func (p *parser) in(start int, x ast.Expr, isNot bool) (ast.Expr, error) {
 		if text, ok := right.(*ast.Literal); ok && text.Kind == ast.LiteralString {
 			return &ast.InText{Span: p.since(start), X: x, Text: text, Not: isNot}, nil
 		}
-		// DuckDB also takes a list or a column of strings here: `'x' in tags`. The
-		// binder knows which of the two it is, and stops at a text (D-033).
-		at := p.since(open.span.Offset)
-		text := p.sql[at.Offset:at.End()]
-		switch right.(type) {
-		case *ast.ColumnRef, *ast.Field, *ast.Index, *ast.Slice, *ast.Call, *ast.Comprehension, *ast.Cast:
-			return &ast.InList{Span: p.since(start), In: in.span, X: x, List: right, Not: isNot}, nil
-		}
-		// No other expression of this package is a list or a text.
-		return nil, cannot(in.span, "read IN without parentheses", "put the value in them").WithHint(p.rewrite(at, "("+text+")"))
+		// DuckDB takes a list here, `'x' in tags`, and also a text. Only the binder
+		// knows the type of the value: it takes a list, and stops at a text (D-033)
+		// and at any other value, as `n in 5` is, in one way for all of them.
+		return &ast.InList{Span: p.since(start), In: in.span, X: x, List: right, Not: isNot}, nil
 	case p.queryAhead(1):
 		return nil, p.queryInside(0, open.span, "run a query inside a query")
 	case p.peekAt(1).isOp(")"):
