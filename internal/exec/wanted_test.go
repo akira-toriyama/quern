@@ -200,6 +200,53 @@ func TestWanted_AWhereWithAQueryInside(t *testing.T) {
 	}
 }
 
+// A side of an inner WHERE over an UNNEST of FROM that does not read the column
+// of the last UNNEST stops the query also in a row that the outer WHERE drops:
+// DuckDB 2.0.1 tests such a side below that UNNEST, and the sides of the outer
+// WHERE after it (belowUnnest), also a side with a lambda. A side that reads the
+// column is tested with them, and so are a side with = ANY and the sides of
+// HAVING that DuckDB tests before it groups. The answers are those of DuckDB.
+func TestWanted_ASideBelowAnUnnestOfFrom(t *testing.T) {
+	const web = "row 2 of the input: in v, the string 'web' cannot be converted to INTEGER"
+	for _, c := range []struct {
+		sql  string
+		want string
+		kind diag.Kind
+	}{
+		{"select id from (select id from stdin, unnest(tags) as u(tag) where v::int > 0 order by id) where id <> 2", web, diag.Conversion},
+		{"select id from (select id from stdin, unnest(tags) as u(tag) where v::int > 0) where id <> 2", web, diag.Conversion},
+		{"select id from (select id from stdin, unnest(tags) as u(tag) where v::int > 0 and tag <> 'zz' order by id) where id <> 2", web, diag.Conversion},
+		{"select id from (select id from stdin, unnest(tags) as u(tag) where tag <> 'zz' and v::int > 0 order by id) where id <> 2", web, diag.Conversion},
+		{"select id from (select id, tag from stdin, unnest(tags) as u(tag) where v::int > 0 order by id) where tag <> 'x'", web, diag.Conversion},
+		{"select id from (select id from stdin left join unnest(tags) as u(tag) on true where v::int > 0 order by id) where id not in (2, 5)", web, diag.Conversion},
+		{"select id from (select id from stdin, unnest(tags) as u(tag), unnest(tags) as w(other) where tag::int > 0 order by id) where id = 0", "row 1 of the input: in tag, the string 'a' cannot be converted to INTEGER", diag.Conversion},
+		{"select id, c from (select id, count(*) as c from stdin, unnest(tags) as u(tag) where v::int > 0 group by id) where id <> 2", web, diag.Conversion},
+		{"with a as (select id from stdin, unnest(tags) as u(tag) where v::int > 0) select id from a where id <> 2", web, diag.Conversion},
+		{"select id from (select id from stdin, unnest(tags) as u(tag) where len(list_filter(tags, lambda x: v::int > 0)) > 0 order by id) where id <> 2", web, diag.Conversion},
+		{"select id from (select id from stdin, unnest(tags) as u(tag) where len([x for x in tags if v::int > 0]) > 0 order by id) where id <> 2", web, diag.Conversion},
+		{"select id from (select id from stdin, unnest(tags) as u(tag) where len(list_filter(tags, lambda x: tag <> '' and v::int > 0)) >= 0 order by id) where id <> 2", "id|1|4|4", ""},
+		{"select id from (select id from stdin, unnest(tags) as u(tag) where v::int::varchar = any(tags) or id > 0 order by id) where id <> 2", "id|1|4|4", ""},
+		{"select id from (select id from stdin, unnest(tags) as u(tag) where v::int > 0 or tag = 'x' order by id) where id <> 2", "id|1|4|4", ""},
+		{"select id from (select id from stdin, unnest(tags) as u(tag), unnest(tags) as w(other) where other::int > 0 order by id) where id = 0", "id", ""},
+		{"select id from (select id from stdin, unnest(tags) as u(tag) where v::int > 0 order by id) where 1 = 2", "id", ""},
+		{"select id from (select id from stdin, unnest(tags) as u(tag) where id not in (2, 5) and v::int > 0 order by id) where id > 0", "id|1|4|4", ""},
+		{"select id from (select id, count(*) as c from stdin, unnest(tags) as u(tag) group by id, v having v::int > 0) where id <> 2 order by id", "id|1|4", ""},
+		{"select id from (select id, unnest(tags) as tag from stdin where v::int > 0) where id not in (2, 5)", "id|1|4|4", ""},
+	} {
+		got, _, err := wantedText(t, c.sql)
+		if c.kind == "" {
+			if err != nil || got != c.want {
+				t.Errorf("%s\n got %s, %v\nwant %s", c.sql, got, err, c.want)
+			}
+			continue
+		}
+		failed, ok := errors.AsType[*quern.Error](err)
+		if !ok || failed.Kind != c.kind || failed.Message != c.want {
+			t.Errorf("%s\n got %v\nwant %s", c.sql, err, c.want)
+		}
+	}
+}
+
 // A row that is left out is one that the query did not compute, so no warning
 // counts it: not that of the UNNEST of its select list, and not those of the outer
 // WHERE, which are about the rows that reached it (docs/limits.md, "A query in a

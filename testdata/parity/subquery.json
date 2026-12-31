@@ -7481,5 +7481,378 @@
     "sql": "select left(host, 2) as start, count(n) as c from (select port::int as n, host from stdin order by id) group by all having start = 'al'",
     "expect": "same",
     "error": "conversion"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-is-computed-only-where-or-in-the-outer-where-needs-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0 or x > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-is-computed-only-where-coalesce-in-the-outer-where-needs-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where coalesce(id, x) > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-is-computed-only-where-is-null-after-or-needs-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0 or x is null order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-is-computed-only-where-one-side-of-the-outer-where-needs-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0 and (id > 1 or x > 0) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-is-computed-only-where-two-sides-of-the-outer-where-need-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where (id > 0 or x > 0) and coalesce(id, x) > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-is-computed-only-where-the-outer-where-needs-it-below-count-star",
+    "input": "parity/inputs/marks.json",
+    "sql": "select count(*) as c from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0 or x > 0",
+    "expect": "same"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-is-computed-only-where-the-outer-where-needs-it-below-group-by",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id, count(*) as c from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0 or x > 0 group by id having id > 1 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-is-computed-only-where-the-outer-where-needs-it-beside-any",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where (id > 0 or x > 0) and '1' = any(tags) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-is-computed-only-where-the-outer-where-needs-it-through-the-list-between",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, x from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0) as t where id > 1 or x > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-is-computed-only-where-the-outer-where-needs-it-through-a-query-that-only-selects",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, x from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a) as t where id > 1 or x > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-is-computed-only-where-the-where-between-and-the-outer-one-need-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, x from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0 or x > 0) as t where id > 1 or x > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-is-computed-only-where-the-where-between-needs-it-without-an-outer-where",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0 or x > 0) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-is-computed-only-where-the-outer-where-needs-it-through-two-lists",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, x from (select id, x from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0) as t where id < 9) as u where id > 1 or x > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-is-computed-only-where-the-outer-where-needs-it-through-a-cast-that-cannot-fail",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, x::bigint as y from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0) as t where id > 1 or y > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-is-computed-only-where-the-outer-where-needs-it-in-a-query-of-with",
+    "input": "parity/inputs/marks.json",
+    "sql": "with a as (select id, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin), t as (select id, x from a where id > 0) select id from t where id > 1 or x > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-stops-in-the-row-in-which-or-in-the-outer-where-needs-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id <> 2 or x > 0 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-stops-where-it-is-the-first-side-of-or",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where x > 0 or id > 0 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-stops-where-the-outer-select-list-reads-it-too",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id, x from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0 or x > 0 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-stops-where-the-outer-order-by-reads-it-too",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0 or x > 0 order by x, id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-stops-where-an-outer-aggregate-reads-it-too",
+    "input": "parity/inputs/marks.json",
+    "sql": "select count(x) as c from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0 or x > 0",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-stops-where-the-side-of-the-outer-where-can-fail",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0 or x::varchar::int > 0 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-stops-where-one-of-two-sides-of-the-outer-where-can-fail",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where (id > 0 or x > 0) and (id > 0 or x::varchar::int > 0) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-stops-where-the-side-of-the-where-between-can-fail",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0 or x::varchar::int > 0) as t where id > 1 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-stops-where-the-outer-side-can-fail-with-the-item-of-the-list-between",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, x::varchar::int as y from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0) as t where id > 1 or y > 0 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-stops-where-the-where-between-has-any-and-keeps-the-outer-side-above",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, x from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where '1' = any(tags) or id > 0) as t where id > 1 or x > 0 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-stops-below-a-limit-between",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, x from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0 limit 50) as t where id > 1 or x > 0 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-stops-below-a-distinct-between",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select distinct id, x from (select id, tags, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where id > 0) as t where id > 1 or x > 0 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-cast-in-the-select-list-of-a-query-inside-stops-also-where-or-in-the-outer-where-has-a-value",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, (select e::int from unnest(marks) as s(e) limit 1) as x from stdin) as a where id > 0 or x > 0 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-below-an-unnest-of-from-stops-in-a-row-that-the-outer-where-drops",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where v::int > 0 order by id) where id <> 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-below-an-unnest-of-from-stops-in-a-row-that-the-outer-where-drops-without-order-by",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where v::int > 0) where id <> 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-below-an-unnest-of-from-stops-beside-a-side-that-reads-the-unnest",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where t <> 'zz' and v::int > 0 order by id) where id <> 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-below-an-unnest-of-from-stops-after-or",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where id = 1 or v::int > 0 order by id) where id <> 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-below-an-unnest-of-from-stops-where-the-outer-where-reads-the-unnest",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, t from stdin, unnest(tags) as u(t) where v::int > 0 order by id) where t <> 'x'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-that-reads-the-first-of-two-unnests-stops-in-a-row-that-the-outer-where-drops",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t), unnest(more) as w(q) where t::int > 0 order by id) where id <> 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-below-two-unnests-of-from-stops-in-a-row-that-the-outer-where-drops",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t), unnest(more) as w(q) where v::int > 0 order by id) where id <> 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-below-a-left-join-unnest-stops-in-a-row-that-the-outer-where-drops",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin left join unnest(tags) as u(t) on true where v::int > 0 order by id) where id <> 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-below-an-unnest-of-from-stops-below-group-by",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, count(*) as c from stdin, unnest(tags) as u(t) where v::int > 0 group by id) where id <> 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-below-an-unnest-of-from-stops-below-distinct",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select distinct id from stdin, unnest(tags) as u(t) where v::int > 0) where id <> 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-below-an-unnest-of-from-stops-in-a-query-of-with",
+    "input": "parity/inputs/marks.json",
+    "sql": "with a as (select id from stdin, unnest(tags) as u(t) where v::int > 0) select id from a where id <> 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-below-an-unnest-of-from-stops-below-two-queries",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from (select id from stdin, unnest(tags) as u(t) where v::int > 0) as a where id > 0) as b where id <> 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-below-an-unnest-of-from-stops-beside-an-unnest-of-the-select-list",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, unnest(more) as m from stdin, unnest(tags) as u(t) where v::int > 0) where id <> 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-that-reads-an-unnest-of-from-is-tested-with-the-outer-where",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where t::int > 0 order by id) where id <> 2",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-a-where-that-reads-an-unnest-of-from-is-tested-with-the-outer-where-without-order-by",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where t::int > 0) where id <> 2",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-a-where-that-reads-the-last-of-two-unnests-is-tested-with-the-outer-where",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(more) as w(q), unnest(tags) as u(t) where t::int > 0 order by id) where id <> 2",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-a-where-that-reads-a-left-join-unnest-is-tested-with-the-outer-where",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin left join unnest(tags) as u(t) on true where t::int > 0 order by id) where id <> 2",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-a-where-that-reads-an-unnest-of-from-after-or-is-tested-with-the-outer-where",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where v::int > 0 or t = 'a' order by id) where id <> 2",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-a-where-below-an-unnest-of-from-stops-nothing-in-a-row-that-a-side-before-it-drops",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where id <> 2 and v::int > 0 order by id) where id > 0",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-a-where-below-an-unnest-of-from-stops-nothing-below-an-outer-where-that-no-row-passes",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where v::int > 0 order by id) where 1 = 2",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-having-that-reads-a-key-is-tested-with-the-outer-where-above-an-unnest-of-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, count(*) as c from stdin, unnest(tags) as u(t) group by id, v having v::int > 0) where id <> 2 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-where-below-an-unnest-of-the-select-list-is-tested-with-the-outer-where",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, unnest(tags) as t from stdin where v::int > 0) where id <> 2",
+    "expect": "same"
+  },
+  {
+    "name": "a-second-row-of-a-query-inside-stops-also-where-or-in-the-outer-where-has-a-value",
+    "input": [
+      {
+        "id": 1,
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "marks": [
+          "3",
+          "4"
+        ]
+      }
+    ],
+    "sql": "select id from (select id, cast((select e from unnest(marks) as s(e)) as int) as x from stdin) as a where id > 0 or x > 0 order by id",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "a-side-of-a-where-with-a-lambda-below-an-unnest-of-from-stops-in-a-row-that-the-outer-where-drops",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where len(list_filter(more, lambda m: v::int > 0)) >= 0 order by id) where id <> 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-with-a-comprehension-below-an-unnest-of-from-stops-in-a-row-that-the-outer-where-drops",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where len([m for m in more if v::int > 0]) >= 0 order by id) where id <> 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-a-where-with-a-lambda-that-reads-an-unnest-of-from-is-tested-with-the-outer-where",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where len(list_filter(more, lambda m: t::int > 0)) >= 0 order by id) where id <> 2",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-a-where-with-any-over-an-unnest-of-from-is-tested-with-the-outer-where",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where v::int::varchar = any(tags) or id > 0 order by id) where id <> 2",
+    "expect": "same"
   }
 ]

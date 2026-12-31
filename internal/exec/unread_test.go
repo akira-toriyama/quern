@@ -95,6 +95,60 @@ func TestUnread_StopsWhereAQueryBetweenReadsTheColumn(t *testing.T) {
 	}
 }
 
+// An item with a query inside that only a side of a WHERE around its query
+// reads is computed where that side needs its value, and not in a row in which
+// `or` or coalesce has a value without it: DuckDB 2.0.1 takes the side through
+// the select list and computes no such item there (the bind package,
+// level.lazy). The query inside still runs for every row, and stops where it
+// gives a second row. The item is computed for every row where another place
+// reads it too, and where the side can fail, which DuckDB leaves above the list.
+// The answers are those of DuckDB.
+func TestUnread_ComputesAnItemThatOnlyASideReadsWhereTheSideNeedsIt(t *testing.T) {
+	const (
+		first = "(select m from unnest(marks) as u(m) limit 1)"
+		a     = "(select id, cast(" + first + " as int) as x from stdin) as a"
+		x     = "row 5 of the input: in " + first + ", the string 'x' cannot be converted to INTEGER"
+		two   = "row 2 of the input: the query in the place of a value gives 2 rows for this row, and it has to give one: keep one row with a condition or limit 1, or make one value of them with an aggregate, as in list(m)"
+	)
+	for _, c := range []struct {
+		sql  string
+		want string
+		kind diag.Kind
+	}{
+		{"select id from " + a + " where id > 0 or x > 0 order by id", "id|1|2|3|4|5", ""},
+		{"select id from " + a + " where coalesce(id, x) > 0 order by id", "id|1|2|3|4|5", ""},
+		{"select id from " + a + " where id > 1 and (id > 2 or x > 0) order by id", "id|2|3|4|5", ""},
+		{"select count(*) as c from " + a + " where id > 0 or x > 0", "c|5", ""},
+		{"select id from (select id, x from " + a + " where id > 0) as t where id > 1 or x > 0 order by id", "id|1|2|3|4|5", ""},
+		{"select id from (select id, x from " + a + ") as t where id > 1 or x > 0 order by id", "id|1|2|3|4|5", ""},
+		{"select id from (select id, x from " + a + " where id > 0 or x > 0) as t where id > 1 or x > 0 order by id", "id|1|2|3|4|5", ""},
+		{"select id from (select id from " + a + " where id > 0 or x > 0) as t order by id", "id|1|2|3|4|5", ""},
+		{"with a as (select id, cast(" + first + " as int) as x from stdin) select id from a where id > 0 or x > 0 order by id", "id|1|2|3|4|5", ""},
+		{"select id from " + a + " where id <> 5 or x > 0 order by id", x, diag.Conversion},
+		{"select id from " + a + " where x > 0 or id > 0 order by id", x, diag.Conversion},
+		{"select id, x from " + a + " where id > 0 or x > 0 order by id", x, diag.Conversion},
+		{"select id from " + a + " where id > 0 or x > 0 order by x", x, diag.Conversion},
+		{"select id from " + a + " where id > 0 or x::varchar::int > 0 order by id", x, diag.Conversion},
+		{"select id from " + a + " where (id > 0 or x > 0) and (id > 0 or x::varchar::int > 0) order by id", x, diag.Conversion},
+		{"select id from (select id from " + a + " where id > 0 or x::varchar::int > 0) as t where id > 1 order by id", x, diag.Conversion},
+		{"select id from (select id, x::varchar::int as y from " + a + " where id > 0) as t where id > 1 or y > 0 order by id", x, diag.Conversion},
+		{"select id from (select id, x from " + a + " where id > 0 limit 9) as t where id > 1 or x > 0 order by id", x, diag.Conversion},
+		{"select id from (select id, cast((select m from unnest(marks) as u(m)) as int) as x from stdin) as a where id > 0 or x > 0 order by id", two, diag.TooManyRows},
+	} {
+		got, _, err := unreadText(t, c.sql)
+		if c.kind == "" {
+			if err != nil || got != c.want {
+				t.Errorf("%s\n got %s, %v\nwant %s", c.sql, got, err, c.want)
+			}
+			continue
+		}
+		failed, ok := errors.AsType[*quern.Error](err)
+		if !ok || failed.Kind != c.kind || failed.Message != c.want {
+			t.Errorf("%s\n got %v\nwant %s", c.sql, err, c.want)
+		}
+	}
+}
+
 // Of a query inside a column that nothing reads, DuckDB 2.0.1 still computes the
 // rows, for each row of the query around it, and neither its select list nor the
 // expression around it (plan.Project.Also): a value that does not convert there

@@ -270,7 +270,7 @@ func (r *run) filter(n *plan.Filter) (rows, error) {
 	}
 	var kept, null, toGroup, left []int
 	passed := 0
-	unwanted := r.unwanted(n.Wanted, n.Input).of(n.Cond)
+	unwanted := r.unwanted(n.Wanted, n.Input).of(n)
 rows:
 	for i, row := range in.vals {
 		v, err := cond(row)
