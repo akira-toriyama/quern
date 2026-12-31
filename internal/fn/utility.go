@@ -97,7 +97,7 @@ func datesAsText(args []Operand, common value.Type, mixErr error) bool {
 	for _, a := range args {
 		switch a.Type.Kind {
 		case value.KindDate, value.KindTime, value.KindTimestamp, value.KindTimestampTZ, value.KindUUID:
-			if !a.Inferred {
+			if !a.Type.Inferred {
 				return false
 			}
 			dated = true

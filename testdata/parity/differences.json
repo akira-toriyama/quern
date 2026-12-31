@@ -1015,6 +1015,96 @@
     "returns": {"columns": ["id", "due"], "rows": [["a", "2026-12-16"], ["b", "-"]]}
   },
   {
+    "name": "default-text-for-a-date-of-a-lambda-over-list-filter",
+    "input": [
+      {"id": 1, "steps": [{"due": "2026-12-20", "n": 1}, {"due": null, "n": 2}]},
+      {"id": 2, "steps": [{"due": "2026-12-28", "n": 3}]}
+    ],
+    "sql": "select id, list_transform(list_filter(steps, lambda s: s.n > 1), lambda s: coalesce(s.due, '-')) as r from stdin order by id",
+    "expect": "differs: D-022",
+    "duckdb": "select id, list_transform(list_filter(steps, lambda s: s.n > 1), lambda s: coalesce(s.due::varchar, '-')) as r from stdin order by id"
+  },
+  {
+    "name": "default-text-for-a-date-of-a-comprehension-over-a-slice",
+    "input": [
+      {"id": 1, "steps": [{"due": "2026-12-20", "n": 1}, {"due": null, "n": 2}]},
+      {"id": 2, "steps": [{"due": "2026-12-28", "n": 3}]}
+    ],
+    "sql": "select id, [coalesce(s.due, '-') for s in steps[2:]] as r from stdin order by id",
+    "expect": "differs: D-022",
+    "duckdb": "select id, [coalesce(s.due::varchar, '-') for s in steps[2:]] as r from stdin order by id"
+  },
+  {
+    "name": "default-text-for-a-date-of-a-comprehension-over-the-fields-of-the-elements",
+    "input": [
+      {"id": 1, "steps": [{"due": "2026-12-20", "n": 1}, {"due": null, "n": 2}]},
+      {"id": 2, "steps": [{"due": "2026-12-28", "n": 3}]}
+    ],
+    "sql": "select id, [coalesce(d, '-') for d in [s.due for s in steps]] as r from stdin order by id",
+    "expect": "differs: D-022",
+    "duckdb": "select id, [coalesce(d::varchar, '-') for d in [s.due for s in steps]] as r from stdin order by id"
+  },
+  {
+    "name": "default-text-for-a-date-of-a-comprehension-over-a-column-of-a-query-in-from",
+    "input": [
+      {"id": 1, "steps": [{"due": "2026-12-20", "n": 1}, {"due": null, "n": 2}]},
+      {"id": 2, "steps": [{"due": "2026-12-28", "n": 3}]}
+    ],
+    "sql": "select id, [coalesce(x.due, '-') for x in k] as r from (select id, [s for s in steps if s.n > 1] as k from stdin) order by id",
+    "expect": "differs: D-022",
+    "duckdb": "select id, [coalesce(x.due::varchar, '-') for x in k] as r from (select id, [s for s in steps if s.n > 1] as k from stdin) order by id"
+  },
+  {
+    "name": "default-text-for-a-date-of-a-query-in-the-place-of-a-value",
+    "input": [
+      {"id": 1, "steps": [{"due": "2026-12-20", "n": 1}, {"due": null, "n": 2}]},
+      {"id": 2, "steps": [{"due": "2026-12-28", "n": 3}]}
+    ],
+    "sql": "select id, coalesce((select t.due from unnest(steps) as t where t.n = 2), '-') as r from stdin order by id",
+    "expect": "differs: D-022",
+    "duckdb": "select id, coalesce((select t.due from unnest(steps) as t where t.n = 2)::varchar, '-') as r from stdin order by id"
+  },
+  {
+    "name": "no-default-text-for-a-date-of-a-list-that-a-function-makes",
+    "input": [
+      {"id": 1, "steps": [{"due": "2026-12-20", "n": 1}, {"due": null, "n": 2}]},
+      {"id": 2, "steps": [{"due": "2026-12-28", "n": 3}]}
+    ],
+    "sql": "select id, [coalesce(d, '-') for d in list_sort([s.due for s in steps])] as r from stdin order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "no-default-text-for-a-date-that-a-lambda-makes",
+    "input": [
+      {"id": 1, "steps": [{"due": "2026-12-20", "n": 1}, {"due": null, "n": 2}]},
+      {"id": 2, "steps": [{"due": "2026-12-28", "n": 3}]}
+    ],
+    "sql": "select id, [coalesce(d, '-') for d in [s.due::date for s in steps]] as r from stdin order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "no-default-text-for-a-date-of-a-list-that-a-query-in-from-makes",
+    "input": [
+      {"id": 1, "steps": [{"due": "2026-12-20", "n": 1}, {"due": null, "n": 2}]},
+      {"id": 2, "steps": [{"due": "2026-12-28", "n": 3}]}
+    ],
+    "sql": "select id, [coalesce(d, '-') for d in k] as r from (select id, list_sort([s.due for s in steps]) as k from stdin) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "no-default-text-for-a-date-that-a-query-in-from-makes",
+    "input": [
+      {"id": 1, "steps": [{"due": "2026-12-20", "n": 1}, {"due": null, "n": 2}]},
+      {"id": 2, "steps": [{"due": "2026-12-28", "n": 3}]}
+    ],
+    "sql": "select id, coalesce(d, '-') as r from (select id, steps[2].due::date as d from stdin) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
     "name": "rows-in-one-place",
     "input": {"total": 2, "tasks": [{"id": "a"}, {"id": "b"}]},
     "sql": "select id from stdin.tasks",

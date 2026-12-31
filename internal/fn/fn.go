@@ -66,6 +66,9 @@ type Operand struct {
 	// Type is the type of the argument. That of a quoted string is
 	// value.StringLiteralType and not VARCHAR, because it converts where a
 	// VARCHAR column does not; Params and Result never have that type.
+	// value.Type.Inferred marks a value of the input, whose type no schema
+	// declares: a date in it was a string in the JSON (D-022 in
+	// docs/duckdb-differences.md).
 	Type value.Type
 	// Const is the value of a literal, and nil for any other argument. The
 	// format of strptime has to be one, because it decides the type of the
@@ -76,10 +79,6 @@ type Operand struct {
 	// of them, such as NULL::DATE. A function that does what DuckDB does with it
 	// calls nullCall.
 	Null bool
-	// Inferred says that the argument is a column of the input, or a field or an
-	// element of one, whose type no schema declares. A date in it was a string in
-	// the JSON (D-022 in docs/duckdb-differences.md).
-	Inferred bool
 }
 
 // isNull reports whether the argument is a NULL before any row is read: NULL

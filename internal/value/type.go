@@ -30,6 +30,7 @@
 package value
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/quern/internal/keyword"
@@ -139,6 +140,50 @@ type Type struct {
 	// for a NULL. It is not part of the type: Equal and String ignore it, and no
 	// cast looks at it.
 	VarcharInDuckDB bool
+	// Inferred marks a value of the input, which has the type that the values of
+	// the input gave it, as no schema declares one: a date there was a string in
+	// the JSON (D-022 in docs/duckdb-differences.md). Package load sets it on the
+	// type of each place, also inside a list or an object, and a type that is
+	// copied keeps it: that of a field, an element or a slice of such a value,
+	// of a column of a query in FROM that carries it unchanged, of a list that
+	// keeps elements of it, and of what an aggregate such as max returns of it.
+	// A value that the query makes has a type without it (Made). It is not part
+	// of the type: Equal and String ignore it, and no cast looks at it.
+	Inferred bool
+}
+
+// Made returns t as the type of a value that the query makes, such as the
+// result of a function: without the mark Inferred, also on the types inside it.
+// A t without the mark comes back as it is.
+func (t Type) Made() Type {
+	if !t.inferredInside() {
+		return t
+	}
+	t.Inferred = false
+	if t.Elem != nil {
+		elem := t.Elem.Made()
+		t.Elem = &elem
+	}
+	if t.Key != nil {
+		key := t.Key.Made()
+		t.Key = &key
+	}
+	if t.Fields != nil {
+		fields := make([]Field, len(t.Fields))
+		for i, f := range t.Fields {
+			fields[i] = Field{Name: f.Name, Type: f.Type.Made()}
+		}
+		t.Fields = fields
+	}
+	return t
+}
+
+// inferredInside reports whether t or a type inside it has the mark Inferred.
+func (t Type) inferredInside() bool {
+	return t.Inferred ||
+		t.Elem != nil && t.Elem.inferredInside() ||
+		t.Key != nil && t.Key.inferredInside() ||
+		slices.ContainsFunc(t.Fields, func(f Field) bool { return f.Type.inferredInside() })
 }
 
 // Field is a named, typed member: a field of a STRUCT or a column of a Table.
@@ -223,9 +268,9 @@ func MapOf(key, val Type) Type {
 	return Type{Kind: KindMap, Key: &key, Elem: &val}
 }
 
-// Equal reports whether t and u are the same type. Allowed, DoubleInDuckDB and
-// VarcharInDuckDB do not count, and neither do the Fields and the Elem of a
-// JSON.
+// Equal reports whether t and u are the same type. Allowed, DoubleInDuckDB,
+// VarcharInDuckDB and Inferred do not count, and neither do the Fields and the
+// Elem of a JSON.
 func (t Type) Equal(u Type) bool {
 	if t.Kind != u.Kind {
 		return false

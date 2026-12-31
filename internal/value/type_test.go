@@ -158,3 +158,36 @@ func TestString_JSONHidesItsFields(t *testing.T) {
 		t.Errorf("String() = %s, want JSON[]", got)
 	}
 }
+
+// A value that the query makes has no mark of a value of the input, also inside
+// it, and the type it is made from keeps its own.
+func TestType_Made(t *testing.T) {
+	due := DateType
+	due.Inferred = true
+	step := StructOf(Field{Name: "due", Type: due}, Field{Name: "n", Type: BigIntType})
+	step.Inferred = true
+	steps := ListOf(step)
+	steps.Inferred = true
+	byKey := MapOf(due, due)
+	byKey.Inferred = true
+
+	for _, typ := range []Type{due, step, steps, byKey, ListOf(ListOf(due))} {
+		made := typ.Made()
+		if !made.Equal(typ) || made.String() != typ.String() {
+			t.Errorf("%s.Made() = %s, want the same type", typ, made)
+		}
+		if made.inferredInside() {
+			t.Errorf("%s.Made() has the mark inside it", typ)
+		}
+		if !typ.inferredInside() {
+			t.Errorf("%s lost its mark to Made", typ)
+		}
+	}
+	if !steps.Elem.Fields[0].Type.Inferred || !byKey.Key.Inferred {
+		t.Error("Made changed the type that it was made from")
+	}
+	plain := ListOf(StructOf(Field{Name: "due", Type: DateType}))
+	if made := plain.Made(); made.Elem != plain.Elem {
+		t.Error("Made copied a type without the mark")
+	}
+}

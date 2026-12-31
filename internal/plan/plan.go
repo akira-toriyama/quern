@@ -607,10 +607,9 @@ type Param struct {
 	Name  string
 	Up    int
 	Place bool
-	Typ   value.Type
-	// Inferred says that the list is a column of the input, or a part of one,
-	// whose type no schema declares.
-	Inferred bool
+	// Typ is the type of the elements of the list, which keeps its mark of a
+	// value of the input (value.Type.Inferred), or BIGINT for the place.
+	Typ value.Type
 }
 
 // Type returns the type of what the lambda computes.
@@ -622,8 +621,9 @@ func (e *Param) Type() value.Type { return e.Typ }
 // Type returns the column's type.
 func (e *Column) Type() value.Type { return e.Typ }
 
-// Type returns the constant's type.
-func (e *Const) Type() value.Type { return e.Typ }
+// Type returns the constant's type. A constant is no value of the input, and its
+// type has no mark of one (value.Type.Inferred), whatever type it was given.
+func (e *Const) Type() value.Type { return e.Typ.Made() }
 
 // Type returns the field's type.
 func (e *Field) Type() value.Type { return e.Typ }
@@ -634,8 +634,9 @@ func (e *Element) Type() value.Type { return e.Typ }
 // Type returns the type of the list or the text that the slice is a part of.
 func (e *Slice) Type() value.Type { return e.Typ }
 
-// Type returns the type the cast converts to.
-func (e *Cast) Type() value.Type { return e.To }
+// Type returns the type the cast converts to. A cast makes its values, so the
+// type has no mark of a value of the input (value.Type.Inferred).
+func (e *Cast) Type() value.Type { return e.To.Made() }
 
 // Type returns BOOLEAN.
 func (*Compare) Type() value.Type { return value.BooleanType }
