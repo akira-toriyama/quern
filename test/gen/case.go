@@ -1186,6 +1186,14 @@ func (g *maker) spoil(c *Case) {
 		}},
 		{1, 2, "a list without parentheses", func(g *maker) (mistake, bool) {
 			o, ok := g.words()
+			// A text of the input, or a value of a column that mixes types, on the
+			// right is a text too. In parentheses it would be a list of one, and
+			// a value of or below a column of nulls fits a list (D-009, D-010).
+			noNulls := ok && o.node.all(func(n *node) bool { return n.typ.kind != kNull })
+			if noNulls && o.kind() != kNull && !strings.HasPrefix(o.node.sql(primaryLevel, false), "(") && chance(g.r, 0.5) {
+				form := oneOf(g.r, []string{"'ready' in {0}", "'ready' not in {0}"})
+				return mistake{op(memberLevel, scalar(kBool), form, []int{primaryLevel}, o.node), "sql-syntax", "D-033"}, true
+			}
 			form := oneOf(g.r, []string{"{0} in 'ready'", "{0} not in 'ready'"})
 			return mistake{op(memberLevel, scalar(kBool), form, []int{anyOfLevel}, o.node), "sql-syntax", "D-033"}, ok
 		}},

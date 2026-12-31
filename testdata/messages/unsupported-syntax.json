@@ -494,15 +494,6 @@
       }
     },
     {
-      "name": "in-a-text",
-      "input": "tasks",
-      "sql": "select id from stdin where 'web' in title",
-      "error": {
-        "kind": "unsupported-syntax",
-        "message": "quern cannot look for a value inside a text with IN in this version: title like '%part%' finds a part of a text, and a list of values is in parentheses"
-      }
-    },
-    {
       "name": "json-arrow",
       "input": "tasks",
       "sql": "select id from stdin where meta->>'owner' = 'kim'",

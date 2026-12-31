@@ -190,7 +190,6 @@ answer when it can run it.
 |---|---|
 | A division by 0 gives infinity or NaN, and both pass `> 0.5` | `ok / nullif(total, 0)` |
 | `0.1 + 0.2` is `0.30000000000000004` for values of the input, and not `0.3` | Compare with `round`, or with a range |
-| `'cl' in labels` searches inside a text if `labels` is a text and not a list | `'cl' = any(labels)`, which stops if `labels` is a text |
 | `with recursive t as (…)`, whose query does not read `t`, gives the rows of `with t as (…)` | Leave out the word. A query of `WITH` that reads its own rows stays with DuckDB. |
 | `with t as materialized (…)` gives the rows of `with t as (…)`, and computes more of them: a value that does not convert stops it also in a row after the `LIMIT` of the outer query | Leave out the word |
 | `from ((select …))` reads the query as with one pair of parentheses | Write one pair |

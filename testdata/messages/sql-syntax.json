@@ -51,6 +51,19 @@
         ]
       }
     ],
+    "mixed": [
+      {
+        "id": 1,
+        "k": [
+          "web",
+          "x"
+        ]
+      },
+      {
+        "id": 2,
+        "k": "website"
+      }
+    ],
     "tasks": [
       {
         "id": "a",
@@ -653,6 +666,46 @@
       "error": {
         "kind": "sql-syntax",
         "message": "the pattern ends with its escape character $, which needs a character after it: write $$ for the character itself"
+      }
+    },
+    {
+      "name": "in-a-text-without-parentheses",
+      "input": "tasks",
+      "sql": "select id from stdin where lane in 'ready'",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "lane in 'ready' looks for lane inside the text 'ready', where a part of it and an empty text are found too: a list of values is in parentheses, and contains('ready', lane) is the search",
+        "hint": "select id from stdin where lane in ('ready')"
+      }
+    },
+    {
+      "name": "in-a-column-of-texts-without-parentheses",
+      "input": "tasks",
+      "sql": "select id from stdin where 'web' in title",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "'web' in title looks for 'web' inside the text title, where it is found in a longer text too: title = 'web' compares the whole value, and contains(title, 'web') is the search",
+        "hint": "select id from stdin where title = 'web'"
+      }
+    },
+    {
+      "name": "not-in-an-expression-of-texts-without-parentheses",
+      "input": "tasks",
+      "sql": "select id, 'web' not in lower(title) as a from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "'web' not in lower(title) looks for 'web' inside the text lower(title), where it is found in a longer text too: lower(title) <> 'web' compares the whole value, and not contains(lower(title), 'web') is the search",
+        "hint": "select id, lower(title) <> 'web' as a from stdin"
+      }
+    },
+    {
+      "name": "in-a-column-that-mixes-types-without-parentheses",
+      "input": "mixed",
+      "sql": "select id from stdin where 'web' in k",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "'web' in k looks for 'web' inside the text of k, a value of a column that mixes types, where a list is searched as its JSON text, and a longer text is found too: k = 'web' compares the whole value, and contains(k, 'web') is the search",
+        "hint": "select id from stdin where k = 'web'"
       }
     },
     {

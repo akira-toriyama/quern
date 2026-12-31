@@ -1516,6 +1516,70 @@
     "expect": "same"
   },
   {
+    "name": "in-a-column-of-texts-without-parentheses",
+    "input": [
+      {"id": 1, "title": "web", "n": 5, "k": ["web", "x"]},
+      {"id": 2, "title": "website", "n": 15, "k": "website"},
+      {"id": 3, "title": "cobweb", "n": 51, "k": ["cli"]},
+      {"id": 4, "title": "cli", "n": 2, "k": "web"},
+      {"id": 5, "title": null, "n": null, "k": null}
+    ],
+    "sql": "select id from stdin where 'web' in title",
+    "expect": "differs: D-033",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "not-in-an-expression-of-texts-without-parentheses",
+    "input": [
+      {"id": 1, "title": "web", "n": 5, "k": ["web", "x"]},
+      {"id": 2, "title": "website", "n": 15, "k": "website"},
+      {"id": 3, "title": "cobweb", "n": 51, "k": ["cli"]},
+      {"id": 4, "title": "cli", "n": 2, "k": "web"},
+      {"id": 5, "title": null, "n": null, "k": null}
+    ],
+    "sql": "select id, 'web' not in lower(title) as a from stdin",
+    "expect": "differs: D-033",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "in-a-cast-to-a-text-without-parentheses",
+    "input": [
+      {"id": 1, "title": "web", "n": 5, "k": ["web", "x"]},
+      {"id": 2, "title": "website", "n": 15, "k": "website"},
+      {"id": 3, "title": "cobweb", "n": 51, "k": ["cli"]},
+      {"id": 4, "title": "cli", "n": 2, "k": "web"},
+      {"id": 5, "title": null, "n": null, "k": null}
+    ],
+    "sql": "select id from stdin where '5' in n::varchar",
+    "expect": "differs: D-033",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "in-a-column-that-mixes-lists-and-texts-without-parentheses",
+    "input": [
+      {"id": 1, "title": "web", "n": 5, "k": ["web", "x"]},
+      {"id": 2, "title": "website", "n": 15, "k": "website"},
+      {"id": 3, "title": "cobweb", "n": 51, "k": ["cli"]},
+      {"id": 4, "title": "cli", "n": 2, "k": "web"},
+      {"id": 5, "title": null, "n": null, "k": null}
+    ],
+    "sql": "select id from stdin where 'web' in k",
+    "expect": "differs: D-033",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "compare-or-contains-for-in-a-column-of-texts",
+    "input": [
+      {"id": 1, "title": "web", "n": 5, "k": ["web", "x"]},
+      {"id": 2, "title": "website", "n": 15, "k": "website"},
+      {"id": 3, "title": "cobweb", "n": 51, "k": ["cli"]},
+      {"id": 4, "title": "cli", "n": 2, "k": "web"},
+      {"id": 5, "title": null, "n": null, "k": null}
+    ],
+    "sql": "select id, title = 'web' as a, title <> 'web' as b, contains(title, 'web') as c, contains(lower(title), 'web') as d from stdin",
+    "expect": "same"
+  },
+  {
     "name": "minute-for-the-month",
     "input": [{"d": "2026-12-16 09:05"}],
     "sql": "select strptime(d, '%Y-%M-%d %H:%M') as t from stdin",

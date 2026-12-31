@@ -522,53 +522,6 @@
     "error": "type-mismatch"
   },
   {
-    "name": "unsupported-in-a-text-without-parentheses",
-    "input": [
-      {
-        "id": 1,
-        "labels": [
-          "web",
-          "cli"
-        ],
-        "lane": "ready",
-        "title": "web app",
-        "ns": [
-          1,
-          2
-        ]
-      },
-      {
-        "id": 2,
-        "labels": [],
-        "lane": "read",
-        "title": "x",
-        "ns": []
-      },
-      {
-        "id": 3,
-        "labels": null,
-        "lane": "",
-        "title": null,
-        "ns": null
-      },
-      {
-        "id": 4,
-        "labels": [
-          "a",
-          null
-        ],
-        "lane": null,
-        "title": "webby",
-        "ns": [
-          3,
-          null
-        ]
-      }
-    ],
-    "sql": "select id, 'web' in title as a from stdin",
-    "expect": "unsupported"
-  },
-  {
     "name": "null-column-before-a-constant-that-fails",
     "input": [{"id": "r1", "x": "a", "nc": null, "o": {"p": null}, "l": [null]}, {"id": "r2", "x": "b", "nc": null, "o": {"p": null}, "l": [null, null]}],
     "sql": "select id from stdin where nc = cast('zz' as date)",
