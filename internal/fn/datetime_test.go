@@ -1,6 +1,7 @@
 package fn
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -150,7 +151,10 @@ var dateTimeCases = []callCase{
 
 	{sql: "strftime(seen, '%Y-%m-%d %H:%M %z')", want: `"2026-03-04 14:06 +09"`},
 	{sql: "strftime(day, '%d/%m/%y [%Z] %z')", want: `"02/01/26 [] +00"`},
-	{sql: "strftime('%H %z [%Z]', seen)", want: `"05 +00 []"`},
+	{sql: "strftime('%d/%m/%y %H [%Z] %z', local)", want: `"04/03/26 05 [] +00"`},
+	{sql: "strftime('%d/%m/%y', day)", want: `"02/01/26"`},
+	{sql: "strftime(seen, '%M:%S')", want: `"06:07"`},
+	{sql: "strftime(seen, '%H:%M %m/%d')", want: `"14:06 03/04"`},
 	{sql: "strftime(local, 'x')", want: `"x"`},
 	{sql: "strftime(seen, unit)", want: `"month"`},
 	{sql: "strftime(seen, none)", want: `null`},
@@ -159,6 +163,8 @@ var dateTimeCases = []callCase{
 	{sql: "strftime(day, null)", want: `null`},
 	{sql: "strftime(s, null)", want: `null`},
 	{sql: "strftime(null::date, '%Q')", want: `null`},
+	{sql: "strftime(null::date, '%Y-%M')", want: `null`},
+	{sql: "strftime('%H', null::timestamptz)", want: `null`},
 	{sql: "strftime('%Q', null::timestamptz)", want: `null`},
 	{sql: "strftime(day, null::varchar)", want: `null`},
 	{sql: "strptime('2026', null::varchar)", want: `null`},
@@ -173,7 +179,9 @@ var dateTimeCases = []callCase{
 	{sql: "strftime(day, '')", fails: diag.SQLSyntax},
 	{sql: "strftime(seen, '')", fails: diag.SQLSyntax},
 	{sql: "strftime(day, s)", fails: diag.TypeMismatch},
-	{sql: "strftime(s, seen)", fails: diag.TypeMismatch},
+	// DuckDB refuses a format of a column before a TIMESTAMPTZ, and quern stops at
+	// any format there (D-053).
+	{sql: "strftime(s, seen)", fails: diag.SQLSyntax},
 	{sql: "strftime(clock, '%H')", fails: diag.TypeMismatch},
 	{sql: "strftime(s, '%Y')", fails: diag.TypeMismatch},
 	{sql: "strftime(n, '%Y')", fails: diag.TypeMismatch},
@@ -181,7 +189,21 @@ var dateTimeCases = []callCase{
 	{sql: "strftime(day)", fails: diag.TypeMismatch},
 }
 
-func TestDateTimeCases(t *testing.T) { runCallCases(t, dateTimeCases) }
+// quernDateTimeCases are calls that DuckDB answers and quern stops at on purpose:
+// a TIMESTAMPTZ after the format, which DuckDB writes in UTC (D-053 in
+// docs/duckdb-differences.md), and a format that mixes up the month and the
+// minute (D-034).
+var quernDateTimeCases = []callCase{
+	{sql: "strftime('%H %z [%Z]', seen)", fails: diag.SQLSyntax},
+	{sql: "strftime(seen, '%Y-%M-%d')", fails: diag.SQLSyntax},
+	{sql: "strftime(day, '%Y-%M')", fails: diag.SQLSyntax},
+	{sql: "strftime('%Y-%M', day)", fails: diag.SQLSyntax},
+	{sql: "strftime(local, '%d %H:%m:%m')", fails: diag.SQLSyntax},
+}
+
+func TestDateTimeCases(t *testing.T) {
+	runCallCases(t, slices.Concat(dateTimeCases, quernDateTimeCases))
+}
 
 // A column that is null in every row fits every function (D-010 in
 // docs/duckdb-differences.md). DuckDB cannot choose a form of most of these. Of
@@ -240,9 +262,14 @@ func TestDateTime_Hints(t *testing.T) {
 	for _, c := range []struct {
 		sql     string
 		instead map[int]string
+		order   []int
 		message string
 	}{
 		{sql: "year('2026-01-02')", instead: map[int]string{0: "'2026-01-02'::date"}, message: "'2026-01-02'::date"},
+		{sql: "strftime('%H', seen)", order: []int{1, 0}, message: "in UTC"},
+		{sql: "strftime(s, seen)", order: []int{1, 0}, message: "in UTC"},
+		{sql: "strftime(seen, '%Y-%M-%d')", instead: map[int]string{1: "'%Y-%m-%d'"}, message: "%M in the format '%Y-%M-%d' is the minute"},
+		{sql: "strftime('%d.%m %H:%m', day)", instead: map[int]string{0: "'%d.%m %H:%M'"}, message: "%m in the format '%d.%m %H:%m' is the month"},
 		{sql: "date_trunc('day', '2026-01-02 03:04')", instead: map[int]string{1: "'2026-01-02 03:04'::timestamp"}},
 		{sql: "date_trunc('day', '2026-01-02T03:04:05Z')", instead: map[int]string{1: "'2026-01-02T03:04:05Z'::timestamptz"}},
 		{sql: "date_diff('day', '2026-01-02', '2026-01-03')", instead: map[int]string{1: "'2026-01-02'::date"}},
@@ -254,7 +281,7 @@ func TestDateTime_Hints(t *testing.T) {
 			t.Errorf("%s: the error is a %T: %v", c.sql, err, err)
 			continue
 		}
-		if len(m.Instead) != len(c.instead) || m.Name != "" || !strings.Contains(m.Err.Message, c.message) {
+		if len(m.Instead) != len(c.instead) || !slices.Equal(m.Order, c.order) || m.Name != "" || !strings.Contains(m.Err.Message, c.message) {
 			t.Errorf("%s: %+v (%s)", c.sql, m, m.Err.Message)
 		}
 		for i, want := range c.instead {
@@ -383,5 +410,65 @@ func TestNameOfZone(t *testing.T) {
 	}
 	if got := nameOfZone(nil); got != "UTC" {
 		t.Errorf("no zone has the name %s, want UTC", got)
+	}
+}
+
+// date_trunc of a TIMESTAMPTZ to the hour is never after the time (D-054 in
+// docs/duckdb-differences.md). Where DuckDB's start is not after it, and for the
+// longer units, the two agree.
+func TestDateTrunc_HourNotAfter(t *testing.T) {
+	at := func(text string) value.Value {
+		v, err := time.Parse(time.RFC3339, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value.TimestampTZ(v.UnixMicro())
+	}
+	for _, c := range []struct {
+		zone, unit, time string
+		want, duckdb     string
+	}{
+		// The first of the two hours from 01:00 that the clocks show, and the second.
+		{"America/New_York", "hour", "2026-11-01T05:30:00Z", "2026-11-01T05:00:00Z", "2026-11-01T06:00:00Z"},
+		{"America/New_York", "hour", "2026-11-01T05:00:00Z", "2026-11-01T05:00:00Z", "2026-11-01T06:00:00Z"},
+		{"America/New_York", "hour", "2026-11-01T06:30:00Z", "2026-11-01T06:00:00Z", ""},
+		{"America/New_York", "hour", "2026-11-01T04:59:59Z", "2026-11-01T04:00:00Z", ""},
+		{"America/New_York", "day", "2026-11-01T05:30:00Z", "2026-11-01T04:00:00Z", ""},
+		// The clocks go back by two hours, from midnight to 22:00.
+		{"America/Argentina/Jujuy", "hour", "1990-03-04T01:30:00Z", "1990-03-04T01:00:00Z", "1990-03-04T03:00:00Z"},
+		// The clocks skip midnight, from 23:30 to 00:30: the hour starts at the change.
+		{"America/Montreal", "hour", "1919-03-31T04:45:00Z", "1919-03-31T04:30:00Z", "1919-03-31T05:00:00Z"},
+		{"America/Montreal", "hour", "1919-03-31T05:15:00Z", "1919-03-31T05:00:00Z", ""},
+		// The clocks go back from 01:00 to midnight. The day of DuckDB starts after
+		// the time, and quern gives it too.
+		{"Atlantic/Azores", "day", "2026-10-25T00:30:00Z", "2026-10-25T01:00:00Z", ""},
+		{"Atlantic/Azores", "hour", "2026-10-25T00:30:00Z", "2026-10-25T00:00:00Z", "2026-10-25T01:00:00Z"},
+	} {
+		loc, ok := Zone(c.zone)
+		if !ok {
+			t.Fatalf("no zone %s", c.zone)
+		}
+		zone := &value.Zone{Loc: loc}
+		u, _ := parseUnit(c.unit)
+		start, err := truncate(at(c.time), u, zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		duckdb := c.want
+		if c.duckdb != "" {
+			duckdb = c.duckdb
+		}
+		if start.Int64() != at(duckdb).Int64() {
+			t.Errorf("%s %s of %s: truncate gives %v, which is not DuckDB's %s", c.zone, c.unit, c.time, time.UnixMicro(start.Int64()).UTC(), duckdb)
+		}
+		f, _ := Builtins().Lookup("date_trunc")
+		impl, err := f.Bind(operands(value.VarcharType, value.TimestampTZType))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := impl.Scalar(inZone{Values{value.Varchar(c.unit), at(c.time)}, zone})
+		if err != nil || got.Int64() != at(c.want).Int64() {
+			t.Errorf("%s: date_trunc('%s', %s) = %v (%v), want %s", c.zone, c.unit, c.time, time.UnixMicro(got.Int64()).UTC(), err, c.want)
+		}
 	}
 }

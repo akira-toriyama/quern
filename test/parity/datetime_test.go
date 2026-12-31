@@ -132,9 +132,22 @@ type comparer struct {
 	zone string
 }
 
+// laterStart is the listed difference by which date_trunc of a TIMESTAMPTZ to the
+// hour is never after the time, where DuckDB's start is.
+const laterStart = "D-054"
+
 // compare runs each expression as a text for every row, which is an object of
 // JSON. It returns how many texts it compared. An error in one row stops them all.
 func (c comparer) compare(t *testing.T, rows, exprs []string) int {
+	t.Helper()
+	return c.compareLater(t, rows, exprs, nil)
+}
+
+// compareLater is compare, in which the expression i of later may differ from
+// DuckDB in a row where the expression later[i], which says whether DuckDB's start
+// is after the time, is true in DuckDB and false in quern (laterStart). So may
+// later[i] itself there.
+func (c comparer) compareLater(t *testing.T, rows, exprs []string, later map[int]int) int {
 	t.Helper()
 	cols := make([]string, len(exprs))
 	for i, e := range exprs {
@@ -168,7 +181,20 @@ func (c comparer) compare(t *testing.T, rows, exprs []string) int {
 	if len(got) != len(rows) || len(duck.Rows) != len(rows) {
 		t.Fatalf("quern gives %d rows and DuckDB %d, want %d", len(got), len(duck.Rows), len(rows))
 	}
-	wrong := make([]int, len(exprs))
+	check := map[int]int{}
+	for i, k := range later {
+		check[i], check[k] = k, k
+	}
+	// startsAfter reports whether DuckDB's start in the row is after the time, and
+	// quern's is not.
+	startsAfter := func(row int, k int) bool {
+		var duckSays *string
+		if err := json.Unmarshal(duck.Rows[row][k], &duckSays); err != nil {
+			t.Fatalf("%s: %v", duck.Rows[row][k], err)
+		}
+		return shown(duckSays) == "true" && shown(got[row][fmt.Sprintf("c%d", k)]) == "false"
+	}
+	wrong, listed := make([]int, len(exprs)), 0
 	for i, row := range duck.Rows {
 		for j, cell := range row {
 			var want *string
@@ -176,12 +202,19 @@ func (c comparer) compare(t *testing.T, rows, exprs []string) int {
 				t.Fatalf("%s: %v", cell, err)
 			}
 			if have := got[i][fmt.Sprintf("c%d", j)]; shown(have) != shown(want) {
+				if k, ok := check[j]; ok && startsAfter(i, k) {
+					listed++
+					continue
+				}
 				// The first few of each expression say enough.
 				if wrong[j]++; wrong[j] <= 3 {
 					t.Errorf("%s of %s: quern %s, DuckDB %s", exprs[j], rows[i], shown(have), shown(want))
 				}
 			}
 		}
+	}
+	if listed > 0 {
+		t.Logf("%s: %d texts differ from DuckDB, whose start is after the time (%s)", c.zone, listed, laterStart)
 	}
 	return len(rows) * len(exprs)
 }
@@ -250,6 +283,7 @@ func TestDateTime(t *testing.T) {
 		}
 
 		var exprs []string
+		later := map[int]int{}
 		for _, unit := range dateTimeUnits {
 			for _, x := range [...]string{at, local, day} {
 				zone := strings.HasPrefix(unit, "timezone")
@@ -259,6 +293,10 @@ func TestDateTime(t *testing.T) {
 				if !zone && (unit != "era" || x == at) {
 					exprs = append(exprs, fmt.Sprintf("date_trunc('%s', %s)", unit, x))
 				}
+				if unit == "hour" && x == at {
+					later[len(exprs)-1] = len(exprs)
+					exprs = append(exprs, fmt.Sprintf("date_trunc('%s', %s) > %s", unit, x, x))
+				}
 			}
 		}
 		for _, x := range [...]string{at, local, day} {
@@ -267,10 +305,13 @@ func TestDateTime(t *testing.T) {
 			}
 			exprs = append(exprs,
 				fmt.Sprintf("strftime(%s, '%%a %%A %%b %%B %%h %%d %%-d %%m %%-m %%y %%-y %%Y %%G %%j %%-j %%U %%W %%V %%u %%w %%%%')", x),
-				fmt.Sprintf("strftime(%s, '%%H %%-H %%I %%-I %%M %%-M %%S %%-S %%p %%f %%g %%n %%z [%%Z] %%c %%x %%X %%T')", x),
-				fmt.Sprintf("strftime('%%c.%%f %%z [%%Z]', %s)", x))
+				fmt.Sprintf("strftime(%s, '%%H %%-H %%I %%-I %%M %%-M %%S %%-S %%p %%f %%g %%n %%z [%%Z] %%c %%x %%X %%T')", x))
+			if x != at {
+				// Of a TIMESTAMPTZ, quern stops at this order (D-053).
+				exprs = append(exprs, fmt.Sprintf("strftime('%%c.%%f %%z [%%Z]', %s)", x))
+			}
 		}
-		t.Run(zone+"/one", func(t *testing.T) { ran += c.compare(t, rows, exprs) })
+		t.Run(zone+"/one", func(t *testing.T) { ran += c.compareLater(t, rows, exprs, later) })
 
 		exprs = nil
 		second := strings.NewReplacer("(t", "(u")
