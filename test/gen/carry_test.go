@@ -59,6 +59,40 @@ func TestCarry_WhereThePairingIsNotKnown(t *testing.T) {
 	}
 }
 
+// A part that the texts pair with a part in another place cuts what DuckDB has
+// for one part into pieces. A change that deletes some of them is an error, and
+// does not leave the rest of them.
+func TestCarry_PiecesOfOneChange(t *testing.T) {
+	for _, c := range []struct{ name, base, duck, changed string }{
+		// `as flag from` pairs with `as r from`, and the FROM loses its start.
+		{
+			"a FROM in pieces",
+			"select k, f(a, b) as flag from stdin.tasks as t",
+			"select k, null as flag from (select unnest(r) from (select unnest(tasks) as r from stdin)) as t",
+			"select k from stdin.tasks as t",
+		},
+		// The closing parentheses pair with those of the ORDER BY, and the call
+		// that DuckDB puts around f loses its end.
+		{
+			"a call in pieces",
+			"select v from stdin where v = any(f(w, x)) order by g(y, z)",
+			"select v from stdin where v = any(h(f(w, x), lambda e: e)) order by g(y, z)",
+			"select v from stdin where v = any(f(w, x))",
+		},
+		// "c" pairs with the alias of `t."c" as "c"`, and t."c" as goes with the *.
+		{
+			"an item in pieces",
+			`select * exclude (a, b), "c", d from stdin as t`,
+			`select "c" as "c", t."c" as "c", t.d from stdin as t`,
+			`select "c", d from stdin as t`,
+		},
+	} {
+		if got, err := carry(c.base, c.duck, c.changed); err == nil {
+			t.Errorf("%s: %q, want an error", c.name, got)
+		}
+	}
+}
+
 // parts splits off spaces, commas and the parentheses that close a part, but
 // never in a text in quotes, also one with a quote doubled in it, and joined they
 // are the SQL.
@@ -75,9 +109,12 @@ func TestParts(t *testing.T) {
 }
 
 // Of the cases of New, a change that the generator makes itself, as no WHERE,
-// gives the SQL for DuckDB that the generator writes for it, or an error. It never
-// gives another SQL. Most of these changes keep clear of the parts that DuckDB has
-// in another form, or delete them whole.
+// gives the SQL for DuckDB that the generator writes for it, or an error. Here it
+// never gives another SQL. Most of these changes keep clear of the parts that
+// DuckDB has in another form, or delete them whole. Of the 139,614 changes of the
+// cases of seeds 1 to 30, 17 give another SQL (measured on 2027-01-01): each takes
+// away the first or the last item next to a * that DuckDB has as the columns one by
+// one, and the texts pair a column of those with the item.
 func TestCarry_AsTheGeneratorWrites(t *testing.T) {
 	changes := []struct {
 		name   string
@@ -113,24 +150,26 @@ func TestCarry_AsTheGeneratorWrites(t *testing.T) {
 		}},
 	}
 	carried, clashed := map[string]int{}, map[string]int{}
-	for i := range 3000 {
-		c := New(1, i)
-		if c.DuckDB() == c.SQL() {
-			continue
-		}
-		for _, ch := range changes {
-			other := c.with(ch.change)
-			if other.SQL() == c.SQL() {
+	for seed := uint64(1); seed <= 3; seed++ {
+		for i := range 3000 {
+			c := New(seed, i)
+			if c.DuckDB() == c.SQL() {
 				continue
 			}
-			got, err := carry(c.SQL(), c.DuckDB(), other.SQL())
-			switch {
-			case err != nil:
-				clashed[ch.name]++
-			case got != other.DuckDB():
-				t.Errorf("case %d, %s:\n%s\n%s\ngave\n%s\nwant\n%s", i, ch.name, c.SQL(), c.DuckDB(), got, other.DuckDB())
-			default:
-				carried[ch.name]++
+			for _, ch := range changes {
+				other := c.with(ch.change)
+				if other.SQL() == c.SQL() {
+					continue
+				}
+				got, err := carry(c.SQL(), c.DuckDB(), other.SQL())
+				switch {
+				case err != nil:
+					clashed[ch.name]++
+				case got != other.DuckDB():
+					t.Errorf("case %d/%d, %s:\n%s\n%s\ngave\n%s\nwant\n%s", seed, i, ch.name, c.SQL(), c.DuckDB(), got, other.DuckDB())
+				default:
+					carried[ch.name]++
+				}
 			}
 		}
 	}

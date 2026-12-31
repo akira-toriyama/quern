@@ -324,7 +324,7 @@
 //
 // A list is a JSON array of objects, or one object after another, as `jq -c`
 // writes them. An object has the keys of a case of testdata/parity, but for name,
-// which may be left out:
+// which may be left out, and for case ("A case with another SQL"):
 //
 //	{"input": "tasks.json", "sql": "select id from stdin where n = 1 order by id"}
 //	{"input": [{"n": 1}], "sql": "select nope from stdin", "error": "column-not-found"}
@@ -395,9 +395,12 @@
 // what it is. Then the program stops and says which part it is, and the query
 // needs duckdb, the SQL that DuckDB is given instead. What a change adds goes to
 // DuckDB as it is, so a column that needs another form there makes the two answer
-// differently. After each query of a case that it prints, the report prints the SQL
-// that DuckDB was given if it differs. The case says nothing of expect and error,
-// which the query gives as any other does.
+// differently, and an alias after stdin.tasks, which DuckDB has as `(…) as stdin`,
+// makes DuckDB refuse the query. After each query of a case that it prints, the
+// report prints the SQL that DuckDB was given if it differs. Read it before taking
+// a difference for one of quern's: the program may pair the parts wrongly next to
+// a * that DuckDB has as its columns one by one. The case says nothing of expect
+// and error, which the query gives as any other does.
 //
 // # What it does not make
 //

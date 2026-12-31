@@ -69,15 +69,35 @@ func (e edit) loose(base []string) bool {
 
 // in reports that e, an edit of duck, goes away with u, an edit of changed that
 // leaves nothing but spaces, commas and parentheses in the place of the parts that
-// hold e. A loose e has to be inside u, and not at an end of it.
+// hold e. A loose e has to be inside u, and not at an end of it. Any other e has to
+// end in a comma if and only if its text does, and to start in one if and only if
+// its text does. Else some of its text belongs to the part next to it, as `t."a"
+// as` that ends the text of `* exclude (b),` belongs to the "a" after it in `t."a"
+// as "a"`.
 func (e edit) in(base []string, u edit) bool {
-	if strings.TrimFunc(u.text, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(",()", r) }) != "" {
+	if strings.TrimFunc(u.text, delimiter) != "" || u.from > e.from || e.to > u.to {
 		return false
 	}
 	if e.loose(base) {
 		return u.from < e.from && e.to < u.to
 	}
-	return u.from <= e.from && e.to <= u.to
+	first, last := ends(base[e.from:e.to])
+	textFirst, textLast := ends(parts(e.text))
+	return (first == ",") == (textFirst == ",") && (last == ",") == (textLast == ",")
+}
+
+// delimiter reports that r is a space, a comma or a parenthesis.
+func delimiter(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(",()", r) }
+
+// ends returns the first and the last of the parts that are not spaces, or "".
+func ends(ps []string) (first, last string) {
+	for _, p := range ps {
+		if !space(p) {
+			first = cmp.Or(first, p)
+			last = p
+		}
+	}
+	return first, last
 }
 
 // clashes reports that e, an edit of duck, and u, an edit of changed, change the
@@ -123,8 +143,10 @@ func (e edit) clash(base []string) error {
 // early as it can, and in the one that pairs each as late as it can. Each edit
 // changes the parts between two kept ones, and takes in a kept part other than a
 // comma between it and the edit before it: that part is in what they change, as
-// v is in `case when v is null then … end`. An edit that replaces more than spaces
-// keeps the spaces at its ends that its text has there too.
+// v is in `case when v is null then … end`. An edit whose text opens or closes more
+// parentheses than its parts is a piece of a change that goes on after it: it
+// takes in the next edit, and the kept parts between them. An edit that replaces
+// more than spaces keeps the spaces at its ends that its text has there too.
 func edits(a, b []string) []edit {
 	first, last := pairs(a, b, false), pairs(a, b, true)
 	var found []edit
@@ -147,6 +169,21 @@ func edits(a, b []string) []edit {
 		}
 		i, j = k+1, next+1
 	}
+	// The pieces are as `null as flag from (select unnest(r) from (select
+	// unnest(tasks)` and `stdin))` of `… as flag from stdin.tasks`, where `as flag
+	// from` pairs with `as r from`.
+	var whole []edit
+	open := 0 // how many more parentheses the last edit opens than its parts
+	for _, e := range found {
+		if open != 0 {
+			p := whole[len(whole)-1]
+			e = edit{from: p.from, to: e.to, text: p.text + strings.Join(a[p.to:e.from], "") + e.text}
+			whole = whole[:len(whole)-1]
+		}
+		open = depth(e.text) - depth(strings.Join(a[e.from:e.to], ""))
+		whole = append(whole, e)
+	}
+	found = whole
 	for n, e := range found {
 		if e.loose(a) {
 			continue
@@ -264,6 +301,23 @@ func closing(sql string, at int, quote rune) int {
 		}
 		at++
 	}
+}
+
+// depth returns how many more parentheses sql opens than it closes, outside
+// quotes.
+func depth(sql string) int {
+	n := 0
+	for i := 0; i < len(sql); i++ {
+		switch sql[i] {
+		case '(':
+			n++
+		case ')':
+			n--
+		case '\'', '"':
+			i = closing(sql, i+1, rune(sql[i])) - 1
+		}
+	}
+	return n
 }
 
 // space reports that the text starts with a space.
