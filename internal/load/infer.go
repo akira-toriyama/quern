@@ -263,9 +263,11 @@ func isWhole(text string) bool {
 	return strings.Trim(digits, "0123456789") == ""
 }
 
-// decide gives the place and the places inside it their types.
+// decide gives the place and the places inside it their types, each with the
+// mark of a type that the values gave (value.Type.Inferred).
 func (p *place) decide() value.Type {
 	p.typ = p.infer()
+	p.typ.Inferred = true
 	return p.typ
 }
 
@@ -314,6 +316,7 @@ func (p *place) infer() value.Type {
 // its objects have and what its arrays hold.
 func (p *place) mixed() value.Type {
 	typ := value.JSONType
+	typ.Inferred = true
 	for i, field := range p.fields {
 		typ.Fields = append(typ.Fields, value.Field{Name: p.names[i], Type: field.mixed()})
 	}

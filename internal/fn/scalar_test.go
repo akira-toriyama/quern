@@ -11,7 +11,11 @@ import (
 
 // The operands of the tests: a column of the input, a literal, and a value that
 // the query computed or a schema declares.
-func column(t value.Type) Operand   { return Operand{Type: t, Inferred: true} }
+func column(t value.Type) Operand {
+	t.Inferred = true
+	return Operand{Type: t}
+}
+
 func computed(t value.Type) Operand { return Operand{Type: t} }
 
 func text(s string) Operand {

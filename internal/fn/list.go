@@ -485,7 +485,7 @@ func constantText(name, what, example string, a Operand) (value.Value, error) {
 		return *a.Const, nil
 	case a.isNull():
 		return value.Null, nil
-	case a.Inferred:
+	case a.Type.Inferred:
 		return value.Null, diag.Errorf(diag.TypeMismatch, "the %s in %s cannot be a column: it has to be a string in the query, as in %s", what, name, example)
 	}
 	return value.Null, diag.Errorf(diag.UnsupportedSyntax, "quern cannot calculate the %s in %s in this version: write it as one string in the query, as in %s", what, name, example)

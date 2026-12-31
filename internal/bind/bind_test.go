@@ -62,7 +62,38 @@ func bindSQL(t *testing.T, sql string, src Source) (*plan.Query, []diag.Warning,
 	if err != nil {
 		t.Fatalf("Parse(%q): %v", sql, err)
 	}
-	return Bind(q, src, fn.Builtins())
+	return Bind(q, asInput(src), fn.Builtins())
+}
+
+// asInput returns src with the mark that package load puts on the type of each
+// place of the input, also inside a list or an object (value.Type.Inferred).
+func asInput(src Source) Source {
+	cols := make([]value.Field, len(src.Columns))
+	for i, c := range src.Columns {
+		cols[i] = value.Field{Name: c.Name, Type: inferredType(c.Type)}
+	}
+	src.Columns = cols
+	return src
+}
+
+func inferredType(t value.Type) value.Type {
+	t.Inferred = true
+	if t.Elem != nil {
+		elem := inferredType(*t.Elem)
+		t.Elem = &elem
+	}
+	if t.Key != nil {
+		key := inferredType(*t.Key)
+		t.Key = &key
+	}
+	if t.Fields != nil {
+		fields := make([]value.Field, len(t.Fields))
+		for i, f := range t.Fields {
+			fields[i] = value.Field{Name: f.Name, Type: inferredType(f.Type)}
+		}
+		t.Fields = fields
+	}
+	return t
 }
 
 // dump prints a plan from the result to the input, one operator after the other:

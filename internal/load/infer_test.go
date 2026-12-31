@@ -213,6 +213,27 @@ func TestRead_HugeIntThatDuckDBHasAsDouble(t *testing.T) {
 	}
 }
 
+// Every type that the values give has the mark of a value of the input, also
+// inside a list, an object and a column that mixes types (D-022).
+func TestRead_TypesOfTheInputAreInferred(t *testing.T) {
+	in := load(t, `[{"due":"2026-12-16","steps":[{"due":"2026-12-17","n":1}],"m":[1,{"k":"x"}],"none":null}]`, Options{})
+	var walk func(at string, typ value.Type)
+	walk = func(at string, typ value.Type) {
+		if !typ.Inferred {
+			t.Errorf("%s is a %s without the mark", at, typ)
+		}
+		if typ.Elem != nil {
+			walk(at+"[]", *typ.Elem)
+		}
+		for _, f := range typ.Fields {
+			walk(at+"."+f.Name, f.Type)
+		}
+	}
+	for _, col := range in.Table.Columns {
+		walk(col.Name, col.Type)
+	}
+}
+
 // A value in the last row counts as much as one in the first. DuckDB decides
 // from 2,048 rows at a time (D-014).
 func TestRead_LastRowDecides(t *testing.T) {
