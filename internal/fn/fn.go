@@ -59,7 +59,46 @@ type Func struct {
 	// list_filter(tags, lambda x: x = 'web'). Bind gets, in its place, the type of
 	// the expression of the lambda, and returns an Impl with Each.
 	Lambda bool
+	// Keeps says what the result is of the arguments whose values the function
+	// returns unchanged, and is nil for a function that makes its result (Keep).
+	Keeps *Keep
 }
+
+// Keep is what the result of a function is of some of its arguments, whose
+// values it returns unchanged (Func.Keeps). The binder gives the type of such a
+// result the mark of a value of the input (value.Type.Inferred) where every
+// argument that the result can come from has it, so that D-022 in
+// docs/duckdb-differences.md applies to the value however the query carries it:
+// coalesce(list_max(dues), '-') as coalesce(max(due), '-'). The result of a
+// function without a Keep has no mark, and neither has a value that a
+// conversion of an argument makes.
+type Keep struct {
+	// Shape is how the result holds the values of the arguments.
+	Shape Shape
+	// Of are the places of the arguments that the result can come from, from 0,
+	// and nil for all of them.
+	Of []int
+}
+
+// Shape is how the result of a function holds the values of its arguments
+// (Keep).
+type Shape uint8
+
+// The shapes.
+const (
+	// Itself is one of the arguments, as coalesce and max return one.
+	Itself Shape = iota
+	// AnElement is an element of a list that is an argument, as list_max returns
+	// one.
+	AnElement
+	// Elements is a list of elements of lists that are arguments, as list_sort,
+	// list_filter and concat of lists give. A result that is no list, as that of
+	// concat of texts, keeps nothing.
+	Elements
+	// ListOf is a list of the values of an argument, as list and list_transform
+	// give.
+	ListOf
+)
 
 // Operand is what is known about one argument before any row is read.
 type Operand struct {
@@ -79,6 +118,12 @@ type Operand struct {
 	// of them, such as NULL::DATE. A function that does what DuckDB does with it
 	// calls nullCall.
 	Null bool
+	// PerRow says that the argument has a value for each row, which DuckDB
+	// does not compute before it reads one: it reads a column or a parameter of
+	// a lambda, or holds a query or `= any`. An argument that DuckDB needs as a
+	// constant cannot be one (constantText). A constant that DuckDB computes
+	// first, as upper('-'), is none.
+	PerRow bool
 }
 
 // isNull reports whether the argument is a NULL before any row is read: NULL
@@ -222,16 +267,17 @@ func nullFor(args []Operand, result value.Type) *Impl {
 	return impl
 }
 
-// Mistake is what Bind returns for a constant in the query that no row can make
-// right, if it knows what to write instead. The binder makes the hint and the
-// place of the error from it, because this package never sees the query.
+// Mistake is what Bind returns for an argument that no row can make right, if
+// it knows which one it is: a constant in the query, or one that has to be a
+// constant and is not (constantText). The binder makes the hint and the place
+// of the error from it, because this package never sees the query.
 type Mistake struct {
 	Err *diag.Error
 	// Arg is the argument at fault.
 	Arg int
 	// Instead is the SQL to write in place of some arguments. An empty text
 	// leaves out the argument, which is the last of several. It is nil if there is
-	// nothing to suggest.
+	// nothing to suggest, and the error then has no hint.
 	Instead map[int]string
 	// Order is the argument to write at each place, for arguments in the wrong
 	// order, and nil to keep the order. Instead then gives another text for an

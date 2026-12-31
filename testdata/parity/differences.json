@@ -1065,14 +1065,14 @@
     "duckdb": "select id, coalesce((select t.due from unnest(steps) as t where t.n = 2)::varchar, '-') as r from stdin order by id"
   },
   {
-    "name": "no-default-text-for-a-date-of-a-list-that-a-function-makes",
+    "name": "default-text-for-a-date-of-a-list-that-list-sort-keeps",
     "input": [
       {"id": 1, "steps": [{"due": "2026-12-20", "n": 1}, {"due": null, "n": 2}]},
       {"id": 2, "steps": [{"due": "2026-12-28", "n": 3}]}
     ],
     "sql": "select id, [coalesce(d, '-') for d in list_sort([s.due for s in steps])] as r from stdin order by id",
-    "expect": "same",
-    "error": "conversion"
+    "expect": "differs: D-022",
+    "duckdb": "select id, [coalesce(d::varchar, '-') for d in list_sort([s.due for s in steps])] as r from stdin order by id"
   },
   {
     "name": "no-default-text-for-a-date-that-a-lambda-makes",
@@ -1085,14 +1085,14 @@
     "error": "conversion"
   },
   {
-    "name": "no-default-text-for-a-date-of-a-list-that-a-query-in-from-makes",
+    "name": "default-text-for-a-date-of-a-list-that-list-sort-keeps-in-a-query-in-from",
     "input": [
       {"id": 1, "steps": [{"due": "2026-12-20", "n": 1}, {"due": null, "n": 2}]},
       {"id": 2, "steps": [{"due": "2026-12-28", "n": 3}]}
     ],
     "sql": "select id, [coalesce(d, '-') for d in k] as r from (select id, list_sort([s.due for s in steps]) as k from stdin) order by id",
-    "expect": "same",
-    "error": "conversion"
+    "expect": "differs: D-022",
+    "duckdb": "select id, [coalesce(d::varchar, '-') for d in k] as r from (select id, list_sort([s.due for s in steps]) as k from stdin) order by id"
   },
   {
     "name": "no-default-text-for-a-date-that-a-query-in-from-makes",
@@ -1101,6 +1101,112 @@
       {"id": 2, "steps": [{"due": "2026-12-28", "n": 3}]}
     ],
     "sql": "select id, coalesce(d, '-') as r from (select id, steps[2].due::date as d from stdin) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "default-text-for-a-date-that-max-returns",
+    "input": [
+      {"id": 1, "due": "2026-12-20", "start": null, "dues": ["2026-12-20", null, "2026-12-28"]},
+      {"id": 2, "due": null, "start": "2026-12-24", "dues": [null]},
+      {"id": 3, "due": null, "start": null, "dues": []}
+    ],
+    "sql": "select id, coalesce(max(due), '-') as r from stdin group by id order by id",
+    "expect": "differs: D-022",
+    "duckdb": "select id, coalesce(max(due)::varchar, '-') as r from stdin group by id order by id"
+  },
+  {
+    "name": "default-text-for-a-date-that-list-max-returns",
+    "input": [
+      {"id": 1, "due": "2026-12-20", "start": null, "dues": ["2026-12-20", null, "2026-12-28"]},
+      {"id": 2, "due": null, "start": "2026-12-24", "dues": [null]},
+      {"id": 3, "due": null, "start": null, "dues": []}
+    ],
+    "sql": "select id, coalesce(list_max(dues), '-') as r from stdin order by id",
+    "expect": "differs: D-022",
+    "duckdb": "select id, coalesce(list_max(dues)::varchar, '-') as r from stdin order by id"
+  },
+  {
+    "name": "default-text-for-a-date-that-list-min-returns",
+    "input": [
+      {"id": 1, "due": "2026-12-20", "start": null, "dues": ["2026-12-20", null, "2026-12-28"]},
+      {"id": 2, "due": null, "start": "2026-12-24", "dues": [null]},
+      {"id": 3, "due": null, "start": null, "dues": []}
+    ],
+    "sql": "select id, coalesce(list_min(dues), '-') as r from stdin order by id",
+    "expect": "differs: D-022",
+    "duckdb": "select id, coalesce(list_min(dues)::varchar, '-') as r from stdin order by id"
+  },
+  {
+    "name": "default-text-for-a-date-of-a-list-that-list-sort-gives",
+    "input": [
+      {"id": 1, "due": "2026-12-20", "start": null, "dues": ["2026-12-20", null, "2026-12-28"]},
+      {"id": 2, "due": null, "start": "2026-12-24", "dues": [null]},
+      {"id": 3, "due": null, "start": null, "dues": []}
+    ],
+    "sql": "select id, coalesce(list_sort(dues, 'desc')[1], '-') as r from stdin order by id",
+    "expect": "differs: D-022",
+    "duckdb": "select id, coalesce(list_sort(dues, 'desc')[1]::varchar, '-') as r from stdin order by id"
+  },
+  {
+    "name": "default-text-for-a-date-of-a-list-that-list-distinct-gives-to-list-max",
+    "input": [
+      {"id": 1, "due": "2026-12-20", "start": null, "dues": ["2026-12-20", null, "2026-12-28"]},
+      {"id": 2, "due": null, "start": "2026-12-24", "dues": [null]},
+      {"id": 3, "due": null, "start": null, "dues": []}
+    ],
+    "sql": "select id, coalesce(list_max(list_distinct(dues)), '-') as r from stdin order by id",
+    "expect": "differs: D-022",
+    "duckdb": "select id, coalesce(list_max(list_distinct(dues))::varchar, '-') as r from stdin order by id"
+  },
+  {
+    "name": "default-text-for-a-date-of-a-list-that-concat-gives",
+    "input": [
+      {"id": 1, "due": "2026-12-20", "start": null, "dues": ["2026-12-20", null, "2026-12-28"]},
+      {"id": 2, "due": null, "start": "2026-12-24", "dues": [null]},
+      {"id": 3, "due": null, "start": null, "dues": []}
+    ],
+    "sql": "select id, coalesce(concat(dues, dues)[2], '-') as r from stdin order by id",
+    "expect": "differs: D-022",
+    "duckdb": "select id, coalesce(concat(dues, dues)[2]::varchar, '-') as r from stdin order by id"
+  },
+  {
+    "name": "default-text-for-a-date-that-coalesce-returns",
+    "input": [
+      {"id": 1, "due": "2026-12-20", "start": null, "dues": ["2026-12-20", null, "2026-12-28"]},
+      {"id": 2, "due": null, "start": "2026-12-24", "dues": [null]},
+      {"id": 3, "due": null, "start": null, "dues": []}
+    ],
+    "sql": "select id, coalesce(coalesce(due, start), '-') as r from stdin order by id",
+    "expect": "differs: D-022",
+    "duckdb": "select id, coalesce(coalesce(due, start)::varchar, '-') as r from stdin order by id"
+  },
+  {
+    "name": "no-default-text-for-a-date-that-a-lambda-makes-in-list-max",
+    "input": [
+      {"id": 1, "due": "2026-12-20", "start": null, "dues": ["2026-12-20", null, "2026-12-28"]},
+      {"id": 2, "due": null, "start": "2026-12-24", "dues": [null]},
+      {"id": 3, "due": null, "start": null, "dues": []}
+    ],
+    "sql": "select id, coalesce(list_max(list_transform(dues, lambda d: d::date)), '-') as r from stdin order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "no-default-text-for-a-date-that-coalesce-returns-of-a-conversion",
+    "input": [
+      {"id": 1, "due": "2026-12-20", "start": null, "dues": ["2026-12-20", null, "2026-12-28"]},
+      {"id": 2, "due": null, "start": "2026-12-24", "dues": [null]},
+      {"id": 3, "due": null, "start": null, "dues": []}
+    ],
+    "sql": "select id, coalesce(coalesce(due, start::date), '-') as r from stdin order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "no-default-text-for-a-time-that-avg-makes",
+    "input": [{"id": 1, "seen": "2026-12-20T10:00:00"}, {"id": 1, "seen": "2026-12-20T12:00:00"}, {"id": 2, "seen": null}],
+    "sql": "select id, coalesce(avg(seen), '-') as r from stdin group by id order by id",
     "expect": "same",
     "error": "conversion"
   },

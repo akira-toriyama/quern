@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -152,12 +153,13 @@ func operandsOf(t *testing.T, call *ast.Call, columns map[string]callColumn) (*F
 			if vals[i], args[i].Type, err = evalOperands(t, f, inner, innerVals); err != nil {
 				t.Fatal(err)
 			}
+			args[i].PerRow = slices.ContainsFunc(inner, func(a Operand) bool { return a.PerRow })
 			continue
 		}
 		args[i].Type, vals[i] = callArgument(t, arg, columns)
 		switch arg.(type) {
 		case *ast.ColumnRef:
-			args[i].Type.Inferred = true
+			args[i].Type.Inferred, args[i].PerRow = true, true
 		case *ast.Cast:
 			// As the binder has it: a cast is no literal, and one of a NULL is NULL
 			// before any row.

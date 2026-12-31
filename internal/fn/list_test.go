@@ -194,25 +194,58 @@ func TestListFunctions(t *testing.T) { runLoadedCases(t, slices.Concat(listCases
 
 func TestListFunctions_messages(t *testing.T) {
 	for sql, want := range map[string]string{
-		"list_sum(tags)":              "list_sum adds numbers and booleans, and the elements of this list have the type VARCHAR. quern cannot convert the elements of a list in this version: use jq or DuckDB",
-		"list_max(s)":                 "list_max does not take (VARCHAR): write list_max(list)",
-		"list_sort(nums, 'up')":       "the order in list_sort is 'asc' or 'desc', and not 'up'",
-		"list_sort(nums, s)":          "the order in list_sort cannot be a column: it has to be a string in the query, as in list_sort(list, 'desc', 'nulls first')",
-		"list_sort(nums, '', '')":     "the order in list_sort is 'asc' or 'desc', and not ''",
-		"array_to_string(tags, s)":    "the separator in array_to_string cannot be a column: it has to be a string in the query, as in array_to_string(list, ', ')",
-		"array_to_string(tags)":       "array_to_string does not take (VARCHAR[]): write array_to_string(list, ', ')",
-		"array_to_string(s, ',')":     "quern cannot read a text as a list in this version: array_to_string joins the elements of a list, as in array_to_string(tags, ', ')",
-		"array_to_string(mixed, ',')": "quern cannot read a column that mixes types as a list in this version: array_to_string joins the elements of a list, as in array_to_string(tags, ', ')",
+		"list_sum(tags)":                  "list_sum adds numbers and booleans, and the elements of this list have the type VARCHAR. quern cannot convert the elements of a list in this version: use jq or DuckDB",
+		"list_max(s)":                     "list_max does not take (VARCHAR): write list_max(list)",
+		"list_sort(nums, 'up')":           "the order in list_sort is 'asc' or 'desc', and not 'up'",
+		"list_sort(nums, s)":              "the order in list_sort has to be one string for all the rows, and this one has a value for each row: write it in quotes, as in list_sort(list, 'desc', 'nulls first')",
+		"list_sort(nums, 'desc', s)":      "the place of the NULLs in list_sort has to be one string for all the rows, and this one has a value for each row: write it in quotes, as in list_sort(list, 'desc', 'nulls first')",
+		"list_sort(nums, upper(s))":       "the order in list_sort has to be one string for all the rows, and this one has a value for each row: write it in quotes, as in list_sort(list, 'desc', 'nulls first')",
+		"list_sort(nums, '', '')":         "the order in list_sort is 'asc' or 'desc', and not ''",
+		"array_to_string(tags, s)":        "the separator in array_to_string has to be one string for all the rows, and this one has a value for each row: write it in quotes, as in array_to_string(list, ', ')",
+		"array_to_string(tags, upper(s))": "the separator in array_to_string has to be one string for all the rows, and this one has a value for each row: write it in quotes, as in array_to_string(list, ', ')",
+		"array_to_string(tags)":           "array_to_string does not take (VARCHAR[]): write array_to_string(list, ', ')",
+		"array_to_string(s, ',')":         "quern cannot read a text as a list in this version: array_to_string joins the elements of a list, as in array_to_string(tags, ', ')",
+		"array_to_string(mixed, ',')":     "quern cannot read a column that mixes types as a list in this version: array_to_string joins the elements of a list, as in array_to_string(tags, ', ')",
 	} {
 		_, _, err := runCall(t, sql)
 		if err == nil || err.Error() != want {
 			t.Errorf("%s: the error is %v, want %s", sql, err, want)
 		}
 	}
-	_, err := bind(t, "array_to_string", []Operand{column(value.ListOf(value.VarcharType)), computed(value.VarcharType)})
-	const want = "quern cannot calculate the separator in array_to_string in this version: write it as one string in the query, as in array_to_string(list, ', ')"
-	if err == nil || err.Error() != want || asDiag(t, err).Kind != diag.UnsupportedSyntax {
-		t.Errorf("a calculated separator: the error is %v, want %s", err, want)
+	// The same for a value of each row that is no column of the input, as one
+	// that a query in FROM makes, and one of an input without rows. Only a
+	// constant that DuckDB computes is one that quern does not.
+	for _, c := range []struct {
+		name string
+		sep  Operand
+		kind diag.Kind
+		want string
+	}{
+		{"a value of each row", Operand{Type: value.VarcharType, PerRow: true}, diag.TypeMismatch,
+			"the separator in array_to_string has to be one string for all the rows, and this one has a value for each row: write it in quotes, as in array_to_string(list, ', ')"},
+		{"a NULL of no type of each row", Operand{Type: value.NullType, PerRow: true}, diag.TypeMismatch,
+			"the separator in array_to_string has to be one string for all the rows, and this one has a value for each row: write it in quotes, as in array_to_string(list, ', ')"},
+		{"a constant that DuckDB computes", computed(value.VarcharType), diag.UnsupportedSyntax,
+			"quern cannot calculate the separator in array_to_string in this version: write it as one string in the query, as in array_to_string(list, ', ')"},
+	} {
+		_, err := bind(t, "array_to_string", []Operand{column(value.ListOf(value.VarcharType)), c.sep})
+		if err == nil || err.Error() != c.want || asDiag(t, err).Kind != c.kind {
+			t.Errorf("%s: the error is %v, want %s", c.name, err, c.want)
+		}
+		// The binder puts the error at the separator.
+		if m, ok := errors.AsType[*Mistake](err); !ok || m.Arg != 1 {
+			t.Errorf("%s: the error is no Mistake at the separator: %#v", c.name, err)
+		}
+	}
+	// A value of each row that is NULL before any row is read is NULL, as in
+	// DuckDB, which computes left(sep, NULL) first.
+	impl, err := bind(t, "array_to_string", []Operand{column(value.ListOf(value.VarcharType)), {Type: value.VarcharType, PerRow: true, Null: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tags := value.List([]value.Value{value.Varchar("a"), value.Varchar("b")})
+	if v, err := impl.Scalar(Values{tags, value.Null}); err != nil || v.Str() != "a,b" {
+		t.Errorf("a NULL separator: array_to_string = %v, %v, want a,b", v, err)
 	}
 }
 

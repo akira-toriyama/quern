@@ -10,6 +10,7 @@
         "ok": false
       }
     ],
+    "none": [],
     "notes": [
       {
         "id": "a",
@@ -499,6 +500,42 @@
       "error": {
         "kind": "type-mismatch",
         "message": "id is a HUGEINT, and ok is a BOOLEAN: < does not order two values of these types. ::varchar after each compares them as texts. DuckDB has id as a DOUBLE, and not a HUGEINT, because one of its values is 2^64 or more, or below -2^63"
+      }
+    },
+    {
+      "name": "separator-of-each-row-in-a-column",
+      "input": "tasks",
+      "sql": "select id, array_to_string(tags, lane) as t from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "the separator in array_to_string has to be one string for all the rows, and this one has a value for each row: write it in quotes, as in array_to_string(list, ', ')"
+      }
+    },
+    {
+      "name": "separator-of-each-row-that-a-function-makes",
+      "input": "tasks",
+      "sql": "select id, array_to_string(tags, upper(lane)) as t from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "the separator in array_to_string has to be one string for all the rows, and this one has a value for each row: write it in quotes, as in array_to_string(list, ', ')"
+      }
+    },
+    {
+      "name": "order-of-each-row-in-a-column-of-a-query-in-from",
+      "input": "tasks",
+      "sql": "select id, list_sort(tags, o) as t from (select id, lower(lane) as o, tags from stdin)",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "the order in list_sort has to be one string for all the rows, and this one has a value for each row: write it in quotes, as in list_sort(list, 'desc', 'nulls first')"
+      }
+    },
+    {
+      "name": "separator-of-each-row-in-an-input-without-rows",
+      "input": "none",
+      "sql": "select array_to_string(tags, sep) as t from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "the separator in array_to_string has to be one string for all the rows, and this one has a value for each row: write it in quotes, as in array_to_string(list, ', ')"
       }
     }
   ]

@@ -13,7 +13,7 @@ import (
 // the query computed or a schema declares.
 func column(t value.Type) Operand {
 	t.Inferred = true
-	return Operand{Type: t}
+	return Operand{Type: t, PerRow: true}
 }
 
 func computed(t value.Type) Operand { return Operand{Type: t} }

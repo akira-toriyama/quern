@@ -2,6 +2,7 @@ package fn
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -134,5 +135,52 @@ func TestEager_StopsAtTheFirstFailingArgument(t *testing.T) {
 	}
 	if len(args.asked) != 2 || args.asked[0] != 0 || args.asked[1] != 1 {
 		t.Errorf("asked for arguments %v, want [0 1]", args.asked)
+	}
+}
+
+// The functions that return values of their arguments unchanged, and how
+// (Keep). The binder gives the mark of a value of the input to the result of no
+// other: every other one makes its result, also of values of the input, as
+// list_sum, avg and median do.
+func TestKeeps(t *testing.T) {
+	want := map[string]Keep{
+		"coalesce":       {Shape: Itself},
+		"concat":         {Shape: Elements},
+		"list_min":       {Shape: AnElement},
+		"list_max":       {Shape: AnElement},
+		"list_sort":      {Shape: Elements, Of: []int{0}},
+		"list_distinct":  {Shape: Elements},
+		"list_filter":    {Shape: Elements, Of: []int{0}},
+		"list_transform": {Shape: ListOf, Of: []int{1}},
+		"min":            {Shape: Itself},
+		"max":            {Shape: Itself},
+		"list":           {Shape: ListOf},
+		"arg_max":        {Shape: Itself, Of: []int{0}},
+		"arg_min":        {Shape: Itself, Of: []int{0}},
+		"arg_max_null":   {Shape: Itself, Of: []int{0}},
+		"arg_min_null":   {Shape: Itself, Of: []int{0}},
+		"any_value":      {Shape: Itself},
+	}
+	seen := 0
+	for _, g := range Builtins().Groups() {
+		for _, f := range g.Funcs {
+			k, keeps := want[f.Name]
+			if keeps {
+				seen++
+			}
+			switch {
+			case !keeps && f.Keeps != nil:
+				t.Errorf("%s keeps %+v, and makes its result", f.Name, *f.Keeps)
+			case keeps && (f.Keeps == nil || f.Keeps.Shape != k.Shape || !slices.Equal(f.Keeps.Of, k.Of)):
+				t.Errorf("%s keeps %+v, want %+v", f.Name, f.Keeps, k)
+			}
+		}
+	}
+	if seen != len(want) {
+		t.Errorf("%d of the %d functions are in the table", seen, len(want))
+	}
+	// The value of the lambda after the condition.
+	if k := Comprehension.Keeps; k == nil || k.Shape != ListOf || !slices.Equal(k.Of, []int{2}) {
+		t.Errorf("a list comprehension keeps %+v, want the values of its third argument", k)
 	}
 }

@@ -48,15 +48,12 @@ func (b *binder) call(e *ast.Call) (plan.Expr, error) {
 	if impl.Scalar == nil {
 		return nil, diag.Errorf(diag.Internal, "%s is in no aggregate family and is bound to no scalar function", f.Name).At(e.Span)
 	}
-	// The function makes its result, also of values of the input, as
-	// list_sort(steps) does: its type has no mark of one (value.Type.Inferred).
-	made := *impl
-	made.Result = impl.Result.Made()
-	return &plan.Call{Span: e.Span, Func: f, Impl: &made, Args: args}, nil
+	return &plan.Call{Span: e.Span, Func: f, Impl: impl, Args: args}, nil
 }
 
 // arguments binds the arguments of the call e of f, and f to them. Each argument
-// comes back with the type that f asks for.
+// comes back with the type that f asks for, and the result with the mark of a
+// value of the input where f returns one unchanged (kept).
 func (b *binder) arguments(e *ast.Call, f *fn.Func) ([]plan.Expr, *fn.Impl, error) {
 	args := make([]plan.Expr, len(e.Args))
 	operands := make([]fn.Operand, len(e.Args))
@@ -65,7 +62,7 @@ func (b *binder) arguments(e *ast.Call, f *fn.Func) ([]plan.Expr, *fn.Impl, erro
 		if err != nil {
 			return nil, nil, err
 		}
-		args[i], operands[i] = x, fn.Operand{Type: x.Type(), Null: nullConstant(x)}
+		args[i], operands[i] = x, fn.Operand{Type: x.Type(), Null: nullConstant(x), PerRow: !foldable(x)}
 		if c, ok := x.(*plan.Const); ok {
 			operands[i].Const = &c.Value
 		}
@@ -110,7 +107,126 @@ func (b *binder) arguments(e *ast.Call, f *fn.Func) ([]plan.Expr, *fn.Impl, erro
 		}
 		args[i] = x
 	}
-	return args, impl, nil
+	out := *impl
+	out.Result = kept(f, impl.Result, args)
+	return args, &out, nil
+}
+
+// kept returns result, the type of what a call of f returns, with the mark of a
+// value of the input (value.Type.Inferred) where f returns values of its
+// arguments unchanged (fn.Keep) and every argument that they can come from has
+// it. args are the arguments of the call after the conversions that f asks for:
+// a conversion makes its values, and its type has no mark. An argument that
+// gives no value but NULL does not count (noValue). Any other function makes
+// its result, also of values of the input, as upper(due::varchar) and
+// list_sum(ns) do, and its type has no mark.
+func kept(f *fn.Func, result value.Type, args []plan.Expr) value.Type {
+	result = result.Made()
+	k := f.Keeps
+	if k == nil {
+		return result
+	}
+	var from []value.Type
+	for i, arg := range args {
+		if k.Of != nil && !slices.Contains(k.Of, i) || noValue(arg) {
+			continue
+		}
+		t := arg.Type()
+		switch k.Shape {
+		case fn.AnElement, fn.Elements:
+			if t.Kind != value.KindList {
+				return result
+			}
+			if k.Shape == fn.AnElement {
+				t = *t.Elem
+			}
+		}
+		from = append(from, t)
+	}
+	switch {
+	case len(from) == 0:
+		return result
+	case k.Shape == fn.ListOf:
+		if result.Kind != value.KindList {
+			return result
+		}
+		elem := marked(*result.Elem, from)
+		result.Elem = &elem
+		return result
+	case k.Shape == fn.Elements && result.Kind != value.KindList:
+		return result
+	}
+	return marked(result, from)
+}
+
+// noValue reports whether the argument x gives no value but NULL: it is NULL
+// before any row is read (nullConstant), or it was a place of the type "NULL"
+// before a conversion. Such a place holds NULLs, and objects without keys (D-009
+// in docs/duckdb-differences.md), which hold no value either.
+func noValue(x plan.Expr) bool {
+	if nullConstant(x) {
+		return true
+	}
+	for {
+		c, ok := x.(*plan.Cast)
+		if !ok || !c.Implicit {
+			return x.Type().Kind == value.KindNull
+		}
+		x = c.X
+	}
+}
+
+// marked returns t, a type without the mark of a value of the input
+// (value.Type.Inferred), with the mark where every one of the types from has
+// it, at the same place inside: t is the type of a value that is one of theirs.
+// Below a place where they are not all of the kind of t, it marks nothing.
+func marked(t value.Type, from []value.Type) value.Type {
+	if slices.ContainsFunc(from, func(f value.Type) bool { return f.Kind != t.Kind }) {
+		return t
+	}
+	t.Inferred = !slices.ContainsFunc(from, func(f value.Type) bool { return !f.Inferred })
+	if t.Elem != nil {
+		if inner, ok := insideAll(from, func(f value.Type) *value.Type { return f.Elem }); ok {
+			elem := marked(*t.Elem, inner)
+			t.Elem = &elem
+		}
+	}
+	if t.Key != nil {
+		if inner, ok := insideAll(from, func(f value.Type) *value.Type { return f.Key }); ok {
+			key := marked(*t.Key, inner)
+			t.Key = &key
+		}
+	}
+	if t.Fields != nil {
+		fields := slices.Clone(t.Fields)
+		for i, field := range fields {
+			inner, ok := insideAll(from, func(f value.Type) *value.Type {
+				if len(f.Fields) != len(fields) || f.Fields[i].Name != field.Name {
+					return nil
+				}
+				return &f.Fields[i].Type
+			})
+			if ok {
+				fields[i].Type = marked(field.Type, inner)
+			}
+		}
+		t.Fields = fields
+	}
+	return t
+}
+
+// insideAll returns the type that in returns of each of the types from, and
+// false if it returns nil for one of them.
+func insideAll(from []value.Type, in func(value.Type) *value.Type) ([]value.Type, bool) {
+	inner := make([]value.Type, len(from))
+	for i, f := range from {
+		p := in(f)
+		if p == nil {
+			return nil, false
+		}
+		inner[i] = *p
+	}
+	return inner, true
 }
 
 // nullConstant reports whether x is a NULL that the plan holds as a constant, a
