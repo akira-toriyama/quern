@@ -22,10 +22,11 @@
 // own over the rows of that query, which is run first (derived.go). Each of the
 // two has its notices, those of the inner one first.
 //
-// An operator of such an inner query can hold what the queries around it ask of
-// its rows (plan.Node, Wanted). A row in which it fails, and which they drop, is
-// left out, and the run goes on (wanted.go): the row is in no result, and in no
-// notice of the operators above.
+// An operator can hold what is asked of its rows (plan.Node, Wanted): by the
+// queries around such an inner query, and by the sides of the WHERE and the
+// HAVING of its own query that read no column. A row in which it fails, and
+// which they drop, is left out, and the run goes on (wanted.go): the row is in
+// no result, and in no notice of the operators above.
 package exec
 
 import (
@@ -165,8 +166,8 @@ type run struct {
 	null    []int
 	passed  int
 	// left are the rows that the WHERE left out, and havingLeft the groups that
-	// the filter over the groups did: the condition failed for them, and a query
-	// around this one drops them (unwanted).
+	// the filter over the groups did: the condition failed for them, and they are
+	// not wanted (unwanted).
 	left       []int
 	havingLeft []int
 	order      *plan.Sort
@@ -269,7 +270,7 @@ func (r *run) filter(n *plan.Filter) (rows, error) {
 	}
 	var kept, null, toGroup, left []int
 	passed := 0
-	unwanted := r.unwanted(n.Wanted, n.Input)
+	unwanted := r.unwanted(n.Wanted, n.Input).of(n.Cond)
 rows:
 	for i, row := range in.vals {
 		v, err := cond(row)

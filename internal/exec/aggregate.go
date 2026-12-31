@@ -21,10 +21,10 @@ const noRow = -1
 // row that its FILTER leaves out, as in DuckDB: a value that does not convert
 // stops the query wherever it is.
 //
-// Where the queries around do not want a group (plan.Aggregate, Wanted), what
-// fails in a row of it stops nothing: a row whose keys fail is left out, and so
-// is all of a group in which an aggregate fails. A group is unwanted if both the
-// row that failed and its first row say so.
+// Where a group is not wanted (plan.Aggregate, Wanted), what fails in a row of
+// it stops nothing: a row whose keys fail is left out, and so is all of a group
+// in which an aggregate fails. A group is unwanted if both the row that failed
+// and its first row say so.
 func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 	in, err := r.node(n.Input)
 	if err != nil {
@@ -77,8 +77,8 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 	index := map[string]*group{}
 	var text []byte
 	unwanted := r.unwanted(n.Wanted, n.Input)
-	// drops reports whether the queries around do not want g, in whose row i
-	// something failed with err.
+	// drops reports whether g is not wanted, in whose row i something failed
+	// with err.
 	drops := func(g *group, err error, i int) bool {
 		at := firstIn[g.index]
 		return at != noRow && unwanted.drops(err, in.vals[at]) && (i == at || i == noRow || unwanted.drops(err, in.vals[i]))

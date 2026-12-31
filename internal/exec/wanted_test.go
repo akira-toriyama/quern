@@ -43,34 +43,81 @@ func TestWanted_LeavesOutTheRowsThatTheOuterWhereDrops(t *testing.T) {
 		"select lane, max(n) as m from (select v::int as n, lane from stdin order by id) group by lane having 1 = 2":                          "lane\tm",
 		"select n from (select v::int as n from stdin order by id limit 9) where 1 = 2":                                                       "n",
 	} {
-		res, err := quern.Run(strings.NewReader(wantedRows), sql, quern.Options{})
+		got, read, err := wantedText(t, sql)
 		if err != nil {
 			t.Errorf("%s: %v", sql, err)
 			continue
 		}
-		var b bytes.Buffer
-		out, err := res.Render(quern.Format{})
-		if err == nil {
-			err = out.Write(&b)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := strings.ReplaceAll(strings.TrimSpace(b.String()), "\n", "|"); got != want {
+		if got != want {
 			t.Errorf("%s\n got %s\nwant %s", sql, got, want)
 		}
-		if res.Read != 5 {
-			t.Errorf("%s: read %d rows, want the 5 rows of the input", sql, res.Read)
+		if read != 5 {
+			t.Errorf("%s: read %d rows, want the 5 rows of the input", sql, read)
+		}
+	}
+}
+
+// wantedText runs sql over wantedRows and returns the TSV, with | for each end
+// of a line, and how many rows quern read.
+func wantedText(t *testing.T, sql string) (text string, read int, err error) {
+	t.Helper()
+	res, err := quern.Run(strings.NewReader(wantedRows), sql, quern.Options{})
+	if err != nil {
+		return "", 0, err
+	}
+	var b bytes.Buffer
+	out, err := res.Render(quern.Format{})
+	if err == nil {
+		err = out.Write(&b)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.ReplaceAll(strings.TrimSpace(b.String()), "\n", "|"), res.Read, nil
+}
+
+// Nothing stops a query below a side of its own WHERE or HAVING that reads no
+// column and is false or NULL: DuckDB 2.0.1 computes nothing there, not the
+// aggregates and the keys, not the WHERE, not an UNNEST, and not a query inside
+// an expression. The side counts from the filter that has it on down, so a
+// HAVING does for the whole query, and for the query that is its table. A query
+// inside an expression is such a query too.
+func TestWanted_ComputesNothingBelowASideThatNoRowPasses(t *testing.T) {
+	for sql, want := range map[string]string{
+		"select lane, max(v::int) as m from stdin group by lane having 1 = 2":                                                 "lane\tm",
+		"select lane, max(v::int) as m from stdin group by lane having 1 = 2 and max(n) > 0":                                  "lane\tm",
+		"select lane, max(v::int) as m from stdin group by lane having false order by m limit 3":                              "lane\tm",
+		"select max(v::int) as m from stdin having false":                                                                     "m",
+		"select v::int as n, count(*) as c from stdin group by v::int having not true":                                        "n\tc",
+		"select lane, count(*) as c from stdin where v::int > 0 group by lane having null":                                    "lane\tc",
+		"select distinct v::int as n from stdin group by v having false":                                                      "n",
+		"select tag from stdin, unnest(list_filter(tags, lambda x: v::int > 0)) as u(tag) where 1 = 2":                        "tag",
+		"select unnest(list_filter(tags, lambda x: v::int > 0)) as tag, count(*) as c from stdin group by tag having false":   "tag\tc",
+		"select id from stdin where (select max(t::int) from unnest(tags) as t) > 0 group by id having false":                 "id",
+		"select id from (select id from stdin where (select max(t::int) from unnest(tags) as t) > 0) where 1 = 2":             "id",
+		"select m from (select lane, max(v::int) as m from stdin group by lane having false) where lane = 'ready'":            "m",
+		"select id from stdin where (select max(t::int) from unnest(tags) as t having false) is null and id < 3":              "id|1|2",
+		"select id from stdin where (select count(*) from unnest(tags) as t group by t::int having 1 = 2) is null and id < 3": "id|1|2",
+	} {
+		got, read, err := wantedText(t, sql)
+		if err != nil {
+			t.Errorf("%s: %v", sql, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("%s\n got %s\nwant %s", sql, got, want)
+		}
+		if read != 5 {
+			t.Errorf("%s: read %d rows, want the 5 rows of the input", sql, read)
 		}
 	}
 }
 
 // The value still stops the query in a row that the outer WHERE keeps, and where
 // DuckDB tests that WHERE after the value: above a LIMIT, where the side reads an
-// aggregate or the value itself, and where it can fail. So it does where the query
-// that drops the row is the one that computes the value, and not one around it.
-// The error names the row of the input, and the first one that the outer WHERE
-// does not drop.
+// aggregate or the value itself, and where it can fail. So it does below a side
+// that reads no column and is true, or that fails itself. The error names the row
+// of the input, and the first one that the outer WHERE does not drop.
 func TestWanted_StopsForARowThatTheOuterWhereKeeps(t *testing.T) {
 	const web, na = "row 2 of the input: in v, the string 'web' cannot be converted to INTEGER", "row 5 of the input: in v, the string 'n/a' cannot be converted to INTEGER"
 	for sql, want := range map[string]string{
@@ -86,8 +133,10 @@ func TestWanted_StopsForARowThatTheOuterWhereKeeps(t *testing.T) {
 		"select lane, m from (select lane, max(v::int) as m from stdin group by lane) where m > 100":                                web,
 		"select lane, m from (select lane, max(v::int) as m from stdin group by lane) where lane = 'todo'":                          na,
 		"select m from (select max(v::int) as m from stdin) where 1 = 1":                                                            web,
-		"select lane, max(v::int) as m from stdin group by lane having 1 = 2":                                                       web,
-		"select tag from stdin, unnest(list_filter(tags, lambda x: v::int > 0)) as u(tag) where 1 = 2":                              web,
+		"select lane, max(v::int) as m from stdin group by lane having 1 = 1":                                                       web,
+		"select lane, max(v::int) as m from stdin group by lane having 'zz'::int = 1":                                               web,
+		"select id from stdin where (select count(*) from unnest(tags) as t group by v::int having 1 = 1) is null":                  web,
+		"select tag from stdin, unnest(list_filter(tags, lambda x: v::int > 0)) as u(tag) where 1 = 1":                              web,
 		"select n, tag from (select v::int as n, lane, unnest(tags) as tag from stdin) where tag = 'x'":                             web,
 		"select id from (select id, lane from stdin where v::int > 100 order by id) where lane = 'todo'":                            na,
 		"select n from (select v::int as n, lane, tags from stdin order by id) as s, unnest(s.tags) as u(tag) where lane = 'ready'": web,
@@ -100,11 +149,62 @@ func TestWanted_StopsForARowThatTheOuterWhereKeeps(t *testing.T) {
 	}
 }
 
+// An inner WHERE with a query inside an expression leaves out a row that the
+// outer WHERE drops only where DuckDB 2.0.1 tests the outer WHERE first: before
+// it looks for a second row of the last query of the inner WHERE, and before the
+// rest of a side that holds that query, as a cast around it. What DuckDB computes
+// for every row still stops the query: a side without the last query, a query
+// before the last one, and what fails inside a query. So does the second row
+// where the outer side can fail as it is tested there, and above a LIMIT.
+func TestWanted_AWhereWithAQueryInside(t *testing.T) {
+	const (
+		one    = "(select m from unnest(marks) as u(m))"
+		two    = "row 2 of the input: the query in the place of a value gives 2 rows for this row, and it has to give one: keep one row with a condition or limit 1, or make one value of them with an aggregate, as in list(m)"
+		web    = "row 2 of the input: in v, the string 'web' cannot be converted to INTEGER"
+		inside = "row 2 of the input: in m, the string 'x' cannot be converted to INTEGER"
+	)
+	for _, c := range []struct {
+		sql  string
+		want string
+		kind diag.Kind
+	}{
+		{"select id from (select id from stdin where " + one + " is not null order by id) where id <> 2", "id|1|5", ""},
+		{"select id from (select id from stdin where " + one + " is not null order by id) where id <> 5", two, diag.TooManyRows},
+		{"select id from (select id from stdin where " + one + " is not null order by id) where id::int <> 2", two, diag.TooManyRows},
+		{"select id from (select id from stdin where " + one + " is not null order by id limit 9) where id <> 2", two, diag.TooManyRows},
+		{"select id from (select id from stdin where " + one + "::int > 0 order by id) where id not in (2, 5)", "id|1", ""},
+		{"select id from (select id from stdin where " + one + "::int > 0 order by id) where id <> 5", two, diag.TooManyRows},
+		{"select id from (select id from stdin where " + one + "::int > 0 order by id) where id <> 2", "row 5 of the input: in " + one + ", the string 'x' cannot be converted to INTEGER", diag.Conversion},
+		{"select id from (select id from stdin where " + one + " = '7' or marks[1]::int > 7 order by id) where id not in (2, 5)", "id|1", ""},
+		{"select id from (select id from stdin where " + one + " = '7' or marks[1]::int > 7 order by id) where id <> 2", "row 5 of the input: in marks[1], the string 'x' cannot be converted to INTEGER", diag.Conversion},
+		{"select id from (select id from stdin where v::int > 0 and " + one + " is not null order by id) where id <> 2", web, diag.Conversion},
+		{"select id from (select id from stdin where exists (select 1 from unnest(marks) as u(m) where m::int > 0) order by id) where id <> 2", inside, diag.Conversion},
+		{"select id from (select id from stdin where exists (select 1 from unnest(marks) as u(m)) and " + one + " is not null order by id) where id <> 2", "id|1|5", ""},
+		{"select id from (select id from stdin where " + one + " is not null and exists (select 1 from unnest(marks) as u(m)) order by id) where id <> 2", two, diag.TooManyRows},
+		{"select id, c from (select id, count(*) as c from stdin where " + one + " is not null group by id) where id <> 2 order by id", "id\tc|1\t1|5\t1", ""},
+		{"select id from (select id from (select id, marks from stdin order by id) as a where (select m from unnest(a.marks) as u(m)) is not null) as b where id <> 2", "id|1|5", ""},
+		{"with a as (select id from stdin where " + one + " is not null) select id from a where id <> 2 order by id", "id|1|5", ""},
+		{"select id from (select id, lane from stdin where " + one + " is not null order by id) where lane = 'ready'", "id|1", ""},
+	} {
+		got, _, err := unreadText(t, c.sql)
+		if c.kind == "" {
+			if err != nil || got != c.want {
+				t.Errorf("%s\n got %s, %v\nwant %s", c.sql, got, err, c.want)
+			}
+			continue
+		}
+		failed, ok := errors.AsType[*quern.Error](err)
+		if !ok || failed.Kind != c.kind || failed.Message != c.want {
+			t.Errorf("%s\n got %v\nwant %s", c.sql, err, c.want)
+		}
+	}
+}
+
 // A row that is left out is one that the query did not compute, so no warning
 // counts it: not that of the UNNEST of its select list, and not those of the outer
 // WHERE, which are about the rows that reached it (docs/limits.md, "A query in a
 // query"). The other rows have their warnings as before, also those of the WHERE
-// and the HAVING that left a row out.
+// and the HAVING that left a row out, and of a HAVING that no group passes.
 func TestWanted_WarningsAreAboutTheRowsThatAreLeft(t *testing.T) {
 	type warning struct {
 		kind    diag.WarningKind
@@ -142,6 +242,12 @@ func TestWanted_WarningsAreAboutTheRowsThatAreLeft(t *testing.T) {
 		}},
 		{"select lane, m from (select lane, max(v::int) as m from stdin group by lane having max(n) < 9) as g where lane in ('ready', 'done')", []warning{
 			{diag.RowsDroppedByNull, "max(n) < 9", "HAVING dropped 1 group because of a NULL in max(n), which makes the condition NULL and not true. It is the group where lane = 'done'."},
+		}},
+		{"select lane, max(v::int) as m from stdin group by lane having 1 = 2", []warning{
+			{diag.NoRowsMatched, "1 = 2", "No group matches 1 = 2, which is false whatever the group is."},
+		}},
+		{"select id from (select id, lane from stdin where (select t from unnest(tags) as t) is not null order by id) where lane <> 'done' and id <> 4", []warning{
+			{diag.RowsDroppedByNull, "lane <> 'done'", "WHERE dropped 1 row because of a NULL in lane, which makes the condition NULL and not true. It is row 2 of the input."},
 		}},
 		{"select lane, s from (select lane, max(v::int) as m, max(size) as s from stdin group by lane) where lane in ('ready', 'done')", []warning{
 			{diag.ComparedAsText, "size", "size is a text, so max(size) compared texts, character by character, and not numbers: in 1 group, the group where lane = 'ready', it is '9', and as a number '10' is larger."},

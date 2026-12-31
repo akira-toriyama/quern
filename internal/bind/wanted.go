@@ -7,8 +7,9 @@ import (
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
-// This file says, for each operator of a query that is the table of another
-// one, what the queries around it ask of a row (plan.Node, Wanted).
+// This file says, for each operator of a query, what is asked of a row of it
+// (plan.Node, Wanted): by the queries around it, where it is the table of
+// another one, and by the sides of its own WHERE and HAVING that read no column.
 //
 // DuckDB 2.0.1 takes the sides of the AND at the top of a WHERE into the query
 // that the WHERE reads the rows of, as far down as they still mean the same
@@ -42,13 +43,24 @@ import (
 //     none any more once the items are in the place of its columns, and such a
 //     side of HAVING. A side without a value, because it fails, stays where it is
 //     (the executor finds that out: exec/wanted.go).
-//   - The WHERE and the HAVING of a query ask the query that is its table, and
-//     not the operators of their own query, which run as they did: DuckDB
-//     computes nothing for `select max(v::int) from stdin having 1 = 2`, and
-//     quern still stops at a v that is no number.
+//   - The WHERE and the HAVING of a query ask the query that is its table. Of
+//     the operators of their own query, they ask only their sides that read no
+//     column, of the filter that has the side and of every operator below it:
+//     DuckDB computes nothing for `select max(v::int) from stdin having 1 = 2`
+//     (measured). A side that reads a column is asked of no operator of its own
+//     query, which runs as it did. A query inside an expression has no query
+//     around it that asks, and is asked such sides of its own too (subquery).
 //   - A query with an unnest in FROM, or with a query inside an expression in
 //     its WHERE, lets nothing into the query that is its table: DuckDB numbers the
 //     rows of that table first, with a window that no filter passes (measured).
+//   - A WHERE with a query inside is still asked the sides that came to it and
+//     that cannot fail (canFail) as they are there, with the items and the keys
+//     in the place of their columns: DuckDB tests those before it looks for a
+//     second row of the last query inside the WHERE, and before it computes the
+//     rest of a side with that query (measured; the executor has what DuckDB
+//     computes ahead of them: exec/wanted.go). `n <> 2` is no such side where n
+//     is `id::int`, though it goes through the select list. Beside `= any` in
+//     the same WHERE, which DuckDB runs as one more such query, none is asked.
 //   - A query with `= any` in its WHERE lets its own sides through, and not
 //     those that came from the queries around it (measured). A side with `= any`
 //     or with a query inside stays where it is.
@@ -60,8 +72,9 @@ import (
 // Where a rule is not sure, it lets nothing through: quern then stops where it
 // stopped before, and never gives an answer for a row that DuckDB stops at.
 
-// asked is what the queries around an operator ask of its rows, as that
-// operator is reached from above.
+// asked is what is asked of the rows of an operator, as that operator is
+// reached from above: by the queries around it, and by the sides of its own
+// query that read no column.
 type asked struct {
 	// always are the sides that read no column. They are asked everywhere.
 	always []plan.Expr
@@ -97,9 +110,15 @@ func (a asked) add(e plan.Expr) asked {
 	return a
 }
 
-// constants are the sides of the AND at the top of e that go everywhere.
+// constants returns asked with the sides of the AND at the top of e that go
+// everywhere.
 func (a asked) constants(e plan.Expr) asked {
 	return asked{always: a.none().add(e).always, sides: a.sides}
+}
+
+// safe are the sides of a that go everywhere, and those that cannot fail.
+func (a asked) safe() asked {
+	return a.with(func(s plan.Expr) bool { return !canFail(s) }, nil)
 }
 
 // with returns asked with each side as change makes it, without the sides for
@@ -132,15 +151,16 @@ func (a asked) and(b asked) asked {
 // the result of lv. It runs before the plans are joined (bindQuery), so a column
 // of a Scan is still a column of the select list below.
 //
-// An operator of lv is asked nothing by lv itself: the WHERE and the HAVING of
-// lv ask the query that is its table (own).
+// The WHERE and the HAVING of lv ask the query that is its table too. Their
+// sides that read a column go there alone (own), and those that read none are
+// asked from the filter that has them on down.
 func (lv *level) want(from asked) {
 	list, _ := selectList(lv.root)
 	if lv.open || list == nil {
 		return
 	}
 	a := from
-	var own asked
+	var own []plan.Expr
 	n := list.Input
 	if _, cut := lv.root.(*plan.Limit); cut {
 		a = a.none()
@@ -173,8 +193,8 @@ func (lv *level) want(from asked) {
 		a = a.none()
 	}
 	if having, ok := n.(*plan.Filter); ok && !fromRows(having.Input) {
+		a = a.constants(having.Cond)
 		having.Wanted, n = a.expr(), having.Input
-		own = own.constants(having.Cond)
 	}
 	if agg, ok := n.(*plan.Aggregate); ok {
 		groups := len(agg.Groups)
@@ -201,17 +221,20 @@ func (lv *level) want(from asked) {
 		if where.Grouped != nil {
 			cond = allOf(cond, where.Grouped)
 		}
+		a = a.constants(cond)
 		switch {
-		case hasSubquery(cond):
+		case hasSubquery(cond) && hasEqualsAny(cond):
 			a = a.none()
 			where.Wanted = a.expr()
-			own = own.constants(cond)
+		case hasSubquery(cond):
+			where.Wanted = a.safe().expr()
+			a = a.none()
 		case hasEqualsAny(cond):
 			where.Wanted = a.expr()
-			a, own = a.none(), own.add(cond)
+			a, own = a.none(), asked{}.add(cond).sides
 		default:
 			where.Wanted = a.expr()
-			own = own.add(cond)
+			own = asked{}.add(cond).sides
 		}
 		n = where.Input
 	}
@@ -220,11 +243,11 @@ func (lv *level) want(from asked) {
 		if !ok {
 			break
 		}
-		a, own = a.none(), own.none()
+		a, own = a.none(), nil
 		u.Wanted, n = a.expr(), u.Input
 	}
 	if lv.table != nil {
-		lv.table.want(a.and(own))
+		lv.table.want(a.and(asked{sides: own}))
 	}
 }
 
