@@ -200,8 +200,10 @@ func (lv *level) want(from asked) {
 		a = a.constants(having.Cond)
 		having.Wanted, n = a.expr(), having.Input
 	}
+	var keys []plan.Expr
 	if agg, ok := n.(*plan.Aggregate); ok {
 		groups := len(agg.Groups)
+		keys = agg.Groups
 		a = a.with(func(s plan.Expr) bool {
 			return readsOnly(s, func(c *plan.Column) bool { return c.Index < groups })
 		}, func(s plan.Expr) plan.Expr {
@@ -239,6 +241,21 @@ func (lv *level) want(from asked) {
 		default:
 			where.Wanted = a.expr()
 			own = asked{}.add(cond).sides
+		}
+		// A key of GROUP BY is one value to DuckDB in a side of HAVING, also where
+		// the side writes the key out. So `left(g, 2) = 'al'` is no test of the
+		// first characters there (prefixOf) where the query groups by `left(g,
+		// 2)`, and goes no further than any other use of left (measured). Which
+		// call of a side is a key is known from the syntax tree alone, so where a
+		// key is a call of left, the table is asked no side of HAVING with such a
+		// comparison.
+		grouped := where.Grouped
+		if where.Having {
+			grouped = where.Cond
+		}
+		if grouped != nil && slices.ContainsFunc(keys, isLeft) {
+			ofHaving := sidesOfAnd(grouped)
+			own = slices.DeleteFunc(own, func(s plan.Expr) bool { return slices.Contains(ofHaving, s) && hasPrefixTest(s) })
 		}
 		n = where.Input
 	}
@@ -577,14 +594,15 @@ func plainPattern(e plan.Expr) bool {
 // The comparison has to be written around the call. Where the call comes into
 // it later, as an item of an inner select list in the place of a column, DuckDB
 // has no such test: `q = 'a'` goes through the list that has `left(x, 1) as q`,
-// and no further (measured).
+// and no further (measured). Nor has it one in a side of HAVING for a call that
+// is a key of GROUP BY, which want leaves out.
 func prefixOf(e *plan.Compare) plan.Expr {
 	if e.Op != plan.Eq {
 		return nil
 	}
 	for _, sides := range [][2]plan.Expr{{e.Left, e.Right}, {e.Right, e.Left}} {
 		call, ok := sides[0].(*plan.Call)
-		if !ok || call.Func.Name != "left" || len(call.Args) != 2 {
+		if !ok || !isLeft(call) || len(call.Args) != 2 {
 			continue
 		}
 		text, ok := asValue(sides[1])
@@ -594,6 +612,30 @@ func prefixOf(e *plan.Compare) plan.Expr {
 		}
 	}
 	return nil
+}
+
+// isLeft reports whether e is a call of left.
+func isLeft(e plan.Expr) bool {
+	call, ok := e.(*plan.Call)
+	return ok && call.Func.Name == "left"
+}
+
+// hasPrefixTest reports whether a comparison that prefixOf knows is among e and
+// its operands.
+func hasPrefixTest(e plan.Expr) bool {
+	found := false
+	var see func(x plan.Expr) plan.Expr
+	see = func(x plan.Expr) plan.Expr {
+		if c, ok := x.(*plan.Compare); ok && prefixOf(c) != nil {
+			found = true
+		}
+		if !found {
+			rebuilt(x, see)
+		}
+		return x
+	}
+	see(e)
+	return found
 }
 
 // hasKind reports whether t is of the kind k, or a LIST or a MAP of such a type.

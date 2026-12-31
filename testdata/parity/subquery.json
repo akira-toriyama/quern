@@ -7461,5 +7461,25 @@
     "sql": "select id from (select id, host from stdin where (select t from unnest(tags) as u(t)) is not null order by id) where right(host, 2) = 'ta'",
     "expect": "same",
     "error": "too-many-rows"
+  },
+  {
+    "name": "a-having-that-compares-left-of-a-key-with-a-text-goes-below-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, count(n) as c from (select port::int as n, host from stdin order by id) group by host having left(host, 2) = 'al' order by host",
+    "expect": "same"
+  },
+  {
+    "name": "a-having-that-compares-a-key-that-is-written-with-left-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select left(host, 2) as start, count(n) as c from (select port::int as n, host from stdin order by id) group by left(host, 2) having left(host, 2) = 'al'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-having-that-compares-an-alias-of-a-key-that-is-written-with-left-stays-above-order-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select left(host, 2) as start, count(n) as c from (select port::int as n, host from stdin order by id) group by all having start = 'al'",
+    "expect": "same",
+    "error": "conversion"
   }
 ]
