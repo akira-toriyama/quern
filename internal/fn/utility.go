@@ -14,6 +14,7 @@ var utilityFuncs = Group{Family: FamilyUtility, Funcs: []*Func{
 		Usage:   "coalesce(value, ...)",
 		Summary: "the first value that is not NULL",
 		Bind:    bindCoalesce,
+		Keeps:   &Keep{Shape: Itself},
 	},
 }}
 

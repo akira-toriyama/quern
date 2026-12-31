@@ -307,10 +307,10 @@ func located(err error, at diag.Span) error {
 // inferred reports whether x is a value of the input, which has the type that
 // the values of the input gave it, as no schema declares one. Its type says so
 // (value.Type.Inferred), however the query wrote it: a column, a field, an
-// element or a slice of one, an element of a list that list_filter or a list
-// comprehension keeps of one, a column of a query in FROM that is one of them,
-// and what an aggregate such as max returns of one. A value that a function
-// without a lambda, a cast or a constant makes is none.
+// element or a slice of one, an element of a list that a list comprehension
+// keeps of one, a column of a query in FROM that is one of them, and what a
+// function returns of one unchanged, as max, list_max and list_sort do (kept).
+// A value that any other function, a cast or a constant makes is none.
 func inferred(x plan.Expr) bool {
 	return x.Type().Inferred
 }

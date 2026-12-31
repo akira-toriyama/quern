@@ -34,24 +34,28 @@ var listFuncs = Group{Family: FamilyList, Funcs: []*Func{
 		Usage:   "list_min(list)",
 		Summary: "the smallest element",
 		Bind:    foldList("list_min", func(elem value.Type) (*Impl, error) { return bindExtreme("list_min", -1, []value.Type{elem}) }),
+		Keeps:   &Keep{Shape: AnElement},
 	},
 	{
 		Name:    "list_max",
 		Usage:   "list_max(list)",
 		Summary: "the largest element",
 		Bind:    foldList("list_max", func(elem value.Type) (*Impl, error) { return bindExtreme("list_max", 1, []value.Type{elem}) }),
+		Keeps:   &Keep{Shape: AnElement},
 	},
 	{
 		Name:    "list_sort",
 		Usage:   "list_sort(list [, order [, nulls]])",
 		Summary: "the list in order: 'asc' or 'desc', and 'nulls last' or 'nulls first'",
 		Bind:    bindListSort,
+		Keeps:   &Keep{Shape: Elements, Of: []int{0}},
 	},
 	{
 		Name:    "list_distinct",
 		Usage:   "list_distinct(list)",
 		Summary: "the list without its NULLs, and with each value once, where it is first",
 		Bind:    bindListDistinct,
+		Keeps:   &Keep{Shape: Elements},
 	},
 	{
 		Name:    "list_filter",
@@ -59,6 +63,7 @@ var listFuncs = Group{Family: FamilyList, Funcs: []*Func{
 		Summary: "the elements that the condition is true for; lambda x, i: also names the place of the element, from 1",
 		Bind:    bindListFilter,
 		Lambda:  true,
+		Keeps:   &Keep{Shape: Elements, Of: []int{0}},
 	},
 	{
 		Name:    "list_transform",
@@ -66,6 +71,7 @@ var listFuncs = Group{Family: FamilyList, Funcs: []*Func{
 		Summary: "a list of the value for each element, as in lambda x: x.name; NULL for a NULL list, as list_filter",
 		Bind:    bindListTransform,
 		Lambda:  true,
+		Keeps:   &Keep{Shape: ListOf, Of: []int{1}},
 	},
 	{
 		Name:    "array_to_string",
@@ -175,7 +181,7 @@ func bindListTransform(args []Operand) (*Impl, error) {
 // comprehension to those two functions. The optimizer leaves the others as they
 // are (bind's comprehension lists them; ListComprehensionRewriteRule in
 // src/optimizer/rule/list_comprehension_rewrite.cpp).
-var Comprehension = &Func{Name: "list comprehension", Lambda: true, Bind: bindComprehension}
+var Comprehension = &Func{Name: "list comprehension", Lambda: true, Bind: bindComprehension, Keeps: &Keep{Shape: ListOf, Of: []int{2}}}
 
 func bindComprehension(args []Operand) (*Impl, error) {
 	const want = "it takes a list after IN, as in [x.name for x in labels if x.n > 1]"
@@ -426,7 +432,7 @@ func bindListSort(args []Operand) (*Impl, error) {
 	var desc, nullsFirst bool
 	for i, a := range args[1:] {
 		what := [...]string{"order", "place of the NULLs"}[i]
-		c, err := constantText("list_sort", what, "list_sort(list, 'desc', 'nulls first')", a)
+		c, err := constantText("list_sort", what, "list_sort(list, 'desc', 'nulls first')", i+1, a)
 		if err != nil {
 			return nil, err
 		}
@@ -478,17 +484,28 @@ func bindListDistinct(args []Operand) (*Impl, error) {
 }
 
 // constantText returns the value of an argument that DuckDB needs as a constant:
-// a text or NULL. what says what it is, and example shows the call.
-func constantText(name, what, example string, a Operand) (value.Value, error) {
+// a text or NULL. what says what it is, at is its place among the arguments of
+// the call, and example shows the call.
+//
+// An argument that has a value for each row is no constant (Operand.PerRow), and
+// DuckDB stops at it too, whatever it reads: a column, a field of one, a column
+// of a query in FROM or a call such as upper(sep). One that is NULL before any
+// row is read is NULL, as in DuckDB, also if it reads a column, as left(sep,
+// NULL) does. quern computes no other constant here, as upper('-'), which
+// DuckDB computes.
+func constantText(name, what, example string, at int, a Operand) (value.Value, error) {
+	var err *diag.Error
 	switch {
 	case a.Const != nil:
 		return *a.Const, nil
 	case a.isNull():
 		return value.Null, nil
-	case a.Type.Inferred:
-		return value.Null, diag.Errorf(diag.TypeMismatch, "the %s in %s cannot be a column: it has to be a string in the query, as in %s", what, name, example)
+	case a.PerRow:
+		err = diag.Errorf(diag.TypeMismatch, "the %s in %s has to be one string for all the rows, and this one has a value for each row: write it in quotes, as in %s", what, name, example)
+	default:
+		err = diag.Errorf(diag.UnsupportedSyntax, "quern cannot calculate the %s in %s in this version: write it as one string in the query, as in %s", what, name, example)
 	}
-	return value.Null, diag.Errorf(diag.UnsupportedSyntax, "quern cannot calculate the %s in %s in this version: write it as one string in the query, as in %s", what, name, example)
+	return value.Null, &Mistake{Err: err, Arg: at}
 }
 
 // bindArrayToString casts the elements to texts, as DuckDB does with
@@ -504,7 +521,7 @@ func bindArrayToString(args []Operand) (*Impl, error) {
 		// separator.
 		return nullFor(args, value.VarcharType), nil
 	}
-	c, err := constantText("array_to_string", "separator", example, args[1])
+	c, err := constantText("array_to_string", "separator", example, 1, args[1])
 	if err != nil {
 		return nil, err
 	}

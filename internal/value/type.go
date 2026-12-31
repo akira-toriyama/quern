@@ -145,10 +145,11 @@ type Type struct {
 	// the JSON (D-022 in docs/duckdb-differences.md). Package load sets it on the
 	// type of each place, also inside a list or an object, and a type that is
 	// copied keeps it: that of a field, an element or a slice of such a value,
-	// of a column of a query in FROM that carries it unchanged, of a list that
-	// keeps elements of it, and of what an aggregate such as max returns of it.
-	// A value that the query makes has a type without it (Made). It is not part
-	// of the type: Equal and String ignore it, and no cast looks at it.
+	// and of a column of a query in FROM that carries it unchanged. The binder
+	// gives it to what a function returns of it unchanged, as max, list_max and
+	// list_sort do (fn.Keep). A value that the query makes has a type without it
+	// (Made). It is not part of the type: Equal and String ignore it, and no cast
+	// looks at it.
 	Inferred bool
 }
 

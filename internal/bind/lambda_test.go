@@ -108,9 +108,10 @@ func TestLabel_ListComprehension(t *testing.T) {
 }
 
 // A date of the input beside a text is the string of the input (D-022) wherever
-// the query carries it unchanged, whatever the form of the list that it is in or
-// the query it comes through. A date that the query makes stays a date, and the
-// text is converted to one, as in DuckDB.
+// the query carries it unchanged, whatever the form of the list that it is in,
+// the query it comes through or the function that returns it (fn.Keep). A date
+// that the query makes stays a date, and the text is converted to one, as in
+// DuckDB.
 func TestBind_DateOfTheInputWhereverTheQueryCarriesIt(t *testing.T) {
 	cases := []struct {
 		sql      string
@@ -131,14 +132,43 @@ func TestBind_DateOfTheInputWhereverTheQueryCarriesIt(t *testing.T) {
 		{"select coalesce(max(due), '-') as r from stdin group by lane", true},
 		{"select coalesce(due, '-') as r from stdin group by due", true},
 
-		{"select [coalesce(d, '-') for d in list_sort(dues)] as r from stdin", false},
+		// A function without a lambda that returns values of its arguments
+		// unchanged, as max does.
+		{"select coalesce(list_max(dues), '-') as r from stdin", true},
+		{"select coalesce(list_min(dues), '-') as r from stdin", true},
+		{"select coalesce(list_sort(dues)[1], '-') as r from stdin", true},
+		{"select coalesce(list_sort(dues, 'desc', 'nulls first')[1], '-') as r from stdin", true},
+		{"select coalesce(list_distinct(dues)[1], '-') as r from stdin", true},
+		{"select coalesce(concat(dues, dues)[1], '-') as r from stdin", true},
+		{"select coalesce(concat(dues, null)[1], '-') as r from stdin", true},
+		{"select coalesce(coalesce(due, due), '-') as r from stdin", true},
+		{"select coalesce(coalesce(due, null), '-') as r from stdin", true},
+		{"select coalesce(coalesce(null, due, closed), '-') as r from stdin", true},
+		{"select coalesce(coalesce(due_o, due_o).k, '-') as r from stdin", true},
+		{"select [coalesce(d, '-') for d in list_sort(dues)] as r from stdin", true},
+		{"select [coalesce(d, '-') for d in list_transform(dues, lambda x: coalesce(x, due))] as r from stdin", true},
+		{"select [coalesce(d, '-') for d in k] as r from (select list_sort(dues) as k from stdin)", true},
+		{"select coalesce(d, '-') as r from (select coalesce(due, due) as d from stdin)", true},
+		{"select coalesce(d, '-') as r from stdin, unnest(list_sort(dues)) as t(d)", true},
+		{"select coalesce(max(coalesce(due, due)), '-') as r from stdin group by lane", true},
+		{"select coalesce(coalesce(due, due), '-') as r from stdin group by coalesce(due, due)", true},
+		{"select coalesce(arg_max(due, n), '-') as r from stdin group by lane", true},
+		{"select coalesce(arg_min_null(due, n), '-') as r from stdin group by lane", true},
+		{"select coalesce(any_value(due), '-') as r from stdin group by lane", true},
+		{"select coalesce(list(due)[1], '-') as r from stdin group by lane", true},
+		{"select coalesce(list_max(list(due)), '-') as r from stdin group by lane", true},
+
+		// A value that the query makes, also of values of the input.
 		{"select [coalesce(d, '-') for d in [x::date for x in dues]] as r from stdin", false},
-		{"select [coalesce(d, '-') for d in list_transform(dues, lambda x: coalesce(x, due))] as r from stdin", false},
-		{"select [coalesce(d, '-') for d in k] as r from (select list_sort(dues) as k from stdin)", false},
-		{"select coalesce(d, '-') as r from (select coalesce(due, due) as d from stdin)", false},
-		{"select coalesce(d, '-') as r from stdin, unnest(list_sort(dues)) as t(d)", false},
-		{"select coalesce(max(coalesce(due, due)), '-') as r from stdin group by lane", false},
-		{"select coalesce(coalesce(due, due), '-') as r from stdin group by coalesce(due, due)", false},
+		{"select coalesce(list_transform(dues, lambda x: x::date)[1], '-') as r from stdin", false},
+		{"select coalesce(list_max(list_transform(dues, lambda x: x::date)), '-') as r from stdin", false},
+		{"select coalesce(coalesce(due, due::date), '-') as r from stdin", false},
+		{"select coalesce(coalesce(due, updated), '-') as r from stdin", false},
+		{"select coalesce(date_trunc('day', due), '-') as r from stdin", false},
+		{"select coalesce(last_day(due), '-') as r from stdin", false},
+		{"select coalesce(median(due), '-') as r from stdin group by lane", false},
+		{"select coalesce(avg(updated), '-') as r from stdin group by lane", false},
+		{"select coalesce(median(updated), '-') as r from stdin group by lane", false},
 	}
 	for _, c := range cases {
 		t.Run(c.sql, func(t *testing.T) {
@@ -147,8 +177,9 @@ func TestBind_DateOfTheInputWhereverTheQueryCarriesIt(t *testing.T) {
 				t.Fatalf("Bind: %v", err)
 			}
 			got := dump(q)
-			asString, asDate := strings.Contains(got, "~>VARCHAR as written, '-'"), strings.Contains(got, "'-'~>DATE")
-			if asString != c.asString || asDate == c.asString {
+			// Or the text is converted to the type of the value.
+			asString, asValue := strings.Contains(got, "~>VARCHAR as written, '-'"), strings.Contains(got, "'-'~>")
+			if asString != c.asString || asValue == c.asString {
 				t.Errorf("Bind(%q) = %s, want the date as the string of the input: %t", c.sql, got, c.asString)
 			}
 		})
