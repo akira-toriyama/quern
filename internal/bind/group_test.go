@@ -3,6 +3,7 @@ package bind
 import (
 	"testing"
 
+	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
@@ -115,5 +116,64 @@ func TestBind_GroupColumns(t *testing.T) {
 		if got[i].Name != want[i].Name || !got[i].Type.Equal(want[i].Type) {
 			t.Errorf("column %d = %s %s, want %s %s", i, got[i].Name, got[i].Type, want[i].Name, want[i].Type)
 		}
+	}
+}
+
+// A field of a column that is null in every row is NULL, and the query that
+// groups must still group by it or by a part of it, as by the field of an
+// object or by closed[1]: DuckDB 2.0.1 stops at each of these. The error names
+// the column, and points at the whole field.
+func TestBind_FieldOfNullOutsideAnAggregate(t *testing.T) {
+	const notGrouped = "the query does not group by closed, so it has no single value for a group: add it to GROUP BY, or take one of its values with any_value(closed)"
+	const oneRow = "the query makes one row out of all, with an aggregate, and closed has no single value for it: take one of its values with any_value(closed), or add GROUP BY closed for a row for each of them"
+	errs := []struct{ sql, message string }{
+		{"select list(id), «closed.owner» from stdin", oneRow},
+		{"select count(*), «closed.owner» from stdin group by id", notGrouped},
+		{"select «closed.owner.at» as x from stdin having x > 1", oneRow},
+		{"select count(*) from stdin group by id having «closed.owner» is null", notGrouped},
+		{"select count(*) from stdin order by «closed.owner»", oneRow},
+		{"select «stdin.closed.owner», count(*) from stdin group by id", notGrouped},
+		{"select «elem.owner» as flag, flag like 'A%' as x1 from stdin left join unnest(closed) as u(elem) on true having x1",
+			"the query makes one row out of all, with an aggregate, and elem has no single value for it: take one of its values with any_value(elem), or add GROUP BY elem for a row for each of them"},
+		// Another field, and the same in another case, are not the group.
+		{"select «closed.other», count(*) from stdin group by closed.owner", notGrouped},
+		{"select «closed.OWNER», count(*) from stdin group by closed.owner", notGrouped},
+		{"select «closed.OWNER» is null, count(*) from stdin group by closed.owner is null", notGrouped},
+		{"select count(*) from stdin group by closed.owner having «closed.other» is null", notGrouped},
+	}
+	for _, c := range errs {
+		t.Run(c.sql, func(t *testing.T) {
+			q, _, err := bindSQL(t, unmarked(c.sql), board)
+			if err == nil {
+				t.Fatalf("Bind = %s, want an error", dump(q))
+			}
+			checkError(t, err, c.sql, diag.SQLSyntax, c.message, "", nil)
+		})
+	}
+	runs := []string{
+		"select closed.owner, count(*) from stdin group by closed",
+		"select closed.owner, count(*) from stdin group by closed.owner",
+		"select closed.owner, count(*) from stdin group by stdin.closed.owner",
+		"select stdin.closed.owner, count(*) from stdin group by closed.owner",
+		"select closed.owner.at, count(*) from stdin group by closed.owner",
+		"select closed.owner as c, count(*) from stdin group by c",
+		"select closed.owner, count(*) from stdin group by 1",
+		"select closed.owner, count(*) from stdin group by all",
+		"select closed.owner is null, count(*) from stdin group by stdin.closed.owner is null",
+		"select count(*) from stdin group by closed.owner having stdin.closed.owner is null",
+		"select count(*) from stdin group by all having closed.owner is null",
+		"select any_value(closed.owner), count(closed.owner) from stdin",
+		"select elem.owner, count(*) from stdin left join unnest(closed) as u(elem) on true group by elem",
+		// The field of an element that is null in every row is no place: x.k of
+		// the key is that of the key in the list comprehension, whose x is
+		// another element.
+		"select [list_filter(closed.owner, lambda x: x.k is null) for x in list_filter(closed.owner, lambda x: x.k is null)], count(*) from stdin group by list_filter(closed.owner, lambda x: x.k is null)",
+	}
+	for _, sql := range runs {
+		t.Run(sql, func(t *testing.T) {
+			if _, _, err := bindSQL(t, sql, board); err != nil {
+				t.Errorf("Bind(%q): %v", sql, err)
+			}
+		})
 	}
 }

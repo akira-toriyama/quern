@@ -196,7 +196,7 @@ func (b *binder) single(name ast.Ident) (plan.Expr, error) {
 	if g := b.agg; g != nil && g.having && !b.src.Open {
 		// In HAVING a name is a column that the query groups by, then an alias, and
 		// only then any other column.
-		if col, _ := b.named(name, name.Span); col == nil || g.placeOf(col) < 0 {
+		if col, _ := b.named(name, name.Span); col == nil || b.placeOf(col) < 0 {
 			if x, err := b.alias(name); x != nil || err != nil {
 				return x, err
 			}
@@ -433,7 +433,12 @@ func (b *binder) field(x plan.Expr, name ast.Ident, span diag.Span) (plan.Expr, 
 	switch t.Kind {
 	case value.KindNull:
 		// No row has a value here, so nothing says what it would be (D-009).
-		return null(span, value.NullType), nil
+		c := null(span, value.NullType)
+		if b.nullFields == nil {
+			b.nullFields = map[*plan.Const]nullField{}
+		}
+		b.nullFields[c] = nullField{x: x, name: name.Name}
+		return c, nil
 	case value.KindStruct, value.KindJSON:
 		names := fieldNames(t.Fields)
 		at, several := find(names, name.Name)

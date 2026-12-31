@@ -959,6 +959,35 @@ func (g *maker) spoil(c *Case) {
 			}
 			return mistake{o.node, "sql-syntax", ""}, true
 		}},
+		{2, 4, "a place in a column outside the groups", func(g *maker) (mistake, bool) {
+			// A field or an element of a column that the query does not group by,
+			// also a place in a column of nulls, which is NULL in every row: DuckDB
+			// 2.0.1 stops at nc.owner there as at nc[1], and so does quern. Half of
+			// them are in a column of nulls, which find would pick seldom. A place
+			// with another form for DuckDB is left out, such as the field of an
+			// object without keys, which DuckDB is given as null (D-009).
+			if !q.grouped || q.groupAll {
+				return mistake{}, false
+			}
+			fits := func(o operand) bool {
+				return o.node.place && len(o.node.kids) == 1 && !q.groupedBy(o.column) && o.node.all(func(n *node) bool { return n.duck == "" })
+			}
+			o, ok := operand{}, false
+			if chance(g.r, 0.5) {
+				o, ok = g.find(func(o operand) bool { return fits(o) && o.node.kids[0].typ.kind == kNull })
+			}
+			if !ok {
+				o, ok = g.find(fits)
+			}
+			if !ok {
+				return mistake{}, false
+			}
+			place = inItems
+			if chance(g.r, 0.3) {
+				place = inHaving
+			}
+			return mistake{o.node, "sql-syntax", ""}, true
+		}},
 		{2, 2, "an aggregate in WHERE", func(g *maker) (mistake, bool) {
 			a, ok := g.aggregate()
 			if !ok {

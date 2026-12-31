@@ -161,7 +161,8 @@ var groups = []string{
 	"median of an element of a column of nulls",
 	"a key that is an expression", "a key by its number", "a key by its alias",
 	"a key of a column that mixes types", "a key of a column of nulls", "a key that some rows lack",
-	"a column outside the groups", "group by all of constants alone", "a key below the other of and and or", "a having that is a key",
+	"a column outside the groups", "a place in a column outside the groups", "a field of a column of nulls outside the groups",
+	"group by all of constants alone", "a key below the other of and and or", "a having that is a key",
 }
 
 // groupForms are the forms of groups and aggregates in the case.
@@ -202,6 +203,9 @@ func groupForms(c *Case) []string {
 		add("a key that some rows lack", lacked(k.expr))
 	}
 	add("a column outside the groups", q.grouped && c.Error == "sql-syntax" && c.bad != nil && c.bad.reads != "" && !c.bad.folds)
+	outsidePlace := q.grouped && c.Error == "sql-syntax" && c.bad != nil && c.bad.place && len(c.bad.kids) == 1
+	add("a place in a column outside the groups", outsidePlace)
+	add("a field of a column of nulls outside the groups", outsidePlace && c.bad.kids[0].typ.kind == kNull && strings.HasSuffix(c.bad.form, ".owner"))
 	add("group by all of constants alone", q.groupAll && len(q.group) == 0 && q.having == nil &&
 		!slices.ContainsFunc(q.items, func(it item) bool { return it.expr.aggregated() }))
 	isKey := func(n *node) bool { return slices.ContainsFunc(q.group, func(k groupKey) bool { return k.expr == n }) }
