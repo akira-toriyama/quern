@@ -216,14 +216,45 @@ func (n *node) foldsAPick() bool {
 }
 
 // aliasesAPick reports that n reads the alias of an item with a lambda or a list
-// comprehension. DuckDB 2.0.1 binds the item again in HAVING, where it takes x.n
-// for a column n that the query does not group by (picked).
+// comprehension, also through the alias of another item that reads it, as x1 of
+// `[x for x in m if x.a] as flag, len(flag) > 0 as x1`. DuckDB 2.0.1 binds the
+// item again in HAVING, where it takes x.a for a column a that the query does not
+// group by (picked), and so it does through x1 (measured).
 func aliasesAPick(n *node, items []item) bool {
 	return !n.all(func(m *node) bool {
 		return !m.alias || !slices.ContainsFunc(items, func(it item) bool {
-			return !it.star && it.alias != "" && name(it.alias) == m.form && !it.expr.all(func(k *node) bool { return k.picks == nil })
+			return !it.star && it.alias != "" && name(it.alias) == m.form &&
+				(!it.expr.all(func(k *node) bool { return k.picks == nil }) || aliasesAPick(it.expr, items))
 		})
 	})
+}
+
+// shadowsAKey reports that a lambda or a list comprehension in n reads, in its
+// body, a key of GROUP BY that holds one that gives its element the same name.
+// DuckDB 2.0.1 reads the list of `= any(…)` as a query, and does not take such a
+// key for one there: `-1 = any(list_filter(l, lambda x: [x.a for x in m] is not
+// null))` beside `group by l, [x.a for x in m]` stops with "column m must appear
+// in the GROUP BY clause" (measured in the select list and HAVING). It runs with
+// another name in the outer lambda, and in list_contains and IN, as quern does.
+func (g *maker) shadowsAKey(n *node) bool {
+	var walk func(n *node, names []string) bool
+	walk = func(n *node, names []string) bool {
+		if len(names) > 0 && g.isKey(n) && !n.all(func(m *node) bool { return m.picks == nil || !slices.Contains(names, m.picks.element) }) {
+			return true
+		}
+		for i, kid := range n.kids {
+			inner := names
+			if n.picks != nil && i > 0 {
+				// The first operand is the list, which is outside the body.
+				inner = append(slices.Clone(names), n.picks.element)
+			}
+			if walk(kid, inner) {
+				return true
+			}
+		}
+		return false
+	}
+	return walk(n, nil)
 }
 
 // lambdaCondition is the condition of list_filter, or after IF.
@@ -356,7 +387,7 @@ func (g *maker) inPicked() (*node, bool) {
 	asks := strings.Contains(f.form, "= any(")
 	for range 3 {
 		l, ok, _ := g.picked()
-		if ok && searchable(l, f.form) && (!asks || !l.node.foldsNoColumn()) {
+		if ok && searchable(l, f.form) && (!asks || !l.node.foldsNoColumn() && !g.shadowsAKey(l.node)) {
 			return g.containsIn(f.form, f.level, l), true
 		}
 	}

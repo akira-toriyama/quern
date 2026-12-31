@@ -33,7 +33,7 @@ type Query struct {
 	// Expect is "same", which it is if it is left out, or "differs: D-005" for a
 	// difference of docs/duckdb-differences.md. Then DuckDB or Error says what
 	// quern does, unless DuckDB gives the result of quern for the same SQL, or
-	// only one of the two stops to convert (D-029, D-038).
+	// only one of the two stops to convert (stopsAlone).
 	Expect string `json:"expect,omitempty"`
 	// DuckDB is the SQL that has the result of quern in DuckDB.
 	DuckDB string `json:"duckdb,omitempty"`
@@ -161,12 +161,21 @@ func (q *Query) expect() expectation {
 		e.stops = q.differs
 	}
 	e.listedStop = func(quern bool) (string, string) {
-		if quern && q.differs == "D-038" || !quern && q.differs == "D-029" {
+		if slices.Contains(stopsAlone[quern], q.differs) {
 			return q.differs, ""
 		}
 		return "", ""
 	}
 	return e
+}
+
+// stopsAlone are the listed differences by which only quern stops at a conversion
+// that fails, at true, and only DuckDB, at false: those that listedStop finds in a
+// case of New. An expect of a list names one of them where only that one of the
+// two stops.
+var stopsAlone = map[bool][]string{
+	true:  {"D-038"},
+	false: {"D-009", "D-010", "D-023", "D-029", "D-049"},
 }
 
 // listed is a query of a list with what became of it.

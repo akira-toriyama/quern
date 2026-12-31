@@ -299,56 +299,133 @@ func (c *Case) partition() []string {
 
 // Dropped checks each warning about rows that a NULL dropped: the query with the
 // condition that the warning suggests has that many more rows. It looks at one
-// warning at a time and leaves LIMIT and OFFSET out. warnings is how many it
+// warning at a time and leaves every LIMIT and OFFSET out, also those of the
+// queries in FROM and of WITH. A warning about the WHERE of such a query does not
+// know the WHERE around it, which can drop the rows that it counts: Dropped runs
+// that query alone (alone), and compares its rows. warnings is how many it
 // checked, and 0 if quern does not run the query.
 func Dropped(engine Engine, c *Case) (problem string, warnings int) {
 	// The query of a warning keeps more rows, so a conversion that fails in the
 	// select list can stop it. Of groups and of distinct rows, the result does not
 	// have a row more for each row of the input.
 	// An unnest in the select list makes no row, or several, of a row of the input.
-	if c.query.where == nil || c.Error != "" || c.Failing() != "" || c.query.folds() || c.query.opensItems() {
+	top := c.query.where != nil && !c.query.folds() && !c.query.opensItems()
+	if c.Error != "" || c.Failing() != "" || !top && !slices.ContainsFunc(c.query.allInner(), func(q *query) bool { return q.where != nil }) {
 		return "", 0
 	}
-	sql := c.with(func(q *query) { q.limit, q.offset = "", "" }).SQL()
+	c = c.with(func(q *query) { *q = *q.unlimited() })
+	sql := c.SQL()
 	run := func(sql string) (*compare.Output, []quern.Warning) {
 		return engine(strings.NewReader(c.Input()), sql)
 	}
-	before, given := run(sql)
-	if before.Kind != "" || before.Broken != "" {
+	whole, given := run(sql)
+	if whole.Kind != "" || whole.Broken != "" {
 		return "", 0
 	}
 	for _, w := range given {
-		// A warning of a query in FROM or of WITH does not know the WHERE around
-		// it, which can drop the rows that it counts.
-		if w.Kind != diag.RowsDroppedByNull || w.Span != nil && c.inInner(sql, w.Span.Offset) {
+		if w.Kind != diag.RowsDroppedByNull {
 			continue
 		}
-		warnings++
-		if w.Span == nil || w.Span.Offset < 0 || w.Span.Length < 0 || w.Span.End() > len(sql) || w.Hint == "" {
-			return fmt.Sprintf("a warning does not say what to change\n    %s\n    %+v", sql, w), warnings
+		var inner *query
+		start := 0
+		if w.Span != nil {
+			inner, start = c.holding(sql, w.Span.Offset)
 		}
-		fixed := sql[:w.Span.Offset] + w.Hint + sql[w.Span.End():]
+		// As for the whole query above, also of a query in FROM or of WITH.
+		if inner == nil && !top || inner != nil && (inner.folds() || inner.opensItems()) {
+			continue
+		}
+		if w.Span == nil || w.Span.Offset < 0 || w.Span.Length < 0 || w.Span.End() > len(sql) || w.Hint == "" {
+			return fmt.Sprintf("a warning does not say what to change\n    %s\n    %+v", sql, w), warnings + 1
+		}
+		query, at, before := sql, w.Span.Offset, whole
+		if inner != nil {
+			var from int
+			query, from = c.alone(inner)
+			at += from - start
+			if before, _ = run(query); before.Kind != "" || before.Broken != "" {
+				return fmt.Sprintf("a query in a query with a warning does not run alone\n    %s\n    %s\n    %s%s", sql, query, before.Stderr, before.Broken), warnings + 1
+			}
+		}
+		warnings++
+		fixed := query[:at] + w.Hint + query[at+w.Span.Length:]
 		after, _ := run(fixed)
 		if after.Kind != "" || after.Broken != "" {
-			return fmt.Sprintf("the query that a warning suggests does not run\n    %s\n    %s\n    %s%s", sql, fixed, after.Stderr, after.Broken), warnings
+			return fmt.Sprintf("the query that a warning suggests does not run\n    %s\n    %s\n    %s%s", query, fixed, after.Stderr, after.Broken), warnings
 		}
 		if more := len(after.Rows) - len(before.Rows); more != w.Rows {
-			return fmt.Sprintf("a warning counts %d rows, and its query has %d more\n    %s\n    %s", w.Rows, more, sql, fixed), warnings
+			return fmt.Sprintf("a warning counts %d rows, and its query has %d more\n    %s\n    %s", w.Rows, more, query, fixed), warnings
 		}
 	}
 	return "", warnings
 }
 
-// inInner reports that the offset in sql, the SQL of c, is in a query in FROM or
-// of WITH.
-func (c *Case) inInner(sql string, offset int) bool {
-	for _, inner := range c.query.inner() {
+// holding returns the innermost query in FROM or of WITH whose text in sql, the
+// SQL of c, holds the offset, and where that text starts; or nil.
+func (c *Case) holding(sql string, offset int) (*query, int) {
+	var found *query
+	start, size := 0, len(sql)+1
+	for _, inner := range c.query.allInner() {
 		text := c.write(inner, false)
-		if at := strings.Index(sql, text); at >= 0 && offset >= at && offset < at+len(text) {
-			return true
+		// Two queries may have the same text.
+		for at := 0; len(text) < size; at++ {
+			next := strings.Index(sql[at:], text)
+			if next < 0 {
+				break
+			}
+			if at += next; offset >= at && offset < at+len(text) {
+				found, start, size = inner, at, len(text)
+			}
 		}
 	}
-	return false
+	return found, start
+}
+
+// alone returns the SQL of inner, a query in c, as a query of its own, and where
+// the text of inner starts in it: after the queries of WITH of c that inner may
+// read, those before the one that inner is or is in, or all of them.
+func (c *Case) alone(inner *query) (string, int) {
+	text := c.write(inner, false)
+	own := *inner
+	own.with = c.query.with
+	for i, w := range c.query.with {
+		if w.query == inner || slices.Contains(w.query.allInner(), inner) {
+			own.with = c.query.with[:i]
+			break
+		}
+	}
+	sql := c.write(&own, false)
+	return sql, len(sql) - len(text)
+}
+
+// unlimited is q without LIMIT and OFFSET, and so are the queries in its FROM and
+// of WITH, at every depth.
+func (q *query) unlimited() *query {
+	r := *q
+	r.limit, r.offset = "", ""
+	r.with = nil
+	// A query that reads a query of WITH reads the copy of it.
+	copies := map[*withQuery]*withQuery{}
+	for _, w := range q.with {
+		u := *w
+		u.query = w.query.unlimited()
+		if s := u.query.source; s != nil && copies[s.with] != nil {
+			s.with = copies[s.with]
+		}
+		copies[w] = &u
+		r.with = append(r.with, &u)
+	}
+	if s := q.source; s != nil {
+		t := *s
+		if t.query != nil {
+			t.query = t.query.unlimited()
+		}
+		if u := copies[t.with]; u != nil {
+			t.with = u
+		}
+		r.source = &t
+	}
+	return &r
 }
 
 // folds reports that a row of the result is no row of the input, but a group or

@@ -399,8 +399,36 @@ func (g *maker) sides(ordering, null bool, n int) (*node, []*node, bool) {
 			right = append(right, g.compared(k, values))
 		}
 	}
+	if o.kind() == kNull {
+		right = unquotedBeside(right)
+	}
 	return left, right, true
 }
+
+// unquotedBeside writes the numbers in quotes of a list after IN without them, if
+// the list has a number without quotes. It is the list of a value that is null in
+// every row: a column of nulls, or the word null in the form for DuckDB, as of
+// `date_trunc('year', z.owner)` (D-009, D-010). DuckDB gives such a list the type
+// of its numbers, which a text has to fit: of `null in ('10', 2.5)`,
+// DECIMAL(2,1), which '10' does not fit. It stops there in a key of GROUP BY and
+// in a side of an OR (measured with DuckDB 2.0.1, beside the word null and beside
+// a column of nulls), and not where the text fits, as of ('2.5', 10) or
+// ('10', 1e1).
+func unquotedBeside(list []*node) []*node {
+	number := func(n *node) bool { return len(n.kids) == 0 && numeral.MatchString(n.form) }
+	if !slices.ContainsFunc(list, number) {
+		return list
+	}
+	out := slices.Clone(list)
+	for i, n := range out {
+		if text := strings.Trim(n.form, "'"); len(n.kids) == 0 && text != n.form && numeral.MatchString(text) {
+			out[i] = leaf(n.typ, text)
+		}
+	}
+	return out
+}
+
+var numeral = regexp.MustCompile(`^-?\d+(\.\d+)?(e\d+)?$`)
 
 // unquoted is a number that is not in quotes.
 func (g *maker) unquoted(values []value) *node {
@@ -867,7 +895,7 @@ func (g *maker) contains(form string, level int) (*node, bool) {
 		return nil, false
 	}
 	l, ok := g.find(func(o operand) bool {
-		if asks && o.node.foldsNoColumn() {
+		if asks && (o.node.foldsNoColumn() || g.shadowsAKey(o.node)) {
 			return false
 		}
 		return searchable(o, form)
