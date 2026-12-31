@@ -752,16 +752,56 @@ func TestBind_LongChainOfConditions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Bind: %v", err)
 	}
-	links := 0
-	for cond := q.Root.(*plan.Project).Input.(*plan.Filter).Cond; ; links++ {
-		logic, ok := cond.(*plan.Logic)
-		if !ok {
-			break
-		}
-		cond = logic.Left
-	}
-	if links != 100_000 {
+	if links := ands(q.Root.(*plan.Project).Input.(*plan.Filter).Cond); links != 100_000 {
 		t.Errorf("the condition has %d ANDs, want 100000", links)
+	}
+}
+
+// The sides of a long WHERE go into the query in FROM, and those of a long
+// HAVING over a key that is a call of left stay out of it (wanted.go), in time
+// that grows with their number and not with its square. The WHERE of
+// TestBind_LongChainOfConditions has no query in FROM to go into.
+func TestBind_LongChainOfConditionsOverAQueryInFrom(t *testing.T) {
+	const sides = 100_000
+	sql := "select id from (select id, n from stdin order by id) where n = 1" + strings.Repeat(" and n = 1", sides)
+	q, _, err := bindSQL(t, sql, typed)
+	if err != nil {
+		t.Fatalf("Bind: %v", err)
+	}
+	inner, ok := q.Root.(*plan.Project).Input.(*plan.Filter).Input.(*plan.Scan).From.(*plan.Project)
+	if !ok {
+		t.Fatalf("the query in FROM has no select list: %s", dumpQueries(q))
+	}
+	if links := ands(inner.Wanted); links != sides {
+		t.Errorf("the query in FROM is asked %d ANDs, want %d", links, sides)
+	}
+
+	having := " having left(id, 2) = 'ab'" + strings.Repeat(" and left(id, 2) = 'ab'", sides)
+	for _, c := range []struct{ sql, want string }{
+		{"select left(id, 2) as g, count(*) as c from (select id from stdin order by id) group by left(id, 2)" + having, "<-"},
+		{"select left(id, 2) as g, count(*) as c from (select id, n from stdin order by id) where n = 1 group by left(id, 2)" + having,
+			"<- | list (n#2 = 1:BIGINT) | sort (n#2 = 1:BIGINT)"},
+	} {
+		q, _, err := bindSQL(t, c.sql, typed)
+		if err != nil {
+			t.Fatalf("Bind: %v", err)
+		}
+		if got := dumpWanted(q); got != c.want {
+			t.Errorf("%.120s…\n got %.200s\nwant %s", c.sql, got, c.want)
+		}
+	}
+}
+
+// ands is the number of ANDs down the left of e, as the parser makes a run of
+// them.
+func ands(e plan.Expr) int {
+	links := 0
+	for {
+		logic, ok := e.(*plan.Logic)
+		if !ok || logic.Op != plan.And {
+			return links
+		}
+		e, links = logic.Left, links+1
 	}
 }
 
