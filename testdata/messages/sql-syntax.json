@@ -922,7 +922,25 @@
       "sql": "select list_filter(any_value(tags), lambda x: x = max(x)) from stdin",
       "error": {
         "kind": "sql-syntax",
-        "message": "an aggregate (max) is computed from the rows, and cannot read the parameter of a lambda, which is one element of one list: a function of the list, such as list_sum(list) or len(list), computes a value from its elements"
+        "message": "an aggregate (max) is computed from the rows, and cannot read the parameter of a lambda, which is one element of one list, in DuckDB either: a function of the list, such as list_sum(list) or len(list), computes a value from its elements"
+      }
+    },
+    {
+      "name": "lambda-aggregate-before-a-column-beside-it",
+      "input": "tasks",
+      "sql": "select list_transform(tags, lambda x: max(x)) from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "an aggregate (max) is computed from the rows, and cannot read the parameter of a lambda, which is one element of one list, in DuckDB either: a function of the list, such as list_sum(list) or len(list), computes a value from its elements"
+      }
+    },
+    {
+      "name": "lambda-aggregate-before-a-column-out-of-group-by",
+      "input": "tasks",
+      "sql": "select id, list_transform(tags, lambda x: max(x)) from stdin group by lane",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "an aggregate (max) is computed from the rows, and cannot read the parameter of a lambda, which is one element of one list, in DuckDB either: a function of the list, such as list_sum(list) or len(list), computes a value from its elements"
       }
     },
     {
@@ -967,7 +985,16 @@
       "sql": "select [x for x in any_value(tags) if x = max(x)] from stdin",
       "error": {
         "kind": "sql-syntax",
-        "message": "an aggregate (max) is computed from the rows, and cannot read the name after FOR in a list comprehension, which is one element of one list: a function of the list, such as list_sum(list) or len(list), computes a value from its elements"
+        "message": "an aggregate (max) is computed from the rows, and cannot read the name after FOR in a list comprehension, which is one element of one list, in DuckDB either: a function of the list, such as list_sum(list) or len(list), computes a value from its elements"
+      }
+    },
+    {
+      "name": "comprehension-aggregate-before-a-column-beside-it",
+      "input": "tasks",
+      "sql": "select [max(x) for x in tags] from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "an aggregate (max) is computed from the rows, and cannot read the name after FOR in a list comprehension, which is one element of one list, in DuckDB either: a function of the list, such as list_sum(list) or len(list), computes a value from its elements"
       }
     },
     {
