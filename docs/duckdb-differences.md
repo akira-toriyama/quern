@@ -69,7 +69,7 @@ A different result is a **change**. Look at those first.
 | [D-052](#d-052-a-field-of-the-element-of-a-lambda-can-be-read-in-having) | A field of the element of a lambda can be read in `HAVING` | add | you write `having len(list_filter(labels, lambda x: x.n > 1)) > 0` |
 | [D-053](#d-053-strftime-with-the-format-first-is-an-error-for-a-timestamptz) | `strftime` with the format first is an error for a `TIMESTAMPTZ` | stop | you write `strftime('%H:%M', at)` for a time with an offset |
 | [D-054](#d-054-date_trunc-to-the-hour-is-never-after-the-time) | `date_trunc` to the hour is never after the time | change | the clocks go back, such as from 02:00 to 01:00, and you cut a time in the first of the two hours to the hour |
-| [D-055](#d-055-a-parameter-of-a-lambda-with-the-name-of-a-column-is-an-error-before-a-dot) | A parameter of a lambda with the name of a column or a table is an error before a dot | stop | you write `lambda x: x.k`, and the query has a column `x` or reads `from stdin as x` |
+| [D-055](#d-055-a-parameter-of-a-lambda-with-the-name-of-a-column-is-an-error-before-a-dot) | A parameter of a lambda with the name of a column is an error before a dot | stop | you write `lambda x: x.k`, and the query has a column `x` or reads `from stdin as x` |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
