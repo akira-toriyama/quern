@@ -1647,7 +1647,7 @@ var opensForms = []string{
 	"an unnest of a list of objects", "an unnest of a list of lists", "an unnest of a list that mixes types", "an unnest of a column of nulls",
 	"an unnest of lists that are empty in every row", "an unnest of lists with a null", "an unnest of a column that some rows lack",
 	"two unnests in the select list", "a field of an unnest in the select list", "an unnest of a slice", "a table of unnest without an alias",
-	"in with a list", "a slice of a text", "a warning about unnest that is checked",
+	"in with a list", "a text after in without parentheses", "a slice of a text", "a warning about unnest that is checked",
 }
 
 // lambdas is the SQL of stage 3 that picks from a list, and picks what pickForms
@@ -1862,6 +1862,7 @@ func unnestForms(c *Case) []string {
 	add("a group by of an unnest", slices.ContainsFunc(q.group, func(k groupKey) bool { return k.expr.opened() }))
 	q.each(func(n *node) bool {
 		add("in with a list", strings.HasSuffix(n.form, " in {1}"))
+		add("a text after in without parentheses", strings.HasPrefix(n.form, "'ready' ") && strings.HasSuffix(n.form, "in {0}"))
 		add("a slice of a text", strings.Contains(n.form, "{0}[") && strings.Contains(n.form, ":") && n.typ.kind == kText)
 		return true
 	})

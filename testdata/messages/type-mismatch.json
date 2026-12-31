@@ -219,6 +219,16 @@
       }
     },
     {
+      "name": "number-in-a-column-of-texts-without-parentheses",
+      "input": "tasks",
+      "sql": "select id from stdin where n in lane",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "n in lane looks for a text inside the text lane, and n is a BIGINT: lane = n::varchar compares the whole value",
+        "hint": "select id from stdin where lane = n::varchar"
+      }
+    },
+    {
       "name": "coalesce-of-a-text-and-a-number",
       "input": "tasks",
       "sql": "select coalesce(price, 0) from stdin",

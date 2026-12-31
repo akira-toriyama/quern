@@ -666,18 +666,19 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 }
 
 // inList binds `x in list`, where list has no parentheses: DuckDB looks for x
-// in the list, as list_contains(list, x) does. Beside a text, DuckDB looks for x
-// inside the text, as it does beside a text in the query (D-033), and quern stops.
+// in the list, as list_contains(list, x) does. The right side has to be a list:
+// beside a text, or a value of a column that mixes types, DuckDB looks for x
+// inside the text, as it does beside a text in the query, and quern stops
+// (D-033 in docs/duckdb-differences.md).
 func (b *binder) inList(e *ast.InList) (plan.Expr, error) {
 	list, err := b.expr(e.List)
 	if err != nil {
 		return nil, err
 	}
-	text := textOf(b.sql, e.List.Pos())
 	switch t := list.Type(); t.Kind {
 	case value.KindList, value.KindNull:
-	case value.KindVarchar:
-		return nil, cannot(e.In, "look for a value inside a text with IN", text+" like '%part%' finds a part of a text, and a list of values is in parentheses")
+	case value.KindVarchar, value.KindStringLiteral, value.KindJSON:
+		return nil, b.inside(e.Span, e.X, e.List, e.Not, t)
 	default:
 		return nil, cannot(e.In, "read IN without parentheses beside "+a(t), "a list of values is in parentheses, and list_contains(tags, 'a') looks in a list")
 	}
@@ -690,26 +691,58 @@ func (b *binder) inList(e *ast.InList) (plan.Expr, error) {
 
 // inText is the error for `x in 'text'`. DuckDB reads it as contains('text', x),
 // and the parentheses of a list are missing far more often than such a search is
-// meant (D-033 in docs/duckdb-differences.md). It refuses an x that is no text.
+// meant (D-033 in docs/duckdb-differences.md).
 func (b *binder) inText(e *ast.InText) error {
-	x, err := b.compared(e.X)
+	return b.inside(e.Span, e.X, e.Text, e.Not, value.StringLiteralType)
+}
+
+// inside is the error for `x in y` without parentheses at span, where y, of the
+// type yt, is a text or a value of a column that mixes types: DuckDB looks for
+// x inside the text of y, as contains(y, x), so x is found in a longer text too,
+// and an empty x in every text (D-033 in docs/duckdb-differences.md). Beside a
+// text in the query the parentheses of a list are missing, and the hint puts
+// them in. Beside any other y the hint compares the whole value. An x that is
+// no text is a type-mismatch, as DuckDB finds no contains for it either, and
+// beside any y but a text in the query, the hint compares the text of x.
+func (b *binder) inside(span diag.Span, xe, ye ast.Expr, negated bool, yt value.Type) error {
+	x, err := b.compared(xe)
 	if err != nil {
 		return err
 	}
-	xText, text := textOf(b.sql, e.X.Pos()), textOf(b.sql, e.Text.Span)
-	if !textual(x.Type()) {
-		err := diag.Errorf(diag.TypeMismatch, "%s in %s looks for a text inside the text %s, and %s is %s: a list of values is in parentheses",
-			xText, text, text, xText, a(x.Type()))
-		return err.At(e.Span).WithHint(rewrite(b.sql, e.Text.Span, "("+text+")"))
+	xText, yText := textOf(b.sql, xe.Pos()), textOf(b.sql, ye.Pos())
+	not, op := "", "="
+	if negated {
+		not, op = "not ", "<>"
 	}
-	not := ""
-	if e.Not {
-		not = "not "
+	// What DuckDB searches, what it finds that a comparison would not, and how
+	// to compare the whole value instead.
+	of, found := "the text "+yText, "it is found in a longer text too"
+	compare := yText + " " + op + " " + xText
+	whole, hint := compare+" compares the whole value", rewrite(b.sql, span, compare)
+	switch yt.Kind {
+	case value.KindStringLiteral:
+		found = "a part of it and an empty text are found too"
+		whole, hint = "a list of values is in parentheses", rewrite(b.sql, ye.Pos(), "("+yText+")")
+	case value.KindJSON:
+		of, found = "the text of "+yText+", "+a(yt), "a list is searched as its JSON text, and a longer text is found too"
 	}
-	return diag.Errorf(diag.SQLSyntax, "%s %sin %s looks for %s inside the text %s, where a part of it and an empty text are found too: a list of values is in parentheses, and %scontains(%s, %s) is the search",
-		xText, not, text, xText, text, not, text, xText).
-		At(e.Span).
-		WithHint(rewrite(b.sql, e.Text.Span, "("+text+")"))
+	if xt := x.Type(); !textual(xt) {
+		err := diag.Errorf(diag.TypeMismatch, "%s %sin %s looks for a text inside %s, and %s is %s",
+			xText, not, yText, of, xText, a(xt)).At(span)
+		if yt.Kind == value.KindStringLiteral {
+			err.Message += ": " + whole
+			return err.WithHint(hint)
+		}
+		// x compares with the text of y only as a text, if it has one.
+		if value.CheckCast(xt, value.VarcharType) != nil {
+			return err
+		}
+		compare = yText + " " + op + " " + b.operandText(xe) + "::varchar"
+		err.Message += ": " + compare + " compares the whole value"
+		return err.WithHint(rewrite(b.sql, span, compare))
+	}
+	return diag.Errorf(diag.SQLSyntax, "%s %sin %s looks for %s inside %s, where %s: %s, and %scontains(%s, %s) is the search",
+		xText, not, yText, xText, of, found, whole, not, yText, xText).At(span).WithHint(hint)
 }
 
 // textual reports whether DuckDB passes a value of the type t where a function
