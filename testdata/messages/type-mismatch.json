@@ -229,6 +229,45 @@
       }
     },
     {
+      "name": "number-after-in-without-parentheses",
+      "input": "tasks",
+      "sql": "select id from stdin where n in 5",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "n in 5 looks for n in a list, and 5 is an INTEGER: in takes a list, or values in parentheses",
+        "hint": "select id from stdin where n in (5)"
+      }
+    },
+    {
+      "name": "text-in-a-number-without-parentheses",
+      "input": "tasks",
+      "sql": "select id from stdin where 'web' in n",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "'web' in n looks for 'web' in a list, and n is a BIGINT: in takes a list, or values in parentheses, and n = 'web' compares the whole value",
+        "hint": "select id from stdin where n::varchar = 'web'"
+      }
+    },
+    {
+      "name": "text-not-in-a-date-without-parentheses",
+      "input": "tasks",
+      "sql": "select id from stdin where '2026-12-20' not in due",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "'2026-12-20' not in due looks for '2026-12-20' in a list, and due is a DATE: in takes a list, or values in parentheses, and due <> '2026-12-20' compares the whole value",
+        "hint": "select id from stdin where due <> '2026-12-20'"
+      }
+    },
+    {
+      "name": "text-in-an-object-without-parentheses",
+      "input": "tasks",
+      "sql": "select id from stdin where 'kim' in meta",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "'kim' in meta looks for 'kim' in a list, and meta is an object: in takes a list, or values in parentheses, and meta = 'kim' compares the whole value. After that, meta is an object, and 'kim' is not: compare a field of the object, such as meta.owner"
+      }
+    },
+    {
       "name": "coalesce-of-a-text-and-a-number",
       "input": "tasks",
       "sql": "select coalesce(price, 0) from stdin",
