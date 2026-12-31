@@ -1915,8 +1915,9 @@ quern   [{"day":"2026-12-16 09:30"}]
 - `date_diff` and `datediff` count those starts: how many units start after the unit of the first time, up to the unit
   of the second. The count is 0 for two times with the same start, and for no others. DuckDB measures from its own
   start of the one to that of the other, by what the clocks show, so it is one off where a unit starts at a change.
-  `'week'` stays what it is in DuckDB, 7 days and no week of the calendar, which `'yearweek'` counts. The quarters, the
-  decades, the centuries and the millennia of a `DATE` and a `TIMESTAMP` before the year 1 are counted in this way too.
+  `'week'` stays what it is in DuckDB, 7 days and no week of the calendar, and so does `'yearweek'` of a `DATE` and a
+  `TIMESTAMP`: only `'yearweek'` of a `TIMESTAMPTZ` counts the Mondays. The quarters, the decades, the centuries and
+  the millennia of a `DATE` and a `TIMESTAMP` before the year 1 are counted in this way too.
 - The results are those of DuckDB where the clocks do not change, if the year is 1 or later and the unit is not the
   era, and mostly where they do: a day of 23 hours is one day in both. They differ in these places. The times are in
   UTC.
