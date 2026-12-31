@@ -62,6 +62,9 @@ func (b *binder) ownRef(ref *ast.ColumnRef) (plan.Expr, error) {
 	if len(path) == 1 {
 		return b.single(path[0])
 	}
+	if err := b.clash(path); err != nil {
+		return nil, err
+	}
 	if b.within == "FROM" {
 		// In FROM a parameter goes before the tables too (lambda.go).
 		if x, err := b.paramFields(path); x != nil || err != nil {

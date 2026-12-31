@@ -2,10 +2,13 @@ package bind
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/diag"
 	"github.com/akira-toriyama/quern/internal/fn"
+	"github.com/akira-toriyama/quern/internal/keyword"
 	"github.com/akira-toriyama/quern/internal/plan"
 	"github.com/akira-toriyama/quern/internal/value"
 )
@@ -19,22 +22,28 @@ import (
 // # What a name means
 //
 // A name alone is a parameter before it is a column, and that of the innermost
-// lambda first, as in DuckDB 2.0.1. A name with a dot after it, as in x.a, is
-// the table and a column first, but in FROM. Then DuckDB decides by the part of
-// the query:
+// lambda first, as in DuckDB 2.0.1.
+//
+// A name with a dot after it, as in x.a, whose first name is a parameter and
+// also a column or a table of the query, is an error (D-055 in
+// docs/duckdb-differences.md). DuckDB 2.0.1 reads it by the part of the query:
 //
 //   - In FROM, x is the parameter before it is a table or a column: the tables
 //     in front of an unnest are those of a lateral join, which DuckDB looks at
 //     after the lambda.
-//   - In WHERE, x is the parameter before it is a column.
-//   - In the select list, GROUP BY, HAVING and ORDER BY, DuckDB resolves the
-//     names before it binds the lambda (ColumnQualifier::QualifyColumnNames in
-//     src/planner/column_qualifier.cpp), and x is a column of the tables of the
-//     query before it is the parameter. Only a run whose last name is a
-//     parameter is left for the lambda.
+//   - In WHERE, x is a table before it is the parameter, and the parameter
+//     before it is a column.
+//   - In the select list, GROUP BY, HAVING, ORDER BY and an aggregate, DuckDB
+//     resolves the names before it binds the lambda
+//     (ColumnQualifier::QualifyColumnNames in src/planner/column_qualifier.cpp),
+//     and x is a table or a column of the query before it is the parameter.
+//     Only a run whose last name is a parameter is left for the lambda.
 //
-// So after `lambda x:`, x.a reads the column x of the input in the select list,
-// if there is one, and the element in WHERE. quern does the same.
+// So the same x.a gave the column in one clause and the element in another, and
+// nothing said which. The hint gives the parameter a new name (renamedParam).
+// Any other dotted name whose first name is a parameter reads the element, as in
+// DuckDB, and so does (x).a after `lambda x:`. A column of a query around the
+// query does not count: DuckDB reads the element there in every clause.
 //
 // # What it cannot hold
 //
@@ -72,33 +81,172 @@ func (l *lambdaScope) element() string {
 
 // param returns the parameter that name means, or nil.
 func (b *binder) param(name ast.Ident) *plan.Param {
+	up, l, i := b.scopeOf(name)
+	switch {
+	case l == nil:
+		return nil
+	case i > 0:
+		return &plan.Param{Span: name.Span, Name: l.names[i].Name, Up: up, Place: true, Typ: value.BigIntType}
+	}
+	return &plan.Param{Span: name.Span, Name: l.names[i].Name, Up: up, Typ: l.elem, Inferred: l.inferred}
+}
+
+// scopeOf returns the innermost lambda of b.lambdas that gives the name name,
+// how many lambdas out it is, and the index of the name in its names. l is nil
+// if none gives it.
+func (b *binder) scopeOf(name ast.Ident) (up int, l *lambdaScope, at int) {
 	for depth, l := range slices.Backward(b.lambdas) {
 		for i, own := range l.names {
-			if !value.EqualName(own.Name, name.Name) {
-				continue
+			if value.EqualName(own.Name, name.Name) {
+				return len(b.lambdas) - 1 - depth, l, i
 			}
-			up := len(b.lambdas) - 1 - depth
-			if i > 0 {
-				return &plan.Param{Span: name.Span, Name: own.Name, Up: up, Place: true, Typ: value.BigIntType}
-			}
-			return &plan.Param{Span: name.Span, Name: own.Name, Up: up, Typ: l.elem, Inferred: l.inferred}
 		}
 	}
-	return nil
+	return 0, nil, -1
+}
+
+// clash is the error for path, a dotted run of names whose first is a parameter
+// of a lambda around it and also a column or a table of the query, or nil (see
+// the top of this file).
+func (b *binder) clash(path []ast.Ident) error {
+	if len(path) < 2 || len(b.lambdas) == 0 {
+		return nil
+	}
+	_, l, i := b.scopeOf(path[0])
+	if l == nil {
+		return nil
+	}
+	what := b.columnOrTable(path[0].Name)
+	if what == "" {
+		return nil
+	}
+	at := path[0].Span.Cover(path[len(path)-1].Span)
+	first := textOf(b.sql, path[0].Span)
+	return diag.Errorf(diag.SQLSyntax, "%s is %s and also a %s of the query, so %s could read either, and DuckDB reads one or the other by the clause: give %s a name that no column or table has",
+		first, l.element(), what, textOf(b.sql, at), first).
+		At(at).
+		WithHint(b.renamedParam(l.names[i].Name))
+}
+
+// columnOrTable says what of the query has the name name: "table" for a table of
+// FROM, also an UNNEST of FROM, "column" for a column of one, or "". Over an open
+// source the columns of the input are not known, and do not count.
+func (b *binder) columnOrTable(name string) string {
+	if slices.ContainsFunc(b.tables, func(t tableName) bool { return value.EqualName(t[0], name) }) || b.listTable(name) != nil {
+		return "table"
+	}
+	if len(b.listColumns(name)) > 0 {
+		return "column"
+	}
+	if !b.src.Open {
+		at, several := find(fieldNames(b.scan.Cols), name)
+		named, _ := find(b.src.Names, name)
+		if at >= 0 || len(several) > 0 || named >= 0 {
+			return "column"
+		}
+	}
+	return ""
+}
+
+// renamedParam returns the query with a new name for the parameters called
+// old: in front of the colon of each lambda and list comprehension of the query
+// that gives the name, and wherever its body reads that parameter. All of them
+// change, so that a lambda in GROUP BY stays the same as the one in the select
+// list. The new name is old with a number after it that the query does not
+// write and that no column or table has.
+//
+// A name inside an aggregate in such a body keeps its spelling: an aggregate
+// cannot read a parameter, so there it means the column, as it does in DuckDB.
+func (b *binder) renamedParam(old string) string {
+	var spans []diag.Span
+	taken := map[string]bool{}
+	var walk func(e ast.Expr, bound bool)
+	walk = func(e ast.Expr, bound bool) {
+		// gives reports whether the body of a lambda that gives names reads the
+		// parameter where it reads old.
+		gives := func(names []ast.Ident) bool {
+			inner := bound
+			for _, name := range names {
+				taken[lower(name.Name)] = true
+				if value.EqualName(name.Name, old) {
+					spans = append(spans, name.Span)
+					inner = true
+				}
+			}
+			return inner
+		}
+		switch e := e.(type) {
+		case nil:
+			return
+		case *ast.ColumnRef:
+			taken[lower(e.Path[0].Name)] = true
+			if bound && value.EqualName(e.Path[0].Name, old) {
+				spans = append(spans, e.Path[0].Span)
+			}
+			return
+		case *ast.Lambda:
+			walk(e.Body, gives(e.Params))
+			return
+		case *ast.Comprehension:
+			// The list is outside the names that the comprehension gives.
+			walk(e.List, bound)
+			inner := gives(e.Params)
+			walk(e.Result, inner)
+			walk(e.If, inner)
+			return
+		case *ast.Call:
+			if b.isAggregate(e) {
+				bound = false
+			}
+		}
+		for _, child := range children(e) {
+			walk(child, bound)
+		}
+	}
+	q := b.query
+	for _, u := range q.Unnests {
+		walk(u.List, false)
+	}
+	for _, item := range q.Select {
+		walk(item.Expr, false)
+	}
+	for _, o := range q.OrderBy {
+		walk(o.Expr, false)
+	}
+	for _, e := range append(slices.Clone(q.GroupBy), q.Where, q.Having, q.Limit, q.Offset) {
+		walk(e, false)
+	}
+	free := func(name string) bool {
+		for o := b; o != nil; o = o.outer {
+			if o.columnOrTable(name) != "" || o.src.Open && slices.ContainsFunc(o.scan.Cols, func(f value.Field) bool { return value.EqualName(f.Name, name) }) {
+				return false
+			}
+		}
+		return !taken[lower(name)]
+	}
+	name := old
+	for n := 1; !free(name); n++ {
+		name = old + strconv.Itoa(n)
+	}
+	slices.SortFunc(spans, func(a, b diag.Span) int { return a.Offset - b.Offset })
+	var out strings.Builder
+	last := 0
+	for _, span := range spans {
+		out.WriteString(b.sql[last:span.Offset])
+		out.WriteString(keyword.Quote(name))
+		last = span.End()
+	}
+	out.WriteString(b.sql[last:])
+	return out.String()
 }
 
 // paramFields binds a dotted run of names whose first is a parameter, as the
-// fields of the element, or returns nil for the column that the run starts with
-// instead (see the top of this file).
+// fields of the element, or returns nil if the first is no parameter. clash has
+// looked at the run already.
 func (b *binder) paramFields(path []ast.Ident) (plan.Expr, error) {
 	p := b.param(path[0])
 	if p == nil {
 		return nil, nil
-	}
-	if b.within != "WHERE" && b.within != "FROM" && !b.src.Open && b.param(path[len(path)-1]) == nil {
-		if col, err := b.named(path[0], path[0].Span); col != nil || err != nil {
-			return nil, nil
-		}
 	}
 	var x plan.Expr = p
 	for _, name := range path[1:] {
@@ -143,8 +291,46 @@ func (b *binder) mentionsParamBehind(e ast.Expr, own []ast.Ident) bool {
 
 // paramAggregate is the error for the call e of the aggregate f, which reads a
 // parameter of the lambda around it, the last of b.lambdas.
+//
+// A name in it that is also a column or a table is the error of clash instead:
+// DuckDB reads the column there.
 func (b *binder) paramAggregate(e *ast.Call, f *fn.Func) error {
+	if err := b.clashIn(e, nil); err != nil {
+		return err
+	}
 	return diag.Errorf(diag.SQLSyntax, "an aggregate (%s) is computed from the rows, and cannot read %s, which is one element of one list, in DuckDB either: a function of the list, such as list_sum(list) or len(list), computes a value from its elements", f.Name, b.lambdas[len(b.lambdas)-1].element()).At(e.Span)
+}
+
+// clashIn is the error of clash for the first dotted run of names in e whose
+// first name is a parameter of a lambda around e, or nil. own are the names that
+// lambdas in e give, which hide those parameters.
+func (b *binder) clashIn(e ast.Expr, own []ast.Ident) error {
+	in := func(own []ast.Ident, exprs ...ast.Expr) error {
+		for _, e := range exprs {
+			if err := b.clashIn(e, own); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	switch e := e.(type) {
+	case nil:
+		return nil
+	case *ast.ColumnRef:
+		if slices.ContainsFunc(own, func(o ast.Ident) bool { return value.EqualName(o.Name, e.Path[0].Name) }) {
+			return nil
+		}
+		return b.clash(e.Path)
+	case *ast.Lambda:
+		return in(append(own[:len(own):len(own)], e.Params...), e.Body)
+	case *ast.Comprehension:
+		// The list is outside the names that the comprehension gives.
+		if err := in(own, e.List); err != nil {
+			return err
+		}
+		return in(append(own[:len(own):len(own)], e.Params...), e.Result, e.If)
+	}
+	return in(own, children(e)...)
 }
 
 // paramAggregates is the error for the first aggregate in exprs that reads a
