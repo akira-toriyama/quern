@@ -2,7 +2,9 @@ package fn
 
 import (
 	"math"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/akira-toriyama/quern/internal/diag"
@@ -379,22 +381,17 @@ func (u unit) years() int64 {
 }
 
 // startDay returns the day that the unit starts with in which c is, for the units
-// of a day or longer.
+// of a day or longer. A decade, a century and a millennium start with a year that
+// their length divides, also before the year 1: the year 0 is 1 BC, so the decade
+// of 44 BC, the year -43, starts with 51 BC. DuckDB cuts the number of the year
+// towards 0 there, which is after the time (D-054 in docs/duckdb-differences.md).
 func (c civil) startDay(u unit) int64 {
 	date := c.date()
 	switch u {
 	case unitYear, unitDecade, unitCentury, unitMillennium:
-		// This cuts the year of the era, so for a TIMESTAMPTZ before the year 1 the
-		// start comes after the time.
-		year := c.yearOfEra() / int(u.years()) * int(u.years())
-		if c.zoned && date.Year() <= 0 {
-			year = 1 - year
-		}
-		return dayOf(year, time.January, 1)
+		return dayOf(int(floorDiv(int64(date.Year()), u.years())*u.years()), time.January, 1)
 	case unitEra:
-		if date.Year() > 0 {
-			return dayOf(0, time.January, 1)
-		}
+		// Of a time from the year 1 on. The era before it has no start.
 		return dayOf(1, time.January, 1)
 	case unitQuarter:
 		return dayOf(date.Year(), (date.Month()-1)/3*3+1, 1)
@@ -410,6 +407,13 @@ func (c civil) startDay(u unit) int64 {
 
 // truncate returns the start of the unit that v is in: a TIMESTAMPTZ for one, and
 // a TIMESTAMP for a DATE or a TIMESTAMP. An infinity stays what it is.
+//
+// The start of a unit of a TIMESTAMPTZ is its first instant, which is never after
+// v, and every time of the unit has the same one (D-054 in
+// docs/duckdb-differences.md). A day and a longer unit are a part of the calendar:
+// they start at the first instant at which the clocks in the zone show a day of
+// theirs. A minute and an hour are what the clocks show with one offset: where
+// they go back and show an hour again, that is another hour.
 func truncate(v value.Value, u unit, zone *value.Zone) (value.Value, error) {
 	zoned := v.Kind() == value.KindTimestampTZ
 	switch {
@@ -427,8 +431,8 @@ func truncate(v value.Value, u unit, zone *value.Zone) (value.Value, error) {
 	}
 	n, length := v.Int64(), u.length()
 	if length != 0 && (!zoned || length <= microsPerSecond) {
-		// Every offset of a time zone is a whole number of seconds, so no zone
-		// changes where a second starts.
+		// Every offset of a time zone is a whole number of seconds, and so is every
+		// change of the clocks, so no zone changes where a second starts.
 		start := floorDiv(n, length) * length
 		if start > n {
 			return value.Null, outOfRange()
@@ -442,59 +446,74 @@ func truncate(v value.Value, u unit, zone *value.Zone) (value.Value, error) {
 	if err != nil {
 		return value.Null, err
 	}
-	if u == unitMinute {
-		// The offset stays, so that a minute of an hour that the clocks show twice
-		// stays in the same one of the two.
-		return value.TimestampTZ(c.days*microsPerDay + c.clock/microsPerMinute*microsPerMinute - c.offset), nil
-	}
-	if u == unitHour {
-		// The offset does not stay: a time in the first of two such hours is cut to
-		// the start of the second.
-		return instantOf(c.days, c.clock/microsPerHour*microsPerHour, zone)
-	}
-	if !zoned {
+	switch {
+	case !zoned:
 		return stampOf(c.startDay(u), 0)
+	case length != 0:
+		return clockStart(n, c, length, zone)
+	case u == unitEra && c.date().Year() <= 0:
+		return value.TimestampTZ(-timestampInfinity), nil
 	}
-	first := unitYear
-	switch u {
-	case unitQuarter:
-		first = unitMonth
-	case unitDecade, unitCentury, unitMillennium, unitEra:
-	default:
-		return instantOf(c.startDay(u), 0, zone)
-	}
-	// DuckDB cuts these in two steps, and goes on with the time of day that the
-	// first one gives: 01:00 where the clocks skip midnight.
-	start, err := instantOf(c.startDay(first), 0, zone)
-	if err != nil {
-		return value.Null, err
-	}
-	if c, err = civilOf(start, zone); err != nil {
-		return value.Null, err
-	}
-	return instantOf(c.startDay(u), c.clock, zone)
+	return firstShown(c.startDay(u), zone)
 }
 
-// hourNotAfter returns start, the start of the hour that truncate gives for v, a
-// TIMESTAMPTZ, or the start of the hour that v is in if start is after v (D-054 in
-// docs/duckdb-differences.md). Where the clocks go back, they show the start of an
-// hour twice, and DuckDB gives the later instant, which is after a time in the
-// first of the two hours. That hour starts where the clocks show its start with
-// the offset of v. Where they skip the start, DuckDB reads it with the offset from
-// before the change, which can be after v too: the hour then starts at the change.
-func hourNotAfter(start, v value.Value, zone *value.Zone) (value.Value, error) {
-	if !finite(v) || start.Int64() <= v.Int64() || zone == nil || zone.Loc == nil {
-		return start, nil
+// clockStart returns the start of the minute or the hour, of the given length,
+// in which v is, a TIMESTAMPTZ that the clocks show as c: the instant at which
+// they show its first second with the offset of v, or the last change of the
+// clocks before v, if that is later. So it starts at the change where the clocks
+// skip its first second, and where they come back into it with another offset.
+func clockStart(v int64, c civil, length int64, zone *value.Zone) (value.Value, error) {
+	if v < -timestampInfinity+length {
+		return value.Null, outOfRange()
 	}
-	c, err := civilOf(v, zone)
+	start := v - c.clock%length
+	if zone == nil || zone.Loc == nil {
+		return value.TimestampTZ(start), nil
+	}
+	for at := time.UnixMicro(v).In(zone.Loc); ; {
+		since, _ := at.ZoneBounds()
+		if since.IsZero() || since.UnixMicro() <= start {
+			return value.TimestampTZ(start), nil
+		}
+		// The name of the offset can change alone, which is no change of the clocks.
+		at = since.Add(-time.Nanosecond)
+		if _, before := at.Zone(); int64(before)*microsPerSecond != c.offset {
+			return value.TimestampTZ(since.UnixMicro()), nil
+		}
+	}
+}
+
+// firstShown returns the first instant at which the clocks in the zone show the
+// day or a later one: its midnight, the earlier one of two, or the change of the
+// clocks that skips its midnight. The clocks show a time of the unit that starts
+// with the day at some instant, as the caller knows.
+func firstShown(day int64, zone *value.Zone) (value.Value, error) {
+	midnight, err := stampOf(day, 0)
 	if err != nil {
 		return value.Null, err
 	}
-	at := c.days*microsPerDay + c.clock/microsPerHour*microsPerHour - c.offset
-	if since, _ := time.UnixMicro(v.Int64()).In(zone.Loc).ZoneBounds(); !since.IsZero() {
-		at = max(at, since.UnixMicro())
+	local := midnight.Int64()
+	if zone == nil || zone.Loc == nil {
+		return value.TimestampTZ(local), nil
 	}
-	return value.TimestampTZ(at), nil
+	// No time zone is a day from UTC, so the clocks show an earlier day at every
+	// instant before this one.
+	for at := time.UnixMicro(max(local, -timestampInfinity+microsPerDay) - microsPerDay).In(zone.Loc); ; {
+		_, seconds := at.Zone()
+		offset := int64(seconds) * microsPerSecond
+		if offset > 0 && local <= -timestampInfinity+offset || offset < 0 && local >= timestampInfinity+offset {
+			return value.Null, outOfRange()
+		}
+		start := local - offset
+		since, until := at.ZoneBounds()
+		if !since.IsZero() {
+			start = max(start, since.UnixMicro())
+		}
+		if until.IsZero() || start < until.UnixMicro() {
+			return value.TimestampTZ(start), nil
+		}
+		at = until
+	}
 }
 
 func outOfRange() error {
@@ -528,14 +547,18 @@ func instantOf(days, clock int64, zone *value.Zone) (value.Value, error) {
 }
 
 // distance returns how many times a unit starts between two dates, times or
-// timestamps of one kind. It is negative if to is before from, and NULL if one of
-// the two is an infinity. It does not know a week by its Monday: that is 7 days.
+// timestamps of one kind: the number of the unit that to is in, less that of the
+// unit that from is in, where the units have the starts that truncate gives them
+// (D-054 in docs/duckdb-differences.md). It is negative if to is before from, and
+// NULL if one of the two is an infinity. It does not know a week by its Monday,
+// as DuckDB does not: that is 7 days. Only a 'yearweek' of a TIMESTAMPTZ is one.
 func distance(from, to value.Value, u unit, zone *value.Zone) (value.Value, error) {
 	if !finite(from) || !finite(to) {
 		return value.Null, nil
 	}
 	a, b := from.Int64(), to.Int64()
 	kind := from.Kind()
+	zoned := kind == value.KindTimestampTZ
 	if kind == value.KindDate {
 		if length := u.length(); length != 0 {
 			// A unit below a second is counted from 1970, and the count of
@@ -547,38 +570,52 @@ func distance(from, to value.Value, u unit, zone *value.Zone) (value.Value, erro
 			return value.BigInt((b - a) * (microsPerDay / length)), nil
 		}
 	}
-	if length := u.length(); length != 0 && (kind != value.KindTimestampTZ || length <= microsPerSecond) {
+	if length := u.length(); length != 0 && (!zoned || length <= microsPerSecond) {
 		if u == unitMicrosecond && (b-a > 0) != (b > a) && a != b {
 			return value.Null, tooFar(u)
 		}
 		return value.BigInt(floorDiv(b, length) - floorDiv(a, length)), nil
 	}
-	if kind == value.KindTimestampTZ {
-		return zonedDistance(from, to, u, zone)
-	}
-	start, err := civilOf(from, nil)
+	start, err := civilOf(from, zone)
 	if err != nil {
 		return value.Null, err
 	}
-	end, err := civilOf(to, nil)
+	end, err := civilOf(to, zone)
 	if err != nil {
 		return value.Null, err
 	}
+	var seen *turns
+	if zoned && zone != nil && zone.Loc != nil {
+		seen = turnsOf(zone.Loc)
+	}
+	days := func() int64 { return seen.shown(end.days, b) - seen.shown(start.days, a) }
 	switch u {
-	case unitWeek, unitYearWeek:
-		return value.BigInt((end.days - start.days) / 7), nil
+	case unitMinute, unitHour:
+		n := seen.clockUnits(b, end.offset, u.length()) - seen.clockUnits(a, start.offset, u.length())
+		// DuckDB counts the hours in 32 bits.
+		if u == unitHour && (n > math.MaxInt32 || n < math.MinInt32) {
+			return value.Null, tooFar(u)
+		}
+		return value.BigInt(n), nil
+	case unitYearWeek:
+		if zoned {
+			return value.BigInt((end.monday() - start.monday()) / 7), nil
+		}
+		return value.BigInt(days() / 7), nil
+	case unitWeek:
+		return value.BigInt(days() / 7), nil
 	case unitQuarter:
-		return value.BigInt(end.months()/3 - start.months()/3), nil
+		return value.BigInt(floorDiv(end.months(), 3) - floorDiv(start.months(), 3)), nil
 	case unitMonth:
 		return value.BigInt(end.months() - start.months()), nil
-	case unitYear, unitDecade, unitISOYear:
+	case unitYear, unitDecade, unitCentury, unitMillennium:
+		// By the years that truncate cuts to, and not by the numbers that date_part
+		// gives: 2000 and 2001 are in the same century here.
+		return value.BigInt(floorDiv(int64(end.date().Year()), u.years()) - floorDiv(int64(start.date().Year()), u.years())), nil
+	case unitISOYear, unitEra:
 		return value.BigInt(end.part(u) - start.part(u)), nil
-	case unitCentury, unitMillennium:
-		// Not by the numbers that date_part gives: 2000 and 2001 are in the same
-		// one here.
-		return value.BigInt(end.part(unitYear)/u.years() - start.part(unitYear)/u.years()), nil
 	}
-	return value.BigInt(end.days - start.days), nil
+	return value.BigInt(days()), nil
 }
 
 func tooFar(u unit) error {
@@ -591,130 +628,127 @@ func (c civil) months() int64 {
 	return int64(date.Year())*12 + int64(date.Month()) - 1
 }
 
-// zonedDistance is distance for two TIMESTAMPTZ and a unit of a minute or longer.
-// DuckDB cuts both to the unit. It then counts how many units it can add to the
-// first without passing the second, where a day later is the same time of day: so
-// it counts one less from a day whose midnight the clocks skip.
-func zonedDistance(from, to value.Value, u unit, zone *value.Zone) (value.Value, error) {
-	if u == unitEra {
-		start, err := civilOf(from, zone)
-		if err != nil {
-			return value.Null, err
-		}
-		end, err := civilOf(to, zone)
-		if err != nil {
-			return value.Null, err
-		}
-		return value.BigInt(end.part(u) - start.part(u)), nil
-	}
-	cut := u
-	if u == unitWeek {
-		cut = unitDay
-	}
-	var at [2]civil
-	var err error
-	for i, v := range [...]*value.Value{&from, &to} {
-		if *v, err = truncate(*v, cut, zone); err != nil {
-			return value.Null, err
-		}
-		if at[i], err = civilOf(*v, zone); err != nil {
-			return value.Null, err
-		}
-	}
-	start, end := at[0], at[1]
-	// Both are whole seconds now, and a difference of seconds cannot overflow.
-	seconds := to.Int64()/microsPerSecond - from.Int64()/microsPerSecond
-	var n, size int64
-	add := func(n int64) (value.Value, error) { return addMonths(start, n, zone) }
-	switch u {
-	case unitMinute:
-		return value.BigInt(seconds / 60), nil
-	case unitHour:
-		if n = seconds / 3600; n > math.MaxInt32 || n < math.MinInt32 {
-			return value.Null, tooFar(u)
-		}
-		return value.BigInt(n), nil
-	case unitMonth, unitQuarter:
-		n, size = end.months()-start.months(), 1
-		if u == unitQuarter {
-			size = 3
-		}
-	case unitYear, unitDecade, unitCentury, unitMillennium:
-		n = int64(end.date().Year() - start.date().Year())
-		size = u.years()
-		add = func(n int64) (value.Value, error) { return addMonths(start, n*12, zone) }
-	case unitISOYear:
-		n, size = end.part(u)-start.part(u), 1
-		add = func(n int64) (value.Value, error) {
-			// The week 1 is the one with January 4.
-			week1 := civil{days: dayOf(int(start.part(u)+n), time.January, 4)}
-			return instantOf(week1.monday(), start.clock, zone)
-		}
-	case unitWeek, unitYearWeek:
-		n, size = (end.days-start.days)/7, 1
-		add = func(n int64) (value.Value, error) { return addDays(from, start, n*7, zone) }
-	default:
-		n, size = end.days-start.days, 1
-		add = func(n int64) (value.Value, error) { return addDays(from, start, n, zone) }
-	}
-	step := int64(1)
-	if to.Int64() < from.Int64() {
-		step = -1
-	}
-	passes := func(n int64) (bool, error) {
-		reached, err := add(n)
-		return err == nil && (reached.Int64()-to.Int64())*step > 0, err
-	}
-	// The dates alone can be wrong by one or two: a zone that moves over the date
-	// line has a day twice, or not at all.
-	for {
-		past, err := passes(n)
-		if err != nil {
-			return value.Null, err
-		}
-		if !past {
-			break
-		}
-		n -= step
-	}
-	for {
-		past, err := passes(n + step)
-		if err != nil || past {
-			break // the next one can be out of the range, which is past to as well
-		}
-		n += step
-	}
-	return value.BigInt(n / size), nil
+// turns are the changes of the clocks of one zone that a count of minutes, hours
+// or days cannot do without. Most changes are not among them: the clocks go
+// forward or back by whole hours at a full hour, and skip no day. The lists grow
+// as far as a query asks, and a zone that never changes its clocks has none.
+type turns struct {
+	loc *time.Location
+	mu  sync.Mutex
+	// seen is the instant up to which the changes are in the lists, and quiet
+	// counts the last changes after the year 2100 that are in none.
+	seen  int64
+	quiet int
+	// odd holds, for the minute and for the hour, the changes at which one starts
+	// that the full minutes or hours of the clocks do not count, or that they
+	// count twice. more is the sum of what to add for the changes up to each.
+	odd, more [2][]int64
+	// skipped holds the days that the clocks never show, as where a zone moves
+	// over the date line.
+	skipped []int64
 }
 
-// addMonths returns the first day of a month n months after that of c, at the same
-// time of day.
-func addMonths(c civil, n int64, zone *value.Zone) (value.Value, error) {
-	months := c.months() + n
-	year := floorDiv(months, 12)
-	return instantOf(dayOf(int(year), time.Month(months-year*12+1), 1), c.clock, zone)
+// ruled is 2100-01-01 00:00 UTC. No time zone database lists a change of the
+// clocks after 2037 one by one: from there on, a rule gives the same two for
+// every year.
+const ruled = 4102444800 * microsPerSecond
+
+var knownTurns sync.Map // *time.Location → *turns
+
+func turnsOf(loc *time.Location) *turns {
+	if t, ok := knownTurns.Load(loc); ok {
+		return t.(*turns)
+	}
+	t, _ := knownTurns.LoadOrStore(loc, &turns{loc: loc, seen: -timestampInfinity})
+	return t.(*turns)
 }
 
-// addDays returns the instant n days after t, at which the clocks show the same
-// time as at t, which is c. FieldCalendar::AddChecked in DuckDB's
-// extension/icu/datetime/calendar.cpp corrects for a change of the offset between
-// the two, and gives up where the clocks skip that time.
-func addDays(t value.Value, c civil, n int64, zone *value.Zone) (value.Value, error) {
-	later := value.TimestampTZ(t.Int64() + n*microsPerDay)
-	then, err := civilOf(later, zone)
-	if err != nil || then.clock == c.clock || then.offset == c.offset {
-		return later, err
+// through reads the changes of the clocks up to the instant at.
+func (t *turns) through(at int64) {
+	for t.seen < at {
+		now := time.UnixMicro(t.seen).In(t.loc)
+		_, next := now.ZoneBounds()
+		if next.IsZero() {
+			t.seen = math.MaxInt64
+			return
+		}
+		_, before := now.Zone()
+		_, after := next.Zone()
+		t.seen = next.UnixMicro()
+		switch {
+		case t.note(t.seen, int64(before)*microsPerSecond, int64(after)*microsPerSecond):
+			t.quiet = 0
+		case t.seen > ruled:
+			// The rule gives these changes to every later year too.
+			if t.quiet++; t.quiet == 4 {
+				t.seen = math.MaxInt64
+			}
+		}
 	}
-	shift := (c.offset - then.offset) % microsPerDay
-	if shift == 0 {
-		return later, nil
-	}
-	shifted := value.TimestampTZ(later.Int64() + shift)
-	if then, err = civilOf(shifted, zone); err != nil || then.clock != c.clock && shift < 0 {
-		return later, err
-	}
-	return shifted, nil
 }
+
+// note puts a change of the clocks at an instant, from one offset to another,
+// into the lists where it belongs, and reports whether it is in one.
+func (t *turns) note(at, before, after int64) bool {
+	noted := false
+	if before == after {
+		return false
+	}
+	for i, length := range [...]int64{microsPerMinute, microsPerHour} {
+		// A minute and an hour start at every change. The count of the full ones
+		// goes up by one there if the change is at a full one before and after it.
+		was := floorDiv(at-1+floorMod(before, length), length)
+		is := floorDiv(at+floorMod(after, length), length)
+		if add := 1 - (is - was); add != 0 {
+			sum := add
+			if n := len(t.more[i]); n > 0 {
+				sum += t.more[i][n-1]
+			}
+			t.odd[i], t.more[i], noted = append(t.odd[i], at), append(t.more[i], sum), true
+		}
+	}
+	// The clocks show no time from at+before up to at+after.
+	for day := -floorDiv(-(at + before), microsPerDay); (day+1)*microsPerDay <= at+after; day++ {
+		t.skipped, noted = append(t.skipped, day), true
+	}
+	return noted
+}
+
+// clockUnits returns the number of the minute or the hour, of the given length,
+// in which the instant at is, where the clocks have the offset: one more than
+// the number of the unit before it.
+func (t *turns) clockUnits(at, offset, length int64) int64 {
+	whole := floorDiv(at, length)
+	n := whole + (at-whole*length+floorMod(offset, length))/length
+	if t == nil {
+		return n
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.through(at)
+	i := 0
+	if length == microsPerHour {
+		i = 1
+	}
+	if k := sort.Search(len(t.odd[i]), func(k int) bool { return t.odd[i][k] > at }); k > 0 {
+		n += t.more[i][k-1]
+	}
+	return n
+}
+
+// shown returns the number of the day among the days that the clocks show, for
+// the instant at, at which they show it.
+func (t *turns) shown(day, at int64) int64 {
+	if t == nil {
+		return day
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.through(at)
+	return day - int64(sort.Search(len(t.skipped), func(k int) bool { return t.skipped[k] > day }))
+}
+
+func floorMod(a, b int64) int64 { return a - floorDiv(a, b)*b }
 
 // lastDay returns the last day of the month that v is in.
 func lastDay(v value.Value, zone *value.Zone) (value.Value, error) {

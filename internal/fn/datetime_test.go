@@ -358,7 +358,8 @@ func TestDateTime_Range(t *testing.T) {
 	}{
 		{"the hour of the first time", func() (value.Value, error) { return truncate(first, unitHour, nil) }, "290309-12-22 (BC) 00:00:00"},
 		{"the hour of the last time", func() (value.Value, error) { return truncate(last, unitHour, nil) }, "294247-01-10 04:00:00"},
-		{"the century of the first time", func() (value.Value, error) { return truncate(first, unitCentury, nil) }, "290301-01-01 (BC) 00:00:00"},
+		{"the century of the first time", func() (value.Value, error) { return truncate(first, unitCentury, nil) }, ""},
+		{"the century of the first year", func() (value.Value, error) { return truncate(stamp("290301-01-01 (BC) 00:00:00"), unitCentury, nil) }, "290301-01-01 (BC) 00:00:00"},
 		{"the year of the first time", func() (value.Value, error) { return truncate(first, unitYear, nil) }, ""},
 		{"a date past the last time", func() (value.Value, error) { return truncate(value.Date(106751992), unitDay, nil) }, ""},
 		{"infinity", func() (value.Value, error) { return truncate(value.Date(dateInfinity), unitDay, nil) }, "infinity"},
@@ -410,65 +411,5 @@ func TestNameOfZone(t *testing.T) {
 	}
 	if got := nameOfZone(nil); got != "UTC" {
 		t.Errorf("no zone has the name %s, want UTC", got)
-	}
-}
-
-// date_trunc of a TIMESTAMPTZ to the hour is never after the time (D-054 in
-// docs/duckdb-differences.md). Where DuckDB's start is not after it, and for the
-// longer units, the two agree.
-func TestDateTrunc_HourNotAfter(t *testing.T) {
-	at := func(text string) value.Value {
-		v, err := time.Parse(time.RFC3339, text)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return value.TimestampTZ(v.UnixMicro())
-	}
-	for _, c := range []struct {
-		zone, unit, time string
-		want, duckdb     string
-	}{
-		// The first of the two hours from 01:00 that the clocks show, and the second.
-		{"America/New_York", "hour", "2026-11-01T05:30:00Z", "2026-11-01T05:00:00Z", "2026-11-01T06:00:00Z"},
-		{"America/New_York", "hour", "2026-11-01T05:00:00Z", "2026-11-01T05:00:00Z", "2026-11-01T06:00:00Z"},
-		{"America/New_York", "hour", "2026-11-01T06:30:00Z", "2026-11-01T06:00:00Z", ""},
-		{"America/New_York", "hour", "2026-11-01T04:59:59Z", "2026-11-01T04:00:00Z", ""},
-		{"America/New_York", "day", "2026-11-01T05:30:00Z", "2026-11-01T04:00:00Z", ""},
-		// The clocks go back by two hours, from midnight to 22:00.
-		{"America/Argentina/Jujuy", "hour", "1990-03-04T01:30:00Z", "1990-03-04T01:00:00Z", "1990-03-04T03:00:00Z"},
-		// The clocks skip midnight, from 23:30 to 00:30: the hour starts at the change.
-		{"America/Montreal", "hour", "1919-03-31T04:45:00Z", "1919-03-31T04:30:00Z", "1919-03-31T05:00:00Z"},
-		{"America/Montreal", "hour", "1919-03-31T05:15:00Z", "1919-03-31T05:00:00Z", ""},
-		// The clocks go back from 01:00 to midnight. The day of DuckDB starts after
-		// the time, and quern gives it too.
-		{"Atlantic/Azores", "day", "2026-10-25T00:30:00Z", "2026-10-25T01:00:00Z", ""},
-		{"Atlantic/Azores", "hour", "2026-10-25T00:30:00Z", "2026-10-25T00:00:00Z", "2026-10-25T01:00:00Z"},
-	} {
-		loc, ok := Zone(c.zone)
-		if !ok {
-			t.Fatalf("no zone %s", c.zone)
-		}
-		zone := &value.Zone{Loc: loc}
-		u, _ := parseUnit(c.unit)
-		start, err := truncate(at(c.time), u, zone)
-		if err != nil {
-			t.Fatal(err)
-		}
-		duckdb := c.want
-		if c.duckdb != "" {
-			duckdb = c.duckdb
-		}
-		if start.Int64() != at(duckdb).Int64() {
-			t.Errorf("%s %s of %s: truncate gives %v, which is not DuckDB's %s", c.zone, c.unit, c.time, time.UnixMicro(start.Int64()).UTC(), duckdb)
-		}
-		f, _ := Builtins().Lookup("date_trunc")
-		impl, err := f.Bind(operands(value.VarcharType, value.TimestampTZType))
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := impl.Scalar(inZone{Values{value.Varchar(c.unit), at(c.time)}, zone})
-		if err != nil || got.Int64() != at(c.want).Int64() {
-			t.Errorf("%s: date_trunc('%s', %s) = %v (%v), want %s", c.zone, c.unit, c.time, time.UnixMicro(got.Int64()).UTC(), err, c.want)
-		}
 	}
 }

@@ -228,12 +228,17 @@ func (g *maker) dateTrunc() (operand, bool) {
 	// 00:00:00', its plan is an empty result, also if d is 2026-12-16, and
 	// date_trunc('epoch', d) < timestamp '2026-12-16 17:10' is false for that d.
 	// quern finds the row.
-	_, u := g.unit(func(u timeUnit) bool { return u.divides(k) && (k != kDate || !u.clock) })
+	unit, u := g.unit(func(u timeUnit) bool { return u.divides(k) && (k != kDate || !u.clock) })
 	t := scalar(kStamp)
 	if k == kStampTZ {
 		t = scalar(kStampTZ)
 	}
 	n := call(t, oneOf(g.r, []string{"date_trunc", "date_trunc", "date_trunc", "datetrunc"})+"({0}, {1})", u, o.node)
+	if unit.onlyTZ {
+		// The era of a time after the year 1 starts with the year 1 (D-054), and in
+		// DuckDB with the year before it. No time of the generator is before the year 1.
+		n.inDuckDB("D-054", "(date_trunc({0}, {1}) + interval 1 year)")
+	}
 	return ofTime(n, nil, k == kNull), true
 }
 
