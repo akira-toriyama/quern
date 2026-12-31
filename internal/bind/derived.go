@@ -124,6 +124,20 @@ type level struct {
 	inside bool
 	// b is the binder of the query, which joins its plan with that of table.
 	b *binder
+	// through are the sides that the queries around ask of the rows of the result
+	// and that DuckDB takes through the select list of the query, as they are
+	// above it, and above are those that it leaves above the list (want). A side
+	// of the WHERE of the query around is the expression of that WHERE itself.
+	through, above []plan.Expr
+	// handed says that every side of through went on to the query that is the
+	// table, with the items in the place of its columns: none stopped at an
+	// operator of this query (want).
+	handed bool
+	// lazy says, for each item of the select list, that the queries around read
+	// it, and only in sides of through: DuckDB does not compute it in the list,
+	// and those sides compute it where they need its value (unread). It is nil
+	// where no item is such a one.
+	lazy []bool
 }
 
 // tableQuery returns the query that the FROM of q reads in the place of the
@@ -175,7 +189,7 @@ func bindQuery(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (
 		return top, err
 	}
 	top.want(asked{})
-	top.unread(nil)
+	top.unread(nil, nil)
 	top.join()
 	return top, nil
 }
@@ -405,11 +419,17 @@ func (b *binder) join(root plan.Node, in *level, scan *plan.Scan, above []*plan.
 	if list == nil {
 		return
 	}
-	// The queries inside the list: the items that root reads whole, and the
-	// queries alone of an item that nothing reads (plan.Project.Also).
+	// The queries inside the list: an item that DuckDB computes in the list
+	// whole, the queries alone of one that only sides read which it tests below
+	// the list (level.lazy), and the rows alone of the queries of an item that
+	// nothing reads (plan.Project.Also).
 	var inside []plan.Expr
-	for _, item := range list.Items {
-		if hasSubquery(item.Expr) {
+	for i, item := range list.Items {
+		switch {
+		case !hasSubquery(item.Expr):
+		case in.lazy != nil && in.lazy[i]:
+			inside = append(inside, subqueries(item.Expr)...)
+		default:
 			inside = append(inside, item.Expr)
 		}
 	}
@@ -458,23 +478,9 @@ func (b *binder) join(root plan.Node, in *level, scan *plan.Scan, above []*plan.
 			// The WHERE of in took a list below it with a query inside, and in has
 			// none of its own: DuckDB tests that WHERE and the filter of root before
 			// that list. Every query inside the list of in comes from there, so root
-			// computes those of the list below, after both: the whole item where root
-			// reads it through the list of in, and else its queries alone. The WHERE
-			// of in computes the whole item where in reads it, also where only that
-			// WHERE does. Of an item that nothing reads, unread has left only the
-			// rows of its queries inside, and root reads every item that is left of
-			// the list of in.
-			read := map[plan.Expr]bool{}
-			for _, item := range list.Items {
-				for _, s := range subqueries(item.Expr) {
-					read[s] = true
-				}
-			}
-			for _, x := range below.Also {
-				subs := subqueries(x)
-				unread := slices.ContainsFunc(subs, func(s plan.Expr) bool { return !read[s] })
-				filter.Also = append(filter.Also, alsoOf(x, subs, !unread)...)
-			}
+			// computes what that WHERE had of the list below, after both. What that
+			// is of each item was decided for the list that has the item (unread).
+			filter.Also = append(filter.Also, below.Also...)
 			below.Also = nil
 		} else if inside != nil {
 			filter.Also = append(filter.Also, inside...)
@@ -579,19 +585,6 @@ func filtered(n plan.Node) *plan.Filter {
 	return nil
 }
 
-// alsoOf returns what a filter computes of x for each row that it keeps
-// (plan.Filter.Also): x is an item with the queries inside subs, of the select
-// list that the query of the filter takes. That is x where the query reads its
-// value, which DuckDB computes then in each row that reaches the list, and else
-// subs alone: DuckDB computes no item that the query does not read, but still a
-// query inside it, which stops where it gives a second row.
-func alsoOf(x plan.Expr, subs []plan.Expr, read bool) []plan.Expr {
-	if read {
-		return []plan.Expr{x}
-	}
-	return subs
-}
-
 // fromRows reports whether n are the rows of the tables of FROM: the input or a
 // query in FROM, and the unnests of FROM after it.
 func fromRows(n plan.Node) bool {
@@ -637,9 +630,17 @@ func hasDistinct(n plan.Node) bool {
 // a query that does not group, and in one that does, those of the Aggregate and
 // of what stands below it. It reports whether n groups.
 func overRows(n plan.Node, change func(plan.Expr) plan.Expr) (groups bool) {
-	asked := func(wanted *plan.Expr) {
-		if *wanted != nil {
-			*wanted = change(*wanted)
+	return rowsOf(n, change, true)
+}
+
+// rowsOf is overRows, and with wanted unset it leaves out what is asked of the
+// rows of each operator (plan.Node, Wanted): the expressions that the operators
+// of n compute themselves.
+func rowsOf(n plan.Node, change func(plan.Expr) plan.Expr, wanted bool) (groups bool) {
+	overRows := func(n plan.Node, change func(plan.Expr) plan.Expr) bool { return rowsOf(n, change, wanted) }
+	asked := func(of *plan.Expr) {
+		if wanted && *of != nil {
+			*of = change(*of)
 		}
 	}
 	switch n := n.(type) {

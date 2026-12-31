@@ -47,18 +47,29 @@ import (
 
 // unread takes out of lv, and of the queries below it, what nothing reads. read
 // says of each column of the result of lv whether a query around lv reads it,
-// and nil that all are read. It runs before the plans are joined (bindQuery), as
+// and nil that all are read. listed says whether DuckDB then computes the column
+// in the select list of lv (level.listed), and lv keeps for the other columns
+// that are read that it does not (level.lazy). It runs before the plans are joined (bindQuery), as
 // want does, and after it: a side of an outer WHERE says what it asks in the
 // items of the select lists as the queries wrote them, and it reads no item that
 // unread takes away.
-func (lv *level) unread(read []bool) {
+func (lv *level) unread(read, listed []bool) {
 	list, _ := selectList(lv.root)
 	if lv.open || list == nil {
 		return
 	}
 	if read != nil && !hasDistinct(list.Input) {
 		for i, item := range list.Items {
-			if i >= len(read) || read[i] {
+			if i >= len(read) {
+				continue
+			}
+			if read[i] {
+				if !listed[i] {
+					if lv.lazy == nil {
+						lv.lazy = make([]bool, len(list.Items))
+					}
+					lv.lazy[i] = true
+				}
 				continue
 			}
 			for _, s := range subqueries(item.Expr) {
@@ -85,7 +96,48 @@ func (lv *level) unread(read []bool) {
 		return e
 	}
 	overRows(lv.root, see)
-	lv.table.unread(used)
+	lv.table.unread(used, lv.listed(list))
+}
+
+// listed says of each column of the query that is the table of lv whether DuckDB
+// computes it in the select list of that query: lv reads it in a place that
+// DuckDB computes above that list. list is the select list of lv.
+//
+// A side of the WHERE of lv that DuckDB takes through that list (level.through)
+// is no such place: the side then computes the item where it needs its value, and
+// not in a row where `or` or coalesce has a value without it. Nor is an item of
+// lv that only such sides of the queries around read (level.lazy), once they have
+// all gone on to the table (level.handed): they read the column in the place of
+// the item. One of them that DuckDB leaves above the list of the table
+// (level.above) is such a place again.
+func (lv *level) listed(list *plan.Project) []bool {
+	out := make([]bool, len(lv.b.scan.Cols))
+	var see func(e plan.Expr) plan.Expr
+	see = func(e plan.Expr) plan.Expr {
+		switch col, ok := e.(*plan.Column); {
+		case slices.Contains(lv.table.through, e):
+		case !ok:
+			rebuilt(e, see)
+		case col.Index < len(out):
+			out[col.Index] = true
+		}
+		return e
+	}
+	if !rowsOf(list.Input, see, false) {
+		for i, item := range list.Items {
+			if lv.handed && lv.lazy != nil && lv.lazy[i] {
+				continue
+			}
+			see(item.Expr)
+		}
+		for _, x := range list.Also {
+			see(x)
+		}
+	}
+	for _, s := range lv.table.above {
+		see(s)
+	}
+	return out
 }
 
 // unreadQuery returns the query inside an expression s as DuckDB 2.0.1 runs it

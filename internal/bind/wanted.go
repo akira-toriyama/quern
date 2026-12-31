@@ -84,6 +84,10 @@ type asked struct {
 	always []plan.Expr
 	// sides read the columns of the rows that the operator gives.
 	sides []plan.Expr
+	// lost says that a side that was asked above went no further: neither it nor
+	// what the items of a select list made of it is among sides any more. DuckDB
+	// then tests it where it stopped (level.handed).
+	lost bool
 }
 
 // expr is the condition that asked stands for, or nil.
@@ -107,6 +111,7 @@ func (a asked) add(e plan.Expr) asked {
 		case foldable(s):
 			a.always = append(a.always[:len(a.always):len(a.always)], s)
 		case hasSubquery(s) || hasEqualsAny(s) || !readsRow(s):
+			a.lost = true
 		default:
 			a.sides = append(a.sides[:len(a.sides):len(a.sides)], s)
 		}
@@ -117,7 +122,7 @@ func (a asked) add(e plan.Expr) asked {
 // constants returns asked with the sides of the AND at the top of e that go
 // everywhere.
 func (a asked) constants(e plan.Expr) asked {
-	return asked{always: a.none().add(e).always, sides: a.sides}
+	return asked{always: a.none().add(e).always, sides: a.sides, lost: a.lost}
 }
 
 // safe are the sides of a that go everywhere, and those that cannot fail.
@@ -129,9 +134,10 @@ func (a asked) safe() asked {
 // which keep is false. The sides of the AND that a changed side is are sides of
 // their own, as in DuckDB (LogicalFilter::SplitPredicates).
 func (a asked) with(keep func(plan.Expr) bool, change func(plan.Expr) plan.Expr) asked {
-	out := asked{always: a.always}
+	out := asked{always: a.always, lost: a.lost}
 	for _, s := range a.sides {
 		if !keep(s) {
+			out.lost = true
 			continue
 		}
 		if change != nil {
@@ -143,9 +149,10 @@ func (a asked) with(keep func(plan.Expr) bool, change func(plan.Expr) plan.Expr)
 }
 
 // none are the sides of a that go everywhere.
-func (a asked) none() asked { return asked{always: a.always} }
+func (a asked) none() asked { return asked{always: a.always, lost: a.lost || len(a.sides) > 0} }
 
-// and are the sides of a and those of b.
+// and are the sides of a and those of b, for the query below: nothing of them
+// is lost yet.
 func (a asked) and(b asked) asked {
 	return asked{always: slices.Concat(a.always, b.always), sides: slices.Concat(a.sides, b.sides)}
 }
@@ -163,20 +170,27 @@ func (lv *level) want(from asked) {
 	if lv.open || list == nil {
 		return
 	}
-	a := from
 	var own []plan.Expr
 	n := list.Input
-	if _, cut := lv.root.(*plan.Limit); cut {
-		a = a.none()
-	}
-	if l, cut := n.(*plan.Limit); cut {
-		a, n = a.none(), l.Input
+	_, cut := lv.root.(*plan.Limit)
+	if l, ok := n.(*plan.Limit); ok {
+		cut, n = true, l.Input
 	}
 	// The select list, with the ORDER BY and the DISTINCT, which DuckDB computes
-	// above it and quern below.
+	// above it and quern below. A side that DuckDB takes through the list is not
+	// yet one that it tests below the list: one that reads an item with a query
+	// inside stays above that query.
+	for _, s := range from.sides {
+		if cut || canFail(s) {
+			lv.above = append(lv.above, s)
+		} else {
+			lv.through = append(lv.through, s)
+		}
+	}
+	a := asked{always: from.always, sides: lv.through}
 	inside := false
 	a = a.with(func(s plan.Expr) bool {
-		return !canFail(s) && readsOnly(s, func(c *plan.Column) bool { return !hasSubquery(list.Items[c.Index].Expr) })
+		return readsOnly(s, func(c *plan.Column) bool { return !hasSubquery(list.Items[c.Index].Expr) })
 	}, func(s plan.Expr) plan.Expr {
 		return inPlace(s, func(c *plan.Column) plan.Expr { return list.Items[c.Index].Expr })
 	})
@@ -267,6 +281,7 @@ func (lv *level) want(from asked) {
 		a, own = a.none(), nil
 		u.Wanted, n = a.expr(), u.Input
 	}
+	lv.handed = !a.lost
 	if lv.table != nil {
 		lv.table.want(a.and(asked{sides: own}))
 	}
