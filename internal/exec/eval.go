@@ -177,12 +177,25 @@ func foldable(e plan.Expr) bool {
 }
 
 // readsOnly reports whether e reads no column but those for which ok is true,
-// as foldable does for none.
+// as foldable does for none. It is false for an = ANY, a query inside an
+// expression and a lambda, which DuckDB does not compute as it computes the
+// rest of e.
 func readsOnly(e plan.Expr, ok func(*plan.Column) bool) bool {
+	return readsOnlyIn(e, ok, false)
+}
+
+// readsOnlyIn is readsOnly, which with lambdas looks into a lambda too: the
+// expression of a lambda reads the row that its call reads, and its parameters
+// are no columns.
+func readsOnlyIn(e plan.Expr, ok func(*plan.Column) bool, lambdas bool) bool {
 	all := func(es ...plan.Expr) bool {
-		return !slices.ContainsFunc(es, func(e plan.Expr) bool { return !readsOnly(e, ok) })
+		return !slices.ContainsFunc(es, func(e plan.Expr) bool { return !readsOnlyIn(e, ok, lambdas) })
 	}
 	switch e := e.(type) {
+	case *plan.Lambda:
+		return lambdas && all(e.Body)
+	case *plan.Param:
+		return lambdas
 	case *plan.Column:
 		return ok(e)
 	case *plan.Const:
