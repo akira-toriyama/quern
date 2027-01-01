@@ -317,8 +317,9 @@ var aggregates = []rule[*aggCall]{
 		return g.modify(&aggCall{name: oneOf(g.r, []string{"bool_or", "bool_and"}), args: []*node{x}, typ: scalar(kBool), mixed: -1}), ok
 	}},
 	{2, 3, "median", func(g *maker) (*aggCall, bool) {
-		// An element of a column of nulls is a VARCHAR here (nullElement), and its
-		// median is one in quern too.
+		// An element of a column of nulls (nullElement) is a VARCHAR in DuckDB, and
+		// so is its median. In quern the median has the type "NULL" of the element,
+		// which fits every function (D-010), and is a text beside a text, as here.
 		o, ok := g.argument(ofKinds(kInt, kHuge, kDouble, kDecimal, kNull, kDate, kStamp, kStampTZ, kTime, kText, kUUID))
 		if !ok {
 			return nil, false

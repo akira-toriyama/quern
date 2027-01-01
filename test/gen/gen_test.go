@@ -807,6 +807,28 @@ func TestSmaller_LimitCutsTheSameRows(t *testing.T) {
 	}
 }
 
+// A key of ORDER BY that names an item by its alias or its number stands for the
+// expression of an item of the smaller case too. Seed 5 made a case (59211) of
+// 100,000 whose shrinking took away `"end" as steps` and kept `order by steps`
+// in the form for DuckDB of "end": the key then named the column steps in quern.
+func TestSmaller_KeysStandForAnItem(t *testing.T) {
+	seen := 0
+	for i := 0; seen < 50; i++ {
+		c := New(1, i)
+		if !slices.ContainsFunc(c.query.order, func(o order) bool { return o.expr != o.value }) {
+			continue
+		}
+		seen++
+		for _, d := range smaller(c) {
+			for _, o := range d.query.order {
+				if o.expr != o.value && !slices.ContainsFunc(d.query.items, func(it item) bool { return it.standsFor(o) }) {
+					t.Fatalf("case %d: %s\nbecame %s, whose key %s stands for no item", i, c.SQL(), d.SQL(), o.expr.sql(anyLevel, false))
+				}
+			}
+		}
+	}
+}
+
 func TestJoinsAKey(t *testing.T) {
 	truth := scalar(kBool)
 	x, y, z := leaf(truth, "x"), leaf(truth, "y"), leaf(truth, "z")

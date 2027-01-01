@@ -92,6 +92,11 @@ func (q *query) foldsUnordered() bool {
 	return found
 }
 
+// standsFor reports that the key o names the item by its alias or its number.
+func (it item) standsFor(o order) bool {
+	return !it.star && o.expr != o.value && o.value == it.expr
+}
+
 func (q *query) has(part *node) bool {
 	found := false
 	q.each(func(n *node) bool {
@@ -218,16 +223,32 @@ func changes(c *Case) []*Case {
 		}
 	}
 	for i, it := range q.items {
-		if len(q.items) > 1 && !c.numbered() {
+		// A key of ORDER BY that names the item by its alias or its number stands
+		// for its expression, which makes the form for DuckDB (D-013). Without
+		// the item, or with another alias, the key names something else: the
+		// column of the name, where the alias hid one, whose form DuckDB would
+		// not be given.
+		named := slices.ContainsFunc(q.order, func(o order) bool { return it.standsFor(o) })
+		byAlias := slices.ContainsFunc(q.order, func(o order) bool { return it.standsFor(o) && o.expr.form != itoa(i+1) })
+		if len(q.items) > 1 && !c.numbered() && !named {
 			try(func(q *query) {
 				q.items = slices.Delete(slices.Clone(q.items), i, i+1)
 				q.group = renumber(q.group, i)
 			})
 		}
 		replace := func(changed item) {
+			if named && (changed.star || !sortable(changed.expr)) || byAlias && changed.alias != it.alias {
+				return
+			}
 			try(func(q *query) {
 				q.items = slices.Clone(q.items)
 				q.items[i] = changed
+				q.order = slices.Clone(q.order)
+				for j, o := range q.order {
+					if it.standsFor(o) {
+						q.order[j].value = changed.expr
+					}
+				}
 			})
 		}
 		if it.star && len(it.exclude) > 0 {
