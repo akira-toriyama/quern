@@ -1831,6 +1831,19 @@
     "error": "conversion"
   },
   {
+    "name": "conversion-in-a-row-that-is-tested-for-null",
+    "input": [{"id": "r1", "x": "2026-01-08"}, {"id": "r2", "x": "no"}],
+    "sql": "select t.id from (select id, x::date as d from stdin) as t where t is null",
+    "expect": "differs: D-038",
+    "error": "conversion"
+  },
+  {
+    "name": "a-row-is-never-null",
+    "input": [{"id": "r1", "x": "2026-01-08"}, {"id": "r2"}],
+    "sql": "select t.id, t is null as a, t is not null as b from (select id, x::date as d from stdin) as t order by 1",
+    "expect": "same"
+  },
+  {
     "name": "conversion-after-an-equal-constant-in-a-list",
     "input": [{"id": "r1", "x": "2026-01-08"}, {"id": "r2", "x": "no"}],
     "sql": "select id, '2026-01-01'::date in ('2026-01-01'::date, x::date) as hit from stdin",

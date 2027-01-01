@@ -289,7 +289,7 @@ func (q *query) readsTheColumn(n *node, u *opened) bool {
 		return false
 	case u.nullsInDuckDB() && n.place && len(n.kids) == 1 && len(n.kids[0].kids) == 0 && n.kids[0].reads == u.column:
 		return false
-	case n.reads == u.column:
+	case u.has(n.reads):
 		return true
 	case n.alias:
 		if expr := q.aliasedBy(n); expr != nil && q.readsTheColumn(expr, u) {
@@ -949,6 +949,7 @@ func (g *maker) query() *query {
 	defer g.finish(q)
 	g.scope = g.places()
 	g.fromUnnests(q)
+	g.fromEach(q)
 	columns := len(g.scope)
 	g.rows = g.scope[:columns:columns]
 	if g.stage >= 2 && chance(g.r, 0.3) {
@@ -1069,6 +1070,7 @@ var itemRules = []rule[item]{
 		o, ok := g.find(func(o operand) bool { return o.node.reads != "" })
 		return item{expr: o.node}, ok
 	}},
+	{3, 2, "the row as one value", (*maker).rowItem},
 	{1, 40, "value", func(g *maker) (item, bool) {
 		o, ok := choose(g, operands)
 		return item{expr: o.node}, ok

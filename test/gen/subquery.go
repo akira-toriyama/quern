@@ -529,7 +529,7 @@ func (g *maker) over(v *view, table string) {
 		}
 		rows = append(rows, row)
 	}
-	g.in = &input{rows: rows}
+	g.in = &input{rows: rows, derived: true}
 	g.cols = slices.DeleteFunc(slices.Clone(v.cols), func(c column) bool { return c.name == v.hidden })
 	g.key, g.table = v.key, table
 	g.from = nil

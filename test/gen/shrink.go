@@ -61,7 +61,7 @@ func sameProblem(a, b Verdict) bool {
 // largest step first. Each is a case that New could have made.
 func smaller(c *Case) []*Case {
 	return slices.DeleteFunc(candidates(c), func(d *Case) bool {
-		return c.bad != nil && !d.query.has(c.bad) || d.query.unsettled() || d.query.foldsUnordered()
+		return c.bad != nil && !d.query.has(c.bad) || d.query.unsettled() || d.query.foldsUnordered() || !d.query.eachFits(d.input.rows)
 	})
 }
 
@@ -181,7 +181,7 @@ func changes(c *Case) []*Case {
 	for i, u := range q.from {
 		read := false
 		q.each(func(n *node) bool {
-			read = read || n.reads == u.column
+			read = read || u.has(n.reads)
 			return !read
 		})
 		if !read {

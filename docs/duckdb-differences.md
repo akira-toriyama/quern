@@ -1381,6 +1381,8 @@ quern   [{"t":null}]
   either.
 - A call that is NULL whatever the row is, because a field or an element among its arguments is null in every row, as
   `contains(o.p, x::date::varchar)`, or because the pattern of a `like` is, as `x::date::varchar like nc`.
+- A test for NULL of a row as one value, as `t is null` (2027-01-01). A row is never NULL, so DuckDB does not compute
+  its columns. quern makes the row, and a conversion in a column of a query in `FROM` stops it.
 - The condition that both sides of an `or` begin with, as `id = 'r1'` in
   `(id = 'r1' and d in (…)) or (id = 'r1' and id = 'r2')`. DuckDB takes it out in front of the `or`. The `in` is then
   the first side of the `or` that is left, and stops at the first element that is equal. quern keeps the condition as it

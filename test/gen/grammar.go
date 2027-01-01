@@ -48,6 +48,9 @@ type operand struct {
 	values []value
 	// column is the key that it reads, or the alias, or "" for a calculated value.
 	column string
+	// of returns the values of a place for the rows of an input, which Shrink
+	// changes. It is nil for anything but a place of the input of the case.
+	of func(rows []value) []value
 }
 
 func (o operand) kind() kind { return o.node.typ.kind }
@@ -131,7 +134,13 @@ func (g *maker) places() []operand {
 		if both {
 			n.inDuckDB("D-015", g.table+"."+quoted(c.duck))
 		}
-		g.expand(operand{node: n, values: values, column: c.name}, 2, &out)
+		var of func([]value) []value
+		if !g.in.derived && !c.made && !c.unknown {
+			of = func(rows []value) []value {
+				return mapRows(rows, func(row value) value { return row.get(c.name) })
+			}
+		}
+		g.expand(operand{node: n, values: values, column: c.name, of: of}, 2, &out)
 	}
 	return out
 }
@@ -167,7 +176,11 @@ func (g *maker) expand(o operand, depth int, out *[]operand) {
 		for _, v := range o.values {
 			values = append(values, get(v))
 		}
-		g.expand(operand{node: n, values: values, column: o.column}, depth-1, out)
+		var of func([]value) []value
+		if o.of != nil {
+			of = func(rows []value) []value { return mapRows(o.of(rows), get) }
+		}
+		g.expand(operand{node: n, values: values, column: o.column, of: of}, depth-1, out)
 	}
 	index := func(n int) func(value) value { return func(v value) value { return v.at(n) } }
 	t := o.node.typ
