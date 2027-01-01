@@ -375,7 +375,7 @@ func (g *maker) adds(o operand) bool {
 	if o.kind() != kDouble {
 		return true
 	}
-	return len(g.from) == 0 && !(g.constantKeys && o.node.fixed())
+	return len(g.from) == 0 && (!g.constantKeys || !o.node.fixed())
 }
 
 // showsOrder reports that the aggregate name takes the rows in an order that
