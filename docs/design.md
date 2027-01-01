@@ -514,7 +514,7 @@ The list of kinds is closed. A new kind is added here in the same pull request a
 | `table-not-found` | 2 | The query names a table other than `stdin` |
 | `column-not-found` | 2 | No such column, or no such field in a nested value |
 | `function-not-found` | 2 | No such function |
-| `duplicate-column` | 2 | Two columns of the result have the same name, with `--json` |
+| `duplicate-column` | 2 | Two columns have the same name where an object is made of them: the result with `--json`, and a row of a query in `FROM` as one value |
 | `type-mismatch` | 2 | The types do not fit the operation. A comparison stops with it before any row is read. |
 | `zero-index` | 2 | A place in a list or a text is written as `0` |
 | `value-not-in-schema` | 2 | A comparison uses a value that the schema does not list |

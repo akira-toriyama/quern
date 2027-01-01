@@ -99,9 +99,11 @@ func (b *binder) wholeRow(table []ast.Ident) (plan.Expr, error) {
 	cols := b.scan.Cols
 	for i, c := range cols {
 		if slices.ContainsFunc(cols[:i], func(d value.Field) bool { return d.Name == c.Name }) {
-			// DuckDB: "Duplicate struct entry name".
-			return nil, diag.Errorf(diag.SQLSyntax, "%s as one value is an object with a key for each column, and two columns are called %s: give each one a name of its own in the query that %s is",
-				textOf(b.sql, at), written(c.Name), textOf(b.sql, at)).At(at)
+			// Only a query in FROM or in WITH has two columns of one name. They
+			// keep their names in quern, and DuckDB calls the second one id_1
+			// (D-015 in docs/duckdb-differences.md).
+			return nil, diag.Errorf(diag.DuplicateColumn, "quern cannot make one object of a row with two columns named %s (%s): an object keeps one value for each name. Give one of them another name in the query that %s reads",
+				written(c.Name), textOf(b.sql, at), textOf(b.sql, at)).At(at)
 		}
 	}
 	args := make([]plan.Expr, len(cols))

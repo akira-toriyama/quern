@@ -1,0 +1,34 @@
+{
+  "inputs": {
+    "items": [
+      {
+        "id": "a",
+        "n": 1
+      },
+      {
+        "id": "b",
+        "n": 2
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "a-row-as-one-value-with-a-name-twice",
+      "input": "items",
+      "sql": "select t from (select id, n as id from stdin) as t",
+      "error": {
+        "kind": "duplicate-column",
+        "message": "quern cannot make one object of a row with two columns named id (t): an object keeps one value for each name. Give one of them another name in the query that t reads"
+      }
+    },
+    {
+      "name": "a-row-of-with-as-one-value-with-a-name-twice",
+      "input": "items",
+      "sql": "with t as (select id, id from stdin) select json_keys(t) from t",
+      "error": {
+        "kind": "duplicate-column",
+        "message": "quern cannot make one object of a row with two columns named id (t): an object keeps one value for each name. Give one of them another name in the query that t reads"
+      }
+    }
+  ]
+}

@@ -175,6 +175,9 @@ func TestBind_WholeRowErrors(t *testing.T) {
 		{"select «s», count(*) from stdin as s group by s.id", diag.SQLSyntax,
 			"the query does not group by s, so it has no single value for a group: add it to GROUP BY, or take one of its values with any_value(s)"},
 		{"select «stdin» from stdin as s", diag.ColumnNotFound, ""},
+		{"select «t» from (select id, id from stdin) as t", diag.DuplicateColumn,
+			"quern cannot make one object of a row with two columns named id (t): an object keeps one value for each name. Give one of them another name in the query that t reads"},
+		{"with t as (select id, closed as id from stdin) select json_keys(«t») from t", diag.DuplicateColumn, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.sql, func(t *testing.T) {

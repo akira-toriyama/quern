@@ -738,6 +738,20 @@
     "error": "column-not-found"
   },
   {
+    "name": "row-as-one-value-with-a-name-twice",
+    "input": [{"id": 1, "n": 2}],
+    "sql": "select t from (select id, n as id from stdin) as t",
+    "expect": "differs: D-015",
+    "error": "duplicate-column"
+  },
+  {
+    "name": "row-as-one-value-with-keys-in-two-cases",
+    "input": [{"id": 1, "ID": 2}],
+    "sql": "select stdin from stdin",
+    "expect": "differs: D-015",
+    "returns": {"columns": ["stdin"], "rows": [[{"id": 1, "ID": 2}]]}
+  },
+  {
     "name": "two-keys-in-another-case",
     "input": [{"id": 1, "ID": 2}],
     "sql": "select ID as n from stdin where Id = 1",
@@ -1576,6 +1590,19 @@
     "sql": "select id, json_keys(meta) as k from stdin",
     "expect": "differs: D-031",
     "duckdb": "select id, case id when 1 then ['color', 'size'] when 2 then ['size'] when 3 then [] end as k from stdin"
+  },
+  {
+    "name": "json-keys-of-the-row",
+    "input": [{"id": 1, "color": "red"}, {"id": 2, "size": null}, {"id": 3}],
+    "sql": "select id, json_keys(stdin) as k, json_type(stdin, '$.size') as t from stdin",
+    "expect": "differs: D-031",
+    "returns": {"columns": ["id", "k", "t"], "rows": [[1, ["id", "color"], null], [2, ["id", "size"], "NULL"], [3, ["id"], null]]}
+  },
+  {
+    "name": "json-keys-of-a-row-of-a-query",
+    "input": [{"id": 1, "color": "red"}, {"id": 2, "size": null}, {"id": 3}],
+    "sql": "select t.id, json_keys(t) as k from (select id, color, size from stdin) as t",
+    "expect": "same"
   },
   {
     "name": "type-of-a-key-that-the-row-lacks",

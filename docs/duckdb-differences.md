@@ -236,7 +236,8 @@ quern   error zero-index
   the input wrote it. Comparing, sorting and grouping use the value and not its spelling, as in DuckDB. A group of equal
   values is printed in the spelling that comes first.
 - A nested object keeps its own keys. A column at the top level is NULL in a row without the key, because every row of a
-  table has every column.
+  table has every column. A row of the input as one value, as `stdin` in `select stdin from stdin`, is an object, and
+  keeps its own keys too, in the order of the columns (2027-01-01).
 - Two things are rewritten in a nested value. White space between its parts is left out. An escape in a string becomes
   the character, so `\u65e5` is printed as `日` and `\/` as `/`.
 
@@ -255,6 +256,11 @@ input   [{"u":"550E8400-E29B-41D4-A716-446655440000"}]
 query   select u from stdin
 DuckDB  [{"u":"550e8400-e29b-41d4-a716-446655440000"}]
 quern   [{"u":"550E8400-E29B-41D4-A716-446655440000"}]
+
+input   [{"id":"a","price":12.50},{"id":"b"}]
+query   select stdin from stdin
+DuckDB  [{"stdin":{"id":"a","price":12.5}},{"stdin":{"id":"b","price":null}}]
+quern   [{"stdin":{"id":"a","price":12.50}},{"stdin":{"id":"b"}}]
 ```
 
 ## D-007 Rows have a fixed order without `ORDER BY`
@@ -673,7 +679,9 @@ quern   [{"id":1}]
   a duplicate, which is an error as in DuckDB.
 - The columns of a query in `FROM` and of a query of `WITH` are found in the same order, and keep their names. DuckDB
   gives the second of two columns that differ at most in case another name, as `id_1` or `LANE_1`. In both, a name that
-  two columns have in the same spelling means the first of them.
+  two columns have in the same spelling means the first of them. The row of such a query as one value, as `t` in
+  `select t from (select id, id from stdin) as t`, would be an object with one key twice, and stops with
+  `duplicate-column` (stop, 2027-01-01). In DuckDB that object has the key `id_1`.
 - If rows spell a key differently, `id` is NULL in the rows that have `ID`, and quern
   [says nothing about it](limits.md#missing-values-and-types).
 
@@ -724,6 +732,9 @@ quern   [{"LANE":1}]
 query   select * from (select id, id from stdin)
 DuckDB  [{"id":1,"id_1":1}]
 quern   the columns id and id, and with --json the error duplicate-column (D-026)
+query   select t from (select id, id from stdin) as t
+DuckDB  [{"t":{"id":1,"id_1":1}}]
+quern   error duplicate-column
 ```
 
 ## D-016 Arrays of objects one after another give all their elements
@@ -1180,6 +1191,8 @@ quern   error sql-syntax
   of a row then finds the keys of the other rows too, so `json_keys` gives the same list for every row.
 - It holds for `json_keys`, `json_type`, `json_extract_string` and `$.*` in a path, and for the functions of this kind
   that quern gets later. A key whose value is `null` is there.
+- The object may be a row of the input as one value (2027-01-01): `json_keys(stdin)` has the keys that the row has. A
+  row of a query in `FROM` has every column of that query.
 - It does not hold outside these functions: `meta.color` is NULL whether the key is `null` or missing, and
   `meta = other` and `distinct meta` compare the two as one value.
 
