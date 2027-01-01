@@ -382,6 +382,9 @@ type binder struct {
 	// scan is the leaf of the plan. Over an Open source it gains a column for
 	// each name the query mentions.
 	scan *plan.Scan
+	// below is the query in FROM or of WITH that is the table, as it is bound,
+	// or nil over the input.
+	below *level
 	// outputs are the columns of the result so far that a name can mean, in the
 	// order of the select list.
 	outputs []output

@@ -72,7 +72,12 @@ func (b *binder) operand(e ast.Expr) (plan.Expr, error) {
 				// the place of a column, as DuckDB asks it. A part that reads no
 				// column and has no value is one that can: what is made of the
 				// NOT here is used before the executor knows of such a part.
-				not.Split = plan.SplitNot(x)
+				//
+				// Nor is it made where two sides of an AND in it can fail once
+				// those items are in place (twoCanFail).
+				if split := plan.SplitNot(x); split != nil && !b.twoCanFail(split) {
+					not.Split = split
+				}
 			}
 			return not, nil
 		}

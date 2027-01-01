@@ -97,7 +97,10 @@ import (
 // both lists there, and computes neither in a row that the LIMIT cuts off. An
 // outer query with neither a filter nor such a list leaves the inner one its
 // list. In a row that only a side drops which DuckDB leaves above the list,
-// DuckDB computes the item and quern does not (D-049).
+// DuckDB computes the item and quern does not (D-049). Nor does quern compute
+// it so where each place that reads it has a constant side in an AND or an OR:
+// DuckDB takes such a side out first, and may read nothing of the item then
+// (unread.go has the rule, and what it leaves).
 //
 // A side of the outer WHERE that DuckDB takes through the list is no such
 // reader: DuckDB tests it below the list, above the query inside, and the side
@@ -163,10 +166,16 @@ type level struct {
 	// stops says, for each item of the select list, that DuckDB computes it in the
 	// list, for every row that comes to the list, and can stop there (canFail, of
 	// the item as the query wrote it): a query around reads it in another place
-	// than a side of through, and it has no query inside (unread). The query
-	// around that takes the list computes such an item in each of those rows too
-	// (join). It is nil where no item is such a one.
+	// than a side of through, whatever a constant in that place is (sure), and it
+	// has no query inside (unread). The query around that takes the list
+	// computes such an item in each of those rows too (join). It is nil where no
+	// item is such a one.
 	stops []bool
+	// sure says, for each item of the select list, that a query around reads it
+	// in a place that DuckDB computes above the list and that reads it whatever
+	// the value of a constant there is (listed). It is nil where the queries
+	// around read every item so: in the outermost query, and below DISTINCT.
+	sure []bool
 }
 
 // tableQuery returns the query that the FROM of q reads in the place of the
@@ -218,7 +227,7 @@ func bindQuery(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (
 		return top, err
 	}
 	top.want(asked{}, asked{})
-	top.unread(nil, nil)
+	top.unread(nil, nil, nil)
 	top.join()
 	return top, nil
 }
@@ -265,6 +274,7 @@ func bound(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (*lev
 		if err = b.derive(in, with, src); err != nil {
 			return nil, err
 		}
+		b.below = in
 	}
 	root, err := b.bind(q)
 	if err != nil {

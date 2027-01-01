@@ -554,6 +554,67 @@ func (b *binder) failsAsWritten(e plan.Expr) bool {
 	return !sure
 }
 
+// twoCanFail reports whether an AND in split, which DuckDB makes of a NOT
+// (plan.SplitNot), has two sides that can fail once the item of each query in
+// FROM stands in the place of its column. DuckDB tests a side that cannot fail
+// before one that can, which it leaves above the select list of the query in
+// FROM, so one side that can fail counts only in the rows that the others keep,
+// as quern counts it (D-029 in docs/duckdb-differences.md). Two that can fail it
+// tests in an order of its own, and stops at the first of them in that order:
+// `not (n > 0 or k = 2)` over `marks[1]::int as n, id::varchar::int as k` stops
+// at a row whose n does not convert, also where k is 2 (measured). quern
+// computes such a NOT as it is written, with every part, and stops where DuckDB
+// does, and where DuckDB drops the row first.
+//
+// Above an aggregate the sides read groups, and no item comes into them.
+func (b *binder) twoCanFail(split plan.Expr) bool {
+	if b.agg != nil && b.agg.above {
+		return false
+	}
+	logic, ok := split.(*plan.Logic)
+	if !ok {
+		return false
+	}
+	if logic.Op == plan.Or {
+		return b.twoCanFail(logic.Left) || b.twoCanFail(logic.Right)
+	}
+	fail := 0
+	for _, side := range sidesOfAnd(split) {
+		if b.twoCanFail(side) {
+			return true
+		}
+		if canFail(b.inItems(side)) {
+			fail++
+		}
+	}
+	return fail > 1
+}
+
+// inItems returns e, an expression over the rows of the table of b, with the
+// item of the select list of each query in FROM in the place of its column, down
+// to the first query that groups, that reads every column of an input whose
+// columns are not known, or that is none.
+func (b *binder) inItems(e plan.Expr) plan.Expr {
+	in := b.below
+	if in == nil || in.open {
+		return e
+	}
+	list, _ := selectList(in.root)
+	if list == nil {
+		return e
+	}
+	return inPlace(e, func(c *plan.Column) plan.Expr {
+		if c.Index >= len(list.Items) {
+			return c
+		}
+		item := list.Items[c.Index].Expr
+		if in.b.agg != nil {
+			return item
+		}
+		return in.b.inItems(item)
+	})
+}
+
 // fails is canFail. With the zone written, it is what failsAsWritten says of a
 // part that reads no column.
 func fails(e plan.Expr, written *value.Zone) bool {
@@ -568,13 +629,13 @@ func fails(e plan.Expr, written *value.Zone) bool {
 		return true
 	}
 	canFail := func(x plan.Expr) bool { return fails(x, written) }
-	any := false
+	some := false
 	operands := func() bool {
 		rebuilt(e, func(x plan.Expr) plan.Expr {
-			any = any || canFail(x)
+			some = some || canFail(x)
 			return x
 		})
-		return any
+		return some
 	}
 	switch e := e.(type) {
 	case *plan.Column, *plan.Const, *plan.Param:

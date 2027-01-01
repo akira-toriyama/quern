@@ -516,6 +516,10 @@ type Logic struct {
 // where the NOT is a condition of a filter: an OR there stops at the first side
 // that is true, and each side of an AND is a filter of its own. Where the value
 // of the NOT is wanted, X is computed, whole.
+//
+// Split is nil too where DuckDB makes an AND of which quern does not know the
+// order in which DuckDB tests its sides: two of them can fail once the items are
+// in place (the binder says which). X is computed there, whole.
 type Not struct {
 	Span  diag.Span
 	X     Expr
