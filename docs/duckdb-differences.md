@@ -31,7 +31,7 @@ labels under the table, and a new entry writes its Why too.
 | [D-007](#d-007-rows-have-a-fixed-order-without-order-by) | Rows have a fixed order without `ORDER BY` | add | you group or open a list in `from`, leave out `ORDER BY`, call `list_distinct`, or sort `select distinct` by a column that it leaves out | CLI and agents: the same input and SQL print the same output. DuckDB promises no order there, so no promise of DuckDB changes |
 | [D-008](#d-008-a-computed-time-is-printed-in-rfc-3339) | A computed time is printed in RFC 3339 | change | you calculate a time | CLI and agents: JSON tools read RFC 3339, and the `17:10:00+09` of DuckDB, with a space before it, is not in that form |
 | [D-009](#d-009-a-place-in-an-array-or-object-that-is-empty-in-every-row-matches-any-type) | A place in an array or object that is empty in every row matches any type, and a value written beside it keeps its type. The object itself is an object, and stops where an object does | add, stop, change | no row has a tag, for example, and you write `coalesce(tags[1], '1')`, or `meta` is `{}` in every row and you write `meta = '1'` | JSON input: on a day when no row has an element or a key, the same query answers, or stops, as it does on the other days |
-| [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row, an element of it, and the `min`, `max`, `any_value`, `first`, `last` and `median` of the element, fit every function, and every list after `in`. A function of it has the type of the function | add, stop | no row has a value today | JSON input: on a day when no row has a value, the same query means what it means on the other days. DuckDB cannot choose between the forms of a function |
+| [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row, an element of it, and the `min`, `max`, `any_value`, `first`, `last` and `median` of the element, fit every function, and every list after `in`. A function of it, or of a NULL in the query, has the type of the function, and a path with `*` of the column gives a list | add, stop | no row has a value today, or you give a text function a NULL | JSON input: on a day when no row has a value, the same query means what it means on the other days. DuckDB cannot choose between the forms of a function, and gives a text of a NULL the type beside it |
 | [D-011](#d-011-whole-numbers-keep-every-digit-below-2127) | Whole numbers keep every digit below 2^127 | change, add | an id is 2^64 or more | JSON input: large whole numbers are ids. DuckDB rounds the whole column once one of them is 2^64 or more, and different ids become equal |
 | [D-012](#d-012-an-object-always-has-fields) | An object always has fields, and never becomes a map | change | keys are rare, or there are 200 or more | JSON input: DuckDB reads an object as a `MAP` when its keys are rare, when there are 200 or more, or when one is `""`, and the result of a row then depends on the other rows |
 | [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side) | A column that mixes types compares by the type of the other side | change, add, stop | one column holds `"10"` and `9` | JSON input: in DuckDB, one row of another type silently changes the result for all rows: `port = '10'` stops finding `"10"` |
@@ -108,7 +108,7 @@ wrong in DuckDB or what quern gains. The line comes from the reason in the entry
 ## The examples
 
 The quern lines are what `quern --json` prints, measured on 2026-12-24, 2026-12-26, 2026-12-27, 2026-12-28,
-2026-12-29, 2026-12-31 and 2027-01-01. For a query that quern does not run yet, the line follows from the rules
+2026-12-29, 2026-12-31, 2027-01-01 and 2027-01-02. For a query that quern does not run yet, the line follows from the rules
 instead, and quern stops with `unsupported-syntax`. The examples of D-002, D-003 and D-004 follow from the rules too:
 they need [`--schema`](design.md#schema), which is not in this version.
 
@@ -468,8 +468,9 @@ quern   [{"id":"a","same":true,"keys":[]},{"id":"b","same":false,"keys":[]}]
 ## D-010 A column that is null in every row fits every function
 
 - Kind: add, stop
-- Date: 2026-12-23, 2026-12-24 for a list after `in`, 2026-12-31 for an element, and 2027-01-01 for the `median`, the
-  `first` and the `last` of an element, and for the type of a function of such a column
+- Date: 2026-12-23, 2026-12-24 for a list after `in`, 2026-12-31 for an element, 2027-01-01 for the `median`, the
+  `first` and the `last` of an element, and for the type of a function of such a column, and 2027-01-02 for a NULL in
+  the query and for a path with `*`
 - Reason: the same query should not stop on the day when no row has a value, and should mean what it means on a day
   when a row has one. DuckDB cannot choose between the forms of a function, most of which take dates and times.
 - One rule covers every function: an argument of the type `"NULL"` fits any parameter. If several forms of the function
@@ -489,10 +490,24 @@ quern   [{"id":"a","same":true,"keys":[]},{"id":"b","same":false,"keys":[]}]
 - `date_part` reads its unit for the type, as it does of a date: `date_part('year', closed)` is a `BIGINT`,
   `date_part('epoch', closed)` is a `DOUBLE`, and a unit that does not exist is the error `sql-syntax`.
 - A text that a function makes of such a column is a text, as it is on a day when a row has a value:
-  `coalesce(dayname(closed), 1)` and `coalesce(lower(closed), 1)` are the error `type-mismatch`. DuckDB computes such a
-  call before it reads a row, and the NULL that it gets takes the type of what stands beside it, as a text in quotes
-  does: both are `1`. On a day when a row has a value, DuckDB refuses both as well. This is the stop, in a form that
-  people seldom write (the rule of 2026-12-26).
+  `coalesce(dayname(closed), 1)` and `coalesce(lower(closed), 1)` are the error `type-mismatch`. So is a text that a
+  function makes of a NULL in the query, as `lower(null)` or `dayname(null::date)`, because one rule gives a function its
+  type, whether its argument is NULL or not: `coalesce(lower(null), 1)`, `lower(null) > 5` and
+  `list_extract(tags, lower(null))` are the error `type-mismatch` too. DuckDB computes such a call before it reads a
+  row, and the NULL that it gets takes the type of what stands beside it, as a text in quotes does: it answers `1`, NULL
+  and NULL. Where the argument has a value, as in `coalesce(lower(title), 1)`, DuckDB refuses each of them as well. This
+  is the stop, in a form that people seldom write (the rule of 2026-12-26). A cast, as `null::varchar`, is a text in
+  both: DuckDB makes such a NULL only of a call of a function.
+- A path with `*` gives a list, as it does on a day when a row has a value: `json_extract_string(closed, '$.*')` is a
+  `VARCHAR[]`, so `json_extract_string(closed, '$.*') = 'x'` is the error `type-mismatch`, and
+  `'x' = any(json_extract_string(closed, '$.*'))` is false. DuckDB does not read the path of a NULL, so its NULL there
+  is a `VARCHAR`, and it gives NULL and an error. On a day when a row has a value, DuckDB cannot convert `'x'` to a list
+  and stops at the first, and gives false for the second. `coalesce(json_type(closed, '$.*'), 'x')` is `x` in DuckDB.
+  quern cannot convert a text to a list in this version, and stops with `unsupported-syntax`. On a day when one row has
+  a value and another is NULL, DuckDB cannot convert `'x'` either. This is the stop, in a form that people seldom write
+  (the rule of 2026-12-26). Of a NULL in the query, as in `json_type(null, '$.*')`, and of a place in such a column,
+  as in `json_type(closed[1], '$.*')`, quern does not read the path, as DuckDB does not: the NULL is a `VARCHAR`, and a
+  wrong path is no error.
 - An element of such a column, as `closed[1]`, has the type `"NULL"` too, and so do its fields and its elements, as
   `closed[1].owner`. DuckDB gives the element the type `VARCHAR`, so it cannot choose between the forms of a function
   for dates and times there either, cannot read a field of it, and cannot open it with `unnest`. A cast of the element,
@@ -541,6 +556,12 @@ quern   [{"m":1.5}]
 query   select coalesce(first(closed[1]), 1.5) as f, last(closed[1]) > 1.5 as g from stdin
 DuckDB  Binder Error: Cannot mix values of type VARCHAR and DECIMAL(2,1) in COALESCE operator - an explicit cast is required
 quern   [{"f":1.5,"g":null}]
+query   select id, coalesce(lower(null), 1) as d from stdin
+DuckDB  [{"id":"a","d":1},{"id":"b","d":1}]
+quern   error type-mismatch
+query   select id, json_extract_string(closed, '$.*') = 'x' as x from stdin
+DuckDB  [{"id":"a","x":null},{"id":"b","x":null}]
+quern   error type-mismatch
 ```
 
 ## D-011 Whole numbers keep every digit below 2^127
