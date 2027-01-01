@@ -89,12 +89,16 @@ func TestNew_TheNumberGivesTheCase(t *testing.T) {
 
 // A rule that nothing fits any more would go missing without a sign.
 //
-// A form that is rare by design can be missing from the first n cases after a
-// change of any rule, which changes the choices after it: a field of a column of
-// nulls outside the groups comes in about 1 case of 100,000. Only the forms that
-// are missing are looked for further, up to the size of a run of test/gen/run.
+// A change of any rule changes the choices after it, so a form can be missing
+// from the first n cases by chance. Only the forms that are missing are looked
+// for further, up to most. The rarest forms come in at least 6 of the first 8,000
+// cases of each of the seeds 1 to 5 (measured on 2027-01-01): a list after IN
+// beside nulls in an aggregate or a key (inAFold), a date of D-022 in a lambda,
+// and " for x, in ". A form that comes in 3 of 8,000 is missing from 24,000 cases
+// once in 8,000 runs. A form that few inputs or queries fit goes first where it
+// fits, so that it does not become rarer than that.
 func TestNew_MakesEveryForm(t *testing.T) {
-	const n, most = 8000, 100000
+	const n, most = 8000, 24000
 	made := map[string]int{}
 	count := func(c *Case) {
 		sql := strings.ToLower(c.SQL())
@@ -215,8 +219,9 @@ func groupForms(c *Case) []string {
 	}
 	add("a column outside the groups", q.grouped && c.Error == "sql-syntax" && c.bad != nil && c.bad.reads != "" && !c.bad.folds)
 	outsidePlace := q.grouped && c.Error == "sql-syntax" && c.bad != nil && c.bad.place && len(c.bad.kids) == 1
-	add("a place in a column outside the groups", outsidePlace)
-	add("a field of a column of nulls outside the groups", outsidePlace && c.bad.kids[0].typ.kind == kNull && strings.HasSuffix(c.bad.form, ".owner"))
+	field := outsidePlace && c.bad.kids[0].typ.kind == kNull && strings.HasSuffix(c.bad.form, ".owner")
+	add("a place in a column outside the groups", outsidePlace && !field)
+	add("a field of a column of nulls outside the groups", field)
 	add("group by all of constants alone", q.groupAll && len(q.group) == 0 && q.having == nil &&
 		!slices.ContainsFunc(q.items, func(it item) bool { return it.expr.aggregated() }))
 	isKey := func(n *node) bool { return slices.ContainsFunc(q.group, func(k groupKey) bool { return k.expr == n }) }

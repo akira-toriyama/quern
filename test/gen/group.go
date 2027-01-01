@@ -329,7 +329,15 @@ var aggregates = []rule[*aggCall]{
 		// An element of a column of nulls (nullElement) is a VARCHAR in DuckDB, and
 		// so is its median. In quern the median has the type "NULL" of the element,
 		// which fits every function (D-010), and is a text beside a text, as here.
-		o, ok := g.argument(ofKinds(kInt, kHuge, kDouble, kDecimal, kNull, kDate, kStamp, kStampTZ, kTime, kText, kUUID))
+		o, ok := operand{}, false
+		if chance(g.r, 0.3) {
+			// Few inputs have a column of nulls, and argument picks an element of
+			// one seldom.
+			o, ok = g.find(func(o operand) bool { return nullElement(o.node) })
+		}
+		if !ok {
+			o, ok = g.argument(ofKinds(kInt, kHuge, kDouble, kDecimal, kNull, kDate, kStamp, kStampTZ, kTime, kText, kUUID))
+		}
 		if !ok {
 			return nil, false
 		}
@@ -578,8 +586,9 @@ func (g *maker) grouped(q *query) {
 		// and for a column with the name of its table, D-021). It runs the list of
 		// an aggregate, and `x in l`.
 		n, ok := g.condition()
-		if key, found := g.logicalKey(); found && chance(g.r, 0.3) {
-			// The whole of HAVING, or a side of the other of AND and OR.
+		if key, found := g.logicalKey(); found && chance(g.r, 0.6) {
+			// The whole of HAVING, or a side of the other of AND and OR. Few keys
+			// are an AND or an OR, so HAVING is mostly one where there is one.
 			n, ok = key, true
 			if chance(g.r, 0.5) {
 				n, ok = g.aroundAKey()
