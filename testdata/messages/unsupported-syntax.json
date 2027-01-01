@@ -481,6 +481,28 @@
       }
     },
     {
+      "name": "join-texts-after-an-arrow",
+      "input": "tasks",
+      "sql": "select id, meta->>'owner' || '!' as x from stdin",
+      "try": [
+        "select id, concat(meta->>'owner', '!') as x from stdin"
+      ],
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot join texts with || in this version: concat(a, b) joins texts, but leaves out a NULL where || gives NULL. With it: select id, concat(meta->>'owner', '!') as x from stdin"
+      }
+    },
+    {
+      "name": "regular-expression-after-an-arrow",
+      "input": "tasks",
+      "sql": "select id from stdin where meta->>'owner' ~ '^k'",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot match a regular expression with ~ in this version: regexp_matches(a, b) is another way to write a ~ b",
+        "hint": "select id from stdin where regexp_matches(meta->>'owner', '^k')"
+      }
+    },
+    {
       "name": "case",
       "input": "tasks",
       "sql": "select case when n > 1 then 'big' end from stdin",

@@ -634,8 +634,11 @@ func (p *parser) unclosed(open, t token, want string) error {
 	return p.unexpected(t, want)
 }
 
-func (p *parser) operand() (ast.Expr, error) {
-	start := p.peek().span.Offset
+func (p *parser) operand() (ast.Expr, error) { return p.operandFrom(p.peek().span.Offset) }
+
+// operandFrom is operand, where what an operator after it takes as its left side
+// starts at start.
+func (p *parser) operandFrom(start int) (ast.Expr, error) {
 	x, err := p.prefixed(ast.OpNeg, func(t token) bool { return t.isOp("-") }, p.primary)
 	if err != nil {
 		return nil, err

@@ -47,7 +47,13 @@ func (p *parser) arrowTails(start int, x ast.Expr) (ast.Expr, error) {
 			return nil, err
 		}
 		p.next()
-		right, err := p.operand()
+		// An operator after the key of ->> takes the chain as its left side, as
+		// DuckDB reads `meta->>'a' || 'b'`. The last -> takes it into the key.
+		from := start
+		if kind == ast.OpArrow {
+			from = p.peek().span.Offset
+		}
+		right, err := p.operandFrom(from)
 		if err != nil {
 			return nil, err
 		}

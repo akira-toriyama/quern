@@ -786,6 +786,9 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		{"select substring(lane «from» 1 for 2) from stdin", "quern cannot read FROM inside SUBSTRING", "select substring(lane, 1, 2) from stdin"},
 		{"select trim(«both» 'r' from lane) from stdin", "quern cannot read BOTH inside TRIM", "select trim(lane, 'r') from stdin"},
 		{"select id from stdin where lane «~» '^r'", "quern cannot match a regular expression with ~", "select id from stdin where regexp_matches(lane, '^r')"},
+		// After the key of ->>, an operator takes the chain; the last -> takes it into the key.
+		{"select id from stdin where meta->'o'->>'k' «~» '^r'", "quern cannot match a regular expression with ~", "select id from stdin where regexp_matches(meta->'o'->>'k', '^r')"},
+		{"select id from stdin where meta->'o' «~» '^r'", "quern cannot match a regular expression with ~", "select id from stdin where meta->regexp_matches('o', '^r')"},
 		{"select id from stdin where lane «similar» to 'r.*'", "quern cannot match with SIMILAR TO", "select id from stdin where regexp_matches(lane, '^(?:r.*)$')"},
 		{"select updated «+» interval '1 day' from stdin", "quern cannot calculate (+)", ""},
 		{"select «interval» '1 day' from stdin", "quern cannot calculate with a length of time (INTERVAL)", ""},
