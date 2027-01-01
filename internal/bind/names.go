@@ -540,14 +540,10 @@ func (b *binder) element(x plan.Expr, e *ast.Index) (plan.Expr, error) {
 			}
 			return nil, diag.Errorf(diag.TypeMismatch, "%s is an object, and only a list has a position [n]: a key of the object is after a dot, as in %s.%s", parent, parent, key).At(at)
 		}
-		switch t.Kind {
-		case value.KindJSON:
+		if t.Kind == value.KindJSON {
 			if elem = value.JSONType; t.Elem != nil {
 				elem = *t.Elem
 			}
-		case value.KindNull:
-			// A NULL to fit every function, which DuckDB has as a VARCHAR (D-010).
-			elem.VarcharInDuckDB = true
 		}
 	case value.KindList:
 		elem = *t.Elem
@@ -573,9 +569,9 @@ func (b *binder) element(x plan.Expr, e *ast.Index) (plan.Expr, error) {
 		}
 		return nil, err
 	case n.IsNull() && t.Kind == value.KindList:
-		// As in DuckDB, where the type is that of the element for a text and for a
-		// value of a column that mixes types.
-		return null(e.Span, value.NullType), nil
+		// A "NULL" in DuckDB too, where the type is that of the element for a text
+		// and for a value of a column that mixes types.
+		return null(e.Span, value.Type{NullInDuckDB: true}), nil
 	case n.IsNull() || t.Kind == value.KindNull && n.Int64() != 0 && !readInEachRow(x):
 		return null(e.Span, elem), nil
 	case n.Int64() == 0:

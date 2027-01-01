@@ -937,3 +937,95 @@ func TestBind_HugeIntThatDuckDBHasAsDouble(t *testing.T) {
 		checkError(t, err, sql, diag.TypeMismatch, c.message, hint, nil)
 	}
 }
+
+// A NULL has the mark of one that DuckDB 2.0.1 has as a "NULL" too
+// (value.Type.NullInDuckDB) exactly where typeof says "NULL" there, and only the
+// median of such a NULL is a DOUBLE, as in DuckDB. DuckDB has any other NULL as
+// a VARCHAR (an element of a NULL), as a JSON (a place that no row has a value
+// for, D-009 in docs/duckdb-differences.md) or refuses it, and its median is the
+// NULL of its min, which fits every function. Each typeof was measured, with gone
+// null, meta {}, refs [] and nones a list of nulls in every row.
+func TestBind_NullThatDuckDBHasAsNull(t *testing.T) {
+	src := stdin(
+		field("id", value.VarcharType),
+		field("tags", value.ListOf(value.VarcharType)),
+		field("gone", nullType),
+		field("meta", value.NullType),
+		field("refs", value.ListOf(value.NullType)),
+		field("nones", value.ListOf(nullType)),
+	)
+	const (
+		null    = `"NULL" in DuckDB too` // typeof is "NULL" there
+		other   = `"NULL"`               // a VARCHAR or a JSON there, or an error
+		double  = "DOUBLE"
+		varchar = "VARCHAR[]"
+	)
+	for _, c := range []struct{ item, want string }{
+		// A place of the input, and a NULL that the query writes.
+		{"gone", null}, {"gone.owner", null}, {"gone.owner.name", null}, {"gone[1:2]", null}, {"nones[1]", null}, {"nones[1].owner", null}, {"null", null},
+		{"gone[1]", other}, {"gone[1].owner", other}, {"gone[1][1]", other}, {"gone[null]", other}, {"nones[1][1]", other}, {"null[1]", other},
+		{"meta", other}, {"meta.owner", other}, {"meta.owner[1]", other}, {"refs[1]", other}, {"refs[1].owner", other}, {"refs[1][1]", other},
+		// The place NULL of a list is a "NULL" there, whatever the list holds.
+		{"tags[null]", null}, {"refs[null]", null}, {"nones[null]", null},
+		// Two NULLs are one only where both are.
+		{"coalesce(gone, null)", null}, {"coalesce(nones[1], gone.owner)", null},
+		{"coalesce(gone, meta.owner)", other}, {"coalesce(gone, gone[1])", other}, {"coalesce(refs[1], null)", other},
+		// A function of a list is a "NULL" there for a list that is one, and DuckDB
+		// refuses a list that it has as a JSON or a VARCHAR.
+		{"list_min(gone)", null}, {"list_max(gone)", null}, {"list_sum(gone)", null}, {"list_sort(gone)", null}, {"list_distinct(gone)", null},
+		{"list_filter(gone, lambda x: true)", null}, {"list_transform(gone, lambda x: x)", null}, {"[x for x in gone]", null},
+		{"list_sort(tags, null)", null}, {"list_sort(tags, 'desc', null)", null}, {"list_sort(gone, gone[1])", null}, {"list_min(tags[null])", null},
+		{"list_min(meta)", other}, {"list_sort(refs[1])", other}, {"list_distinct(gone[1])", other}, {"list_filter(meta.owner, lambda x: true)", other},
+		{"list_sort(meta, null)", other}, {"list_sort(tags, gone[1])", varchar},
+		{"list_min(nones)", null}, {"list_sort(nones)[1]", null}, {"concat(nones, nones)[1]", null}, {"concat(nones, gone)[1]", null}, {"list_transform(tags, lambda x: gone)[1]", null},
+		{"list_min(refs)", other}, {"concat(nones, refs)[1]", other}, {"concat(nones, gone[1])[1]", other}, {"list_transform(tags, lambda x: refs[1])[1]", other},
+		// DuckDB cannot choose a form of these for a NULL.
+		{"date_trunc('day', gone)", other}, {"year(gone)", other},
+		// An aggregate that returns one of the values keeps the NULL of its argument.
+		{"min(gone)", null}, {"any_value(nones[1])", null}, {"arg_max(gone, id)", null}, {"max(meta.owner)", other}, {"min(gone[1])", other}, {"any_value(refs[1])", other},
+		{"median(gone)", double}, {"median(gone.owner)", double}, {"median(nones[1])", double}, {"median(null)", double}, {"median(tags[null])", double},
+		{"median(coalesce(gone, null))", double}, {"median(list_min(gone))", double}, {"median(list_sort(tags, null))", double}, {"median(concat(nones, nones)[1])", double},
+		{"median(gone[1])", other}, {"median(gone[1].owner)", other}, {"median(gone[null])", other}, {"median(meta)", other}, {"median(meta.owner)", other},
+		{"median(refs[1])", other}, {"median(refs[1][1])", other}, {"median(coalesce(gone, refs[1]))", other}, {"median(list_min(meta))", other}, {"median(year(gone))", other},
+	} {
+		t.Run(c.item, func(t *testing.T) {
+			q, _, err := bindSQL(t, "select "+c.item+" as v from stdin", src)
+			if err != nil {
+				t.Fatalf("Bind: %v", err)
+			}
+			typ := q.Root.Columns()[0].Type
+			got := typ.String()
+			if typ.Kind == value.KindNull && typ.NullInDuckDB {
+				got = null
+			}
+			if got != c.want {
+				t.Errorf("%s is %s, want %s", c.item, got, c.want)
+			}
+		})
+	}
+	// A column of a query in FROM carries the type and its mark.
+	for sql, want := range map[string]string{
+		"select median(m) as v from (select min(gone) as m from stdin)":                   double,
+		"select median(m) as v from (select list_min(gone) as m from stdin)":              double,
+		"select median(m[1]) as v from (select list(gone) as m from stdin)":               double,
+		"select median(m) as v from (select median(gone) as m from stdin)":                double,
+		"select median(m) as v from (select unnest(gone) as m from stdin)":                double,
+		"select median(m) as v from stdin, unnest(nones) as u(m)":                         double,
+		"select median(m) as v from (select min(meta.owner) as m from stdin)":             other,
+		"select median(m) as v from (select median(refs[1]) as m from stdin)":             other,
+		"select median(m[1]) as v from (select list(gone[1]) as m from stdin)":            other,
+		"select median(m) as v from stdin, unnest(refs) as u(m)":                          other,
+		"with w as (select gone[1] as m from stdin) select median(m) as v from w":         other,
+		"with w as (select coalesce(gone, null) as m from stdin) select median(m) from w": double,
+	} {
+		t.Run(sql, func(t *testing.T) {
+			q, _, err := bindSQL(t, sql, src)
+			if err != nil {
+				t.Fatalf("Bind: %v", err)
+			}
+			if got := q.Root.Columns()[0].Type.String(); got != want {
+				t.Errorf("the median is %s, want %s", got, want)
+			}
+		})
+	}
+}
