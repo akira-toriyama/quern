@@ -9305,5 +9305,194 @@
     "sql": "select id from (select id, v, marks[1]::int as n, unnest(tags) as t from stdin) as a where not (id = 9 or ((n > 100 or v = 'web') and id = 2)) order by id",
     "expect": "same",
     "error": "conversion"
+  },
+  {
+    "name": "an-item-that-only-a-side-below-the-list-reads-is-not-computed-where-or-has-its-value-below-order-by",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin order by id) as a where id > 0 or n > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-only-a-side-below-the-list-reads-is-not-computed-where-the-not-of-an-and-has-its-value-below-order-by",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin order by id) as a where not (id < 0 and n > 0) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-only-a-side-below-the-list-reads-is-not-computed-where-coalesce-has-its-value-below-order-by",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin order by id) as a where coalesce(id, n) > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-only-a-side-below-the-list-reads-is-not-computed-where-or-has-its-value-below-count-star",
+    "input": "parity/inputs/marks.json",
+    "sql": "select count(*) as c from (select id, marks[1]::int as n from stdin order by id) as a where id > 0 or n > 0",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-over-an-aggregate-that-only-a-side-below-the-list-reads-is-not-computed-where-the-not-of-an-and-has-its-value",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, max(v)::int as w from stdin group by id) as a where not (id < 0 and w > 100) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-beside-an-unnest-that-only-a-side-below-the-list-reads-is-not-computed-where-the-not-of-an-and-has-its-value",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id, t from (select id, v::int as w, unnest(tags) as t from stdin) as a where not (id < 0 and w > 100) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-beside-an-unnest-that-only-a-side-below-the-list-reads-is-not-computed-where-the-element-gives-or-its-value",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id, t from (select id, v::int as w, unnest(tags) as t from stdin) as a where t = 'x' or w > 100 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-beside-an-unnest-of-from-that-only-a-side-below-the-list-reads-is-not-computed-where-or-has-its-value",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin, unnest(more) as u(q) order by id) as a where id > 0 or n > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-cast-around-a-query-inside-is-computed-only-where-or-in-the-outer-where-needs-it-below-order-by",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin order by id) as a where id > 0 or x > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-only-a-side-below-the-list-reads-is-not-computed-through-a-query-that-only-selects",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, n from (select id, marks[1]::int as n from stdin order by id) as a) as b where id > 0 or n > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-only-a-side-below-the-list-reads-is-not-computed-in-the-list-of-the-query-that-took-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, n from (select id, marks[1]::int as n from stdin) as a order by id) as b where id > 0 or n > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-only-a-side-below-the-list-reads-is-not-computed-in-a-query-of-with-that-sorts",
+    "input": "parity/inputs/marks.json",
+    "sql": "with a as (select id, marks[1]::int as n from stdin order by id) select id from a where id > 0 or n > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "two-items-that-only-sides-below-the-list-read-are-not-computed-where-each-or-has-its-value",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n, v::int as w from stdin order by id) as a where (id > 0 or n > 0) and (id > 0 or w > 0) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-row-that-a-side-below-the-list-drops-is-left-out-where-an-item-that-only-such-sides-read-fails",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin order by id) as a where (id < 0 and x > 0) or id = 4 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-only-a-side-below-the-list-reads-stops-where-the-side-reads-it-first",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin order by id) as a where n > 0 or id > 0 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-only-a-side-below-the-list-reads-stops-where-the-other-side-of-or-is-not-true",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin order by id) as a where id <> 2 or n > 0 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-only-a-side-below-the-list-reads-stops-where-the-value-of-or-is-wanted",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin order by id) as a where (id > 0 or n > 0) is true order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-only-a-side-below-the-list-reads-stops-where-the-not-of-an-and-reads-it-first",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin order by id) as a where not (n > 0 and id < 0) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-a-side-below-the-list-and-the-outer-select-list-read-stops",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id, n from (select id, marks[1]::int as n from stdin order by id) as a where id > 0 or n > 0 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-a-side-reads-above-a-limit-stops",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin order by id limit 10) as a where id > 0 or n > 0 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-over-an-aggregate-that-only-a-side-below-the-list-reads-stops-where-the-side-reads-it-first",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, max(v)::int as w from stdin group by id) as a where w > 100 or id > 0 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-beside-an-unnest-that-only-a-side-below-the-list-reads-stops-where-the-element-does-not-give-or-its-value",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id, t from (select id, v::int as w, unnest(tags) as t from stdin) as a where t = '1' or w > 100 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-query-inside-an-item-that-only-a-side-below-the-list-reads-stops-at-a-second-row-in-a-row-that-the-side-keeps",
+    "input": [
+      {
+        "id": 1,
+        "pair": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "pair": [
+          "8",
+          "9"
+        ]
+      },
+      {
+        "id": 3,
+        "pair": []
+      }
+    ],
+    "sql": "select id from (select id, cast((select e from unnest(pair) as s(e)) as int) as x from stdin order by id) as a where id > 0 or x > 0 order by id",
+    "expect": "same",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "a-query-inside-an-item-that-only-a-side-below-the-list-reads-gives-a-second-row-in-a-row-that-another-side-drops",
+    "input": [
+      {
+        "id": 1,
+        "pair": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "pair": [
+          "8",
+          "9"
+        ]
+      },
+      {
+        "id": 3,
+        "pair": []
+      }
+    ],
+    "sql": "select id from (select id, cast((select e from unnest(pair) as s(e)) as int) as x from stdin order by id) as a where id <> 2 and (id > 0 or x > 0) order by id",
+    "expect": "same"
   }
 ]

@@ -105,11 +105,7 @@ func (u *unwanted) of(n *plan.Filter) *unwanted {
 // (aheadOf, belowUnnest). The second row of such a query is no such error:
 // DuckDB looks for it in the rows that are wanted.
 func (u *unwanted) drops(err error, row []value.Value) bool {
-	if u == nil {
-		return false
-	}
-	de, ok := errors.AsType[*diag.Error](err)
-	if !ok || de.Kind == diag.Internal || de.Kind == diag.UnsupportedSyntax || de.Kind == diag.SQLSyntax {
+	if u == nil || !ofRow(err) {
 		return false
 	}
 	if !u.compiled {
@@ -134,6 +130,122 @@ func (u *unwanted) drops(err error, row []value.Value) bool {
 		}
 	}
 	return true
+}
+
+// ofRow reports whether err is an error of the row that an operator computed:
+// not one that quern has no answer for, and not one of the query.
+func ofRow(err error) bool {
+	de, ok := errors.AsType[*diag.Error](err)
+	return ok && de.Kind != diag.Internal && de.Kind != diag.UnsupportedSyntax && de.Kind != diag.SQLSyntax
+}
+
+// fate is what becomes of a row in which an item of a select list fails
+// (lazily.fate).
+type fate uint8
+
+const (
+	// errorCounts: the run stops at the error.
+	errorCounts fate = iota
+	// rowLeftOut: the row is none of the result.
+	rowLeftOut
+	// itemUnread: nothing reads the item in the row, and it is a NULL there.
+	itemUnread
+)
+
+// lazily decides what becomes of a row in which an item of a select list fails
+// that only sides read which DuckDB 2.0.1 tests below the list (plan.Project,
+// Lazy). DuckDB computes no such item in the list: a side computes it, in the
+// rows in which it needs its value. quern computes the item for each row of the
+// list, and where it fails, it asks the sides what they do with the row
+// (plan.Project, Readers), which have the item in the place of its column. They
+// are the sides of one AND, as in a WHERE: an error counts only in a row that
+// the others keep (eitherFalse).
+//
+//   - A side drops the row, and none fails: the row is left out, as DuckDB drops
+//     it below the list.
+//   - The sides keep the row: none of them read the item there, so nothing does,
+//     and the item is a NULL in the row.
+//   - A side fails, as the one does that reads the item: the error of the item
+//     counts.
+//
+// DuckDB computes a query inside such an item for each row that reaches the
+// list, whatever the sides read. So an error from inside it counts as it does
+// for any item (unwanted.drops), and where the sides keep the row, a second row
+// of that query counts too: the item is a NULL only where its queries alone give
+// a value.
+//
+// A side with a part that reads no column and has no value is none that DuckDB
+// tests below the list (folds): it computes the items in the list then, and so
+// every error of one counts.
+type lazily struct {
+	unwanted *unwanted
+	c        compiler
+	list     *plan.Project
+	// The rest is compiled when the first such item fails.
+	compiled bool
+	// readers computes the sides that read the items. It is nil where the list
+	// computes the items after all.
+	readers evaluator
+	// inside computes the queries inside each item alone.
+	inside [][]evaluator
+}
+
+// fate says what becomes of row, in which the item at of the list failed with
+// err.
+func (l *lazily) fate(at int, err error, row []value.Value) fate {
+	if l.unwanted.drops(err, row) {
+		return rowLeftOut
+	}
+	if l.list.Lazy == nil || !l.list.Lazy[at] || !ofRow(err) || err == l.c.run.within {
+		return errorCounts
+	}
+	if !l.compiled {
+		l.compiled = true
+		l.compile()
+	}
+	if l.readers == nil {
+		return errorCounts
+	}
+	v, err := l.readers(row)
+	switch {
+	case err != nil:
+		return errorCounts
+	case v.IsNull() || !v.Bool():
+		return rowLeftOut
+	}
+	for _, query := range l.inside[at] {
+		if _, err := query(row); err != nil {
+			return errorCounts
+		}
+	}
+	return itemUnread
+}
+
+// compile makes readers and inside of l.
+func (l *lazily) compile() {
+	for _, side := range filters(l.list.Readers) {
+		if !l.c.folds(side) {
+			return
+		}
+	}
+	inside := make([][]evaluator, len(l.list.Items))
+	for i, item := range l.list.Items {
+		if !l.list.Lazy[i] {
+			continue
+		}
+		for _, q := range subqueries(item.Expr) {
+			eval, err := l.c.subquery(q)
+			if err != nil {
+				return
+			}
+			inside[i] = append(inside[i], eval)
+		}
+	}
+	readers, err := l.c.condition(l.list.Readers)
+	if err != nil {
+		return
+	}
+	l.readers, l.inside = readers, inside
 }
 
 // compile makes never, eval, ahead and early of u.

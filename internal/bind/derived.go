@@ -751,8 +751,8 @@ func overRows(n plan.Node, change func(plan.Expr) plan.Expr) (groups bool) {
 }
 
 // rowsOf is overRows, and with wanted unset it leaves out what is asked of the
-// rows of each operator (plan.Node, Wanted): the expressions that the operators
-// of n compute themselves.
+// rows of each operator (plan.Node, Wanted, and plan.Project, Readers): the
+// expressions that the operators of n compute themselves.
 func rowsOf(n plan.Node, change func(plan.Expr) plan.Expr, wanted bool) (groups bool) {
 	overRows := func(n plan.Node, change func(plan.Expr) plan.Expr) bool { return rowsOf(n, change, wanted) }
 	asked := func(of *plan.Expr) {
@@ -830,6 +830,7 @@ func rowsOf(n plan.Node, change func(plan.Expr) plan.Expr, wanted bool) (groups 
 			n.Also[i] = change(x)
 		}
 		asked(&n.Wanted)
+		asked(&n.Readers)
 	}
 	return false
 }

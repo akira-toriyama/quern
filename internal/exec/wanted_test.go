@@ -149,6 +149,85 @@ func TestWanted_StopsForARowThatTheOuterWhereKeeps(t *testing.T) {
 	}
 }
 
+// An item of an inner select list that only sides of the outer WHERE read which
+// DuckDB 2.0.1 tests below that list is not computed in the list: a side
+// computes it, in the rows in which it needs its value (plan.Project, Lazy). So
+// a value of it that does not convert stops nothing in a row in which an `or`,
+// a coalesce or the OR that DuckDB makes of the NOT of an AND has its value
+// without the item, also where the inner query keeps its list: with an ORDER
+// BY, with groups, with an UNNEST in the list, and through a query between. The
+// row is left out where a side drops it. The answers are those of DuckDB.
+func TestWanted_AnItemThatOnlySidesBelowTheListRead(t *testing.T) {
+	const ordered = "(select id, v::int as w from stdin order by id)"
+	for sql, want := range map[string]string{
+		"select id from " + ordered + " where id > 0 or w > 100":                                                                                        "id|1|2|3|4|5",
+		"select id from " + ordered + " where not (id < 0 and w > 100)":                                                                                 "id|1|2|3|4|5",
+		"select id from " + ordered + " where coalesce(id, w) > 3":                                                                                      "id|4|5",
+		"select id from " + ordered + " where (id > 0 or w > 100) and id not in (2, 5)":                                                                 "id|1|3|4",
+		"select id from " + ordered + " where (id < 0 and w > 100) or id = 9":                                                                           "id",
+		"select count(*) as c from " + ordered + " where id > 0 or w > 100":                                                                             "c|5",
+		"select lane from (select lane, max(v)::int as m, count(*) as c from stdin group by lane) where c > 0 or m > 100 order by lane":                 `lane|done|ready|todo|\N`,
+		"select id, tag from (select id, v::int as w, unnest(tags) as tag from stdin) where tag <> 'zz' or w > 100":                                     "id\ttag|1\ta|2\tx|4\tb|4\tc",
+		"select id from (select id, w from " + ordered + " as a) as b where id > 0 or w > 100":                                                          "id|1|2|3|4|5",
+		"select id from (select id, w from (select id, v::int as w from stdin) as a order by id) as b where id > 0 or w > 100":                          "id|1|2|3|4|5",
+		"select id from (select id, v::int as w, lane::int as l from stdin order by id) where (id > 0 or w > 100) and (id > 0 or l > 0)":                "id|1|2|3|4|5",
+		"select id, s from (select id, v::int as w, size::int as s from stdin order by id) where id > 0 or w > 100":                                     "id\ts|1\t10|2\t9|3\t100|4\t9|5\t10",
+		"select id from (select id, cast((select t from unnest(tags) as u(t) limit 1) as int) as x from stdin order by id) where id > 0 or x > 0":       "id|1|2|3|4|5",
+		"select id from (select id, cast((select t from unnest(tags) as u(t)) as int) as x from stdin order by id) where id <> 4 and (id > 0 or x > 0)": "id|1|2|3|5",
+	} {
+		got, read, err := wantedText(t, sql)
+		if err != nil {
+			t.Errorf("%s: %v", sql, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("%s\n got %s\nwant %s", sql, got, want)
+		}
+		if read != 5 {
+			t.Errorf("%s: read %d rows, want the 5 rows of the input", sql, read)
+		}
+	}
+}
+
+// Such an item still stops the query in a row in which a side needs its value:
+// where the side reads it first, where the other side of the `or` is not true,
+// and where the value of the `or` is wanted, which computes both sides. So does
+// an item that another place reads too, as the outer select list, and one above
+// a LIMIT, which DuckDB computes in the list. A query inside such an item still
+// runs for each row that the sides keep: what fails inside it stops the query,
+// and so does a second row of it, also where a side that reads no column takes
+// the side with the item away.
+func TestWanted_AnItemThatASideBelowTheListNeeds(t *testing.T) {
+	const (
+		ordered = "(select id, v::int as w from stdin order by id)"
+		web     = "row 2 of the input: in v, the string 'web' cannot be converted to INTEGER"
+		na      = "row 5 of the input: in v, the string 'n/a' cannot be converted to INTEGER"
+		two     = "row 4 of the input: the query in the place of a value gives 2 rows for this row, and it has to give one: keep one row with a condition or limit 1, or make one value of them with an aggregate, as in list(t)"
+	)
+	for _, c := range []struct {
+		sql  string
+		want string
+		kind diag.Kind
+	}{
+		{"select id from " + ordered + " where w > 100 or id > 0", web, diag.Conversion},
+		{"select id from " + ordered + " where id <> 2 or w > 100", web, diag.Conversion},
+		{"select id from " + ordered + " where (id > 0 or w > 100) is true", web, diag.Conversion},
+		{"select id from " + ordered + " where id <> 2 and (id < 0 or w > 100)", na, diag.Conversion},
+		{"select id, w from " + ordered + " where id > 0 or w > 100", web, diag.Conversion},
+		{"select id from (select id, v::int as w from stdin order by id limit 9) where id > 0 or w > 100", web, diag.Conversion},
+		{"select id from (select id, cast((select t from unnest(tags) as u(t)) as int) as x from stdin order by id) where id > 0 or x > 0", two, diag.TooManyRows},
+		{"select id from (select id, cast((select t from unnest(tags) as u(t)) as int) as x from stdin order by id) where 1 = 1 or x > 0", two, diag.TooManyRows},
+		{"select id from (select id, cast((select t from unnest(tags) as u(t) where t::int > 0 limit 1) as int) as x from stdin order by id) where id > 0 or x > 0",
+			"row 1 of the input: in t, the string 'a' cannot be converted to INTEGER", diag.Conversion},
+	} {
+		_, err := quern.Run(strings.NewReader(wantedRows), c.sql, quern.Options{})
+		failed, ok := errors.AsType[*quern.Error](err)
+		if !ok || failed.Kind != c.kind || failed.Message != c.want {
+			t.Errorf("%s\n got %v\nwant %s", c.sql, err, c.want)
+		}
+	}
+}
+
 // An inner WHERE with a query inside an expression leaves out a row that the
 // outer WHERE drops only where DuckDB 2.0.1 tests the outer WHERE first: before
 // it looks for a second row of the last query of the inner WHERE, and before the

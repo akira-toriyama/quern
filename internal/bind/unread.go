@@ -109,6 +109,14 @@ func (lv *level) unread(read, listed, sure []bool) {
 			}
 			list.Items[i].Expr = null(item.Expr.Pos(), item.Expr.Type())
 		}
+		if lv.lazy != nil {
+			// The list keeps such an item where the query around does not take the
+			// list (join), and says of it what the sides that read it are.
+			list.Lazy = lv.lazy
+			for _, s := range lv.through {
+				list.Readers = allOf(list.Readers, inPlace(s, func(c *plan.Column) plan.Expr { return list.Items[c.Index].Expr }))
+			}
+		}
 		unusedCalls(list)
 	}
 	if lv.table == nil {
@@ -338,6 +346,7 @@ func unusedCalls(list *plan.Project) {
 		}
 	}
 	asked(list.Wanted)
+	asked(list.Readers)
 	var agg *plan.Aggregate
 	for n := list.Input; agg == nil; {
 		switch x := n.(type) {
