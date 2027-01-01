@@ -8360,5 +8360,192 @@
     "sql": "select z, count(*) as c from (select zone as z, port from stdin where port::int > 0 and 'z' = any(tags) order by id) group by z having z = 'x' or z = 'al' and count(*) > 0 order by z",
     "expect": "same",
     "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-each-row-also-where-coalesce-in-the-outer-list-needs-it-in-none",
+    "input": "parity/inputs/marks.json",
+    "sql": "select coalesce(id, n) as c from (select id, marks[1]::int as n from stdin) as a",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-each-row-also-where-the-outer-order-by-needs-it-in-none",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a order by coalesce(id, n)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-each-row-also-where-an-aggregate-needs-it-in-none",
+    "input": "parity/inputs/marks.json",
+    "sql": "select max(coalesce(id, n)) as m from (select id, marks[1]::int as n from stdin) as a",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-each-row-also-where-a-key-of-group-by-needs-it-in-none",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a group by id, coalesce(id, n) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-each-row-also-where-the-filter-of-an-aggregate-needs-it-in-none",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id, count(*) filter (where coalesce(id, n) > 0) as c from (select id, marks[1]::int as n from stdin) as a group by id order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-each-row-also-where-distinct-needs-it-in-none",
+    "input": "parity/inputs/marks.json",
+    "sql": "select distinct coalesce(id, n) as c from (select id, marks[1]::int as n from stdin) as a",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-each-row-beside-an-unnest-of-the-outer-list",
+    "input": "parity/inputs/marks.json",
+    "sql": "select coalesce(id, n) as c, unnest(tags) as t from (select id, tags, marks[1]::int as n from stdin) as a",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-each-row-that-the-outer-where-keeps",
+    "input": "parity/inputs/marks.json",
+    "sql": "select coalesce(id, n) as c from (select id, marks[1]::int as n from stdin) as a where id > 0",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-no-row-that-the-outer-where-drops-below-the-list",
+    "input": "parity/inputs/marks.json",
+    "sql": "select coalesce(id, n) as c from (select id, marks[1]::int as n from stdin) as a where id <> 2",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-no-row-that-the-inner-where-drops",
+    "input": "parity/inputs/marks.json",
+    "sql": "select coalesce(id, n) as c from (select id, marks[1]::int as n from stdin where id <> 2) as a",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-each-row-that-a-side-keeps-which-can-fail-itself",
+    "input": "parity/inputs/marks.json",
+    "sql": "select coalesce(id, n) as c from (select id, marks[1]::int as n from stdin) as a where id::varchar::int > 0",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-each-row-where-a-side-that-can-fail-reads-it-after-or",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 0 or n::varchar::int > 0 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-each-row-where-one-of-two-sides-that-read-it-can-fail",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where (id > 0 or n > 0) and (id > 0 or n::varchar::int > 0) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-only-where-a-side-that-cannot-fail-needs-it-beside-one-that-can",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id::varchar::int > 0 and (id > 0 or n > 0) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-each-row-through-a-query-that-only-selects",
+    "input": "parity/inputs/marks.json",
+    "sql": "select coalesce(id, n) as c from (select id, n from (select id, marks[1]::int as n from stdin) as a) as t",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-each-row-that-the-where-of-a-query-between-keeps",
+    "input": "parity/inputs/marks.json",
+    "sql": "select coalesce(id, n) as c from (select id, n from (select id, marks[1]::int as n from stdin) as a where id > 0) as t",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-reads-an-item-that-can-fail-is-computed-in-each-row-where-the-outer-query-reads-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id, c from (select id, coalesce(id, n) as c from (select id, marks[1]::int as n from stdin) as a) as t where id > 0 order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-reads-an-item-that-can-fail-is-computed-in-no-row-where-no-query-reads-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, coalesce(id, n) as c from (select id, marks[1]::int as n from stdin) as a) as t where id > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-each-row-of-a-query-of-with",
+    "input": "parity/inputs/marks.json",
+    "sql": "with a as (select id, marks[1]::int as n from stdin) select coalesce(id, n) as c from a",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-no-row-that-a-limit-cuts-off",
+    "input": "parity/inputs/marks.json",
+    "sql": "select coalesce(id, n) as c from (select id, marks[1]::int as n from stdin) as a limit 1",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-each-row-that-a-limit-leaves",
+    "input": "parity/inputs/marks.json",
+    "sql": "select coalesce(id, n) as c from (select id, marks[1]::int as n from stdin) as a limit 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-no-row-that-a-limit-cuts-off-after-a-where-below-the-list",
+    "input": "parity/inputs/marks.json",
+    "sql": "select coalesce(id, n) as c from (select id, marks[1]::int as n from stdin) as a where id > 0 limit 1",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-a-row-that-a-limit-cuts-off-after-a-where-above-the-list",
+    "input": "parity/inputs/marks.json",
+    "sql": "select coalesce(id, n) as c from (select id, marks[1]::int as n from stdin) as a where id::varchar::int > 0 limit 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-no-row-that-an-offset-skips-before-a-limit",
+    "input": "parity/inputs/marks.json",
+    "sql": "select coalesce(id, n) as c from (select id, marks[1]::int as n from stdin) as a limit 1 offset 2",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-a-row-that-an-offset-without-a-limit-skips",
+    "input": "parity/inputs/marks.json",
+    "sql": "select coalesce(id, n) as c from (select id, marks[1]::int as n from stdin) as a offset 2",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-a-row-that-a-limit-cuts-off-after-an-order-by",
+    "input": "parity/inputs/marks.json",
+    "sql": "select coalesce(id, n) as c from (select id, marks[1]::int as n from stdin) as a order by id limit 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-can-fail-is-computed-in-no-row-that-a-limit-cuts-off-through-a-query-that-only-selects",
+    "input": "parity/inputs/marks.json",
+    "sql": "select coalesce(id, n) as c from (select id, n from (select id, marks[1]::int as n from stdin) as a) as t limit 1",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-cannot-fail-is-computed-where-the-outer-query-needs-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select coalesce(id, n) as c from (select id, try_cast(marks[1] as int) as n from stdin) as a",
+    "expect": "same"
   }
 ]

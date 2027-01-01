@@ -41,6 +41,11 @@ import (
 //     and the level says that it is such a one (level.lazy): where the item has
 //     a query inside, the query around computes the query alone for each row
 //     (join), and no longer the expression around it.
+//   - Any other item that a query around reads is computed in the list, in each
+//     row that comes to the list, also where the query around reads its value
+//     in no row. Of such an item that can fail and has no query inside, the
+//     level says so (level.stops), and the query around that takes the list
+//     computes it in each of those rows (join).
 //
 // The outermost query is read whole: its columns are the result.
 //
@@ -72,11 +77,17 @@ func (lv *level) unread(read, listed []bool) {
 				continue
 			}
 			if read[i] {
-				if !listed[i] {
+				switch {
+				case !listed[i]:
 					if lv.lazy == nil {
 						lv.lazy = make([]bool, len(list.Items))
 					}
 					lv.lazy[i] = true
+				case !hasSubquery(item.Expr) && canFail(item.Expr):
+					if lv.stops == nil {
+						lv.stops = make([]bool, len(list.Items))
+					}
+					lv.stops[i] = true
 				}
 				continue
 			}

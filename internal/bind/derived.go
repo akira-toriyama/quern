@@ -85,6 +85,20 @@ import (
 // the list of the inner one, the inner query computes the one or the other with
 // its list.
 //
+// An item without a query inside that the outer query reads is computed in each
+// row that reaches the list too, and that shows where the item can fail
+// (canFail): DuckDB stops at a value of it that does not convert, also in a row
+// in which the outer query reads another value first, as for `coalesce(id, n)`
+// over `marks[1]::int as n` (measured). So the outer query that takes the list
+// computes such an item (level.stops) for each row that its filter keeps
+// (plan.Filter.Also). Where DuckDB tests every side of that filter below the
+// list, or there is no filter, the outer select list computes the item with its
+// own rows (plan.Project.Also): DuckDB takes a LIMIT of the outer query below
+// both lists there, and computes neither in a row that the LIMIT cuts off. An
+// outer query with neither a filter nor such a list leaves the inner one its
+// list. In a row that only a side drops which DuckDB leaves above the list,
+// DuckDB computes the item and quern does not (D-049).
+//
 // A side of the outer WHERE that DuckDB takes through the list is no such
 // reader: DuckDB tests it below the list, above the query inside, and the side
 // computes the item itself, in the rows in which it needs the value. So of an
@@ -146,6 +160,13 @@ type level struct {
 	// and those sides compute it where they need its value (unread). It is nil
 	// where no item is such a one.
 	lazy []bool
+	// stops says, for each item of the select list, that DuckDB computes it in the
+	// list, for every row that comes to the list, and can stop there (canFail, of
+	// the item as the query wrote it): a query around reads it in another place
+	// than a side of through, and it has no query inside (unread). The query
+	// around that takes the list computes such an item in each of those rows too
+	// (join). It is nil where no item is such a one.
+	stops []bool
 }
 
 // tableQuery returns the query that the FROM of q reads in the place of the
@@ -431,9 +452,15 @@ func (b *binder) join(root plan.Node, in *level, scan *plan.Scan, above []*plan.
 	// whole, the queries alone of one that only sides read which it tests below
 	// the list (level.lazy), and the rows alone of the queries of an item that
 	// nothing reads (plan.Project.Also).
-	var inside []plan.Expr
+	//
+	// stops are the items without a query inside that DuckDB computes in the list
+	// and can stop at (level.stops), and those that the list has of the lists
+	// below it that in took (plan.Project.Also).
+	var inside, stops []plan.Expr
 	for i, item := range list.Items {
 		switch {
+		case in.stops != nil && in.stops[i]:
+			stops = append(stops, item.Expr)
 		case !hasSubquery(item.Expr):
 		case in.lazy != nil && in.lazy[i]:
 			inside = append(inside, subqueries(item.Expr)...)
@@ -441,10 +468,23 @@ func (b *binder) join(root plan.Node, in *level, scan *plan.Scan, above []*plan.
 			inside = append(inside, item.Expr)
 		}
 	}
-	inside = append(inside, list.Also...)
+	for _, x := range list.Also {
+		if hasSubquery(x) {
+			inside = append(inside, x)
+		} else {
+			stops = append(stops, x)
+		}
+	}
 	filter := fromFilter(root)
 	pushed := len(b.query.Unnests) == 0 && (filter == nil || !hasSubquery(filter.Cond))
-	if last && filtersOnly(list.Input) && (inside == nil || filter != nil) && pushed {
+	// The select list of root where DuckDB computes the list of in right below
+	// it, and takes a LIMIT of root below both: it stands over the rows of in,
+	// and no side stays between the two lists.
+	var over *plan.Project
+	if scan == b.scan && in.reached(filter) {
+		over = listOverRows(root)
+	}
+	if last && filtersOnly(list.Input) && (inside == nil || filter != nil) && (stops == nil || filter != nil || over != nil) && pushed {
 		shift := len(list.Input.Columns()) - width
 		changed := map[plan.Expr]plan.Expr{}
 		names := map[plan.Expr]diag.Span{}
@@ -492,8 +532,23 @@ func (b *binder) join(root plan.Node, in *level, scan *plan.Scan, above []*plan.
 			below.Also = nil
 		} else if inside != nil {
 			filter.Also = append(filter.Also, inside...)
-			list.Also = nil
 		}
+		// DuckDB computes the items of stops for every row that comes to the list
+		// of in: one that its WHERE and the sides that go through the list keep.
+		// root computes them for the rows that its filter keeps (D-049 in
+		// docs/duckdb-differences.md has the rows that only a side above the list
+		// drops). Where the select list of root stands right above the list of in
+		// (over), DuckDB takes a LIMIT of root below both, so the list of root
+		// computes them, for the rows that the LIMIT keeps. Without a filter and
+		// without such a list, in keeps its list, and computes them there.
+		switch {
+		case stops == nil:
+		case over != nil:
+			over.Also = append(over.Also, stops...)
+		default:
+			filter.Also = append(filter.Also, stops...)
+		}
+		list.Also = nil
 		// What is left of the select list of the inner query says what the outer
 		// one reads of its rows (plan.Scan.Whole): unread has taken the rest away.
 		scan.Cols, scan.From, scan.Whole = list.Input.Columns(), list.Input, in.root
@@ -531,6 +586,50 @@ func (b *binder) through(root plan.Node, in *level, chain []*plan.Scan) {
 	for _, s := range slices.Backward(chain) {
 		s.Cols = s.From.Columns()
 	}
+}
+
+// reached reports whether nothing that is asked of the rows of lv stays above its
+// select list: the queries around leave no side there (level.above), and every
+// side of filter, the filter over the rows of FROM of the query around lv, or
+// nil, goes through the list. A side that reads no column is none: DuckDB has
+// its value before it runs the query.
+func (lv *level) reached(filter *plan.Filter) bool {
+	if len(lv.above) > 0 {
+		return false
+	}
+	if filter == nil {
+		return true
+	}
+	through := make(map[plan.Expr]bool, len(lv.through))
+	for _, s := range lv.through {
+		through[s] = true
+	}
+	for _, s := range sidesOfAnd(filter.Cond) {
+		if !foldable(s) && !through[s] {
+			return false
+		}
+	}
+	return filter.Grouped == nil
+}
+
+// listOverRows returns the select list of the plan root of a query where it
+// stands over the rows of the tables of FROM, with nothing between them but the
+// WHERE and a LIMIT, or nil. Each row that it computes is then one that the
+// WHERE keeps, and one that the LIMIT keeps if it stands below the list, which is
+// where DuckDB computes the list for those rows alone (the binder puts it there).
+func listOverRows(root plan.Node) *plan.Project {
+	list, _ := selectList(root)
+	if list == nil {
+		return nil
+	}
+	n := list.Input
+	if limit, ok := n.(*plan.Limit); ok {
+		n = limit.Input
+	}
+	if !filtersOnly(n) {
+		return nil
+	}
+	return list
 }
 
 // fromFilter returns the Filter over the rows of the tables of FROM in the plan

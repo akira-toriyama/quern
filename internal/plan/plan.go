@@ -136,10 +136,12 @@ type Unnest struct {
 // the binder describes, and the first one that is not true drops the group.
 //
 // Also are computed for each row that passes, and nothing reads their values.
-// They are the queries inside the select list of a query in FROM, whose list the
-// outer query computes where it uses it (Scan.Whole): DuckDB computes such a
-// query for each row that the WHERE keeps, also where the outer query reads no
-// value of it, and an error in it stops the query.
+// They are of the select list of a query in FROM, whose list the outer query
+// computes where it uses it (Scan.Whole): the queries inside that list, and the
+// items of it that the outer query reads and that can fail. DuckDB computes
+// such a query and such an item for each row that the WHERE keeps, also where
+// the outer query reads no value of it in the row, and an error in it stops the
+// query.
 type Filter struct {
 	Input   Node
 	Cond    Expr
@@ -248,7 +250,10 @@ type Limit struct {
 // are the queries inside the items that no query around this one reads, where
 // this is the select list of a query in FROM: DuckDB computes no such item, but
 // still the rows of a query inside it, and stops where that query fails or gives
-// a second row. Such an item is a NULL in Items.
+// a second row. Such an item is a NULL in Items. Where this list computes the
+// list of the query in its FROM (Scan.Whole), they are also the items of that
+// list that it reads and that can fail: DuckDB computes such an item for each
+// row of this list, also where an item here reads its value in no row.
 type Project struct {
 	Input Node
 	Items []Item
