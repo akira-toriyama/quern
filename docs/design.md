@@ -236,15 +236,19 @@ v0.2.0 and stage 3 is v0.3.0. The order follows how often past `jq` expressions 
   is no column that [mixes types](duckdb-differences.md#d-013-a-column-that-mixes-types-compares-by-the-other-side), and
   the rules of such a column do not apply to it. The `null` of JSON is a value and no NULL: `(meta->'owner') is null`
   is false where `owner` is `null`. Its text is spelled as DuckDB spells it, so `1.50` is `1.5`. quern runs the uses
-  that give the answer of DuckDB, and stops at every other one with `unsupported-syntax` and the query with `->>`:
+  that give the answer of DuckDB, and stops at every other one with `unsupported-syntax`. The message ends with the
+  query that reads the text with `->>`. That query is no hint, because DuckDB answers the query that was typed by the
+  JSON (2027-01-02):
   - It runs: printing it, `is null`, `->`, `->>` and the JSON functions over it, `json_each`, whose `value` is then a
     JSON too, `::varchar`, and `coalesce`, `list`, `first`, `last`, `any_value`, `arg_max`, `arg_min` and `count`,
     which pass it on. A path with a `*` gives a list of them, which `len`, `unnest`, `[n]`, a slice, `list_filter`,
     `list_transform` and a list comprehension take.
   - It stops: a comparison, `in`, `like`, `order by`, `group by`, `distinct`, `min`, `max`, a function of texts or of
     lists, a cast to anything but a text, a condition, `.key` and `[n]`. DuckDB answers most of these by the text of
-    the JSON, in which a string keeps its quotes and `10` sorts before `9`. The text that `->>` reads compares, sorts
-    and converts as any text: `meta->>'owner' = 'kim'`, `(meta->>'n')::int`.
+    the JSON, in which a string keeps its quotes and `10` sorts before `9`, and converts the value of the JSON itself,
+    so the number `2.5` becomes 2 where the text `2.5` becomes 3. The text that `->>` reads compares, sorts and
+    converts as any text: `meta->>'owner' = 'kim'`, `(meta->>'n')::int`. DuckDB reads `json.key`, `json['key']` and
+    `json[n]` as `json -> …`, which counts an element from 0, and that arrow is the hint.
 - A path such as `$.a[*].b` can have a `*`, and the result is then a list, as in DuckDB (2026-12-23). One that looks at
   every depth, `$..b`, stops with `unsupported-syntax`: searching JSON of an unknown shape stays with `jq`.
 - **Added when someone asks**: map functions, reading files, a second input.
@@ -516,8 +520,10 @@ and `message` goes on with that reason, after `After that,`. The hint of an erro
 `rows-dropped-by-unnest` and `single-object` do not go through them. A value of a row can still stop the query of a
 hint. Where there is more
 than one way to correct the query, `message` names them and there is no `hint`. For `unsupported-syntax`, the
-query of a hint gives the rows that DuckDB gives for the query that was typed. A hint for the input or the
-command line is a command or a sentence (2026-12-24).
+query of a hint gives the rows that DuckDB gives for the query that was typed. A query that gives other rows is no
+hint, and `message` ends with it: `concat` for `||` after `With it:`, and the query with `->>` in the place of `->`
+after `As a text:`, which goes through the parser and the binder first, as a hint does (2027-01-02). A hint for the
+input or the command line is a command or a sentence (2026-12-24).
 
 The hint for two columns of one name (`duplicate-column`) goes through the binder too, and is left out where its
 alias would change what ORDER BY sorts by. A hint of the parser can stop at a name that no column has, as `lane = nul`
