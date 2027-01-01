@@ -16,14 +16,18 @@ func bindMedian(args []value.Type) (*Impl, error) {
 	if err != nil {
 		return nil, err
 	}
+	kind := t.Kind
 	if t.VarcharInDuckDB {
-		// An element of a column that is null in every row, as closed[1]: its
-		// median is a VARCHAR, as in DuckDB, and not the DOUBLE of the column.
-		t = value.VarcharType
+		// An element of a column that is null in every row, as closed[1], is a
+		// VARCHAR in DuckDB, whose median is one of the values, as a min is.
+		// So the median keeps the type of the argument, as min does: a NULL
+		// that fits every function (D-010), and not the DOUBLE of a column
+		// that is null in every row.
+		kind = value.KindVarchar
 	}
 	param, result := t, t
 	var halfway func(a, b value.Value) value.Value
-	switch t.Kind {
+	switch kind {
 	case value.KindNull, value.KindInteger, value.KindBigInt, value.KindHugeInt, value.KindUHugeInt, value.KindDouble:
 		param, result = value.DoubleType, value.DoubleType
 		halfway = func(a, b value.Value) value.Value { return value.Double(halfwayDouble(a.Float64(), b.Float64())) }
