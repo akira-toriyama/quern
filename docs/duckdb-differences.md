@@ -1036,8 +1036,8 @@ quern   [{"id":"b"}]
   add as numbers. Objects share an object with the keys of all of them, so `value.owner` reads inside one. Dates stay
   dates. Values of several shapes are a column that
   [mixes types](#d-013-a-column-that-mixes-types-compares-by-the-other-side). A null is NULL.
-- `type` says what the value is in the input, as in DuckDB: `UBIGINT` for `1` beside `2.5`. `json_type(value)` says
-  what it is in its column, as for any column: `DOUBLE` for both.
+- `type` says what the value is under its own key, as in DuckDB: `UBIGINT` for the `1` of one key beside the `2.5` of
+  another. `json_type(value)` says what it is in the column `value`, as for any column: `DOUBLE` for both.
 - A key that the row does not have gives no row. DuckDB gives one with `null` (change).
 - A `value` that is null is NULL, and a `json_each` of NULL has no row, as in DuckDB. So one `json_each` over the `value`
   of another has no row for a key that is null. DuckDB has one there, without a key (change).
