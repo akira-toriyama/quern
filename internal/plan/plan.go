@@ -487,16 +487,20 @@ const (
 
 // Logic is `Left AND Right` or `Left OR Right`.
 //
-// Apart is set only in what DuckDB makes of a NOT (Not.Split), on the AND or
-// the OR that a NOT became: the one at the top of Split, and one below it that
-// a NOT inside was written into. DuckDB keeps such an AND or OR as one side of
-// an AND or an OR of the same kind around it, where the sides of a written `a
-// or (b or c)` are three sides of one OR (Run).
+// Made and Apart are set only in what DuckDB makes of a NOT (Not.Split). Made
+// is set on every AND and OR there: it is none that the query writes, and an
+// AND of them tests its sides in their order below an OR. A side of Split says
+// so too where it is read without the NOT, as a filter of its own.
+//
+// Apart is set on the AND or the OR that a NOT became: the one at the top of
+// Split, and one below it that a NOT inside was written into. DuckDB keeps such
+// an AND or OR as one side of an AND or an OR of the same kind around it, where
+// the sides of a written `a or (b or c)` are three sides of one OR (Run).
 type Logic struct {
 	Span        diag.Span
 	Op          LogicOp
 	Left, Right Expr
-	Apart       bool
+	Made, Apart bool
 }
 
 // Not is `NOT X`.
@@ -559,7 +563,7 @@ func SplitNot(x Expr) Expr {
 func split(x Expr, not bool) Expr {
 	switch x := x.(type) {
 	case *Logic:
-		return &Logic{Span: x.Span, Op: below(x.Op, not), Left: split(x.Left, not), Right: split(x.Right, not)}
+		return &Logic{Span: x.Span, Op: below(x.Op, not), Left: split(x.Left, not), Right: split(x.Right, not), Made: true}
 	case *Not:
 		if x.Split != nil {
 			return apart(split(x.X, !not))
@@ -627,7 +631,7 @@ func resplit(was, x Expr, not bool) Expr {
 		if left == nil || right == nil {
 			return nil
 		}
-		return &Logic{Span: x.Span, Op: logic.Op, Left: left, Right: right, Apart: logic.Apart}
+		return &Logic{Span: x.Span, Op: logic.Op, Left: left, Right: right, Made: logic.Made, Apart: logic.Apart}
 	case *Not:
 		return resplit(was, x.X, !not)
 	}

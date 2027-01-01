@@ -307,6 +307,15 @@ func (c compiler) reduce(e plan.Expr) plan.Expr {
 func (c compiler) reducing(e plan.Expr) (plan.Expr, bool) {
 	logic, ok := e.(*plan.Logic)
 	if !ok {
+		if not, isNot := e.(*plan.Not); isNot {
+			// The NOT of an AND or an OR that DuckDB has the answer of is that of
+			// the answer: `not (id = 2 or 1 = 1)` is FALSE, and no side of an OR.
+			if x, _ := c.reducing(not.X); x != not.X {
+				if known, isConst := x.(*plan.Const); isConst && known.Value.Kind() == value.KindBoolean {
+					return &plan.Const{Span: not.Span, Value: value.Not(known.Value), Typ: value.BooleanType}, true
+				}
+			}
+		}
 		return e, foldable(e)
 	}
 	left, leftFolds := c.reducing(logic.Left)
@@ -337,7 +346,7 @@ func (c compiler) reducing(e plan.Expr) (plan.Expr, bool) {
 	if left == logic.Left && right == logic.Right {
 		return e, folds
 	}
-	return &plan.Logic{Span: logic.Span, Op: logic.Op, Left: left, Right: right, Apart: logic.Apart}, folds
+	return &plan.Logic{Span: logic.Span, Op: logic.Op, Left: left, Right: right, Made: logic.Made, Apart: logic.Apart}, folds
 }
 
 // folded is the value of an expression that reads no column, if it has one.
@@ -1275,7 +1284,9 @@ func (c compiler) part(e plan.Expr, at place) (evaluator, error) {
 	case *plan.In:
 		return c.in(e, lazyIn(e, at))
 	case *plan.Logic:
-		logic = e
+		// Also where a side of what DuckDB made of a NOT is a filter of its own,
+		// which the queries around ask of a row (wanted.go).
+		logic, c.made = e, c.made || e.Made
 	case *plan.Not:
 		if e.Split == nil || c.asWritten {
 			return c.compile(e)
@@ -1415,7 +1426,8 @@ func (c compiler) takenOut(sides []plan.Expr) []plan.Expr {
 func (c compiler) partsOf(e plan.Expr) (parts []plan.Expr, made bool) {
 	and, made := e, c.made
 	if not, ok := e.(*plan.Not); ok && not.Split != nil && !c.asWritten {
-		and, made = not.Split, true
+		// Without the sides that DuckDB took out of it (reduce), as part has it.
+		and, made = c.reduce(not.Split), true
 	}
 	if logic, ok := and.(*plan.Logic); ok && logic.Op == plan.And && !c.isNamed(e) {
 		return c.sidesOf(logic), made
