@@ -2942,6 +2942,22 @@
     "duckdb": "select 8761::bigint as hours, date_diff('day', a, b) as days from stdin"
   },
   {
+    "name": "date-diff-of-hours-and-minutes-over-the-change-from-the-time-of-the-sun",
+    "input": [{"a": "1887-12-31T14:30:00Z", "b": "1887-12-31T15:30:00Z"}, {"a": "1887-12-31T14:59:30Z", "b": "1887-12-31T15:00:30Z"}],
+    "zone": "Asia/Tokyo",
+    "sql": "select a, date_diff('hour', a, b) as hours, date_diff('minute', a, b) as minutes, date_diff('second', a, b) as seconds, date_diff('day', a, b) as days from stdin order by a",
+    "expect": "differs: D-054",
+    "duckdb": "select a, date_diff('hour', a, b) + 1 as hours, date_diff('minute', a, b) + 1 as minutes, date_diff('second', a, b) as seconds, date_diff('day', a, b) as days from stdin order by a"
+  },
+  {
+    "name": "date-diff-of-minutes-from-a-millennium-before-the-clocks-of-today",
+    "input": [{"n": -1}],
+    "zone": "Asia/Tokyo",
+    "sql": "select datediff('minute', date_trunc('millennium', cast('1999-12-31' as date)), to_timestamp(n)) as minutes, datediff('hour', date_trunc('millennium', cast('1999-12-31' as date)), to_timestamp(n)) as hours, datediff('second', date_trunc('millennium', cast('1999-12-31' as date)), to_timestamp(n)) as seconds from stdin",
+    "expect": "differs: D-054",
+    "duckdb": "select datediff('minute', date_trunc('millennium', cast('1999-12-31' as date)), to_timestamp(n)) + 1 as minutes, datediff('hour', date_trunc('millennium', cast('1999-12-31' as date)), to_timestamp(n)) + 1 as hours, datediff('second', date_trunc('millennium', cast('1999-12-31' as date)), to_timestamp(n)) as seconds from stdin"
+  },
+  {
     "name": "date-trunc-of-a-decade-before-the-year-1",
     "input": [{"t": "0044-03-15 (BC)"}, {"t": "0011-07-01 (BC)"}, {"t": "0005-06-01"}],
     "sql": "select t, date_trunc('decade', t::date) as d, date_trunc('decade', t::date::timestamptz) as z, date_trunc('century', t::date) as c from stdin order by t",
