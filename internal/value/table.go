@@ -8,9 +8,7 @@ import "time"
 type Table struct {
 	Columns []Field
 	// Rows holds one slice per row, each with one Value per column. The Value
-	// in column i is NULL or of the kind of Columns[i].Type. One thing is
-	// neither: an object that has no key in any row is a STRUCT without fields,
-	// at a place with the type "NULL" (D-009 in docs/duckdb-differences.md).
+	// in column i is NULL or of the kind of Columns[i].Type.
 	Rows [][]Value
 	// Zone is the time zone of the query, which the caller chooses: that of the
 	// environment variable TZ, or else that of the machine. A string without an

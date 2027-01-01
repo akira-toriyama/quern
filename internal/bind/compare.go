@@ -206,6 +206,8 @@ func (b *binder) incomparable(c comparison, by, bad side, common value.Type) err
 		e = diag.Errorf(diag.TypeMismatch, "%s is an object, and %s is not: compare a field of the object", byText, badText)
 		if len(byType.Fields) > 0 {
 			e.Message += ", such as " + byText + "." + byType.Fields[0].Name
+		} else {
+			e.Message += ". " + capital(noKeys(byText))
 		}
 	case isLiteral(bad.x):
 		because := ""
@@ -283,7 +285,7 @@ func (b *binder) apart(c comparison) string {
 			if fields := one.x.Type().Fields; len(fields) > 0 {
 				return ". Compare a field of the object, such as " + b.text(one) + "." + written(fields[0].Name)
 			}
-			return ". Compare a field of the object"
+			return ". Compare a field of the object. " + capital(noKeys(b.text(one)))
 		}
 	}
 	if value.CheckCast(c.left.x.Type(), value.VarcharType) == nil && value.CheckCast(c.right.x.Type(), value.VarcharType) == nil {
@@ -807,6 +809,8 @@ func (b *binder) notText(x ast.Expr, t value.Type, is string) string {
 		return ": list_contains(" + text + ", value) looks for an element of the list"
 	case t.Kind == value.KindStruct && len(t.Fields) > 0:
 		return ": compare a field of the object, such as " + text + "." + written(t.Fields[0].Name)
+	case t.NoKeys():
+		return ": " + noKeys(text)
 	}
 	return ""
 }

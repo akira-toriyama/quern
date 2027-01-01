@@ -1,5 +1,15 @@
 {
   "inputs": {
+    "bare": [
+      {
+        "id": "a",
+        "meta": {}
+      },
+      {
+        "id": "b",
+        "meta": {}
+      }
+    ],
     "ids": [
       {
         "id": 18446744073709551616,
@@ -494,6 +504,60 @@
       "error": {
         "kind": "type-mismatch",
         "message": "unnest in FROM makes rows of the elements of a list, and meta is an object: meta.* in the select list is a column for each of its keys"
+      }
+    },
+    {
+      "name": "object-without-a-key-and-a-value",
+      "input": "bare",
+      "sql": "select id from stdin where meta = 'kim'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "meta is an object, and 'kim' is not: compare a field of the object. No object in meta has a key in this input"
+      }
+    },
+    {
+      "name": "object-without-a-key-and-a-number-in-order",
+      "input": "bare",
+      "sql": "select id from stdin where meta > 1",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "meta is an object, and 1 is an INTEGER: > does not order two values of these types. Compare a field of the object. No object in meta has a key in this input"
+      }
+    },
+    {
+      "name": "like-of-an-object-without-a-key",
+      "input": "bare",
+      "sql": "select id from stdin where meta like '%kim%'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "LIKE compares texts, and meta is an object: no object in meta has a key in this input"
+      }
+    },
+    {
+      "name": "len-of-an-object-without-a-key",
+      "input": "bare",
+      "sql": "select len(meta) from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "len does not take (STRUCT()): it counts the elements of one list or the characters of one text"
+      }
+    },
+    {
+      "name": "unnest-of-an-object-without-a-key-in-from",
+      "input": "bare",
+      "sql": "select id, x from stdin, unnest(meta) as t(x)",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "unnest in FROM makes rows of the elements of a list, and meta is an object: no object in meta has a key in this input"
+      }
+    },
+    {
+      "name": "star-of-an-object-without-a-key",
+      "input": "bare",
+      "sql": "select id, meta.* from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "meta.* is a column for each key of meta, and no object in meta has a key in this input: write meta by itself"
       }
     },
     {

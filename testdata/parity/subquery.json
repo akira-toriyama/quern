@@ -7426,7 +7426,7 @@
   {
     "name": "an-outer-where-that-converts-an-object-without-keys-stays-above-order-by",
     "input": "parity/inputs/hosts.json",
-    "sql": "select n from (select port::int as n, meta from stdin order by id) where meta::varchar = 'x'",
+    "sql": "select n from (select port::int as n, meta from stdin order by id) where meta::int = 1",
     "expect": "same",
     "error": "conversion"
   },
@@ -7632,11 +7632,11 @@
     "error": "conversion"
   },
   {
-    "name": "an-outer-where-on-a-position-in-an-object-without-keys-stays-above-order-by",
+    "name": "an-outer-where-on-a-position-in-an-object-without-keys-stops",
     "input": "parity/inputs/hosts.json",
     "sql": "select n from (select port::int as n, meta from stdin order by id) where meta[1] = 1",
     "expect": "same",
-    "error": "conversion"
+    "error": "type-mismatch"
   },
   {
     "name": "an-outer-where-on-a-key-of-an-element-of-a-list-without-elements-stays-above-order-by",
@@ -7710,7 +7710,7 @@
   {
     "name": "an-outer-where-that-converts-the-coalesce-of-an-object-without-keys-and-a-column-of-nulls-stays-above-order-by",
     "input": "parity/inputs/hosts.json",
-    "sql": "select n from (select port::int as n, coalesce(gone, meta) as x from stdin order by id) where x::varchar = 'q'",
+    "sql": "select n from (select port::int as n, coalesce(gone, meta) as x from stdin order by id) where x::int = 1",
     "expect": "same",
     "error": "conversion"
   },

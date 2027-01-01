@@ -139,13 +139,13 @@ type Type struct {
 	// value is NULL, so nothing that reads it converts a value, and a place in
 	// it is a NULL before a row is read.
 	//
-	// A NULL without the mark is something else in DuckDB. It may be a JSON: an
-	// object that has no key in any row, what a list holds that has no element in
-	// any row, and a place in either (D-009 in docs/duckdb-differences.md). DuckDB
-	// reads such a value in each row, and converts it wherever it is compared or
-	// given to a function, which can fail. It may be a VARCHAR: an element of a
-	// NULL, as closed[1] (D-010). Or DuckDB refuses it, as a function of dates
-	// that cannot choose a form for a NULL.
+	// A NULL without the mark is something else in DuckDB. It may be a JSON: a
+	// key of an object that has no key in any row (NoKeys), what a list holds that
+	// has no element in any row, and a place in either (D-009 in
+	// docs/duckdb-differences.md). DuckDB reads such a value in each row, and
+	// converts it wherever it is compared or given to a function, which can fail.
+	// It may be a VARCHAR: an element of a NULL, as closed[1] (D-010). Or DuckDB
+	// refuses it, as a function of dates that cannot choose a form for a NULL.
 	//
 	// Package load sets the mark, and so does the binder for a NULL that the query
 	// writes. A type that is copied keeps it, as that of a field and of a column of
@@ -272,6 +272,17 @@ var (
 // It is a NULL, and a "NULL" in DuckDB too where t is one (NullInDuckDB).
 func NullIn(t Type) Type {
 	return Type{Kind: KindNull, NullInDuckDB: t.Kind == KindNull && t.NullInDuckDB}
+}
+
+// NoKeys reports whether t is the type of an object that has no key in any row
+// of the input: a STRUCT without fields. It is an object as any other, so what
+// refuses an object refuses it, and it is equal to another one without a key.
+// Nothing says what a key of it would hold, so a field of it is a NULL that fits
+// any type, as an element of a list that is empty in every row is (D-009 in
+// docs/duckdb-differences.md). DuckDB has such an object as a JSON. Only a place
+// of the input has the type, and what the query makes of such places alone.
+func (t Type) NoKeys() bool {
+	return t.Kind == KindStruct && len(t.Fields) == 0
 }
 
 // DecimalOf returns DECIMAL(width, scale).

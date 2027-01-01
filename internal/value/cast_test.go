@@ -1269,24 +1269,29 @@ func TestCast_fieldsThatDifferInCase(t *testing.T) {
 	}
 }
 
-// An object that is empty in every row has the type "NULL" and is not NULL
-// (D-009). It fits every type, as that type does.
+// An object that is empty in every row is a STRUCT without fields (D-009). It
+// converts as any other object does: to a STRUCT, each of whose fields is then
+// NULL, and to nothing that no object converts to.
 func TestCast_EmptyObject(t *testing.T) {
 	empty := Struct(nil).WithSource("{}")
 	for _, c := range []struct {
 		to   Type
 		want Value
 	}{
-		{NullType, empty},
-		{VarcharType, Varchar("{}")},
-		{JSONType, JSON("{}")},
-		{BigIntType, Null},
-		{ListOf(BigIntType), Null},
+		{StructOf(), empty},
 		{StructOf(Field{Name: "a", Type: BigIntType}), Struct([]Value{Null}).WithSource("{}")},
 	} {
-		got, err := Cast(empty, NullType, c.to, nil)
+		got, err := Cast(empty, StructOf(), c.to, nil)
 		if err != nil || !reflect.DeepEqual(got, c.want) {
 			t.Errorf("to %s: %#v, %v, want %#v", c.to, got, err, c.want)
+		}
+	}
+	for _, to := range []Type{VarcharType, JSONType, BigIntType, BooleanType, DateType, ListOf(BigIntType)} {
+		if err := CheckCast(StructOf(), to); err == nil {
+			t.Errorf("to %s: no error, want one as for an object with a key", to)
+		}
+		if got, want := CheckCast(StructOf(), to) == nil, CheckCast(StructOf(Field{Name: "a", Type: BigIntType}), to) == nil; got != want {
+			t.Errorf("to %s: converts = %t, and an object with a key = %t", to, got, want)
 		}
 	}
 }

@@ -211,7 +211,7 @@ d	\N	\N
 ### What if every list is empty today?
 
 The query finds no row. DuckDB stops at it, because no element shows the type of the list
-([D-009](duckdb-differences.md#d-009-an-array-or-object-that-is-empty-in-every-row-matches-any-type)).
+([D-009](duckdb-differences.md#d-009-a-place-in-an-array-or-object-that-is-empty-in-every-row-matches-any-type)).
 
 ```console
 $ cat quiet.json

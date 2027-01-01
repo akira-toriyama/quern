@@ -125,8 +125,15 @@ func (b *binder) opens(x plan.Expr, arg ast.Expr, inFrom bool) error {
 		// DuckDB reads such a column as JSON, and refuses it in both places.
 		return diag.Errorf(diag.TypeMismatch, "unnest makes rows of the elements of a list, and %s is a list in some rows and another value in others: jq opens such a value", text).At(at)
 	case value.KindStruct:
-		if inFrom {
+		// An object without a key in any row stops as any other object does, with
+		// nothing that .* could list (D-009).
+		switch {
+		case inFrom && t.NoKeys():
+			return diag.Errorf(diag.TypeMismatch, "unnest in FROM makes rows of the elements of a list, and %s is an object: %s", text, noKeys(text)).At(at)
+		case inFrom:
 			return diag.Errorf(diag.TypeMismatch, "unnest in FROM makes rows of the elements of a list, and %s is an object: %s.* in the select list is a column for each of its keys", text, text).At(at)
+		case t.NoKeys():
+			return cannot(at, "spread the keys of an object over columns with unnest", noKeys(text))
 		}
 		return cannot(at, "spread the keys of an object over columns with unnest", "write "+text+".* for a column of each key")
 	case value.KindVarchar:
