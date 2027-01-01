@@ -72,17 +72,16 @@
     "expect": "same"
   },
   {
-    "name": "median-of-an-element-of-a-null-column-is-a-text",
+    "name": "median-of-an-element-of-a-null-column-is-a-text-beside-a-text",
     "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
     "sql": "select coalesce(median(closed[1]), '10') > '9' as gt, coalesce(median(closed[1]), '01') as m, coalesce(median(closed[-1]), 'x') as x from stdin",
     "expect": "same"
   },
   {
-    "name": "median-of-an-element-of-a-null-column-is-a-text-beside-a-number",
-    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
-    "sql": "select coalesce(median(closed[1]), 1.5) as m from stdin",
-    "expect": "same",
-    "error": "type-mismatch"
+    "name": "median-of-an-element-of-a-null-column-compared-with-a-number-a-date-and-a-list",
+    "input": [{"id": "a", "closed": null, "n": 1}, {"id": "b", "closed": null, "n": 2}],
+    "sql": "select median(closed[1]) = 1 as eq, median(closed[1]) in (1, 'a') as mixed, 1 in (median(closed[1]), 2) as has, median(closed[1]) = max(n) as col, median(closed[1]) = date '2026-01-01' as d, median(closed[1])::integer as i, concat(median(closed[1]), 1) as c from stdin",
+    "expect": "same"
   },
   {
     "name": "median-of-an-element-of-a-null-column-in-groups",
