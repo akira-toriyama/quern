@@ -61,9 +61,11 @@ var oddChanges = []struct {
 	{"Europe/Amsterdam", 1937, 1937, "by 28 seconds"},
 }
 
-// scan is a zone and the changes of its clocks to look at.
+// scan is a zone, the name by which it was found, and the changes of its clocks
+// to look at.
 type scan struct {
 	loc     *time.Location
+	name    string
 	changes []int64
 }
 
@@ -81,7 +83,7 @@ func fewScans(t *testing.T) []scan {
 		if len(changes) == 0 {
 			t.Fatalf("the clocks of %s do not change from %d to %d (%s)", odd.zone, odd.from, odd.to, odd.what)
 		}
-		scans = append(scans, scan{loc, changes})
+		scans = append(scans, scan{loc, odd.zone, changes})
 	}
 	return scans
 }
@@ -115,7 +117,7 @@ func scans(t *testing.T) []scan {
 		}
 		if key := fmt.Sprint(changes, offsets); len(changes) > 0 && !seen[key] {
 			seen[key] = true
-			scans = append(scans, scan{loc, changes})
+			scans = append(scans, scan{loc, name, changes})
 		}
 	}
 	return scans
@@ -337,12 +339,17 @@ func TestDateToTimestampTZ_AroundEveryChangeOfTheClocks(t *testing.T) {
 	t.Logf("%d days in %d zones", days, len(all))
 }
 
-// A time without an offset that becomes a TIMESTAMPTZ, as a TIMESTAMP and as a
-// text, is the first instant at which the clocks show it or a later time, around
-// every change of the clocks: at the times that they show last before the change
-// and first after it, between the two, and near them (D-054).
+// A time without an offset that becomes a TIMESTAMPTZ, as a TIMESTAMP, as a text,
+// and as a text with the name of the time zone that strptime reads with %Z, is the
+// first instant at which the clocks show it or a later time, around every change
+// of the clocks: at the times that they show last before the change and first
+// after it, between the two, and near them (D-054).
 func TestTimeToTimestampTZ_AroundEveryChangeOfTheClocks(t *testing.T) {
 	all := scans(t)
+	named, err := ParseFormat("%Y-%m-%d %H:%M:%S.%f %Z")
+	if err != nil {
+		t.Fatal(err)
+	}
 	times, fails := 0, &failures{t: t}
 	for _, scan := range all {
 		loc, zone := scan.loc, &value.Zone{Loc: scan.loc}
@@ -373,6 +380,10 @@ func TestTimeToTimestampTZ_AroundEveryChangeOfTheClocks(t *testing.T) {
 					if err != nil || got.Int64() != want {
 						fails.add("%s: %s as a TIMESTAMPTZ from a %s is %s (%v), and the clocks first show it or a later time at %s", loc, text, from.typ, show(got.Int64()), err, show(want))
 					}
+				}
+				withName := time.UnixMicro(local).UTC().Format("2006-01-02 15:04:05.000000") + " " + scan.name
+				if got, err := named.Parse(withName); err != nil || got.Int64() != want {
+					fails.add("%s: strptime of %q is %s (%v), and the clocks first show it or a later time at %s", loc, withName, show(got.Int64()), err, show(want))
 				}
 			}
 		}
