@@ -515,8 +515,8 @@ func stampOf(days, clock int64) (value.Value, error) {
 	return value.Timestamp(micros + clock), nil
 }
 
-// instantOf returns the instant at which the clocks in the zone show a time of
-// day: the later one of two, and the one after the gap if they skip it.
+// instantOf returns the instant of a time of day in the zone, as a TIMESTAMP that
+// becomes a TIMESTAMPTZ: the first at which the clocks show it or a later time.
 func instantOf(days, clock int64, zone *value.Zone) (value.Value, error) {
 	local, err := stampOf(days, clock)
 	if err != nil {
@@ -742,7 +742,9 @@ func lastDay(v value.Value, zone *value.Zone) (value.Value, error) {
 	last := dayOf(date.Year(), date.Month()+1, 1) - 1
 	if c.zoned {
 		// DuckDB rounds the midnight of that day to a day, towards 1970. Before 1970,
-		// that is the next day if the clocks skip the midnight.
+		// that is the next day if the clocks skip the midnight. Where they skip it,
+		// DuckDB's instant of the midnight is later than instantOf's, and gives the
+		// same day around every change of the clocks from 1850 to 2040.
 		midnight, err := instantOf(last, 0, zone)
 		if err != nil {
 			return value.Null, err

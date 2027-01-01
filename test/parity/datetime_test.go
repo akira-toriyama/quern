@@ -138,12 +138,13 @@ type comparer struct {
 // counts the starts in its own way.
 const ownStarts = "D-054"
 
-// rule holds a call of date_trunc or of date_diff, or a cast of a DATE to a
-// TIMESTAMPTZ, to ownStarts: date_trunc gives the first instant of the unit,
-// date_diff counts those, and a date is the first instant of its day. DuckDB is
-// no reference for that, so the package clocks is: in every row whose times are
-// finite, quern gives what the rule says, and where it does, the call may differ
-// from DuckDB.
+// rule holds a call of date_trunc or of date_diff, or a cast of a DATE or a
+// TIMESTAMP to a TIMESTAMPTZ, to ownStarts: date_trunc gives the first instant of
+// the unit, date_diff counts those, and a date or a time without an offset is the
+// first instant at which the clocks show it or a later time, so a date is the
+// first instant of its day. DuckDB is no reference for that, so the package
+// clocks is: in every row whose times are finite, quern gives what the rule says,
+// and where it does, the call may differ from DuckDB.
 type rule struct {
 	// unit is the unit, as the package clocks names it.
 	unit string
@@ -155,15 +156,17 @@ type rule struct {
 	// start is the expression that gives the result of date_trunc in microseconds.
 	// It may differ from DuckDB as the call does.
 	start int
-	// cast: the call is the instant of the date, in microseconds, that times has
-	// in microseconds. start is the call itself.
+	// cast: the call is the instant, in microseconds, of the date or the time
+	// that times has in microseconds as if it were in UTC, a value of the type
+	// from. start is the call itself.
 	cast bool
+	from string
 }
 
 // call names the call of the expression expr, which has the rule, in the log.
 func (r rule) call(expr string) string {
 	if r.cast {
-		return "a DATE as a TIMESTAMPTZ"
+		return "a " + r.from + " as a TIMESTAMPTZ"
 	}
 	return expr[:strings.Index(expr, ",")] + ")"
 }
@@ -298,7 +301,7 @@ func (c comparer) compareRuled(t *testing.T, rows, exprs []string, rules map[int
 			calls = append(calls, fmt.Sprintf("%s %d", call, n))
 		}
 		slices.Sort(calls)
-		t.Logf("%s: texts that differ from DuckDB, where quern gives the first instant of the unit or of the day of a date, or counts those (%s): %s", c.zone, ownStarts, strings.Join(calls, ", "))
+		t.Logf("%s: texts that differ from DuckDB, where quern gives the first instant of the unit, or of a date or a time without an offset, or counts those (%s): %s", c.zone, ownStarts, strings.Join(calls, ", "))
 	}
 	return len(rows) * len(exprs)
 }
@@ -308,8 +311,8 @@ func (c comparer) compareRuled(t *testing.T, rows, exprs []string, rules map[int
 // microseconds. known has the start of each unit that the rows before had.
 func (r rule) broken(result, micros string, times []int64, loc *time.Location, known map[[5]int]int64) string {
 	if r.cast {
-		if want := strconv.FormatInt(clocks.DayStart(times[0]/(24*int64(time.Hour/time.Microsecond)), loc), 10); result != want {
-			return "is not the first instant of the day, " + want
+		if want := strconv.FormatInt(clocks.FirstShown(times[0], loc), 10); result != want {
+			return "is not the first instant at which the clocks show it, " + want
 		}
 		return ""
 	}
@@ -450,10 +453,14 @@ func TestDateTime(t *testing.T) {
 				exprs = append(exprs, "epoch_us("+e+")")
 			}
 		}
-		// A date as a TIMESTAMPTZ is the first instant of its day.
-		for _, d := range [...]string{day, second.Replace(day)} {
-			cast := micros["("+d+")::timestamptz"]
-			rules[cast] = rule{unit: "day", times: []int{micros[d]}, start: cast, cast: true}
+		// A date or a time as a TIMESTAMPTZ is the first instant at which the clocks
+		// show it or a later time.
+		for _, x := range [...]string{day, second.Replace(day), local, second.Replace(local)} {
+			cast, from := micros["("+x+")::timestamptz"], "DATE"
+			if strings.HasSuffix(x, "::timestamp") {
+				from = "TIMESTAMP"
+			}
+			rules[cast] = rule{times: []int{micros[x]}, start: cast, cast: true, from: from}
 		}
 		diff := func(unit, from, to string) {
 			exprs = append(exprs, fmt.Sprintf("date_diff('%s', %s, %s)", unit, from, to))

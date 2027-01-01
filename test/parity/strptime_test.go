@@ -34,8 +34,13 @@ var strptimeCases = []struct {
 	{"%S.%g", []string{"1.5", "1.123", "1.1234"}},
 	{"%Y-%m-%d %z", []string{"2026-07-01 +09", "2026-07-01 -0330", "2026-07-01 +05:45", "2026-07-01 +01:00:30", "2026-07-01 Z", "2026-07-01 +9", "2026-02-30 +09"}},
 	{"%z%-d", []string{"+095", "+095 ", "+0905", "+09055"}},
+	// A time that the clocks of the named time zone show twice or skip, as
+	// "2026-11-01 01:30 America/New_York", is the first instant at which they show
+	// it or a later time (D-054), and not what DuckDB gives. The package clocks is
+	// the reference for it in TestTimeToTimestampTZ_AroundEveryChangeOfTheClocks
+	// of internal/fn.
 	{"%Y-%m-%d %H:%M %Z", []string{
-		"2026-03-08 02:30 America/New_York", "2026-11-01 01:30 America/New_York", "2026-07-01 00:00 asia/tokyo", "2026-07-01 00:00 est",
+		"2026-03-08 03:30 America/New_York", "2026-11-01 02:30 America/New_York", "2026-07-01 00:00 asia/tokyo", "2026-07-01 00:00 est",
 		"2026-07-01 00:00 GMT+9", "2026-07-01 00:00 gmt-0930", "2026-07-01 00:00 GMT+09:30:15", "2026-07-01 00:00 GMT+24", "2026-07-01 00:00 GMT+9:5", "2026-07-01 00:00 GMT+930", "2026-07-01 00:00 GMT+",
 		"2026-07-01 00:00 UTC+9", "2026-07-01 00:00 UTC-09:30", "2026-07-01 00:00 UTC+0930", "2026-07-01 00:00 UTC+15", "2026-07-01 00:00 utc+9", "2026-07-01 00:00 UTC+0", "2026-07-01 00:00 Local", "2026-07-01 00:00 +09",
 	}},

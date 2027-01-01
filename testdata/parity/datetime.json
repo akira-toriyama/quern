@@ -116,20 +116,6 @@
     "expect": "same"
   },
   {
-    "name": "time-that-new-york-has-twice",
-    "input": [{"id": "a", "seen": "2026-11-01T05:15:00Z"}, {"id": "b", "seen": "2026-11-01T05:45:00Z"}, {"id": "c", "seen": "2026-11-01T06:15:00Z"}, {"id": "d", "seen": "2026-11-01T06:45:00Z"}],
-    "zone": "America/New_York",
-    "sql": "select id from stdin where seen >= '2026-11-01 01:30' order by id",
-    "expect": "same"
-  },
-  {
-    "name": "time-that-new-york-skips",
-    "input": [{"id": "a", "seen": "2026-03-08T06:45:00Z"}, {"id": "b", "seen": "2026-03-08T07:15:00Z"}, {"id": "c", "seen": "2026-03-08T07:45:00Z"}],
-    "zone": "America/New_York",
-    "sql": "select id from stdin where seen >= '2026-03-08 02:30' order by id",
-    "expect": "same"
-  },
-  {
     "name": "time-as-text-in-new-york",
     "input": [{"id": "a", "seen": "2026-12-13T16:00:00Z"}, {"id": "b", "seen": "2026-12-14T03:00:00Z"}, {"id": "c", "seen": "2026-12-14T06:00:00Z"}],
     "zone": "America/New_York",
@@ -253,13 +239,6 @@
     "expect": "same"
   },
   {
-    "name": "time-at-a-midnight-that-the-clocks-show-twice",
-    "input": [{"t": "2026-10-25T00:30:00Z"}, {"t": "2026-10-25T01:30:00Z"}],
-    "zone": "Atlantic/Azores",
-    "sql": "select t, t >= '2026-10-25 00:00' as since, '2026-10-25 00:00:00'::timestamptz as text, timestamp '2026-10-25 00:00:00'::timestamptz as stamp from stdin order by t",
-    "expect": "same"
-  },
-  {
     "name": "date-whose-midnight-the-clocks-skip",
     "input": [{"t": "2026-04-23T21:30:00Z", "d": "2026-04-24"}, {"t": "2026-04-23T22:30:00Z", "d": "2026-04-24"}],
     "zone": "Africa/Cairo",
@@ -285,6 +264,27 @@
     "input": [{"t": "2026-11-01T04:30:00Z"}, {"t": "2026-11-01T05:30:00Z"}, {"t": "2026-11-01T06:30:00Z"}],
     "zone": "America/New_York",
     "sql": "select t, date_trunc('day', t) = '2026-11-01' as text, '2026-11-01'::timestamptz as day from stdin order by t",
+    "expect": "same"
+  },
+  {
+    "name": "date-trunc-of-a-day-beside-a-timestamp-of-a-day-whose-midnight-the-clocks-show-twice",
+    "input": [{"t": "2026-10-24T23:30:00Z", "d": "2026-10-25"}, {"t": "2026-10-25T00:30:00Z", "d": "2026-10-25"}, {"t": "2026-10-25T01:30:00Z", "d": "2026-10-25"}, {"t": "2026-10-25T12:00:00Z", "d": "2026-10-25"}, {"t": "2026-10-26T00:30:00Z", "d": "2026-10-25"}, {"t": "2026-10-26T01:30:00Z", "d": "2026-10-25"}],
+    "zone": "Atlantic/Azores",
+    "sql": "select t, date_trunc('day', t) = date_trunc('day', d) as trunc, date_trunc('day', t) = d::timestamp as cast, date_trunc('day', t) = d as date from stdin order by t",
+    "expect": "same"
+  },
+  {
+    "name": "time-without-an-offset-on-the-day-after-the-clocks-go-back-to-midnight",
+    "input": [{"t": "2026-10-25T23:30:00Z", "d": "2026-10-26"}, {"t": "2026-10-26T00:30:00Z", "d": "2026-10-26"}, {"t": "2026-10-26T01:30:00Z", "d": "2026-10-26"}, {"t": "2026-10-26T12:00:00Z", "d": "2026-10-26"}],
+    "zone": "Atlantic/Azores",
+    "sql": "select t, date_trunc('day', t) = date_trunc('day', d) as trunc, date_trunc('day', t) = timestamp '2026-10-26 00:00:00' as stamp, date_trunc('day', t) = d::timestamp as cast, '2026-10-26 00:00'::timestamptz as text, t >= '2026-10-26 00:00' as since from stdin order by t",
+    "expect": "same"
+  },
+  {
+    "name": "time-without-an-offset-on-the-day-after-the-clocks-go-back-an-hour",
+    "input": [{"t": "2026-11-02T05:30:00Z", "s": "2026-11-02T01:30:00"}, {"t": "2026-11-02T06:30:00Z", "s": "2026-11-02T01:30:00"}, {"t": "2026-11-02T07:30:00Z", "s": "2026-11-02T01:30:00"}],
+    "zone": "America/New_York",
+    "sql": "select t, '2026-11-02 01:30'::timestamptz as text, timestamp '2026-11-02 01:30'::timestamptz as stamp, t >= '2026-11-02 01:30' as since, t >= s as col, strptime('2026-11-02 01:30 America/New_York', '%Y-%m-%d %H:%M %Z') as named from stdin order by t",
     "expect": "same"
   }
 ]
