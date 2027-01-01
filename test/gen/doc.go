@@ -549,6 +549,11 @@
 //   - list, string_agg, first and last with DISTINCT and without ORDER BY. DuckDB
 //     takes the values in another order in each run. They are ordered by their
 //     argument.
+//   - sum and avg of a DOUBLE that reads no column where every key of GROUP BY
+//     is a constant in the form for DuckDB alone, as `group by cast(null as
+//     time)` for a key that reads a place of D-009. DuckDB adds such a value
+//     once for each block of the rows there, as without GROUP BY, and quern,
+//     whose key reads a column, once for each row (D-050).
 //   - GROUP BY ALL beside a key that is a constant in the form for DuckDB, which
 //     DuckDB does not group by, or beside an ORDER BY of a column that mixes types.
 //     A lambda over a list that is a constant there is one too, as
