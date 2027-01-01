@@ -199,7 +199,8 @@ func (b *binder) notCondition(part ast.Expr, t value.Type) error {
 	if t.Kind != value.KindDocument {
 		return cannot(part.Pos(), "use a value that holds a JSON as a condition", documentUses)
 	}
-	return b.hinted(located(value.CheckCast(t, value.BooleanType), part.Pos()), part)
+	// The words of convert, which refuses the condition that is no part of another.
+	return cannot(part.Pos(), "read a JSON as a BOOLEAN", documentUses).WithHint(b.asText(part))
 }
 
 // hinted returns err, an error about part, with the query that reads the text of
