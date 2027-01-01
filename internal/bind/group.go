@@ -149,11 +149,36 @@ func (b *binder) hasAggregate(e ast.Expr) bool {
 // parts that each are settled by them, as unicode(s) is by s. quern has no
 // function whose value changes from call to call, which DuckDB also refuses.
 func (b *binder) settledBy(x ast.Expr, args []ast.Expr) bool {
+	return b.settledWithin(x, args, nil)
+}
+
+// settledWithin is settledBy inside lambdas and list comprehensions whose names
+// are params. Such a name reads the element, and no column: DuckDB counts only
+// the list and the columns that the lambda reads as its parts, and sorts
+// list(distinct tags order by [upper(x) for x in tags]). A field is a part made
+// of what it is a field of, as struct_extract(meta, 'owner') is to DuckDB, which
+// sorts list(distinct meta order by meta.owner).
+func (b *binder) settledWithin(x ast.Expr, args []ast.Expr, params []ast.Ident) bool {
 	if !readsColumn(x) || slices.ContainsFunc(args, func(arg ast.Expr) bool { return b.same(x, arg) }) {
 		return true
 	}
 	kids := children(x)
-	return len(kids) > 0 && !slices.ContainsFunc(kids, func(kid ast.Expr) bool { return !b.settledBy(kid, args) })
+	switch x := x.(type) {
+	case *ast.ColumnRef:
+		if slices.ContainsFunc(params, func(p ast.Ident) bool { return value.EqualName(p.Name, x.Path[0].Name) }) {
+			return true
+		}
+		if len(x.Path) > 1 {
+			kids = []ast.Expr{&ast.ColumnRef{Span: x.Span, Path: x.Path[:len(x.Path)-1]}}
+		}
+	case *ast.Lambda:
+		params = append(slices.Clip(params), x.Params...)
+	case *ast.Comprehension:
+		inner := append(slices.Clip(params), x.Params...)
+		return b.settledWithin(x.List, args, params) && b.settledWithin(x.Result, args, inner) &&
+			(x.If == nil || b.settledWithin(x.If, args, inner))
+	}
+	return len(kids) > 0 && !slices.ContainsFunc(kids, func(kid ast.Expr) bool { return !b.settledWithin(kid, args, params) })
 }
 
 // readsColumn reports whether e has a name in it.
