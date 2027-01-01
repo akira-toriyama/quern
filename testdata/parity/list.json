@@ -95,5 +95,140 @@
     "sql": "select id, array_to_string(labels, id) as l from stdin",
     "expect": "same",
     "error": "type-mismatch"
+  },
+  {
+    "name": "list-extract",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_extract(labels, 1) as first, list_extract(labels, -1) as last, list_extract(labels, 3) as third from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "list-extract-of-objects",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_extract(steps, 1) as first, list_extract(steps, -1) as last from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "list-extract-of-a-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_extract(title, 1) as a, list_extract(title, -1) as z, list_extract(title, 99) as none from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "list-extract-with-a-null",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_extract(labels, null) as a, list_extract(null, 1) as b, list_extract(null, 0) as c, list_extract(title, null) as d from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "list-extract-of-a-null-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_extract(closed, 1) as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "list-extract-at-a-quoted-number",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_extract(labels, '2') as second from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "list-extract-of-dates",
+    "input": [{"id": 1, "d": ["2026-01-02", "2025-12-31"]}, {"id": 2, "d": []}, {"id": 3, "d": null}],
+    "sql": "select id, list_extract(d, 2) as second, list_extract(d, 1) < '2026-01-03' as early from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "list-extract-of-a-lambda",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_extract(list_transform(list_filter(steps, lambda s: not s.done), lambda s: s.text), 1) as next from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "list-extract-in-where",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where list_extract(labels, 1) = 'web' or list_extract(title, 1) = 'P'",
+    "expect": "same"
+  },
+  {
+    "name": "list-extract-of-an-object",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_extract(list_extract(steps, 1), 1) as s from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "list-extract-of-a-number",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_extract(priority, 1) as p from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "list-extract-at-a-decimal",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_extract(labels, 1.5) as l from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "list-extract-at-a-word",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_extract(labels, 'x') as l from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "list-extract-of-a-text-past-the-range-of-a-substring",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_extract(title, 4294967296) as t from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "list-extract-at-a-column",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_extract(labels, value) as l from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-element",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_element(labels, 1) as l from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "array-extract",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, array_extract(labels, -1) as l from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-extract-at-zero",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_extract(labels, 0) as l from stdin",
+    "expect": "differs: D-005",
+    "error": "zero-index"
+  },
+  {
+    "name": "list-extract-of-a-text-at-zero",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_extract(title, '0') as t from stdin",
+    "expect": "differs: D-005",
+    "error": "zero-index"
+  },
+  {
+    "name": "list-extract-of-a-column-that-mixes-types",
+    "input": [{"id": 1, "v": ["a", "b"]}, {"id": 2, "v": "xyz"}],
+    "sql": "select id, list_extract(v, 1) as f from stdin",
+    "expect": "differs: D-013",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "list-extract-of-an-object-that-is-empty-in-every-row",
+    "input": [{"id": 1, "meta": {}}, {"id": 2, "meta": {}}],
+    "sql": "select id, list_extract(meta, 1) as f from stdin",
+    "expect": "differs: D-009",
+    "returns": {"columns": ["id", "f"], "rows": [[1, null], [2, null]]}
   }
 ]
