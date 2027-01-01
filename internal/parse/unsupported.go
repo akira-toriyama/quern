@@ -448,30 +448,46 @@ func (p *parser) followsValue(n int) bool {
 }
 
 // bothWaysAt reports that the token n ahead can start a value and can also go on
-// with the value in front of it: a mark of bothWays, or the NOT of NOT NULL,
-// which is also NOT in front of NULL, as in `where not not null`.
+// with the value in front of it: a mark of bothWays, the NOT of NOT NULL or of
+// NOT BETWEEN, which is also NOT in front of NULL or of a column named between,
+// as in `where not not null` and `where not not between`, or BETWEEN or ESCAPE,
+// which can be a column too (columnOperator). So a keyword that takes no value
+// is a name before them, whatever follows them, as at is in `where at between
+// -1 and 1`. After a keyword that takes a value, goesOn tells which they are.
 func (p *parser) bothWaysAt(n int) bool {
-	t := p.peekAt(n)
-	return t.kind == tokOp && bothWays[t.text] || t.is("not") && p.peekAt(n+1).is("null")
+	t, after := p.peekAt(n), p.peekAt(n+1)
+	return t.kind == tokOp && bothWays[t.text] || t.is("not") && (after.is("null") || after.is("between")) || columnOperator(t)
+}
+
+// columnOperator reports that t is BETWEEN or ESCAPE, the words that go on with
+// a value and can be a column without quotes, as in `where not between`.
+func columnOperator(t token) bool {
+	word := strings.ToLower(t.text)
+	return t.kind == tokWord && isColumn(t) && (continuesExpr[word] || word == "escape")
 }
 
 // usedAsName reports that the word n tokens ahead, a keyword that can be no
 // name without quotes, is a name at a place where the keyword can stand: what
 // follows it can follow a value (followsValue), and the keyword does not take it
-// after it, as FROM takes a name and BOTH takes FROM. The places that read a
+// after it, as FROM takes a name, BOTH takes FROM, and CASE takes a name that
+// WHEN follows, as in `case if when 1 then 'one' end`. The places that read a
 // keyword followed by one of the words of endsValue, as `select from stdin` and
 // `is distinct from 1` are, read it before they ask.
 func (p *parser) usedAsName(n int) bool {
 	word, after := strings.ToLower(p.peekAt(n).text), p.peekAt(n+1)
 	switch {
-	case takesName[word] && isColumn(after), trimSides[word] && after.is("from"):
+	case takesName[word] && isColumn(after), trimSides[word] && after.is("from"),
+		word == "case" && isColumn(after) && p.peekAt(n+2).is("when"):
 		return false
 	case p.bothWaysAt(n+1) && valueAfter[word]:
 		// The value after the keyword starts with the mark. It goes on after the
 		// brackets, as the condition of `where [x for x in tags] = tags` does.
 		// Where it ends there, the brackets are a part of a name, as in `select
-		// id, where[1] from stdin`.
-		return after.isOp("[") && p.endsAt(p.closes(p.at+n+1)-p.at+1)
+		// id, where[1] from stdin`. BETWEEN and ESCAPE start it where they do not
+		// go on with the keyword (goesOn), as in `where between = 2`, and make the
+		// keyword a name before a value, as in `select case between 1 and 2 from
+		// stdin`.
+		return after.isOp("[") && p.endsAt(p.closes(p.at+n+1)-p.at+1) || p.goesOn(n+1)
 	}
 	return p.followsValue(n + 1)
 }
@@ -508,8 +524,8 @@ from where group having qualify window order limit offset fetch union except int
 `)
 
 // notBefore are the words in front of which NOT goes on with the value before
-// it, as in `at not in (1)`. In front of any other word but NULL, NOT starts a
-// value. In front of NULL it does both (bothWaysAt).
+// it, as in `at not in (1)`. In front of any other word but NULL and BETWEEN,
+// NOT starts a value. In front of those it does both (bothWaysAt).
 var notBefore = words("in like ilike glob similar between")
 
 // endsAt reports that the token n ahead ends the value in front of it: the end
@@ -532,7 +548,8 @@ func (p *parser) endsAt(n int) bool {
 // goesOn reports that the token n ahead goes on with the value in front of it,
 // and that no value starts with it: an operator, a test such as IS NULL, or the
 // . and :: after a value. What bothWaysAt reports also starts a value, and the
-// => of a named argument follows a name, so they are left out.
+// => of a named argument follows a name, so they are left out, but for BETWEEN
+// and ESCAPE before a value.
 func (p *parser) goesOn(n int) bool {
 	t, word := p.peekAt(n), strings.ToLower(p.peekAt(n).text)
 	switch {
@@ -545,15 +562,19 @@ func (p *parser) goesOn(n int) bool {
 		return t.text == "." || t.text == "::" || t.text == ":" || t.text == `\` || isOperator(t.text[0])
 	case t.kind != tokWord:
 		return false
-	case isColumn(t):
-		// BETWEEN and ESCAPE can be a column too. Before what follows a value, they
-		// are one, as in `where not between` and `count(distinct escape)`, and
-		// before a value, they go on with the one in front of them, as in `order by
-		// at between 1 and 2`.
-		return (continuesExpr[word] || word == "escape") && !p.followsValue(n+1)
+	case columnOperator(t):
+		// After a keyword that takes a value, BETWEEN and ESCAPE are a column
+		// before what follows a value, as DuckDB reads `where not between`,
+		// `count(distinct escape)` and `where not between - 1 > 0`, and before a
+		// value, they go on with the word in front of them, which is then a name,
+		// as in `count(distinct between 1 and 2)`.
+		return !p.followsValue(n + 1)
 	case word == "not":
+		// In front of BETWEEN, NOT goes on where BETWEEN does, as in `count(distinct
+		// not between 1 and 2)`, and elsewhere stands in front of a column named
+		// between, as in `where not not between`.
 		after := p.peekAt(n + 1)
-		return after.kind == tokWord && notBefore[strings.ToLower(after.text)]
+		return after.kind == tokWord && notBefore[strings.ToLower(after.text)] && (!columnOperator(after) || p.goesOn(n+1))
 	case word == "at":
 		return p.peekAt(n + 1).is("time")
 	case word == "isnull" || word == "notnull":

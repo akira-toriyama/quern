@@ -200,6 +200,9 @@ func TestParse_Trees(t *testing.T) {
 		// stand in front of.
 		{"not, all, distinct and any in front of between and escape", "select count(all between), count(distinct escape), (not escape) from stdin where not between and a = any escape",
 			"select (call count between), (call count distinct escape), (not escape) | from stdin | where (and (not between) (=any a escape))"},
+		// NOT in front of between is no NOT BETWEEN where nothing follows between.
+		{"not in front of not and between", "select count(distinct not between) from stdin where not not between is null",
+			"select (call count distinct (not between)) | from stdin | where (not (not (null? between)))"},
 		{"not after =", "from stdin where a = not b = c and d", "select * | from stdin | where (and (= a (not (= b c))) d)"},
 
 		{"in", "from stdin where a in (1, 'x', b) and c not in (null)", "select * | from stdin | where (and (in a 1 'x' b) (not-in c null))"},
@@ -884,6 +887,11 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		{"select id from stdin where id in «(»from nulls first)", "quern cannot run a query inside a query", ""},
 		// The value after CASE can start with a sign.
 		{"select «case» - n when 1 then 2 end from stdin", "quern cannot choose between values (CASE)", ""},
+		// CASE takes a name that WHEN follows, even one that can end a value or go
+		// on with one.
+		{"select «case» if when 1 then 'one' end from stdin", "quern cannot choose between values (CASE)", ""},
+		{"select «case» between when 2 then 1 end from stdin", "quern cannot choose between values (CASE)", ""},
+		{"select «case» escape when 3 then 1 end from stdin", "quern cannot choose between values (CASE)", ""},
 		{"select id from stdin where «exists» (select 1)", "quern cannot run a query inside a query (EXISTS)", ""},
 		{"select id from «(»stdin join other)", "quern cannot read a table in parentheses", ""},
 		{"with «recursive» t as (select id from stdin) select * from t", "quern cannot run a query that reads its own rows (WITH RECURSIVE)", "with t as (select id from stdin) select * from t"},

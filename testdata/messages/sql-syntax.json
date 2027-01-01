@@ -272,6 +272,24 @@
       }
     },
     {
+      "name": "keyword-before-between-and-a-sign",
+      "input": "keys",
+      "sql": "select id from stdin where order between -1 and 1",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "ORDER is a keyword: a column with this name needs double quotes. After that, quern cannot read BETWEEN in this version: a >= 1 and a <= 5 is another way to write a between 1 and 5"
+      }
+    },
+    {
+      "name": "keyword-of-a-clause-before-between-and-a-sign",
+      "input": "keys",
+      "sql": "select id, order between -1 and 1 from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "ORDER is a keyword: a column with this name needs double quotes. After that, quern cannot read BETWEEN in this version: a >= 1 and a <= 5 is another way to write a between 1 and 5"
+      }
+    },
+    {
       "name": "keyword-after-the-last-comma",
       "input": "keys",
       "sql": "select id from stdin order by id, order",
