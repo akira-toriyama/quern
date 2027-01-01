@@ -259,6 +259,12 @@ func (g *maker) dateTrunc() (operand, bool) {
 		t = scalar(kStampTZ)
 	}
 	n := call(t, oneOf(g.r, []string{"date_trunc", "date_trunc", "date_trunc", "datetrunc"})+"({0}, {1})", u, o.node)
+	// The times that the generator makes are in the years 1969 to 2038, and their
+	// starts in 1900 or later, but for two: that of the era, in the year 1, and
+	// that of the millennium of a time before 2000, in the year 1000. Those two are
+	// before Asia/Tokyo and America/New_York had the clocks of today, from 1888 and
+	// 1883 on. UTC always had them.
+	n.old = unit.words[0] == "era" || unit.words[0] == "millennium"
 	if unit.onlyTZ {
 		// The era of a time after the year 1 starts with the year 1 (D-054), and in
 		// DuckDB with the year before it. No time of the generator is before the year 1.
@@ -320,12 +326,12 @@ func (g *maker) dateDiff() (operand, bool) {
 			of = higher
 		}
 	}
-	// The start of the era is in the year 1, when a place had the time of its sun.
-	// From there to a time of the input, the clocks of a time zone have changed by
-	// minutes and seconds, and quern counts the hour and the minute that start at
-	// such a change, which DuckDB does not (D-054). No form for DuckDB counts them.
-	ofEra := func(n *node) bool { return n.diff == "D-054" }
-	old := !a.node.all(func(n *node) bool { return !ofEra(n) }) || !b.node.all(func(n *node) bool { return !ofEra(n) })
+	// Before the clocks of today, a place had the time of its sun. From there to a
+	// time of the input, the clocks of Asia/Tokyo and America/New_York have changed
+	// by minutes and seconds, and quern counts the hour and the minute that start
+	// at such a change, which DuckDB does not (D-054). No form for DuckDB counts
+	// them. A DATE and a TIMESTAMP are in no time zone.
+	old := of == kStampTZ && (a.node.holdsOld() || b.node.holdsOld())
 	_, u := g.unit(func(u timeUnit) bool {
 		return u.divides(of) && (!old || u.words[0] != "hour" && u.words[0] != "minute")
 	})

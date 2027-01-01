@@ -1032,7 +1032,7 @@ func (g *maker) items(rules []rule[item], hide bool) []item {
 				// DuckDB does not let another item use an alias of a subquery, and
 				// WHERE reads no alias of an unnest.
 				alias := leaf(it.expr.typ, name(it.alias))
-				alias.place, alias.alias = it.expr.place, true
+				alias.place, alias.alias, alias.old = it.expr.place, true, it.expr.holdsOld()
 				g.scope = append(g.scope, operand{node: alias, column: it.alias})
 			}
 			it.bare = chance(g.r, 0.1)
