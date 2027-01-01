@@ -39,11 +39,12 @@ func TestReplacements_run(t *testing.T) {
 		if _, ok := Builtins().Lookup(name); ok {
 			t.Errorf("quern has the function %s, so it needs no replacement", name)
 		}
-		if r.Use == "list[n]" || strings.Contains(r.Use, "lambda ") {
-			continue // no call, or one with a lambda, which the binder runs (bind's tests)
+		if strings.Contains(r.Use, "lambda ") {
+			continue // a call with a lambda, which the binder runs (bind's tests)
 		}
-		// ORDER is a keyword, and the separator of string_agg is no column.
-		use := strings.NewReplacer(", order)", ", ordering)", "string_agg(value, separator)", "string_agg(value, ',')").Replace(r.Use)
+		// ORDER is a keyword, and neither the separator of string_agg nor the
+		// position of list_extract is a column.
+		use := strings.NewReplacer(", order)", ", ordering)", "string_agg(value, separator)", "string_agg(value, ',')", "list_extract(list, n)", "list_extract(list, 1)").Replace(r.Use)
 		if _, _, err := evalCall(t, strings.TrimPrefix(use, "not "), callColumns); err != nil {
 			t.Errorf("%s: %s does not run: %v", name, r.Use, err)
 		}

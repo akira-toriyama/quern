@@ -148,6 +148,7 @@ func TestKeeps(t *testing.T) {
 		"concat":         {Shape: Elements},
 		"list_min":       {Shape: AnElement},
 		"list_max":       {Shape: AnElement},
+		"list_extract":   {Shape: AnElement, Of: []int{0}},
 		"list_sort":      {Shape: Elements, Of: []int{0}},
 		"list_distinct":  {Shape: Elements},
 		"list_filter":    {Shape: Elements, Of: []int{0}},

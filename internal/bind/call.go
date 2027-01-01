@@ -273,6 +273,12 @@ func (b *binder) mistake(e *ast.Call, f *fn.Func, operands []fn.Operand, err err
 		return out
 	}
 	out := *m.Err
+	if m.Call != "" {
+		if call, ok := b.callAs(m.Call, e); ok {
+			out.Hint = rewrite(b.sql, e.Span, call)
+		}
+		return out.At(e.Args[m.Arg].Pos())
+	}
 	if m.Instead != nil || m.Order != nil || m.Name != "" {
 		out.Hint = b.sql
 	}
