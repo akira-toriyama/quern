@@ -449,6 +449,10 @@ func UnknownFunction(funcs *fn.Table, name ast.Ident) *diag.Error {
 		return nil
 	}
 	word := lower(name.Name)
+	if word == fn.JSONEach.Name {
+		// DuckDB: "is a table function but it was used as a scalar function".
+		return diag.Errorf(diag.SQLSyntax, "json_each is a table of FROM, with a row for each key of an object, and not a function: write it after the table of the input, as in from stdin, json_each(deps)").At(name.Span)
+	}
 	if r, ok := fn.Instead(word); ok {
 		use := "write " + r.Use
 		if r.But != "" {

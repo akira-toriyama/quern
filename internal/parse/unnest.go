@@ -1,6 +1,7 @@
 package parse
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/akira-toriyama/quern/internal/ast"
@@ -8,12 +9,31 @@ import (
 )
 
 // afterInput is the advice for an UNNEST that does not stand after the table of
-// the input.
-const afterInput = "write it after the table of the input, as in from " + input + ", unnest(tags) as t(tag)"
+// the input, and eachAfterInput that for a json_each.
+const (
+	afterInput     = "write it after the table of the input, as in from " + input + ", unnest(tags) as t(tag)"
+	eachAfterInput = "write it after the table of the input, as in from " + input + ", json_each(deps)"
+)
 
-// unnestTable reads the next table of FROM if it is an UNNEST, with the comma or
-// the join in front of it: `, unnest(tags) as t(tag)` or `left join unnest(tags)
-// as t(tag) on true`. It returns nil, and reads nothing, for anything else.
+// jsonEach is the name of the table that has a row for each key of an object,
+// and eachColumns are its columns, eachWidth of them (D-024 in
+// docs/duckdb-differences.md).
+const (
+	jsonEach    = "json_each"
+	eachColumns = "key, value and type"
+	eachWidth   = 3
+)
+
+// opensRows reports whether t and the token after it start a table that makes
+// rows of a value of the row in front of it: unnest(…) or json_each(…).
+func opensRows(t, after token) bool {
+	return (t.is("unnest") || t.is(jsonEach)) && after.isOp("(")
+}
+
+// unnestTable reads the next table of FROM if it is an UNNEST or a json_each,
+// with the comma or the join in front of it: `, unnest(tags) as t(tag)` or `left
+// join unnest(tags) as t(tag) on true`. It returns nil, and reads nothing, for
+// anything else.
 //
 // The joins are those that DuckDB takes for a table that reads the row in front
 // of it: a comma, CROSS JOIN, JOIN and LEFT JOIN, each with or without LATERAL.
@@ -42,31 +62,41 @@ func (p *parser) unnestTable() (*ast.Unnest, error) {
 		p.next()
 	}
 	lateral := p.peek()
-	if p.accept("lateral") && !p.peek().is("unnest") {
-		return nil, cannot(lateral.span, "run a query for each row (LATERAL)", "it opens a list for each row with unnest, as in from "+input+", unnest(tags) as t(tag). For a query there, "+elsewhere)
+	if p.accept("lateral") && !opensRows(p.peek(), p.peekAt(1)) {
+		if name := p.peek(); name.is(jsonTree) && p.peekAt(1).isOp("(") {
+			return nil, treeTable(name.span)
+		}
+		return nil, cannot(lateral.span, "run a query for each row (LATERAL)", "it opens a list for each row with unnest, as in from "+input+", unnest(tags) as t(tag), and an object with json_each. For a query there, "+elsewhere)
 	}
-	if name := p.peek(); !name.is("unnest") || !p.peekAt(1).isOp("(") {
+	if !opensRows(p.peek(), p.peekAt(1)) {
 		p.at, p.end = at, end
 		return nil, nil
 	}
 	return p.unnest(join, left, on)
 }
 
-// unnest reads an UNNEST of FROM, which is next, from its name to its ON. join
-// is the first token of the join in front of it, which left and on describe:
-// none for the first table of FROM.
+// unnest reads an UNNEST or a json_each of FROM, which is next, from its name to
+// its ON. join is the first token of the join in front of it, which left and on
+// describe: none for the first table of FROM.
 func (p *parser) unnest(join token, left, on bool) (*ast.Unnest, error) {
 	name := p.next()
 	open := p.next()
-	u := &ast.Unnest{Left: left}
+	u := &ast.Unnest{Left: left, Each: name.is(jsonEach)}
 	if empty := p.peek(); empty.isOp(")") {
-		return nil, diag.Errorf(diag.SQLSyntax, "UNNEST needs a list between its parentheses, as in unnest(tags)").At(name.span.Cover(empty.span))
+		at := name.span.Cover(empty.span)
+		if u.Each {
+			return nil, diag.Errorf(diag.SQLSyntax, "json_each needs a value between its parentheses, as in json_each(deps)").At(at)
+		}
+		return nil, diag.Errorf(diag.SQLSyntax, "UNNEST needs a list between its parentheses, as in unnest(tags)").At(at)
 	}
 	var err error
 	if u.List, err = p.expr(); err != nil {
 		return nil, err
 	}
 	switch t := p.peek(); {
+	case t.isOp(",") && u.Each:
+		// DuckDB takes a path there, and opens what the value has at it.
+		return nil, cannot(t.span, "open what a value has at a path with json_each", "write the place in the value itself, as in json_each(meta.deps)")
 	case t.isOp(","):
 		// DuckDB has no such function: in FROM, unnest takes the list and no more.
 		return nil, diag.Errorf(diag.SQLSyntax, "UNNEST in FROM takes one list and nothing else: write one for each list, as in unnest(a) as t(x), unnest(b) as u(y)").At(t.span)
@@ -92,6 +122,10 @@ func (p *parser) unnest(join token, left, on bool) (*ast.Unnest, error) {
 				return nil, p.expected(t, "the name of the column")
 			}
 			u.Columns = append(u.Columns, p.next().ident())
+			if u.Each && len(u.Columns) > eachWidth {
+				// In DuckDB the next names are those of atom, id, parent, fullkey and path.
+				return nil, cannot(u.Columns[eachWidth].Span, "name more than the "+strconv.Itoa(eachWidth)+" columns of json_each", "it has "+eachColumns+", and not the columns of DuckDB that say where a value is in the document")
+			}
 			if p.acceptOp(")") {
 				break
 			}

@@ -184,6 +184,10 @@ func dump(q *plan.Query) string {
 			}
 			word := "unnest "
 			switch {
+			case n.Entries && n.Outer:
+				word, lists = "left each ", []string{dumpExpr(n.Lists[0]) + " as " + strings.Join(n.Names, ", ")}
+			case n.Entries:
+				word, lists = "each ", []string{dumpExpr(n.Lists[0]) + " as " + strings.Join(n.Names, ", ")}
 			case n.Outer:
 				word = "left unnest "
 			case !n.FromTable:
@@ -614,8 +618,6 @@ func TestBind_Errors(t *testing.T) {
 		{board, "select id from «tasks»", diag.TableNotFound, `table "tasks" not found: the input is the table stdin`, "select id from stdin", names("stdin")},
 		{board, "select id from «tasks».items", diag.TableNotFound, `table "tasks" not found: the input is the table stdin`, "select id from stdin.items", names("stdin")},
 		{board, "select id from «memory.main.stdin»", diag.UnsupportedSyntax, "quern cannot read a schema in front of the table in this version: it has one table, stdin", "select id from stdin", nil},
-		{board, "select «stdin» from stdin", diag.UnsupportedSyntax, "quern cannot use a whole row as one value (stdin) in this version: write its columns, or * for all of them. --json prints each row as an object", "", nil},
-		{board, "select lane as t, «T» from stdin as t", diag.UnsupportedSyntax, "quern cannot use a whole row as one value (T) in this version: write its columns, or * for all of them. --json prints each row as an object", "", nil},
 		{board, "select «Current_Date» from stdin", diag.UnsupportedSyntax, "quern cannot tell the time (current_date) in this version: write the day itself, as in due < '2026-12-31'", "", nil},
 		{board, "select «main.stdin».id from stdin", diag.UnsupportedSyntax, "quern cannot read a schema in front of the table in this version: it has one table, stdin", "select stdin.id from stdin", nil},
 		{Source{Name: "stdin", Columns: []value.Field{field("main", value.StructOf(field("stdin", value.StructOf(field("id", value.DateType)))))}, Names: []string{"id", "main"}},
@@ -637,8 +639,6 @@ func TestBind_Errors(t *testing.T) {
 		{board, "select stdin.tasks.«idd» from stdin.tasks", diag.ColumnNotFound, `stdin.tasks has no column "idd". Its keys are: id, lane, n, tags, facet, steps, closed, meta`, "", names("id")},
 		{board, "select «task».id from stdin.tasks", diag.ColumnNotFound, `"task" is neither a column nor the table: this query calls it stdin.tasks`, "select stdin.tasks.id from stdin.tasks", names("stdin.tasks")},
 		{board, "select «data».items.id from stdin.data.items", diag.ColumnNotFound, `stdin.data.items has no column "data". Its keys are: id, lane, n, tags, facet, steps, closed, meta`, "", names("meta", "id", "lane", "tags")},
-		{board, "select «stdin.tasks» from stdin.tasks", diag.UnsupportedSyntax, "quern cannot use a whole row as one value (stdin.tasks) in this version: write its columns, or * for all of them. --json prints each row as an object", "", nil},
-		{board, "select «Tasks» from stdin.tasks", diag.UnsupportedSyntax, "quern cannot use a whole row as one value (Tasks) in this version: write its columns, or * for all of them. --json prints each row as an object", "", nil},
 		{board, "select «main».t.id from stdin as t", diag.ColumnNotFound, `stdin has no column "main". Its keys are: id, lane, n, tags, facet, steps, closed, meta`, "", names("lane", "meta", "tags")},
 		{board, "select facet.«wrkspace» from stdin", diag.ColumnNotFound, `no object in facet has the key "wrkspace". Its keys are: workspace, tags, frame`, "", names("workspace", "frame")},
 		{board, "select steps[1].«txet» from stdin", diag.ColumnNotFound, `no object in steps[1] has the key "txet". Its keys are: text, done`, "", names("text", "done")},

@@ -6,6 +6,7 @@ import (
 
 	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/fn"
 	"github.com/akira-toriyama/quern/internal/keyword"
 	"github.com/akira-toriyama/quern/internal/plan"
 	"github.com/akira-toriyama/quern/internal/value"
@@ -41,31 +42,67 @@ import (
 // that the query gives none.
 const unnestName = "unnest"
 
-// listTable is an UNNEST of FROM.
+// listTable is an UNNEST of FROM, or a json_each of FROM (each.go).
 type listTable struct {
 	from *ast.Unnest
-	// table and column are the names of the table and of its column. other is one
-	// more name of the column, or "".
-	table, column, other string
-	// ord is the place of the column among those that the query adds to a row of
-	// the input, from 0.
+	// table is the name of the table, and columns are its columns: one for an
+	// UNNEST, and those of fn.EachColumns for a json_each.
+	table   string
+	columns []listColumn
+	// ord is the place of the first column among those that the query adds to a
+	// row of the input, from 0.
 	ord int
-	// list is what it opens, over a row of the tables in front of it, and typ the
-	// type of an element.
+	// list is what it opens, over a row of the tables in front of it: a list, or
+	// the entries of a json_each.
 	list plan.Expr
-	typ  value.Type
 }
 
-// has reports whether name is a name of the column of t, and returns the one that
-// the result then has.
-func (t *listTable) has(name string) (string, bool) {
-	switch {
-	case value.EqualName(t.column, name):
-		return t.column, true
-	case t.other != "" && value.EqualName(t.other, name):
-		return t.other, true
+// listColumn is a column of a listTable.
+type listColumn struct {
+	// name is the name of the column, and other is one more name of it, or "".
+	name, other string
+	typ         value.Type
+}
+
+// has reports whether name is a name of a column of t, and returns the one that
+// the result then has, and the place of the column among those of t.
+func (t *listTable) has(name string) (as string, at int, ok bool) {
+	for i, c := range t.columns {
+		switch {
+		case value.EqualName(c.name, name):
+			return c.name, i, true
+		case c.other != "" && value.EqualName(c.other, name):
+			return c.other, i, true
+		}
 	}
-	return "", false
+	return "", 0, false
+}
+
+// names returns the names of the columns of t.
+func (t *listTable) names() []string {
+	names := make([]string, len(t.columns))
+	for i, c := range t.columns {
+		names[i] = c.name
+	}
+	return names
+}
+
+// what names the kind of table that t is, for a message.
+func (t *listTable) what() string {
+	if t.from.Each {
+		return "json_each"
+	}
+	return "UNNEST"
+}
+
+// listWidth returns how many columns the tables of FROM after the first one add
+// to a row.
+func (b *binder) listWidth() int {
+	n := 0
+	for _, t := range b.lists {
+		n += len(t.columns)
+	}
+	return n
 }
 
 // added is a column that an unnest adds to a row, where the plan reads it.
@@ -78,12 +115,16 @@ type added struct {
 // the tables in front of it.
 func (b *binder) unnests(q *ast.Query) error {
 	for _, u := range q.Unnests {
-		t := &listTable{from: u, table: unnestName, column: unnestName, ord: len(b.lists)}
+		t := &listTable{from: u, table: unnestName, ord: b.listWidth()}
+		column := listColumn{name: unnestName}
+		if u.Each {
+			t.table = fn.JSONEach.Name
+		}
 		if u.Alias != nil {
-			t.table, t.column, t.other = u.Alias.Name, u.Alias.Name, unnestName
+			t.table, column = u.Alias.Name, listColumn{name: u.Alias.Name, other: unnestName}
 		}
 		if len(u.Columns) > 0 {
-			t.column, t.other = u.Columns[0].Name, ""
+			column = listColumn{name: u.Columns[0].Name}
 		}
 		at := u.Call
 		if u.Alias != nil {
@@ -91,7 +132,14 @@ func (b *binder) unnests(q *ast.Query) error {
 		}
 		if b.isTable(ast.Ident{Name: t.table}) || b.listTable(t.table) != nil {
 			// DuckDB runs it as long as no name in the query can mean both.
-			return cannot(at, "read two tables of one name ("+t.table+")", "give each UNNEST an alias of its own, as in unnest(tags) as t(tag)")
+			return cannot(at, "read two tables of one name ("+t.table+")", "give each "+t.what()+" an alias of its own, as in "+choose(u.Each, "json_each(deps) as d", "unnest(tags) as t(tag)"))
+		}
+		if u.Each {
+			if err := b.each(t); err != nil {
+				return err
+			}
+			b.lists = append(b.lists, t)
+			continue
 		}
 		if err := b.perRow("FROM", func() (err error) {
 			b.opening++
@@ -104,7 +152,8 @@ func (b *binder) unnests(q *ast.Query) error {
 		if err := b.opens(t.list, u.List, true); err != nil {
 			return err
 		}
-		t.typ = plan.ElementType(t.list.Type())
+		column.typ = plan.ElementType(t.list.Type())
+		t.columns = []listColumn{column}
 		b.lists = append(b.lists, t)
 	}
 	return nil
@@ -141,7 +190,7 @@ func (b *binder) fromRows() plan.Node {
 	var rows plan.Node = b.scan
 	for _, t := range b.lists {
 		rows = &plan.Unnest{
-			Input: rows, Lists: []plan.Expr{t.list}, Names: []string{t.column}, Outer: t.from.Left, FromTable: true,
+			Input: rows, Lists: []plan.Expr{t.list}, Names: t.names(), Outer: t.from.Left, FromTable: true, Entries: t.from.Each,
 			Calls: []diag.Span{t.from.Call}, Keep: "left join " + textOf(b.sql, t.from.Span) + " on true",
 		}
 	}
@@ -215,7 +264,7 @@ func (b *binder) listTable(name string) *listTable {
 func (b *binder) listColumns(name string) []*listTable {
 	var out []*listTable
 	for _, t := range b.lists {
-		if _, ok := t.has(name); ok {
+		if _, _, ok := t.has(name); ok {
 			out = append(out, t)
 		}
 	}
@@ -225,8 +274,8 @@ func (b *binder) listColumns(name string) []*listTable {
 // listRef returns the column of the UNNEST t, which the query has as name, with
 // its table at start or alone.
 func (b *binder) listRef(t *listTable, name ast.Ident, start diag.Span) *plan.Column {
-	as, _ := t.has(name.Name)
-	return b.addedColumn(t.ord, start.Cover(name.Span), as, t.typ)
+	as, at, _ := t.has(name.Name)
+	return b.addedColumn(t.ord+at, start.Cover(name.Span), as, t.columns[at].typ)
 }
 
 // addedColumn returns a column that reads what an unnest adds to a row of the
@@ -300,17 +349,31 @@ func (b *binder) isNamed(name string) (found, several bool) {
 	return at >= 0 || len(b.listColumns(name)) > 0, len(keys) > 0
 }
 
-// wholeList is the error for the table of an UNNEST in the place of a value.
+// wholeList is the error for the table of an UNNEST or of a json_each in the
+// place of a value. In DuckDB the row of a json_each has five more columns than
+// here, which say where the value is in the document (D-024 in
+// docs/duckdb-differences.md).
 func (b *binder) wholeList(t *listTable, name ast.Ident) error {
-	return cannot(name.Span, "use a whole row as one value ("+textOf(b.sql, name.Span)+")", "write its column, "+written(t.column))
+	if t.from.Each {
+		return cannot(name.Span, "use a whole row of json_each as one value ("+textOf(b.sql, name.Span)+")", "write its columns, "+writtenList(t.names()))
+	}
+	return cannot(name.Span, "use a whole row as one value ("+textOf(b.sql, name.Span)+")", "write its column, "+written(t.columns[0].name))
 }
 
-// noListColumn is the error for a name after the table of an UNNEST that is not
-// its column.
+// noListColumn is the error for a name after the table of an UNNEST or of a
+// json_each that is not a column of it.
 func (b *binder) noListColumn(t *listTable, name ast.Ident) error {
-	return diag.Errorf(diag.ColumnNotFound, "the UNNEST %s has no column %q: its column is %s", written(t.table), name.Name, written(t.column)).
+	if t.from.Each {
+		if err := b.documentColumn(name); err != nil {
+			return err
+		}
+		return diag.Errorf(diag.ColumnNotFound, "the json_each %s has no column %q: its columns are %s", written(t.table), name.Name, writtenList(t.names())).
+			At(name.Span).
+			WithCandidates(similar(t.names(), lower(name.Name))...)
+	}
+	return diag.Errorf(diag.ColumnNotFound, "the UNNEST %s has no column %q: its column is %s", written(t.table), name.Name, written(t.columns[0].name)).
 		At(name.Span).
-		WithCandidates(t.column)
+		WithCandidates(t.columns[0].name)
 }
 
 // isUnnest reports whether e is a call of unnest. DuckDB also has it as unlist.
@@ -383,7 +446,7 @@ func (b *binder) unnestCall(e *ast.Call) (plan.Expr, error) {
 		return nil, err
 	}
 	b.beside, b.besideCalls = append(b.beside, x), append(b.besideCalls, e)
-	return b.addedColumn(len(b.lists)+len(b.beside)-1, e.Span, label(b.sql, e), plan.ElementType(x.Type())), nil
+	return b.addedColumn(b.listWidth()+len(b.beside)-1, e.Span, label(b.sql, e), plan.ElementType(x.Type())), nil
 }
 
 // unnestedAlias is the error for the alias of an item with an unnest where a row

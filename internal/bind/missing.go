@@ -188,12 +188,18 @@ func (b *binder) missing(name ast.Ident) *diag.Error {
 			err.Message += ". It can still be inside one of them: not all of what they hold was searched"
 		}
 		var columns []string
+		each := false
 		for _, t := range b.lists {
-			columns = append(columns, t.column)
+			columns = append(columns, t.names()...)
+			each = each || t.from.Each
 		}
 		switch {
 		case len(columns) == 1:
 			err.Message += ". The UNNEST " + written(b.lists[0].table) + " has the column " + written(columns[0])
+		case len(b.lists) == 1:
+			err.Message += keysText("The json_each "+written(b.lists[0].table)+" has the columns", "", columns)
+		case each:
+			err.Message += keysText("The other tables of FROM have the columns", "", columns)
 		case len(columns) > 1:
 			err.Message += keysText("The UNNESTs have the columns", "", columns)
 		}

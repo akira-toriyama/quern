@@ -89,7 +89,7 @@ func (b *binder) ownRef(ref *ast.ColumnRef) (plan.Expr, error) {
 	}
 	list := b.listTable(path[0].Name)
 	if list != nil {
-		if _, ok := list.has(path[1].Name); ok {
+		if _, _, ok := list.has(path[1].Name); ok {
 			return b.fields(b.listRef(list, path[1], path[0].Span), nil, path, 2)
 		}
 	}
@@ -116,7 +116,7 @@ func (b *binder) ownRef(ref *ast.ColumnRef) (plan.Expr, error) {
 		return b.fields(b.trust(path[0], path[0].Span), nil, path, 1)
 	}
 	if b.isTable(path...) {
-		return nil, b.wholeRow(path)
+		return b.wholeRow(path)
 	}
 	for _, table := range b.tables {
 		if table.starts(path) {
@@ -210,7 +210,7 @@ func (b *binder) single(name ast.Ident) (plan.Expr, error) {
 	// Over an open source, a name of the table is a column too: a key can have it,
 	// and the same query has to run on the day when no row shows that key.
 	if b.isTable(name) && !b.src.Open {
-		return nil, b.wholeRow([]ast.Ident{name})
+		return b.wholeRow([]ast.Ident{name})
 	}
 	if list := b.listTable(name.Name); list != nil && !b.src.Open {
 		return nil, b.wholeList(list, name)
@@ -230,12 +230,6 @@ func (b *binder) single(name ast.Ident) (plan.Expr, error) {
 // isTable reports whether path is a name of the table and no more.
 func (b *binder) isTable(path ...ast.Ident) bool {
 	return slices.ContainsFunc(b.tables, func(t tableName) bool { return len(t) == len(path) && t.starts(path) })
-}
-
-// wholeRow is the error for the table in the place of a value.
-func (b *binder) wholeRow(table []ast.Ident) error {
-	at := table[0].Span.Cover(table[len(table)-1].Span)
-	return cannot(at, "use a whole row as one value ("+textOf(b.sql, at)+")", "write its columns, or * for all of them. --json prints each row as an object")
 }
 
 // schema returns the index in path of the table, if the names in front of it are

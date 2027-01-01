@@ -212,6 +212,8 @@ var lacks = map[string]Lack{
 	"json_array": {"build JSON", noJSON, true}, "json_group_array": {"build JSON", noJSON, true}, "json_group_object": {"build JSON", noJSON, true},
 	"struct_pack": {"build JSON", noJSON, true}, "json_build_object": {"build JSON", noJSON, false},
 
+	"json_tree": {"look at every depth of a JSON", "quern --describe < input.json lists every place of the input with its type. For a search at every depth, use jq, whose .. does it, or DuckDB", true},
+
 	"round": {"calculate", diag.Elsewhere, true}, "abs": {"calculate", diag.Elsewhere, true}, "floor": {"calculate", diag.Elsewhere, true},
 	"ceil": {"calculate", diag.Elsewhere, true}, "ceiling": {"calculate", diag.Elsewhere, true}, "trunc": {"calculate", diag.Elsewhere, true},
 	"sqrt": {"calculate", diag.Elsewhere, true}, "pow": {"calculate", diag.Elsewhere, true}, "power": {"calculate", diag.Elsewhere, true},
