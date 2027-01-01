@@ -24,6 +24,12 @@ import (
 //
 // Nothing is asked in a run in which nothing fails.
 //
+// An item of a select list that only such sides read is one that DuckDB does not
+// compute in the list at all: a side computes it, where it needs its value
+// (plan.Project, Lazy). So where such an item fails in a row that is wanted, the
+// sides that read it decide, and the item is a NULL where none of them needs it
+// (lazily).
+//
 // A side of what is wanted is asked only if every part of it that reads no
 // column has a value (folds). DuckDB computes such a part before it decides
 // where it tests a side, and leaves a side with a part that fails where the

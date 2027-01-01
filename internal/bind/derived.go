@@ -111,7 +111,10 @@ import (
 // (measured). The item is whole again where any other place reads it, as the
 // outer select list, and where one of the sides can fail as it comes to the
 // list, which DuckDB then leaves above the list. unread decides which it is
-// (level.lazy), also through the queries between.
+// (level.lazy), also through the queries between. An inner query that keeps its
+// list computes such an item with the list, and where it fails in a row, the
+// sides that read it say what becomes of the row (plan.Project, Lazy): the item
+// is a NULL where they keep the row without it.
 //
 // An inner query that only selects, with no WHERE, no unnest and no query
 // inside its list, has the rows of its own table, and DuckDB looks through it
@@ -160,8 +163,10 @@ type level struct {
 	handed bool
 	// lazy says, for each item of the select list, that the queries around read
 	// it, and only in sides of through: DuckDB does not compute it in the list,
-	// and those sides compute it where they need its value (unread). It is nil
-	// where no item is such a one.
+	// and those sides compute it where they need its value (unread). The select
+	// list says so too, with those sides (plan.Project, Lazy and Readers), for
+	// where the query around leaves the list. It is nil where no item is such a
+	// one.
 	lazy []bool
 	// stops says, for each item of the select list, that DuckDB computes it in the
 	// list, for every row that comes to the list, and can stop there (canFail, of
@@ -570,7 +575,8 @@ func (b *binder) join(root plan.Node, in *level, scan *plan.Scan, above []*plan.
 		}
 		return
 	}
-	// Any other inner query keeps its list, without what nothing reads (unread).
+	// Any other inner query keeps its list, without what nothing reads, and with
+	// what it says of the items that only sides below it read (unread).
 }
 
 // through goes on from in, whose select list root has taken, to the query
