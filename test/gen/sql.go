@@ -128,7 +128,8 @@ func (n *node) differs() bool {
 }
 
 // fixed reports that n is a constant in the form for DuckDB: it reads no column,
-// alias or aggregate there. A listed difference can make the word null of a place.
+// alias or aggregate there. A listed difference can make the word null of a
+// place, and a NULL of a type of a call (nullOf).
 // The element of a lambda or a list comprehension, and its place, are no column:
 // a pick of a list that is a constant is one too, as `list_filter(null, lambda
 // x: x.owner = 'a')`, unless its body reads the row.
@@ -138,7 +139,7 @@ func (n *node) fixed() bool { return n.fixedBeside(nil) }
 // places of the picks around n.
 func (n *node) fixedBeside(params []string) bool {
 	switch {
-	case n.duck == "null":
+	case isNull(n.duck):
 		return true
 	case n.reads != "" && !slices.Contains(params, n.reads) || n.folds || n.alias:
 		return false
@@ -153,7 +154,7 @@ func (n *node) fixedBeside(params []string) bool {
 // foldsNoColumn reports that n holds an aggregate that reads no column in the
 // form for DuckDB: count(*), or one of a value that a listed difference makes
 // the word null, as min(null) of min(date_trunc('epoch', nc)) (D-010), and
-// max(null) (nullOf). DuckDB 2.0.1 reads `x = any(l)` as `x = any((select
+// max(null) or max(cast(null as bigint)) (nullOf). DuckDB 2.0.1 reads `x = any(l)` as `x = any((select
 // unnest(l)))`, and an aggregate that reads no column belongs to that query: it
 // folds the one row of the query, for each row of the input. So `3 =
 // any(min(null))` gives a row for each row, without GROUP BY, and
@@ -163,7 +164,7 @@ func (n *node) fixedBeside(params []string) bool {
 // An aggregate of a column, as min(nc), is one of the query in DuckDB too.
 func (n *node) foldsNoColumn() bool {
 	switch {
-	case n.duck == "max(null)":
+	case strings.HasPrefix(n.duck, "max(") && isNull(strings.TrimSuffix(n.duck[len("max("):], ")")):
 		return true
 	case n.duck != "" && !placeholder.MatchString(n.duck):
 		return false

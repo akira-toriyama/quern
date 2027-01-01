@@ -179,7 +179,9 @@ func bindOfTime(name string, result value.Type, u unit, f ofTime) func([]Operand
 		}
 		switch of := args[0].Type; {
 		case of.Kind == value.KindNull:
-			return nullFor(args, value.NullType), nil
+			// Nothing says which form this is, and every form gives the same type
+			// (D-010 in docs/duckdb-differences.md).
+			return nullFor(args, result), nil
 		case !isTime(of, true):
 			return nil, notTime(name, call, args, 0)
 		case of.Kind == value.KindTime && !u.isPartOf(of.Kind):
@@ -262,6 +264,8 @@ func bindDateTrunc(name string) func([]Operand) (*Impl, error) {
 		case len(args) != 2 || !isText(args[0].Type):
 			return nil, wrongUnit(name, call, args)
 		case args[1].Type.Kind == value.KindNull:
+			// Nothing says which form this is, and the forms give two types: a
+			// TIMESTAMPTZ of a TIMESTAMPTZ, and a TIMESTAMP of any other (D-010).
 			return nullFor(args, value.NullType), nil
 		case !isTime(args[1].Type, false):
 			return nil, notTime(name, call, args, 1)
@@ -305,18 +309,22 @@ func bindDatePart(name string) func([]Operand) (*Impl, error) {
 			return nil, diag.Errorf(diag.UnsupportedSyntax, "quern cannot take several parts at once (%s with a list) in this version: write %s for each part", name, call)
 		case len(args) != 2 || !isText(args[0].Type):
 			return nil, wrongUnit(name, call, args)
-		case args[1].Type.Kind == value.KindNull:
-			return nullFor(args, value.NullType), nil
-		case !isTime(args[1].Type, true):
+		case args[1].Type.Kind != value.KindNull && !isTime(args[1].Type, true):
 			return nil, notTime(name, call, args, 1)
 		}
 		of := args[1].Type
-		// DuckDB declares a DOUBLE, and makes it a BIGINT for a unit only when it
-		// binds the call.
-		if null := nullCall(args, value.DoubleType); null != nil {
-			return null, nil
+		// Nothing says which form a NULL of no type is. Some form has each unit,
+		// and every form that has the unit gives the same type for it (D-010 in
+		// docs/duckdb-differences.md).
+		anyForm := of.Kind == value.KindNull
+		if !anyForm {
+			// DuckDB declares a DOUBLE, and makes it a BIGINT for a unit only when
+			// it binds the call.
+			if null := nullCall(args, value.DoubleType); null != nil {
+				return null, nil
+			}
 		}
-		u := newUnit(name, args[0], of, func(u unit) bool { return u.isPartOf(of.Kind) })
+		u := newUnit(name, args[0], of, func(u unit) bool { return anyForm || u.isPartOf(of.Kind) })
 		if u.err != nil {
 			return nil, u.err
 		}
@@ -324,6 +332,9 @@ func bindDatePart(name string) func([]Operand) (*Impl, error) {
 		result := value.DoubleType
 		if u.constant && !u.unit.fraction() {
 			result = value.BigIntType
+		}
+		if anyForm {
+			return nullFor(args, result), nil
 		}
 		return &Impl{Params: []value.Type{value.VarcharType, of}, Result: result, Scalar: func(args Args) (value.Value, error) {
 			vals, err := present(args)
@@ -353,8 +364,10 @@ func bindDateDiff(name string) func([]Operand) (*Impl, error) {
 		if err != nil {
 			return nil, err
 		}
-		if of.Kind == value.KindNull { // an argument is NULL, and nothing says which form (D-010)
-			return nullFor(args, value.NullType), nil
+		if of.Kind == value.KindNull {
+			// An argument is NULL, and nothing says which form this is. Every form
+			// counts in a BIGINT (D-010).
+			return nullFor(args, value.BigIntType), nil
 		}
 		if null := nullCall(args, value.BigIntType); null != nil {
 			return null, nil

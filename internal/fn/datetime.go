@@ -32,11 +32,19 @@ var wholeTimeFuncs = []*Func{
 	{
 		Name: "epoch_ms",
 		Bind: func(args []Operand) (*Impl, error) {
-			if len(args) == 1 && isNumber(args[0].Type) {
-				if kind := args[0].Type.Kind; args[0].isNull() && (kind == value.KindInteger || kind == value.KindBigInt) {
+			if len(args) == 1 {
+				switch t := args[0].Type; {
+				case t.Kind == value.KindNull && t.NullInDuckDB:
+					// The forms give two types, and DuckDB chooses for a NULL of no
+					// type the form that costs it least: that of a BIGINT, which
+					// gives a TIMESTAMP (D-010 in docs/duckdb-differences.md). It
+					// refuses any other NULL, which is a BIGINT as of a time.
+					return nullFor(args, value.TimestampType), nil
+				case args[0].isNull() && (t.Kind == value.KindInteger || t.Kind == value.KindBigInt):
 					return nullFor(args, value.TimestampType), nil // DuckDB's epoch_ms(BIGINT) of NULL
+				case isNumber(t):
+					return nil, millisToTime(args[0])
 				}
-				return nil, millisToTime(args[0])
 			}
 			return bindEpoch("epoch_ms", func(kind value.Kind, micros int64) (int64, bool) {
 				if kind == value.KindTime {
@@ -187,9 +195,6 @@ func bindStrftime(args []Operand) (*Impl, error) {
 	case of.Kind == value.KindTime:
 		return nil, diag.Errorf(diag.TypeMismatch, "strftime needs a date, and a TIME has none: time::varchar is its text, as in 09:30:00")
 	case of.Kind == value.KindNull && isText(args[format].Type), isText(of) && args[format].Type.Kind == value.KindNull:
-		if of.Kind == args[format].Type.Kind {
-			return nullFor(args, value.NullType), nil
-		}
 		return nullFor(args, value.VarcharType), nil
 	case !isTime(of, false):
 		return nil, notTime("strftime", call, args, at)
