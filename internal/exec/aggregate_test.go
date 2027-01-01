@@ -2,6 +2,8 @@ package exec
 
 import (
 	"errors"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -332,6 +334,126 @@ func TestExecute_AConstantInBlocks(t *testing.T) {
 			}
 			if got := shown(t, got.Table); got != c.want {
 				t.Errorf("%s:\n%s\nwant:\n%s", c.sql, got, c.want)
+			}
+		})
+	}
+}
+
+// Where every key of GROUP BY is a constant, DuckDB takes each block of 2,048
+// rows as one group at once, and adds a DOUBLE that reads no column as it does
+// without GROUP BY, but one row at a time with FILTER and where it keeps the keys
+// in a perfect hash table, as it does a whole number or a text of one byte
+// (compiler.constantKeys). The input and z are those of
+// TestExecute_AConstantInBlocks, and each expectation is what DuckDB 2.0.1
+// answered with one thread, for each aggregate in a query of its own: with two,
+// DuckDB adds the two halves of a block of 128 rows or more on their own (D-050
+// in docs/duckdb-differences.md).
+func TestExecute_AConstantInBlocksOverConstantKeys(t *testing.T) {
+	in := value.Table{Columns: []value.Field{{Name: "id", Type: value.BigIntType}, {Name: "g", Type: value.BigIntType}}}
+	for i := range 5000 {
+		in.Rows = append(in.Rows, []value.Value{value.BigInt(int64(i)), value.BigInt(int64(i % 3))})
+	}
+	scan := &plan.Scan{Table: "stdin", Cols: in.Columns}
+	g := &plan.Column{Index: 1, Name: "g", Typ: value.BigIntType}
+	z := lit(value.Double(625.720304108054), value.DoubleType)
+	first := cmp(g, plan.Eq, lit(0))
+	filtered := func(name string) plan.AggCall {
+		c := agg(name, z)
+		c.Filter = first
+		return c
+	}
+	// over is a query in FROM whose select list is z and k.
+	over := func(k plan.Expr) *plan.Scan {
+		cols := []value.Field{{Name: "x", Type: value.DoubleType}, {Name: "k", Type: k.Type()}}
+		return &plan.Scan{Table: "t", Cols: cols, From: &plan.Project{Input: scan, Items: []plan.Item{{Name: "x", Expr: z}, {Name: "k", Expr: k}}}}
+	}
+	x := &plan.Column{Index: 0, Name: "x", Typ: value.DoubleType}
+	k := func(t value.Type) *plan.Column { return &plan.Column{Index: 1, Name: "k", Typ: t} }
+	null, b := lit(nil), lit("b")
+	const (
+		atOnce   = "3128601.52054027"
+		eachRow  = "3128601.5205404907"
+		kept     = "1043075.746948126"
+		keptEach = "1043075.7469481685"
+	)
+	cases := []struct {
+		name, sql string
+		root      *plan.Aggregate
+		want      string
+	}{
+		{"null", "select sum(z) from stdin group by null",
+			groupsOf(scan, []plan.Expr{null}, agg("sum", z)), atOnce},
+		{"avg", "select avg(z) from stdin group by null",
+			groupsOf(scan, []plan.Expr{null}, agg("avg", z)), "625.720304108054"},
+		{"a condition that TRUE decides", "select sum(z) from stdin group by g is null or true",
+			groupsOf(scan, []plan.Expr{or(&plan.IsNull{X: g}, lit(true))}, agg("sum", z)), atOnce},
+		{"in the rows that where keeps", "select sum(z) from stdin where g = 0 group by null",
+			groupsOf(&plan.Filter{Input: scan, Cond: first}, []plan.Expr{null}, agg("sum", z)), kept},
+		{"but with filter one row at a time", "select sum(z) filter (where g = 0) from stdin group by null",
+			groupsOf(scan, []plan.Expr{null}, filtered("sum")), keptEach},
+		{"so does avg with filter", "select avg(z) filter (where g = 0) from stdin group by null",
+			groupsOf(scan, []plan.Expr{null}, filtered("avg")), "625.7203041080795"},
+		{"a text of one byte is hashed perfectly", "select sum(z) from stdin group by 'b'",
+			groupsOf(scan, []plan.Expr{b}, agg("sum", z)), eachRow},
+		{"unless a NULL is beside it", "select sum(z) from stdin group by null, 'b'",
+			groupsOf(scan, []plan.Expr{null, b}, agg("sum", z)), atOnce},
+		{"a constant column of a query in FROM", "select sum(x) from (select z as x, null as k from stdin) as t group by k",
+			groupsOf(over(null), []plan.Expr{k(value.NullType)}, agg("sum", x)), atOnce},
+		{"that is a text of one byte", "select sum(x) from (select z as x, 'b' as k from stdin) as t group by k",
+			groupsOf(over(b), []plan.Expr{k(value.VarcharType)}, agg("sum", x)), eachRow},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := Execute(&plan.Query{Root: all(c.root)}, in, nil)
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			rows := got.Table.Rows
+			if len(rows) != 1 {
+				t.Fatalf("%s: %d rows, want 1", c.sql, len(rows))
+			}
+			if got := strconv.FormatFloat(rows[0][len(rows[0])-1].Float64(), 'f', -1, 64); got != c.want {
+				t.Errorf("%s = %s, want %s", c.sql, got, c.want)
+			}
+		})
+	}
+}
+
+// Which constant keys DuckDB keeps in a perfect hash table, where it adds the
+// rows one at a time, as DuckDB 2.0.1 answered for six rows of
+// sum(0.3::double): 1.8 where it does, 1.7999999999999998 where it adds them at
+// once.
+func TestPerfectlyHashed(t *testing.T) {
+	dec := func(width uint8) value.Type { return value.DecimalOf(width, 1) }
+	cases := []struct {
+		name string
+		keys []value.Type
+		vals []value.Value
+		want bool
+	}{
+		{"an integer", []value.Type{value.IntegerType}, []value.Value{value.Integer(5)}, true},
+		{"a HUGEINT", []value.Type{value.HugeIntType}, []value.Value{value.HugeInt(0, 5)}, true},
+		{"a DECIMAL of 18 digits", []value.Type{dec(18)}, []value.Value{value.Decimal(0, 15, 1)}, true},
+		{"one of 19", []value.Type{dec(19)}, []value.Value{value.Decimal(0, 15, 1)}, false},
+		{"a date", []value.Type{value.DateType}, []value.Value{value.Date(20454)}, true},
+		{"a text of one byte", []value.Type{value.VarcharType}, []value.Value{value.Varchar("b")}, true},
+		{"of none", []value.Type{value.VarcharType}, []value.Value{value.Varchar("")}, false},
+		{"of two", []value.Type{value.VarcharType}, []value.Value{value.Varchar("é")}, false},
+		{"a NULL of an integer", []value.Type{value.IntegerType}, []value.Value{value.Null}, false},
+		{"a BOOLEAN", []value.Type{value.BooleanType}, []value.Value{value.Boolean(true)}, false},
+		{"a DOUBLE", []value.Type{value.DoubleType}, []value.Value{value.Double(2.5)}, false},
+		{"an integer beside a BOOLEAN", []value.Type{value.IntegerType, value.BooleanType}, []value.Value{value.Integer(5), value.Boolean(true)}, false},
+		{"six integers", slices.Repeat([]value.Type{value.IntegerType}, 6), slices.Repeat([]value.Value{value.Integer(5)}, 6), true},
+		{"seven", slices.Repeat([]value.Type{value.IntegerType}, 7), slices.Repeat([]value.Value{value.Integer(5)}, 7), false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			keys := make([]plan.Expr, len(c.keys))
+			for i, typ := range c.keys {
+				keys[i] = &plan.Const{Value: c.vals[i], Typ: typ}
+			}
+			if got := perfectlyHashed(keys, c.vals); got != c.want {
+				t.Errorf("perfectlyHashed = %v, want %v", got, c.want)
 			}
 		})
 	}
