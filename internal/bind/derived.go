@@ -876,9 +876,7 @@ func rebuilt(e plan.Expr, change func(plan.Expr) plan.Expr) plan.Expr {
 		out.Left, out.Right = change(e.Left), change(e.Right)
 		return &out
 	case *plan.Not:
-		out := *e
-		out.X = change(e.X)
-		return &out
+		return e.WithX(change(e.X))
 	case *plan.IsNull:
 		out := *e
 		out.X = change(e.X)

@@ -361,6 +361,11 @@ func TestCondition(t *testing.T) {
 	nullIn := func(negated bool) plan.Expr {
 		return &plan.IsNull{X: in(lit(nil), noNumber, lit("a")), Negated: negated}
 	}
+	// A NOT as the binder makes it where no side can fail when it binds the NOT:
+	// with what DuckDB makes of it (plan.Not, Split). The x of these comes into
+	// the place of a column later, as an item of a query in FROM does.
+	split := func(x plan.Expr) plan.Expr { return &plan.Not{X: x, Split: plan.SplitNot(x)} }
+	isNot := func(id string) plan.Expr { return cmp(col("id"), plan.Ne, lit(id)) }
 	const fails = "Conversion Error"
 	cases := []struct {
 		sql  string
@@ -384,6 +389,36 @@ func TestCondition(t *testing.T) {
 		{"id = 'r2' or x::bigint = 7", or(is("r2"), bigX(plan.Eq, 7)), "r1 r2"},
 		{"x::bigint = 7 or id = 'r2'", or(bigX(plan.Eq, 7), is("r2")), fails},
 		{"not (id = 'r1' and x::bigint > 1)", &plan.Not{X: and(is("r1"), bigX(plan.Gt, 1))}, fails},
+
+		// The NOT of an AND is the OR of the NOTs, which stops at the first that is
+		// true, and the NOT of an OR is the AND of them, whose sides are filters of
+		// their own. Where DuckDB leaves the NOT as it is, as in the line above, and
+		// where its value is wanted, every side is computed.
+		{"not (id <> 'r2' and x > 1), x being x::bigint", split(and(isNot("r2"), bigX(plan.Gt, 1))), "r2"},
+		{"not (x > 1 and id <> 'r2')", split(and(bigX(plan.Gt, 1), isNot("r2"))), fails},
+		{"not (id = 'r2' or x > 7)", split(or(is("r2"), bigX(plan.Gt, 7))), "r1 r4"},
+		{"not (x > 7 or id = 'r2')", split(or(bigX(plan.Gt, 7), is("r2"))), "r1 r4"},
+		{"not (id <> 'r2' and x > 1) or id = 'r1'", or(split(and(isNot("r2"), bigX(plan.Gt, 1))), is("r1")), "r1 r2"},
+		{"id = 'r1' or not (id <> 'r2' and x > 1)", or(is("r1"), split(and(isNot("r2"), bigX(plan.Gt, 1)))), "r1 r2"},
+		{"not (id = 'r2' or x > 7) and b", and(split(or(is("r2"), bigX(plan.Gt, 7))), col("b")), "r1 r4"},
+		{"not (id <> 'r2' and (x > 1 or b))", split(and(isNot("r2"), or(bigX(plan.Gt, 1), col("b")))), "r2"},
+		{"not (id <> 'r2' and not (x <= 1 and b))", split(and(isNot("r2"), split(and(bigX(plan.Le, 1), col("b"))))), "r2"},
+		{"not not (id = 'r2' or x > 7)", split(split(or(is("r2"), bigX(plan.Gt, 7)))), "r2"},
+		{"(not (id <> 'r2' and x > 1)) is true", &plan.IsBool{X: split(and(isNot("r2"), bigX(plan.Gt, 1))), Value: true}, fails},
+		{"not (id <> 'r2' and n in (2, x))", split(and(isNot("r2"), in(col("n"), lit(2), xBig))), "r1 r2 r4"},
+		{"not (id = 'r9' or n in (2, x))", split(or(is("r9"), in(col("n"), lit(2), xBig))), fails},
+		{"not (id <> 'r2' and false)", split(and(isNot("r2"), lit(false))), "r1 r2 r3 r4"},
+		{"not (id = 'r2' or true) and x > 1", and(split(or(is("r2"), lit(true))), bigX(plan.Gt, 1)), ""},
+		// In an OR with a part that reads no column and has no value, the NOT is
+		// computed as it is written.
+		{"not (id <> 'r2' and x > 1) or 'no'::bigint > 1", or(split(and(isNot("r2"), bigX(plan.Gt, 1))), cmp(cast(lit("no"), value.BigIntType), plan.Gt, lit(1))), fails},
+		{"not (id <> 'r2' and x > 1) or '7'::bigint > 8", or(split(and(isNot("r2"), bigX(plan.Gt, 1))), cmp(cast(lit("7"), value.BigIntType), plan.Gt, lit(8))), "r2"},
+		{"not (id <> 'r2' and x > 1) and 'no'::bigint > 1", and(split(and(isNot("r2"), bigX(plan.Gt, 1))), cmp(cast(lit("no"), value.BigIntType), plan.Gt, lit(1))), fails},
+		// What came into the place of a column below such a NOT is one value, also
+		// where it is an AND: c being id = 'r1' and x > 1.
+		{"not (id = 'r9' or c)", &plan.Not{X: or(is("r9"), and(is("r1"), bigX(plan.Gt, 1))),
+			Split: and(&plan.Not{X: is("r9")}, &plan.Not{X: and(is("r1"), bigX(plan.Gt, 1))})}, fails},
+		{"not (id = 'r9' or (id = 'r1' and x > 1))", split(or(is("r9"), and(is("r1"), bigX(plan.Gt, 1)))), "r2 r3 r4"},
 
 		// A side that reads no column decides an OR that it makes true and an AND that
 		// it makes false. The other side is not computed.

@@ -38,6 +38,10 @@ type compiler struct {
 	// that the binder gave the sides (bind's having), as in DuckDB: an error in a
 	// side after it does not count, and one in a side before it does.
 	ordered bool
+	// asWritten says that the condition is in a side of a filter with a part
+	// that reads no column and has no value. A NOT there is computed as the
+	// query writes it, and not as what DuckDB makes of it (part).
+	asWritten bool
 	// frames are the lambdas around the expression being compiled, the innermost
 	// last (each).
 	frames []*frame
@@ -1184,6 +1188,16 @@ func (c compiler) reduced(e plan.Expr) (evaluator, error) {
 //     order of the sides here.
 //   - An IN without NOT stops at the first entry that equals X, where DuckDB
 //     does (lazyIn).
+//   - The NOT of an AND or an OR is the OR or the AND that DuckDB makes of it,
+//     where it makes one (plan.Not, Split): `not (a and b)` stops at `not a`
+//     where that is true, and each side of `not (a or b)` is a side of an AND.
+//     What the NOT was written over is one value there, with every part computed.
+//     Not in an OR with a part that reads no column and has no value, as a
+//     function of constants that fails: DuckDB leaves such a side above the
+//     select list of a query in FROM, and computes there each item that the
+//     side reads, in each row. quern has those items in the side, and computes
+//     the NOT whole, with those that it reads (bind's canFail has what is left
+//     of that).
 func (c compiler) condition(e plan.Expr) (evaluator, error) { return c.part(c.reduce(e), split) }
 
 // place is where a part of a condition stands. It decides whether an IN stops at
@@ -1243,8 +1257,18 @@ func (c compiler) part(e plan.Expr, at place) (evaluator, error) {
 		return c.in(e, lazyIn(e, at))
 	case *plan.Logic:
 		logic = e
+	case *plan.Not:
+		if e.Split == nil || c.asWritten {
+			return c.compile(e)
+		}
+		// The AND or the OR that DuckDB makes of the NOT stands where the NOT
+		// stands.
+		return c.part(c.reduce(e.Split), at)
 	default:
 		return c.compile(e)
+	}
+	if at == split && logic.Op == plan.Or && !c.asWritten && hasSplit(logic) {
+		c.asWritten = !c.folds(logic)
 	}
 	leftAt, rightAt := first, later
 	switch {
@@ -1284,6 +1308,19 @@ func (c compiler) part(e plan.Expr, at place) (evaluator, error) {
 		}, nil
 	}
 	return eitherFalse(left, right), nil
+}
+
+// hasSplit reports whether e has a NOT of which DuckDB makes an AND or an OR
+// (plan.Not, Split), in a place where it is a condition: a side of the ANDs and
+// ORs of e.
+func hasSplit(e plan.Expr) bool {
+	switch e := e.(type) {
+	case *plan.Logic:
+		return hasSplit(e.Left) || hasSplit(e.Right)
+	case *plan.Not:
+		return e.Split != nil
+	}
+	return false
 }
 
 // eitherFalse is the AND of two sides of a condition, of which an error counts

@@ -493,9 +493,121 @@ type Logic struct {
 }
 
 // Not is `NOT X`.
+//
+// Split is what DuckDB 2.0.1 makes of the NOT before it runs the query, or nil
+// where it leaves the NOT as it is written. It writes the NOT of an AND as the OR
+// of the NOTs of its sides, and the NOT of an OR as the AND of them
+// (NotConjunctionSimplificationRule in
+// src/optimizer/rule/not_conjunction_simplification.cpp), unless a side can fail,
+// and it does so again for a side that is an AND, an OR or such a NOT itself. So
+// Split is an AND or an OR, whose sides are such ANDs and ORs again, down to the
+// expressions that the NOT was written over: each of those is below a NOT, once
+// where the NOTs around it make it false for true, and twice where they do not,
+// which says that it is one value there.
+//
+// DuckDB writes the NOT that way before it takes a condition into a query in
+// FROM, so what decides is the NOT as its own query has it: an item of the list
+// of that query, which comes into the place of a column later, is one value
+// below the NOT, also where it is an AND or an OR itself. Split keeps that: it
+// is made once, where the NOT is bound (SplitNot), and follows X from then on
+// (WithX).
+//
+// The two are the same value for every row. They differ in what is computed
+// where the NOT is a condition of a filter: an OR there stops at the first side
+// that is true, and each side of an AND is a filter of its own. Where the value
+// of the NOT is wanted, X is computed, whole.
 type Not struct {
-	Span diag.Span
-	X    Expr
+	Span  diag.Span
+	X     Expr
+	Split Expr
+}
+
+// SplitNot returns what DuckDB makes of NOT x (Not.Split), for an x that is an
+// AND, an OR, or a NOT with a Split of its own, and nil for any other x. x is as
+// its query wrote it: every AND and OR in it, down to the first expression that
+// is neither, is one that DuckDB writes the NOT into. Whether DuckDB does so at
+// all, which it does not where a side can fail, is for the caller to say.
+func SplitNot(x Expr) Expr {
+	switch x := x.(type) {
+	case *Logic:
+		return split(x, true)
+	case *Not:
+		if x.Split != nil {
+			return split(x, true)
+		}
+	}
+	return nil
+}
+
+// split returns x below an odd number of NOTs (not) or an even one, with those
+// NOTs written into its ANDs and ORs.
+func split(x Expr, not bool) Expr {
+	switch x := x.(type) {
+	case *Logic:
+		return &Logic{Span: x.Span, Op: below(x.Op, not), Left: split(x.Left, not), Right: split(x.Right, not)}
+	case *Not:
+		if x.Split != nil {
+			return split(x.X, !not)
+		}
+	}
+	return oneValue(x, not)
+}
+
+// below returns what op is below an odd number of NOTs (not) that are written
+// into it, or an even one: the other of AND and OR, or op.
+func below(op LogicOp, not bool) LogicOp {
+	if not {
+		return And + Or - op
+	}
+	return op
+}
+
+// oneValue returns x below one NOT (not) or two. Two are there to say that x is
+// one value, also after an AND or an OR has come into its place.
+func oneValue(x Expr, not bool) Expr {
+	out := &Not{Span: x.Pos(), X: x}
+	if not {
+		return out
+	}
+	return &Not{Span: x.Pos(), X: out}
+}
+
+// WithX returns e with x in the place of X. Split follows: x has the ANDs, ORs
+// and NOTs that X has, and other expressions below them, as it does after an
+// item of a select list has come into the place of a column. A Split that x
+// does not fit is left out, and the NOT is then computed as it is written.
+func (e *Not) WithX(x Expr) *Not {
+	out := *e
+	out.X = x
+	if e.Split != nil && x != e.X {
+		out.Split = resplit(e.Split, x, true)
+	}
+	return &out
+}
+
+// resplit returns the Split that was is, for x in the place of the expression
+// that was was made of. not says that x is below an odd number of NOTs there.
+// was says how far down the NOTs are written into x, and x what they make of
+// it. It is nil where x is not built as that expression was.
+func resplit(was, x Expr, not bool) Expr {
+	logic, ok := was.(*Logic)
+	if !ok {
+		return oneValue(x, not)
+	}
+	switch x := x.(type) {
+	case *Logic:
+		if below(x.Op, not) != logic.Op {
+			return nil
+		}
+		left, right := resplit(logic.Left, x.Left, not), resplit(logic.Right, x.Right, not)
+		if left == nil || right == nil {
+			return nil
+		}
+		return &Logic{Span: x.Span, Op: logic.Op, Left: left, Right: right}
+	case *Not:
+		return resplit(was, x.X, !not)
+	}
+	return nil
 }
 
 // IsNull is `X IS NULL`, or `X IS NOT NULL` when Negated is set.

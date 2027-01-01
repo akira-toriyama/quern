@@ -8547,5 +8547,510 @@
     "input": "parity/inputs/marks.json",
     "sql": "select coalesce(id, n) as c from (select id, try_cast(marks[1] as int) as n from stdin) as a",
     "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-over-a-query-in-from-stops-at-the-first-side-that-is-false",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id < 0 and n > 0) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-over-a-query-in-from-computes-an-item-in-its-first-side",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (n > 0 and id < 0) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-and-over-a-query-in-from-computes-an-item-after-a-side-that-is-true",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id > 0 and n > 0) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-and-over-a-query-in-from-computes-an-item-in-the-rows-that-need-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id <> 2 and n > 0) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-of-three-over-a-query-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id > 0 and id < 0 and n > 0) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-with-an-or-in-it-over-a-query-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id < 0 and (n > 0 or n < 0)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-or-of-ands-over-a-query-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n, v::int as w from stdin) as a where not ((id < 0 and n > 100) or (id < 0 and w > 100)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-of-ors-over-a-query-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n, v::int as w from stdin) as a where not ((id = 2 or n > 100) and (id = 2 or w > 100)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-of-ors-over-a-query-in-from-computes-an-item-after-a-side-that-is-false",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n, v::int as w from stdin) as a where not ((id <> 2 or n > 100) and (id <> 2 or w > 100)) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-and-is-a-side-of-an-or-over-a-query-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id < 0 and n > 0) or id = 9 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-is-the-later-side-of-an-or-over-a-query-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id = 9 or not (id < 0 and n > 0) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-beside-another-side-over-a-query-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 0 and not (id < 0 and n > 0) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-beside-a-side-that-can-fail-over-a-query-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id < 0 and n > 0) and id::varchar::int > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-over-a-query-that-only-selects-from-a-query",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, n from (select id, marks[1]::int as n from stdin) as a) as t where not (id < 0 and n > 0) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-in-a-query-between",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, n from (select id, marks[1]::int as n from stdin) as a where not (id < 0 and n > 0)) as t order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-over-a-query-of-with",
+    "input": "parity/inputs/marks.json",
+    "sql": "with a as (select id, marks[1]::int as n from stdin) select id from a where not (id < 0 and n > 0) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-over-a-query-in-from-below-a-limit",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id < 0 and n > 0) limit 2",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-over-a-query-in-from-below-group-by",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id, count(*) as c from (select id, marks[1]::int as n from stdin) as a where not (id < 0 and n > 0) group by id order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-with-is-not-null-over-a-query-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id < 0 and n is not null) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-with-in-over-a-query-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id < 0 and n in (1, 2)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-with-is-true-over-a-query-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id < 0 and (n > 0) is true) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-below-is-true-is-computed-whole",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id < 0 and n > 0) is true order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-and-below-coalesce-is-computed-whole",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where coalesce(not (id < 0 and n > 0), false) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-and-in-a-comparison-is-computed-whole",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where (not (id < 0 and n > 0)) = true order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-and-in-the-select-list-is-computed-whole",
+    "input": "parity/inputs/marks.json",
+    "sql": "select not (id < 0 and n > 0) as c from (select id, marks[1]::int as n from stdin) as a",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-and-with-a-side-that-can-fail-is-computed-whole",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id < 0 and n::varchar::int > 0) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-and-with-a-cast-in-it-is-computed-whole",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from stdin where not (id < 0 and v::int > 0) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-and-with-try-cast-in-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from stdin where not (id < 0 and try_cast(v as int) > 0) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-with-any-in-it-is-computed-whole",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n, tags from stdin) as a where not (id < 0 and n > 0 and 'zz' = any(tags)) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-and-with-exists-in-it-is-computed-whole",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n, tags from stdin) as a where not (id < 0 and n > 0 and exists (select 1 from unnest(a.tags) as u(t) where t = 'zz')) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-and-around-the-cast-of-a-query-inside",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where not (id < 0 and x > 0) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-around-the-cast-of-a-query-inside-in-its-first-side",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, cast((select e from unnest(marks) as s(e) limit 1) as int) as x from stdin) as a where not (x > 0 and id < 0) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-a-not-of-an-or-over-a-query-in-from-is-the-or",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (not (id > 0 or n > 0)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-a-not-of-an-or-over-a-query-in-from-computes-an-item-in-its-first-side",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (not (n > 0 or id > 0)) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-not-in-the-not-of-an-and-over-a-query-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id > 0 and not (id > 0 or n > 0)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-not-in-the-not-of-an-and-over-a-query-in-from-computes-an-item-in-its-first-side",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id > 0 and not (n > 0 or id > 0)) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-or-over-a-query-in-from-drops-a-row-by-the-side-that-cannot-fail",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id = 2 or n > 0) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-or-over-a-query-in-from-drops-a-row-by-the-side-that-cannot-fail-also-where-it-is-written-last",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (n > 0 or id > 0) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-or-over-a-query-in-from-computes-an-item-in-the-rows-that-the-other-side-keeps",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id <> 2 or n > 0) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-or-of-three-over-a-query-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id = 2 or id = 9 or n > 100) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-or-beside-a-side-that-can-fail-over-a-query-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id = 2 or n > 100) and n::varchar::int > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "two-nots-of-an-or-over-a-query-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n, v::int as w from stdin) as a where not (id = 2 or n > 100) and not (id = 2 or w > 100) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-or-over-a-query-with-order-by",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v::int as w from stdin order by id) as a where not (id = 2 or w > 100) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-or-over-a-query-with-group-by",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, max(marks[1]::int) as m from stdin group by id) as t where not (id = 2 or m > 100) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-or-over-a-query-with-distinct",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select distinct id, v::int as w from stdin) as a where not (id = 2 or w > 100) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-over-a-query-with-distinct-computes-each-item",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select distinct id, v::int as w from stdin) as a where not (id < 0 and w > 100) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-or-over-a-query-with-an-unnest-in-its-list",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id, t from (select id, unnest(tags) as t from stdin where v::int > 0) as a where not (id = 2 or t = 'zz') order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-or-over-a-query-of-with",
+    "input": "parity/inputs/marks.json",
+    "sql": "with a as (select id, marks[1]::int as n from stdin) select id from a where not (id = 2 or n > 0) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-or-with-a-cast-in-it-is-computed-whole",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from stdin where not (id = 2 or v::int > 0) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-is-an-and-is-one-value-below-the-not-of-an-or",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, (id < 0 and marks[1]::int > 0) as c, id > 100 as d from stdin) as a where not (c or d) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-is-an-and-is-a-condition-where-it-is-a-side-of-an-or",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, (id < 0 and marks[1]::int > 0) as c, id > 100 as d from stdin) as a where c or d order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-is-an-or-is-one-value-below-a-not",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, (id > 0 or marks[1]::int > 0) as c, id > 100 as d from stdin) as a where not (not c) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-is-the-not-of-an-or-is-the-and-where-it-is-the-condition",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, not (id > 0 or n > 0) as c from (select id, marks[1]::int as n from stdin) as i) as a where c order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-is-the-not-of-an-or-is-one-value-below-a-not",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, not (id > 0 or n > 0) as c from (select id, marks[1]::int as n from stdin) as i) as a where not c order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-is-the-not-of-an-and-is-the-or-where-it-is-the-condition",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, not (id < 0 and n > 0) as c from (select id, marks[1]::int as n from stdin) as i) as a where c order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-is-the-not-of-an-and-is-the-or-where-it-is-a-side-of-an-and",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, not (id < 0 and n > 0) as c from (select id, marks[1]::int as n from stdin) as i) as a where c and id > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-is-the-not-of-an-and-is-one-value-below-two-nots",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, not (id < 0 and n > 0) as c from (select id, marks[1]::int as n from stdin) as i) as a where not (not c) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-item-that-is-the-not-of-an-and-is-the-or-below-a-not-in-the-not-of-an-and",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, not (id < 0 and n > 0) as c from (select id, marks[1]::int as n from stdin) as i) as a where not (id > 9 and not c) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-item-that-is-the-not-of-an-and-is-one-value-below-is-true",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, not (id < 0 and n > 0) as c from (select id, marks[1]::int as n from stdin) as i) as a where c is true order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-or-of-having-with-the-not-of-an-or-drops-a-row-by-its-keys-before-group-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select zone, count(port::int) as c from stdin group by zone having zone = 'x' or not (zone <> 'al' or count(*) > 5) order by zone",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-with-the-not-of-an-or-beside-an-aggregate-drops-a-row-by-its-keys-before-group-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select zone, count(port::int) as c from stdin group by zone having zone = 'x' or not (zone = 'zz' or count(*) > 5) and count(*) > 0 order by zone",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-of-ors-in-having-drops-a-row-by-its-keys-before-group-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select zone, count(port::int) as c from stdin group by zone having not ((zone <> 'al' or count(*) > 100) and (zone <> 'x' or count(*) > 200)) order by zone",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-of-ors-in-having-drops-no-row-that-a-side-keeps-by-its-keys",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select zone, count(port::int) as c from stdin group by zone having not ((zone = 'zz' or count(*) > 100) and (zone = 'q' or count(*) > 200)) order by zone",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-a-not-of-an-or-in-having-drops-a-row-by-its-keys-before-group-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select zone, count(port::int) as c from stdin group by zone having not (not (zone = 'x' or zone = 'al' and count(*) > 0)) order by zone",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-in-having-with-a-side-without-a-key-drops-no-row-before-group-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select zone, count(port::int) as c from stdin group by zone having not (zone <> 'al' and count(*) > 0) order by zone",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-and-of-ors-in-having-over-a-query-in-from",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select z, count(p) as c from (select zone as z, port::int as p from stdin order by id) as t group by z having not ((z <> 'al' or count(*) > 100) and (z <> 'x' or count(*) > 200)) order by z",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-or-with-a-constant-that-does-not-convert-is-computed-whole",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from stdin where not (id > 0 or id > 'zz'::int) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-or-with-a-constant-that-converts",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from stdin where not (id > 0 or id > '5'::int) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-with-a-constant-that-converts-over-a-query-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id < 0 and n > '5'::int) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-with-a-constant-that-does-not-convert-over-a-query-in-from-is-computed-whole",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id < 0 and n > 'zz'::int) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-or-beside-a-side-with-a-constant-that-does-not-convert",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id > 0 or n > 0) and 'zz'::int is null order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-and-in-an-or-with-a-constant-that-does-not-convert-computes-each-item",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id < 0 and n > 0) or 'zz'::int is null order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-and-in-an-or-with-a-function-of-constants-that-fails-computes-each-item",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id < 0 and n > 0) or strptime('zz', '%Y') is null order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-and-in-an-or-with-a-function-of-constants-that-has-a-value",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id < 0 and n > 0) or strptime('2026', '%Y') is null order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-with-a-constant-that-does-not-convert-stays-above-the-list-which-computes-each-item",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 0 or n > 0 or 'zz'::int is null order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-or-whose-later-side-compares-with-a-constant-that-does-not-convert-stays-above-the-list",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 0 or n > 'zz'::int order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "coalesce-with-a-constant-that-does-not-convert-stays-above-the-list-which-computes-each-item",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where coalesce(id > 0, n > 'zz'::int) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-or-with-a-constant-that-does-not-convert-computes-no-item-in-a-row-that-another-side-drops-below-the-list",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id <> 2 and (id > 0 or n > 0 or 'zz'::int is null) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-with-a-constant-that-does-not-convert-is-computed-in-no-row-where-another-side-drops-every-row",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 100 and n > 'zz'::int order by id",
+    "expect": "same"
   }
 ]

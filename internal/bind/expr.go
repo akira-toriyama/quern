@@ -64,7 +64,17 @@ func (b *binder) operand(e ast.Expr) (plan.Expr, error) {
 			if err != nil {
 				return nil, err
 			}
-			return &plan.Not{Span: e.Span, X: x}, nil
+			not := &plan.Not{Span: e.Span, X: x}
+			if !b.failsAsWritten(x) {
+				// DuckDB writes the NOT into an AND or an OR below it, but for one
+				// with a side that can fail. Whether one can is asked of x as
+				// this query has it, before an item of a query in FROM comes into
+				// the place of a column, as DuckDB asks it. A part that reads no
+				// column and has no value is one that can: what is made of the
+				// NOT here is used before the executor knows of such a part.
+				not.Split = plan.SplitNot(x)
+			}
+			return not, nil
 		}
 		if n, _ := number(e); n != nil {
 			return literal(e)

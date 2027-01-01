@@ -137,12 +137,24 @@ func (lv *level) listed(list *plan.Project) []bool {
 	}
 	var see func(e plan.Expr) plan.Expr
 	see = func(e plan.Expr) plan.Expr {
-		switch col, ok := e.(*plan.Column); {
-		case through[e]:
-		case !ok:
+		if through[e] {
+			return e
+		}
+		switch x := e.(type) {
+		case *plan.Column:
+			if x.Index < len(out) {
+				out[x.Index] = true
+			}
+		case *plan.Not:
+			// What DuckDB makes of the NOT reads the same columns, and has the
+			// sides that go through the list (sidesOfAnd).
+			if x.Split != nil {
+				see(x.Split)
+				break
+			}
 			rebuilt(e, see)
-		case col.Index < len(out):
-			out[col.Index] = true
+		default:
+			rebuilt(e, see)
 		}
 		return e
 	}
