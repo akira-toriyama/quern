@@ -193,6 +193,9 @@ func TestParse_Trees(t *testing.T) {
 		{"not binds looser than =", "from stdin where not a = b and c", "select * | from stdin | where (and (not (= a b)) c)"},
 		{"not not", "from stdin where not not a", "select * | from stdin | where (not (not a))"},
 		{"not in front of not null", "from stdin where not not null", "select * | from stdin | where (not (not null))"},
+		// DuckDB reads these as calls too, and has no such function.
+		{"not in front of a call of isnull", "from stdin where not isnull(a)", "select * | from stdin | where (not (call isnull a))"},
+		{"distinct and any in front of a call of notnull", "select count(distinct notnull(a)) from stdin where b = any notnull(c)", "select (call count distinct (call notnull a)) | from stdin | where (=any b (call notnull c))"},
 		{"not after =", "from stdin where a = not b = c and d", "select * | from stdin | where (and (= a (not (= b c))) d)"},
 
 		{"in", "from stdin where a in (1, 'x', b) and c not in (null)", "select * | from stdin | where (and (in a 1 'x' b) (not-in c null))"},

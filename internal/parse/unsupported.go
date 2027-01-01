@@ -550,6 +550,10 @@ func (p *parser) goesOn(n int) bool {
 		return after.kind == tokWord && notBefore[strings.ToLower(after.text)]
 	case word == "at":
 		return p.peekAt(n + 1).is("time")
+	case word == "isnull" || word == "notnull":
+		// Before a ( it calls a function of that name, as DuckDB reads `not
+		// isnull(n)`, which has no such function.
+		return !p.peekAt(n + 1).isOp("(")
 	}
 	return continuesExpr[word] || word == "escape"
 }
