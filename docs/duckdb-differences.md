@@ -62,7 +62,7 @@ A different result is a **change**. Look at those first.
 | [D-041](#d-041-an-alias-of-a-condition-with-any-can-be-used-again) | An alias of a condition with `any` can be used again | add | you write `'x' = any(tags) as hit, not hit as miss` |
 | [D-042](#d-042-avg-of-a-decimal-does-not-depend-on-group-by) | `avg` of a `DECIMAL` does not depend on `GROUP BY` | change | you calculate with a number such as `0.1` inside `avg` |
 | [D-043](#d-043-the-json-functions-read-a-list-that-mixes-types-and-has-a-null) | The JSON functions read a list that mixes types and has a null | add | a list is `[1,"a",null]` |
-| [D-044](#d-044-a-comparison-with-a-written-null-is-an-error) | `=`, `<>` and `not in` with a written `NULL` are errors | stop | you write `lane = null` for `lane is null` |
+| [D-044](#d-044-a-comparison-with-a-written-null-is-an-error) | `=`, `<>` and `not in` with a written `NULL`, and `in` with it alone, are errors | stop | you write `lane = null` or `lane in (null)` for `lane is null` |
 | [D-045](#d-045-a-backslash-before-a-wildcard-needs-escape) | A `\` before `_` or `%` in a pattern needs `ESCAPE` | stop | you write `title like 'a\_b'` |
 | [D-046](#d-046-a-column-name-in-single-quotes-is-an-error) | A column name in single quotes is an error in a condition | stop | you write `'lane' = 'ready'` |
 | [D-047](#d-047-a-date-is-not-looked-for-among-values-that-mix-types) | A date or a time is not looked for among values that mix types | stop | you write `due = any(marks)`, and `marks` holds `["2026-12-16",1]` |
@@ -1213,7 +1213,7 @@ quern   error sql-syntax
   ([D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side)). Beside a text in the query, the hint puts
   the text in parentheses, and `contains('ready', lane)` is the search. Beside any other text, `title = 'web'`
   compares the whole value, and `contains(title, 'web')` is the search.
-- The word `NULL` runs after `in` as in DuckDB, and stops after `not in`, as it does in parentheses
+- The word `NULL` after `in` and `not in` stops, as it does in parentheses
   ([D-044](#d-044-a-comparison-with-a-written-null-is-an-error)).
 
 ```text
@@ -1495,14 +1495,18 @@ quern   [{"id":1,"t":"1"},{"id":2,"t":"2"}]
 ## D-044 A comparison with a written `NULL` is an error
 
 - Kind: stop
-- Date: 2026-12-24, and 2027-01-01 for `not in null` without parentheses
+- Date: 2026-12-24, and 2027-01-01 for `not in null` without parentheses and for `in` with `NULL` alone
 - Reason: a comparison with NULL is NULL, so `lane = null` keeps no row, and neither does `lane not in ('done', null)`.
-  The result looks like "nothing found". The parentheses do not change that: `lane not in null` keeps no row either.
-- It covers `=`, `==`, `<>` and `!=` with the word `NULL` on either side, and `not in` with it in the list or in place
-  of the list, as in `lane not in (null)` and `lane not in null`, wherever they stand: beside an `or`, and as a value in
-  the select list, where DuckDB prints NULL in every row. Both forms of `not in` stop with the same message and hint.
-- `in ('done', null)`, `in null`, `is distinct from null` and `<` with `NULL` run as in DuckDB. So does a comparison in
-  which the NULL comes from the input, as in `lane not in closed` for a column that is null in every row.
+  The result looks like "nothing found". `lane in (null)` is `lane = null`, and keeps no row either. The parentheses do
+  not change that: `lane not in null` and `lane in null` keep no row.
+- It covers `=`, `==`, `<>` and `!=` with the word `NULL` on either side; `not in` with it in the list or in place of
+  the list, as in `lane not in (null)` and `lane not in null`; and `in` whose list is the word alone, as in
+  `lane in (null)`, `lane in (null, null)` and `lane in null`. They stop wherever they stand: beside an `or`, and as a
+  value in the select list, where DuckDB prints NULL in every row. Both forms of `in` and of `not in` stop with the same
+  message, and the hint of `in` is `lane is null`, as that of `lane = null`.
+- `in ('done', null)`, `is distinct from null` and `<` with `NULL` run as in DuckDB: `in` finds the other values. So
+  does a comparison in which the NULL comes from the input, as in `lane not in closed` and `lane in (closed)` for a
+  column that is null in every row, or from a cast, as in `lane = null::varchar` and `lane in (null::varchar)`.
 
 ```text
 input   [{"id":"a","lane":"done"},{"id":"b","lane":null},{"id":"c","lane":"ready"}]
@@ -1513,6 +1517,9 @@ query   select id from stdin where lane not in ('done', null)
 DuckDB  []
 quern   error sql-syntax
 query   select id from stdin where lane not in null
+DuckDB  []
+quern   error sql-syntax
+query   select id from stdin where lane in (null)
 DuckDB  []
 quern   error sql-syntax
 ```

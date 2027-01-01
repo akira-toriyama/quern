@@ -1323,7 +1323,7 @@ func (g *maker) spoil(c *Case) {
 		}},
 		{1, 3, "a written NULL", func(g *maker) (mistake, bool) {
 			o, ok := g.find(func(operand) bool { return true })
-			form := oneOf(g.r, []string{"{0} = null", "{0} != null", "null <> {0}", "{0} not in (null)"})
+			form := oneOf(g.r, []string{"{0} = null", "{0} != null", "null <> {0}", "{0} not in (null)", "{0} in (null)"})
 			return mistake{op(comparisonLevel, scalar(kBool), form, []int{memberLevel}, o.node), "sql-syntax", "D-044"}, ok
 		}},
 		{1, 2, "a backslash without ESCAPE", func(g *maker) (mistake, bool) {

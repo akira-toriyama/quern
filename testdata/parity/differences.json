@@ -2009,9 +2009,37 @@
     "error": "sql-syntax"
   },
   {
+    "name": "in-only-a-null",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id from stdin where lane in (null)",
+    "expect": "differs: D-044",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "in-only-nulls-in-a-value",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id, lane in (null, null) as free from stdin",
+    "expect": "differs: D-044",
+    "error": "sql-syntax"
+  },
+  {
     "name": "in-a-null-without-parentheses",
     "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
     "sql": "select id, lane in null as free from stdin where id = 'a' or not lane in null",
+    "expect": "differs: D-044",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "in-null-without-parentheses",
+    "input": [{"id": 1, "n": 2, "due": "2026-12-20", "done": true, "meta": {"owner": "kim"}, "labels": ["web"]}, {"id": 2, "n": 5, "due": "2026-12-28", "done": false, "meta": {"owner": "bo"}, "labels": []}],
+    "sql": "select id, n in null as a, not n in null as b, 'web' in null as c from stdin",
+    "expect": "differs: D-044",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "in-a-cast-null",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id, lane in (null::varchar) as free from stdin where id = 'a' or lane in (cast(null as varchar))",
     "expect": "same"
   },
   {

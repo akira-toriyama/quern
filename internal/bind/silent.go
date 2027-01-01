@@ -2,7 +2,6 @@ package bind
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/quern/internal/ast"
@@ -19,7 +18,7 @@ import (
 //
 //   - D-020: a quoted value that the type of the other side changes: n > '2.5',
 //     or t = '2026-12-16T10:00:00Z' for times without an offset.
-//   - D-044: a comparison with a written NULL: n = null.
+//   - D-044: a comparison with a written NULL: n = null, or n in (null).
 //   - D-045: \_ and \% in a pattern without ESCAPE.
 //   - D-046: the name of a column in single quotes: 'lane' = 'ready'.
 //   - D-047: a date or a time that is looked for in a list that mixes types, or a
@@ -130,24 +129,31 @@ func (b *binder) withNull(e *ast.Binary) error {
 		WithHint(rewrite(b.sql, e.Span, instead))
 }
 
-// notInNull is the error of D-044 for `x NOT IN list` at span with a written
-// NULL in list, or nil. list is the values in parentheses, as in
-// n not in ('done', null), or the one value in place of them, as in
-// n not in null: the parentheses do not change that no row is kept. IN is
-// fine: it finds the other entries, and n in null runs as n in (null) does.
-func (b *binder) notInNull(span diag.Span, x ast.Expr, list ...ast.Expr) error {
-	if !slices.ContainsFunc(list, writtenNull) {
-		return nil
-	}
+// inNull is the error of D-044 for `x IN list` at span, or `x NOT IN list` if
+// not is set, with a written NULL in list, or nil. list is the values in
+// parentheses, as in n not in ('done', null), or the one value in place of
+// them, as in n not in null: the parentheses do not change that no row is kept.
+// NOT IN stops at any written NULL in list. IN stops only where every entry is
+// one, as in n in (null), which is n = null: beside another value, as in
+// n in ('done', null), it finds that value.
+func (b *binder) inNull(span diag.Span, not bool, x ast.Expr, list ...ast.Expr) error {
 	var rest []string
 	for _, entry := range list {
 		if !writtenNull(entry) {
 			rest = append(rest, textOf(b.sql, entry.Pos()))
 		}
 	}
-	instead, do := b.operandText(x)+" not in ("+strings.Join(rest, ", ")+")", "leave out the NULL"
-	if rest == nil {
+	if len(rest) == len(list) || !not && rest != nil {
+		return nil
+	}
+	var instead, do string
+	switch {
+	case rest != nil:
+		instead, do = b.operandText(x)+" not in ("+strings.Join(rest, ", ")+")", "leave out the NULL"
+	case not:
 		instead, do = b.operandText(x)+" is not null", "IS NOT NULL finds the rows with a value"
+	default:
+		instead, do = b.operandText(x)+" is null", "IS NULL finds the rows without a value"
 	}
 	return diag.Errorf(diag.SQLSyntax, "%s is never true, because a comparison with NULL gives NULL: %s", textOf(b.sql, span), do).
 		At(span).
