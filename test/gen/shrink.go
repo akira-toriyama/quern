@@ -61,8 +61,35 @@ func sameProblem(a, b Verdict) bool {
 // largest step first. Each is a case that New could have made.
 func smaller(c *Case) []*Case {
 	return slices.DeleteFunc(candidates(c), func(d *Case) bool {
-		return c.bad != nil && !d.query.has(c.bad) || d.query.unsettled()
+		return c.bad != nil && !d.query.has(c.bad) || d.query.unsettled() || d.query.foldsUnordered()
 	})
+}
+
+// foldsUnordered reports that q has an unnest in FROM and a list or a string_agg
+// without DISTINCT and without ORDER BY, which New does not make (modify): DuckDB
+// can make the rows of FROM in another order than quern, and such a case only
+// shows that order (D-007). A query inside an expression, over a list of the row,
+// is not asked.
+func (q *query) foldsUnordered() bool {
+	if len(q.from) == 0 {
+		return false
+	}
+	var unordered func(n *node) bool
+	unordered = func(n *node) bool {
+		switch {
+		case n == nil || n.subquery != nil:
+			return false
+		case n.folds && n.call != nil && (n.call.name == "list" || n.call.name == "string_agg"):
+			return !n.call.distinct && len(n.call.order) == 0
+		}
+		return slices.ContainsFunc(n.kids, unordered)
+	}
+	found := false
+	q.own(func(n *node) bool {
+		found = found || unordered(n)
+		return false
+	})
+	return found
 }
 
 func (q *query) has(part *node) bool {
