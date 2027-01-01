@@ -112,8 +112,8 @@ trouble in tests or in use (2026-12-18):
 
 - A comparison between a string and a number converts one of them: `n = ' 2.0 '` finds the number 2. A text that the
   conversion would change [is an error](duckdb-differences.md#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read).
-- `lane < null` and `not (lane in ('done', null))` are never true. Only `=`, `<>` and `not in` with a written `NULL`
-  [are errors](duckdb-differences.md#d-044-a-comparison-with-a-written-null-is-an-error).
+- `lane < null` and `not (lane in ('done', null))` are never true. Only `=`, `<>` and `not in` with a written `NULL`,
+  and `in` with it alone, [are errors](duckdb-differences.md#d-044-a-comparison-with-a-written-null-is-an-error).
 - `n!=-1`, without a space, is an error.
 - In `WHERE` and `GROUP BY`, a column goes before an alias of the same name. In `ORDER BY`, the alias goes first.
 - `limit 1.5` gives two rows, because the number is rounded.

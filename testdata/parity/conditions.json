@@ -578,9 +578,9 @@
     "error": "type-mismatch"
   },
   {
-    "name": "in-null-without-parentheses",
-    "input": [{"id": 1, "n": 2, "due": "2026-12-20", "done": true, "meta": {"owner": "kim"}, "labels": ["web"]}, {"id": 2, "n": 5, "due": "2026-12-28", "done": false, "meta": {"owner": "bo"}, "labels": []}],
-    "sql": "select id, n in null as a, not n in null as b, 'web' in null as c from stdin",
+    "name": "in-a-column-of-nulls-without-parentheses",
+    "input": [{"id": 1, "n": 2, "due": "2026-12-20", "done": true, "meta": {"owner": "kim"}, "labels": ["web"], "nc": null}, {"id": 2, "n": 5, "due": "2026-12-28", "done": false, "meta": {"owner": "bo"}, "labels": [], "nc": null}],
+    "sql": "select id, n in nc as a, not n in nc as b, 'web' in nc as c, n in (nc) as d from stdin",
     "expect": "same"
   },
   {
