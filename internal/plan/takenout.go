@@ -48,10 +48,27 @@ import (
 // sides of an AND or an OR count in any order, and the case of a name does not.
 // Not the same are `p > 100` and `100 < p`, `p = 1` and `p in (1)`, two IN with
 // the entries in another order, and `x is not null` and `not (x is null)`.
-// Alike says yes to all that DuckDB takes for the same, and to a little more.
-// That is the safe side: a part that is taken for shared where DuckDB does not
-// share it is computed in more rows, and stops a query that DuckDB answers. It
-// never makes quern answer where DuckDB stops.
+// Alike says yes to those that are the same, and to a little more, as to the
+// last pair. That is the safe side: a part that is taken for shared where
+// DuckDB does not share it is computed in more rows, and stops a query that
+// DuckDB answers. It never makes quern answer where DuckDB stops.
+//
+// Alike does not follow the rest of those rewrites, which is no short list:
+// `(p > 100) = true`, `p::bigint > 100`, `p > 1e2`, `coalesce(p) > 100` and
+// `try_cast(p as integer) > 100` are `p > 100` to DuckDB, a LIKE without a
+// wildcard is `=`, and `p is not distinct from null` is `p is null` (all
+// measured). Sides that write one part in two such ways share nothing here, and
+// quern answers where DuckDB stops (D-029 in docs/duckdb-differences.md).
+//
+// DuckDB looks for the part once, where the rewriter comes to the OR from
+// below, and again where the OR or something around it has changed. A side that
+// reads no column and is FALSE is taken out of the OR without a word to the
+// rewriter (ConjunctionSimplificationRule), after DistributivityRule has found
+// no part in the three sides. So of `not (a or b or 1 = 2)`, whose NOT is
+// written into the OR next, DuckDB takes no part out (measured), and of the
+// same OR below an AND it does, once a rule above has changed something. What
+// reads this file looks at the sides that are left either way, and stops in
+// the first form where DuckDB answers (D-029).
 
 // Run returns the sides of the AND or the OR e as DuckDB has them: the sides of
 // the run of ANDs or of ORs at the top of e, in their order. An AND or an OR

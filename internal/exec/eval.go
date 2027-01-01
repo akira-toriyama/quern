@@ -295,6 +295,10 @@ func alwaysNull(e plan.Expr) bool {
 //
 // A side that is NULL or that fails stays, and so does a side that reads a
 // column, also if it is the same for every row.
+//
+// The NOT of an AND or an OR that is TRUE or FALSE in this way is the other of
+// the two, and a side as any other that reads no column: DuckDB has the answer
+// of the AND or the OR before it looks at the NOT.
 func (c compiler) reduce(e plan.Expr) plan.Expr {
 	e, _ = c.reducing(e)
 	return e
@@ -308,8 +312,7 @@ func (c compiler) reducing(e plan.Expr) (plan.Expr, bool) {
 	logic, ok := e.(*plan.Logic)
 	if !ok {
 		if not, isNot := e.(*plan.Not); isNot {
-			// The NOT of an AND or an OR that DuckDB has the answer of is that of
-			// the answer: `not (id = 2 or 1 = 1)` is FALSE, and no side of an OR.
+			// `not (id = 2 or 1 = 1)` is FALSE, and no side of an OR around it.
 			if x, _ := c.reducing(not.X); x != not.X {
 				if known, isConst := x.(*plan.Const); isConst && known.Value.Kind() == value.KindBoolean {
 					return &plan.Const{Span: not.Span, Value: value.Not(known.Value), Typ: value.BooleanType}, true
@@ -1402,6 +1405,14 @@ func (c compiler) sidesOf(e *plan.Logic) []plan.Expr {
 // AND that it is or as itself. A part that fails there stops the query also in a
 // row for which no side would compute it. Where DuckDB takes out two, it tests
 // them in an order that is not known, so each of them is computed.
+//
+// DuckDB computes what is left of a side only in the rows that the part keeps.
+// The sides here are computed as they are written, after the part, so what
+// stands before the part in a side still fails in a row that the part drops,
+// where DuckDB answers. To drop that row at the part, the part would have to be
+// one that DuckDB takes out for sure: plan.Alike says yes to more than that,
+// which only computes a part in more rows, and a row that is dropped at a part
+// that DuckDB does not take out is one in which DuckDB computes the side.
 //
 // It returns them only where one of the sides is an AND that DuckDB made of a
 // NOT, which stops as in DuckDB. In an OR of ANDs that are all written, an

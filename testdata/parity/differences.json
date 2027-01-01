@@ -1623,6 +1623,62 @@
     "duckdb": "with stdin as (select stdin.flag as p from stdin where try_cast(day as date) is null), src as (select * from stdin) select 1 as one from src where p::double = '2.5'"
   },
   {
+    "name": "a-part-that-both-sides-of-an-or-write-is-a-side-of-each-and-that-the-other-side-excuses",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or (id > 0 and ((v <> 'web' and n <= 100) or (id <> 2 and n <= 100))) order by id",
+    "expect": "differs: D-029",
+    "duckdb": "select id from (select id, v, try_cast(marks[1] as int) as n from stdin) as a where id = 9 or (id > 0 and ((v <> 'web' and n <= 100) or (id <> 2 and n <= 100))) order by id"
+  },
+  {
+    "name": "a-part-that-duckdb-takes-for-two-is-computed-before-the-sides-of-an-or-that-write-it-in-two-ways",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((v = 'web' or n is not null) and (id = 2 or not (n is null))) order by id",
+    "expect": "differs: D-029",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-or-with-a-side-that-reads-no-column-is-one-filter-that-tests-the-part-first",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where not ((id <> 9 and n <= 100) or (id <> 9 and v = 'web') or 1 = 2) order by id",
+    "expect": "differs: D-029",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-or-is-one-filter-that-no-condition-on-one-column-goes-before",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where not ((id <> 9 and n <= 100) or (id <> 9 and id = 2)) order by id",
+    "expect": "differs: D-029",
+    "error": "conversion"
+  },
+  {
+    "name": "what-a-side-of-an-or-writes-before-the-part-that-both-sides-have-fails-in-a-row-that-the-part-drops",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((n > 100 or v = 'web') and (v = 'web' or id = 2)) order by id",
+    "expect": "differs: D-029",
+    "error": "conversion"
+  },
+  {
+    "name": "what-a-side-of-the-not-of-an-or-writes-before-the-part-that-both-sides-have-fails-in-a-row-that-the-part-keeps",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where not ((n <= 100 and v <> 'web') or (v <> 'web' and id = 9)) order by id",
+    "expect": "differs: D-029",
+    "error": "conversion"
+  },
+  {
+    "name": "a-part-that-duckdb-rewrites-to-the-one-of-the-other-side-is-not-computed-before-the-sides-of-an-or",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((v = 'web' or n > 100) and (id = 2 or (n > 100) = true)) order by id",
+    "expect": "differs: D-029",
+    "duckdb": "select id from (select id, v, try_cast(marks[1] as int) as n from stdin) as a where id = 9 or not ((v = 'web' or n > 100) and (id = 2 or (n > 100) = true)) order by id"
+  },
+  {
+    "name": "a-part-below-a-conversion-that-duckdb-leaves-out-is-not-computed-before-the-sides-of-an-or",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((v = 'web' or n > 100) and (id = 2 or n::bigint > 100)) order by id",
+    "expect": "differs: D-029",
+    "duckdb": "select id from (select id, v, try_cast(marks[1] as int) as n from stdin) as a where id = 9 or not ((v = 'web' or n > 100) and (id = 2 or n::bigint > 100)) order by id"
+  },
+  {
     "name": "split-part-0",
     "input": [{"title": "fix: tab"}, {"title": "none"}],
     "sql": "select split_part(title, ': ', 0) as s from stdin",
