@@ -195,7 +195,6 @@ func tryMaxType(a, b Type, force bool) (Type, bool) {
 	case KindNull:
 		// A VARCHAR beside a NULL is a VARCHAR in DuckDB, and a JSON beside a NULL
 		// is a JSON: the two are a "NULL" there only where each is one.
-		a.VarcharInDuckDB = a.VarcharInDuckDB || b.VarcharInDuckDB
 		a.NullInDuckDB = a.NullInDuckDB && b.NullInDuckDB
 	case KindList:
 		elem, ok := maxType(*a.Elem, *b.Elem, force)

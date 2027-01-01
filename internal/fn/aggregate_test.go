@@ -24,12 +24,14 @@ type aggColumn struct {
 // aggZone is the time zone in which the tests print, that of oracle.Zone.
 var aggZone = &value.Zone{Loc: time.FixedZone("Asia/Tokyo", 9*60*60)}
 
-// aggTypes are the types that a string is cast to, under their DuckDB names.
+// aggTypes are the types that a string is cast to, under their DuckDB names. A
+// "NULL" has the mark of one (value.Type.NullInDuckDB), as a column that is null
+// in every row has.
 var aggTypes = map[string]value.Type{
 	"BOOLEAN": value.BooleanType, "INTEGER": value.IntegerType, "BIGINT": value.BigIntType, "HUGEINT": value.HugeIntType,
 	"UHUGEINT": value.UHugeIntType, "BIGNUM": value.BigNumType, "DOUBLE": value.DoubleType, "VARCHAR": value.VarcharType,
 	"DATE": value.DateType, "TIME": value.TimeType, "TIMESTAMP": value.TimestampType, "TIMESTAMPTZ": value.TimestampTZType,
-	"UUID": value.UUIDType, "JSON": value.JSONType, `"NULL"`: value.NullType,
+	"UUID": value.UUIDType, "JSON": value.JSONType, `"NULL"`: {NullInDuckDB: true},
 	"DECIMAL(2,1)": value.DecimalOf(2, 1), "DECIMAL(4,2)": value.DecimalOf(4, 2), "DECIMAL(18,0)": value.DecimalOf(18, 0),
 	"DECIMAL(38,0)": value.DecimalOf(38, 0), "DECIMAL(38,2)": value.DecimalOf(38, 2),
 }
