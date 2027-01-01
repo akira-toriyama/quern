@@ -86,6 +86,10 @@ func TestBind_JSONEachErrors(t *testing.T) {
 		{"select d.«fullkey» from stdin, json_each(u) as d", diag.UnsupportedSyntax, "quern cannot say where a value is in the document (the column fullkey of json_each) in this version: " + columns, nil},
 		{"select d.«ID» from stdin, json_each(u) as d", diag.UnsupportedSyntax, "quern cannot say where a value is in the document (the column id of json_each) in this version: " + columns, nil},
 		{"select json_each.«json» from stdin, json_each(u)", diag.UnsupportedSyntax, "quern cannot say where a value is in the document (the column json of json_each) in this version: " + columns, nil},
+		// Without the table too, where no key of the rows has the name. id is a key.
+		{"select «fullkey» from stdin, json_each(u)", diag.UnsupportedSyntax, "quern cannot say where a value is in the document (the column fullkey of json_each) in this version: " + columns, nil},
+		{"select id, «Atom» from stdin, json_each(u) as d", diag.UnsupportedSyntax, "quern cannot say where a value is in the document (the column atom of json_each) in this version: " + columns, nil},
+		{"select «parent» from stdin, unnest(tags) as t(x)", diag.ColumnNotFound, "", nil},
 		{"select id from stdin, json_each(u), «json_each(meta)»", diag.UnsupportedSyntax,
 			"quern cannot read two tables of one name (json_each) in this version: give each json_each an alias of its own, as in json_each(deps) as d", nil},
 		{"select id from stdin, json_each(u) as d, json_each(meta) as «D»", diag.UnsupportedSyntax,

@@ -614,6 +614,15 @@
       }
     },
     {
+      "name": "json-each-place-in-the-document-without-the-table",
+      "input": "tasks",
+      "sql": "select key, fullkey from stdin, json_each(meta)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot say where a value is in the document (the column fullkey of json_each) in this version: json_each has the columns key, value and type. The key of an entry is key, and a json_each of value opens what is inside it"
+      }
+    },
+    {
       "name": "json-each-whole-row",
       "input": "tasks",
       "sql": "select id, e from stdin, json_each(meta) as e",

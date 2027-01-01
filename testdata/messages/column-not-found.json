@@ -462,6 +462,36 @@
       }
     },
     {
+      "name": "key-beside-a-json-each",
+      "input": "tasks",
+      "sql": "select keys from stdin, json_each(meta)",
+      "error": {
+        "kind": "column-not-found",
+        "message": "none of the 3 rows of stdin has the key \"keys\". Its keys are: id, lane, title, n, meta, tags, labels, due. json_each has the columns: key, value, type",
+        "candidates": [
+          "key",
+          "labels",
+          "due",
+          "meta",
+          "tags"
+        ]
+      }
+    },
+    {
+      "name": "key-beside-a-json-each-with-an-alias",
+      "input": "tasks",
+      "sql": "select vlaue from stdin, json_each(meta) as e",
+      "error": {
+        "kind": "column-not-found",
+        "message": "none of the 3 rows of stdin has the key \"vlaue\". Its keys are: id, lane, title, n, meta, tags, labels, due. The json_each e has the columns: key, value, type",
+        "candidates": [
+          "value",
+          "lane",
+          "labels"
+        ]
+      }
+    },
+    {
       "name": "two-columns-of-one-name-in-a-query-of-with",
       "input": "tasks",
       "sql": "with a as (select lane, lane, id from stdin) select lane_1 from a",

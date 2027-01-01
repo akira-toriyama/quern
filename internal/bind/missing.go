@@ -7,6 +7,7 @@ import (
 
 	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/fn"
 	"github.com/akira-toriyama/quern/internal/keyword"
 	"github.com/akira-toriyama/quern/internal/plan"
 	"github.com/akira-toriyama/quern/internal/value"
@@ -173,6 +174,12 @@ func (b *binder) missing(name ast.Ident) *diag.Error {
 	err := diag.Errorf(diag.ColumnNotFound, "%s", b.noKey(name.Name)).At(name.Span)
 	places := b.places(name.Name)
 	if len(places) == 0 {
+		if slices.ContainsFunc(b.lists, func(t *listTable) bool { return t.from.Each }) {
+			// A column that json_each has in DuckDB, and no key of the rows.
+			if err := b.documentColumn(name); err != nil {
+				return err
+			}
+		}
 		names := b.names()
 		if b.derived {
 			// What the query around another one can read are the columns of its result.
@@ -196,6 +203,8 @@ func (b *binder) missing(name ast.Ident) *diag.Error {
 		switch {
 		case len(columns) == 1:
 			err.Message += ". The UNNEST " + written(b.lists[0].table) + " has the column " + written(columns[0])
+		case len(b.lists) == 1 && value.EqualName(b.lists[0].table, fn.JSONEach.Name):
+			err.Message += keysText("json_each has the columns", "", columns)
 		case len(b.lists) == 1:
 			err.Message += keysText("The json_each "+written(b.lists[0].table)+" has the columns", "", columns)
 		case each:

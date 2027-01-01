@@ -577,6 +577,12 @@
     "expect": "unsupported"
   },
   {
+    "name": "unsupported-each-place-in-the-document-without-the-table",
+    "input": [{"id": "a", "deps": {"x": 10, "y": 9}}, {"id": "b", "deps": {"x": 2}}],
+    "sql": "select key, fullkey, path from stdin, json_each(deps) order by stdin.id, key",
+    "expect": "unsupported"
+  },
+  {
     "name": "unsupported-each-row-as-one-value",
     "input": [{"id": "a", "deps": {"x": 10, "y": 9}}],
     "sql": "select d from stdin, json_each(deps) as d",

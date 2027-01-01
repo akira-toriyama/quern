@@ -70,7 +70,7 @@ func (b *binder) each(t *listTable) error {
 
 // documentColumn is the error for name after the table of a json_each, if it is
 // a column that only DuckDB has there, and nil for any other name.
-func (b *binder) documentColumn(name ast.Ident) error {
+func (b *binder) documentColumn(name ast.Ident) *diag.Error {
 	if !slices.Contains(documentColumns, lower(name.Name)) {
 		return nil
 	}
