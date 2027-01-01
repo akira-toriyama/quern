@@ -857,6 +857,19 @@
       }
     },
     {
+      "name": "function-arbitrary",
+      "input": "tasks",
+      "sql": "select lane, arbitrary(id) as id from stdin group by lane",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern does not have the function arbitrary in this version: write first(value)",
+        "candidates": [
+          "first"
+        ],
+        "hint": "select lane, first(id) as id from stdin group by lane"
+      }
+    },
+    {
       "name": "function-char-length-and-lcase",
       "input": "tasks",
       "sql": "select char_length(title) as length, ucase(title) as upper from stdin",

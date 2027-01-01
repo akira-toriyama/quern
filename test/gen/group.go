@@ -121,7 +121,7 @@ func (n *node) plainer() []*node {
 	if now.filter != nil {
 		less(func(b *aggCall) { b.filter = nil })
 	}
-	if len(now.order) > 0 && (!now.distinct || now.name != "list" && now.name != "string_agg") {
+	if len(now.order) > 0 && (!now.distinct || !showsOrder(now.name)) {
 		less(func(b *aggCall) { b.order = nil })
 	}
 	if now.distinct {
@@ -156,7 +156,7 @@ func nullElement(n *node) bool {
 }
 
 // known returns the values of o if they are those of the rows, and nil if they
-// are not known. A value of min, max and any_value is one of them.
+// are not known. A value of min, max, any_value, first and last is one of them.
 func known(o operand) []value {
 	if o.node.place {
 		return o.values
@@ -308,6 +308,15 @@ var aggregates = []rule[*aggCall]{
 		o, ok := g.argument(func(operand) bool { return true })
 		return g.modify(&aggCall{name: "any_value", args: []*node{o.node}, typ: o.node.typ, values: known(o), mixed: -1}), ok
 	}},
+	{2, 3, "first and last", func(g *maker) (*aggCall, bool) {
+		o, ok := g.argument(func(operand) bool { return true })
+		if !ok {
+			return nil, false
+		}
+		a := &aggCall{name: oneOf(g.r, []string{"first", "last"}), args: []*node{o.node}, typ: o.node.typ, values: known(o), mixed: -1}
+		a.distinct = chance(g.r, 0.1)
+		return g.modify(a), true
+	}},
 	{2, 3, "count_if", func(g *maker) (*aggCall, bool) {
 		x, ok := g.truthful()
 		return g.modify(&aggCall{name: "count_if", args: []*node{x}, typ: scalar(kHuge), values: g.counts(), mixed: -1}), ok
@@ -342,9 +351,17 @@ func (g *maker) adds(o operand) bool {
 	return len(g.from) == 0 || o.kind() != kDouble
 }
 
-// modify adds FILTER and ORDER BY to some calls. A list or a string_agg with
-// DISTINCT is ordered by its value: DuckDB puts the values in any order without
-// ORDER BY, and takes only the argument after it.
+// showsOrder reports that the aggregate name takes the rows in an order that
+// shows: list and string_agg put the values in it, and first and last take the
+// value of a row by it.
+func showsOrder(name string) bool {
+	return name == "list" || name == "string_agg" || name == "first" || name == "last"
+}
+
+// modify adds FILTER and ORDER BY to some calls. One that takes the rows in an
+// order that shows (showsOrder) with DISTINCT is ordered by its value: DuckDB
+// takes the values in any order without ORDER BY, and takes only the argument
+// after it.
 func (g *maker) modify(a *aggCall) *aggCall {
 	if a == nil {
 		return a
@@ -363,7 +380,7 @@ func (g *maker) modify(a *aggCall) *aggCall {
 	switch {
 	case a.name == "count(*)":
 		return a
-	case a.distinct && (a.name == "list" || a.name == "string_agg"):
+	case a.distinct && showsOrder(a.name):
 		o := operand{node: a.args[0]}
 		if a.name == "string_agg" && a.args[0].duck != "" || !orderable(o) || o.kind() == kMixed || !sortable(o.node) {
 			a.distinct = false
@@ -374,7 +391,7 @@ func (g *maker) modify(a *aggCall) *aggCall {
 	case a.distinct:
 		return a
 	}
-	ordered := a.name == "list" || a.name == "string_agg"
+	ordered := showsOrder(a.name)
 	if len(g.from) > 0 && ordered && !settles {
 		return nil
 	}

@@ -1,0 +1,4 @@
+[{"id":"a","status":"ready","day":"2026-12-01"},
+ {"id":"a","status":"done","day":"2026-12-03"},
+ {"id":"b","status":"ready","day":"2026-12-02"},
+ {"id":"b","status":"blocked","day":null}]

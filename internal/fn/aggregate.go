@@ -18,12 +18,13 @@ var aggregateFuncs = Group{Family: FamilyAggregate, Funcs: aggregates}
 //   - binds count(*) as count without an argument, as DuckDB does. Step then
 //     gets no arguments, once for each row. No other aggregate binds without an
 //     argument, so sum(*) is an error.
-//   - calls Step for every row of the group in the order of the input, also
-//     where the argument is NULL. The order decides the last digits of a sum of
-//     DOUBLE, the order of a list, which of two equal values min returns, which
-//     of two rows arg_max takes if they are equal in what it orders by, and what
-//     any_value returns. A Repeater may take the rows of a value that reads no
-//     column with Repeat instead, where DuckDB takes them so.
+//   - calls Step for every row of the group in the order of the input, or in
+//     that of the ORDER BY inside the call (Impl.Reversed), also where the
+//     argument is NULL. The order decides the last digits of a sum of DOUBLE,
+//     the order of a list, which of two equal values min returns, which of two
+//     rows arg_max takes if they are equal in what it orders by, and what
+//     any_value, first and last return. A Repeater may take the rows of a value
+//     that reads no column with Repeat instead, where DuckDB takes them so.
 //   - applies DISTINCT and FILTER itself, by leaving out the call of Step.
 //   - calls Result for a group without rows too. It is 0 for count and NULL for
 //     the others, also for list and count_if.
@@ -106,6 +107,20 @@ var aggregates = []*Func{
 		Usage:   "any_value(value)",
 		Summary: "the first value that is not NULL",
 		Bind:    byType(bindAnyValue),
+		Keeps:   &Keep{Shape: Itself},
+	},
+	{
+		Name:    "first",
+		Usage:   "first(value)",
+		Summary: "the value in the first row, also if it is NULL",
+		Bind:    byType(func(args []value.Type) (*Impl, error) { return bindTaken("first", false, args) }),
+		Keeps:   &Keep{Shape: Itself},
+	},
+	{
+		Name:    "last",
+		Usage:   "last(value)",
+		Summary: "the value in the last row, also if it is NULL; of the rows that order by puts last, the first",
+		Bind:    byType(func(args []value.Type) (*Impl, error) { return bindTaken("last", true, args) }),
 		Keeps:   &Keep{Shape: Itself},
 	},
 	{
@@ -602,6 +617,44 @@ func (f *firstValue) Step(args []value.Value) error {
 }
 
 func (f *firstValue) Result() (value.Value, error) { return f.v, nil }
+
+// bindTaken binds first and last, which take the value of one row as it is, also
+// where it is NULL. any_value is first without the NULLs.
+//
+// DuckDB runs first and last with ORDER BY inside the call as arg_min_null and
+// arg_max_null by the keys (RewriteOrderedFirst in
+// src/function/aggregate/distributive/first_last_any.cpp of DuckDB 2.0.1): of
+// the rows that the keys rank alike, either takes the first one of the input.
+// Sorted by the keys, the rows give that one to first. last takes it as the first
+// of the rows sorted the other way round (Impl.Reversed). A number ranks all the
+// rows alike, so last(x order by 1) is the x of the first row.
+func bindTaken(name string, last bool, args []value.Type) (*Impl, error) {
+	t, err := oneArgument(name, args)
+	if err != nil {
+		return nil, err
+	}
+	impl := &Impl{Params: []value.Type{t}, Result: t, Aggregate: func() Accumulator { return &taken{last: last} }}
+	if last {
+		impl.Reversed = func() Accumulator { return &taken{} }
+	}
+	return impl, nil
+}
+
+// taken is the value of the first row, or of the last one.
+type taken struct {
+	last bool
+	v    value.Value
+	any  bool // a row came
+}
+
+func (t *taken) Step(args []value.Value) error {
+	if t.last || !t.any {
+		t.v, t.any = args[0], true
+	}
+	return nil
+}
+
+func (t *taken) Result() (value.Value, error) { return t.v, nil }
 
 // oneCondition checks the only argument of the aggregate name, which has to be a
 // BOOLEAN. DuckDB converts a quoted text to one, and nothing else.

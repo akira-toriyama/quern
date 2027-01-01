@@ -637,6 +637,9 @@ func (b *binder) aggCall(e *ast.Call, f *fn.Func) (*plan.AggCall, error) {
 			}
 			call.OrderBy = append(call.OrderBy, plan.SortKey{Expr: x, Desc: o.Desc, NullsFirst: o.Nulls == ast.NullsFirst})
 		}
+		if call.Impl.Reversed != nil && len(e.OrderBy) > 0 {
+			reversed(call)
+		}
 		return nil
 	})
 	if err != nil || e.Filter == nil {
@@ -647,6 +650,20 @@ func (b *binder) aggCall(e *ast.Call, f *fn.Func) (*plan.AggCall, error) {
 		return err
 	})
 	return call, err
+}
+
+// reversed gives call the rows sorted the other way round, as its aggregate asks
+// where ORDER BY is inside the call (fn.Impl.Reversed): each key in the other
+// direction, with its NULLs at the other end. An ORDER BY of numbers alone, which
+// leaves no key, asks it too.
+func reversed(call *plan.AggCall) {
+	impl := *call.Impl
+	impl.Aggregate, impl.Reversed = impl.Reversed, nil
+	call.Impl = &impl
+	for i := range call.OrderBy {
+		key := &call.OrderBy[i]
+		key.Desc, key.NullsFirst = !key.Desc, !key.NullsFirst
+	}
 }
 
 // misplaced is the error for an aggregate where a row of the input is read.
