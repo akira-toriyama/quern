@@ -50,8 +50,9 @@ SQL that quern can run gives the result of DuckDB 2.0.1, and CI runs the same SQ
 are not the same:
 
 1. **Some results differ on purpose.** [The list of differences](docs/duckdb-differences.md) has all of them, more than
-   40, each with its reason and an example. Some return another result, some run SQL that DuckDB rejects, and some make
-   an error of a mistake that DuckDB runs. These are the ones to know first:
+   50, each with its reason and an example, and its table says in one line why each one differs, such as a defect of
+   DuckDB. Some return another result, some run SQL that DuckDB rejects, and some make an error of a mistake that DuckDB
+   runs. These are the ones to know first:
    - `[]` is an input without rows. DuckDB stops, because it finds no column.
    - `22-12-2026` is a text. quern reads only dates that begin with a year of four digits, and `strptime` reads the
      others. DuckDB guesses the format.
