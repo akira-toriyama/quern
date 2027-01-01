@@ -354,6 +354,9 @@ var (
 
 func (g *maker) nullLiteral() *node { return leaf(scalar(kNull), "null") }
 
+// writtenNull reports whether n is the word NULL of nullLiteral.
+func (n *node) writtenNull() bool { return n.form == "null" && len(n.kids) == 0 }
+
 // sides makes the two sides of a comparison, and more for the right side if n is
 // above 1. ordering is for < and the like, which DuckDB allows for fewer types.
 // null says that the right side can be the word NULL, at which quern stops beside
@@ -708,7 +711,12 @@ func init() {
 		{1, 10, "in", func(g *maker) (*node, bool) {
 			form := oneOf(g.r, []string{"{0} in ({1+})", "{0} not in ({1+})"})
 			left, right, ok := g.sides(false, !strings.Contains(form, "not"), 1+g.r.IntN(4))
-			return op(memberLevel, truth, form, []int{anyOfLevel, anyLevel}, append([]*node{left}, right...)...), ok
+			// quern stops at a list of the word NULL alone, as at n = null (D-044). The
+			// mistake "a written NULL" makes it.
+			if !ok || !slices.ContainsFunc(right, func(n *node) bool { return !n.writtenNull() }) {
+				return nil, false
+			}
+			return op(memberLevel, truth, form, []int{anyOfLevel, anyLevel}, append([]*node{left}, right...)...), true
 		}},
 		{1, 7, "distinct", func(g *maker) (*node, bool) {
 			left, right, ok := g.sides(false, true, 1)
