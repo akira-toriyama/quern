@@ -1991,7 +1991,7 @@ quern   error conversion
 ## D-050 `sum` and `avg` of a constant `DOUBLE` can differ in the last digits
 
 - Kind: change
-- Date: 2026-12-28
+- Date: 2026-12-28, and 2027-01-02 for `group by` whose keys are all constants
 - Reason: DuckDB adds a `DOUBLE` that reads no column, such as `0.3::double`, once for each block of up to 2,048 rows
   that it passes on together: it adds the value times the number of rows in the block. Without `group by`, its `avg` is
   that sum divided by the count. Where the blocks follow from the rows of `from`, quern counts the same blocks and gives
@@ -2003,9 +2003,16 @@ quern   error conversion
   of `with` that has no `distinct` and no `order by`. quern counts the blocks of the input, and those of an unnest of
   `from`, which DuckDB makes for each block of the input. `where`, `filter`, `limit` and `offset` keep rows of these
   blocks.
+- quern does the same where every key of `group by` is a constant, such as `null`, `1 = 1` or a constant column of a
+  query in `from`: DuckDB takes each block as one group then. It adds the rows one at a time there for a call with
+  `filter`, and where it keeps the keys in a perfect hash table: at most six keys, none `NULL`, each a whole number, a
+  decimal number of at most 18 digits, a date, a time, a timestamp or a text of one byte, as in `group by 'b'`. quern
+  does as DuckDB in these too.
 - quern differs in these forms (measured):
-  - `group by`, where a block has 128 rows or more. DuckDB may add the rows of one group in the block at once, as its
-    hash table decides. quern adds them one at a time.
+  - `group by`, where a block has 128 rows or more. Over a key that is not a constant, DuckDB may add the rows of one
+    group in the block at once, as its hash table decides, and quern adds them one at a time. Over keys that are all
+    constants, where the query has two aggregates or more that DuckDB updates in runs, such as `count(*)` beside the
+    `sum`, DuckDB adds the two halves of the block on their own, and quern the whole block at once.
   - A constant column of a query in `from`, added after an unnest of the outer `from` that is no `left join` and that
     no `where` on the element follows. DuckDB adds it at once, and quern one row at a time.
   - A query in `from` with more than 2,048 groups. DuckDB passes the groups on in other blocks than quern counts.
@@ -2021,9 +2028,10 @@ quern   error conversion
   - With two threads of DuckDB or more: a `limit` of a query in `from` that keeps rows of an unnest of `from`. DuckDB
     then adds the constant column one row at a time, and quern as DuckDB with one thread.
 - `group by` needs a block of 128 rows, and the forms of more than 2,048 rows or groups need that many. The others can
-  show with fewer rows, as in the example below. The comments of `aggCall.repeats` and `vectorSize` in
-  [`aggregate.go`](../internal/exec/aggregate.go), of `keepsBlocks` in [`derived.go`](../internal/exec/derived.go) and
-  of `unnestBlocks` in [`unnest.go`](../internal/exec/unnest.go) say how DuckDB makes each block.
+  show with fewer rows, as in the example below. The comments of `aggCall.repeats`, `compiler.constantKeys` and
+  `vectorSize` in [`aggregate.go`](../internal/exec/aggregate.go), of `keepsBlocks` in
+  [`derived.go`](../internal/exec/derived.go) and of `unnestBlocks` in [`unnest.go`](../internal/exec/unnest.go) say
+  how DuckDB makes each block.
 
 ```text
 input   [{"id":1,"tags":["a","b","c","d","e","f"]},{"id":2,"tags":[]}]
