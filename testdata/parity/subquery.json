@@ -9142,5 +9142,168 @@
     "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where not (id <> 9 and (n > 100 or v = 'web')) order by id",
     "expect": "same",
     "error": "conversion"
+  },
+  {
+    "name": "a-part-that-both-sides-of-an-or-have-is-computed-before-them-below-an-or",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((v = 'web' or n > 100) and (id = 2 or n > 100)) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-part-that-both-sides-of-an-or-have-is-computed-before-them-in-either-order-of-the-sides",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((id = 2 or n > 100) and (v = 'web' or n > 100)) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-part-that-both-sides-of-an-or-have-is-computed-before-them-below-an-and-at-the-top",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id > 0 and (id = 9 or not ((v = 'web' or n > 100) and (id = 2 or n > 100))) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-part-that-both-sides-of-an-or-have-is-computed-before-them-in-a-query-of-with",
+    "input": "parity/inputs/marks.json",
+    "sql": "with w as (select id, v, marks[1]::int as n from stdin) select id from w where id > 0 and (id = 9 or not ((v = 'web' or n > 100) and (id = 2 or n > 100))) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-part-that-both-sides-of-an-or-have-is-computed-before-them-through-two-queries-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, n from (select id, v, marks[1]::int as n from stdin) as u) as a where id > 0 and (id = 9 or not ((v = 'web' or n > 100) and (id = 2 or n > 100))) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-part-that-both-sides-of-an-or-have-is-computed-before-them-where-the-not-has-an-or-around-its-and",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not (((v = 'web' or n > 100) and (id = 2 or n > 100)) or id = 3) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-part-that-both-sides-of-an-or-have-is-computed-before-them-where-one-side-has-a-part-more",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((v = 'web' or n > 100) and (id = 2 or n > 100 or v = '5')) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "two-parts-that-both-sides-of-an-or-have-stop-at-the-one-that-fails-in-a-row-that-the-other-keeps",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((v = 'web' or n > 100 or id = 3) and (id = 2 or n > 100 or id = 3)) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "two-parts-that-both-sides-of-an-or-have-stop-at-the-one-that-fails-in-the-other-order-too",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((v = 'web' or id = 3 or n > 100) and (id = 2 or id = 3 or n > 100)) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-part-that-both-sides-of-an-or-have-is-computed-before-them-in-an-or-of-two-nots",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or (id > 0 and (not (v = 'web' or n > 100) or not (id = 2 or n > 100))) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-part-that-both-sides-of-an-or-have-is-computed-before-them-over-the-groups-of-a-query-in-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select c from (select count(*) as c, v, max(marks[1])::int as m from stdin group by v) as a where c = 9 or not ((v = 'web' or m > 100) and (c = 1 or m > 100)) order by c",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-part-that-both-sides-of-an-or-have-is-computed-before-them-where-one-side-is-an-and-that-the-query-writes",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or (id > 0 and ((v <> 'web' and n <= 100) or not (id = 2 or n > 100))) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "nothing-is-computed-before-the-sides-of-an-or-that-have-no-part-in-common",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((v = 'web' or n > 100) and (id = 2 or n > 8)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-at-the-top-of-where-filters-by-the-part-that-both-sides-have-after-the-rest",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where not (v = 'web' or n > 100) or not (id = 2 or n > 100) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-that-duckdb-takes-out-of-an-and-hides-no-part-that-both-sides-of-an-or-have",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or (id > 0 and (not (v = 'web' or n > 100) or not ((id = 2 or n > 100) and 1 = 1))) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-not-of-which-duckdb-has-the-answer-is-no-side-of-the-or-whose-sides-have-a-part-in-common",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or (id > 0 and (not (v = 'web' or n > 100) or not (id = 2 or n > 100 or 1 = 1))) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-or-out-of-which-duckdb-took-a-part-is-one-filter-that-tests-the-part-first",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where not ((id <> 9 and n <= 100) or (id <> 9 and v = 'web')) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-or-out-of-which-duckdb-took-a-part-drops-the-row-at-a-side-before-the-one-that-fails",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where not ((id <> 9 and v = 'web') or (id <> 9 and n > 8)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-a-not-of-an-and-of-two-ors-with-a-part-in-common-is-one-filter-too",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where not (not ((id = 9 or n > 100) and (id = 9 or v <> 'web'))) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-or-out-of-which-duckdb-took-a-part-is-one-filter-beside-another-side-of-where",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id > 0 and not ((id <> 9 and n <= 100) or (id <> 9 and v = 'web')) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-or-of-a-part-and-an-and-with-that-part-never-computes-the-rest-of-the-and",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where not (id = 2 or (id = 2 and n > 100)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-and-that-duckdb-made-of-a-not-tests-its-sides-from-the-left-where-a-query-that-sorts-is-asked-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin order by id) as a where not (id = 9 or ((n > 100 or v = 'web') and id = 2)) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-and-that-duckdb-made-of-a-not-tests-its-sides-from-the-left-where-a-query-that-groups-is-asked-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, max(marks[1])::int as n from stdin group by id, v) as a where not (id = 9 or ((n > 100 or v = 'web') and id = 2)) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-and-that-duckdb-made-of-a-not-tests-its-sides-from-the-left-where-a-query-with-an-unnest-is-asked-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n, unnest(tags) as t from stdin) as a where not (id = 9 or ((n > 100 or v = 'web') and id = 2)) order by id",
+    "expect": "same",
+    "error": "conversion"
   }
 ]
