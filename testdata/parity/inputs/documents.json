@@ -1,0 +1,5 @@
+[
+  {"id": 1, "k": "t", "meta": {"t": "x", "n": 1.50, "tags": ["a", "b"], "z": null, "o": {"k": "v", "j": {"q": true}}, "s": "it's \"q\""}, "l": [10, 20, 30], "v": "str", "raw": "{\"a\": [1, 2.50, {\"b\": null}]}", "ts": "2026-12-16T17:10:00Z", "d": "2026-12-16", "f": 1.0, "b": true},
+  {"id": 2, "k": "n", "meta": {"t": "y", "n": 2, "tags": [], "z": null, "o": {"k": null, "j": {"q": false}}, "s": ""}, "l": [], "v": 5, "raw": "[1, true]", "ts": "2026-12-17T00:00:00+09:00", "d": "2026-12-17", "f": 2.5, "b": false},
+  {"id": 3, "k": null, "meta": null, "l": null, "v": null, "raw": null, "ts": null, "d": null, "f": null, "b": null}
+]

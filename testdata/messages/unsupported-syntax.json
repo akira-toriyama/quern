@@ -513,7 +513,7 @@
       "sql": "select id from stdin where (meta->'owner') = 'kim'",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot compare a JSON in this version: DuckDB compares its text there, in which a string has its quotes. ->> reads a value of a JSON as a text, which compares as any text",
+        "message": "quern cannot compare a JSON in this version: DuckDB reads the other side as a JSON there and compares the two texts, so it finds the string x with '\"x\"' and stops at 'x'. ->> reads a value of a JSON as a text, which compares as any text",
         "hint": "select id from stdin where (meta->>'owner') = 'kim'"
       }
     },
@@ -523,7 +523,7 @@
       "sql": "select id from stdin where (meta->'owner') in ('kim', 'lee')",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot compare a JSON in this version: DuckDB compares its text there, in which a string has its quotes. ->> reads a value of a JSON as a text, which compares as any text",
+        "message": "quern cannot compare a JSON in this version: DuckDB reads the other side as a JSON there and compares the two texts, so it finds the string x with '\"x\"' and stops at 'x'. ->> reads a value of a JSON as a text, which compares as any text",
         "hint": "select id from stdin where (meta->>'owner') in ('kim', 'lee')"
       }
     },
@@ -533,7 +533,7 @@
       "sql": "select id from stdin where json_extract(meta, 'owner') like 'k%'",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot compare a JSON in this version: DuckDB compares its text there, in which a string has its quotes. ->> reads a value of a JSON as a text, which compares as any text",
+        "message": "quern cannot compare a JSON in this version: DuckDB reads the other side as a JSON there and compares the two texts, so it finds the string x with '\"x\"' and stops at 'x'. ->> reads a value of a JSON as a text, which compares as any text",
         "hint": "select id from stdin where json_extract_string(meta, 'owner') like 'k%'"
       }
     },
@@ -543,7 +543,7 @@
       "sql": "select meta->'owner' as owner from stdin where owner = 'kim'",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot compare a JSON in this version: DuckDB compares its text there, in which a string has its quotes. ->> reads a value of a JSON as a text, which compares as any text"
+        "message": "quern cannot compare a JSON in this version: DuckDB reads the other side as a JSON there and compares the two texts, so it finds the string x with '\"x\"' and stops at 'x'. ->> reads a value of a JSON as a text, which compares as any text"
       }
     },
     {

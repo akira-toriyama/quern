@@ -189,7 +189,7 @@ func (b *binder) admittedArgument(whole *ast.Call, part ast.Expr, t value.Type) 
 // notCompared is the error for part, a JSON that the query made, as a side of
 // the comparison at the span at.
 func (b *binder) notCompared(at diag.Span, part ast.Expr) error {
-	return cannot(at, "compare a JSON", "DuckDB compares its text there, in which a string has its quotes. ->> reads a value of a JSON as a text, which compares as any text").
+	return cannot(at, "compare a JSON", "DuckDB reads the other side as a JSON there and compares the two texts, so it finds the string x with '\"x\"' and stops at 'x'. ->> reads a value of a JSON as a text, which compares as any text").
 		WithHint(b.asText(part))
 }
 

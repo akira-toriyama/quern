@@ -448,5 +448,24 @@
     "sql": "select key, sum(value) as bytes from stdin, json_each(bytes) group by key order by bytes desc",
     "expect": "differs: D-024",
     "returns": {"columns": ["key", "bytes"], "rows": [["Go", 1200], ["CSS", 300], ["Shell", 40]]}
+  },
+  {
+    "name": "text-that-holds-json-read-as-a-text",
+    "input": "parity/inputs/examples/payloads.json",
+    "sql": "select id, payload->>'kind' as kind, payload->'files'->>0 as first from stdin where payload->>'kind' = 'push'",
+    "expect": "same"
+  },
+  {
+    "name": "text-that-holds-json-read-as-a-json",
+    "input": "parity/inputs/examples/payloads.json",
+    "sql": "select id, payload->'kind' as kind, payload->'files' as files from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "text-that-holds-json-compared-as-a-json",
+    "input": "parity/inputs/examples/payloads.json",
+    "sql": "select id from stdin where (payload->'kind') = 'push'",
+    "expect": "unsupported",
+    "error": "conversion"
   }
 ]

@@ -3146,5 +3146,112 @@
     "input": [{"g": "a", "tags": ["web", "api"]}, {"g": "a", "tags": ["db"]}, {"g": "b", "tags": []}],
     "sql": "select g, [n for x in m] as k from (select g, max(tags) as m, sum(len([y for y in tags])) as n from stdin group by g) as t order by g",
     "expect": "same"
+  },
+  {
+    "name": "arrow-of-a-key-that-the-row-lacks",
+    "input": [
+      {"id": 1, "meta": {"color": "red", "size": {"w": 1}}, "parts": [{"sku": "x1"}, {"n": 2}]},
+      {"id": 2, "meta": {"size": null}, "parts": []},
+      {"id": 3, "meta": {}, "parts": null},
+      {"id": 4, "meta": null}
+    ],
+    "sql": "select id, (meta->'color') is null as c, (meta->'size') is null as s, json_type(meta->'size') as t, json_keys(parts->1) as k from stdin",
+    "expect": "differs: D-031",
+    "returns": {"columns": ["id", "c", "s", "t", "k"], "rows": [[1, false, false, "OBJECT", ["n"]], [2, true, false, "NULL", null], [3, true, true, null, null], [4, true, true, null, null]]}
+  },
+  {
+    "name": "to-json-of-the-object-of-the-row",
+    "input": [
+      {"id": 1, "meta": {"color": "red", "size": {"w": 1}}, "parts": [{"sku": "x1"}, {"n": 2}]},
+      {"id": 2, "meta": {"size": null}, "parts": []},
+      {"id": 3, "meta": {}, "parts": null},
+      {"id": 4, "meta": null}
+    ],
+    "sql": "select id, to_json(meta)::varchar as j, to_json(parts)::varchar as p, (parts->0)::varchar as e from stdin",
+    "expect": "differs: D-031",
+    "returns": {"columns": ["id", "j", "p", "e"], "rows": [[1, "{\"color\":\"red\",\"size\":{\"w\":1}}", "[{\"sku\":\"x1\"},{\"n\":2}]", "{\"sku\":\"x1\"}"], [2, "{\"size\":null}", "[]", null], [3, "{}", null, null], [4, null, null, null]]}
+  },
+  {
+    "name": "to-json-of-the-row-of-the-input",
+    "input": [{"id": 1, "color": "red"}, {"id": 2, "size": null}, {"id": 3}],
+    "sql": "select to_json(stdin)::varchar as r from stdin",
+    "expect": "differs: D-031",
+    "returns": {"columns": ["r"], "rows": [["{\"id\":1,\"color\":\"red\"}"], ["{\"id\":2,\"size\":null}"], ["{\"id\":3}"]]}
+  },
+  {
+    "name": "each-of-a-json-of-the-object-of-the-row",
+    "input": [
+      {"id": 1, "meta": {"color": "red", "size": {"w": 1}}, "parts": [{"sku": "x1"}, {"n": 2}]},
+      {"id": 2, "meta": {"size": null}, "parts": []},
+      {"id": 3, "meta": {}, "parts": null},
+      {"id": 4, "meta": null}
+    ],
+    "sql": "select s.id, e.key, e.type from stdin as s, json_each(to_json(s.meta)) as e order by s.id, e.key",
+    "expect": "differs: D-031",
+    "returns": {"columns": ["id", "key", "type"], "rows": [[1, "color", "VARCHAR"], [1, "size", "OBJECT"], [2, "size", "NULL"]]}
+  },
+  {
+    "name": "count-of-an-arrow-of-a-key-that-the-row-lacks",
+    "input": [
+      {"id": 1, "meta": {"color": "red", "size": {"w": 1}}, "parts": [{"sku": "x1"}, {"n": 2}]},
+      {"id": 2, "meta": {"size": null}, "parts": []},
+      {"id": 3, "meta": {}, "parts": null},
+      {"id": 4, "meta": null}
+    ],
+    "sql": "select count(meta->'color') as a, count(meta->'size') as b, len(list(meta->'size')) as n from stdin",
+    "expect": "differs: D-031",
+    "returns": {"columns": ["a", "b", "n"], "rows": [[1, 2, 4]]}
+  },
+  {
+    "name": "star-path-of-an-arrow-over-the-keys-of-the-row",
+    "input": [
+      {"id": 1, "meta": {"color": "red", "size": {"w": 1}}, "parts": [{"sku": "x1"}, {"n": 2}]},
+      {"id": 2, "meta": {"size": null}, "parts": []},
+      {"id": 3, "meta": {}, "parts": null},
+      {"id": 4, "meta": null}
+    ],
+    "sql": "select id, len(meta->'$.*') as n, meta->>'$.*' as t from stdin",
+    "expect": "differs: D-031",
+    "returns": {"columns": ["id", "n", "t"], "rows": [[1, 2, ["red", "{\"w\":1}"]], [2, 1, [null]], [3, 0, []], [4, null, null]]}
+  },
+  {
+    "name": "arrow-path-without-the-root",
+    "input": [{"meta": {"owner": {"name": "bo"}}}],
+    "sql": "select meta->>'owner.name' as n from stdin",
+    "expect": "differs: D-032",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "extract-path-without-the-root",
+    "input": [{"meta": {"owner": {"name": "bo"}}}],
+    "sql": "select json_extract(meta, 'owner.name') as n from stdin",
+    "expect": "differs: D-032",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "arrow-as-the-list-of-a-lambda",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, list_transform(meta->'$.tags[*]', lambda x: x->>'$') as k, list_filter(meta->'tags'->'$[*]', lambda x: x->>'$' <> 'a') as g from stdin",
+    "expect": "differs: D-057",
+    "duckdb": "select id, list_transform(json_extract(meta, '$.tags[*]'), lambda x: x->>'$') as k, list_filter(json_extract(meta->'tags', '$[*]'), lambda x: x->>'$' <> 'a') as g from stdin"
+  },
+  {
+    "name": "arrow-as-the-list-of-a-list-comprehension",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, [x->>'$' for x in to_json(meta)->'$.tags[*]' if (x) is not null] as k from stdin",
+    "expect": "differs: D-057",
+    "duckdb": "select id, [x->>'$' for x in json_extract(to_json(meta), '$.tags[*]') if (x) is not null] as k from stdin"
+  },
+  {
+    "name": "arrow-text-as-the-list-of-a-lambda",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, list_transform(meta->>'$.tags[*]', lambda x: upper(x)) as k from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arrow-inside-the-list-of-a-lambda",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, list_transform(coalesce(meta->'$.tags[*]', meta->'$.tags[*]'), lambda x: x->>'$') as k from stdin",
+    "expect": "same"
   }
 ]

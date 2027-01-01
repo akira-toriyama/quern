@@ -176,6 +176,20 @@ parameter holds for a comprehension and the names after `for` too.
 | The query stops | The value is a text that is no JSON, as `json_each(title)`. A text has to hold JSON, as for the other JSON functions and as in DuckDB. | Error `conversion`, with the row | Open an object or a list |
 | The query stops | `json_each(meta, '$.deps')`, `from json_each(stdin)`, a column of DuckDB that says where a value is in the document, such as `fullkey`, or the table as one value, as `select j from stdin, json_each(deps) as j` | Error `unsupported-syntax`, which says what to write | `json_each(meta.deps)`, `from stdin, json_each(stdin)`, and the columns `key`, `value` and `type` |
 
+## A JSON that the query makes
+
+`meta->'owner'`, `json_extract(meta, 'owner')` and `to_json(meta)` give a JSON, as in DuckDB. `meta->>'owner'` and
+`json_extract_string` give a text.
+
+| What happens | When | What quern says | What to do |
+|---|---|---|---|
+| The query stops | A JSON is compared, sorted, grouped, given to a function of texts or of lists, converted to anything but a text, used as a condition, or read with `.key` or `[n]`. DuckDB answers most of these by the text of the JSON: the string `x` is `"x"` there, with its quotes, and `10` sorts before `9`. | Error `unsupported-syntax`, with the query that reads a text | `->>` reads the value as a text, which compares, sorts and converts: `meta->>'owner' = 'kim'`, `(meta->>'n')::int`. `::varchar` is the text of the whole JSON. |
+| The query stops | A comparison, `is null`, `in`, `like`, `and` or `or` follows the key of the last `->`, as in `meta->'owner' = 'kim'`. `->` takes all of it as its right side. DuckDB stops too. | Error `sql-syntax`, with the query | `meta->>'owner' = 'kim'`, or parentheses: `(meta->'owner') is null` |
+| `(meta->'owner') is null` does not find a row whose `owner` is `null` | The value is the `null` of JSON, which is a value, as in DuckDB. It is NULL where the row has no such key ([D-031](duckdb-differences.md#d-031-the-json-functions-see-the-keys-of-the-row)). | Nothing | `meta->>'owner' is null` and `meta.owner is null` find both |
+| A text is printed in quotes, as `"web"` | It is a JSON, and TSV prints a JSON as it is. `--json` prints it as the value. | Nothing | `->>` gives the text |
+| A number is printed as `1.5` where the input has `1.50` | `->` and `to_json` write a JSON as DuckDB spells it, and `->>` reads that text. A value that the query does not change [keeps the digits of the input](duckdb-differences.md#d-006-a-value-that-the-query-does-not-change-is-printed-as-the-input-wrote-it). | Nothing | `meta.n` prints the number as the input wrote it |
+| The query stops | `meta->'owner.name'`: a path without `$` ([D-032](duckdb-differences.md#d-032-a-json-path-without--is-an-error)) | Error `sql-syntax`, with the path | `meta->'$.owner.name'`, or `meta->'owner'->'name'` |
+
 ## A query in a query
 
 `from (select …) as t` and `with t as (select …)` make the result of one query the table of another. DuckDB computes of
