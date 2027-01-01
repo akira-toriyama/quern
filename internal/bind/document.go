@@ -285,6 +285,12 @@ func (b *binder) textOfDocument(part ast.Expr) (at diag.Span, text string, ok bo
 	return diag.Span{}, "", false
 }
 
+// holdDocument reports whether one of the operands is a JSON that the query
+// made, or holds one.
+func holdDocument(operands []fn.Operand) bool {
+	return slices.ContainsFunc(operands, func(o fn.Operand) bool { return o.Type.HoldsDocument() })
+}
+
 // documentsAsTexts returns the query with a text in place of each argument of
 // the call e of f that is a JSON which the query made (asText), if f takes the
 // arguments so, and else "".

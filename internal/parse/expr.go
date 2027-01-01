@@ -1406,6 +1406,9 @@ func (p *parser) typeName() (ast.TypeName, error) {
 	}
 	name := strings.Join(strings.Fields(p.sql[to.Span.Offset:to.Span.End()]), " ")
 	unsupported := cannot(to.Span, "convert to "+name, "it converts to "+CastTypes)
+	if strings.EqualFold(name, "json") {
+		unsupported = cannot(to.Span, "convert to "+name, "to_json(value) makes a JSON of a value, and json_extract(text, '$') reads the JSON that a text holds")
+	}
 	// DuckDB ignores the length of a text.
 	if length := strings.IndexByte(name, '('); length > 0 && castTypes[strings.ToLower(name[:length])] == ast.TypeVarchar {
 		unsupported.Hint = p.rewrite(to.Span, name[:length])

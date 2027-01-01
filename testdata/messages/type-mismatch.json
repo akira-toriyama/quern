@@ -678,6 +678,24 @@
         "kind": "type-mismatch",
         "message": "the position in list_extract is a whole number, and the first element is 1: this one has the type DECIMAL(2,1)"
       }
+    },
+    {
+      "name": "json-arrow-with-a-boolean",
+      "input": "tasks",
+      "sql": "select meta->true from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "-> does not take (STRUCT(\"owner\" VARCHAR, size BIGINT), BOOLEAN): write a key, a path or the place of an element after it, as in meta -> 'owner', meta -> '$.a[0]' and tags -> 0"
+      }
+    },
+    {
+      "name": "to-json-of-two-values",
+      "input": "tasks",
+      "sql": "select to_json(id, lane) from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "to_json does not take (VARCHAR, VARCHAR): write to_json(value), with one value"
+      }
     }
   ]
 }
