@@ -563,6 +563,8 @@ var operands = []rule[operand]{
 		return g.slice(o), true
 	}},
 	{3, 4, "a query over a list", (*maker).valueQuery},
+	{3, 6, "a text that ->> reads", (*maker).arrowText},
+	{3, 3, "the text of a JSON", (*maker).jsonText},
 }
 
 func dayFirst(s string) bool {

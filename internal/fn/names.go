@@ -212,7 +212,7 @@ var lacks = map[string]Lack{
 	"date_add": {"calculate with dates", noLength, true}, "age": {"calculate with dates", noLength, true},
 
 	"json_object": {"build JSON", noJSON, true},
-	"json_array": {"build JSON", noJSON, true}, "json_group_array": {"build JSON", noJSON, true}, "json_group_object": {"build JSON", noJSON, true},
+	"json_array":  {"build JSON", noJSON, true}, "json_group_array": {"build JSON", noJSON, true}, "json_group_object": {"build JSON", noJSON, true},
 	"struct_pack": {"build JSON", noJSON, true}, "json_build_object": {"build JSON", noJSON, false},
 
 	"json_tree": {"look at every depth of a JSON", "quern --describe < input.json lists every place of the input with its type. For a search at every depth, use jq, whose .. does it, or DuckDB", true},

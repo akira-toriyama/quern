@@ -249,6 +249,7 @@ var forms = []string{
 	"dayofmonth(", "nanosecond(", "yearweek(", "isodow(", "julian(", "timezone_minute(", "epoch_ns(", "last_day(", "monthname(",
 	" order by ", " desc", " nulls first", " nulls last", " limit ", " offset ",
 	"1 = 1", "1 = 2", "'a' = 'a'", "cast(null as boolean)",
+	"->>'", "->>0", "->>-1", " ->> '$.", "->>'/", "'->>'$'", "->'$'->>'", "json_extract(", "to_json(",
 }
 
 func TestInfer(t *testing.T) {
