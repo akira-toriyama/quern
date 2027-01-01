@@ -53,6 +53,9 @@ type grouping struct {
 	having bool
 	// sawCall and sawGroup say what the side of HAVING being bound reads.
 	sawCall, sawGroup bool
+	// stray is the error for the first column that has no value for a group
+	// (strayed), or nil.
+	stray *diag.Error
 }
 
 // children returns the expressions that e is made of.
@@ -503,14 +506,13 @@ func (b *binder) lifted(x plan.Expr, at diag.Span) (plan.Expr, error) {
 		found, depth = g.add(nil, x, col.Name), 0
 	default:
 		err := b.ungrouped(col, at)
-		if !looked {
-			return nil, err
+		if looked {
+			if r := b.respelled(parts); r != nil {
+				err.Message += fmt.Sprintf(". A field is the same as a group only in the same case: write %s as %s, which the query groups by", r.was, r.is)
+				err = err.WithHint(r.sql)
+			}
 		}
-		if r := b.respelled(parts); r != nil {
-			err.Message += fmt.Sprintf(". A field is the same as a group only in the same case: write %s as %s, which the query groups by", r.was, r.is)
-			err = err.WithHint(r.sql)
-		}
-		return nil, err
+		return g.strayed(x, err)
 	}
 	if nulls > 0 {
 		return x, nil
@@ -531,6 +533,17 @@ func (b *binder) lifted(x plan.Expr, at diag.Span) (plan.Expr, error) {
 		out = &field
 	}
 	return out, nil
+}
+
+// strayed keeps err, the error for x, a column that has no value for a group, if
+// no column before it had one, and returns x, with which the binder goes on. The
+// query stops with the first such error after the rest of it is bound (bind), so
+// that another mistake in it comes first.
+func (g *grouping) strayed(x plan.Expr, err *diag.Error) (plan.Expr, error) {
+	if g.stray == nil {
+		g.stray = err
+	}
+	return x, nil
 }
 
 // ungrouped is the error for a column that has no value for a group.
