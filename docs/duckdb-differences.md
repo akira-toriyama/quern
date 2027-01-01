@@ -1229,9 +1229,9 @@ quern   [{"total":1}]
   makes of `not ((id <> 9 and n <= 100) or (id <> 9 and v = 'web'))` is `id = 9 or (n > 100 and v <> 'web')` to it: one
   condition, and no two sides of `WHERE`. So quern tests the sides of that `AND` one after another, and a conversion
   that fails in one counts whatever the other says. Where every side of the `OR` is written in the query, as in
-  `(v <> 'web' and n <= 100) or (id <> 2 and n <= 100)` below an `OR`, the part is a side of an `AND` as any other: the
-  rule above applies to it, and quern answers where DuckDB stops at the part in a row that the other side of each
-  `AND` drops. Five forms that hardly anyone writes stop one of the two alone:
+  `(v <> 'web' and n <= 100) or (id <> 2 and n <= 100)` below the top of a condition, the part is a side of an `AND`
+  as any other: the rule above applies to it, and quern answers where DuckDB stops at the part in a row that the other
+  side of each `AND` drops. Five forms that hardly anyone writes stop one of the two alone:
   - Two parts that every side has. DuckDB tests them in an order that is not known (it keeps them in a set without
     an order), and stops at the one that fails only in a row that the other keeps, or in every row. quern computes
     both in every row that reaches the `OR`, and stops where DuckDB may answer.
