@@ -830,6 +830,12 @@ func (g *maker) failing() (*node, bool) {
 	day := leaf(scalar(kDate), oneOf(g.r, []string{"cast('zz' as date)", "'zz'::date", "cast('2026-02-30' as date)"}))
 	text := op(primaryLevel, scalar(kText), "{0}::varchar", []int{primaryLevel}, day)
 	number := leaf(scalar(kInt), oneOf(g.r, []string{"cast('zz' as bigint)", "'1.5.2'::double"}))
+	// In an aggregate or a key, a list after IN beside nulls is inAFold, which few
+	// conditions reach, so it goes first there, and is mostly a list.
+	beside := 3
+	if g.folding {
+		beside = 40
+	}
 	n, ok := choose(g, []rule[*node]{
 		{1, 3, "a constant", func(g *maker) (*node, bool) {
 			n := oneOf(g.r, []*node{
@@ -844,12 +850,24 @@ func (g *maker) failing() (*node, bool) {
 			}
 			return n, true
 		}},
-		{1, 3, "beside a column of nulls", func(g *maker) (*node, bool) {
-			o, ok := g.find(func(o operand) bool { return o.kind() == kNull && o.node.place && o.node.duck == "" })
+		{1, beside, "beside a column of nulls", func(g *maker) (*node, bool) {
+			nulls := func(o operand) bool { return o.kind() == kNull && o.node.place && o.node.duck == "" }
+			o, ok := operand{}, false
+			if chance(g.r, 0.3) {
+				// The column itself, which find picks seldom among its places.
+				o, ok = g.find(func(o operand) bool { return nulls(o) && o.node.reads != "" })
+			}
+			if !ok {
+				o, ok = g.find(nulls)
+			}
 			if !ok {
 				return nil, false
 			}
-			form := oneOf(g.r, []string{"{0} = {1}", "{0} <> {1}", "{1} = {0}", "{0} in ({1}, 'a')", "{0} not in ('a', {1})", "{0} like {1}"})
+			lists := []string{"{0} in ({1}, 'a')", "{0} not in ('a', {1})"}
+			form := oneOf(g.r, append([]string{"{0} = {1}", "{0} <> {1}", "{1} = {0}", "{0} like {1}"}, lists...))
+			if g.folding && chance(g.r, 0.75) {
+				form = oneOf(g.r, lists)
+			}
 			level, slots := comparisonLevel, []int{memberLevel}
 			if strings.Contains(form, " in ") || strings.Contains(form, " like ") {
 				level, slots = memberLevel, []int{anyOfLevel, anyLevel}
