@@ -71,6 +71,43 @@ func (z *Zone) toUTC(local int64) (int64, bool) {
 	return late, lateOK
 }
 
+// DayStart returns the first instant at which the clocks of the zone show the day,
+// a count of days from 1970-01-01, or a later one: its midnight, the earlier one
+// where they show it twice, or the change of the clocks that skips it. That is
+// where the day starts (D-054 in docs/duckdb-differences.md), and a date that
+// becomes a TIMESTAMPTZ is that instant. It reports false where the instant is
+// past the range of a timestamp, and marks the zone as used.
+func (z *Zone) DayStart(days int64) (int64, bool) {
+	local, ok := stampOf(days, 0)
+	if !ok {
+		return 0, false
+	}
+	if z == nil {
+		return local, true
+	}
+	z.Used = true
+	if z.Loc == nil {
+		return local, true
+	}
+	// No time zone is a day from UTC, so the clocks show an earlier day at every
+	// instant before this one.
+	for at := time.UnixMicro(max(local, -timestampInfinity+microsPerDay) - microsPerDay).In(z.Loc); ; {
+		_, seconds := at.Zone()
+		start, ok := minusOffset(local, int64(seconds)*microsPerSecond)
+		if !ok {
+			return 0, false
+		}
+		since, until := at.ZoneBounds()
+		if !since.IsZero() {
+			start = max(start, since.UnixMicro())
+		}
+		if until.IsZero() || start < until.UnixMicro() {
+			return start, true
+		}
+		at = until
+	}
+}
+
 // minusOffset returns the instant of a wall-clock time at an offset, and
 // false when it leaves the range of a timestamp or lands on an infinity.
 func minusOffset(local, offset int64) (int64, bool) {
@@ -369,6 +406,10 @@ type stamp struct {
 	written string
 	// zone is a time zone name after the time: `UTC`, `Asia/Tokyo`.
 	zone string
+	// day reports a date alone, without a time, an offset or a word such as
+	// epoch. days is that date, as a count of days from 1970-01-01.
+	day  bool
+	days int64
 }
 
 // parseStamp reads a date, then optionally a time and what follows it.
@@ -384,6 +425,7 @@ func parseStamp(s string) (st stamp, ok bool) {
 		}
 	}
 	st.hasOffset = st.hasOffset || named
+	st.day, st.days = pos == len(s) && !named, days
 	switch days {
 	case dateInfinity:
 		st.local = timestampInfinity

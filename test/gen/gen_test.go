@@ -1713,6 +1713,7 @@ func TestListedStop_HavingSides(t *testing.T) {
 	}
 	zz := op(comparisonLevel, truth, "'zz'::date = date '2026-12-16'", nil)
 	zz.fails = "a constant"
+	week := op(comparisonLevel, truth, "weekofyear(date '2026-12-16') = 53", nil)
 	is := func(of *node) *node { return op(comparisonLevel, truth, "{0} = 'a'", []int{memberLevel}, of) }
 	and := func(a, b *node) *node { return op(andLevel, truth, "{0} and {1}", []int{andLevel, notLevel}, a, b) }
 	or := func(a, b *node) *node { return op(orLevel, truth, "{0} or {1}", []int{orLevel, andLevel}, a, b) }
@@ -1761,6 +1762,15 @@ func TestListedStop_HavingSides(t *testing.T) {
 		{"not (a and b)", nil, not(and(many, bad(s))), []groupKey{byTag, byKey}, nil, ""},
 		{"not (a or b) beside unnest([])", nil, not(or(many, flag)), []groupKey{byKey}, []*opened{empty}, "D-010"},
 		{"not (a or b) that converts outside the keys beside unnest([])", nil, not(or(many, bad(s))), []groupKey{byS}, []*opened{empty}, ""},
+		{"a constant or a key and an aggregate beside unnest([])", nil, or(week, and(flag, many)), []groupKey{byKey}, []*opened{empty}, "D-010"},
+		{"a key and an aggregate or a constant beside unnest([])", nil, or(and(many, bad(s)), week), []groupKey{byKey}, []*opened{empty}, "D-010"},
+		{"a constant or a key and an aggregate beside an unnest of the select list", nil, or(week, and(flag, many)), []groupKey{byTag, byKey}, nil, "D-049"},
+		{"a constant or a key and an aggregate beside a WHERE", is(s), or(week, and(many, bad(s))), []groupKey{byKey}, nil, "D-029"},
+		{"a constant or not (a or b) beside unnest([])", nil, or(week, not(or(many, flag))), []groupKey{byKey}, []*opened{empty}, "D-010"},
+		{"a constant that fails or a key and an aggregate beside unnest([])", nil, or(zz, and(flag, many)), []groupKey{byKey}, []*opened{empty}, ""},
+		{"two constants or a key and an aggregate beside unnest([])", nil, or(week, or(week, and(flag, many))), []groupKey{byKey}, []*opened{empty}, ""},
+		{"an aggregate or a key and an aggregate beside unnest([])", nil, or(many, and(flag, many)), []groupKey{byKey}, []*opened{empty}, ""},
+		{"a constant or a key and an aggregate whose key converts nothing beside unnest([])", nil, or(week, and(is(s), many)), []groupKey{byS}, []*opened{empty}, ""},
 		{"not (a or b) beside a WHERE", is(s), not(or(many, bad(s))), []groupKey{byKey}, nil, "D-029"},
 		{"not (a or b) whose b converts nothing beside a WHERE", is(s), not(or(many, is(s))), []groupKey{byS}, nil, ""},
 		{"not (a and b) beside a WHERE", is(s), not(and(many, bad(s))), []groupKey{byKey}, nil, ""},

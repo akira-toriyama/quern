@@ -68,7 +68,7 @@ A different result is a **change**. Look at those first.
 | [D-051](#d-051--any-runs-in-a-lambda) | `= any` runs in a lambda | add | you write `lambda x: x = any(tags)` or `[s for s in steps if 'web' = any(s.tags)]` |
 | [D-052](#d-052-a-field-of-the-element-of-a-lambda-can-be-read-in-having) | A field of the element of a lambda can be read in `HAVING` | add | you write `having len(list_filter(labels, lambda x: x.n > 1)) > 0` |
 | [D-053](#d-053-strftime-with-the-format-first-is-an-error-for-a-timestamptz) | `strftime` with the format first is an error for a `TIMESTAMPTZ` | stop | you write `strftime('%H:%M', at)` for a time with an offset |
-| [D-054](#d-054-date_trunc-gives-the-first-instant-of-the-unit-and-date_diff-counts-those) | `date_trunc` gives the first instant of the unit, which is never after the time, and `date_diff` counts those starts | change | the clocks of the time zone change in the unit or at its start: you cut a time to the hour in the first of two hours that they show alike, or to the day on a day that they start twice; or you count the days from a day that starts at 01:00; or the year is before the year 1; or the unit is `'era'` |
+| [D-054](#d-054-date_trunc-gives-the-first-instant-of-the-unit-and-date_diff-counts-those) | `date_trunc` gives the first instant of the unit, which is never after the time, `date_diff` counts those starts, and a date is the first instant of its day | change | the clocks of the time zone change in the unit or at its start: you cut a time to the hour in the first of two hours that they show alike, or to the day on a day that they start twice; or you compare a time with a date on such a day; or you count the days from a day that starts at 01:00; or the year is before the year 1; or the unit is `'era'` |
 | [D-055](#d-055-a-parameter-of-a-lambda-with-the-name-of-a-column-is-an-error-before-a-dot) | A parameter of a lambda with the name of a column is an error before a dot | stop | you write `lambda x: x.k`, and the query has a column `x` or reads `from stdin as x` |
 | [D-056](#d-056-an-aggregate-with-a-lambda-in-it-runs-inside-another-lambda) | An aggregate with a lambda in it runs inside another lambda | add | you write `[sum(len([y for y in tags])) for x in max(tags)]` |
 
@@ -1889,14 +1889,15 @@ quern   [{"day":"2026-12-16 09:30"}]
 ## D-054 `date_trunc` gives the first instant of the unit, and `date_diff` counts those
 
 - Kind: change
-- Date: 2026-12-31
+- Date: 2026-12-31, and 2027-01-01 for a date beside a `TIMESTAMPTZ`
 - Reason: the start of a unit cannot come after a time in it, and two times of one unit cannot have two starts: a
   query that groups by the start then has two rows for one unit. A wrong answer that nothing reports comes before the
   answer of DuckDB. DuckDB cuts a `TIMESTAMPTZ` field by field, by what the clocks show, and the clocks do not show
   every time once: where they change, its start can be after the time, as that of a day in the table below, or
   another one than a second time of the same unit gets, as that of the century. It depends on the values, so no error
   can stop it before a row is read. One rule for every unit and every time zone is shorter than a list of the places
-  where DuckDB is right.
+  where DuckDB is right. A date names a unit too, a day, and as a time it is the start of that day: else
+  `date_trunc('day', t) = '2026-10-25'` is false for every time of that day.
 - `date_trunc` and `datetrunc` give the first instant of the unit that the time is in. It is never after the time, and
   every time of the unit has the same one.
   - A day and a longer unit are a part of the calendar. One starts at the first instant at which the clocks of the
@@ -1937,11 +1938,27 @@ quern   [{"day":"2026-12-16 09:30"}]
   The clocks also changed by minutes and seconds when a place went from the time of the sun to that of a zone, mostly
   before 1925, and the first hour and the first minute after such a change start at it. The counts of the hours and of
   the minutes from a time before it to one after it are then one more than in DuckDB, or one less.
-- A date beside a `TIMESTAMPTZ` is still read as in DuckDB: `'2026-10-25'`, and a `DATE`, are the midnight of that
-  day, and the later of the two where the clocks go back to midnight. The day starts at the earlier one. So on such a
-  day `date_trunc('day', t) = '2026-10-25'` is false for every time, and so is `date_trunc('month', t) = '2015-11-01'`
-  in a month that starts with one, where DuckDB has them false for the times before the later midnight only. Compare
-  dates there: `date_trunc('day', t)::date = '2026-10-25'`.
+- A date that becomes a `TIMESTAMPTZ` is the first instant of its day, the start that `date_trunc('day', …)` gives it.
+  That is so for a `DATE` and for a text of a date alone, beside a `TIMESTAMPTZ` and in a cast: `t >= '2026-10-25'`,
+  `date_trunc('day', t) = '2026-10-25'`, `date_trunc('month', t) = d`, `'2026-10-25'::timestamptz`. A day that the
+  clocks never show is the first instant of the next day that they do, as in DuckDB. DuckDB takes the midnight of the
+  day as a time instead, as below, which is after the start of the day where the clocks go back to midnight or go
+  forward over it. The results differ in these places. The times are in UTC.
+
+  | The clocks | For example | Call | DuckDB | quern |
+  |---|---|---|---|---|
+  | go back to midnight | `Atlantic/Azores`, 2026-10-25 | `'2026-10-25'::timestamptz` | 01:00, the second midnight | 00:00 |
+  | | | `date_trunc('day', t) = '2026-10-25'`, for a `t` at 00:30 | false | true |
+  | | | `t >= '2026-10-25'`, for a `t` at 00:30 | false | true |
+  | | `America/Havana`, 2015-11-01 | `date_trunc('month', t) = '2015-11-01'`, for a `t` at 04:30 | false | true |
+  | go back a minute after midnight | `America/Goose_Bay`, 2006-10-29 | `'2006-10-29'::date::timestamptz` | 04:00, the second midnight | 03:00 |
+  | go forward over midnight | `America/Montreal`, 1919-03-31 | `'1919-03-31'::timestamptz` | 05:00, at which the clocks show 01:00 | 04:30 |
+
+- A time without an offset is read as in DuckDB, at midnight too: a text with a time, such as `'2026-10-25 00:00'`,
+  and a `TIMESTAMP`. Where the clocks show it twice, it is the later of the two instants, and where they skip it, it
+  moves ahead by the gap. A time is not a unit that starts. So on a day whose midnight the clocks show twice,
+  `date_trunc('day', t)` is not `timestamp '2026-10-25 00:00:00'`, and not `date_trunc('day', d)` of a `DATE`, which
+  is a `TIMESTAMP`. Compare the dates there: `t::date = d`.
 
 In the time zone `America/New_York`, whose clocks go back from 02:00 to 01:00 on 2026-11-01:
 
@@ -1959,6 +1976,15 @@ input   [{"t":"2026-10-25T00:30:00Z"},{"t":"2026-10-25T12:00:00Z"}]
 query   select t, date_trunc('day', t) as d from stdin
 DuckDB  [{"t":"2026-10-25 00:30:00+00","d":"2026-10-25 00:00:00-01"},{"t":"2026-10-25 11:00:00-01","d":"2026-10-25 00:00:00-01"}]
 quern   [{"t":"2026-10-25T00:30:00Z","d":"2026-10-25T00:00:00Z"},{"t":"2026-10-25T12:00:00Z","d":"2026-10-25T00:00:00Z"}]
+```
+
+In the same time zone, the date is the start of that day too:
+
+```text
+input   [{"t":"2026-10-25T00:30:00Z","d":"2026-10-25"},{"t":"2026-10-25T12:00:00Z","d":"2026-10-25"}]
+query   select t, date_trunc('day', t) = '2026-10-25' as text, t >= d as since from stdin
+DuckDB  [{"t":"2026-10-25 00:30:00+00","text":false,"since":false},{"t":"2026-10-25 11:00:00-01","text":true,"since":true}]
+quern   [{"t":"2026-10-25T00:30:00Z","text":true,"since":true},{"t":"2026-10-25T12:00:00Z","text":true,"since":true}]
 ```
 
 ## D-055 A parameter of a lambda with the name of a column is an error before a dot

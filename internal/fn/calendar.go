@@ -484,36 +484,15 @@ func clockStart(v int64, c civil, length int64, zone *value.Zone) (value.Value, 
 }
 
 // firstShown returns the first instant at which the clocks in the zone show the
-// day or a later one: its midnight, the earlier one of two, or the change of the
-// clocks that skips its midnight. The clocks show a time of the unit that starts
-// with the day at some instant, as the caller knows.
+// day or a later one (value.Zone.DayStart), which is also the instant that the
+// day is as a TIMESTAMPTZ. The clocks show a time of the unit that starts with the
+// day at some instant, as the caller knows.
 func firstShown(day int64, zone *value.Zone) (value.Value, error) {
-	midnight, err := stampOf(day, 0)
-	if err != nil {
-		return value.Null, err
+	start, ok := zone.DayStart(day)
+	if !ok {
+		return value.Null, outOfRange()
 	}
-	local := midnight.Int64()
-	if zone == nil || zone.Loc == nil {
-		return value.TimestampTZ(local), nil
-	}
-	// No time zone is a day from UTC, so the clocks show an earlier day at every
-	// instant before this one.
-	for at := time.UnixMicro(max(local, -timestampInfinity+microsPerDay) - microsPerDay).In(zone.Loc); ; {
-		_, seconds := at.Zone()
-		offset := int64(seconds) * microsPerSecond
-		if offset > 0 && local <= -timestampInfinity+offset || offset < 0 && local >= timestampInfinity+offset {
-			return value.Null, outOfRange()
-		}
-		start := local - offset
-		since, until := at.ZoneBounds()
-		if !since.IsZero() {
-			start = max(start, since.UnixMicro())
-		}
-		if until.IsZero() || start < until.UnixMicro() {
-			return value.TimestampTZ(start), nil
-		}
-		at = until
-	}
+	return value.TimestampTZ(start), nil
 }
 
 func outOfRange() error {

@@ -335,9 +335,10 @@ Decided on 2026-12-18, and confirmed on 2026-12-22 by [measuring DuckDB 2.0.1](d
   the instant. If only some of the strings in a column have an offset, the column is a `VARCHAR`.
 - **The time zone comes from the environment variable `TZ`, or else from the machine** (2026-12-22), as in DuckDB. It is
   not in the JSON: an offset in the input says which instant is meant, and not where the reader is.
-- The time zone decides more than how a time is printed. A literal without an offset, as in `updated >= '2026-12-14'`,
-  is midnight in that time zone, so the same query can return different rows on different machines. A run in which the
-  result depends on it says so on stderr: `time zone: Asia/Tokyo, from this machine (set TZ to change it)`.
+- The time zone decides more than how a time is printed. A literal without an offset is read in that time zone:
+  `updated >= '2026-12-14'` compares with the start of that day there, so the same query can return different rows on
+  different machines. A run in which the result depends on it says so on stderr:
+  `time zone: Asia/Tokyo, from this machine (set TZ to change it)`.
 - `date_trunc`, `date_diff`, `strftime` and the functions for a part of a time calculate with a `TIMESTAMPTZ` in this
   time zone, and with a `DATE` or a `TIMESTAMP` as written. A query that uses the time zone in this way has the line
   `time zone:` too. `strftime` with the format first is an error for a `TIMESTAMPTZ`, which DuckDB writes in UTC
@@ -346,7 +347,9 @@ Decided on 2026-12-18, and confirmed on 2026-12-22 by [measuring DuckDB 2.0.1](d
   [D-054](duckdb-differences.md#d-054-date_trunc-gives-the-first-instant-of-the-unit-and-date_diff-counts-those)). A
   start is never after the time, and every time of a unit has the same one, in every time zone and for every unit: a
   day starts at the first instant at which the clocks show it, and an hour that the clocks show twice is two hours.
-  DuckDB gives another start where the clocks change in the unit or at its start, and before the year 1.
+  DuckDB gives another start where the clocks change in the unit or at its start, and before the year 1. A date beside
+  a `TIMESTAMPTZ`, a `DATE` or a text such as `'2026-12-14'`, is the start of its day too (2027-01-01), and a time
+  without an offset is read as in DuckDB.
 - A name in `TZ` that quern does not know is a `usage` error. DuckDB 2.0.1 then uses the time zone of the machine and
   says nothing (measured on 2026-12-24).
 - A computed `TIMESTAMPTZ` is printed in RFC 3339 with the offset of this time zone. A computed `TIMESTAMP` has no

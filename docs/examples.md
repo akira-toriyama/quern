@@ -234,7 +234,7 @@ $ cat events.json
 
 ### Which rows changed on a day?
 
-A day beside a time is the midnight at which it starts, so `=` finds only that moment, and `<=` leaves out the rest of
+A day beside a time is the first instant of that day, so `=` finds only that moment, and `<=` leaves out the rest of
 the day. `::date` is the day of a time.
 
 ```console
