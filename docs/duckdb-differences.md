@@ -1,7 +1,11 @@
 # Differences from DuckDB
 
 quern gives the result of DuckDB 2.0.1 for the same SQL, except in the places on this page. A difference that is not
-here is a bug in quern. The user decided each one on the date in its entry, and the rule for adding one is in
+here is a bug in quern. Each one was decided on the date in its entry, by the user or by the rules for deciding that
+the user set on 2026-12-31. Those rules choose what is consistent and of high quality, a rule that does not change with
+how or where the query is written; leave no debt, even at the cost of a breaking change while quern is at v0.x; and
+weigh most that Claude Code can use quern: no wrong answer in silence, an error and a hint that tell the SQL to type
+next, and short rules that it can foresee. When in doubt, quern does what DuckDB does. The rule for adding one is in
 [CLAUDE.md](../CLAUDE.md). One kind is added without asking, as the user decided on 2026-12-26: a form that people
 seldom write, in which a conversion that fails stops only one of the two, and both give the same rows whenever both
 answer.
@@ -1209,6 +1213,8 @@ quern   error sql-syntax
   ([D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side)). Beside a text in the query, the hint puts
   the text in parentheses, and `contains('ready', lane)` is the search. Beside any other text, `title = 'web'`
   compares the whole value, and `contains(title, 'web')` is the search.
+- The word `NULL` runs after `in` as in DuckDB, and stops after `not in`, as it does in parentheses
+  ([D-044](#d-044-a-comparison-with-a-written-null-is-an-error)).
 
 ```text
 input   [{"id":"a","lane":"ready"},{"id":"b","lane":"read"},{"id":"c","lane":""}]
@@ -1489,13 +1495,14 @@ quern   [{"id":1,"t":"1"},{"id":2,"t":"2"}]
 ## D-044 A comparison with a written `NULL` is an error
 
 - Kind: stop
-- Date: 2026-12-24
+- Date: 2026-12-24, and 2027-01-01 for `not in null` without parentheses
 - Reason: a comparison with NULL is NULL, so `lane = null` keeps no row, and neither does `lane not in ('done', null)`.
-  The result looks like "nothing found".
-- It covers `=`, `==`, `<>` and `!=` with the word `NULL` on either side, and `not in` with it in the list, wherever
-  they stand: beside an `or`, and as a value in the select list, where DuckDB prints NULL in every row.
-- `in ('done', null)`, `is distinct from null` and `<` with `NULL` run as in DuckDB. So does a comparison in which the
-  NULL comes from the input.
+  The result looks like "nothing found". The parentheses do not change that: `lane not in null` keeps no row either.
+- It covers `=`, `==`, `<>` and `!=` with the word `NULL` on either side, and `not in` with it in the list or in place
+  of the list, as in `lane not in (null)` and `lane not in null`, wherever they stand: beside an `or`, and as a value in
+  the select list, where DuckDB prints NULL in every row. Both forms of `not in` stop with the same message and hint.
+- `in ('done', null)`, `in null`, `is distinct from null` and `<` with `NULL` run as in DuckDB. So does a comparison in
+  which the NULL comes from the input, as in `lane not in closed` for a column that is null in every row.
 
 ```text
 input   [{"id":"a","lane":"done"},{"id":"b","lane":null},{"id":"c","lane":"ready"}]
@@ -1503,6 +1510,9 @@ query   select id from stdin where lane = null
 DuckDB  []
 quern   error sql-syntax
 query   select id from stdin where lane not in ('done', null)
+DuckDB  []
+quern   error sql-syntax
+query   select id from stdin where lane not in null
 DuckDB  []
 quern   error sql-syntax
 ```

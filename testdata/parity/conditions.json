@@ -580,7 +580,7 @@
   {
     "name": "in-null-without-parentheses",
     "input": [{"id": 1, "n": 2, "due": "2026-12-20", "done": true, "meta": {"owner": "kim"}, "labels": ["web"]}, {"id": 2, "n": 5, "due": "2026-12-28", "done": false, "meta": {"owner": "bo"}, "labels": []}],
-    "sql": "select id, n in null as a, n not in null as b, 'web' in null as c from stdin",
+    "sql": "select id, n in null as a, not n in null as b, 'web' in null as c from stdin",
     "expect": "same"
   },
   {
