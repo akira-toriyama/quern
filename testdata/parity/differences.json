@@ -408,6 +408,89 @@
     "error": "type-mismatch"
   },
   {
+    "name": "text-of-a-function-of-a-null-in-the-query-beside-a-number",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, coalesce(lower(null), 1) as d from stdin",
+    "expect": "differs: D-010",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "text-of-a-function-of-a-null-date-in-the-query-beside-a-number",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, coalesce(dayname(null::date), 1) as d from stdin",
+    "expect": "differs: D-010",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "text-of-a-function-of-a-null-in-the-query-compared-with-a-number",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, lower(null) > 5 as g from stdin",
+    "expect": "differs: D-010",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "text-of-a-function-of-a-null-in-the-query-as-a-place",
+    "input": [{"id": "a", "tags": ["x", "y"]}, {"id": "b", "tags": ["z"]}],
+    "sql": "select id, list_extract(tags, lower(null)) as t from stdin",
+    "expect": "differs: D-010",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "text-of-a-function-of-a-text-beside-a-number",
+    "input": [{"id": "a", "title": "X"}, {"id": "b", "title": null}],
+    "sql": "select id, coalesce(lower(title), 1) as d from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "text-of-a-cast-of-a-null-beside-a-number",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, coalesce(null::varchar, 1) as d from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "path-with-a-star-of-an-all-null-column-compared-with-a-text",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, json_extract_string(closed, '$.*') = 'x' as x from stdin",
+    "expect": "differs: D-010",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "path-with-a-star-of-a-column-compared-with-a-text",
+    "input": [{"id": "a", "closed": {"k": "v"}}, {"id": "b", "closed": null}],
+    "sql": "select id, json_extract_string(closed, '$.*') = 'x' as x from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "path-with-a-star-of-an-all-null-column-in-any",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, 'x' = any(json_extract_string(closed, '$.*')) as x from stdin",
+    "expect": "differs: D-010",
+    "returns": {"columns": ["id", "x"], "rows": [["a", false], ["b", false]]}
+  },
+  {
+    "name": "path-with-a-star-of-an-all-null-column-beside-a-text",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, coalesce(json_type(closed, '$.*'), 'x') as t from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-010",
+    "error": "conversion"
+  },
+  {
+    "name": "path-with-a-star-of-an-all-null-column-beside-a-list",
+    "input": [{"id": "a", "closed": null, "tags": ["x"]}, {"id": "b", "closed": null, "tags": ["y", "z"]}],
+    "sql": "select id, coalesce(json_extract_string(closed, '$.*'), tags) as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "path-with-a-star-of-a-null-in-the-query-beside-a-text",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, coalesce(json_type(null, '$.*'), 'x') as t, json_extract_string(null, '$.*') = 'x' as x, json_extract_string(closed[1], '$.*') = 'x' as y from stdin",
+    "expect": "same"
+  },
+  {
     "name": "mixed-list-after-in-of-an-all-null-column-alone",
     "input": [{"id": 1, "closed": null}, {"id": 2, "closed": null}],
     "sql": "select id, closed in (1, 'a') as c from stdin",

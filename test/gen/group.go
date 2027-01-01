@@ -360,8 +360,22 @@ var aggregates = []rule[*aggCall]{
 // adds reports that a sum of o is the same in quern and DuckDB. After an unnest
 // of FROM, DuckDB can add the rows in another order, and the last digit of a sum
 // of doubles can then differ.
+//
+// Nor is it where every key of GROUP BY is a constant in the form for DuckDB
+// alone (constantKeys) and o reads no column there: DuckDB adds such a DOUBLE as
+// the value times the rows of a block, as without GROUP BY, and quern, whose keys
+// read a column, adds it one row at a time (D-050 in docs/duckdb-differences.md).
+// The keys of a query read a column (groupKeys), and a listed difference makes
+// one the word null for DuckDB (D-009, D-010): seed 12 made
+// `sum(julian(cast('2026-12-16 09:00:00+05:30' as timestamptz)))` over
+// `group by cast(user[1] as time)`, which DuckDB was given as `group by
+// cast(null as time)`, in the zone Australia/Lord_Howe (case 13393 of the
+// generator of quern#145). The avg of such a DOUBLE is the same.
 func (g *maker) adds(o operand) bool {
-	return len(g.from) == 0 || o.kind() != kDouble
+	if o.kind() != kDouble {
+		return true
+	}
+	return len(g.from) == 0 && (!g.constantKeys || !o.node.fixed())
 }
 
 // showsOrder reports that the aggregate name takes the rows in an order that
@@ -510,6 +524,7 @@ func (g *maker) grouped(q *query) {
 	}
 	g.keys = g.groupKeys()
 	g.grouping = len(g.keys) > 0 || opens
+	g.constantKeys = !opens && len(g.keys) > 0 && !slices.ContainsFunc(g.keys, func(k operand) bool { return !k.node.fixed() })
 	// What follows GROUP BY reads the keys, the aggregates and the aliases. The
 	// values of a key that is no place are not known: those of a coalesce are of
 	// its first argument.
