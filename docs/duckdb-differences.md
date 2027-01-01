@@ -945,13 +945,21 @@ quern   [{"id":"b"}]
 ## D-024 `json_each` types its values and skips missing keys
 
 - Kind: change, add
-- Date: 2026-12-23
+- Date: 2026-12-23, and 2027-01-01 for what the values share, for a null and for the row of the table
 - Reason: `json_each` turns an object whose keys are data into rows. In DuckDB its `value` is JSON text, which sorts 123
   before 4.
-- `value` gets its type from all the values, as a column does (change).
+- `value` gets its type from all the values, as a column does (change). Numbers share a number type, so they sort and
+  add as numbers. Objects share an object with the keys of all of them, so `value.owner` reads inside one. Dates stay
+  dates. Values of several shapes are a column that
+  [mixes types](#d-013-a-column-that-mixes-types-compares-by-the-other-side). A null is NULL.
+- `type` says what the value is in the input, as in DuckDB: `UBIGINT` for `1` beside `2.5`. `json_type(value)` says
+  what it is in its column, as for any column: `DOUBLE` for both.
 - A key that the row does not have gives no row. DuckDB gives one with `null` (change).
+- A `value` that is null is NULL, and a `json_each` of NULL has no row, as in DuckDB. So one `json_each` over the `value`
+  of another has no row for a key that is null. DuckDB has one there, without a key (change).
 - The only columns are `key`, `value` and `type`, so `id` means the `id` of `stdin` (add). The other columns of
-  DuckDB, such as `id`, `parent` and `fullkey`, are `unsupported-syntax`.
+  DuckDB, such as `id`, `parent` and `fullkey`, are `unsupported-syntax`, and so is the table as one value, as
+  `select j from stdin, json_each(deps) as j`, which has those columns in DuckDB.
 
 ```text
 input   {"Go":123,"Shell":4}
@@ -966,6 +974,11 @@ quern   [{"id":"a","key":"x","value":10},{"id":"a","key":"y","value":9},{"id":"b
 query   select id, key, value from stdin, json_each(deps) order by id, key
 DuckDB  Binder Error: Ambiguous reference to column name "id" (use: '"stdin".id' or 'json_each.id')
 quern   [{"id":"a","key":"x","value":10},{"id":"a","key":"y","value":9},{"id":"b","key":"x","value":2}]
+
+input   [{"id":"a","ports":{"web":{"n":80},"db":null}}]
+query   select j.key as port, k.key, k.value from stdin, json_each(ports) as j, json_each(j.value) as k
+DuckDB  [{"port":"web","key":"n","value":80},{"port":"db","key":null,"value":null}]
+quern   [{"port":"web","key":"n","value":80}]
 ```
 
 ## D-025 `--json` is always standard JSON

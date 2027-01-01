@@ -127,7 +127,7 @@
       "sql": "select id from stdin, lateral (select title)",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot run a query for each row (LATERAL) in this version: it opens a list for each row with unnest, as in from stdin, unnest(tags) as t(tag). For a query there, use jq or DuckDB"
+        "message": "quern cannot run a query for each row (LATERAL) in this version: it opens a list for each row with unnest, as in from stdin, unnest(tags) as t(tag), and an object with json_each. For a query there, use jq or DuckDB"
       }
     },
     {

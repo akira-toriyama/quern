@@ -134,5 +134,452 @@
     "input": "parity/inputs/tasks.json",
     "sql": "select id, json_extract_string(null::varchar, 'owner.name') as n from stdin",
     "expect": "same"
+  },
+  {
+    "name": "each-key-of-an-object",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select stdin.id, key, value, type from stdin, json_each(deps) order by stdin.id, key",
+    "expect": "same"
+  },
+  {
+    "name": "each-with-an-alias-and-names",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select stdin.id, d.k, d.v, d.t from stdin, json_each(deps) as d(k, v, t) order by stdin.id, d.k",
+    "expect": "same"
+  },
+  {
+    "name": "each-renames-its-first-columns",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select stdin.id, k, type from stdin, json_each(stdin.deps) as d(k) order by stdin.id, k",
+    "expect": "same"
+  },
+  {
+    "name": "each-left-join-keeps-a-null",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select stdin.id, key, value, type from stdin left join json_each(deps) on true order by stdin.id, key",
+    "expect": "same"
+  },
+  {
+    "name": "each-cross-join",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select stdin.id, key from stdin cross join json_each(deps) order by stdin.id, key",
+    "expect": "same"
+  },
+  {
+    "name": "each-inner-join-on-true",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select stdin.id, key from stdin inner join json_each(deps) on true order by stdin.id, key",
+    "expect": "same"
+  },
+  {
+    "name": "each-lateral",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select stdin.id, key from stdin, lateral json_each(deps) order by stdin.id, key",
+    "expect": "same"
+  },
+  {
+    "name": "each-left-join-lateral",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select stdin.id, key from stdin left join lateral json_each(deps) as d on true order by stdin.id, key",
+    "expect": "same"
+  },
+  {
+    "name": "each-where-on-the-key",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select stdin.id, type from stdin, json_each(deps) where key = 'y' order by stdin.id",
+    "expect": "same"
+  },
+  {
+    "name": "each-count-for-each-key",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select key, count(*) as n from stdin, json_each(deps) group by key order by key",
+    "expect": "same"
+  },
+  {
+    "name": "each-star-of-the-table",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select d.key, d.type from stdin, json_each(deps) as d order by stdin.id, d.key",
+    "expect": "same"
+  },
+  {
+    "name": "each-of-a-column-that-mixes-types",
+    "input": [
+      {"id": 1, "v": {"x": 1}},
+      {"id": 2, "v": [5, 6]},
+      {"id": 3, "v": "txt"},
+      {"id": 4, "v": 7},
+      {"id": 5, "v": null},
+      {"id": 6, "v": {}},
+      {"id": 7, "v": []},
+      {"id": 8, "v": true}
+    ],
+    "sql": "select stdin.id, key, value, type from stdin, json_each(v) order by stdin.id, key",
+    "expect": "same"
+  },
+  {
+    "name": "each-of-a-column-that-mixes-types-left-join",
+    "input": [
+      {"id": 1, "v": {"x": 1}},
+      {"id": 2, "v": [5, 6]},
+      {"id": 3, "v": "txt"},
+      {"id": 4, "v": 7},
+      {"id": 5, "v": null},
+      {"id": 6, "v": {}},
+      {"id": 7, "v": []},
+      {"id": 8, "v": true}
+    ],
+    "sql": "select stdin.id, key, value, type from stdin left join json_each(v) on true order by stdin.id, key",
+    "expect": "same"
+  },
+  {
+    "name": "each-element-of-a-list",
+    "input": [
+      {"id": "a", "tags": ["p", "q"], "n": 5, "ok": true, "raw": "{\"k\": [1, 2], \"z\": null}"},
+      {"id": "b", "tags": [], "n": -6, "ok": false, "raw": "[7, \"x\"]"},
+      {"id": "c", "tags": null, "n": null, "ok": null, "raw": null}
+    ],
+    "sql": "select stdin.id, key, type from stdin, json_each(tags) order by stdin.id, key",
+    "expect": "same"
+  },
+  {
+    "name": "each-of-a-number",
+    "input": [
+      {"id": "a", "tags": ["p", "q"], "n": 5, "ok": true, "raw": "{\"k\": [1, 2], \"z\": null}"},
+      {"id": "b", "tags": [], "n": -6, "ok": false, "raw": "[7, \"x\"]"},
+      {"id": "c", "tags": null, "n": null, "ok": null, "raw": null}
+    ],
+    "sql": "select stdin.id, key, value, type from stdin, json_each(n) order by stdin.id",
+    "expect": "same"
+  },
+  {
+    "name": "each-of-a-boolean",
+    "input": [
+      {"id": "a", "tags": ["p", "q"], "n": 5, "ok": true, "raw": "{\"k\": [1, 2], \"z\": null}"},
+      {"id": "b", "tags": [], "n": -6, "ok": false, "raw": "[7, \"x\"]"},
+      {"id": "c", "tags": null, "n": null, "ok": null, "raw": null}
+    ],
+    "sql": "select stdin.id, key, value, type from stdin, json_each(ok) order by stdin.id",
+    "expect": "same"
+  },
+  {
+    "name": "each-of-a-text-that-holds-json",
+    "input": [
+      {"id": "a", "tags": ["p", "q"], "n": 5, "ok": true, "raw": "{\"k\": [1, 2], \"z\": null}"},
+      {"id": "b", "tags": [], "n": -6, "ok": false, "raw": "[7, \"x\"]"},
+      {"id": "c", "tags": null, "n": null, "ok": null, "raw": null}
+    ],
+    "sql": "select stdin.id, key, value, type from stdin, json_each(raw) order by stdin.id, key",
+    "expect": "same"
+  },
+  {
+    "name": "each-of-a-text-of-the-query",
+    "input": [
+      {"id": "a", "tags": ["p", "q"], "n": 5, "ok": true, "raw": "{\"k\": [1, 2], \"z\": null}"},
+      {"id": "b", "tags": [], "n": -6, "ok": false, "raw": "[7, \"x\"]"},
+      {"id": "c", "tags": null, "n": null, "ok": null, "raw": null}
+    ],
+    "sql": "select stdin.id, key, value, type from stdin, json_each('{\"a\": [1, {\"b\": 2}]}') order by stdin.id, key",
+    "expect": "same"
+  },
+  {
+    "name": "each-of-a-fraction-of-the-query",
+    "input": [
+      {"id": "a", "tags": ["p", "q"], "n": 5, "ok": true, "raw": "{\"k\": [1, 2], \"z\": null}"},
+      {"id": "b", "tags": [], "n": -6, "ok": false, "raw": "[7, \"x\"]"},
+      {"id": "c", "tags": null, "n": null, "ok": null, "raw": null}
+    ],
+    "sql": "select stdin.id, key, value, type from stdin, json_each(1.5) order by stdin.id",
+    "expect": "same"
+  },
+  {
+    "name": "each-of-null",
+    "input": [
+      {"id": "a", "tags": ["p", "q"], "n": 5, "ok": true, "raw": "{\"k\": [1, 2], \"z\": null}"},
+      {"id": "b", "tags": [], "n": -6, "ok": false, "raw": "[7, \"x\"]"},
+      {"id": "c", "tags": null, "n": null, "ok": null, "raw": null}
+    ],
+    "sql": "select stdin.id, key from stdin, json_each(null)",
+    "expect": "same"
+  },
+  {
+    "name": "each-of-an-element",
+    "input": [
+      {"id": "a", "tags": ["p", "q"], "n": 5, "ok": true, "raw": "{\"k\": [1, 2], \"z\": null}"},
+      {"id": "b", "tags": [], "n": -6, "ok": false, "raw": "[7, \"x\"]"},
+      {"id": "c", "tags": null, "n": null, "ok": null, "raw": null}
+    ],
+    "sql": "select stdin.id, key, value from stdin, json_each(tags[1]) order by stdin.id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "each-of-a-text-that-is-no-json",
+    "input": [{"id": "a", "s": "web"}],
+    "sql": "select key from stdin, json_each(s)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "each-of-a-whole-number-of-the-query",
+    "input": [
+      {"id": "a", "tags": ["p", "q"], "n": 5, "ok": true, "raw": "{\"k\": [1, 2], \"z\": null}"},
+      {"id": "b", "tags": [], "n": -6, "ok": false, "raw": "[7, \"x\"]"},
+      {"id": "c", "tags": null, "n": null, "ok": null, "raw": null}
+    ],
+    "sql": "select key from stdin, json_each(5)",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "each-objects-as-values",
+    "input": [
+      {"id": "a", "m": {"k1": {"n": 1, "s": "u"}, "k2": {"n": 2, "s": "v"}}},
+      {"id": "b", "m": {"k1": {"n": 3, "s": "w"}, "k2": {"n": 4, "s": "x"}}}
+    ],
+    "sql": "select stdin.id, key, value from stdin, json_each(m) order by stdin.id, key",
+    "expect": "same"
+  },
+  {
+    "name": "each-type-of-objects",
+    "input": [
+      {"id": "a", "m": {"k1": {"n": 1, "s": "u"}, "k2": {"n": 2, "s": "v"}}},
+      {"id": "b", "m": {"k1": {"n": 3, "s": "w"}, "k2": {"n": 4, "s": "x"}}}
+    ],
+    "sql": "select stdin.id, key, type from stdin, json_each(m) order by stdin.id, key",
+    "expect": "same"
+  },
+  {
+    "name": "each-of-the-whole-row",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select key, type from stdin, json_each(stdin) order by stdin.id, key",
+    "expect": "same"
+  },
+  {
+    "name": "each-of-the-whole-row-under-an-alias",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select s.id, key, type from stdin as s, json_each(s) order by s.id, key",
+    "expect": "same"
+  },
+  {
+    "name": "each-inside-a-count",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select stdin.id, (select count(*) from json_each(deps)) as n from stdin order by stdin.id",
+    "expect": "same"
+  },
+  {
+    "name": "each-inside-exists",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select stdin.id from stdin where exists (select 1 from json_each(deps) where key = 'y') order by stdin.id",
+    "expect": "same"
+  },
+  {
+    "name": "each-inside-a-value",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select stdin.id, (select max(key) from json_each(deps)) as last from stdin order by stdin.id",
+    "expect": "same"
+  },
+  {
+    "name": "each-after-an-unnest",
+    "input": [
+      {"id": "a", "tags": ["p", "q"], "deps": {"x": 1, "y": 5}},
+      {"id": "b", "tags": ["r"], "deps": {"x": 2, "y": 3}}
+    ],
+    "sql": "select stdin.id, tag, key from stdin, unnest(tags) as t(tag), json_each(deps) order by stdin.id, tag, key",
+    "expect": "same"
+  },
+  {
+    "name": "each-as-a-function",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select json_each(deps) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "each-without-a-value",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select key from stdin, json_each()",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "each-column-that-it-lacks",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select d.nope from stdin, json_each(deps) as d",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "each-two-columns-of-one-name",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select stdin.id from stdin, json_each(deps) as d(a, a)",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "unsupported-each-as-the-first-table",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select key from json_each('{\"a\": 1}')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-each-with-a-path",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select key from stdin, json_each(deps, '$.x')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-each-with-ordinality",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select key from stdin, json_each(deps) with ordinality",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-each-join-on-a-condition",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select key from stdin left join json_each(deps) on key = 'x'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-tree",
+    "input": [
+      {"id": "a", "deps": {"x": 10, "y": 9}},
+      {"id": "b", "deps": {"x": 2, "y": 7}},
+      {"id": "c", "deps": null},
+      {"id": "d", "deps": {"x": -3, "y": 0}}
+    ],
+    "sql": "select key from stdin, json_tree(deps)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-each-place-in-the-document",
+    "input": [{"id": "a", "deps": {"x": 10, "y": 9}}],
+    "sql": "select d.fullkey, d.path from stdin, json_each(deps) as d",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-each-row-as-one-value",
+    "input": [{"id": "a", "deps": {"x": 10, "y": 9}}],
+    "sql": "select d from stdin, json_each(deps) as d",
+    "expect": "unsupported"
   }
 ]

@@ -177,5 +177,214 @@
     ],
     "sql": "select id, meta from stdin",
     "expect": "same"
+  },
+  {
+    "name": "whole-row",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "select stdin from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "whole-row-under-an-alias",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "select s.id, s from stdin as s where s.n is null order by s.id",
+    "expect": "same"
+  },
+  {
+    "name": "whole-row-key",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "select (s).id, (s).meta.x from stdin as s order by 1, 2",
+    "expect": "same"
+  },
+  {
+    "name": "whole-row-is-never-null",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "select stdin is null as a, count(stdin) as n from stdin group by all",
+    "expect": "same"
+  },
+  {
+    "name": "whole-row-counted",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "select count(stdin) as n, count(distinct stdin) as d from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "whole-row-distinct",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "select distinct stdin from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "whole-row-group",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "select stdin, count(*) as n from stdin group by stdin",
+    "expect": "same"
+  },
+  {
+    "name": "whole-row-group-by-all",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "select stdin, count(*) as n from stdin group by all",
+    "expect": "same"
+  },
+  {
+    "name": "whole-row-order",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "select id, n from stdin order by stdin desc, id",
+    "expect": "same"
+  },
+  {
+    "name": "whole-row-equal",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "select s.id, s = s as e, s is not distinct from s as f from stdin as s order by 1",
+    "expect": "same"
+  },
+  {
+    "name": "whole-row-any-value",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "select id, any_value(stdin) as r from stdin group by id order by id",
+    "expect": "same"
+  },
+  {
+    "name": "whole-row-in-a-list",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "select list(s order by s.id, s.n) as l from stdin as s where s.id <> 'a'",
+    "expect": "same"
+  },
+  {
+    "name": "whole-row-type",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "select id, json_type(stdin) as t from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "whole-row-behind-a-column-of-its-name",
+    "input": [
+      {"s": 1, "b": 2},
+      {"s": 3, "b": 4}
+    ],
+    "sql": "select s, s.s, s.b from stdin as s order by 1",
+    "expect": "same"
+  },
+  {
+    "name": "whole-row-of-a-query",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "select t, t.x from (select id, meta.x as x from stdin) as t where t.x > 2 order by t.x",
+    "expect": "same"
+  },
+  {
+    "name": "whole-row-of-a-query-keys",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "select json_keys(t) as k from (select id, meta.x as x from stdin) as t",
+    "expect": "same"
+  },
+  {
+    "name": "whole-row-of-with",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "with t as (select id, n from stdin where n is not null) select t from t",
+    "expect": "same"
+  },
+  {
+    "name": "whole-row-without-a-group",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "select stdin, count(*) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "whole-row-under-the-other-name",
+    "input": [
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}},
+      {"id": "b", "meta": {"x": 2}},
+      {"id": "c", "n": null, "meta": null},
+      {"id": "a", "n": 1.5, "meta": {"x": 10, "y": 9}}
+    ],
+    "sql": "select stdin from stdin as s",
+    "expect": "same",
+    "error": "column-not-found"
   }
 ]

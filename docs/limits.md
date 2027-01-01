@@ -163,6 +163,18 @@ parameter holds for a comprehension and the names after `for` too.
 | A list comprehension over a list that the query writes stops | `[x for x in [1, 2]]`: quern cannot make a list (`[1, 2]`) in this version | Error `unsupported-syntax` | A comprehension over a column, or over another comprehension |
 | A comprehension is not the same group as the call that it stands for | `select [x for x in tags] … group by list_transform(tags, lambda x: x)` stops, as in DuckDB, which writes a comprehension with another name of that function. Two comprehensions are one group if they are written with the same names. | Error `sql-syntax` | Write the same comprehension in both places, or `group by all` |
 
+## Keys that are data
+
+`from stdin, json_each(deps)` has a row for each key of an object.
+
+| What happens | When | What quern says | What to do |
+|---|---|---|---|
+| A row of the input is not in the result | Its object is `{}` or null, so it has no key to make a row of, as a list without elements under `unnest`, and as in DuckDB | Warning `rows-dropped-by-unnest`, with the table that keeps the row | `from stdin left join json_each(deps) on true`, which has the row once, with NULL as its key |
+| A key has no row for some rows of the input | The object of that row does not have the key. [DuckDB has a row with `null` there](duckdb-differences.md#d-024-json_each-types-its-values-and-skips-missing-keys). | Nothing | A key whose value is `null` has a row, with `NULL` as its `type` |
+| `value` is printed in quotes, as `"web"` | The values are not of one shape: a text under one key, and a number or an object under another. `value` is then a column that [mixes types](duckdb-differences.md#d-013-a-column-that-mixes-types-compares-by-the-other-side). | Nothing | `value = 'web'` compares the text. `type` tells what each value is. |
+| The query stops | The value is a text that is no JSON, as `json_each(title)`. A text has to hold JSON, as for the other JSON functions and as in DuckDB. | Error `conversion`, with the row | Open an object or a list |
+| The query stops | `json_each(meta, '$.deps')`, `from json_each(stdin)`, a column of DuckDB that says where a value is in the document, such as `fullkey`, or the table as one value, as `select j from stdin, json_each(deps) as j` | Error `unsupported-syntax`, which says what to write | `json_each(meta.deps)`, `from stdin, json_each(stdin)`, and the columns `key`, `value` and `type` |
+
 ## A query in a query
 
 `from (select …) as t` and `with t as (select …)` make the result of one query the table of another. DuckDB computes of

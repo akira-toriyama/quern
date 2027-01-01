@@ -16,7 +16,8 @@ const sqlHelp = `SQL:
   This build runs a part of the SQL of DuckDB 2.0.1:
 
   select      columns, any value or condition below, *, t.*, * exclude (a, b); as gives a name;
-              select distinct leaves out the rows that repeat
+              select distinct leaves out the rows that repeat. The name of the table is the row as
+              one object: select t from stdin as t where t.n > 1
   from        stdin, stdin as t, or a place in the input: stdin.tasks, stdin.data.items; or the
               result of another query: from (select …) as t, also with names for its columns,
               as t(a, b)
@@ -26,6 +27,13 @@ const sqlHelp = `SQL:
               list, select id, unnest(tags). A row whose list is empty or NULL is left out, a warning
               counts it, and from stdin left join unnest(tags) as t(tag) on true keeps it, with a
               NULL. select unnest(tags) as tag, count(*) from stdin group by tag counts each element
+  json_each   a row for each key of an object, with the columns key, value and type: from stdin,
+              json_each(deps), or json_each(stdin) for the keys of the row itself. value has a type
+              as a column has one, so it sorts and adds as a number, and value.owner reads inside
+              it. type is what json_type says of it. A key that the row does not have gives no row.
+              A row whose object is empty or NULL is left out, as by unnest, with the same warning,
+              and from stdin left join json_each(deps) on true keeps it. A list gives a row for each
+              element, with its place from 0 as the key
   where       a condition
   exists      exists (select 1 from unnest(tags) as t where t = 'web'): a query over the lists of the
               row around it, which reads its columns too. In the place of a value, it gives one value,
