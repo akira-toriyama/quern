@@ -196,6 +196,10 @@ func TestParse_Trees(t *testing.T) {
 		// DuckDB reads these as calls too, and has no such function.
 		{"not in front of a call of isnull", "from stdin where not isnull(a)", "select * | from stdin | where (not (call isnull a))"},
 		{"distinct and any in front of a call of notnull", "select count(distinct notnull(a)) from stdin where b = any notnull(c)", "select (call count distinct (call notnull a)) | from stdin | where (=any b (call notnull c))"},
+		// BETWEEN and ESCAPE can be a column too, which NOT, ALL, DISTINCT and ANY
+		// stand in front of.
+		{"not, all, distinct and any in front of between and escape", "select count(all between), count(distinct escape), (not escape) from stdin where not between and a = any escape",
+			"select (call count between), (call count distinct escape), (not escape) | from stdin | where (and (not between) (=any a escape))"},
 		{"not after =", "from stdin where a = not b = c and d", "select * | from stdin | where (and (= a (not (= b c))) d)"},
 
 		{"in", "from stdin where a in (1, 'x', b) and c not in (null)", "select * | from stdin | where (and (in a 1 'x' b) (not-in c null))"},
@@ -589,6 +593,8 @@ func TestParse_WrongSQL(t *testing.T) {
 		{"select count(*) from stdin group by «all»[1]", "ALL is a keyword: a column with this name needs double quotes", `select count(*) from stdin group by "all"[1]`},
 		// NOT takes a value, as ANY does.
 		{"select id from stdin where «not» is null", "NOT is a keyword: a column with this name needs double quotes", `select id from stdin where "not" is null`},
+		// ESCAPE goes on with a value too, as BETWEEN does.
+		{"select id from stdin where lane like «at» escape '!'", "AT is a keyword: a column with this name needs double quotes", `select id from stdin where lane like "at" escape '!'`},
 		{"select id from stdin where n = «not» is null", "NOT is a keyword: a column with this name needs double quotes", `select id from stdin where n = "not" is null`},
 		// AT goes on with a value only in AT TIME ZONE.
 		{"select id from stdin where not «at»", "AT is a keyword: a column with this name needs double quotes", `select id from stdin where not "at"`},
