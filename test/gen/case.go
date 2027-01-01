@@ -1012,7 +1012,8 @@ func (g *maker) items(rules []rule[item], hide bool) []item {
 		named := g.grouping && !it.star && asksAnAlias(it.expr, items, true)
 		if !it.star && (it.alias == "" && (chance(g.r, 0.5) || named) || it.expr.reads == "" && (it.expr.differs() || chance(g.r, 0.9))) {
 			it.alias = aliases[names[len(items)]]
-			if c := oneOf(g.r, g.cols); hide && chance(g.r, 0.08) && c.name != g.key && !twins(g.cols) && !slices.Contains(g.hidden, c.name) {
+			if c := oneOf(g.r, g.cols); hide && chance(g.r, 0.08) && c.name != g.key && !twins(g.cols) && !slices.Contains(g.hidden, c.name) &&
+				!slices.ContainsFunc(items, func(o item) bool { return !o.star && o.alias == "" && columnNamed(o.expr, c.name) }) {
 				it.alias = c.name
 				g.hidden = append(g.hidden, c.name)
 			} else if !it.expr.asks() && !it.expr.opened() {
@@ -1024,9 +1025,24 @@ func (g *maker) items(rules []rule[item], hide bool) []item {
 			}
 			it.bare = chance(g.r, 0.1)
 		}
+		if !it.star && it.alias == "" && slices.ContainsFunc(g.hidden, func(c string) bool { return columnNamed(it.expr, c) }) {
+			continue
+		}
 		items = append(items, it)
 	}
 	return items
+}
+
+// columnNamed reports that n is the column of this name, in any case, which is
+// also the name of the item that is n without an alias. An alias that has the
+// name of a column and an item that is the column do not stand side by side:
+// which of the two ORDER BY reads depends on their order and their spelling in
+// DuckDB 2.0.1. Of `e as steps, STEPS` and of `e as steps, Steps`, it reads the
+// column, and of `e as steps, steps` and of `STEPS, e as steps`, the alias
+// (measured). Seed 5 made such a case (59211) of 100,000, whose ORDER BY steps
+// the generator took for the alias.
+func columnNamed(n *node, column string) bool {
+	return len(n.kids) == 0 && !n.alias && n.reads != "" && strings.EqualFold(n.reads, column)
 }
 
 // itemRules are what a select list can hold.

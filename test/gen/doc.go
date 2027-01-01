@@ -160,7 +160,8 @@
 //     with the conversion whose value is null in every row, in a query that holds
 //     a query inside an expression that DuckDB is given as unnest([]) and that
 //     reads no column of the row, where a field of the column of an unnest of
-//     FROM that DuckDB is given as unnest([]) is none: DuckDB computes the list
+//     FROM that DuckDB is given as unnest([]), or of a column of nulls, and a
+//     place below such a field, are none: DuckDB computes the list
 //     there, and not with the SQL of quern, whose query reads the row. So is a side of an AND at the
 //     top of WHERE with the conversion that reads no column but such a query:
 //     DuckDB computes it once, also where no row reaches the WHERE, as beside an

@@ -1011,6 +1011,32 @@ func TestNew_NoAnyOfAFoldOfAPickInAPick(t *testing.T) {
 	}
 }
 
+// No select list has an alias with the name of a column beside an item that is
+// that column, in any case: DuckDB reads one or the other in ORDER BY by their
+// order and their spelling (columnNamed). Without the check, seed 5 makes such a
+// case (59211) of 100,000: `select id as "条件", "end" as steps, STEPS from stdin
+// … order by steps, id limit 2`, where DuckDB orders by the column.
+func TestNew_NoAliasBesideItsColumn(t *testing.T) {
+	hidden := 0
+	for i := range 100000 {
+		c := New(5, i)
+		for _, q := range append(c.query.allInner(), c.query) {
+			for _, it := range q.items {
+				if it.star || it.alias == "" || !slices.ContainsFunc(c.input.columns(), func(col column) bool { return col.name == it.alias }) {
+					continue
+				}
+				hidden++
+				if slices.ContainsFunc(q.items, func(o item) bool { return !o.star && o.alias == "" && columnNamed(o.expr, it.alias) }) {
+					t.Fatalf("case %d: %s", i, c.SQL())
+				}
+			}
+		}
+	}
+	if hidden == 0 {
+		t.Fatal("no alias has the name of a column")
+	}
+}
+
 // A query with groups has no * in its select list, which reads the columns
 // outside the groups. Without the check, seed 20270105 makes such a case (98686)
 // of 100,000, whose rules of the select list made no item: `select
@@ -2417,6 +2443,11 @@ func TestReadsTheRowBut(t *testing.T) {
 		{"the element of a lambda in HAVING", is(lambda(is(at(".owner", named("(X)"))))), list, false},
 		{"the place of a lambda", is(lambda(is(named("i")))), list, false},
 		{"a column of the row in a lambda", is(lambda(is(named("id")))), list, true},
+		{"a field of a column of nulls", is(at(".owner", nc)), list, false},
+		{"an element of a field of a column of nulls", is(at("[1]", at(".owner", nc))), list, false},
+		{"a column of nulls", is(nc), list, true},
+		{"an element of a column of nulls", is(at("[1]", nc)), list, true},
+		{"a field of an element of a column of nulls", is(at(".owner", at("[1]", nc))), list, true},
 	} {
 		q := &query{from: []*opened{tc.from}}
 		if got := q.readsTheRowBut(&listQuery{where: tc.where}); got != tc.want {
