@@ -88,11 +88,15 @@ func TestNew_TheNumberGivesTheCase(t *testing.T) {
 }
 
 // A rule that nothing fits any more would go missing without a sign.
+//
+// A form that is rare by design can be missing from the first n cases after a
+// change of any rule, which changes the choices after it: a field of a column of
+// nulls outside the groups comes in about 1 case of 100,000. Only the forms that
+// are missing are looked for further, up to the size of a run of test/gen/run.
 func TestNew_MakesEveryForm(t *testing.T) {
-	const n = 8000
+	const n, most = 8000, 100000
 	made := map[string]int{}
-	for i := range n {
-		c := New(1, i)
+	count := func(c *Case) {
 		sql := strings.ToLower(c.SQL())
 		for _, form := range slices.Concat(forms, groups, unnests, lambdas) {
 			if strings.Contains(sql, form) {
@@ -126,6 +130,9 @@ func TestNew_MakesEveryForm(t *testing.T) {
 			made[fmt.Sprint("kind ", col.typ.kind)]++
 		}
 	}
+	for i := range n {
+		count(New(1, i))
+	}
 	want := slices.Concat(forms, groups, unnests, opensForms, subqueries, lambdas, picks, []string{
 		"D-005", "D-009", "D-010", "D-013", "D-015", "D-020", "D-021", "D-022", "D-023", "D-035", "D-042", "D-044", "D-045", "D-046", "D-047", "D-054",
 		"column-not-found", "function-not-found", "type-mismatch", "zero-index", "sql-syntax",
@@ -139,10 +146,14 @@ func TestNew_MakesEveryForm(t *testing.T) {
 	for k := kNull; k <= kMixed; k++ {
 		want = append(want, fmt.Sprint("kind ", k))
 	}
-	for _, form := range want {
-		if made[form] == 0 {
-			t.Errorf("%q is in none of %d cases", form, n)
-		}
+	missing := func() []string {
+		return slices.DeleteFunc(slices.Clone(want), func(form string) bool { return made[form] > 0 })
+	}
+	for i := n; i < most && len(missing()) > 0; i++ {
+		count(New(1, i))
+	}
+	for _, form := range missing() {
+		t.Errorf("%q is in none of %d cases", form, most)
 	}
 	if testing.Verbose() {
 		for _, form := range want {
@@ -154,7 +165,7 @@ func TestNew_MakesEveryForm(t *testing.T) {
 // groups is the SQL of stage 2, and what groupForms finds.
 var groups = []string{
 	"count(*)", "count(distinct ", "sum(", "min(", "max(", "avg(", "list(", "string_agg(", "arg_max(", "arg_min(",
-	"arg_max_null(", "arg_min_null(", "any_value(", "count_if(", "bool_or(", "bool_and(", "median(", " filter (where ",
+	"arg_max_null(", "arg_min_null(", "any_value(", "first(", "last(", "count_if(", "bool_or(", "bool_and(", "median(", " filter (where ",
 	" group by ", " group by all", " having ", "select distinct ", " order by all",
 	"an aggregate", "groups", "an aggregate with distinct", "an aggregate with order by",
 	"an aggregate of a column that mixes types", "an aggregate of a column of nulls", "an aggregate of a key that some rows lack",

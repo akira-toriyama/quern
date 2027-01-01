@@ -30,6 +30,9 @@ func TestBind_Groups(t *testing.T) {
 			`count(n)=count(n)#0:BIGINT, count(DISTINCT n)=count(DISTINCT n)#1:BIGINT, count(n) FILTER (WHERE (n > 1))=count(n) FILTER (WHERE (n > 1))#2:BIGINT, count(n ORDER BY id)=count(n ORDER BY id)#3:BIGINT | group : count(n#2):BIGINT, count(distinct n#2):BIGINT, count(n#2 filter (n#2 > 1:BIGINT)):BIGINT, count(n#2 order id#0):BIGINT`},
 		{"the order inside a call", "select list(id order by n desc, lane nulls first, 1) from stdin",
 			"list(id ORDER BY n DESC, lane NULLS FIRST, 1)=list(id ORDER BY n DESC, lane NULLS FIRST, 1)#0:VARCHAR[] | group : list(id#0 order n#2 desc, lane#1 nulls first):VARCHAR[]"},
+		// DuckDB takes the first of the rows that rank last (fn.Impl.Reversed).
+		{"last takes its rows the other way round", "select last(id order by n desc, lane nulls first), first(id order by n) from stdin",
+			`"last"(id ORDER BY n DESC, lane NULLS FIRST)="last"(id ORDER BY n DESC, lane NULLS FIRST)#0:VARCHAR, "first"(id ORDER BY n)="first"(id ORDER BY n)#1:VARCHAR | group : last(id#0 order n#2 nulls first, lane#1 desc):VARCHAR, first(id#0 order n#2):VARCHAR`},
 		{"an expression of a group", "select upper(lane), count(*) from stdin group by lane",
 			"upper(lane)=upper(lane#0):VARCHAR, count_star()=count_star()#1:BIGINT | group lane#1: count():BIGINT"},
 		{"a group that is an expression", "select upper(lane), lower(UPPER(stdin.lane)) is null from stdin group by upper(LANE)",

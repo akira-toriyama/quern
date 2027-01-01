@@ -164,6 +164,11 @@ type Impl struct {
 	Scalar func(args Args) (value.Value, error)
 	// Aggregate returns the state for one group of rows.
 	Aggregate func() Accumulator
+	// Reversed returns the state for one group of rows of a call with ORDER BY
+	// inside its parentheses, in place of Aggregate, and is nil where Aggregate
+	// takes those rows too. The rows of such a call come sorted the other way
+	// round: each key in the other direction, with its NULLs at the other end.
+	Reversed func() Accumulator
 	// Each computes a call whose last argument is a lambda (Func.Lambda) for one
 	// row. list is the first argument, and body computes the lambda for an element.
 	// A list comprehension with a condition has two of them (Comprehension). An

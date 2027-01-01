@@ -253,6 +253,102 @@
     "expect": "same"
   },
   {
+    "name": "first-and-last-take-a-null-too",
+    "input": [{"id": "a", "lane": "done", "n": null, "day": "2026-01-03"}, {"id": "b", "lane": "ready", "n": 1, "day": "2026-01-01"}, {"id": "c", "lane": "done", "n": 2, "day": null}, {"id": "d", "lane": "ready", "n": null, "day": "2026-01-01"}, {"id": "e", "lane": "done", "n": 2, "day": "2026-01-02"}, {"id": "f", "lane": "blocked", "n": null}],
+    "sql": "select first(n) as f, last(n) as l, first(id) as fi, last(day) as ld, any_value(n) as a from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "first-and-last-in-groups",
+    "input": [{"id": "a", "lane": "done", "n": null, "day": "2026-01-03"}, {"id": "b", "lane": "ready", "n": 1, "day": "2026-01-01"}, {"id": "c", "lane": "done", "n": 2, "day": null}, {"id": "d", "lane": "ready", "n": null, "day": "2026-01-01"}, {"id": "e", "lane": "done", "n": 2, "day": "2026-01-02"}, {"id": "f", "lane": "blocked", "n": null}],
+    "sql": "select lane, first(n) as f, last(n) as l, first(day) as fd, last(day) as ld from stdin group by lane order by lane",
+    "expect": "same"
+  },
+  {
+    "name": "first-and-last-of-no-rows",
+    "input": [{"id": "a", "lane": "done", "n": null, "day": "2026-01-03"}, {"id": "b", "lane": "ready", "n": 1, "day": "2026-01-01"}, {"id": "c", "lane": "done", "n": 2, "day": null}, {"id": "d", "lane": "ready", "n": null, "day": "2026-01-01"}, {"id": "e", "lane": "done", "n": 2, "day": "2026-01-02"}, {"id": "f", "lane": "blocked", "n": null}],
+    "sql": "select first(n) as f, last(id) as l, count(*) as c from stdin where lane = 'none'",
+    "expect": "same"
+  },
+  {
+    "name": "first-and-last-of-no-rows-in-groups",
+    "input": [{"id": "a", "lane": "done", "n": null, "day": "2026-01-03"}, {"id": "b", "lane": "ready", "n": 1, "day": "2026-01-01"}, {"id": "c", "lane": "done", "n": 2, "day": null}, {"id": "d", "lane": "ready", "n": null, "day": "2026-01-01"}, {"id": "e", "lane": "done", "n": 2, "day": "2026-01-02"}, {"id": "f", "lane": "blocked", "n": null}],
+    "sql": "select lane, first(n) as f, last(id) as l from stdin where lane = 'none' group by lane",
+    "expect": "same"
+  },
+  {
+    "name": "first-and-last-with-order-by",
+    "input": [{"id": "a", "lane": "done", "n": null, "day": "2026-01-03"}, {"id": "b", "lane": "ready", "n": 1, "day": "2026-01-01"}, {"id": "c", "lane": "done", "n": 2, "day": null}, {"id": "d", "lane": "ready", "n": null, "day": "2026-01-01"}, {"id": "e", "lane": "done", "n": 2, "day": "2026-01-02"}, {"id": "f", "lane": "blocked", "n": null}],
+    "sql": "select first(id order by day) as f, last(id order by day) as l, first(id order by day desc) as fd, last(id order by day desc) as ld, first(id order by day nulls first) as fn, last(id order by day nulls first) as ln from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "last-takes-the-first-of-the-rows-that-rank-last",
+    "input": [{"id": "a", "lane": "done", "n": null, "day": "2026-01-03"}, {"id": "b", "lane": "ready", "n": 1, "day": "2026-01-01"}, {"id": "c", "lane": "done", "n": 2, "day": null}, {"id": "d", "lane": "ready", "n": null, "day": "2026-01-01"}, {"id": "e", "lane": "done", "n": 2, "day": "2026-01-02"}, {"id": "f", "lane": "blocked", "n": null}],
+    "sql": "select last(id order by n) as l, last(id order by n nulls first) as ln, last(id order by day desc nulls first) as ld, last(id order by lane) as ll, first(id order by lane desc) as fl from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "last-with-order-by-a-number-is-the-first-row",
+    "input": [{"id": "a", "lane": "done", "n": null, "day": "2026-01-03"}, {"id": "b", "lane": "ready", "n": 1, "day": "2026-01-01"}, {"id": "c", "lane": "done", "n": 2, "day": null}, {"id": "d", "lane": "ready", "n": null, "day": "2026-01-01"}, {"id": "e", "lane": "done", "n": 2, "day": "2026-01-02"}, {"id": "f", "lane": "blocked", "n": null}],
+    "sql": "select last(id order by 1) as l, last(id order by 2 desc) as ld, last(id) as plain, first(id order by 1) as f from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "last-with-order-by-a-number-in-groups",
+    "input": [{"id": "a", "lane": "done", "n": null, "day": "2026-01-03"}, {"id": "b", "lane": "ready", "n": 1, "day": "2026-01-01"}, {"id": "c", "lane": "done", "n": 2, "day": null}, {"id": "d", "lane": "ready", "n": null, "day": "2026-01-01"}, {"id": "e", "lane": "done", "n": 2, "day": "2026-01-02"}, {"id": "f", "lane": "blocked", "n": null}],
+    "sql": "select lane, last(id order by 1) as l, last(id order by n, 1) as ln from stdin group by lane order by lane",
+    "expect": "same"
+  },
+  {
+    "name": "first-and-last-with-two-keys",
+    "input": [{"id": "a", "lane": "done", "n": null, "day": "2026-01-03"}, {"id": "b", "lane": "ready", "n": 1, "day": "2026-01-01"}, {"id": "c", "lane": "done", "n": 2, "day": null}, {"id": "d", "lane": "ready", "n": null, "day": "2026-01-01"}, {"id": "e", "lane": "done", "n": 2, "day": "2026-01-02"}, {"id": "f", "lane": "blocked", "n": null}],
+    "sql": "select last(id order by lane, n) as l, first(id order by lane desc, n desc nulls first) as f, last(id order by lane nulls first, day desc) as ld from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "first-and-last-with-filter",
+    "input": [{"id": "a", "lane": "done", "n": null, "day": "2026-01-03"}, {"id": "b", "lane": "ready", "n": 1, "day": "2026-01-01"}, {"id": "c", "lane": "done", "n": 2, "day": null}, {"id": "d", "lane": "ready", "n": null, "day": "2026-01-01"}, {"id": "e", "lane": "done", "n": 2, "day": "2026-01-02"}, {"id": "f", "lane": "blocked", "n": null}],
+    "sql": "select first(id) filter (where n > 1) as f, last(id order by day) filter (where lane = 'ready') as l, last(n) filter (where lane = 'none') as none from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "first-and-last-with-distinct",
+    "input": [{"id": "a", "lane": "done", "n": null, "day": "2026-01-03"}, {"id": "b", "lane": "ready", "n": 1, "day": "2026-01-01"}, {"id": "c", "lane": "done", "n": 2, "day": null}, {"id": "d", "lane": "ready", "n": null, "day": "2026-01-01"}, {"id": "e", "lane": "done", "n": 2, "day": "2026-01-02"}, {"id": "f", "lane": "blocked", "n": null}],
+    "sql": "select first(distinct lane order by lane) as f, last(distinct lane order by lane) as l, last(distinct n order by n nulls first) as n, first(distinct n order by n desc) as fn from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "first-and-last-in-having-and-order-by",
+    "input": [{"id": "a", "lane": "done", "n": null, "day": "2026-01-03"}, {"id": "b", "lane": "ready", "n": 1, "day": "2026-01-01"}, {"id": "c", "lane": "done", "n": 2, "day": null}, {"id": "d", "lane": "ready", "n": null, "day": "2026-01-01"}, {"id": "e", "lane": "done", "n": 2, "day": "2026-01-02"}, {"id": "f", "lane": "blocked", "n": null}],
+    "sql": "select lane, count(*) as c from stdin group by lane having last(n order by id) is not null or first(day) is null order by first(id order by day desc), lane",
+    "expect": "same"
+  },
+  {
+    "name": "first-and-last-of-a-list-and-an-object",
+    "input": [{"id": 1, "tags": ["b", "a"], "meta": {"owner": "ann"}}, {"id": 2, "tags": [], "meta": null}, {"id": 3, "tags": null, "meta": {"owner": "bo", "x": 1}}],
+    "sql": "select first(tags) as ft, last(tags) as lt, first(meta order by id desc) as fm, last(meta) as lm, last(tags[1] order by id) as le from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "first-and-last-of-a-null-column",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select first(closed) as f, last(closed order by id) as l, coalesce(first(closed), '01') as c, coalesce(last(null), '01') as w from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "first-and-last-of-an-element-of-a-null-column-are-a-text-beside-a-text",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select coalesce(first(closed[1]), '10') > '9' as gt, coalesce(last(closed[1]), '01') as l, coalesce(last(closed[-1] order by id), 'x') as x from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "first-and-last-of-a-place-in-values-that-are-all-empty-are-a-text-beside-a-text",
+    "input": [{"id": "a", "tags": [], "meta": {}}, {"id": "b", "tags": [], "meta": {}}],
+    "sql": "select coalesce(first(tags[1]), '10') > '9' as t, coalesce(last(meta.x), '1.0') = '1' as m, first(meta) as o from stdin",
+    "expect": "same"
+  },
+  {
     "name": "arg-max-and-arg-min",
     "input": [{"id": 1, "lane": "done", "n": 2, "meta": {"owner": "ann"}}, {"id": 2, "lane": "ready", "n": 3, "meta": {"owner": "bo"}}, {"id": 3, "lane": "done", "n": 4, "meta": {"owner": "ann"}}, {"id": 4, "lane": null, "n": null, "meta": {}}, {"id": 5, "n": 1}],
     "sql": "select arg_max(id, n) as most, arg_min(id, n) as least, arg_max(lane, id) as last, arg_max_null(lane, id) as last_or_null, arg_min_null(n, lane) as n from stdin",
