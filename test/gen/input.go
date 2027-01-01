@@ -56,8 +56,9 @@ type column struct {
 	name, duck string
 	typ        *typ
 	// made says that a query in FROM calculates the column: it is no place of the
-	// input. unknown says that its values are not known.
-	made, unknown bool
+	// input. unknown says that its values are not known. old says that it holds a
+	// time that can be before the clocks of today (node.old).
+	made, unknown, old bool
 }
 
 func (in *input) columns() []column {

@@ -136,7 +136,7 @@ func (g *maker) places() []operand {
 			form = g.table + "." + form
 		}
 		n := leaf(c.typ, form)
-		n.reads, n.place = c.name, !c.made
+		n.reads, n.place, n.old = c.name, !c.made, c.old
 		if both {
 			n.inDuckDB("D-015", g.table+"."+quoted(c.duck))
 		}
