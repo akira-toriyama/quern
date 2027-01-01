@@ -96,6 +96,60 @@
     "expect": "same"
   },
   {
+    "name": "median-of-an-element-of-arrays-that-are-all-empty-is-a-text-beside-a-text",
+    "input": [{"id": "a", "tags": [], "meta": {}}, {"id": "b", "tags": [], "meta": {}}],
+    "sql": "select coalesce(median(tags[1]), '10') > '9' as v from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "median-of-a-place-in-objects-that-are-all-empty-is-a-text-beside-a-text",
+    "input": [{"id": "a", "tags": [], "meta": {}}, {"id": "b", "tags": [], "meta": {}}],
+    "sql": "select coalesce(median(meta.x), '10') > '9' as v from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "median-of-a-place-in-values-that-are-all-empty-compared-with-a-text-a-number-and-a-date",
+    "input": [{"id": "a", "tags": [], "meta": {}, "n": 1}, {"id": "b", "tags": [], "meta": {}, "n": 2}],
+    "sql": "select coalesce(median(tags[1].name), '1.0') = '1' as t, coalesce(median(meta.x[1]), '1') = 1 as eq, median(tags[1]) = 1 as n, median(meta.x) > 1.5 as gt, median(tags[1]) = max(n) as col, median(meta.x) = date '2026-01-01' as d, coalesce(median(tags[1]), 1.5) as f, coalesce(median(meta.x), max(n)) as c, median(tags[1])::integer as i, concat(coalesce(median(meta.x), '1'), 'a') as s from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "median-of-a-place-in-values-that-are-all-empty-in-groups",
+    "input": [{"id": "a", "tags": [], "meta": {}, "n": 1}, {"id": "b", "tags": [], "meta": {}, "n": 2}],
+    "sql": "select id, coalesce(median(tags[1]) filter (where n = 1), '10') > '9' as v, coalesce(median(distinct meta.x), '1.0') = '1' as d from stdin group by id order by id",
+    "expect": "same"
+  },
+  {
+    "name": "median-of-a-column-of-an-inner-query-from-a-place-in-values-that-are-all-empty",
+    "input": [{"id": "a", "tags": [], "meta": {}, "n": 1}, {"id": "b", "tags": [], "meta": {}, "n": 2}],
+    "sql": "select coalesce(median(w), '10') > '9' as v, coalesce(median(m), '10') > '9' as m from (select any_value(tags[1]) as w, min(meta.x) as m from stdin group by id)",
+    "expect": "same"
+  },
+  {
+    "name": "median-of-a-column-of-an-inner-query-that-is-a-place-in-values-that-are-all-empty",
+    "input": [{"id": "a", "tags": [], "meta": {}, "n": 1}, {"id": "b", "tags": [], "meta": {}, "n": 2}],
+    "sql": "with t as (select tags[1] as w, meta.x as m from stdin) select coalesce(median(w), '10') > '9' as v, coalesce(median(m), '10') > '9' as m from t",
+    "expect": "same"
+  },
+  {
+    "name": "median-of-objects-that-are-all-empty",
+    "input": [{"id": "a", "tags": [], "meta": {}, "n": 1}, {"id": "b", "tags": [], "meta": {}, "n": 2}],
+    "sql": "select median(meta) as m, median(tags[1]) as t, median(meta) is null as gone from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "median-of-a-null-that-duckdb-has-as-a-null-is-a-number",
+    "input": [{"id": "a", "closed": null, "tags": ["x"], "nones": [null]}, {"id": "b", "closed": null, "tags": ["y"], "nones": [null]}],
+    "sql": "select coalesce(median(closed.owner), '01') as field, coalesce(median(null), '01') as written, coalesce(median(nones[1]), '01') as elem, coalesce(median(tags[null]), '01') as at, coalesce(median(coalesce(closed, null)), '01') as two, coalesce(median(list_min(closed)), '01') as least, coalesce(median(list_sort(tags, null)), '01') as sorted, coalesce(median(list_filter(closed, lambda x: true)), '01') as kept, coalesce(median(concat(nones, nones)[1]), '01') as joined from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "median-of-a-column-of-an-inner-query-from-a-null-that-duckdb-has-as-a-null",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select coalesce(median(w), '01') as w, coalesce(median(m), '01') as m, coalesce(median(l), '01') as l from (select closed.owner as w, min(closed) as m, list_max(closed) as l from stdin group by id, closed.owner, closed)",
+    "expect": "same"
+  },
+  {
     "name": "group-by",
     "input": "parity/inputs/tasks.json",
     "sql": "select lane, count(*) as n from stdin group by lane order by lane",

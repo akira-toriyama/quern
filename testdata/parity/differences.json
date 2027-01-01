@@ -162,6 +162,27 @@
     "returns": {"columns": ["id"], "rows": []}
   },
   {
+    "name": "text-beside-the-min-and-the-median-of-a-place-in-values-that-are-all-empty",
+    "input": [{"id": 1, "tags": [], "meta": {}}, {"id": 2, "tags": [], "meta": {}}],
+    "sql": "select coalesce(min(tags[1]), '1') as v, coalesce(median(meta.gh[1]), 'null') as n from stdin",
+    "expect": "differs: D-009",
+    "returns": {"columns": ["v", "n"], "rows": [["1", "null"]]}
+  },
+  {
+    "name": "text-beside-the-min-and-the-median-of-a-place-in-values-that-are-all-empty-in-a-list",
+    "input": [{"id": 1, "tags": [], "meta": {}}, {"id": 2, "tags": [], "meta": {}}],
+    "sql": "select list(v) as v, list(m) as m from (select coalesce(min(tags[1]), '1') as v, coalesce(median(meta.gh[1]), '1') as m from stdin)",
+    "expect": "differs: D-009",
+    "returns": {"columns": ["v", "m"], "rows": [["[\"1\"]", "[\"1\"]"]]}
+  },
+  {
+    "name": "element-of-a-text-beside-an-element-of-arrays-that-are-all-empty",
+    "input": [{"id": 1, "tags": [], "meta": {}}, {"id": 2, "tags": [], "meta": {}}],
+    "sql": "select id, coalesce(tags[1], '[1,2]')[1] as v from stdin",
+    "expect": "differs: D-009",
+    "returns": {"columns": ["id", "v"], "rows": [[1, "["], [2, "["]]}
+  },
+  {
     "name": "function-of-an-all-null-column",
     "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
     "sql": "select id, date_trunc('day', closed) as d from stdin",
