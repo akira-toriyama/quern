@@ -916,10 +916,11 @@ func TestCast_dateIsTheStartOfTheDay(t *testing.T) {
 			t.Errorf("%s in %s: got %s, want %s", cast.sql(), c.zone, got, c.want)
 		}
 	}
-	// A date in a JSON is the day too. DuckDB reads it in UTC (D-013).
-	azores := zoneNamed(t, "Atlantic/Azores")
-	if got, err := Cast(JSON(`"2026-10-25"`), JSONType, TimestampTZType, azores); err != nil || got.Int64() != 20751*microsPerDay {
-		t.Errorf(`"2026-10-25" as a TIMESTAMPTZ in Atlantic/Azores: %d (%v), want 00:00 UTC`, got.Int64(), err)
+	// A date in a JSON is the day too: neither its later midnight (05:00 UTC) nor
+	// the midnight in UTC, which DuckDB reads (D-013).
+	havana := zoneNamed(t, "America/Havana")
+	if got, err := Cast(JSON(`"2015-11-01"`), JSONType, TimestampTZType, havana); err != nil || got.Int64() != 16740*microsPerDay+4*microsPerHour {
+		t.Errorf(`"2015-11-01" as a TIMESTAMPTZ in America/Havana: %d (%v), want 04:00 UTC`, got.Int64(), err)
 	}
 	// The instant depends on the zone, also where its clocks never change.
 	for _, from := range []Type{DateType, VarcharType} {
