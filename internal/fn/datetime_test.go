@@ -92,6 +92,12 @@ var dateTimeCases = []callCase{
 	{sql: "dayname(seen)", want: `"Wednesday"`},
 	{sql: "monthname(day)", want: `"January"`},
 	{sql: "last_day(seen)", want: `"2026-03-31"`},
+	// DuckDB chooses the form of a DATE for a NULL of no type (D-010).
+	{sql: "last_day(none)", want: `null`},
+	{sql: "last_day(null)", want: `null`},
+	{sql: "julian(none)", want: `null`},
+	{sql: "dayname(none)", want: `null`},
+	{sql: "monthname(null)", want: `null`},
 	{sql: "timezone(day)", fails: diag.TypeMismatch},
 	{sql: "timezone('Asia/Tokyo', seen)", fails: diag.UnsupportedSyntax},
 	{sql: "year(clock)", fails: diag.TypeMismatch},
@@ -131,6 +137,12 @@ var dateTimeCases = []callCase{
 	{sql: "epoch_ms(clock)", want: `18367000`},
 	{sql: "epoch_us(seen)", want: `1772600767123456`},
 	{sql: "epoch_ns(seen)", want: `1772600767123456000`},
+	// DuckDB chooses the form of a BIGINT for a NULL of no type, which gives a
+	// TIMESTAMP (D-010).
+	{sql: "epoch_ms(none)", want: `null`},
+	{sql: "epoch_ms(null)", want: `null`},
+	{sql: "epoch_ms(null::bigint)", want: `null`},
+	{sql: "epoch_ms(null::date)", want: `null`},
 	{sql: "epoch(n)", fails: diag.TypeMismatch},
 	{sql: "epoch_us(s)", fails: diag.TypeMismatch},
 	{sql: "epoch_ms(n)", fails: diag.UnsupportedSyntax},
@@ -206,16 +218,66 @@ func TestDateTimeCases(t *testing.T) {
 }
 
 // A column that is null in every row fits every function (D-010 in
-// docs/duckdb-differences.md). DuckDB cannot choose a form of most of these. Of
-// epoch_ms and last_day it chooses one, and gives a NULL of the type of its
-// result.
+// docs/duckdb-differences.md), and nothing says which form of the function the
+// call is. The call is NULL, and has the type that every form gives.
+//
+// DuckDB chooses a form where one costs it least, as the DATE of last_day, and
+// dateTimeCases compare those with it. It cannot choose among the forms of
+// these, so only quern answers. date_trunc gives a TIMESTAMPTZ of a TIMESTAMPTZ
+// and a TIMESTAMP of any other, so its NULL has no type.
 func TestDateTime_NullColumn(t *testing.T) {
-	for _, sql := range []string{
-		"year(none)", "epoch_ms(none)", "last_day(null)", "date_trunc('day', none)", "date_part('day', none)", "date_diff('day', none, none)",
-		"date_diff('day', '2026-01-01', none)", "strftime(none, none)",
+	for sql, want := range map[string]value.Type{
+		"year(none)":                           value.BigIntType,
+		"hour(none)":                           value.BigIntType,
+		"nanosecond(none)":                     value.BigIntType,
+		"timezone(none)":                       value.BigIntType,
+		"epoch(none)":                          value.DoubleType,
+		"epoch_us(none)":                       value.BigIntType,
+		"epoch_ns(null)":                       value.BigIntType,
+		"date_part('day', none)":               value.BigIntType,
+		"date_part('hour', none)":              value.BigIntType,
+		"date_part('timezone', none)":          value.BigIntType,
+		"date_part('epoch', none)":             value.DoubleType,
+		"date_part('julian', null)":            value.DoubleType,
+		"date_part(unit, none)":                value.DoubleType,
+		"date_part(none, none)":                value.DoubleType,
+		"date_part(null, none)":                value.DoubleType,
+		"date_diff('day', none, none)":         value.BigIntType,
+		"date_diff('foo', none, null)":         value.BigIntType,
+		"date_diff('day', '2026-01-01', none)": value.BigIntType,
+		"strftime(none, none)":                 value.VarcharType,
+		"strftime(null, none)":                 value.VarcharType,
+		"date_trunc('day', none)":              value.NullType,
+		"date_trunc('foo', none)":              value.NullType,
+		"date_trunc(none, null)":               value.NullType,
 	} {
-		if got, typ, err := runCall(t, sql); err != nil || got != "null" || typ.Kind != value.KindNull {
-			t.Errorf("%s = %s of the type %s (%v), want null", sql, got, typ, err)
+		if got, typ, err := runCall(t, sql); err != nil || got != "null" || !typ.Equal(want) {
+			t.Errorf("%s = %s of the type %s (%v), want null of the type %s", sql, got, typ, err, want)
+		}
+	}
+	// date_part reads the unit for the type, and no form has this one.
+	if _, _, err := runCall(t, "date_part('foo', none)"); err == nil || asDiag(t, err).Kind != diag.SQLSyntax {
+		t.Errorf("date_part('foo', none): the error is %v, want %s", err, diag.SQLSyntax)
+	}
+}
+
+// epoch_ms is a TIMESTAMP of a NULL that DuckDB has as a "NULL" too, as in
+// DuckDB, which reads it as a number of milliseconds (dateTimeCases). DuckDB
+// refuses any other NULL, as an element of a column of nulls, which it has as a
+// VARCHAR. That one is the BIGINT of a time, the only form that quern has for a
+// value.
+func TestEpochMS_NullThatDuckDBRefuses(t *testing.T) {
+	f, _ := Builtins().Lookup("epoch_ms")
+	for _, c := range []struct {
+		arg  value.Type
+		want value.Type
+	}{
+		{value.Type{NullInDuckDB: true}, value.TimestampType},
+		{value.NullType, value.BigIntType},
+	} {
+		impl, err := f.Bind([]Operand{{Type: c.arg, PerRow: true}})
+		if err != nil || !impl.Null || !impl.Result.Equal(c.want) {
+			t.Errorf("epoch_ms of a NULL with NullInDuckDB %t: %+v, %v, want a NULL of the type %s", c.arg.NullInDuckDB, impl, err, c.want)
 		}
 	}
 }

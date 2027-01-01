@@ -286,5 +286,17 @@
     "zone": "America/New_York",
     "sql": "select t, '2026-11-02 01:30'::timestamptz as text, timestamp '2026-11-02 01:30'::timestamptz as stamp, t >= '2026-11-02 01:30' as since, t >= s as col, strptime('2026-11-02 01:30 America/New_York', '%Y-%m-%d %H:%M %Z') as named from stdin order by t",
     "expect": "same"
+  },
+  {
+    "name": "date-functions-of-an-all-null-column-beside-a-text-in-quotes",
+    "input": [{"id": "a", "closed": null, "day": "2026-01-02"}, {"id": "b", "closed": null, "day": "2026-03-04"}],
+    "sql": "select id, coalesce(last_day(closed), '2026-01-05') > '2026-01-1' as late, coalesce(julian(closed), '1') > '02' as j, coalesce(julian(closed), '1') as jd, coalesce(date_diff('day', day, closed), '10') > '9' as days, coalesce(dayname(closed), 'none') as d, coalesce(monthname(closed), 'none') as m from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "epoch-ms-of-an-all-null-column-is-a-timestamp",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, coalesce(epoch_ms(closed), '2026-01-05') > '2026-01-1' as c, coalesce(epoch_ms(null), '2026-01-05') > '2026-01-1' as n, epoch_ms(closed) > timestamp '2026-01-01 00:00:00' as t from stdin",
+    "expect": "same"
   }
 ]

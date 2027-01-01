@@ -57,14 +57,17 @@
 //
 //   - D-005, D-020, D-033, D-034, D-044, D-045, D-046, D-047, D-053: quern has to
 //     stop, and DuckDB may run the query.
-//   - D-009, D-010: a value below an empty list or object, and
-//     `contains('text', z)` of a column of nulls, are the word null. So is a
-//     function of a time, such as `date_trunc('day', z)`, of such a value, for
-//     which DuckDB cannot choose a form of the function. Of an aggregate, the form
-//     is `max(null)`, so that the query keeps its one row without GROUP BY. An
-//     unnest of FROM of such a value is `unnest([])`, and an unnest of a list
-//     that is empty in every row makes its elements NULLs with list_transform,
-//     which DuckDB reads as JSON.
+//   - D-009, D-010: a value below an empty list or object is the word null. A
+//     function of a time of such a value or of a column of nulls, for which
+//     DuckDB cannot choose a form of the function, is a NULL of the type that
+//     every form gives and that quern gives it: `cast(null as bigint)` for
+//     `year(z)`. So is `contains('text', z)`, a BOOLEAN. `date_trunc('day', z)`,
+//     whose forms give two types, is the word null. Of an aggregate, the form is
+//     the max of that, as `max(null)`, so that the query keeps its one row
+//     without GROUP BY. epoch_ms is made of a column of nulls alone, where it is
+//     a TIMESTAMP in both. An unnest of FROM of such a value is `unnest([])`, and
+//     an unnest of a list that is empty in every row makes its elements NULLs
+//     with list_transform, which DuckDB reads as JSON.
 //   - D-013: a column that mixes types is read as text or as numbers with ->>, and
 //     ORDER BY gets four keys. A null inside such a value becomes NULL, and a time
 //     without an offset is in the zone of the query. min and max of such a column

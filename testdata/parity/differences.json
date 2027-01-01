@@ -373,6 +373,41 @@
     "returns": {"columns": ["f", "g"], "rows": [[1.5, null]]}
   },
   {
+    "name": "part-of-a-date-of-an-all-null-column-beside-a-number",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, coalesce(year(closed), 0) as y, coalesce(date_part('month', closed), 0) as m, coalesce(date_part('epoch', closed), 0) as e, coalesce(date_diff('day', closed, closed), 0) as n from stdin",
+    "expect": "differs: D-010",
+    "returns": {"columns": ["id", "y", "m", "e", "n"], "rows": [["a", 0, 0, 0.0, 0], ["b", 0, 0, 0.0, 0]]}
+  },
+  {
+    "name": "median-of-a-part-of-a-date-of-a-field-of-an-all-null-column",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select coalesce(median(date_part('era', closed.owner)), 0) is distinct from '2.5' as v from stdin",
+    "expect": "differs: D-010",
+    "returns": {"columns": ["v"], "rows": [[true]]}
+  },
+  {
+    "name": "epoch-ms-of-an-element-of-an-all-null-column-beside-a-number",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, coalesce(epoch_ms(closed[1]), 0) as ms from stdin",
+    "expect": "differs: D-010",
+    "returns": {"columns": ["id", "ms"], "rows": [["a", 0], ["b", 0]]}
+  },
+  {
+    "name": "text-of-a-function-of-an-all-null-column-beside-a-number",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, coalesce(dayname(closed), 1) as d from stdin",
+    "expect": "differs: D-010",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "text-of-a-function-of-one-form-of-an-all-null-column-beside-a-number",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select id, coalesce(lower(closed), 1) as d from stdin",
+    "expect": "differs: D-010",
+    "error": "type-mismatch"
+  },
+  {
     "name": "mixed-list-after-in-of-an-all-null-column-alone",
     "input": [{"id": 1, "closed": null}, {"id": 2, "closed": null}],
     "sql": "select id, closed in (1, 'a') as c from stdin",

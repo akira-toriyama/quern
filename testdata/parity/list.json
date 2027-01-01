@@ -230,5 +230,11 @@
     "sql": "select id, list_extract(meta, 1) as f from stdin",
     "expect": "differs: D-009",
     "error": "type-mismatch"
+  },
+  {
+    "name": "list-sort-by-an-order-that-is-null-in-every-row",
+    "input": [{"id": "a", "ss": ["b", "a"], "closed": null}, {"id": "b", "ss": [], "closed": null}],
+    "sql": "select id, list_sort(ss, closed) as o, list_sort(ss, 'desc', closed) as n, list_sort(ss, closed, 'nulls first') as f, list_sort(ss, closed[1]) as e, list_sort(ss, null) as w from stdin",
+    "expect": "same"
   }
 ]
