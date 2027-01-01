@@ -207,9 +207,6 @@ func Shared(v Value, from, to Type, z *Zone) (Value, error) {
 	switch {
 	case to.Kind == KindJSON:
 		return JSON(string(appendWritten(nil, v, from, z))), nil
-	case from.Kind == KindNull:
-		// An object without a key, at a place where no object has one (D-009).
-		return emptyObject(v, to), nil
 	case to.Kind == KindVarchar:
 		if src, ok := v.Source(); ok {
 			return Varchar(src), nil
