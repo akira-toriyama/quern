@@ -130,25 +130,28 @@ func (b *binder) withNull(e *ast.Binary) error {
 		WithHint(rewrite(b.sql, e.Span, instead))
 }
 
-// notInNull is the error of D-044 for NOT IN with a written NULL in the list, or
-// nil. IN is fine: it finds the other entries.
-func (b *binder) notInNull(e *ast.In) error {
-	if !e.Not || !slices.ContainsFunc(e.List, writtenNull) {
+// notInNull is the error of D-044 for `x NOT IN list` at span with a written
+// NULL in list, or nil. list is the values in parentheses, as in
+// n not in ('done', null), or the one value in place of them, as in
+// n not in null: the parentheses do not change that no row is kept. IN is
+// fine: it finds the other entries, and n in null runs as n in (null) does.
+func (b *binder) notInNull(span diag.Span, x ast.Expr, list ...ast.Expr) error {
+	if !slices.ContainsFunc(list, writtenNull) {
 		return nil
 	}
 	var rest []string
-	for _, entry := range e.List {
+	for _, entry := range list {
 		if !writtenNull(entry) {
 			rest = append(rest, textOf(b.sql, entry.Pos()))
 		}
 	}
-	instead, do := b.operandText(e.X)+" not in ("+strings.Join(rest, ", ")+")", "leave out the NULL"
+	instead, do := b.operandText(x)+" not in ("+strings.Join(rest, ", ")+")", "leave out the NULL"
 	if rest == nil {
-		instead, do = b.operandText(e.X)+" is not null", "IS NOT NULL finds the rows with a value"
+		instead, do = b.operandText(x)+" is not null", "IS NOT NULL finds the rows with a value"
 	}
-	return diag.Errorf(diag.SQLSyntax, "%s is never true, because a comparison with NULL gives NULL: %s", textOf(b.sql, e.Span), do).
-		At(e.Span).
-		WithHint(rewrite(b.sql, e.Span, instead))
+	return diag.Errorf(diag.SQLSyntax, "%s is never true, because a comparison with NULL gives NULL: %s", textOf(b.sql, span), do).
+		At(span).
+		WithHint(rewrite(b.sql, span, instead))
 }
 
 // timeAmongMixed is the error of D-047, or nil: x is looked for in list, and one

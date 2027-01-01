@@ -709,6 +709,36 @@
       }
     },
     {
+      "name": "not-in-a-list-with-a-null",
+      "input": "tasks",
+      "sql": "select id from stdin where lane not in ('done', null)",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "lane not in ('done', null) is never true, because a comparison with NULL gives NULL: leave out the NULL",
+        "hint": "select id from stdin where lane not in ('done')"
+      }
+    },
+    {
+      "name": "not-in-only-a-null",
+      "input": "tasks",
+      "sql": "select id from stdin where lane not in (null)",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "lane not in (null) is never true, because a comparison with NULL gives NULL: IS NOT NULL finds the rows with a value",
+        "hint": "select id from stdin where lane is not null"
+      }
+    },
+    {
+      "name": "not-in-a-null-without-parentheses",
+      "input": "tasks",
+      "sql": "select id from stdin where lane not in null",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "lane not in null is never true, because a comparison with NULL gives NULL: IS NOT NULL finds the rows with a value",
+        "hint": "select id from stdin where lane is not null"
+      }
+    },
+    {
       "name": "format-with-an-unknown-part",
       "input": "keys",
       "sql": "select strptime(id, '%Y-%m-%Q') from stdin",
