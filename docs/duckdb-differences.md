@@ -1793,8 +1793,8 @@ quern   [{"id":"b","d":93.853715645}]
   `having` beside a `group by` of an unnest, and 2026-12-28 for a query in `from` or `with`, for a query inside an
   expression beside a side that reads no column and for a query inside the select list of a query in `from` or `with`
   beside a side of `having` that reads only the keys, and 2026-12-31 for such a query inside before another one, or in
-  a query of which the queries around it read no column, and 2027-01-01 beside a side of the outer `where` that reads
-  no column and decides nothing
+  a query of which the queries around it read no column. The form beside a side of the outer `where` that reads no
+  column and decides nothing is of 2027-01-01
 - Reason: in a few forms, DuckDB computes a part of the query for more rows or more elements than the result needs, and
   stops if a conversion fails there. In these forms quern computes a part only where the result needs it, and gives the
   result that DuckDB gives with `try_cast`. Where both give a result, it has the same rows. With an `offset` it is the
