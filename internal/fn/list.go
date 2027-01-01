@@ -18,6 +18,13 @@ var listFuncs = Group{Family: FamilyList, Funcs: []*Func{
 		Bind:    bindLen,
 	},
 	{
+		Name:    "list_extract",
+		Usage:   "list_extract(list or text, n)",
+		Summary: "the element at the place n, as list[n]: 1 is the first, -1 the last, and 0 an error; of a text, a character",
+		Bind:    bindListExtract,
+		Keeps:   &Keep{Shape: AnElement, Of: []int{0}},
+	},
+	{
 		Name:    "list_contains",
 		Usage:   "list_contains(list, value)",
 		Summary: "whether an element of the list equals the value; NULL for a NULL list",
@@ -248,6 +255,120 @@ func bindLen(args []Operand) (*Impl, error) {
 		return null, nil
 	}
 	return impl, nil
+}
+
+// bindListExtract takes the element of a list, or the character of a text, at a
+// position that the query writes, as list[n] does: from 1, and from the end for
+// a negative one. An element outside the list is NULL, and a character outside
+// the text is empty. DuckDB 2.0.1 has the same function under the name
+// list_element. Its array_extract, which [n] calls, also reads a key of an
+// object.
+//
+// It differs from DuckDB where list[n] does:
+//
+//   - A 0 that the query writes is the error zero-index (D-005 in
+//     docs/duckdb-differences.md). A call that is NULL before any row is read is
+//     NULL there, as in DuckDB (nullCall), as split_part and substr are.
+//   - A column that mixes types is the error type-mismatch, as it is for len:
+//     DuckDB takes a character of its JSON text (D-013). Its [n] takes an
+//     element, from 1.
+//   - A list or a text that is NULL or empty in every row gives NULL, as [n]
+//     does (D-009, D-010). DuckDB takes a character of the JSON text of an
+//     object that is empty in every row.
+//   - The position is a number that the query writes, as that of [n]. DuckDB
+//     also takes one that a row gives.
+func bindListExtract(args []Operand) (*Impl, error) {
+	const example = "list_extract(tags, 1)"
+	if len(args) != 2 {
+		return nil, refuse("list_extract", "it takes a list or a text and the position of an element, as in "+example, args)
+	}
+	list, at := args[0], args[1]
+	part, whole := "element", "list"
+	var pick func(x value.Value, n int64) (value.Value, error)
+	result := value.NullType
+	switch list.Type.Kind {
+	case value.KindList:
+		result, pick = *list.Type.Elem, elementAt
+	case value.KindVarchar, value.KindStringLiteral:
+		part, whole = "character", "text"
+		result, pick = value.VarcharType, characterAt
+	case value.KindNull:
+	case value.KindJSON:
+		err := diag.Errorf(diag.TypeMismatch, "list_extract does not take a column that mixes types: DuckDB takes a character of its JSON text, and [n] takes an element of a list in it, from 1")
+		return nil, &Mistake{Err: err, Arg: 0, Call: "$1[$2]"}
+	case value.KindStruct:
+		err := diag.Errorf(diag.TypeMismatch, "list_extract takes a list or a text, and this is an object: a key of an object is after a dot, as in meta.owner")
+		return nil, &Mistake{Err: err, Arg: 0}
+	default:
+		// No hint, as for x[n]: the character of the text of a number or a date is
+		// rarely what a query is after.
+		err := diag.Errorf(diag.TypeMismatch, "list_extract takes a list or a text, and this one has the type %s: write it by itself", describe(list.Type))
+		return nil, &Mistake{Err: err, Arg: 0}
+	}
+	switch at.Type.Kind {
+	case value.KindNull, value.KindInteger, value.KindBigInt, value.KindStringLiteral:
+	default:
+		err := diag.Errorf(diag.TypeMismatch, "the position in list_extract is a whole number, and the first %s is 1: this one has the type %s", part, describe(at.Type))
+		return nil, &Mistake{Err: err, Arg: 1}
+	}
+	if list.Type.Kind == value.KindList && at.Type.Kind == value.KindNull && at.Type.NullInDuckDB {
+		// DuckDB has the element of a list at the position NULL as a "NULL" too, as
+		// it has list[NULL].
+		result = value.Type{NullInDuckDB: true}
+	}
+	if null := nullCall(args, result); null != nil {
+		return null, nil
+	}
+	if at.Const == nil {
+		err := diag.Errorf(diag.UnsupportedSyntax, "quern cannot calculate the position of an element in this version: write a number, as in %s", example)
+		return nil, &Mistake{Err: err, Arg: 1}
+	}
+	from := at.Type
+	if from.Kind == value.KindStringLiteral {
+		from = value.VarcharType
+	}
+	n, err := value.Cast(*at.Const, from, value.BigIntType, nil)
+	if err != nil {
+		err := diag.Errorf(diag.Conversion, "%s is no position in a %s: list_extract takes a whole number, and the first %s is 1", quoted(at.Const.Str()), whole, part)
+		return nil, &Mistake{Err: err, Arg: 1}
+	}
+	if n.Int64() == 0 {
+		err := diag.Errorf(diag.ZeroIndex, "the position 0 in list_extract is no %s: a %s starts at 1, and -1 is the last %s", part, whole, part)
+		return nil, &Mistake{Err: err, Arg: 1, Instead: map[int]string{1: "1"}}
+	}
+	if pick == nil {
+		return nullFor(args, result), nil
+	}
+	params := []value.Type{list.Type, value.BigIntType}
+	if whole == "text" {
+		params[0] = value.VarcharType
+	}
+	return &Impl{Params: params, Result: result, Scalar: strict(func(args []value.Value) (value.Value, error) {
+		return pick(args[0], args[1].Int64())
+	})}, nil
+}
+
+// elementAt returns the element of a list at the position n, which counts from
+// 1, or from the end if it is negative. It is NULL outside the list.
+func elementAt(list value.Value, n int64) (value.Value, error) {
+	elems := list.Elems()
+	if n < 0 {
+		n += int64(len(elems)) + 1
+	}
+	if n < 1 || n > int64(len(elems)) {
+		return value.Null, nil
+	}
+	return elems[n-1], nil
+}
+
+// characterAt returns the character of a text at the position n, as
+// substring(text, n, 1) does. DuckDB stops at a position that a substring
+// cannot start at.
+func characterAt(text value.Value, n int64) (value.Value, error) {
+	if err := checkSubstring("position", n); err != nil {
+		return value.Null, err
+	}
+	return value.Varchar(substring(text.Str(), n, 1)), nil
 }
 
 // bindListContains brings the elements and the value to one type as DuckDB does:

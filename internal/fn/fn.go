@@ -291,6 +291,10 @@ type Mistake struct {
 	// Name is the function that takes the arguments as they are, and "" if this
 	// one is the right one.
 	Name string
+	// Call is the SQL to write in place of the whole call, as the Call of a
+	// Replacement writes it: $1 is the first argument as the query has it. It is
+	// "" to keep the call, and it leaves Instead, Order and Name unused.
+	Call string
 }
 
 func (m *Mistake) Error() string { return m.Err.Message }
