@@ -22,6 +22,9 @@ type input struct {
 	rows  []value
 	// place are the keys that lead to the rows of a nested input.
 	place []string
+	// derived says that the rows are those of a query in FROM or of WITH, as the
+	// generator knows them, and not the input of the case.
+	derived bool
 }
 
 // uniqueKey is in every row, with another value in each. An ORDER BY ends with it,
@@ -252,6 +255,7 @@ var recipes = append(slices.Clone(scalars),
 	recipe{1, listOf(listOf(wholeNumbers))},
 	recipe{1, listOf(pickOf(mixes))},
 	recipe{7, objectOf(scalars)},
+	recipe{5, keyedOf(scalars)},
 	recipe{7, pickOf(mixes)},
 	recipe{2, func(*rand.Rand) func() value { return func() value { return list() } }},
 	recipe{2, func(*rand.Rand) func() value { return func() value { return object() } }},
@@ -288,6 +292,34 @@ func listOf(element func(*rand.Rand) func() value) func(*rand.Rand) func() value
 				}
 			}
 			return list(elements...)
+		}
+	}
+}
+
+// keyedOf is a recipe for an object whose keys are data: an object has some of
+// the keys, and under each a value of one recipe, which json_each makes a column
+// of. Such a value can be an object or a list too. No value is null: DuckDB has a
+// key that an object lacks as a null, and cannot tell the two apart.
+func keyedOf(scalars []recipe) func(*rand.Rand) func() value {
+	return func(r *rand.Rand) func() value {
+		names := []string{"2026-12-16", "2026-12-17", "web", "db", "a b"}
+		keys := r.Perm(len(names))[:2+r.IntN(3)]
+		next := pick(r, scalars).make(r)
+		switch r.IntN(6) {
+		case 0:
+			next = objectOf(steady)(r)
+		case 1:
+			next = listOf(words)(r)
+		}
+		lacks := []float64{0, 0.3, 0.6}[r.IntN(3)]
+		return func() value {
+			o := object()
+			for _, i := range keys {
+				if v := next(); !chance(r, lacks) {
+					o.members = append(o.members, member{names[i], v})
+				}
+			}
+			return o
 		}
 	}
 }

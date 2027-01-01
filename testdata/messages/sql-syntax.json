@@ -114,6 +114,24 @@
   },
   "cases": [
     {
+      "name": "json-each-in-the-select-list",
+      "input": "tasks",
+      "sql": "select json_each(meta) from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "json_each is a table of FROM, with a row for each key of an object, and not a function: write it after the table of the input, as in from stdin, json_each(deps)"
+      }
+    },
+    {
+      "name": "json-each-without-a-value",
+      "input": "tasks",
+      "sql": "select key from stdin, json_each()",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "json_each needs a value between its parentheses, as in json_each(deps)"
+      }
+    },
+    {
       "name": "keyword-as-a-column",
       "input": "keys",
       "sql": "select at from stdin",

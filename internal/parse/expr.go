@@ -937,7 +937,7 @@ func (p *parser) readsLists(n int) bool {
 				i = skip - 1
 			}
 		case t.is("from") && !p.peekAt(i-1).is("distinct"):
-			return p.peekAt(i+1).is("unnest") && p.peekAt(i+2).isOp("(")
+			return opensRows(p.peekAt(i+1), p.peekAt(i+2))
 		}
 	}
 	return false

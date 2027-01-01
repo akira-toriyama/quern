@@ -872,6 +872,20 @@
     "error": "column-not-found"
   },
   {
+    "name": "row-as-one-value-with-a-name-twice",
+    "input": [{"id": 1, "n": 2}],
+    "sql": "select t from (select id, n as id from stdin) as t",
+    "expect": "differs: D-015",
+    "error": "duplicate-column"
+  },
+  {
+    "name": "row-as-one-value-with-keys-in-two-cases",
+    "input": [{"id": 1, "ID": 2}],
+    "sql": "select stdin from stdin",
+    "expect": "differs: D-015",
+    "returns": {"columns": ["stdin"], "rows": [[{"id": 1, "ID": 2}]]}
+  },
+  {
     "name": "two-keys-in-another-case",
     "input": [{"id": 1, "ID": 2}],
     "sql": "select ID as n from stdin where Id = 1",
@@ -1397,25 +1411,71 @@
     "name": "json-each-orders-numbers",
     "input": {"Go": 123, "Shell": 4},
     "sql": "select key, value from stdin, json_each(stdin) order by value desc",
-    "expect": "unsupported",
-    "then": "differs: D-024",
+    "expect": "differs: D-024",
     "returns": {"columns": ["key", "value"], "rows": [["Go", 123], ["Shell", 4]]}
   },
   {
     "name": "json-each-skips-missing-keys",
     "input": [{"id": "a", "deps": {"x": 10, "y": 9}}, {"id": "b", "deps": {"x": 2}}],
     "sql": "select stdin.id, key, value from stdin, json_each(deps) order by stdin.id, key",
-    "expect": "unsupported",
-    "then": "differs: D-024",
+    "expect": "differs: D-024",
     "returns": {"columns": ["id", "key", "value"], "rows": [["a", "x", 10], ["a", "y", 9], ["b", "x", 2]]}
   },
   {
     "name": "json-each-has-no-id",
     "input": [{"id": "a", "deps": {"x": 10, "y": 9}}, {"id": "b", "deps": {"x": 2}}],
     "sql": "select id, key, value from stdin, json_each(deps) order by id, key",
-    "expect": "unsupported",
-    "then": "differs: D-024",
+    "expect": "differs: D-024",
     "returns": {"columns": ["id", "key", "value"], "rows": [["a", "x", 10], ["a", "y", 9], ["b", "x", 2]]}
+  },
+  {
+    "name": "json-each-value-is-a-text",
+    "input": [{"id": "a", "m": {"k1": "red", "k2": "blue"}}, {"id": "b", "m": {"k1": "green", "k2": "red"}}],
+    "sql": "select stdin.id, key, value from stdin, json_each(m) where value = 'red' order by stdin.id, key",
+    "expect": "differs: D-024",
+    "duckdb": "select stdin.id, key, value->>'$' as value from stdin, json_each(m) where value->>'$' = 'red' order by stdin.id, key"
+  },
+  {
+    "name": "json-each-value-adds-as-a-number",
+    "input": [{"id": "a", "m": {"k1": 1, "k2": 2.5}}, {"id": "b", "m": {"k1": 30, "k2": 4}}],
+    "sql": "select key, sum(value) as total, max(value) as top from stdin, json_each(m) group by key order by key",
+    "expect": "differs: D-024",
+    "duckdb": "select key, sum(value::double) as total, max(value::double) as top from stdin, json_each(m) group by key order by key"
+  },
+  {
+    "name": "json-each-value-is-a-date",
+    "input": [{"id": 1, "due": {"a": "2026-01-02", "b": "2026-03-04"}}, {"id": 2, "due": {"a": "2026-05-06", "b": "2025-07-08"}}],
+    "sql": "select stdin.id, key, year(value) as y from stdin, json_each(due) where value > '2026-02-01' order by value",
+    "expect": "differs: D-024",
+    "duckdb": "select stdin.id, key, year((value->>'$')::date) as y from stdin, json_each(due) where (value->>'$')::date > '2026-02-01' order by (value->>'$')::date"
+  },
+  {
+    "name": "json-each-value-is-an-object",
+    "input": [{"id": "a", "m": {"k1": {"n": 1, "s": "u"}, "k2": {"n": 2.5}}}, {"id": "b", "m": {"k1": {"n": 3, "s": "w"}, "k2": {"n": 4, "t": [1]}}}],
+    "sql": "select stdin.id, key, value.n as n, value.s as s from stdin, json_each(m) where value.n > 1 order by stdin.id, key",
+    "expect": "differs: D-024",
+    "duckdb": "select stdin.id, key, (value->>'n')::double as n, value->>'s' as s from stdin, json_each(m) where (value->>'n')::double > 1 order by stdin.id, key"
+  },
+  {
+    "name": "json-each-type-of-a-number-in-its-column",
+    "input": [{"id": 1, "m": {"a": 1, "b": 2.5}}],
+    "sql": "select key, type, json_type(value) as t from stdin, json_each(m) order by key",
+    "expect": "differs: D-024",
+    "returns": {"columns": ["key", "type", "t"], "rows": [["a", "UBIGINT", "DOUBLE"], ["b", "DOUBLE", "DOUBLE"]]}
+  },
+  {
+    "name": "json-each-of-a-null-value-has-no-row",
+    "input": [{"id": "a", "ports": {"web": {"n": 80}, "db": null}}],
+    "sql": "select j.key as port, k.key, k.value from stdin, json_each(ports) as j, json_each(j.value) as k",
+    "expect": "differs: D-024",
+    "returns": {"columns": ["port", "key", "value"], "rows": [["web", "n", 80]]}
+  },
+  {
+    "name": "json-each-skips-missing-keys-of-the-row",
+    "input": [{"id": "a", "n": 1}, {"id": "b"}],
+    "sql": "select stdin.id, key, type from stdin, json_each(stdin) order by stdin.id, key",
+    "expect": "differs: D-024",
+    "returns": {"columns": ["id", "key", "type"], "rows": [["a", "id", "VARCHAR"], ["a", "n", "UBIGINT"], ["b", "id", "VARCHAR"]]}
   },
   {
     "name": "and-drops-the-row-that-fails-in-the-other-side",
@@ -1680,6 +1740,19 @@
     "duckdb": "select id, case id when 1 then ['color', 'size'] when 2 then ['size'] when 3 then [] end as k from stdin"
   },
   {
+    "name": "json-keys-of-the-row",
+    "input": [{"id": 1, "color": "red"}, {"id": 2, "size": null}, {"id": 3}],
+    "sql": "select id, json_keys(stdin) as k, json_type(stdin, '$.size') as t from stdin",
+    "expect": "differs: D-031",
+    "returns": {"columns": ["id", "k", "t"], "rows": [[1, ["id", "color"], null], [2, ["id", "size"], "NULL"], [3, ["id"], null]]}
+  },
+  {
+    "name": "json-keys-of-a-row-of-a-query",
+    "input": [{"id": 1, "color": "red"}, {"id": 2, "size": null}, {"id": 3}],
+    "sql": "select t.id, json_keys(t) as k from (select id, color, size from stdin) as t",
+    "expect": "same"
+  },
+  {
     "name": "type-of-a-key-that-the-row-lacks",
     "input": [
       {"id": 1, "meta": {"color": "red", "size": {"w": 1}}},
@@ -1904,6 +1977,19 @@
     "sql": "select id from stdin where (id = 'r2' and x::date = '2026-01-07') or id = 'r2'",
     "expect": "differs: D-038",
     "error": "conversion"
+  },
+  {
+    "name": "conversion-in-a-row-that-is-tested-for-null",
+    "input": [{"id": "r1", "x": "2026-01-08"}, {"id": "r2", "x": "no"}],
+    "sql": "select t.id from (select id, x::date as d from stdin) as t where t is null",
+    "expect": "differs: D-038",
+    "error": "conversion"
+  },
+  {
+    "name": "a-row-is-never-null",
+    "input": [{"id": "r1", "x": "2026-01-08"}, {"id": "r2"}],
+    "sql": "select t.id, t is null as a, t is not null as b from (select id, x::date as d from stdin) as t order by 1",
+    "expect": "same"
   },
   {
     "name": "conversion-after-an-equal-constant-in-a-list",

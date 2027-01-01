@@ -330,6 +330,9 @@ func (b *binder) matchPlace(x, y plan.Expr, is func(a, c string) bool) bool {
 	case *plan.Column:
 		y, ok := y.(*plan.Column)
 		return ok && x.Index == y.Index
+	case *plan.Call:
+		// The input is one table, so two whole rows are the same one.
+		return isRow(x) && isRow(y)
 	case *plan.Field:
 		y, ok := y.(*plan.Field)
 		if !ok || x.Index != y.Index {
@@ -473,6 +476,9 @@ func (b *binder) groupOf(e ast.Expr) int {
 // docs/duckdb-differences.md).
 func (b *binder) lifted(x plan.Expr, at diag.Span) (plan.Expr, error) {
 	g := b.agg
+	if isRow(x) {
+		return b.liftedRow(x, at)
+	}
 	parts, nulls := b.partsOf(x)
 	col, ok := parts[len(parts)-1].(*plan.Column)
 	if !ok || g.made[col] {

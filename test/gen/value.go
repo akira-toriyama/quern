@@ -34,6 +34,23 @@ const (
 
 var null = value{kind: nullValue, text: "null"}
 
+// beyondDouble reports whether v holds a whole number of more than 53 bits,
+// also as the digits of a string, which a cast reads. A DOUBLE does not hold all
+// of those, and a sum of them is the same: DuckDB's average of whole numbers
+// depends on the machine there (D-042 in docs/duckdb-differences.md).
+func beyondDouble(v value) bool {
+	switch v.kind {
+	case numberValue, stringValue:
+		digits := strings.TrimPrefix(v.text, "-")
+		return len(digits) >= 16 && strings.Trim(digits, "0123456789") == ""
+	case listValue:
+		return slices.ContainsFunc(v.list, beyondDouble)
+	case objectValue:
+		return slices.ContainsFunc(v.members, func(m member) bool { return beyondDouble(m.value) })
+	}
+	return false
+}
+
 func boolean(b bool) value      { return value{kind: boolValue, text: strconv.FormatBool(b)} }
 func number(text string) value  { return value{kind: numberValue, text: text} }
 func text(s string) value       { return value{kind: stringValue, text: s} }

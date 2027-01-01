@@ -458,8 +458,10 @@ func (p *parser) from(q *ast.Query) error {
 			err.Hint = p.rewrite(name.span.Cover(p.peekAt(2).span), after.text)
 		}
 		return err
-	case name.is("unnest") && after.isOp("(") && p.listsAt == p.inner && p.inner > 0:
+	case opensRows(name, after) && p.listsAt == p.inner && p.inner > 0:
 		return p.listTables(q)
+	case name.is(jsonEach) && after.isOp("("):
+		return cannot(name.span, "read a json_each as the first table of FROM", eachAfterInput)
 	case name.is("unnest") && after.isOp("("):
 		return cannot(name.span, "read an UNNEST as the first table of FROM", afterInput)
 	case name.is("lateral"):
@@ -584,28 +586,28 @@ func (p *parser) tableFunction(name token) *diag.Error {
 			return p.file(name.span.Cover(p.peekAt(end-1).span), arg.text)
 		}
 		return cannot(name.span, file, `quern "…" < file.json`)
-	case word == "json_each", word == "json_tree":
-		return jsonTable(name.span, word)
+	case word == jsonTree:
+		return treeTable(name.span)
 	}
 	return cannot(name.span, "call a function as the table ("+word+")", readsInput)
 }
 
-// jsonTable is the error for json_each or json_tree as a table. json_tree
-// searches every depth, which stays with jq (docs/design.md).
-func jsonTable(at diag.Span, word string) *diag.Error {
-	if word == "json_tree" {
-		return cannot(at, "look at every depth of a JSON (json_tree)", "use jq, whose .. does it, or DuckDB")
-	}
-	return cannot(at, "turn the keys of an object into rows (json_each)", "use jq, whose to_entries does it, or DuckDB. json_keys(object) gives the keys of each row as a list")
+// jsonTree is the table of DuckDB that has a row for every value at every depth
+// of a JSON.
+const jsonTree = "json_tree"
+
+// treeTable is the error for json_tree as a table. It searches every depth,
+// which stays with jq (docs/design.md), and what a reader wants of it is mostly
+// the shape of the input.
+func treeTable(at diag.Span) *diag.Error {
+	return cannot(at, "look at every depth of a JSON (json_tree)",
+		"quern --describe < input.json lists every place of the input with its type, and json_each opens one object, as in from "+input+", json_each(deps). For a search at every depth, use jq, whose .. does it, or DuckDB")
 }
 
 // secondTable is the error for the table at span, which is not the first one.
 func (p *parser) secondTable(at diag.Span, what string) *diag.Error {
-	rest := p.tokens[p.at:]
-	for _, name := range []string{"json_each", "json_tree"} {
-		if slices.ContainsFunc(rest, func(t token) bool { return t.is(name) }) {
-			return jsonTable(at, name)
-		}
+	if slices.ContainsFunc(p.tokens[p.at:], func(t token) bool { return t.is(jsonTree) }) {
+		return treeTable(at)
 	}
 	return cannot(at, what, "it reads one input, which is one table. Use jq or DuckDB to put two together")
 }

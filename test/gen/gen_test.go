@@ -102,7 +102,7 @@ func TestNew_MakesEveryForm(t *testing.T) {
 	made := map[string]int{}
 	count := func(c *Case) {
 		sql := strings.ToLower(c.SQL())
-		for _, form := range slices.Concat(forms, groups, unnests, lambdas) {
+		for _, form := range slices.Concat(forms, groups, unnests, eaches, lambdas) {
 			if strings.Contains(sql, form) {
 				made[form]++
 			}
@@ -137,8 +137,8 @@ func TestNew_MakesEveryForm(t *testing.T) {
 	for i := range n {
 		count(New(1, i))
 	}
-	want := slices.Concat(forms, groups, unnests, opensForms, subqueries, lambdas, picks, []string{
-		"D-005", "D-009", "D-010", "D-013", "D-015", "D-020", "D-021", "D-022", "D-023", "D-035", "D-042", "D-044", "D-045", "D-046", "D-047", "D-054",
+	want := slices.Concat(forms, groups, unnests, eaches, opensForms, subqueries, lambdas, picks, []string{
+		"D-005", "D-009", "D-010", "D-013", "D-015", "D-020", "D-021", "D-022", "D-023", "D-024", "D-035", "D-042", "D-044", "D-045", "D-046", "D-047", "D-054",
 		"column-not-found", "function-not-found", "type-mismatch", "zero-index", "sql-syntax",
 		"shape 0", "shape 1", "shape 2",
 		"fails: a constant", "fails: " + inTheListWithItsValue, "fails: beside a column of nulls",
@@ -763,7 +763,10 @@ func TestDropped_AQueryInAQuery(t *testing.T) {
 }
 
 // What is left after shrinking has the problem, a small input and nothing
-// besides it. The query still fits the types of its input.
+// besides it. The query still fits the types of its input, which can take three
+// rows: an object whose keys are data has the type of each key in another row
+// (keyedOf). A pick that reads the problem inside another pick stays as long as
+// it is.
 func TestShrink(t *testing.T) {
 	found := 0
 	for i := 0; found < 20; i++ {
@@ -777,7 +780,7 @@ func TestShrink(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !fails(small) || len(small.input.rows) > 2 || len(small.query.items) != 1 || len(small.SQL()) > 160 {
+		if !fails(small) || len(small.input.rows) > 3 || len(small.query.items) != 1 || len(small.SQL()) > 200 {
 			t.Errorf("case %d became\n%s\n%s", i, small.Input(), small.SQL())
 		}
 		for _, col := range small.input.columns() {
@@ -2002,6 +2005,13 @@ func TestListedStop_HavingSides(t *testing.T) {
 var unnests = []string{
 	"unnest(", "unlist(", ", unnest(", " cross join unnest(", " join unnest(", " inner join unnest(", " left join unnest(",
 	" left outer join unnest(", "lateral unnest(", " on true", ") as u(", ") u(", ") as elem", "[2:3]", "[2:]", "[:-2]", "[1:2]", "[-2:]",
+}
+
+// eaches is the SQL of stage 3 that opens an object: json_each in FROM, with the
+// joins and the aliases of an unnest there, and the columns that it names itself.
+var eaches = []string{
+	", json_each(", " cross join json_each(", " join json_each(", " inner join json_each(", " left join json_each(",
+	" left outer join json_each(", "lateral json_each(", ") as je(jk, jv, jt)", ") kv(name_2, val_2, type_2)", ") as kv ", "json_each.value",
 }
 
 var opensForms = []string{

@@ -560,7 +560,7 @@ func (c *Case) from(q *query, forDuckDB bool) string {
 		table += " as " + q.table
 	}
 	for _, u := range q.from {
-		table += u.sql(q.upper, forDuckDB)
+		table += u.sql(q.upper, forDuckDB, c.input.rows)
 	}
 	return table
 }

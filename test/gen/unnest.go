@@ -14,12 +14,15 @@ import (
 // unnest in FROM and in the select list, GROUP BY of an unnest, slices, and IN
 // with a list.
 
-// opened is a table of FROM after the input: `, unnest(tags) as u(elem)`.
+// opened is a table of FROM after the input: `, unnest(tags) as u(elem)`, or `,
+// json_each(meta) as j(jk, jv, jt)`.
 type opened struct {
 	// call is unnest(list), and its form for DuckDB.
 	call *node
-	// elem is the column that it adds, as a select list reads it.
+	// elem is the column that it adds, as a select list reads it. Of a
+	// json_each, it is the column value, and each has the other two.
 	elem *node
+	each *eachTable
 	// table and column are its names. alias is how the query writes them.
 	table, column string
 	alias         aliasForm
@@ -37,6 +40,7 @@ const (
 	tableAndColumn                    // u(elem)
 	asColumn                          // as elem: the table and the column are elem
 	noAlias                           // both are unnest
+	asTable                           // as j, of a json_each: the columns are key, value and type
 )
 
 type joinForm uint8
@@ -54,7 +58,7 @@ const (
 func (j joinForm) outer() bool { return j == leftJoin || j == leftOuterJoin }
 
 // sql writes the table, with the words of the query in capitals if upper is set.
-func (o *opened) sql(upper, forDuckDB bool) string {
+func (o *opened) sql(upper, forDuckDB bool, rows []value) string {
 	word := func(s string) string {
 		if upper {
 			return strings.ToUpper(s)
@@ -62,13 +66,35 @@ func (o *opened) sql(upper, forDuckDB bool) string {
 		return s
 	}
 	call := o.call.sql(primaryLevel, forDuckDB)
-	if o.lateral {
+	// DuckDB gets a query for a json_each (eachCall), which reads the row.
+	if forDuckDB && o.each != nil {
+		call = o.each.inDuckDB(o.call, rows)
+	}
+	if o.lateral || forDuckDB && o.each != nil {
 		call = word("lateral ") + call
 	}
+	switch {
+	case o.each == nil:
+	case o.alias == asTableAndColumn || o.alias == tableAndColumn:
+		as := " "
+		if o.alias == asTableAndColumn {
+			as = word(" as ")
+		}
+		call += as + name(o.table) + "(" + name(o.each.keyColumn) + ", " + name(o.column) + ", " + name(o.each.typeColumn) + ")"
+	case o.alias == asTable || forDuckDB:
+		call += word(" as ") + name(o.table)
+	}
 	switch o.alias {
+	case asTable:
 	case asTableAndColumn:
+		if o.each != nil {
+			break
+		}
 		call += word(" as ") + name(o.table) + "(" + name(o.column) + ")"
 	case tableAndColumn:
+		if o.each != nil {
+			break
+		}
 		call += " " + name(o.table) + "(" + name(o.column) + ")"
 	case asColumn:
 		call += word(" as ") + name(o.column)
@@ -268,7 +294,11 @@ func (g *maker) fromUnnests(q *query) {
 		u.ties = tiesInPrint(o.values)
 		q.from = append(q.from, u)
 		g.from = q.from
-		g.expand(operand{node: u.elem, values: elements(o.values, u.join.outer()), column: u.column}, 2, &g.scope)
+		var of func([]value) []value
+		if o.of != nil {
+			of = func(rows []value) []value { return elements(o.of(rows), u.join.outer()) }
+		}
+		g.expand(operand{node: u.elem, values: elements(o.values, u.join.outer()), column: u.column, of: of}, 2, &g.scope)
 	}
 }
 
@@ -305,17 +335,17 @@ func (q *query) opensItems() bool {
 // unnests reports that the query opens a list, in FROM or in the select list.
 func (q *query) unnests() bool { return len(q.from) > 0 || q.opensItems() }
 
-// rowKeys are the keys that tell the rows of FROM apart: the unique key, and the
-// element of each unnest. ok is false if an element is of a type that sorts
-// otherwise in DuckDB, or not at all, or if two elements of one list tie and
-// print otherwise (tiesInPrint).
+// rowKeys are the keys that tell the rows of FROM apart: the unique key, the
+// element of each unnest, and the key of each json_each. ok is false if an
+// element is of a type that sorts otherwise in DuckDB, or not at all, or if two
+// elements of one list tie and print otherwise (tiesInPrint).
 func (g *maker) rowKeys() (keys []*node, ok bool) {
 	keys = []*node{operandNamed(g.rows, g.key)}
 	for _, u := range g.from {
-		if !sortable(u.elem) || u.ties {
+		if !sortable(u.rowKey()) || u.ties {
 			return nil, false
 		}
-		keys = append(keys, u.elem)
+		keys = append(keys, u.rowKey())
 	}
 	return keys, true
 }

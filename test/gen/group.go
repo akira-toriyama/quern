@@ -244,9 +244,14 @@ var aggregates = []rule[*aggCall]{
 		// FILTER alone, its avg is that of quern: both add a value that reads no
 		// column once for each row, where a sum with FILTER adds it times the
 		// number of its rows in a query without GROUP BY.
+		//
+		// DuckDB divides a sum of whole numbers in the long double of the machine,
+		// which has 80 bits on x86-64 and 64 on arm64. The two differ in the last
+		// digit where the sum has more than 53 bits.
 		k := o.kind()
 		a.average = k == kDecimal && (g.grouping || a.distinct || a.filter != nil || len(a.order) > 0) ||
-			k == kDouble && (g.grouping || a.distinct || len(a.order) > 0)
+			k == kDouble && (g.grouping || a.distinct || len(a.order) > 0) ||
+			(k == kInt || k == kHuge) && g.beyond
 		return a, true
 	}},
 	{2, 10, "min or max", func(g *maker) (*aggCall, bool) {
