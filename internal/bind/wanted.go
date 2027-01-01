@@ -10,7 +10,8 @@ import (
 
 // This file says, for each operator of a query, what is asked of a row of it
 // (plan.Node, Wanted): by the queries around it, where it is the table of
-// another one, and by the sides of its own WHERE and HAVING that read no column.
+// another one, by the sides of its own WHERE and HAVING that read no column,
+// and by the ORs of its own HAVING.
 //
 // DuckDB 2.0.1 takes the sides of the AND at the top of a WHERE into the query
 // that the WHERE reads the rows of, as far down as they still mean the same
@@ -58,6 +59,13 @@ import (
 //     (measured). A side that reads a column is asked of no operator of its own
 //     query, which runs as it did. A query inside an expression has no query
 //     around it that asks, and is asked such sides of its own too (subquery).
+//   - An OR of HAVING of which every side tests the keys, and one of them an
+//     aggregate beside them, asks what it says of the keys alone, as `zone =
+//     'x' or zone = 'al'` for `zone = 'x' or zone = 'al' and count(*) > 0`: of
+//     the HAVING, of the GROUP BY and the operators below it, and of the query
+//     that is the table, by the rules for a side from above, but of a WHERE with
+//     `= any`. DuckDB makes that condition, and tests it before it groups
+//     (implied.go has its rule).
 //   - A query with an unnest in FROM, or with a query inside an expression in
 //     its WHERE, lets nothing into the query that is its table: DuckDB numbers the
 //     rows of that table first, with a window that no filter passes (measured).
@@ -177,13 +185,15 @@ func (a asked) and(b asked) asked {
 
 // want gives each operator of the query lv, and of the queries below it, what
 // the queries around it ask of its rows. from is what they ask of the rows of
-// the result of lv. It runs before the plans are joined (bindQuery), so a column
-// of a Scan is still a column of the select list below.
+// the result of lv, and implied what the ORs of their HAVING say of their keys
+// alone (impliedOnKeys), in the columns of that result. It runs before the plans
+// are joined (bindQuery), so a column of a Scan is still a column of the select
+// list below.
 //
 // The WHERE and the HAVING of lv ask the query that is its table too. Their
 // sides that read a column go there alone (own), and those that read none are
 // asked from the filter that has them on down.
-func (lv *level) want(from asked) {
+func (lv *level) want(from, implied asked) {
 	list, _ := selectList(lv.root)
 	if lv.open || list == nil {
 		return
@@ -206,42 +216,65 @@ func (lv *level) want(from asked) {
 		}
 	}
 	a := asked{always: from.always, sides: lv.through}
+	// What DuckDB makes of the ORs of HAVING and tests before it groups
+	// (impliedOnKeys) is asked from that HAVING on down, with what is asked from
+	// above and by the same rules, but of a WHERE with `= any`. It cannot fail,
+	// so it goes through a select list, and not past a LIMIT. It is kept apart:
+	// what becomes of it says nothing of the sides of through (handed). A side of
+	// it that reads no column any more is asked everywhere, as one of a.
+	if cut {
+		implied = asked{}
+	}
+	each := func(change func(asked) asked) {
+		a, implied = change(a), change(implied)
+		if len(implied.always) > 0 {
+			a.always, implied.always = slices.Concat(a.always, implied.always), nil
+		}
+	}
+	wanted := func() plan.Expr { return a.and(implied).expr() }
 	inside := false
-	a = a.with(func(s plan.Expr) bool {
-		return readsOnly(s, func(c *plan.Column) bool { return !hasSubquery(list.Items[c.Index].Expr) })
-	}, func(s plan.Expr) plan.Expr {
-		return inPlace(s, func(c *plan.Column) plan.Expr { return list.Items[c.Index].Expr })
+	each(func(a asked) asked {
+		return a.with(func(s plan.Expr) bool {
+			return readsOnly(s, func(c *plan.Column) bool { return !hasSubquery(list.Items[c.Index].Expr) })
+		}, func(s plan.Expr) plan.Expr {
+			return inPlace(s, func(c *plan.Column) plan.Expr { return list.Items[c.Index].Expr })
+		})
 	})
 	for _, item := range list.Items {
 		inside = inside || hasSubquery(item.Expr)
 	}
-	list.Wanted = a.expr()
+	list.Wanted = wanted()
 	if sort, ok := n.(*plan.Sort); ok {
 		for _, key := range sort.Keys {
 			inside = inside || hasSubquery(key.Expr)
 		}
-		sort.Wanted, n = a.expr(), sort.Input
+		sort.Wanted, n = wanted(), sort.Input
 	}
 	if distinct, ok := n.(*plan.DistinctRows); ok {
-		distinct.Wanted, n = a.expr(), distinct.Input
+		distinct.Wanted, n = wanted(), distinct.Input
 	}
 	if inside {
-		a = a.none()
+		each(asked.none)
 	}
 	if having, ok := n.(*plan.Filter); ok && !fromRows(having.Input) {
 		a = a.constants(having.Cond)
-		having.Wanted, n = a.expr(), having.Input
+		if agg, ok := having.Input.(*plan.Aggregate); ok {
+			implied = implied.add(impliedOnKeys(having.Cond, agg.Groups)...)
+		}
+		having.Wanted, n = wanted(), having.Input
 	}
 	var keys []plan.Expr
 	if agg, ok := n.(*plan.Aggregate); ok {
 		groups := len(agg.Groups)
 		keys = agg.Groups
-		a = a.with(func(s plan.Expr) bool {
-			return readsOnly(s, func(c *plan.Column) bool { return c.Index < groups })
-		}, func(s plan.Expr) plan.Expr {
-			return inPlace(s, func(c *plan.Column) plan.Expr { return agg.Groups[c.Index] })
+		each(func(a asked) asked {
+			return a.with(func(s plan.Expr) bool {
+				return readsOnly(s, func(c *plan.Column) bool { return c.Index < groups })
+			}, func(s plan.Expr) plan.Expr {
+				return inPlace(s, func(c *plan.Column) plan.Expr { return agg.Groups[c.Index] })
+			})
 		})
-		agg.Wanted, n = a.expr(), agg.Input
+		agg.Wanted, n = wanted(), agg.Input
 	}
 	for {
 		u, ok := n.(*plan.Unnest)
@@ -249,10 +282,12 @@ func (lv *level) want(from asked) {
 			break
 		}
 		width := len(u.Input.Columns())
-		a = a.with(func(s plan.Expr) bool {
-			return readsOnly(s, func(c *plan.Column) bool { return c.Index < width })
-		}, nil)
-		u.Wanted, n = a.expr(), u.Input
+		each(func(a asked) asked {
+			return a.with(func(s plan.Expr) bool {
+				return readsOnly(s, func(c *plan.Column) bool { return c.Index < width })
+			}, nil)
+		})
+		u.Wanted, n = wanted(), u.Input
 	}
 	if where, ok := n.(*plan.Filter); ok {
 		cond := where.Cond
@@ -262,16 +297,20 @@ func (lv *level) want(from asked) {
 		a = a.constants(cond)
 		switch {
 		case hasSubquery(cond) && hasEqualsAny(cond):
-			a = a.none()
-			where.Wanted = a.expr()
+			each(asked.none)
+			where.Wanted = wanted()
 		case hasSubquery(cond):
-			where.Wanted = a.safe().expr()
-			a = a.none()
+			// No side of implied can fail (impliedOnKeys).
+			where.Wanted = a.safe().and(implied).expr()
+			each(asked.none)
 		case hasEqualsAny(cond):
+			// Not implied: DuckDB computes the sides without `= any` for every
+			// row before it tests that (implied.go).
 			where.Wanted = a.expr()
-			a, own = a.none(), asked{}.add(cond).sides
+			each(asked.none)
+			own = asked{}.add(cond).sides
 		default:
-			where.Wanted = a.expr()
+			where.Wanted = wanted()
 			own = asked{}.add(cond).sides
 		}
 		// A key of GROUP BY is one value to DuckDB in a side of HAVING, also where
@@ -299,12 +338,13 @@ func (lv *level) want(from asked) {
 		if !ok {
 			break
 		}
-		a, own = a.none(), nil
-		u.Wanted, n = a.expr(), u.Input
+		each(asked.none)
+		own = nil
+		u.Wanted, n = wanted(), u.Input
 	}
 	lv.handed = !a.lost
 	if lv.table != nil {
-		lv.table.want(a.and(asked{sides: own}))
+		lv.table.want(a.and(asked{sides: own}), implied)
 	}
 }
 
