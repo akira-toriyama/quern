@@ -273,8 +273,9 @@ func (b *binder) mistake(e *ast.Call, f *fn.Func, operands []fn.Operand, err err
 		case de.Kind == diag.TypeMismatch:
 			de.Hint = b.asTexts(e, f, operands)
 		case holdDocument(operands):
-			// The function stops at a use of a JSON that quern lacks.
-			de.Hint = b.documentsAsTexts(e, f, operands)
+			// The function stops at a use of a JSON that quern lacks, and DuckDB
+			// answers by the JSON (asText).
+			return de.WithOther(asTextLead, b.documentsAsTexts(e, f, operands))
 		}
 		return out
 	}
@@ -324,6 +325,7 @@ func (b *binder) mistake(e *ast.Call, f *fn.Func, operands []fn.Operand, err err
 func (b *binder) asTexts(e *ast.Call, f *fn.Func, operands []fn.Operand) string {
 	if holdDocument(operands) {
 		// Its text has the quotes of JSON, and ->> reads the value without them.
+		// DuckDB stops at the call too, so the query is a hint.
 		return b.documentsAsTexts(e, f, operands)
 	}
 	var scalars []int

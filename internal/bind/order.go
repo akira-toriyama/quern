@@ -35,7 +35,7 @@ func (b *binder) sorted(q *ast.Query, rows plan.Node, items []plan.Item) (plan.N
 			return nil, err
 		}
 		if err := b.unordered(o.Expr.Pos(), x.Type(), "sort by"); err != nil {
-			return nil, b.hinted(err, o.Expr)
+			return nil, b.orAsText(err, o.Expr)
 		}
 		// NULL goes last without a word about it, even with DESC.
 		sort.Keys = append(sort.Keys, plan.SortKey{Expr: x, Desc: o.Desc, NullsFirst: o.Nulls == ast.NullsFirst})

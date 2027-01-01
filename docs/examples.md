@@ -637,7 +637,7 @@ id	kind	files
 1	"push"	["a.go","b.go"]
 2	"tag"	[]
 $ quern "select id from stdin where (payload->'kind') = 'push'" < payloads.json
-{"error":{"kind":"unsupported-syntax","retryable":false,"exit":2,"message":"quern cannot compare a JSON in this version: DuckDB reads the other side as a JSON there and compares the two texts, so it finds the string x with '\"x\"' and stops at 'x'. ->> reads a value of a JSON as a text, which compares as any text","position":{"offset":27,"length":26},"hint":"select id from stdin where (payload->>'kind') = 'push'"}}
+{"error":{"kind":"unsupported-syntax","retryable":false,"exit":2,"message":"quern cannot compare a JSON in this version: DuckDB reads the other side as a JSON there and compares the two texts, so it finds the string x with '\"x\"' and stops at 'x'. ->> reads a value of a JSON as a text, which compares as any text. As a text: select id from stdin where (payload->>'kind') = 'push'","position":{"offset":27,"length":26}}}
 ```
 
 ### What if the input has no rows?

@@ -511,30 +511,36 @@
       "name": "json-compared",
       "input": "tasks",
       "sql": "select id from stdin where (meta->'owner') = 'kim'",
+      "try": [
+        "select id from stdin where (meta->>'owner') = 'kim'"
+      ],
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot compare a JSON in this version: DuckDB reads the other side as a JSON there and compares the two texts, so it finds the string x with '\"x\"' and stops at 'x'. ->> reads a value of a JSON as a text, which compares as any text",
-        "hint": "select id from stdin where (meta->>'owner') = 'kim'"
+        "message": "quern cannot compare a JSON in this version: DuckDB reads the other side as a JSON there and compares the two texts, so it finds the string x with '\"x\"' and stops at 'x'. ->> reads a value of a JSON as a text, which compares as any text. As a text: select id from stdin where (meta->>'owner') = 'kim'"
       }
     },
     {
       "name": "json-in-a-list-of-values",
       "input": "tasks",
       "sql": "select id from stdin where (meta->'owner') in ('kim', 'lee')",
+      "try": [
+        "select id from stdin where (meta->>'owner') in ('kim', 'lee')"
+      ],
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot compare a JSON in this version: DuckDB reads the other side as a JSON there and compares the two texts, so it finds the string x with '\"x\"' and stops at 'x'. ->> reads a value of a JSON as a text, which compares as any text",
-        "hint": "select id from stdin where (meta->>'owner') in ('kim', 'lee')"
+        "message": "quern cannot compare a JSON in this version: DuckDB reads the other side as a JSON there and compares the two texts, so it finds the string x with '\"x\"' and stops at 'x'. ->> reads a value of a JSON as a text, which compares as any text. As a text: select id from stdin where (meta->>'owner') in ('kim', 'lee')"
       }
     },
     {
       "name": "json-like",
       "input": "tasks",
       "sql": "select id from stdin where json_extract(meta, 'owner') like 'k%'",
+      "try": [
+        "select id from stdin where json_extract_string(meta, 'owner') like 'k%'"
+      ],
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot compare a JSON in this version: DuckDB reads the other side as a JSON there and compares the two texts, so it finds the string x with '\"x\"' and stops at 'x'. ->> reads a value of a JSON as a text, which compares as any text",
-        "hint": "select id from stdin where json_extract_string(meta, 'owner') like 'k%'"
+        "message": "quern cannot compare a JSON in this version: DuckDB reads the other side as a JSON there and compares the two texts, so it finds the string x with '\"x\"' and stops at 'x'. ->> reads a value of a JSON as a text, which compares as any text. As a text: select id from stdin where json_extract_string(meta, 'owner') like 'k%'"
       }
     },
     {
@@ -550,10 +556,12 @@
       "name": "json-sorted",
       "input": "tasks",
       "sql": "select id from stdin order by meta->'size'",
+      "try": [
+        "select id from stdin order by meta->>'size'"
+      ],
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot sort by a JSON in this version: DuckDB goes by its text there, in which a string has its quotes. ->> reads a value of a JSON as a text, and ::varchar makes a text of the whole JSON",
-        "hint": "select id from stdin order by meta->>'size'"
+        "message": "quern cannot sort by a JSON in this version: DuckDB goes by its text there, in which a string has its quotes. ->> reads a value of a JSON as a text, and ::varchar makes a text of the whole JSON. As a text: select id from stdin order by meta->>'size'"
       }
     },
     {
@@ -578,29 +586,36 @@
       "name": "json-count-distinct",
       "input": "tasks",
       "sql": "select count(distinct meta->'owner') from stdin",
+      "try": [
+        "select count(distinct meta->>'owner') from stdin"
+      ],
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot tell apart the values of a JSON (DISTINCT) in this version: a query prints a JSON, tests it with IS NULL, reads it with ->, ->> and the json functions, and makes a text of it with ::varchar. ->> reads a value of it as a text, which compares, sorts and converts",
-        "hint": "select count(distinct meta->>'owner') from stdin"
+        "message": "quern cannot tell apart the values of a JSON (DISTINCT) in this version: a query prints a JSON, tests it with IS NULL, reads it with ->, ->> and the json functions, and makes a text of it with ::varchar. ->> reads a value of it as a text, which compares, sorts and converts. As a text: select count(distinct meta->>'owner') from stdin"
       }
     },
     {
       "name": "json-sorted-in-an-aggregate",
       "input": "tasks",
       "sql": "select list(id order by meta->'size') from stdin",
+      "try": [
+        "select list(id order by meta->>'size') from stdin"
+      ],
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot sort by a JSON in this version: DuckDB goes by its text there, in which a string has its quotes. ->> reads a value of a JSON as a text, and ::varchar makes a text of the whole JSON"
+        "message": "quern cannot sort by a JSON in this version: DuckDB goes by its text there, in which a string has its quotes. ->> reads a value of a JSON as a text, and ::varchar makes a text of the whole JSON. As a text: select list(id order by meta->>'size') from stdin"
       }
     },
     {
       "name": "json-cast",
       "input": "tasks",
       "sql": "select (meta->'size')::int from stdin",
+      "try": [
+        "select (meta->>'size')::int from stdin"
+      ],
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot convert a JSON to INTEGER in this version: ->> reads a value of a JSON as a text, and a text converts",
-        "hint": "select (meta->>'size')::int from stdin"
+        "message": "quern cannot convert a JSON to INTEGER in this version: ->> reads a value of a JSON as a text, and a text converts as any other. DuckDB converts the value of the JSON there, which differs for a few values: the number 2.5 becomes 2 where the text '2.5' becomes 3, true becomes 1, and a time without an offset is read in UTC. As a text: select (meta->>'size')::int from stdin"
       }
     },
     {
@@ -616,40 +631,48 @@
       "name": "json-as-a-condition",
       "input": "switches",
       "sql": "select id from stdin where meta->'on'",
+      "try": [
+        "select id from stdin where meta->>'on'"
+      ],
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot read a JSON as a BOOLEAN in this version: a query prints a JSON, tests it with IS NULL, reads it with ->, ->> and the json functions, and makes a text of it with ::varchar. ->> reads a value of it as a text, which compares, sorts and converts",
-        "hint": "select id from stdin where meta->>'on'"
+        "message": "quern cannot read a JSON as a BOOLEAN in this version: a query prints a JSON, tests it with IS NULL, reads it with ->, ->> and the json functions, and makes a text of it with ::varchar. ->> reads a value of it as a text, which compares, sorts and converts. As a text: select id from stdin where meta->>'on'"
       }
     },
     {
       "name": "json-as-a-text",
       "input": "tasks",
       "sql": "select upper(meta->'owner') from stdin",
+      "try": [
+        "select upper(meta->>'owner') from stdin"
+      ],
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot give a JSON to upper in this version: ->> reads a value of a JSON as a text, and upper takes a text as any other",
-        "hint": "select upper(meta->>'owner') from stdin"
+        "message": "quern cannot give a JSON to upper in this version: ->> reads a value of a JSON as a text, and upper takes a text as any other. As a text: select upper(meta->>'owner') from stdin"
       }
     },
     {
       "name": "json-min",
       "input": "tasks",
       "sql": "select min(meta->'size') from stdin",
+      "try": [
+        "select min(meta->>'size') from stdin"
+      ],
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot give a JSON to min in this version: a query prints a JSON, tests it with IS NULL, reads it with ->, ->> and the json functions, and makes a text of it with ::varchar. ->> reads a value of it as a text, which compares, sorts and converts",
-        "hint": "select min(meta->>'size') from stdin"
+        "message": "quern cannot give a JSON to min in this version: a query prints a JSON, tests it with IS NULL, reads it with ->, ->> and the json functions, and makes a text of it with ::varchar. ->> reads a value of it as a text, which compares, sorts and converts. As a text: select min(meta->>'size') from stdin"
       }
     },
     {
       "name": "coalesce-of-a-json-and-a-text",
       "input": "tasks",
       "sql": "select coalesce(meta->'owner', 'none') from stdin",
+      "try": [
+        "select coalesce(meta->>'owner', 'none') from stdin"
+      ],
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot mix JSON and VARCHAR in coalesce in this version: DuckDB reads the other value as a JSON there, and stops at a text that holds none. ->> reads a value of a JSON as a text, and to_json makes a JSON of any value",
-        "hint": "select coalesce(meta->>'owner', 'none') from stdin"
+        "message": "quern cannot mix JSON and VARCHAR in coalesce in this version: DuckDB reads the other value as a JSON there, and stops at a text that holds none. ->> reads a value of a JSON as a text, and to_json makes a JSON of any value. As a text: select coalesce(meta->>'owner', 'none') from stdin"
       }
     },
     {
@@ -658,37 +681,56 @@
       "sql": "select len(to_json(tags)) from stdin",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot give a JSON to len in this version: DuckDB counts the characters of its text there. json_keys lists the keys of an object, and a path with a * gives a list, as in len(meta -> '$.tags[*]')"
+        "message": "quern cannot give a JSON to len in this version: DuckDB counts the characters of its text there. json_keys lists the keys of an object, a path with a * gives a list, as in len(meta -> '$.tags[*]'), and ->> reads a string as a text, as in len(meta ->> 'owner')"
       }
     },
     {
       "name": "json-field",
       "input": "tasks",
-      "sql": "select to_json(meta).owner from stdin",
+      "sql": "select to_json(meta).owner as x from stdin",
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern cannot read a key of a JSON after a dot in this version: -> reads it as a JSON, and ->> as a text, as in meta ->> 'owner'",
-        "hint": "select to_json(meta) ->> 'owner' from stdin"
+        "hint": "select (to_json(meta) -> 'owner') as x from stdin"
+      }
+    },
+    {
+      "name": "json-key-between-brackets",
+      "input": "tasks",
+      "sql": "select to_json(meta)['owner'] as x from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read a key of a JSON between brackets in this version: -> reads it as a JSON, and ->> as a text, as in meta ->> 'owner'",
+        "hint": "select (to_json(meta) -> 'owner') as x from stdin"
+      }
+    },
+    {
+      "name": "json-place-in-quotes-between-brackets",
+      "input": "tasks",
+      "sql": "select (meta->'tags')['0'] as x from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read a key of a JSON between brackets in this version: -> reads it as a JSON, and ->> as a text, as in meta ->> 'owner'"
       }
     },
     {
       "name": "json-element",
       "input": "tasks",
-      "sql": "select to_json(tags)[1] from stdin",
+      "sql": "select to_json(tags)[1] as x from stdin",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot read an element of a JSON with [n] in this version: -> reads it as a JSON, and ->> as a text. They count from 0: tags ->> 0 is the first element, and tags ->> -1 the last",
-        "hint": "select to_json(tags) ->> 0 from stdin"
+        "message": "quern cannot read an element of a JSON with [n] in this version: DuckDB counts from 0 there, as -> does, and not from 1 as in a list: tags -> 0 is the first element, and tags -> -1 the last. ->> reads the element as a text",
+        "hint": "select (to_json(tags) -> 1) as x from stdin"
       }
     },
     {
       "name": "json-element-from-the-end",
       "input": "tasks",
-      "sql": "select (meta->'tags')[-1] from stdin",
+      "sql": "select (meta->'tags')[-1] as x from stdin",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot read an element of a JSON with [n] in this version: -> reads it as a JSON, and ->> as a text. They count from 0: tags ->> 0 is the first element, and tags ->> -1 the last",
-        "hint": "select (meta->'tags') ->> -1 from stdin"
+        "message": "quern cannot read an element of a JSON with [n] in this version: DuckDB counts from 0 there, as -> does, and not from 1 as in a list: tags -> 0 is the first element, and tags -> -1 the last. ->> reads the element as a text",
+        "hint": "select ((meta->'tags') -> -1) as x from stdin"
       }
     },
     {
@@ -704,10 +746,12 @@
       "name": "json-as-a-key",
       "input": "tasks",
       "sql": "select meta->(meta->'owner') from stdin",
+      "try": [
+        "select meta->(meta->>'owner') from stdin"
+      ],
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot read a key or a path from a JSON in this version: write the key as a text, as in meta -> 'owner', or read the text of the JSON with ->>",
-        "hint": "select meta->(meta->>'owner') from stdin"
+        "message": "quern cannot read a key or a path from a JSON in this version: write the key as a text, as in meta -> 'owner', or read the text of the JSON with ->>. As a text: select meta->(meta->>'owner') from stdin"
       }
     },
     {
@@ -1240,14 +1284,14 @@
     {
       "name": "function-json-extract-path",
       "input": "tasks",
-      "sql": "select json_extract_path(meta, '$.owner') from stdin",
+      "sql": "select json_extract_path(meta, '$.owner') as x from stdin",
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern does not have the function json_extract_path in this version: write json_extract(json, path)",
         "candidates": [
           "json_extract"
         ],
-        "hint": "select json_extract(meta, '$.owner') from stdin"
+        "hint": "select json_extract(meta, '$.owner') as x from stdin"
       }
     },
     {
@@ -1421,14 +1465,14 @@
     {
       "name": "function-row-to-json",
       "input": "tasks",
-      "sql": "select row_to_json(meta) from stdin",
+      "sql": "select row_to_json(meta) as x from stdin",
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern does not have the function row_to_json in this version: write to_json(value)",
         "candidates": [
           "to_json"
         ],
-        "hint": "select to_json(meta) from stdin"
+        "hint": "select to_json(meta) as x from stdin"
       }
     },
     {

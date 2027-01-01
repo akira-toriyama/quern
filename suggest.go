@@ -89,6 +89,7 @@ func isCommand(hint string) bool {
 // reason: the reader has two things to correct, and the query that corrects only
 // the first would stop again.
 func suggestion(first *diag.Error, bound func(sql string) (stop *diag.Error, known bool)) *diag.Error {
+	first = withOther(first, bound)
 	if first.Hint == "" || isCommand(first.Hint) {
 		return first
 	}
@@ -111,6 +112,21 @@ func suggestion(first *diag.Error, bound func(sql string) (stop *diag.Error, kno
 		return &out
 	}
 	out.Hint = ""
+	return &out
+}
+
+// withOther returns first with its other query, the one whose answer is not what
+// the query asks for (diag.Error.Other), at the end of the message. It is left
+// out if the parser or the binder stops at it, or if bound cannot tell.
+func withOther(first *diag.Error, bound func(sql string) (stop *diag.Error, known bool)) *diag.Error {
+	if first.Other == "" {
+		return first
+	}
+	out := *first
+	out.Other, out.Lead = "", ""
+	if stop, known := bound(first.Other); known && stop == nil {
+		out.Message += ". " + first.Lead + ": " + first.Other
+	}
 	return &out
 }
 

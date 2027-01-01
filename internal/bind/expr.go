@@ -185,7 +185,7 @@ func (b *binder) condition(e ast.Expr) (plan.Expr, error) {
 	}
 	out, err := b.convert(x, value.BooleanType, nil)
 	if err != nil && x.Type().HoldsDocument() {
-		return nil, b.hinted(err, e)
+		return nil, b.orAsText(err, e)
 	}
 	return out, err
 }

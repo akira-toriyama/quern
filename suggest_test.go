@@ -87,6 +87,70 @@ func TestSuggestion_HintThatStops(t *testing.T) {
 	}
 }
 
+// A query whose answer is another one than the query asks for is no hint: it
+// ends the message if it gets through the binder, and is left out if it stops or
+// if the binder cannot tell. Either way the error that comes back has none.
+func TestSuggestion_OtherQuery(t *testing.T) {
+	const message, other = "quern cannot compare a JSON in this version", "select id from stdin where (meta->>'k') = 'x'"
+	stop := diag.Errorf(diag.TypeMismatch, "->> does not take that")
+	cases := []struct {
+		name  string
+		bound func(string) (*diag.Error, bool)
+		want  string
+	}{
+		{"it gets through", func(string) (*diag.Error, bool) { return nil, true }, message + ". As a text: " + other},
+		{"it stops", func(string) (*diag.Error, bool) { return stop, true }, message},
+		{"the binder cannot tell", func(string) (*diag.Error, bool) { return nil, false }, message},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			first := diag.Errorf(diag.UnsupportedSyntax, message).WithOther("As a text", other)
+			asked := ""
+			got := suggestion(first, func(sql string) (*diag.Error, bool) { asked = sql; return c.bound(sql) })
+			if asked != other {
+				t.Errorf("the binder was asked about %q, want %q", asked, other)
+			}
+			if got.Message != c.want || got.Hint != "" || got.Other != "" || got.Lead != "" {
+				t.Errorf("got %+v, want the message %q alone", *got, c.want)
+			}
+			if first.Other != other || first.Message != message {
+				t.Errorf("the error that came in changed: %+v", *first)
+			}
+		})
+	}
+	if got := diag.Errorf(diag.UnsupportedSyntax, message).WithOther("As a text", ""); got.Other != "" || got.Lead != "" {
+		t.Errorf("WithOther of no query sets %+v", *got)
+	}
+}
+
+// An error of the binder about a JSON has the query with ->> at the end of its
+// message and no hint, because DuckDB answers the query that came in by the JSON
+// (testdata/messages has the texts). The query with -> for a key after a dot is a
+// hint: DuckDB reads the two alike.
+func TestRun_QueryWithTheTextOfAJSONIsNoHint(t *testing.T) {
+	const input = `[{"id":"a","meta":{"k":"x","tags":["p"]}}]`
+	cases := []struct{ sql, ends, hint string }{
+		{"select id from stdin where (meta->'k') = 'x'", ". As a text: select id from stdin where (meta->>'k') = 'x'", ""},
+		{"select id from stdin order by meta->'k'", ". As a text: select id from stdin order by meta->>'k'", ""},
+		{"select (meta->'k')::int as n from stdin", ". As a text: select (meta->>'k')::int as n from stdin", ""},
+		// The query with ->> stops too: upper takes no list.
+		{"select upper(meta->'$.tags[*]') from stdin", "quern cannot give a value that holds a JSON to upper in this version: " + "->> reads a value of a JSON as a text, and upper takes a text as any other", ""},
+		{"select to_json(meta).k as k from stdin", "as in meta ->> 'owner'", "select (to_json(meta) -> 'k') as k from stdin"},
+	}
+	for _, c := range cases {
+		t.Run(c.sql, func(t *testing.T) {
+			_, err := Run(strings.NewReader(input), c.sql, Options{})
+			failed, ok := errors.AsType[*Error](err)
+			if !ok || failed.Kind != diag.UnsupportedSyntax {
+				t.Fatalf("Run(%q): %v, want unsupported-syntax", c.sql, err)
+			}
+			if !strings.HasSuffix(failed.Message, c.ends) || failed.Hint != c.hint || failed.Other != "" {
+				t.Errorf("Run(%q)\n got %q, hint %q, other %q\nwant the end %q, hint %q", c.sql, failed.Message, failed.Hint, failed.Other, c.ends, c.hint)
+			}
+		})
+	}
+}
+
 // checkedHints leaves out a hint whose query stops in the binder, and keeps one
 // that gets through it, one without a span, and the table of FROM that
 // rows-dropped-by-unnest suggests, which is no text for its span.

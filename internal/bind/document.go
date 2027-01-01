@@ -34,7 +34,10 @@ import (
 //     query in FROM or WITH and an alias.
 //
 // Everything else stops with unsupported-syntax, and the error says how to read
-// a text with ->>, which compares, sorts and converts as any text does.
+// a text with ->>, which compares, sorts and converts as any text does. The query
+// with ->> gives another answer than DuckDB gives to the query that came in, so it
+// is at the end of the message and no hint (asText). The hint of such an error is
+// a query with the answer of DuckDB: `json -> 'key'` for `json.key`.
 //
 // The rule is one place: operand, through which every expression is bound, asks
 // admitted of each part whose type holds such a JSON. What is not listed there
@@ -102,7 +105,7 @@ func (b *binder) admitted(whole, part ast.Expr, x plan.Expr) error {
 		if !ok || t.Kind != value.KindDocument || to.Kind == value.KindVarchar {
 			return nil // cast says what becomes of a list, and of a type that is none
 		}
-		return b.hinted(located(value.CheckCast(t, to), whole.Span), part)
+		return b.orAsText(located(value.CheckCast(t, to), whole.Span), part)
 	case *ast.Field, *ast.Index, *ast.Slice:
 		if t.Kind != value.KindDocument {
 			return nil // a list or an object that holds one: field, element and slice say what it has
@@ -113,7 +116,7 @@ func (b *binder) admitted(whole, part ast.Expr, x plan.Expr) error {
 		case isArrow(whole) && part == whole.Left:
 			return nil
 		case isArrow(whole):
-			return cannot(part.Pos(), "read a key or a path from a JSON", "write the key as a text, as in meta -> 'owner', or read the text of the JSON with ->>").WithHint(b.asText(part))
+			return cannot(part.Pos(), "read a key or a path from a JSON", "write the key as a text, as in meta -> 'owner', or read the text of the JSON with ->>").WithOther(asTextLead, b.asText(part))
 		case whole.Op == ast.OpAnd || whole.Op == ast.OpOr:
 			return b.notCondition(part, t)
 		}
@@ -132,7 +135,7 @@ func (b *binder) admitted(whole, part ast.Expr, x plan.Expr) error {
 	case *ast.Call:
 		return b.admittedArgument(whole, part, t)
 	}
-	return cannot(part.Pos(), "use a JSON here", documentUses).WithHint(b.asText(part))
+	return cannot(part.Pos(), "use a JSON here", documentUses).WithOther(asTextLead, b.asText(part))
 }
 
 // documentUses says what a query does with a JSON that it made.
@@ -156,7 +159,7 @@ func (b *binder) admittedArgument(whole *ast.Call, part ast.Expr, t value.Type) 
 			return b.notCondition(part, t)
 		}
 		// A key of the ORDER BY in the call.
-		return b.unordered(part.Pos(), t, "sort by")
+		return b.orAsText(b.unordered(part.Pos(), t, "sort by"), part)
 	}
 	name := lower(whole.Name.Name)
 	if f, ok := b.funcs.Lookup(whole.Name.Name); ok {
@@ -170,27 +173,29 @@ func (b *binder) admittedArgument(whole *ast.Call, part ast.Expr, t value.Type) 
 		what = "a value that holds a JSON"
 	}
 	if whole.Distinct {
-		return cannot(part.Pos(), "tell apart the values of "+what+" (DISTINCT)", documentUses).WithHint(b.asText(part))
+		return cannot(part.Pos(), "tell apart the values of "+what+" (DISTINCT)", documentUses).WithOther(asTextLead, b.asText(part))
 	}
 	instead := documentUses
 	switch name {
 	case "min", "max", "list_min", "list_max", "list_sort", "list_distinct", "list_contains", "median":
 		// They compare.
 	case "len", "length":
-		instead = "DuckDB counts the characters of its text there. json_keys lists the keys of an object, and a path with a * gives a list, as in len(meta -> '$.tags[*]')"
+		// No query: the length of the text of a list is not what the query is after.
+		return cannot(part.Pos(), "give "+what+" to "+name,
+			"DuckDB counts the characters of its text there. json_keys lists the keys of an object, a path with a * gives a list, as in len(meta -> '$.tags[*]'), and ->> reads a string as a text, as in len(meta ->> 'owner')")
 	default:
 		if _, known := b.funcs.Lookup(whole.Name.Name); known {
 			instead = "->> reads a value of a JSON as a text, and " + name + " takes a text as any other"
 		}
 	}
-	return cannot(part.Pos(), "give "+what+" to "+name, instead).WithHint(b.asText(part))
+	return cannot(part.Pos(), "give "+what+" to "+name, instead).WithOther(asTextLead, b.asText(part))
 }
 
 // notCompared is the error for part, a JSON that the query made, as a side of
 // the comparison at the span at.
 func (b *binder) notCompared(at diag.Span, part ast.Expr) error {
 	return cannot(at, "compare a JSON", "DuckDB reads the other side as a JSON there and compares the two texts, so it finds the string x with '\"x\"' and stops at 'x'. ->> reads a value of a JSON as a text, which compares as any text").
-		WithHint(b.asText(part))
+		WithOther(asTextLead, b.asText(part))
 }
 
 // notCondition is the error for part, a JSON that the query made, where a
@@ -200,14 +205,14 @@ func (b *binder) notCondition(part ast.Expr, t value.Type) error {
 		return cannot(part.Pos(), "use a value that holds a JSON as a condition", documentUses)
 	}
 	// The words of convert, which refuses the condition that is no part of another.
-	return cannot(part.Pos(), "read a JSON as a BOOLEAN", documentUses).WithHint(b.asText(part))
+	return cannot(part.Pos(), "read a JSON as a BOOLEAN", documentUses).WithOther(asTextLead, b.asText(part))
 }
 
-// hinted returns err, an error about part, with the query that reads the text of
-// the JSON instead (asText).
-func (b *binder) hinted(err error, part ast.Expr) error {
+// orAsText returns err, an error about part, with the query that reads the text
+// of the JSON instead (asText) for the end of its message.
+func (b *binder) orAsText(err error, part ast.Expr) error {
 	if de, ok := errors.AsType[*diag.Error](err); ok && de.Hint == "" {
-		de.Hint = b.asText(part)
+		return de.WithOther(asTextLead, b.asText(part))
 	}
 	return err
 }
@@ -227,42 +232,65 @@ func (b *binder) unordered(at diag.Span, t value.Type, what string) error {
 	return cannot(at, what+" "+of, "DuckDB goes by its text there, in which a string has its quotes. ->> reads a value of a JSON as a text, and ::varchar makes a text of the whole JSON")
 }
 
-// insideDocument is the error for `json.key`, `json[n]` and `json[a:b]`, where
-// part is a JSON that the query made: the arrows read what is inside one.
+// insideDocument is the error for `json.key`, `json['key']`, `json[n]` and
+// `json[a:b]`, where part is a JSON that the query made: the arrows read what is
+// inside one. DuckDB reads the key and the place as `json -> …` does (measured
+// with 2.0.1), so the hint is that arrow, in parentheses because the last -> of a
+// chain takes all that follows it. There is none where the arrow reads the text
+// another way: a key that starts as a path does, and between brackets a number
+// in quotes, which DuckDB reads there as a place.
 func (b *binder) insideDocument(whole, part ast.Expr) error {
-	left := b.operandText(part)
+	arrow := func(span diag.Span, right string) string {
+		return rewrite(b.sql, span, "("+b.operandText(part)+" -> "+right+")")
+	}
+	const arrows = "-> reads it as a JSON, and ->> as a text, as in meta ->> 'owner'"
 	switch whole := whole.(type) {
 	case *ast.Field:
-		err := cannot(whole.Name.Span, "read a key of a JSON after a dot", "-> reads it as a JSON, and ->> as a text, as in meta ->> 'owner'")
-		return err.WithHint(rewrite(b.sql, whole.Span, left+" ->> "+sqlString(whole.Name.Name)))
+		err := cannot(whole.Name.Span, "read a key of a JSON after a dot", arrows)
+		if plainKey(whole.Name.Name) {
+			err.Hint = arrow(whole.Span, sqlString(whole.Name.Name))
+		}
+		return err
 	case *ast.Index:
-		err := cannot(whole.Index.Pos(), "read an element of a JSON with [n]", "-> reads it as a JSON, and ->> as a text. They count from 0: tags ->> 0 is the first element, and tags ->> -1 the last")
-		if c, ok := constant(whole.Index); ok {
-			switch kind := c.Typ.Kind; {
-			case kind == value.KindVarchar:
-				err.Hint = rewrite(b.sql, whole.Span, left+" ->> "+sqlString(c.Value.Str()))
-			case (kind == value.KindInteger || kind == value.KindBigInt) && c.Value.Int64() != 0:
-				// [1] is the first element of a list, and -> 0 that of a JSON. From the
-				// end, both count from -1.
-				n := c.Value.Int64()
-				if n > 0 {
-					n--
-				}
-				err.Hint = rewrite(b.sql, whole.Span, left+" ->> "+strconv.FormatInt(n, 10))
+		c, ok := constant(whole.Index)
+		if ok && c.Typ.Kind == value.KindVarchar {
+			err := cannot(whole.Index.Pos(), "read a key of a JSON between brackets", arrows)
+			key := c.Value.Str()
+			if _, number := strconv.ParseFloat(strings.TrimSpace(key), 64); plainKey(key) && number != nil {
+				err.Hint = arrow(whole.Span, sqlString(key))
 			}
+			return err
+		}
+		err := cannot(whole.Index.Pos(), "read an element of a JSON with [n]",
+			"DuckDB counts from 0 there, as -> does, and not from 1 as in a list: tags -> 0 is the first element, and tags -> -1 the last. ->> reads the element as a text")
+		if ok && (c.Typ.Kind == value.KindInteger || c.Typ.Kind == value.KindBigInt) {
+			err.Hint = arrow(whole.Span, strconv.FormatInt(c.Value.Int64(), 10))
 		}
 		return err
 	}
 	return cannot(whole.Pos(), "take a part of a JSON with [a:b]", "DuckDB takes a part of its text there. A path with a * gives a list, which has parts: (meta -> '$.tags[*]')[1:2]")
 }
 
+// plainKey reports whether the arrows read the text key as the name of a key: one
+// that starts with $ is a path, and one with / a pointer.
+func plainKey(key string) bool { return key != "" && key[0] != '$' && key[0] != '/' }
+
 // sqlString returns text as a string of SQL.
 func sqlString(text string) string { return "'" + strings.ReplaceAll(text, "'", "''") + "'" }
 
+// asTextLead is what the query of asText is the query with, in a message.
+const asTextLead = "As a text"
+
 // asText returns the query with part, which gives a JSON, as the text of the
 // value instead: ->> for ->, and json_extract_string for json_extract. It
-// returns "" for any other expression. The caller's error goes through
-// suggest.go, which drops a hint that does not bind.
+// returns "" for any other expression.
+//
+// The text is another value than the JSON, and DuckDB answers most of what quern
+// stops at by the JSON: the quotes of a string count in a comparison and in a
+// sort, a number of a JSON rounds to a whole number as a DOUBLE does, and a time
+// without an offset is read in UTC. So the query is no hint, which has the answer
+// of DuckDB, and goes to the end of the message (diag.Error.Other). suggest.go
+// leaves it out if it does not bind.
 func (b *binder) asText(part ast.Expr) string {
 	if at, text, ok := b.textOfDocument(part); ok {
 		return rewrite(b.sql, at, text)

@@ -99,6 +99,8 @@ func TestBind_UsesOfAJSON(t *testing.T) {
 		{"select list_contains(«meta->'$.labels[*]'», 'a') from stdin", "quern cannot give a value that holds a JSON to list_contains"},
 		{"select to_json(meta).«k» from stdin", "quern cannot read a key of a JSON after a dot"},
 		{"select to_json(tags)[«1»] from stdin", "quern cannot read an element of a JSON with [n]"},
+		{"select to_json(tags)[«len(id)»] from stdin", "quern cannot read an element of a JSON with [n]"},
+		{"select to_json(meta)[«'k'»] from stdin", "quern cannot read a key of a JSON between brackets"},
 		{"select «to_json(tags)[1:2]» from stdin", "quern cannot take a part of a JSON with [a:b]"},
 		{"select meta->(«meta->'k'») from stdin", "quern cannot read a key or a path from a JSON"},
 		{"select «coalesce(meta->'k', 'x')» from stdin", "quern cannot mix JSON and VARCHAR in coalesce"},

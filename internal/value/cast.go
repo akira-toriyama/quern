@@ -46,7 +46,7 @@ func CheckCast(from, to Type) error {
 	}
 	instead := diag.Elsewhere
 	if from.Kind == KindDocument {
-		instead = "->> reads a value of a JSON as a text, and a text converts"
+		instead = "->> reads a value of a JSON as a text, and a text converts as any other. DuckDB converts the value of the JSON there, which differs for a few values: the number 2.5 becomes 2 where the text '2.5' becomes 3, true becomes 1, and a time without an offset is read in UTC"
 	}
 	if from.Kind == KindList && to.Kind == KindVarchar {
 		instead = "concat_ws(', ', list) joins the texts of a list. For the list as one text, " + diag.Elsewhere
