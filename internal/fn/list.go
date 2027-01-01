@@ -92,7 +92,7 @@ func eachOf(f, want string, args []Operand) (list value.Type, null *Impl, err er
 		return list, nil, nil
 	case value.KindNull:
 		null = &Impl{
-			Params: []value.Type{list}, Result: value.NullType, Null: true,
+			Params: []value.Type{list}, Result: value.NullIn(list), Null: true,
 			Each: func(value.Value, ...Body) (value.Value, error) { return value.Null, nil },
 		}
 		for _, lambda := range args[1:] {
@@ -377,7 +377,7 @@ func foldList(name string, aggregate func(elem value.Type) (*Impl, error)) func(
 	return func(args []Operand) (*Impl, error) {
 		switch {
 		case len(args) == 1 && args[0].Type.Kind == value.KindNull:
-			return &Impl{Params: []value.Type{value.NullType}, Result: value.NullType, Scalar: alwaysNull}, nil
+			return &Impl{Params: []value.Type{value.NullType}, Result: value.NullIn(args[0].Type), Scalar: alwaysNull}, nil
 		case len(args) != 1 || args[0].Type.Kind != value.KindList:
 			return nil, refuse(name, "write "+name+"(list)", args)
 		}
@@ -418,16 +418,21 @@ func bindListSort(args []Operand) (*Impl, error) {
 		impl.Params = append(impl.Params, value.VarcharType)
 	}
 	// DuckDB declares a list of the type of the elements, which it knows only from
-	// a list that is not a NULL of no type.
+	// a list that is not a NULL of no type: the call is a "NULL" there if an
+	// argument is one (value.Type.NullInDuckDB). DuckDB refuses a list that it has
+	// as a JSON or a VARCHAR, which is a NULL without that mark.
 	result := args[0].Type
-	if slices.ContainsFunc(args, func(a Operand) bool { return a.Type.Kind == value.KindNull }) {
+	switch {
+	case result.Kind == value.KindNull && !result.NullInDuckDB:
 		result = value.NullType
+	case slices.ContainsFunc(args, func(a Operand) bool { return a.Type.Kind == value.KindNull && a.Type.NullInDuckDB }):
+		result = value.Type{NullInDuckDB: true}
 	}
 	if null := nullCall(args, result); null != nil {
 		return null, nil
 	}
 	if args[0].Type.Kind == value.KindNull {
-		return nullFor(args, value.NullType), nil
+		return nullFor(args, result), nil
 	}
 	var desc, nullsFirst bool
 	for i, a := range args[1:] {
@@ -465,7 +470,7 @@ func bindListDistinct(args []Operand) (*Impl, error) {
 		return nil, refuse("list_distinct", "write list_distinct(list)", args)
 	}
 	if args[0].Type.Kind == value.KindNull {
-		return nullFor(args, value.NullType), nil
+		return nullFor(args, value.NullIn(args[0].Type)), nil
 	}
 	if null := nullCall(args, args[0].Type); null != nil {
 		return null, nil

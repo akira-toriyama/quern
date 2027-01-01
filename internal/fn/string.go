@@ -437,15 +437,22 @@ func bindConcat(args []value.Type) (*Impl, error) {
 		return nil, signature{}.mismatch("concat(value, ...)", args)
 	}
 	impl := &Impl{Params: make([]value.Type, len(args)), Result: value.VarcharType, Scalar: Eager(concat)}
-	elem, lists := value.NullType, false
+	// The element of lists that all hold a "NULL" in DuckDB too is one there, as
+	// MixType says of two of them. A NULL in place of a list is a list of what it
+	// holds: DuckDB joins it to the lists only where it has it as a "NULL".
+	elem, lists := value.Type{NullInDuckDB: true}, false
 	for _, t := range args {
 		lists = lists || t.Kind == value.KindList
 	}
 	for _, t := range args {
-		if !lists || t.Kind == value.KindNull {
-			continue
+		if !lists {
+			break
 		}
-		if t.Kind != value.KindList {
+		switch t.Kind {
+		case value.KindNull:
+			t = value.ListOf(value.NullIn(t))
+		case value.KindList:
+		default:
 			return nil, diag.Errorf(diag.TypeMismatch, "concat does not join a list and a %s: give it only lists, or write concat_ws(separator, list, value) for a text", describe(t))
 		}
 		mixed, ok := value.MixType(elem, *t.Elem)

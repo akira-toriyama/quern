@@ -132,31 +132,31 @@ type Type struct {
 	// DuckDB wherever that is not a whole number. It is not part of the type:
 	// Equal and String ignore it, and no cast looks at it.
 	DoubleInDuckDB bool
-	// VarcharInDuckDB marks a NULL that DuckDB has as a VARCHAR: an element of a
-	// column that is null in every row, such as closed[1], and an element of such
-	// an element (D-010 in docs/duckdb-differences.md). It fits every function as
-	// any NULL does. Only median looks at it: of the functions that answer for
-	// both types, it is the one whose result for a VARCHAR has another type than
-	// for a NULL. It is not part of the type: Equal and String ignore it, and no
-	// cast looks at it.
-	VarcharInDuckDB bool
 	// NullInDuckDB marks a NULL that DuckDB has as a "NULL" too: a place of the
-	// input that is null in every row, and a NULL that the query writes. DuckDB
-	// knows from the type that such a value is NULL, so nothing that reads it
-	// converts a value, and a place in it, as closed.owner, is a NULL before a row
-	// is read.
+	// input that is null in every row, a NULL that the query writes, and what
+	// DuckDB makes of those without giving it a type, as closed.owner,
+	// list_min(closed) and tags[null]. DuckDB knows from the type that such a
+	// value is NULL, so nothing that reads it converts a value, and a place in
+	// it is a NULL before a row is read.
 	//
-	// A NULL without the mark may be a JSON in DuckDB: an object that has no key
-	// in any row, what a list holds that has no element in any row, and a place in
-	// either (D-009 in docs/duckdb-differences.md). DuckDB reads such a value in
-	// each row, and converts it wherever it is compared or given to a function,
-	// which can fail. Package load sets the mark, and a type that is copied keeps
-	// it, as that of a field, of an element and of a column of a query in FROM.
-	// Two NULLs that share a place keep it where both have it (MixType). Any other
-	// NULL is without it, which is the side that stops nothing in quern that
-	// stops DuckDB. It is not part of the type: Equal and String ignore it, and no
-	// cast looks at it. Only the binder looks at it, for where DuckDB tests a
-	// condition (bind/wanted.go) and for what a place in the value reads.
+	// A NULL without the mark is something else in DuckDB. It may be a JSON: an
+	// object that has no key in any row, what a list holds that has no element in
+	// any row, and a place in either (D-009 in docs/duckdb-differences.md). DuckDB
+	// reads such a value in each row, and converts it wherever it is compared or
+	// given to a function, which can fail. It may be a VARCHAR: an element of a
+	// NULL, as closed[1] (D-010). Or DuckDB refuses it, as a function of dates
+	// that cannot choose a form for a NULL.
+	//
+	// Package load sets the mark, and so does the binder for a NULL that the query
+	// writes. A type that is copied keeps it, as that of a field and of a column of
+	// a query in FROM. Two NULLs that share a place keep it where both have it
+	// (MixType), and a function gives it to a result that DuckDB has as a "NULL"
+	// (package fn). Any other NULL is without it, which is the side that stops
+	// nothing in quern that stops DuckDB. It is not part of the type: Equal and
+	// String ignore it, and no cast looks at it. The binder looks at it for where
+	// DuckDB tests a condition (bind/wanted.go) and for what a place in the value
+	// reads, and median for its type: a DOUBLE of a "NULL", as in DuckDB, and of
+	// any other NULL that NULL.
 	NullInDuckDB bool
 	// Inferred marks a value of the input, which has the type that the values of
 	// the input gave it, as no schema declares one: a date there was a string in
@@ -295,8 +295,8 @@ func MapOf(key, val Type) Type {
 }
 
 // Equal reports whether t and u are the same type. Allowed, DoubleInDuckDB,
-// VarcharInDuckDB, NullInDuckDB and Inferred do not count, and neither do the
-// Fields and the Elem of a JSON.
+// NullInDuckDB and Inferred do not count, and neither do the Fields and the Elem
+// of a JSON.
 func (t Type) Equal(u Type) bool {
 	if t.Kind != u.Kind {
 		return false

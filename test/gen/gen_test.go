@@ -807,6 +807,28 @@ func TestSmaller_LimitCutsTheSameRows(t *testing.T) {
 	}
 }
 
+// A key of ORDER BY that names an item by its alias or its number stands for the
+// expression of an item of the smaller case too. Seed 5 made a case (59211) of
+// 100,000 whose shrinking took away `"end" as steps` and kept `order by steps`
+// in the form for DuckDB of "end": the key then named the column steps in quern.
+func TestSmaller_KeysStandForAnItem(t *testing.T) {
+	seen := 0
+	for i := 0; seen < 50; i++ {
+		c := New(1, i)
+		if !slices.ContainsFunc(c.query.order, func(o order) bool { return o.expr != o.value }) {
+			continue
+		}
+		seen++
+		for _, d := range smaller(c) {
+			for _, o := range d.query.order {
+				if o.expr != o.value && !slices.ContainsFunc(d.query.items, func(it item) bool { return it.standsFor(o) }) {
+					t.Fatalf("case %d: %s\nbecame %s, whose key %s stands for no item", i, c.SQL(), d.SQL(), o.expr.sql(anyLevel, false))
+				}
+			}
+		}
+	}
+}
+
 func TestJoinsAKey(t *testing.T) {
 	truth := scalar(kBool)
 	x, y, z := leaf(truth, "x"), leaf(truth, "y"), leaf(truth, "z")
@@ -982,6 +1004,82 @@ func TestNew_NoAnyOfAnAggregateOfNoColumn(t *testing.T) {
 	}
 	if asked == 0 {
 		t.Fatal("no case has = any(…)")
+	}
+}
+
+// The list of `= any(…)` holds no aggregate with a lambda or a list comprehension
+// in it in the body of another one (D-056), which DuckDB refuses there with
+// "column … must appear in the GROUP BY clause". Without foldsAPickInAPick, seed
+// 11 makes such a case (10684) of 100,000: `'web' =
+// any(list_transform(arg_max(list_filter(size.owner, lambda x: …), …), lambda x:
+// arg_max(list_filter(size.owner, lambda x: coalesce(x.owner[1], …) …), …) is
+// null …))`.
+func TestNew_NoAnyOfAFoldOfAPickInAPick(t *testing.T) {
+	asked := 0
+	for i := range 100000 {
+		c := New(11, i)
+		c.query.each(func(n *node) bool {
+			if at := strings.Index(n.form, "= any({"); at >= 0 {
+				asked++
+				if n.kids[n.form[at+7]-'0'].foldsAPickInAPick() {
+					t.Fatalf("case %d: %s", i, c.SQL())
+				}
+			}
+			return true
+		})
+	}
+	if asked == 0 {
+		t.Fatal("no case has = any(…)")
+	}
+}
+
+// No select list has an alias with the name of a column beside an item that is
+// that column, in any case: DuckDB reads one or the other in ORDER BY by their
+// order and their spelling (columnNamed). Without the check, seed 5 makes such a
+// case (59211) of 100,000: `select id as "条件", "end" as steps, STEPS from stdin
+// … order by steps, id limit 2`, where DuckDB orders by the column.
+func TestNew_NoAliasBesideItsColumn(t *testing.T) {
+	hidden := 0
+	for i := range 100000 {
+		c := New(5, i)
+		for _, q := range append(c.query.allInner(), c.query) {
+			for _, it := range q.items {
+				if it.star || it.alias == "" || !slices.ContainsFunc(c.input.columns(), func(col column) bool { return col.name == it.alias }) {
+					continue
+				}
+				hidden++
+				if slices.ContainsFunc(q.items, func(o item) bool { return !o.star && o.alias == "" && columnNamed(o.expr, it.alias) }) {
+					t.Fatalf("case %d: %s", i, c.SQL())
+				}
+			}
+		}
+	}
+	if hidden == 0 {
+		t.Fatal("no alias has the name of a column")
+	}
+}
+
+// A query with groups has no * in its select list, which reads the columns
+// outside the groups. Without the check, seed 20270105 makes such a case (98686)
+// of 100,000, whose rules of the select list made no item: `select
+// unnest(done.owner) as elem_k, * from stdin group by unnest(done.owner),
+// done.owner`.
+func TestNew_NoStarWithGroups(t *testing.T) {
+	grouped := 0
+	for i := range 100000 {
+		c := New(20270105, i)
+		for _, q := range append(c.query.allInner(), c.query) {
+			if !q.grouped || q.groupAll {
+				continue
+			}
+			grouped++
+			if slices.ContainsFunc(q.items, func(it item) bool { return it.star }) {
+				t.Fatalf("case %d: %s", i, c.SQL())
+			}
+		}
+	}
+	if grouped == 0 {
+		t.Fatal("no case has groups")
 	}
 }
 
@@ -1382,8 +1480,10 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 		if got, _ := c.listedStop(false); got != tc.want {
 			t.Errorf("%s: listedStop(false) = %q for %s, want %q", tc.name, got, c.SQL(), tc.want)
 		}
-		if got, _ := c.listedStop(true); got != "" {
-			t.Errorf("%s: listedStop(true) = %q for %s, want none", tc.name, got, c.SQL())
+		// A field or an element of the column of an unnest of NULLs is a place
+		// that no row has, which quern reads in each row (readsTheEmpty).
+		if got, rule := c.listedStop(true); got != "" && rule != "readsTheEmpty" {
+			t.Errorf("%s: listedStop(true) = %q by %q for %s, want none", tc.name, got, rule, c.SQL())
 		}
 	}
 	// The select list without groups: a query inside an expression beside an AND
@@ -1517,6 +1617,102 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 	}
 	if got := read.Differences(); !slices.Equal(got, []string{"D-010"}) {
 		t.Errorf("Differences() = %v for %s, want [D-010]", got, read.SQL())
+	}
+}
+
+// Only quern stops in a query that reads a place that no row has: DuckDB is
+// given it as the word null, as unnest([]) or as NULLs, and decides a condition
+// on it before it reads a row (D-009). Seed 1 makes such a case (6449) of
+// 100,000: `… base as (select … from (…) src where 'zz'::date = date
+// '2026-12-16') select distinct id as "条件" from base where 1 = 2 and 1 = 2 or
+// date_part('yearweek', steps.owner) = 'true' …`, where steps is an object
+// without keys in every row. DuckDB is given `null = 'true'` there, and does not
+// compute base. A place of a column of nulls is none: quern has it as the
+// constant NULL, as DuckDB does.
+func TestListedStop_ReadsTheEmpty(t *testing.T) {
+	truth := scalar(kBool)
+	place := func(form, key string, k kind) *node {
+		n := leaf(scalar(k), form)
+		n.reads, n.place = key, true
+		return n
+	}
+	in := func(of *node, form string) *node {
+		n := op(primaryLevel, scalar(kNull), "{0}"+form, []int{primaryLevel}, of)
+		n.place = true
+		return n
+	}
+	is := func(of *node) *node { return op(comparisonLevel, truth, "{0} = 'a'", []int{memberLevel}, of) }
+	id, nc := place("id", "id", kInt), place("nc", "nc", kNull)
+	steps, tags := place("steps", "steps", kStruct), place("tags", "tags", kList)
+	steps.typ = &typ{kind: kStruct}
+	tags.typ = &typ{kind: kList, elem: scalar(kNull)}
+	key, first := in(steps, ".owner").inDuckDB("D-009", "null"), in(tags, "[1]").inDuckDB("D-009", "null")
+	constant := op(testLevel, truth, "{0} is null", []int{testLevel}, leaf(scalar(kDate), "cast('zz' as date)"))
+	constant.fails = "a constant"
+	// unnest opens the list with the names of the table and the column.
+	unnest := func(list *node, diff, duck, table, column string) *opened {
+		n := call(scalar(kNull), "unnest({0})", list)
+		if diff != "" {
+			n.inDuckDB(diff, duck)
+		}
+		return &opened{call: n, elem: place(column, column, kNull), table: table, column: column, join: leftJoin}
+	}
+	nulls := unnest(tags, "D-009", "unnest(list_transform({0}, lambda e: null))", "v", "piece")
+	empty := unnest(key, "D-009", "unnest([])", "u", "elem")
+	ofNulls := unnest(nc, "D-010", "unnest([])", "w", "part")
+	plain := unnest(place("labels", "labels", kList), "", "", "unnest", "unnest")
+	plain.elem.typ = scalar(kText)
+	// exists is a query inside an expression over the list, whose column is e,
+	// or unnest without a name.
+	exists := func(list *node, duck, column string, where *node) *node {
+		lq := &listQuery{unnest: call(scalar(kNull), "unnest({0})", list), column: column, where: where}
+		if column == "e" {
+			lq.alias = " as e"
+		}
+		if duck != "" {
+			lq.unnest.inDuckDB("D-009", duck)
+		}
+		var kids []*node
+		n := call(truth, "exists "+lq.write("1", false, "", &kids), kids...)
+		n.subquery = lq
+		return n
+	}
+	or := func(a, b *node) *node { return op(orLevel, truth, "{0} or {1}", []int{orLevel, andLevel}, a, b) }
+	for _, tc := range []struct {
+		name  string
+		where *node
+		from  []*opened
+		want  string
+	}{
+		{"a key of an object without keys", or(is(id), is(key)), nil, "D-009"},
+		{"an element of a list without elements", is(first), nil, "D-009"},
+		{"a function of such a place", is(call(scalar(kNull), "date_trunc('day', {0})", key).inDuckDB("D-009", "null")), nil, "D-009"},
+		{"an unnest of such a place", nil, []*opened{empty}, "D-009"},
+		{"a field of the column of unnest([])", is(in(empty.elem, ".owner")), []*opened{plain, empty}, "D-009"},
+		{"an element of the column of an unnest of NULLs", is(in(nulls.elem, "[1]")), []*opened{nulls}, "D-009"},
+		{"the column of an unnest of NULLs", is(nulls.elem), []*opened{nulls}, ""},
+		{"a field of the column of an unnest of a column of nulls", is(in(ofNulls.elem, ".owner")), []*opened{ofNulls}, ""},
+		{"a field of a column of nulls", is(in(nc, ".owner")), nil, ""},
+		{"a field of the column of a query over a list without elements", exists(tags, "unnest(list_transform({0}, lambda e: null))", "e", is(in(place("e", "e", kNull), ".owner"))), nil, "D-009"},
+		{"a field of the column of a query over a list, with the name of such a column", exists(place("labels", "labels", kList), "", "unnest", is(in(place("unnest", "unnest", kNull), ".owner"))), []*opened{unnest(tags, "D-009", "unnest(list_transform({0}, lambda e: null))", "unnest", "unnest")}, ""},
+		{"nothing of the kind", is(id), []*opened{plain}, ""},
+	} {
+		c := caseOf(tc.where)
+		base := &withQuery{name: "base", query: &query{items: []item{{star: true}}, where: constant}}
+		c.query.from, c.query.with, c.query.source = tc.from, []*withQuery{base}, &fromQuery{with: base}
+		diff, rule := c.listedStop(true)
+		if tc.want != "" && (diff != tc.want || rule != "readsTheEmpty") || tc.want == "" && rule == "readsTheEmpty" {
+			t.Errorf("%s: listedStop(true) = %q by %q for %s, want %q", tc.name, diff, rule, c.SQL(), tc.want)
+		}
+		if got, _ := c.listedStop(false); got == "D-009" {
+			t.Errorf("%s: listedStop(false) = %q for %s, want no D-009: only a stop of quern alone counts", tc.name, got, c.SQL())
+		}
+	}
+	// A query of WITH that no query reads counts for none: neither computes it.
+	unread := caseOf(nil)
+	unread.query.with = []*withQuery{{name: "base", query: &query{items: []item{{expr: id}}, where: op(andLevel, truth, "{0} and {1}", []int{andLevel, notLevel}, is(key), constant)}}}
+	if got, _ := unread.listedStop(true); got != "" {
+		t.Errorf("a query of WITH that no query reads: listedStop(true) = %q for %s, want none", got, unread.SQL())
 	}
 }
 
@@ -2269,6 +2465,11 @@ func TestReadsTheRowBut(t *testing.T) {
 		{"the element of a lambda in HAVING", is(lambda(is(at(".owner", named("(X)"))))), list, false},
 		{"the place of a lambda", is(lambda(is(named("i")))), list, false},
 		{"a column of the row in a lambda", is(lambda(is(named("id")))), list, true},
+		{"a field of a column of nulls", is(at(".owner", nc)), list, false},
+		{"an element of a field of a column of nulls", is(at("[1]", at(".owner", nc))), list, false},
+		{"a column of nulls", is(nc), list, true},
+		{"an element of a column of nulls", is(at("[1]", nc)), list, true},
+		{"a field of an element of a column of nulls", is(at(".owner", at("[1]", nc))), list, true},
 	} {
 		q := &query{from: []*opened{tc.from}}
 		if got := q.readsTheRowBut(&listQuery{where: tc.where}); got != tc.want {

@@ -23,7 +23,7 @@ A different result is a **change**. Look at those first.
 | [D-006](#d-006-a-value-that-the-query-does-not-change-is-printed-as-the-input-wrote-it) | A value that the query does not change is printed as the input wrote it | change | you print a time, a UUID, a decimal number or a nested value |
 | [D-007](#d-007-rows-have-a-fixed-order-without-order-by) | Rows have a fixed order without `ORDER BY` | add | you group or open a list in `from`, leave out `ORDER BY`, call `list_distinct`, or sort `select distinct` by a column that it leaves out |
 | [D-008](#d-008-a-computed-time-is-printed-in-rfc-3339) | A computed time is printed in RFC 3339 | change | you calculate a time |
-| [D-009](#d-009-an-array-or-object-that-is-empty-in-every-row-matches-any-type) | An array or object that is empty in every row matches any type | add | no row has a tag, for example |
+| [D-009](#d-009-an-array-or-object-that-is-empty-in-every-row-matches-any-type) | An array or object that is empty in every row matches any type, and a value written beside a place in it keeps its type | add, change | no row has a tag, for example, and you write `coalesce(tags[1], '1')` |
 | [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row, an element of it, and the `min`, `max`, `any_value` and `median` of the element, fit every function, and every list after `in` | add | no row has a value today |
 | [D-011](#d-011-whole-numbers-keep-every-digit-below-2127) | Whole numbers keep every digit below 2^127 | change, add | an id is 2^64 or more |
 | [D-012](#d-012-an-object-always-has-fields) | An object always has fields, and never becomes a map | change | keys are rare, or there are 200 or more |
@@ -324,8 +324,9 @@ quern   [{"id":"a","updated":"2026-12-16T17:10:00+09:00"},{"id":"b","updated":"2
 
 ## D-009 An array or object that is empty in every row matches any type
 
-- Kind: add
-- Date: 2026-12-22, and 2026-12-26 for a conversion beside a place in such a value
+- Kind: add, change
+- Date: 2026-12-22, 2026-12-26 for a conversion beside a place in such a value, and 2027-01-01 for a value that the
+  query writes beside such a place
 - Reason: the same query should not stop on the day when no row has an element. The type of the elements is then
   unknown. DuckDB reads them as JSON, and stops because the text in the query is not JSON. quern gives them the type
   `"NULL"`, which can be compared with anything. It is the type that DuckDB gives the elements of an empty list written
@@ -336,6 +337,14 @@ quern   [{"id":"a","updated":"2026-12-16T17:10:00+09:00"},{"id":"b","updated":"2
   converts here, and stops at a row that fails.
 - `unnest` of a place in an object that is empty in every row, as `unnest(meta.tags)`, and of the object itself, gives no
   rows, in `FROM` and in the select list (2026-12-27). DuckDB reads such a value as JSON, and stops.
+- A value that the query writes beside such a place keeps the type that the query gave it: `coalesce(tags[1], '1')` is
+  the text `"1"`, as it is in both on a day when a row has a tag. This is the change. DuckDB reads the text as JSON,
+  because it has the place as JSON: `'1'` is the number `1` there and `'null'` is a `null`, and `'[1,2]'` is a list, so
+  `coalesce(tags[1], '[1,2]')[1]` is `2` there, its second element, and in quern `"["`, the first character of the
+  text. DuckDB stops at a text that is no JSON, as `'web'`.
+- The `min`, `max`, `any_value` and `median` of such a place, as `median(tags[1])`, are one rule with the place: each
+  has its type `"NULL"`, and a value written beside it keeps its type in the same way. `coalesce(median(tags[1]), '10') >
+  '9'` compares two texts and is false in both.
 
 ```text
 input   [{"id":1,"tags":[]},{"id":2,"tags":[]}]
@@ -352,6 +361,14 @@ input   [{"id":1,"x":"no","meta":{}},{"id":2,"x":"2026-01-08","meta":{}}]
 query   select id, meta.gh = x::date as r from stdin
 DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
 quern   [{"id":1,"r":null},{"id":2,"r":null}]
+
+input   [{"id":1,"tags":[],"meta":{}},{"id":2,"tags":[],"meta":{}}]
+query   select coalesce(min(tags[1]), '1') as v, coalesce(median(meta.gh[1]), 'null') as n from stdin
+DuckDB  [{"v":1,"n":null}]
+quern   [{"v":"1","n":"null"}]
+query   select id, coalesce(tags[1], '[1,2]')[1] as v from stdin
+DuckDB  [{"id":1,"v":2},{"id":2,"v":2}]
+quern   [{"id":1,"v":"["},{"id":2,"v":"["}]
 ```
 
 ## D-010 A column that is null in every row fits every function
@@ -374,7 +391,9 @@ quern   [{"id":1,"r":null},{"id":2,"r":null}]
   make one type of it and a number, a date, a boolean or a list, as in `coalesce(median(closed[1]), 1.5)` and
   `median(closed[1]) > 1.5`, which quern answers with `1.5` and NULL. The `median` of
   the column itself, as `median(closed)`, is a `DOUBLE` in both, because DuckDB gives the same query an answer:
-  `coalesce(median(closed), '01')` is `1.0`.
+  `coalesce(median(closed), '01')` is `1.0`. So is the `median` of every other NULL that DuckDB has as a `"NULL"` too: a
+  written `null`, a field of the column, as `closed.owner`, and what a function of a list makes of them, as
+  `list_min(closed)`.
 - `closed in (1, 'a')` is NULL in every row, although the list mixes types. In DuckDB it depends on the place of the
   condition: at the right of an `or`, DuckDB converts `'a'` to a number and stops.
 

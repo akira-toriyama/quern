@@ -49,7 +49,7 @@ var callColumns = map[string]callColumn{
 	"nums":  {value.ListOf(value.BigIntType), value.List([]value.Value{value.BigInt(1), value.Null, value.BigInt(2)})},
 	"lists": {value.ListOf(value.ListOf(value.VarcharType)), value.List([]value.Value{value.List([]value.Value{value.Varchar("a")})})},
 	"o":     {value.StructOf(value.Field{Name: "a", Type: value.BigIntType}), value.Struct([]value.Value{value.BigInt(1)})},
-	"none":  {value.NullType, value.Null},
+	"none":  {value.Type{NullInDuckDB: true}, value.Null},
 	"mixed": {value.JSONType, value.JSON(`"V-1"`)},
 	"seen":  {value.TimestampTZType, value.TimestampTZ(1772600767_123456)},
 	"local": {value.TimestampType, value.Timestamp(1772600767_000000)},
@@ -246,7 +246,8 @@ func callArgument(t *testing.T, e ast.Expr, columns map[string]callColumn) (valu
 	case *ast.Literal:
 		switch e.Kind {
 		case ast.LiteralNull:
-			return value.NullType, value.Null
+			// A "NULL" in DuckDB too, as the binder has it.
+			return value.Type{NullInDuckDB: true}, value.Null
 		case ast.LiteralString:
 			return value.StringLiteralType, value.Varchar(e.Text)
 		case ast.LiteralBoolean:

@@ -98,32 +98,6 @@ func TestMixType(t *testing.T) {
 	}
 }
 
-// A NULL that DuckDB has as a VARCHAR keeps the mark beside a NULL, on either
-// side, as the VARCHAR does in DuckDB: the median of coalesce(closed[1], null) is
-// a VARCHAR there (testdata/parity/aggregate.json). Beside a quoted string it is
-// a VARCHAR.
-func TestMixType_KeepsVarcharInDuckDB(t *testing.T) {
-	text := NullType
-	text.VarcharInDuckDB = true
-	for _, c := range []struct {
-		a, b Type
-		want Type
-		mark bool
-	}{
-		{text, NullType, NullType, true},
-		{NullType, text, NullType, true},
-		{text, text, NullType, true},
-		{NullType, NullType, NullType, false},
-		{text, StringLiteralType, VarcharType, false},
-	} {
-		got, ok := MixType(c.a, c.b)
-		if !ok || !got.Equal(c.want) || got.VarcharInDuckDB != c.mark {
-			t.Errorf("MixType(%s with the mark %t, %s with the mark %t) = %s with the mark %t, %t; want %s with the mark %t",
-				c.a, c.a.VarcharInDuckDB, c.b, c.b.VarcharInDuckDB, got, got.VarcharInDuckDB, ok, c.want, c.mark)
-		}
-	}
-}
-
 // Two NULLs are a "NULL" in DuckDB only where each of them is one: a JSON beside
 // a NULL is a JSON there, as coalesce(meta, closed) is for an object without
 // keys and a column of nulls (testdata/parity/subquery.json). NullIn gives what a

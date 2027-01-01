@@ -233,3 +233,66 @@ func TestListed_DescribesBothAnswers(t *testing.T) {
 		t.Errorf("one row:\n%s", text)
 	}
 }
+
+// Of the lists that an unnest opens, tiesInPrint finds one that holds 0 and
+// -0.0, which tie in an ORDER BY and print otherwise.
+func TestTiesInPrint(t *testing.T) {
+	numbers := func(texts ...string) value {
+		var out []value
+		for _, s := range texts {
+			out = append(out, number(s))
+		}
+		return list(out...)
+	}
+	for _, tc := range []struct {
+		name  string
+		lists []value
+		want  bool
+	}{
+		{"0 and -0.0", []value{numbers("0", "-0.0")}, true},
+		{"-0.0 and 0.0 after another list", []value{numbers("1"), numbers("-0.0", "2", "0.0")}, true},
+		{"0 twice", []value{numbers("0", "0")}, false},
+		{"0 and -0.0 in two lists", []value{numbers("0"), numbers("-0.0")}, false},
+		{"2.5 and 2.50", []value{numbers("2.5", "2.50")}, false},
+		{"a text 0 beside -0.0", []value{list(text("0"), number("-0.0"))}, false},
+		{"no list", []value{null, number("0")}, false},
+	} {
+		if got := tiesInPrint(tc.lists); got != tc.want {
+			t.Errorf("%s: tiesInPrint = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A candidate of the shrinking with an unnest in FROM keeps the ORDER BY of list
+// and string_agg, as New makes them there: without it the rows of FROM may come
+// in another order in DuckDB.
+func TestFoldsUnordered(t *testing.T) {
+	piece := leaf(scalar(kDouble), "piece")
+	piece.reads, piece.place = "piece", true
+	agg := func(name string, ordered bool, distinct bool) *node {
+		a := &aggCall{name: name, args: []*node{piece}, typ: scalar(kText), distinct: distinct, mixed: -1}
+		if ordered {
+			a.order = []order{{expr: piece, value: piece}}
+		}
+		return a.build().node
+	}
+	unnest := &opened{call: call(scalar(kDouble), "unnest({0})", leaf(scalar(kList), "done")), elem: piece, table: "w", column: "piece"}
+	for _, tc := range []struct {
+		name string
+		item *node
+		from []*opened
+		want bool
+	}{
+		{"string_agg without ORDER BY after an unnest", agg("string_agg", false, false), []*opened{unnest}, true},
+		{"list without ORDER BY after an unnest", agg("list", false, false), []*opened{unnest}, true},
+		{"string_agg with ORDER BY after an unnest", agg("string_agg", true, false), []*opened{unnest}, false},
+		{"list with DISTINCT after an unnest", agg("list", false, true), []*opened{unnest}, false},
+		{"string_agg without ORDER BY and without an unnest", agg("string_agg", false, false), nil, false},
+		{"min after an unnest", agg("min", false, false), []*opened{unnest}, false},
+	} {
+		q := &query{items: []item{{expr: tc.item, alias: "x"}}, from: tc.from, grouped: true}
+		if got := q.foldsUnordered(); got != tc.want {
+			t.Errorf("%s: foldsUnordered = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

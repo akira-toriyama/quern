@@ -233,11 +233,29 @@ func (n *node) foldsALambdaOfDuckDB() bool {
 func (q *query) foldsAPickInAPick() bool {
 	found := false
 	q.each(func(n *node) bool {
-		// The first operand is the list.
-		found = found || n.picks != nil && slices.ContainsFunc(n.kids[1:], (*node).foldsAPick)
+		found = found || n.foldsAPickInAPick()
 		return !found
 	})
 	return found
+}
+
+// foldsAPickInAPick reports that the body of a lambda or a list comprehension in
+// n holds an aggregate with another one in it (foldsAPick). The list of
+// `= any(…)` holds none: DuckDB 2.0.1 reads that list as a query, and there it
+// does not stop at such an aggregate with the internal error of D-056. It
+// refuses `'web' = any(list_transform(arg_max(list_filter(l, lambda x: …), n),
+// lambda x: arg_max(list_filter(l, lambda x: x.a = 'm'), n) is null))` with
+// "column l must appear in the GROUP BY clause", and so a HAVING of `'true' =
+// any(list_transform(k, lambda x: sum(len([s for x in m if x.a > 1])) > 1))`,
+// where an inner element has the name of the outer one and the inner pick reads
+// a field of it, and it runs the same query where the inner pick gives its
+// element another name (measured; seeds 11 and 41 made such cases, 10684 and
+// 44484, of 100,000). No listed difference counts such a refusal.
+func (n *node) foldsAPickInAPick() bool {
+	return !n.all(func(m *node) bool {
+		// The first operand is the list.
+		return m.picks == nil || !slices.ContainsFunc(m.kids[1:], (*node).foldsAPick)
+	})
 }
 
 // aliasesAPick reports that n reads the alias of an item with a lambda or a list
@@ -412,7 +430,7 @@ func (g *maker) inPicked() (*node, bool) {
 	asks := strings.Contains(f.form, "= any(")
 	for range 3 {
 		l, ok, _ := g.picked()
-		if ok && searchable(l, f.form) && (!asks || !l.node.foldsNoColumn() && !g.shadowsAKey(l.node)) {
+		if ok && searchable(l, f.form) && (!asks || !l.node.foldsNoColumn() && !l.node.foldsAPickInAPick() && !g.shadowsAKey(l.node)) {
 			return g.containsIn(f.form, f.level, l), true
 		}
 	}

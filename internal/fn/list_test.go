@@ -249,6 +249,58 @@ func TestListFunctions_messages(t *testing.T) {
 	}
 }
 
+// A function of a list has no type to give where the list is NULL in every row.
+// DuckDB 2.0.1 has the call as a "NULL" where it has the list as one, so the
+// result keeps the mark of the list (value.Type.NullInDuckDB), which makes its
+// median a DOUBLE there. DuckDB refuses a list that it has as a JSON or a
+// VARCHAR, which is a NULL without the mark. list_sort is a "NULL" there also
+// for an order that is one, whatever the list, and the list of a concat holds
+// one where every argument is a list of them or one itself.
+func TestListFunctions_KeepTheMarkOfANull(t *testing.T) {
+	inDuckDB := value.Type{NullInDuckDB: true}
+	columns := map[string]callColumn{
+		"tags":    callColumns["tags"],
+		"none":    {inDuckDB, value.Null},
+		"empty":   {value.NullType, value.Null},
+		"nones":   {value.ListOf(inDuckDB), value.List([]value.Value{value.Null})},
+		"empties": {value.ListOf(value.NullType), value.List(nil)},
+	}
+	const null, other = `a "NULL" in DuckDB too`, `a NULL in quern alone`
+	name := func(t value.Type) string {
+		switch {
+		case t.Kind == value.KindList && t.Elem.Kind == value.KindNull:
+			return "a list of " + map[bool]string{true: null, false: other}[t.Elem.NullInDuckDB]
+		case t.Kind != value.KindNull:
+			return t.String()
+		}
+		return map[bool]string{true: null, false: other}[t.NullInDuckDB]
+	}
+	for sql, want := range map[string]string{
+		"list_min(none)": null, "list_max(none)": null, "list_sum(none)": null, "list_sort(none)": null, "list_distinct(none)": null,
+		"list_min(empty)": other, "list_max(empty)": other, "list_sum(empty)": other, "list_sort(empty)": other, "list_distinct(empty)": other,
+		"list_min(nones)": null, "list_max(nones)": null, "list_min(empties)": other,
+		"list_sort(nones)": "a list of " + null, "list_distinct(empties)": "a list of " + other,
+		"list_sort(none, 'desc')": null, "list_sort(tags, null)": null, "list_sort(tags, 'desc', null)": null, "list_sort(nones, null)": null,
+		"list_sort(empty, null)": other, "list_sort(empty, 'desc')": other,
+		"list_sort(tags, null::varchar)": "VARCHAR[]", "list_sort(tags, 'desc', null::varchar)": "VARCHAR[]", "list_sort(none, null::varchar)": null,
+		"concat(nones, nones)": "a list of " + null, "concat(nones, none)": "a list of " + null, "concat(none, nones)": "a list of " + null,
+		"concat(nones, empties)": "a list of " + other, "concat(empties, nones)": "a list of " + other, "concat(empties, none)": "a list of " + other,
+		"concat(nones, empty)": "a list of " + other, "concat(empty, nones, none)": "a list of " + other, "concat(tags, empty)": "VARCHAR[]", "concat(none, tags)": "VARCHAR[]",
+	} {
+		v, typ, err := evalCall(t, sql, columns)
+		if err != nil {
+			t.Errorf("%s: %v", sql, err)
+			continue
+		}
+		if got := name(typ); got != want {
+			t.Errorf("%s is %s, want %s", sql, got, want)
+		}
+		if typ.Kind == value.KindNull && !v.IsNull() {
+			t.Errorf("%s = %v, want NULL", sql, v)
+		}
+	}
+}
+
 // Sorting must not change the list of the input, which other calls still read.
 func TestListSort_leavesItsArgument(t *testing.T) {
 	impl, err := bind(t, "list_sort", []Operand{column(value.ListOf(value.BigIntType))})
