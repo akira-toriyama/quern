@@ -487,10 +487,8 @@ func (b *binder) in(e *ast.In) (plan.Expr, error) {
 	if err := b.quotedName(e.Span, e.X, e.List...); err != nil {
 		return nil, err
 	}
-	if e.Not {
-		if err := b.notInNull(e.Span, e.X, e.List...); err != nil {
-			return nil, err
-		}
+	if err := b.inNull(e.Span, e.Not, e.X, e.List...); err != nil {
+		return nil, err
 	}
 	sides = readBesideAll(sides)
 	common, ok := oneType(sides)
@@ -672,8 +670,8 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 // or a NULL: beside a text, or a value of a column that mixes types, DuckDB
 // looks for x inside the text, as it does beside a text in the query, and quern
 // stops (D-033 in docs/duckdb-differences.md). Beside any other value, as in
-// `n in 5`, both stop. `n not in null`, with the word NULL, stops as
-// `n not in (null)` does (D-044).
+// `n in 5`, both stop. `n in null` and `n not in null`, with the word NULL,
+// stop as `n in (null)` and `n not in (null)` do (D-044).
 func (b *binder) inList(e *ast.InList) (plan.Expr, error) {
 	list, err := b.expr(e.List)
 	if err != nil {
@@ -682,13 +680,13 @@ func (b *binder) inList(e *ast.InList) (plan.Expr, error) {
 	switch t := list.Type(); t.Kind {
 	case value.KindList:
 	case value.KindNull:
-		if e.Not && writtenNull(e.List) {
+		if writtenNull(e.List) {
 			// x goes first, as it does in parentheses, so a mistake in it is told
 			// the same way in both.
 			if _, err := b.compared(e.X); err != nil {
 				return nil, err
 			}
-			return nil, b.notInNull(e.Span, e.X, e.List)
+			return nil, b.inNull(e.Span, e.Not, e.X, e.List)
 		}
 	case value.KindVarchar, value.KindStringLiteral, value.KindJSON:
 		return nil, b.inside(e.Span, e.X, e.List, e.Not, t)

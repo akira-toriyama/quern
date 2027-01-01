@@ -739,6 +739,26 @@
       }
     },
     {
+      "name": "in-only-a-null",
+      "input": "tasks",
+      "sql": "select id from stdin where lane in (null)",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "lane in (null) is never true, because a comparison with NULL gives NULL: IS NULL finds the rows without a value",
+        "hint": "select id from stdin where lane is null"
+      }
+    },
+    {
+      "name": "in-a-null-without-parentheses",
+      "input": "tasks",
+      "sql": "select id from stdin where lane in null",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "lane in null is never true, because a comparison with NULL gives NULL: IS NULL finds the rows without a value",
+        "hint": "select id from stdin where lane is null"
+      }
+    },
+    {
       "name": "format-with-an-unknown-part",
       "input": "keys",
       "sql": "select strptime(id, '%Y-%m-%Q') from stdin",

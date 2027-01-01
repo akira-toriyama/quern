@@ -109,10 +109,11 @@ func TestBind_Expressions(t *testing.T) {
 			"COALESCE(lane, '-')=coalesce(lane#1, '-'):VARCHAR, COALESCE(n, 1.5)=coalesce(n#2~>DECIMAL(20,1), 1.5:DECIMAL(20,1)):DECIMAL(20,1), COALESCE(n, 'x')=coalesce(n#2, 'x'~>BIGINT):BIGINT, COALESCE(due, '-')=coalesce(due#5~>VARCHAR as written, '-'):VARCHAR, COALESCE(due, '2026-01-01')=coalesce(due#5, 2026-01-01:DATE):DATE, COALESCE(u, 'none')=coalesce(u#7~>VARCHAR as written, 'none'):VARCHAR, COALESCE(closed, 1)=coalesce(closed#12~>INTEGER, 1:INTEGER):INTEGER"},
 		{"select len(tags), len(lane), len('abc'), len(closed), list_contains(tags, 'a'), list_contains(none, 'a'), list_contains(closed, 'a'), lower(closed), strptime(closed, '%Y') from stdin",
 			"len(tags)=len(tags#8):BIGINT, len(lane)=len(lane#1):BIGINT, len('abc')=len('abc'):BIGINT, len(closed)=len(closed#12):BIGINT, list_contains(tags, 'a')=list_contains(tags#8, 'a'):BOOLEAN, list_contains(\"none\", 'a')=list_contains(none#10~>VARCHAR[], 'a'):BOOLEAN, list_contains(closed, 'a')=list_contains(closed#12, 'a'):BOOLEAN, lower(closed)=lower(closed#12~>VARCHAR):VARCHAR, strptime(closed, '%Y')=strptime(closed#12~>VARCHAR, '%Y'):TIMESTAMP"},
-		// D-044 stops at n not in null, with the word NULL, as at n not in (null), but
-		// at none of these.
-		{"select n in null, n not in closed, not n in null from stdin",
-			"contains(NULL, n)=list_contains(null:\"NULL\", n#2):BOOLEAN, (NOT contains(closed, n))=not list_contains(closed#12, n#2):BOOLEAN, (NOT contains(NULL, n))=not list_contains(null:\"NULL\", n#2):BOOLEAN"},
+		// D-044 stops at n in null and n not in null, with the word NULL, as at
+		// n in (null) and n not in (null), but at none of these: the NULL comes from
+		// the input, or from a cast, at which n = null::int does not stop either.
+		{"select n in closed, n not in closed, n in (closed, closed), n in (null::int) from stdin",
+			"contains(closed, n)=list_contains(closed#12, n#2):BOOLEAN, (NOT contains(closed, n))=not list_contains(closed#12, n#2):BOOLEAN, (n IN (closed, closed))=(n#2 in (closed#12~>BIGINT, closed#12~>BIGINT)):BOOLEAN, (n IN (CAST(NULL AS INTEGER)))=(n#2 in (null:\"NULL\"::INTEGER~>BIGINT)):BOOLEAN"},
 		{"select id, n = 1 as one from stdin where one order by lower(lane), n = 1 desc limit 3",
 			"limit 3 offset 0 | id=id#0:VARCHAR, one=(n#2 = 1:BIGINT):BOOLEAN | sort lower(lane#1), (n#2 = 1:BIGINT) desc | where (n#2 = 1:BIGINT)"},
 		{"select id from stdin where n > 1 limit 2",
@@ -610,6 +611,19 @@ func TestBind_SilentReadings(t *testing.T) {
 			"coalesce(lane, id) not in NULL" + never + "IS NOT NULL finds the rows with a value", "id = 'x' or coalesce(lane, id) is not null"},
 		{"«(n = 1) not in null»", diag.SQLSyntax, "(n = 1) not in null" + never + "IS NOT NULL finds the rows with a value", "(n = 1) is not null"},
 		{"«tags not in null»", diag.SQLSyntax, "tags not in null" + never + "IS NOT NULL finds the rows with a value", "tags is not null"},
+		// IN stops where its list is the word NULL alone, as n = null does. Beside
+		// another value, as in n in (3, null), it finds that value.
+		{"«n in (null)»", diag.SQLSyntax, "n in (null)" + never + "IS NULL finds the rows without a value", "n is null"},
+		{"«n IN (NULL, (null))»", diag.SQLSyntax, "n IN (NULL, (null))" + never + "IS NULL finds the rows without a value", "n is null"},
+		{"«n in null»", diag.SQLSyntax, "n in null" + never + "IS NULL finds the rows without a value", "n is null"},
+		{"not «n in null»", diag.SQLSyntax, "n in null" + never + "IS NULL finds the rows without a value", "not n is null"},
+		{"id = 'x' or «coalesce(lane, id) in (null)»", diag.SQLSyntax,
+			"coalesce(lane, id) in (null)" + never + "IS NULL finds the rows without a value", "id = 'x' or coalesce(lane, id) is null"},
+		{"«(n = 1) in null»", diag.SQLSyntax, "(n = 1) in null" + never + "IS NULL finds the rows without a value", "(n = 1) is null"},
+		{"«tags in (null)»", diag.SQLSyntax, "tags in (null)" + never + "IS NULL finds the rows without a value", "tags is null"},
+		// A column that is null in every row is compared as any other, with the NULL
+		// that the query writes.
+		{"«closed in (null, null)»", diag.SQLSyntax, "closed in (null, null)" + never + "IS NULL finds the rows without a value", "closed is null"},
 
 		// D-045: a backslash that is no escape.
 		{`lane like «'a\_b'»`, diag.SQLSyntax,
