@@ -122,6 +122,10 @@ type Unnest struct {
 	// Left says that it is the right side of a LEFT JOIN … ON TRUE, which keeps a
 	// row whose list has no element, with NULL in the place of one.
 	Left bool
+	// Each says that the table is `json_each(value)` and not an unnest: each row in
+	// front of it is there once for each key of the object that List is, with the
+	// columns key, value and type. Columns then name those, in that order.
+	Each bool
 }
 
 // NullsOrder is where an ORDER BY entry puts NULL.

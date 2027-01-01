@@ -39,8 +39,9 @@ const (
 	TableNotFound     Kind = "table-not-found"
 	ColumnNotFound    Kind = "column-not-found"
 	FunctionNotFound  Kind = "function-not-found"
-	// DuplicateColumn: two columns of the result have the same name, and the
-	// output is JSON, where an object cannot keep both.
+	// DuplicateColumn: two columns have the same name where an object is made of
+	// them, which cannot keep both: the result written as JSON, and a row of a
+	// query in FROM as one value.
 	DuplicateColumn  Kind = "duplicate-column"
 	TypeMismatch     Kind = "type-mismatch"
 	ZeroIndex        Kind = "zero-index"

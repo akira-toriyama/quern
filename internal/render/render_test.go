@@ -146,7 +146,9 @@ func TestCells(t *testing.T) {
 			name: "struct", typ: person, v: value.Struct([]value.Value{value.Varchar("石"), value.List([]value.Value{value.BigInt(1), value.BigInt(2)})}),
 			tsv: `{"name":"石","k\"":[1,2]}`, json: `{"name":"石","k\"":[1,2]}`,
 		},
-		{name: "struct of nulls", typ: person, v: value.Struct([]value.Value{value.Null, value.Null}), tsv: `{"name":null,"k\"":null}`, json: `{"name":null,"k\"":null}`},
+		{name: "struct of nulls", typ: person, v: value.Struct([]value.Value{value.JSONNull, value.JSONNull}), tsv: `{"name":null,"k\"":null}`, json: `{"name":null,"k\"":null}`},
+		{name: "struct without a key of its type", typ: person, v: value.Struct([]value.Value{value.Null, value.JSONNull}), tsv: `{"k\"":null}`, json: `{"k\"":null}`},
+		{name: "struct without any key of its type", typ: person, v: value.Struct([]value.Value{value.Null, value.Null}), tsv: `{}`, json: `{}`},
 		{
 			name: "map", typ: value.MapOf(value.VarcharType, value.JSONType), v: value.Map([]value.Value{value.Varchar(`a"`), value.JSON("1"), value.Varchar("b"), value.Null}),
 			tsv: `{"a\"":1,"b":null}`, json: `{"a\"":1,"b":null}`,

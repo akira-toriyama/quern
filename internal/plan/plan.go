@@ -109,6 +109,10 @@ type Unnest struct {
 	Names     []string
 	Outer     bool
 	FromTable bool
+	// Entries says that the node is a json_each of FROM. Its one list then holds
+	// an entry for each key, a STRUCT, and the node adds a column for each field
+	// of that STRUCT in place of the one column of the element. Names are theirs.
+	Entries bool
 	// Calls are the spans of the calls of unnest, one for each list:
 	// `unnest(tags)`, without an alias.
 	Calls []diag.Span
@@ -276,11 +280,20 @@ type Item struct {
 func (n *Scan) Columns() []value.Field { return n.Cols }
 
 // Columns returns the input's columns, and then one for each list, with the
-// type of its elements.
+// type of its elements. A json_each has one for each field of an entry instead.
 func (n *Unnest) Columns() []value.Field {
 	in := n.Input.Columns()
 	cols := make([]value.Field, len(in), len(in)+len(n.Lists))
 	copy(cols, in)
+	if n.Entries {
+		for i, f := range ElementType(n.Lists[0].Type()).Fields {
+			if i < len(n.Names) {
+				f.Name = n.Names[i]
+			}
+			cols = append(cols, f)
+		}
+		return cols
+	}
 	for i, list := range n.Lists {
 		name := ""
 		if i < len(n.Names) {

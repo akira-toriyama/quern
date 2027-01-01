@@ -267,9 +267,10 @@ func (p *printer) join(before, u *ast.Unnest) (join string, on bool) {
 	return ",", false
 }
 
-// unnest writes an UNNEST of FROM, with its alias and the names of its columns.
+// unnest writes an UNNEST or a json_each of FROM, with its alias and the names
+// of its columns.
 func (p *printer) unnest(u *ast.Unnest) {
-	p.write("unnest(", u.List, ")")
+	p.write(choose(u.Each, "json_each(", "unnest("), u.List, ")")
 	if u.Alias != nil {
 		p.write(" AS ", keyword.Quote(u.Alias.Name))
 	}

@@ -529,7 +529,7 @@ func (g *maker) over(v *view, table string) {
 		}
 		rows = append(rows, row)
 	}
-	g.in = &input{rows: rows}
+	g.in = &input{rows: rows, derived: true}
 	g.cols = slices.DeleteFunc(slices.Clone(v.cols), func(c column) bool { return c.name == v.hidden })
 	g.key, g.table = v.key, table
 	g.from = nil
@@ -538,7 +538,7 @@ func (g *maker) over(v *view, table string) {
 // child is a maker for a query inside the one that g makes, over the table that
 // g reads.
 func (g *maker) child() *maker {
-	return &maker{r: g.r, in: g.in, cols: g.cols, stage: g.stage, table: g.table, key: g.key, levels: g.levels + 1}
+	return &maker{r: g.r, in: g.in, cols: g.cols, stage: g.stage, table: g.table, key: g.key, levels: g.levels + 1, beyond: g.beyond}
 }
 
 // source makes the table of q a query in FROM or of WITH, sometimes, and g then

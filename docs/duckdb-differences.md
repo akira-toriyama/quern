@@ -23,12 +23,12 @@ A different result is a **change**. Look at those first.
 | [D-002](#d-002-a-key-that-only-the-schema-lists-is-a-column-of-nulls) | A key that only the schema lists is NULL | add | you pass `--schema` |
 | [D-003](#d-003-the-type-in-the-schema-wins-over-the-inferred-type) | The type in the schema wins | change | you pass `--schema` |
 | [D-004](#d-004-a-comparison-with-a-value-outside-the-schemas-list-is-an-error) | A value outside the schema's list is an error | stop | you pass `--schema` |
-| [D-005](#d-005-a-place-0-is-an-error) | `list[0]`, `text[0]`, `split_part(…, 0)` and `substr(text, 0, n)` are errors | stop | the query has the place `0` |
+| [D-005](#d-005-a-place-0-is-an-error) | `list[0]`, `text[0]`, `list_extract(…, 0)`, `split_part(…, 0)` and `substr(text, 0, n)` are errors | stop | the query has the place `0` |
 | [D-006](#d-006-a-value-that-the-query-does-not-change-is-printed-as-the-input-wrote-it) | A value that the query does not change is printed as the input wrote it | change | you print a time, a UUID, a decimal number or a nested value |
 | [D-007](#d-007-rows-have-a-fixed-order-without-order-by) | Rows have a fixed order without `ORDER BY` | add | you group or open a list in `from`, leave out `ORDER BY`, call `list_distinct`, or sort `select distinct` by a column that it leaves out |
 | [D-008](#d-008-a-computed-time-is-printed-in-rfc-3339) | A computed time is printed in RFC 3339 | change | you calculate a time |
 | [D-009](#d-009-a-place-in-an-array-or-object-that-is-empty-in-every-row-matches-any-type) | A place in an array or object that is empty in every row matches any type, and a value written beside it keeps its type. The object itself is an object, and stops where an object does | add, stop, change | no row has a tag, for example, and you write `coalesce(tags[1], '1')`, or `meta` is `{}` in every row and you write `meta = '1'` |
-| [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row, an element of it, and the `min`, `max`, `any_value`, `first`, `last` and `median` of the element, fit every function, and every list after `in` | add | no row has a value today |
+| [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row, an element of it, and the `min`, `max`, `any_value`, `first`, `last` and `median` of the element, fit every function, and every list after `in`. A function of it has the type of the function | add, stop | no row has a value today |
 | [D-011](#d-011-whole-numbers-keep-every-digit-below-2127) | Whole numbers keep every digit below 2^127 | change, add | an id is 2^64 or more |
 | [D-012](#d-012-an-object-always-has-fields) | An object always has fields, and never becomes a map | change | keys are rare, or there are 200 or more |
 | [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side) | A column that mixes types compares by the type of the other side | change, add, stop | one column holds `"10"` and `9` |
@@ -194,20 +194,24 @@ quern   error value-not-in-schema, candidate ready
 ## D-005 A place `0` is an error
 
 - Kind: stop
-- Date: 2026-12-18, 2026-12-22 for a column that mixes types, and 2026-12-23 for texts
+- Date: 2026-12-18, 2026-12-22 for a column that mixes types, 2026-12-23 for texts, and 2027-01-01 for `list_extract`
 - Reason: lists and texts start at 1 in DuckDB, and at 0 in JSON tools such as `jq`. In DuckDB the mistake silently
   gives NULL, an empty text, or one character less.
-- It covers `list[0]`, `text[0]`, `split_part(text, separator, 0)`, and `substr` and `substring` with a start of `0` and
-  a length. `substr(title, 0)` without a length is the whole text, as in DuckDB.
+- It covers `list[0]`, `text[0]`, `list_extract(list, 0)`, `list_extract(text, 0)`, `split_part(text, separator, 0)`,
+  and `substr` and `substring` with a start of `0` and a length. `substr(title, 0)` without a length is the whole text,
+  as in DuckDB.
 - Only a `0` written in the query is an error. DuckDB counts from 0 on a column that
   [mixes types](#d-013-a-column-that-mixes-types-compares-by-the-other-side). quern counts from 1 there too, so `[0]` is
   the same error.
-- A call of `split_part`, `substr` or `substring` with an argument that the query makes NULL before any row is read,
-  such as `NULL::VARCHAR` or `lower(NULL)`, is NULL as in DuckDB, and the `0` is no error there.
+- A call of `split_part`, `substr`, `substring` or `list_extract` with an argument that the query makes NULL before any
+  row is read, such as `NULL::VARCHAR` or `lower(NULL)`, is NULL as in DuckDB, and the `0` is no error there.
 
 ```text
 input   [{"id":"a","repos":["x","y"]},{"id":"b","repos":[]}]
 query   select id, repos[0] as first_repo from stdin
+DuckDB  [{"id":"a","first_repo":null},{"id":"b","first_repo":null}]
+quern   error zero-index
+query   select id, list_extract(repos, 0) as first_repo from stdin
 DuckDB  [{"id":"a","first_repo":null},{"id":"b","first_repo":null}]
 quern   error zero-index
 
@@ -236,7 +240,8 @@ quern   error zero-index
   text as the input wrote it. Comparing, sorting and grouping use the value and not its spelling, as in DuckDB. A group
   of equal values is printed in the spelling that comes first.
 - A nested object keeps its own keys. A column at the top level is NULL in a row without the key, because every row of a
-  table has every column.
+  table has every column. A row of the input as one value, as `stdin` in `select stdin from stdin`, is an object, and
+  keeps its own keys too, in the order of the columns (2027-01-01).
 - Two things are rewritten in a nested value. White space between its parts is left out. An escape in a string becomes
   the character, so `\u65e5` is printed as `日` and `\/` as `/`.
 
@@ -255,6 +260,11 @@ input   [{"u":"550E8400-E29B-41D4-A716-446655440000"}]
 query   select u from stdin
 DuckDB  [{"u":"550e8400-e29b-41d4-a716-446655440000"}]
 quern   [{"u":"550E8400-E29B-41D4-A716-446655440000"}]
+
+input   [{"id":"a","price":12.50},{"id":"b"}]
+query   select stdin from stdin
+DuckDB  [{"stdin":{"id":"a","price":12.5}},{"stdin":{"id":"b","price":null}}]
+quern   [{"stdin":{"id":"a","price":12.50}},{"stdin":{"id":"b"}}]
 ```
 
 ## D-007 Rows have a fixed order without `ORDER BY`
@@ -444,14 +454,32 @@ quern   [{"id":"a","same":true,"keys":[]},{"id":"b","same":false,"keys":[]}]
 
 ## D-010 A column that is null in every row fits every function
 
-- Kind: add
+- Kind: add, stop
 - Date: 2026-12-23, 2026-12-24 for a list after `in`, 2026-12-31 for an element, and 2027-01-01 for the `median`, the
-  `first` and the `last` of an element
-- Reason: the same query should not stop on the day when no row has a value. DuckDB cannot choose between the forms of
-  a function, most of which take dates and times.
+  `first` and the `last` of an element, and for the type of a function of such a column
+- Reason: the same query should not stop on the day when no row has a value, and should mean what it means on a day
+  when a row has one. DuckDB cannot choose between the forms of a function, most of which take dates and times.
 - One rule covers every function: an argument of the type `"NULL"` fits any parameter. If several forms of the function
-  fit, the result is NULL. `unnest` of such a column in `FROM` gives no rows, and `left join unnest(closed) as u(t) on
-  true` keeps each row once, with NULL in `t`, as for an empty list (2026-12-27).
+  fit, the result is NULL, and it has the type that every one of them gives: `year(closed)` is a `BIGINT`,
+  `last_day(closed)` a `DATE` and `dayname(closed)` a `VARCHAR`, as of a date. The forms of `date_trunc` give two
+  types, a `TIMESTAMPTZ` of a `TIMESTAMPTZ` and a `TIMESTAMP` of any other, so its NULL has none. `unnest` of such a
+  column in `FROM` gives no rows, and `left join unnest(closed) as u(t) on true` keeps each row once, with NULL in `t`,
+  as for an empty list (2026-12-27).
+- The type of a NULL shows beside a text in quotes, which is read as that type:
+  `coalesce(last_day(closed), '2026-01-05') > '2026-01-1'` compares two dates and is true. A NULL without a type
+  compares two texts there and is false, which quern answered until 2027-01-01. Where DuckDB can choose a form, quern
+  gives the type of DuckDB: the form of a `DATE` costs it least for `last_day`, `julian`, `dayname` and `monthname`, and
+  that of a `BIGINT` for `epoch_ms`. So `epoch_ms(closed)` is a `TIMESTAMP` in both, as of a number of milliseconds,
+  and not the `BIGINT` that `epoch_ms` gives of a time: `epoch_ms(closed) > 0` stops in both, and a cast of the column
+  [says which it is](limits.md#missing-values-and-types). Of an element, as `epoch_ms(closed[1])`, which DuckDB
+  refuses, it is that `BIGINT`.
+- `date_part` reads its unit for the type, as it does of a date: `date_part('year', closed)` is a `BIGINT`,
+  `date_part('epoch', closed)` is a `DOUBLE`, and a unit that does not exist is the error `sql-syntax`.
+- A text that a function makes of such a column is a text, as it is on a day when a row has a value:
+  `coalesce(dayname(closed), 1)` and `coalesce(lower(closed), 1)` are the error `type-mismatch`. DuckDB computes such a
+  call before it reads a row, and the NULL that it gets takes the type of what stands beside it, as a text in quotes
+  does: both are `1`. On a day when a row has a value, DuckDB refuses both as well. This is the stop, in a form that
+  people seldom write (the rule of 2026-12-26).
 - An element of such a column, as `closed[1]`, has the type `"NULL"` too, and so do its fields and its elements, as
   `closed[1].owner`. DuckDB gives the element the type `VARCHAR`, so it cannot choose between the forms of a function
   for dates and times there either, cannot read a field of it, and cannot open it with `unnest`. A cast of the element,
@@ -473,6 +501,15 @@ input   [{"id":"a","closed":null},{"id":"b","closed":null}]
 query   select id, date_trunc('day', closed) as d from stdin
 DuckDB  Binder Error: Could not choose a best candidate function for the function call "date_trunc(STRING_LITERAL, "NULL")".
 quern   [{"id":"a","d":null},{"id":"b","d":null}]
+query   select id, coalesce(year(closed), 0) as y from stdin
+DuckDB  Binder Error: Could not choose a best candidate function for the function call "year("NULL")".
+quern   [{"id":"a","y":0},{"id":"b","y":0}]
+query   select id, coalesce(last_day(closed), '2026-01-05') > '2026-01-1' as late from stdin
+DuckDB  [{"id":"a","late":true},{"id":"b","late":true}]
+quern   [{"id":"a","late":true},{"id":"b","late":true}]
+query   select id, coalesce(dayname(closed), 1) as d from stdin
+DuckDB  [{"id":"a","d":1},{"id":"b","d":1}]
+quern   error type-mismatch
 query   select id, t from stdin, unnest(closed) as u(t)
 DuckDB  Binder Error: UNNEST requires a single list or array as input
 quern   []
@@ -581,7 +618,8 @@ quern   [{"a":"x"}]
 ## D-013 A column that mixes types compares by the other side
 
 - Kind: change, add, stop
-- Date: 2026-12-22, 2026-12-23 for a null inside a value, and 2026-12-24 for a time without an offset
+- Date: 2026-12-22, 2026-12-23 for a null inside a value, 2026-12-24 for a time without an offset, and 2027-01-01 for
+  `list_extract`
 - Reason: one row of another type changes the result for all rows. DuckDB makes the column `JSON` and compares strings
   as JSON text, with their quotes. So `port = '10'` finds the string `"10"` until one row holds a number, and then
   silently does not.
@@ -598,7 +636,8 @@ among texts. Numbers and booleans in a list have
 | Another value of the column: `order by`, `min`, `max`, `arg_max` and the like, `median`, `group by`, `distinct` | By type first: false, true, numbers, strings, arrays, objects. `1` and `1.0` are one value. `10` and `"10"` are two. |
 
 `v[1]` is the first element, as in a list. `len` and `length` are the error `type-mismatch`: DuckDB counts the
-characters of the JSON text.
+characters of the JSON text. `list_extract(v, 1)` is the error `type-mismatch` too, with `v[1]` as the hint: DuckDB
+takes a character of the JSON text, as `[` of `["x","y"]`.
 
 A null inside such a value is NULL, as it is in a column that does not mix types. In DuckDB, `v.o` of `{"o":null}` is a
 JSON value that is not NULL, so `v.o is null` finds the row only as long as no row of the column has another type. A
@@ -645,6 +684,9 @@ DuckDB  [{"id":1,"n":"y"},{"id":2,"n":null}]
 quern   [{"id":1,"n":"x"},{"id":2,"n":null}]
 query   select id, len(needs) as n from stdin
 DuckDB  [{"id":1,"n":9},{"id":2,"n":3}]
+quern   error type-mismatch
+query   select id, list_extract(needs, 1) as n from stdin
+DuckDB  [{"id":1,"n":"["},{"id":2,"n":"\""}]
 quern   error type-mismatch
 
 input   [{"id":1,"v":{"o":null}},{"id":2,"v":"s"},{"id":3,"v":{"o":"x"}}]
@@ -743,7 +785,9 @@ quern   [{"id":1}]
   a duplicate, which is an error as in DuckDB.
 - The columns of a query in `FROM` and of a query of `WITH` are found in the same order, and keep their names. DuckDB
   gives the second of two columns that differ at most in case another name, as `id_1` or `LANE_1`. In both, a name that
-  two columns have in the same spelling means the first of them.
+  two columns have in the same spelling means the first of them. The row of such a query as one value, as `t` in
+  `select t from (select id, id from stdin) as t`, would be an object with one key twice, and stops with
+  `duplicate-column` (stop, 2027-01-01). In DuckDB that object has the key `id_1`.
 - If rows spell a key differently, `id` is NULL in the rows that have `ID`, and quern
   [says nothing about it](limits.md#missing-values-and-types).
 
@@ -794,6 +838,9 @@ quern   [{"LANE":1}]
 query   select * from (select id, id from stdin)
 DuckDB  [{"id":1,"id_1":1}]
 quern   the columns id and id, and with --json the error duplicate-column (D-026)
+query   select t from (select id, id from stdin) as t
+DuckDB  [{"t":{"id":1,"id_1":1}}]
+quern   error duplicate-column
 ```
 
 ## D-016 Arrays of objects one after another give all their elements
@@ -1018,13 +1065,21 @@ quern   [{"id":"b"}]
 ## D-024 `json_each` types its values and skips missing keys
 
 - Kind: change, add
-- Date: 2026-12-23
+- Date: 2026-12-23, and 2027-01-01 for what the values share, for a null and for the row of the table
 - Reason: `json_each` turns an object whose keys are data into rows. In DuckDB its `value` is JSON text, which sorts 123
   before 4.
-- `value` gets its type from all the values, as a column does (change).
+- `value` gets its type from all the values, as a column does (change). Numbers share a number type, so they sort and
+  add as numbers. Objects share an object with the keys of all of them, so `value.owner` reads inside one. Dates stay
+  dates. Values of several shapes are a column that
+  [mixes types](#d-013-a-column-that-mixes-types-compares-by-the-other-side). A null is NULL.
+- `type` says what the value is under its own key, as in DuckDB: `UBIGINT` for the `1` of one key beside the `2.5` of
+  another. `json_type(value)` says what it is in the column `value`, as for any column: `DOUBLE` for both.
 - A key that the row does not have gives no row. DuckDB gives one with `null` (change).
+- A `value` that is null is NULL, and a `json_each` of NULL has no row, as in DuckDB. So one `json_each` over the `value`
+  of another has no row for a key that is null. DuckDB has one there, without a key (change).
 - The only columns are `key`, `value` and `type`, so `id` means the `id` of `stdin` (add). The other columns of
-  DuckDB, such as `id`, `parent` and `fullkey`, are `unsupported-syntax`.
+  DuckDB, such as `id`, `parent` and `fullkey`, are `unsupported-syntax`, and so is the table as one value, as
+  `select j from stdin, json_each(deps) as j`, which has those columns in DuckDB.
 
 ```text
 input   {"Go":123,"Shell":4}
@@ -1039,6 +1094,11 @@ quern   [{"id":"a","key":"x","value":10},{"id":"a","key":"y","value":9},{"id":"b
 query   select id, key, value from stdin, json_each(deps) order by id, key
 DuckDB  Binder Error: Ambiguous reference to column name "id" (use: '"stdin".id' or 'json_each.id')
 quern   [{"id":"a","key":"x","value":10},{"id":"a","key":"y","value":9},{"id":"b","key":"x","value":2}]
+
+input   [{"id":"a","ports":{"web":{"n":80},"db":null}}]
+query   select j.key as port, k.key, k.value from stdin, json_each(ports) as j, json_each(j.value) as k
+DuckDB  [{"port":"web","key":"n","value":80},{"port":"db","key":null,"value":null}]
+quern   [{"port":"web","key":"n","value":80}]
 ```
 
 ## D-025 `--json` is always standard JSON
@@ -1240,6 +1300,8 @@ quern   error sql-syntax
   of a row then finds the keys of the other rows too, so `json_keys` gives the same list for every row.
 - It holds for `json_keys`, `json_type`, `json_extract_string` and `$.*` in a path, and for the functions of this kind
   that quern gets later. A key whose value is `null` is there.
+- The object may be a row of the input as one value (2027-01-01): `json_keys(stdin)` has the keys that the row has. A
+  row of a query in `FROM` has every column of that query.
 - It does not hold outside these functions: `meta.color` is NULL whether the key is `null` or missing, and
   `meta = other` and `distinct meta` compare the two as one value.
 
@@ -1428,6 +1490,8 @@ quern   [{"t":null}]
   either.
 - A call that is NULL whatever the row is, because a field or an element among its arguments is null in every row, as
   `contains(o.p, x::date::varchar)`, or because the pattern of a `like` is, as `x::date::varchar like nc`.
+- A test for NULL of a row as one value, as `t is null` (2027-01-01). A row is never NULL, so DuckDB does not compute
+  its columns. quern makes the row, and a conversion in a column of a query in `FROM` stops it.
 - The condition that both sides of an `or` begin with, as `id = 'r1'` in
   `(id = 'r1' and d in (…)) or (id = 'r1' and id = 'r2')`. DuckDB takes it out in front of the `or`. The `in` is then
   the first side of the `or` that is left, and stops at the first element that is equal. quern keeps the condition as it
@@ -1543,6 +1607,18 @@ input   [{"n":1},{"n":2},{"n":4}]
 query   select avg(n * 0.1) as a from stdin group by n > 0
 DuckDB  [{"a":0.23333333333333334}]
 quern   [{"a":0.2333333333333333}]
+```
+
+The average of whole numbers whose sum has more than 53 bits depends on the machine in DuckDB (2027-01-01). It divides
+the sum by the count in the `long double` of the machine, which has 80 bits on x86-64 and 64 bits on arm64, and the
+last digit can differ between the two. quern divides the `DOUBLE` of the sum by the count on every machine, which is
+DuckDB's answer on arm64.
+
+```text
+input   [{"n":9007199254740993},{"n":9007199254740993},{"n":9007199254740993}]
+query   select avg(n) as a from stdin
+DuckDB  [{"a":9007199254740992.0}] on x86-64, [{"a":9007199254740994.0}] on arm64
+quern   [{"a":9007199254740994.0}]
 ```
 
 ## D-043 The JSON functions read a list that mixes types and has a null

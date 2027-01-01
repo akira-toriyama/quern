@@ -8,7 +8,8 @@ import (
 // unnest makes a row for each element of the lists of n (plan.Unnest): the row
 // of its input, and then element i of each list, or NULL for a list that has
 // fewer. A list that is NULL has no elements. A row whose lists have none is
-// left out, or with n.Outer kept once.
+// left out, or with n.Outer kept once. A json_each (n.Entries) has the fields of
+// the entry in the place of the element.
 //
 // The rows of an UNNEST of FROM take the place of the input for all that runs
 // above it: they are what the WHERE reads and what a notice counts, and a row of
@@ -60,7 +61,7 @@ rows:
 		total += counts[i]
 	}
 	r.unnested = append(r.unnested, gone)
-	width := c.width + len(lists)
+	width := len(n.Columns())
 	out := rows{vals: make([][]value.Value, 0, total), from: make([]int, 0, total)}
 	cells := make([]value.Value, total*width)
 	for i, row := range in.vals {
@@ -69,7 +70,12 @@ rows:
 			cells = cells[width:]
 			copy(made, row)
 			for j := range lists {
-				if list := elems[i*len(lists)+j]; k < len(list) {
+				list := elems[i*len(lists)+j]
+				switch {
+				case k >= len(list):
+				case n.Entries:
+					copy(made[c.width:], list[k].Elems())
+				default:
 					made[c.width+j] = list[k]
 				}
 			}

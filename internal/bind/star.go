@@ -55,12 +55,14 @@ func (b *binder) star(item ast.SelectItem, s *ast.Star) ([]plan.Item, error) {
 		items = append(items, plan.Item{Span: item.Span, Name: m.Name, Expr: x})
 	}
 	for _, list := range lists {
-		if leftLists[list] {
-			continue
+		for i, c := range list.columns {
+			if leftLists[listPlace{list, i}] {
+				continue
+			}
+			x := b.addedColumn(list.ord+i, s.Span, c.name, c.typ)
+			b.outputs = append(b.outputs, output{name: c.name, expr: x})
+			items = append(items, plan.Item{Span: item.Span, Name: c.name, Expr: x})
 		}
-		x := b.addedColumn(list.ord, s.Span, list.column, list.typ)
-		b.outputs = append(b.outputs, output{name: list.column, expr: x})
-		items = append(items, plan.Item{Span: item.Span, Name: list.column, Expr: x})
 	}
 	return items, nil
 }
@@ -88,16 +90,24 @@ func (b *binder) starColumn(name ast.Ident) (*plan.Column, error) {
 	return col, nil
 }
 
+// listPlace is a column of an UNNEST or a json_each of FROM: the table and the
+// place of the column among those of the table.
+type listPlace struct {
+	table *listTable
+	at    int
+}
+
 // exclude returns which of names, the columns or fields of a star, EXCLUDE
-// leaves out, and which of lists, the UNNESTs of FROM whose columns the star has
-// too. The names are those of the input, because a column that is left out may
-// not be loaded (Unread). parent is the column in front of the star, or nil for
-// the tables. A name alone leaves out every column of the star that has it.
-func (b *binder) exclude(s *ast.Star, names []string, lists []*listTable, parent *plan.Column) (map[string]bool, map[*listTable]bool, error) {
-	left, leftLists := map[string]bool{}, map[*listTable]bool{}
+// leaves out, and which columns of lists, the UNNESTs of FROM whose columns the
+// star has too. The names are those of the input, because a column that is left
+// out may not be loaded (Unread). parent is the column in front of the star, or
+// nil for the tables. A name alone leaves out every column of the star that has
+// it.
+func (b *binder) exclude(s *ast.Star, names []string, lists []*listTable, parent *plan.Column) (map[string]bool, map[listPlace]bool, error) {
+	left, leftLists := map[string]bool{}, map[listPlace]bool{}
 	all := slices.Clone(names)
 	for _, list := range lists {
-		all = append(all, list.column)
+		all = append(all, list.names()...)
 	}
 	for _, ref := range s.Exclude {
 		path := ref.Path
@@ -120,9 +130,11 @@ func (b *binder) exclude(s *ast.Star, names []string, lists []*listTable, parent
 		}
 		found, twice := false, false
 		for _, list := range inLists {
-			if value.EqualName(list.column, name.Name) {
-				twice = twice || leftLists[list]
-				leftLists[list], found = true, true
+			for i, c := range list.columns {
+				if value.EqualName(c.name, name.Name) {
+					twice = twice || leftLists[listPlace{list, i}]
+					leftLists[listPlace{list, i}], found = true, true
+				}
 			}
 		}
 		at, several := find(inInput, name.Name)
