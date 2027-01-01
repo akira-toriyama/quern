@@ -126,7 +126,12 @@
 //     conversion, or the conversion in the WHERE of a query in FROM or of WITH
 //     beside a side of a query around it, as "Queries in a query" says),
 //     for D-038 (only quern stops, and the value of an IN is an element of its
-//     list after the conversion) and for D-049 (only DuckDB stops, and the value
+//     list after the conversion), for D-009 (only quern stops, and the query reads
+//     a place that no row has, which DuckDB is given as the word null, as
+//     unnest([]) or as NULLs: DuckDB decides a condition on such a value before it
+//     reads a row, and computes less than quern, which reads the place in each
+//     row, as DuckDB does with the SQL of quern, at which it stops too) and for
+//     D-049 (only DuckDB stops, and the value
 //     of an IN with the conversion in its list is null in every row, in an
 //     aggregate or a key, also beside an AND, or the conversion is in a side of an AND at the top of
 //     WHERE that reads no column of the last unnest of FROM, or in a side of
@@ -386,9 +391,10 @@
 //
 //   - It does not say whether a conversion fails. So either of the two may stop to
 //     convert, as in a case that has one: a query at which quern alone stops is
-//     "stops in quern alone", unless expect names D-038, and one at which DuckDB
-//     alone stops is "to fix", unless expect names D-009, D-010, D-023, D-029 or
-//     D-049. These are the ids that "A conversion that fails" lists for the cases.
+//     "stops in quern alone", unless expect names D-009 or D-038, and one at
+//     which DuckDB alone stops is "to fix", unless expect names D-009, D-010,
+//     D-023, D-029 or D-049. These are the ids that "A conversion that fails"
+//     lists for the cases.
 //   - A query that DuckDB refuses needs error. Without it, the query is a mistake
 //     of the list, unless expect names D-056 and DuckDB refuses it with the
 //     internal error of that entry: then it is a listed difference if quern runs
