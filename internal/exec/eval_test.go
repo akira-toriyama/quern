@@ -547,6 +547,67 @@ func TestCondition(t *testing.T) {
 	} {
 		check(items, c)
 	}
+	// DuckDB takes a part that every side of an OR has out of that OR, and
+	// computes it before the rest for each row that reaches the OR
+	// (internal/plan/takenout.go). Row 2 fails in x, and neither side of the ORs
+	// that these NOTs become computes x for it: the n of the row is 2, and its id
+	// is r2.
+	nIs := func(op plan.CompareOp, n int) plan.Expr { return cmp(col("n"), op, lit(n)) }
+	always := cmp(lit(1), plan.Eq, lit(1))
+	// A run of three ORs as a query has it, where each OR has a place in the
+	// text: one without a place is no part of the run around it (sidesOf).
+	orOf := func(sides ...plan.Expr) plan.Expr {
+		run := sides[0]
+		for _, side := range sides[1:] {
+			run = &plan.Logic{Span: diag.Span{Length: 1}, Op: plan.Or, Left: run, Right: side}
+		}
+		return run
+	}
+	for _, c := range []condition{
+		// `(n <> 2 and x <= 7) or (id <> 'r2' and x <= 7)` is `x <= 7 and (n <> 2 or id <> 'r2')`.
+		{"n = 9 or not ((n = 2 or x > 7) and (id = 'r2' or x > 7))",
+			or(nIs(plan.Eq, 9), split(and(or(nIs(plan.Eq, 2), bigX(plan.Gt, 7)), or(is("r2"), bigX(plan.Gt, 7))))), fails},
+		{"n = 9 or not ((id = 'r2' or x > 7) and (n = 2 or x > 7))",
+			or(nIs(plan.Eq, 9), split(and(or(is("r2"), bigX(plan.Gt, 7)), or(nIs(plan.Eq, 2), bigX(plan.Gt, 7))))), fails},
+		{"n = 9 or (n < 9 and (not (n = 2 or x > 7) or not (id = 'r2' or x > 7)))",
+			or(nIs(plan.Eq, 9), and(nIs(plan.Lt, 9), or(split(or(nIs(plan.Eq, 2), bigX(plan.Gt, 7))), split(or(is("r2"), bigX(plan.Gt, 7)))))), fails},
+		// One side is an AND that the query writes, and the other one that a NOT became.
+		{"n = 9 or (n < 9 and ((n <> 2 and x <= 7) or not (id = 'r2' or x > 7)))",
+			or(nIs(plan.Eq, 9), and(nIs(plan.Lt, 9), or(and(nIs(plan.Ne, 2), bigX(plan.Le, 7)), split(or(is("r2"), bigX(plan.Gt, 7)))))), fails},
+		// Two parts: DuckDB tests them in an order that is not known, and x fails in
+		// the row in either.
+		{"n = 9 or not ((n = 2 or x > 7 or id = 'r3') and (id = 'r2' or x > 7 or id = 'r3'))",
+			or(nIs(plan.Eq, 9), split(and(orOf(nIs(plan.Eq, 2), bigX(plan.Gt, 7), is("r3")), orOf(is("r2"), bigX(plan.Gt, 7), is("r3"))))), fails},
+		// No part where one side does not have it.
+		{"n = 9 or not ((n = 2 or x > 7) and (id = 'r2' or x > 8))",
+			or(nIs(plan.Eq, 9), split(and(or(nIs(plan.Eq, 2), bigX(plan.Gt, 7)), or(is("r2"), bigX(plan.Gt, 8))))), "r1 r4"},
+		// An OR at the top: the part is a filter of its own, after the one that cannot fail.
+		{"not (n = 2 or x > 7) or not (id = 'r2' or x > 7)",
+			or(split(or(nIs(plan.Eq, 2), bigX(plan.Gt, 7))), split(or(is("r2"), bigX(plan.Gt, 7)))), "r1 r4"},
+		// A side that DuckDB took out of an AND hides no part, and a NOT of which it
+		// has the answer is no side.
+		{"n = 9 or (n < 9 and (not (n = 2 or x > 7) or not ((id = 'r2' or x > 7) and 1 = 1)))",
+			or(nIs(plan.Eq, 9), and(nIs(plan.Lt, 9), or(split(or(nIs(plan.Eq, 2), bigX(plan.Gt, 7))), split(and(or(is("r2"), bigX(plan.Gt, 7)), always))))), fails},
+		{"n = 9 or (n < 9 and (not (n = 2 or x > 7) or not (id = 'r2' or x > 7 or 1 = 1)))",
+			or(nIs(plan.Eq, 9), and(nIs(plan.Lt, 9), or(split(or(nIs(plan.Eq, 2), bigX(plan.Gt, 7))), split(orOf(is("r2"), bigX(plan.Gt, 7), always))))), "r1 r4"},
+		// The NOT of an OR out of which DuckDB took a part is one filter, `id = 'r9'
+		// or (x > 7 and n <> 2)`, which tests its parts in that order: not the
+		// filters `id = 'r9' or x > 7` and `id = 'r9' or n <> 2`, of which the second
+		// would drop row 2.
+		{"not ((id <> 'r9' and x <= 7) or (id <> 'r9' and n = 2))",
+			split(or(and(isNot("r9"), bigX(plan.Le, 7)), and(isNot("r9"), nIs(plan.Eq, 2)))), fails},
+		{"not ((id <> 'r9' and n = 2) or (id <> 'r9' and x <= 7))",
+			split(or(and(isNot("r9"), nIs(plan.Eq, 2)), and(isNot("r9"), bigX(plan.Le, 7)))), ""},
+		{"not (not ((id = 'r9' or x > 7) and (id = 'r9' or n <> 2)))",
+			split(split(and(or(is("r9"), bigX(plan.Gt, 7)), or(is("r9"), nIs(plan.Ne, 2))))), fails},
+		{"n < 9 and not ((id <> 'r9' and x <= 7) or (id <> 'r9' and n = 2))",
+			and(nIs(plan.Lt, 9), split(or(and(isNot("r9"), bigX(plan.Le, 7)), and(isNot("r9"), nIs(plan.Eq, 2))))), fails},
+		// Of `k or (k and a)` DuckDB keeps k alone, and never computes a.
+		{"not (id = 'r2' or (id = 'r2' and x > 7))", split(or(is("r2"), and(is("r2"), bigX(plan.Gt, 7)))), "r1 r3 r4"},
+		{"not ((id = 'r2' and x > 7) or id = 'r2')", split(or(and(is("r2"), bigX(plan.Gt, 7)), is("r2"))), "r1 r3 r4"},
+	} {
+		check(items, c)
+	}
 	// The other side reads a column: a constant FALSE would decide the AND before a row is read.
 	dropped := &plan.Filter{Input: cellsScan(), Cond: and(&plan.IsNull{X: call("strptime", lit("zz"), lit("%H"))}, cmp(col("id"), plan.Eq, lit("no such id")))}
 	if _, r, err := execute(&plan.Query{Root: dropped}, cells, nil); err != nil || len(r.ofQuery) != 1 {
