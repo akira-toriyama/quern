@@ -295,6 +295,10 @@ func alwaysNull(e plan.Expr) bool {
 //
 // A side that is NULL or that fails stays, and so does a side that reads a
 // column, also if it is the same for every row.
+//
+// The NOT of an AND or an OR that is TRUE or FALSE in this way is the other of
+// the two, and a side as any other that reads no column: DuckDB has the answer
+// of the AND or the OR before it looks at the NOT.
 func (c compiler) reduce(e plan.Expr) plan.Expr {
 	e, _ = c.reducing(e)
 	return e
@@ -307,6 +311,14 @@ func (c compiler) reduce(e plan.Expr) plan.Expr {
 func (c compiler) reducing(e plan.Expr) (plan.Expr, bool) {
 	logic, ok := e.(*plan.Logic)
 	if !ok {
+		if not, isNot := e.(*plan.Not); isNot {
+			// `not (id = 2 or 1 = 1)` is FALSE, and no side of an OR around it.
+			if x, _ := c.reducing(not.X); x != not.X {
+				if known, isConst := x.(*plan.Const); isConst && known.Value.Kind() == value.KindBoolean {
+					return &plan.Const{Span: not.Span, Value: value.Not(known.Value), Typ: value.BooleanType}, true
+				}
+			}
+		}
 		return e, foldable(e)
 	}
 	left, leftFolds := c.reducing(logic.Left)
@@ -325,13 +337,19 @@ func (c compiler) reducing(e plan.Expr) (plan.Expr, bool) {
 		if v.Bool() == (logic.Op == plan.Or) {
 			return &plan.Const{Span: logic.Span, Value: v, Typ: value.BooleanType}, true
 		}
+		if other, ok := sides.other.(*plan.Logic); ok && logic.Apart && !other.Apart {
+			// What a NOT became stays one side of what is around it.
+			apart := *other
+			apart.Apart = true
+			return &apart, sides.otherFolds
+		}
 		return sides.other, sides.otherFolds
 	}
 	folds := leftFolds && rightFolds
 	if left == logic.Left && right == logic.Right {
 		return e, folds
 	}
-	return &plan.Logic{Span: logic.Span, Op: logic.Op, Left: left, Right: right}, folds
+	return &plan.Logic{Span: logic.Span, Op: logic.Op, Left: left, Right: right, Made: logic.Made, Apart: logic.Apart}, folds
 }
 
 // folded is the value of an expression that reads no column, if it has one.
@@ -1249,10 +1267,17 @@ func asComparisons(e *plan.In) bool {
 
 // part compiles a part of a condition that stands at a place in it.
 func (c compiler) part(e plan.Expr, at place) (evaluator, error) {
-	if logic, isLogic := e.(*plan.Logic); at == split && c.pending == nil && (!isLogic || logic.Op != plan.And) && hasSubquery(e) {
+	// An AND that DuckDB made of the NOT of an OR out of which it took a part is
+	// one filter, and no AND of filters.
+	one := at == split && plan.OneFilter(e)
+	if logic, isLogic := e.(*plan.Logic); at == split && c.pending == nil && (!isLogic || logic.Op != plan.And || one) && hasSubquery(e) {
 		// A side of its own computes its queries first, also where an OR in it
 		// stops early.
 		return c.eagerly(e, func(c compiler, e plan.Expr) (evaluator, error) { return c.part(e, split) })
+	}
+	if one {
+		// It tests its sides in their order, as an AND below an OR does.
+		at, c.made = first, true
 	}
 	if at == later {
 		c.notFirst = true
@@ -1262,7 +1287,9 @@ func (c compiler) part(e plan.Expr, at place) (evaluator, error) {
 	case *plan.In:
 		return c.in(e, lazyIn(e, at))
 	case *plan.Logic:
-		logic = e
+		// Also where a side of what DuckDB made of a NOT is a filter of its own,
+		// which the queries around ask of a row (wanted.go).
+		logic, c.made = e, c.made || e.Made
 	case *plan.Not:
 		if e.Split == nil || c.asWritten {
 			return c.compile(e)
@@ -1276,6 +1303,9 @@ func (c compiler) part(e plan.Expr, at place) (evaluator, error) {
 	}
 	if at == split && logic.Op == plan.Or && !c.asWritten && hasSplit(logic) {
 		c.asWritten = !c.folds(logic)
+	}
+	if logic.Op == plan.Or {
+		return c.anyOf(logic, at)
 	}
 	leftAt, rightAt := first, later
 	switch {
@@ -1292,20 +1322,7 @@ func (c compiler) part(e plan.Expr, at place) (evaluator, error) {
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case logic.Op == plan.Or:
-		return func(row []value.Value) (value.Value, error) {
-			l, err := left(row)
-			if err != nil || !l.IsNull() && l.Bool() {
-				return l, err
-			}
-			r, err := right(row)
-			if err != nil {
-				return value.Null, err
-			}
-			return value.Or(l, r), nil
-		}, nil
-	case c.ordered || c.made && at != split:
+	if c.ordered || c.made && at != split {
 		return func(row []value.Value) (value.Value, error) {
 			l, err := left(row)
 			if err != nil || l.IsNull() || !l.Bool() {
@@ -1315,6 +1332,118 @@ func (c compiler) part(e plan.Expr, at place) (evaluator, error) {
 		}, nil
 	}
 	return eitherFalse(left, right), nil
+}
+
+// anyOf compiles the OR or of a condition, which stands at a place in it: the
+// sides of the run of ORs at its top (sidesOf), from the first to the one that
+// is true.
+//
+// Below the top of the condition, it first computes the parts that DuckDB takes
+// out of the OR (takenOut), for each row that reaches it. An OR at the top
+// needs none of that: DuckDB filters by such a part on its own, and it counts
+// in the rows that the rest of the OR keeps, which are the rows that a side
+// here computes it in.
+func (c compiler) anyOf(or *plan.Logic, at place) (evaluator, error) {
+	sides := c.sidesOf(or)
+	var ahead []evaluator
+	if at != split {
+		for _, part := range c.takenOut(sides) {
+			eval, err := c.part(part, later)
+			if err != nil {
+				return nil, err
+			}
+			ahead = append(ahead, eval)
+		}
+	}
+	evals := make([]evaluator, len(sides))
+	for i, side := range sides {
+		sideAt := later
+		if i == 0 && at != later {
+			sideAt = first
+		}
+		eval, err := c.part(side, sideAt)
+		if err != nil {
+			return nil, err
+		}
+		evals[i] = eval
+	}
+	return func(row []value.Value) (value.Value, error) {
+		for _, part := range ahead {
+			if _, err := part(row); err != nil {
+				return value.Null, err
+			}
+		}
+		out, err := evals[0](row)
+		for _, side := range evals[1:] {
+			if err != nil || !out.IsNull() && out.Bool() {
+				break
+			}
+			var v value.Value
+			if v, err = side(row); err == nil {
+				out = value.Or(out, v)
+			}
+		}
+		if err != nil {
+			return value.Null, err
+		}
+		return out, nil
+	}, nil
+}
+
+// sidesOf returns the sides of the AND or the OR e as DuckDB has them
+// (plan.Run). The column of a query in FROM is one side, whatever its
+// expression is (pos), and so is an AND or an OR that the query does not write
+// inside e, as one that an alias stands for: DuckDB reads `a or (b or c)` as one
+// OR of three, and no more than that.
+func (c compiler) sidesOf(e *plan.Logic) []plan.Expr {
+	return plan.RunOf(e, func(side *plan.Logic) bool { return c.isNamed(side) || !within(side.Span, e.Span) })
+}
+
+// takenOut returns the parts that DuckDB 2.0.1 takes out of an OR with the
+// sides sides and computes before them (DistributivityRule, at the top of
+// internal/plan/takenout.go): the parts that every side has, as a side of the
+// AND that it is or as itself. A part that fails there stops the query also in a
+// row for which no side would compute it. Where DuckDB takes out two, it tests
+// them in an order that is not known, so each of them is computed.
+//
+// DuckDB computes what is left of a side only in the rows that the part keeps.
+// The sides here are computed as they are written, after the part, so what
+// stands before the part in a side still fails in a row that the part drops,
+// where DuckDB answers. To drop that row at the part, the part would have to be
+// one that DuckDB takes out for sure: plan.Alike says yes to more than that,
+// which only computes a part in more rows, and a row that is dropped at a part
+// that DuckDB does not take out is one in which DuckDB computes the side.
+//
+// It returns them only where one of the sides is an AND that DuckDB made of a
+// NOT, which stops as in DuckDB. In an OR of ANDs that are all written, an
+// error in a side of such an AND counts only if the other sides of it keep the
+// row (D-029 in docs/duckdb-differences.md), and the part is such a side.
+func (c compiler) takenOut(sides []plan.Expr) []plan.Expr {
+	lists := make([][]plan.Expr, len(sides))
+	made := false
+	for i, side := range sides {
+		var ofNot bool
+		lists[i], ofNot = c.partsOf(side)
+		made = made || ofNot
+	}
+	if !made {
+		return nil
+	}
+	return slices.DeleteFunc(plan.Shared(lists), foldable)
+}
+
+// partsOf returns the sides of the AND that e, a side of an OR, is to DuckDB,
+// or e alone, and whether DuckDB made that AND of a NOT (plan.Not, Split).
+func (c compiler) partsOf(e plan.Expr) (parts []plan.Expr, made bool) {
+	and, made := e, c.made
+	if not, ok := e.(*plan.Not); ok && not.Split != nil && !c.asWritten {
+		// Without the sides that DuckDB took out of it (reduce), as part has it.
+		and, made = c.reduce(not.Split), true
+	}
+	if logic, ok := and.(*plan.Logic); ok && logic.Op == plan.And && !c.isNamed(e) {
+		return c.sidesOf(logic), made
+	}
+	return []plan.Expr{e}, false
 }
 
 // hasSplit reports whether e has a NOT of which DuckDB makes an AND or an OR
