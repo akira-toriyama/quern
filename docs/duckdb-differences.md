@@ -455,7 +455,7 @@ quern   [{"id":"a","same":true,"keys":[]},{"id":"b","same":false,"keys":[]}]
   when a row has one. DuckDB cannot choose between the forms of a function, most of which take dates and times.
 - One rule covers every function: an argument of the type `"NULL"` fits any parameter. If several forms of the function
   fit, the result is NULL, and it has the type that every one of them gives: `year(closed)` is a `BIGINT`,
-  `last_day(closed)` a `DATE` and `dayname(closed)` a `VARCHAR`, as of a date. Only the forms of `date_trunc` give two
+  `last_day(closed)` a `DATE` and `dayname(closed)` a `VARCHAR`, as of a date. The forms of `date_trunc` give two
   types, a `TIMESTAMPTZ` of a `TIMESTAMPTZ` and a `TIMESTAMP` of any other, so its NULL has none. `unnest` of such a
   column in `FROM` gives no rows, and `left join unnest(closed) as u(t) on true` keeps each row once, with NULL in `t`,
   as for an empty list (2026-12-27).
