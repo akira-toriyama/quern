@@ -573,7 +573,10 @@ func (p *parser) operatorAfter(start int) error {
 			p.dashed(err)
 		}
 	case "~", "!~", "~*", "!~*", "^@":
-		left, right, at, ok := p.operands(start)
+		// DuckDB reads ~ at the level of LIKE, so `a ~ meta->>'k'` matches the
+		// text of the key. ^@ is as tight as an arrow, which takes it in front:
+		// `a ^@ meta->>'k'` is `(a ^@ meta)->>'k'`.
+		left, right, at, ok := p.operands(start, !t.isOp("^@"))
 		if !ok {
 			return err
 		}

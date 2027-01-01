@@ -429,6 +429,16 @@
       }
     },
     {
+      "name": "between-with-an-arrow",
+      "input": "tasks",
+      "sql": "select id from stdin where lane between 'a' and meta->>'owner'",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read BETWEEN in this version: a >= 1 and a <= 5 is another way to write a between 1 and 5",
+        "hint": "select id from stdin where (lane >= 'a' and lane <= meta->>'owner')"
+      }
+    },
+    {
       "name": "not-equal-to-all",
       "input": "tasks",
       "sql": "select id from stdin where 'web' <> all(tags)",
@@ -500,6 +510,16 @@
         "kind": "unsupported-syntax",
         "message": "quern cannot match a regular expression with ~ in this version: regexp_matches(a, b) is another way to write a ~ b",
         "hint": "select id from stdin where regexp_matches(meta->>'owner', '^k')"
+      }
+    },
+    {
+      "name": "regular-expression-before-an-arrow",
+      "input": "tasks",
+      "sql": "select id, 'kim lee' ~ meta->>'owner' as x from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot match a regular expression with ~ in this version: regexp_matches(a, b) is another way to write a ~ b",
+        "hint": "select id, regexp_matches('kim lee', meta->>'owner') as x from stdin"
       }
     },
     {

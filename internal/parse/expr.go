@@ -544,7 +544,8 @@ func (p *parser) in(start int, x ast.Expr, isNot bool) (ast.Expr, error) {
 }
 
 // between is the error for BETWEEN. Its hint says the same with >= and <=. The
-// value in front of it starts at start and ends at p.end.
+// value in front of it starts at start and ends at p.end. A bound takes the
+// arrows after it, as in DuckDB: `between 'a' and meta->>'k'`.
 func (p *parser) between(start int, isNot bool) error {
 	left := p.sql[start:p.end]
 	at := p.peek().span.Offset
@@ -555,7 +556,7 @@ func (p *parser) between(start int, isNot bool) error {
 	err := cannot(p.since(at), "read BETWEEN", "a >= 1 and a <= 5 is another way to write a between 1 and 5")
 	p.accept("asymmetric")
 	at = p.peek().span.Offset
-	if _, bad := p.operand(); bad != nil {
+	if _, bad := p.quantified(); bad != nil {
 		return p.dateOr(bad, err)
 	}
 	low := p.sql[at:p.end]
@@ -563,7 +564,7 @@ func (p *parser) between(start int, isNot bool) error {
 		return err
 	}
 	at = p.peek().span.Offset
-	if _, bad := p.operand(); bad != nil {
+	if _, bad := p.quantified(); bad != nil {
 		return p.dateOr(bad, err)
 	}
 	high := p.sql[at:p.end]

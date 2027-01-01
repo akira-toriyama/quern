@@ -266,13 +266,19 @@ func (p *parser) alone(at diag.Span) bool {
 
 // operands reads the operator that is next and the operand after it. left is the
 // text in front of the operator, which starts at start, right is what follows it,
-// and at is the place of all three. It reports false if what follows is no
-// operand that this package reads.
-func (p *parser) operands(start int) (left, right string, at diag.Span, ok bool) {
+// and at is the place of all three. The operand takes the arrows after it if
+// loose is set, as the right side of an operator looser than an arrow does. It
+// reports false if what follows is no operand that this package reads.
+func (p *parser) operands(start int, loose bool) (left, right string, at diag.Span, ok bool) {
 	left = p.sql[start:p.end]
 	p.next()
 	from := p.peek().span.Offset
-	_, err := p.prefixed(ast.OpNeg, func(t token) bool { return t.isOp("-") }, p.primary)
+	var err error
+	if loose {
+		_, err = p.quantified()
+	} else {
+		_, err = p.prefixed(ast.OpNeg, func(t token) bool { return t.isOp("-") }, p.primary)
+	}
 	return left, p.after(from), p.since(start), err == nil
 }
 

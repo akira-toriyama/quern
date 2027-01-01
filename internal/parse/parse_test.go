@@ -789,6 +789,9 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		// After the key of ->>, an operator takes the chain; the last -> takes it into the key.
 		{"select id from stdin where meta->'o'->>'k' «~» '^r'", "quern cannot match a regular expression with ~", "select id from stdin where regexp_matches(meta->'o'->>'k', '^r')"},
 		{"select id from stdin where meta->'o' «~» '^r'", "quern cannot match a regular expression with ~", "select id from stdin where meta->regexp_matches('o', '^r')"},
+		// ~ is looser than an arrow after it too, and ^@ is not.
+		{"select id from stdin where lane «~» meta->>'k'", "quern cannot match a regular expression with ~", "select id from stdin where regexp_matches(lane, meta->>'k')"},
+		{"select id from stdin where lane «^@» meta->>'k'", "quern cannot test how a text starts with ^@", "select id from stdin where starts_with(lane, meta)->>'k'"},
 		{"select id from stdin where lane «similar» to 'r.*'", "quern cannot match with SIMILAR TO", "select id from stdin where regexp_matches(lane, '^(?:r.*)$')"},
 		{"select updated «+» interval '1 day' from stdin", "quern cannot calculate (+)", ""},
 		{"select «interval» '1 day' from stdin", "quern cannot calculate with a length of time (INTERVAL)", ""},
@@ -826,6 +829,7 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		{"select «n::varchar.length»() from stdin", "quern cannot read a call with a dot in front of the function", "select length(n::varchar) from stdin"},
 		{"select id from stdin where n «between» 1 and 2 or done", "quern cannot read BETWEEN", "select id from stdin where (n >= 1 and n <= 2) or done"},
 		{"select id from stdin where n «not between» 1 and 2", "quern cannot read BETWEEN", "select id from stdin where (n < 1 or n > 2)"},
+		{"select id from stdin where n «between» meta->>'a' and meta->>'b'", "quern cannot read BETWEEN", "select id from stdin where (n >= meta->>'a' and n <= meta->>'b')"},
 		{"select id from stdin where n in «(»)", "quern cannot read IN with an empty list", ""},
 		{`select «e'a\nb'» from stdin`, "quern cannot read a string with escapes (e'…')", "select 'a\nb' from stdin"},
 		{"select «x'41'» from stdin", "quern cannot read a string of bytes (x'…')", ""},
