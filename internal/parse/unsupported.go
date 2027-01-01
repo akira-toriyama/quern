@@ -125,11 +125,28 @@ func startsStatement(t token) bool {
 }
 
 // queryAhead reports that a query starts n tokens ahead. It is asked after an
-// opening parenthesis, where values can be a column.
+// opening parenthesis, where values can be a column, and so can the other words
+// of queries where usedAsName says so: (from). SELECT starts a query before
+// anything but what goes on with a value (keywordBefore), even before FROM, as in
+// `(select from stdin)`, whose list is missing. DuckDB reads DESC, DESCRIBE and
+// SHOW alone as a query that lists the tables: (desc).
 func (p *parser) queryAhead(n int) bool {
-	t := p.peekAt(n)
-	return t.kind == tokWord && queries[strings.ToLower(t.text)] || t.is("values") && p.peekAt(n+1).isOp("(")
+	t, word := p.peekAt(n), strings.ToLower(p.peekAt(n).text)
+	switch {
+	case t.kind != tokWord:
+		return false
+	case word == "values":
+		return p.peekAt(n + 1).isOp("(")
+	case word == "select":
+		return p.keywordBefore(n + 1)
+	case wholeQueries[word] && p.peekAt(n+1).isOp(")"):
+		return true
+	}
+	return queries[word] && !p.usedAsName(n)
 }
+
+// wholeQueries are the words of queries that are a whole query by themselves.
+var wholeQueries = words("desc describe show")
 
 // notASelect is the error for a statement that starts with anything but SELECT
 // or FROM.
@@ -413,33 +430,156 @@ func knownOperator(op string) string {
 	return ""
 }
 
-// valueAfter are the keywords that a value follows which can start with the [ of
-// a list, as in `where [x for x in tags] = tags`. LIMIT and OFFSET are not among
-// them: their count starts with no list in a query that anyone writes, and limit
-// and offset are keys of many inputs, as in `select id, offset[1] = 0 from stdin`.
+// A keyword is a name that lacks its quotes where what follows it can only
+// follow a value, and the keyword does not take it after it. Where a value has
+// to be, no keyword takes anything, and followsValue is the test, for the error
+// that asks for the quotes. Where the keyword can stand, usedAsName,
+// keywordBefore, allAt, quantifierAhead and negated are it, each with what its
+// keywords take.
+
+// followsValue reports that the token n ahead can follow a value: it ends the
+// value in front of it (endsAt), goes on with it (goesOn), or goes on with it and
+// can also start one (bothWaysAt). A keyword that stands where a value has to be
+// is a name before such a token, as at in `order by at nulls first`. A name is
+// no such token: in `select at x from stdin`, x is an alias, but many keywords
+// take a name after them, as FROM does.
+func (p *parser) followsValue(n int) bool {
+	return p.bothWaysAt(n) || p.endsAt(n) || p.goesOn(n)
+}
+
+// bothWaysAt reports that the token n ahead can start a value and can also go on
+// with the value in front of it: a mark of bothWays, or the NOT of NOT NULL,
+// which is also NOT in front of NULL, as in `where not not null`.
+func (p *parser) bothWaysAt(n int) bool {
+	t := p.peekAt(n)
+	return t.kind == tokOp && bothWays[t.text] || t.is("not") && p.peekAt(n+1).is("null")
+}
+
+// usedAsName reports that the word n tokens ahead, a keyword that can be no
+// name without quotes, is a name at a place where the keyword can stand: what
+// follows it can follow a value (followsValue), and the keyword does not take it
+// after it, as FROM takes a name and BOTH takes FROM. The places that read a
+// keyword followed by one of the words of endsValue, as `select from stdin` and
+// `is distinct from 1` are, read it before they ask.
+func (p *parser) usedAsName(n int) bool {
+	word, after := strings.ToLower(p.peekAt(n).text), p.peekAt(n+1)
+	switch {
+	case takesName[word] && isColumn(after), trimSides[word] && after.is("from"):
+		return false
+	case p.bothWaysAt(n+1) && valueAfter[word]:
+		// The value after the keyword starts with the mark. It goes on after the
+		// brackets, as the condition of `where [x for x in tags] = tags` does.
+		// Where it ends there, the brackets are a part of a name, as in `select
+		// id, where[1] from stdin`.
+		return after.isOp("[") && p.endsAt(p.closes(p.at+n+1)-p.at+1)
+	}
+	return p.followsValue(n + 1)
+}
+
+// valueAfter are the keywords that a value follows which can start with what
+// bothWaysAt reports: the [ of a list, as in `where [x for x in tags] = tags`,
+// or the - of a number, as in `having -count(*) < -2`. LIMIT and OFFSET are not
+// among them: their count starts with no list and no sign in a query that anyone
+// writes, and limit and offset are keys of many inputs, as in `select id,
+// offset[1] = 0 from stdin`.
 var valueAfter = words("where having qualify case")
 
-// usedAsName reports that the next token, a word that can be no name without
-// quotes, stands where a name would: what follows it could not follow a
-// keyword.
-func (p *parser) usedAsName() bool {
-	after := p.peekAt(1)
-	if after.isOp("[") {
-		// After any other keyword, the [ reads a part of a name, as in order[1].
-		if !valueAfter[strings.ToLower(p.peek().text)] {
-			return true
+// takesName are the keywords that a name follows, as a table follows FROM and a
+// parameter follows LAMBDA. A word of endsAt that can be a name is one after
+// them: `from nulls first` reads the table nulls, whose alias is first.
+var takesName = words("from table with window for desc describe show summarize pivot pivot_wider pivot_longer unpivot lambda")
+
+// trimSides are the keywords that FROM follows in TRIM: `trim(both from s)` trims
+// s.
+var trimSides = words("both leading trailing")
+
+// bothWays are the marks that can start a value and can also go on with the
+// value in front of them: `[1]` and `tags[1]`, `-n` and `n - 1`. The * of
+// `select *` and of `count(*)` is no value, and a ! in front of one calls a
+// function that DuckDB does not have, so both go on with a value (goesOn).
+var bothWays = words("[ - + ~")
+
+// endsValue are the words that end a value, as the next clause does. NULLS,
+// IGNORE and RESPECT end one only before the words that they take: endsAt has
+// them.
+var endsValue = words(`
+as asc ascending desc descending for if then else end
+from where group having qualify window order limit offset fetch union except intersect using
+`)
+
+// notBefore are the words in front of which NOT goes on with the value before
+// it, as in `at not in (1)`. In front of any other word but NULL, NOT starts a
+// value. In front of NULL it does both (bothWaysAt).
+var notBefore = words("in like ilike glob similar between")
+
+// endsAt reports that the token n ahead ends the value in front of it: the end
+// of the query, a comma, a closing bracket, or a word of endsValue.
+func (p *parser) endsAt(n int) bool {
+	t, word := p.peekAt(n), strings.ToLower(p.peekAt(n).text)
+	switch {
+	case t.kind == tokEOF, t.kind == tokSemicolon, t.isOp(","), t.isOp(")"), t.isOp("]"):
+		return true
+	case t.kind != tokWord:
+		return false
+	case word == "nulls":
+		return p.peekAt(n+1).is("first") || p.peekAt(n+1).is("last")
+	case word == "ignore" || word == "respect":
+		return p.peekAt(n + 1).is("nulls")
+	}
+	return endsValue[word]
+}
+
+// goesOn reports that the token n ahead goes on with the value in front of it,
+// and that no value starts with it: an operator, a test such as IS NULL, or the
+// . and :: after a value. What bothWaysAt reports also starts a value, and the
+// => of a named argument follows a name, so they are left out.
+func (p *parser) goesOn(n int) bool {
+	t, word := p.peekAt(n), strings.ToLower(p.peekAt(n).text)
+	switch {
+	case t.kind == tokOp:
+		// A \ is what bash leaves in front of a !, as in `order \!= 1`. The : ends
+		// the first place of a slice: tags[at:2].
+		if bothWays[t.text] || t.text == "@" || t.text == "=>" {
+			return false
 		}
-		// No comma, FROM or AS follows the value of these words: before one, the
-		// word is an item of a list, as in `select id, where[1] from stdin`.
-		end := p.peekAt(p.closes(p.at+1) - p.at + 1)
-		return end.isOp(",") || end.is("from") || end.is("as")
+		return t.text == "." || t.text == "::" || t.text == ":" || t.text == `\` || isOperator(t.text[0])
+	case t.kind != tokWord:
+		return false
+	case word == "not":
+		after := p.peekAt(n + 1)
+		return after.kind == tokWord && notBefore[strings.ToLower(after.text)]
+	case word == "at":
+		return p.peekAt(n + 1).is("time")
 	}
-	if after.kind == tokOp {
-		// A \ is what bash leaves in front of a !, as in `order \!= 1`.
-		return after.isOp(",") || after.isOp(")") || after.isOp(".") || after.isOp("::") || after.isOp("||") || after.isOp(`\`) || comparisons[after.text] != 0
-	}
-	return after.is("from") || after.is("as") || after.is("is") || after.is("like") || after.is("in") || after.is("desc") || after.is("asc") ||
-		after.is("between") || after.is("ilike") || after.is("and") || after.is("or")
+	return continuesExpr[word] || word == "escape"
+}
+
+// allAt reports that ALL is next, and that it is the keyword of ORDER BY ALL,
+// GROUP BY ALL or LIMIT ALL. No value follows that keyword, but what ends one
+// does, as in `order by all desc`. So ALL is a name before what goes on with a
+// value, what bothWaysAt reports included, as in `order by all + 1` and `group
+// by all[1]`.
+func (p *parser) allAt() bool {
+	return p.peek().is("all") && (p.endsAt(1) || !p.followsValue(1))
+}
+
+// keywordAt reports that the next token is word, and that it is the keyword
+// (keywordBefore).
+func (p *parser) keywordAt(word string) bool {
+	return p.peek().is(word) && p.keywordBefore(1)
+}
+
+// keywordBefore reports that the token n ahead leaves the word in front of it
+// the keyword, where the word is one that DuckDB reads in front of values: ALL
+// and DISTINCT in front of the values of SELECT or of a call, and SELECT at the
+// start of a query in parentheses. A value that follows such a keyword can start
+// with what bothWaysAt reports, as in `count(all -n)`, and a * follows it, as in
+// `select distinct *`. What ends a value follows it where the values are
+// missing, as a shell variable that is empty leaves them in `select distinct
+// $columns from stdin`: the error says so. So the word is a name only before
+// what goes on with a value, as in `select distinct = 1`.
+func (p *parser) keywordBefore(n int) bool {
+	return p.peekAt(n).isOp("*") || !p.goesOn(n)
 }
 
 // noOperand is the error for a token that no expression starts with.
@@ -460,13 +600,15 @@ func (p *parser) noOperand(t token) error {
 			at = at.Cover(after.span)
 		}
 		return diag.Errorf(diag.SQLSyntax, "a parameter (%s) has no value: write the value itself", p.sql[at.Offset:at.End()]).At(at)
-	case t.is("not"):
+	case t.is("not") && !p.goesOn(1):
 		return diag.Errorf(diag.SQLSyntax, "NOT needs parentheses here: (not …)").At(t.span)
 	case t.kind == tokWord:
 		word := strings.ToLower(t.text)
-		// No value starts with this word, so a [ after it reads a part of a name
-		// here, even after WHERE, as in `where limit[1] > 0`.
-		if keyword.Lookup(word) != 0 && (p.usedAsName() || after.isOp("[") || after.kind == tokEOF) {
+		// No value starts with this word, and the keyword has no place where a
+		// value has to be, so it takes nothing after it here: a [ goes on with it
+		// even after WHERE, as in `where limit[1] > 0`, and so does the NULLS of
+		// `order by desc nulls first`.
+		if keyword.Lookup(word) != 0 && p.followsValue(1) {
 			return diag.Errorf(diag.SQLSyntax, "%s is a keyword: a column with this name needs double quotes", strings.ToUpper(word)).
 				At(t.span).
 				WithHint(p.rewrite(t.span, `"`+t.text+`"`))

@@ -695,7 +695,7 @@
     "name": "a-distinct-aggregate-sorts-by-its-argument-in-another-case",
     "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
     "sql": "select list(distinct meta.owner order by meta.OWNER desc) as l from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "sql-syntax"
   },
   {

@@ -230,6 +230,15 @@
       }
     },
     {
+      "name": "distinct-aggregate-sorted-by-a-value-of-its-argument",
+      "input": "tasks",
+      "sql": "select list(distinct lane order by lower(lane)) as lanes from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot sort the values of a DISTINCT aggregate by anything but one of its arguments in this version: sort by an argument, or leave out DISTINCT"
+      }
+    },
+    {
       "name": "query-in-from-that-stops-too",
       "input": "tasks",
       "sql": "select column_name from (describe stdin)",

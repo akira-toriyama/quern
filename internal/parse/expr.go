@@ -81,9 +81,14 @@ func (p *parser) logical(op ast.BinaryOp, word string, operand func() (ast.Expr,
 
 func (p *parser) not() (ast.Expr, error) { return p.negated(p.predicate) }
 
-// negated reads any number of NOT and the operand after them.
+// negated reads any number of NOT and the operand after them. NOT takes a value,
+// which can start with what bothWaysAt reports, as in `not -n` and `not not
+// null`. Before what goes on with a value, the word is a name, as in `where not
+// is null`. Before what ends a value, it is kept, and its value is missing, as a
+// shell variable that is empty leaves it in `where not $condition`: the error
+// says so.
 func (p *parser) negated(operand func() (ast.Expr, error)) (ast.Expr, error) {
-	return p.prefixed(ast.OpNot, func(t token) bool { return t.is("not") }, operand)
+	return p.prefixed(ast.OpNot, func(t token) bool { return t.is("not") && !p.goesOn(1) }, operand)
 }
 
 // prefixed reads any number of prefix operators and what they stand in front
@@ -407,10 +412,14 @@ func (p *parser) compare(start int, left ast.Expr) (ast.Expr, error) {
 }
 
 // quantifierAhead reports that a comparison operator and ANY, SOME or ALL are
-// next: `'x' = any(repos)`.
+// next: `'x' = any(repos)`. The word takes a value, which can start with what
+// bothWaysAt reports, as in `n = any [1, 2]`. Before what goes on with a value,
+// the word is a name, as in `n = all is null`. Before what ends a value, the
+// word is kept, and its value is missing, as a shell variable that is empty
+// leaves it in `n = any $ids`: the error says so.
 func (p *parser) quantifierAhead() bool {
 	op, word := p.peek(), p.peekAt(1)
-	return op.kind == tokOp && comparisons[op.text] != 0 && (word.is("any") || word.is("some") || word.is("all"))
+	return op.kind == tokOp && comparisons[op.text] != 0 && (word.is("any") || word.is("some") || word.is("all")) && !p.goesOn(2)
 }
 
 // quantified reads an operand and the `= any(list)` after it. DuckDB counts
@@ -884,9 +893,9 @@ func (p *parser) name() (ast.Expr, error) {
 	case word == "true", word == "false":
 		p.next()
 		return &ast.Literal{Span: t.span, Kind: ast.LiteralBoolean, Text: word}, nil
-	case word == "case" && !p.usedAsName():
+	case word == "case" && !p.usedAsName(0):
 		return nil, cannot(t.span, "choose between values (CASE)", "coalesce(a, b) puts b in place of a NULL. For any other choice, "+elsewhere)
-	case word == "lambda" && after.isName() && (isColumn(after) || !p.usedAsName()):
+	case word == "lambda" && after.isName() && !p.usedAsName(0):
 		return p.lambda()
 	case word == "map" && after.isOp("{"):
 		return nil, cannot(t.span, "make an object (MAP)", makeJSON)
@@ -1154,17 +1163,16 @@ func (p *parser) call() (ast.Expr, error) {
 	t := p.next()
 	open := p.next()
 	call := &ast.Call{Name: t.ident()}
-	switch arg := p.peek(); {
-	case arg.is("distinct"):
+	switch {
+	case p.keywordAt("distinct"):
 		p.next()
 		call.Distinct = true
-	case arg.is("all") && !p.peekAt(1).isOp("("):
+	case p.keywordAt("all") && !p.peekAt(1).isOp("("):
 		// ALL is what a call does without DISTINCT.
 		p.next()
 	}
-	switch arg := p.peek(); {
-	case arg.is("both"), arg.is("leading"), arg.is("trailing"),
-		arg.kind == tokWord && inCall[strings.ToLower(arg.text)] && !p.usedAsName() && !isColumn(arg):
+	switch arg, word := p.peek(), strings.ToLower(p.peek().text); {
+	case arg.kind == tokWord && (trimSides[word] || inCall[word] && !isColumn(arg)) && !p.usedAsName(0):
 		return nil, p.insideCall(open, arg, t.text)
 	case arg.isOp("*"):
 		// DuckDB reads a * here only as all there is between the parentheses.
@@ -1230,7 +1238,7 @@ func (p *parser) arguments(open token, call *ast.Call) error {
 		case t.is("order") && p.peekAt(1).is("by"):
 			p.next()
 			p.next()
-			if all := p.peek(); all.is("all") {
+			if all := p.peek(); p.allAt() {
 				return p.orderByAllInCall(all, call)
 			}
 			if call.OrderBy, err = p.orderItems(false); err != nil {

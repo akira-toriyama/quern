@@ -110,6 +110,25 @@
         "labels": null,
         "due": "2026-12-14"
       }
+    ],
+    "words": [
+      {
+        "id": "a",
+        "all": 2,
+        "desc": "fix",
+        "not": true,
+        "tags": [
+          "web",
+          "fix"
+        ]
+      },
+      {
+        "id": "b",
+        "all": null,
+        "desc": null,
+        "not": false,
+        "tags": []
+      }
     ]
   },
   "cases": [
@@ -202,6 +221,125 @@
         "kind": "sql-syntax",
         "message": "ORDER is a keyword: a column with this name needs double quotes",
         "hint": "select id from stdin where \"order\" <> 1"
+      }
+    },
+    {
+      "name": "keyword-before-nulls-first",
+      "input": "keys",
+      "sql": "select id from stdin order by at nulls first",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "AT is a keyword: a column with this name needs double quotes",
+        "hint": "select id from stdin order by \"at\" nulls first"
+      }
+    },
+    {
+      "name": "keyword-before-nulls-last-in-an-aggregate",
+      "input": "keys",
+      "sql": "select list(id order by at nulls last) as ids from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "AT is a keyword: a column with this name needs double quotes",
+        "hint": "select list(id order by \"at\" nulls last) as ids from stdin"
+      }
+    },
+    {
+      "name": "keyword-before-not-in",
+      "input": "keys",
+      "sql": "select id from stdin where by not in ('kim')",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "BY is a keyword: a column with this name needs double quotes",
+        "hint": "select id from stdin where \"by\" not in ('kim')"
+      }
+    },
+    {
+      "name": "keyword-before-an-operator-that-quern-does-not-read",
+      "input": "keys",
+      "sql": "select id from stdin where order % 2 = 0",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "ORDER is a keyword: a column with this name needs double quotes. After that, quern cannot calculate (%) in this version: use jq or DuckDB"
+      }
+    },
+    {
+      "name": "keyword-after-the-last-comma",
+      "input": "keys",
+      "sql": "select id from stdin order by id, order",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "ORDER is a keyword: a column with this name needs double quotes",
+        "hint": "select id from stdin order by id, \"order\""
+      }
+    },
+    {
+      "name": "keyword-before-a-semicolon",
+      "input": "keys",
+      "sql": "select id from stdin order by at;",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "AT is a keyword: a column with this name needs double quotes",
+        "hint": "select id from stdin order by \"at\";"
+      }
+    },
+    {
+      "name": "keyword-before-a-bracket",
+      "input": "words",
+      "sql": "select [t for t in tags if t = desc] as t from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "DESC is a keyword: a column with this name needs double quotes",
+        "hint": "select [t for t in tags if t = \"desc\"] as t from stdin"
+      }
+    },
+    {
+      "name": "keyword-desc-before-nulls-first",
+      "input": "words",
+      "sql": "select id from stdin order by desc nulls first",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "DESC is a keyword: a column with this name needs double quotes",
+        "hint": "select id from stdin order by \"desc\" nulls first"
+      }
+    },
+    {
+      "name": "keyword-in-parentheses",
+      "input": "words",
+      "sql": "select id from stdin where 'fix' in (desc, id)",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "DESC is a keyword: a column with this name needs double quotes",
+        "hint": "select id from stdin where 'fix' in (\"desc\", id)"
+      }
+    },
+    {
+      "name": "keyword-all-before-a-test",
+      "input": "words",
+      "sql": "select id from stdin order by all is null",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "ALL is a keyword: a column with this name needs double quotes",
+        "hint": "select id from stdin order by \"all\" is null"
+      }
+    },
+    {
+      "name": "keyword-not-before-a-test",
+      "input": "words",
+      "sql": "select id from stdin where not is not null",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "NOT is a keyword: a column with this name needs double quotes",
+        "hint": "select id from stdin where \"not\" is not null"
+      }
+    },
+    {
+      "name": "keyword-all-in-a-call",
+      "input": "words",
+      "sql": "select count(distinct all) as n from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "ALL is a keyword: a column with this name needs double quotes",
+        "hint": "select count(distinct \"all\") as n from stdin"
       }
     },
     {
@@ -928,6 +1066,24 @@
       "error": {
         "kind": "sql-syntax",
         "message": "ORDER BY 'a' does nothing: inside an aggregate it takes what to sort the rows of a group by, as in list(id order by due)"
+      }
+    },
+    {
+      "name": "distinct-aggregate-sorted-by-another-column",
+      "input": "tasks",
+      "sql": "select list(distinct lane order by due) as lanes from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "a DISTINCT aggregate cannot sort its values by a column outside its arguments, in DuckDB either: sort by an argument, or leave out DISTINCT"
+      }
+    },
+    {
+      "name": "distinct-first-sorted-by-another-column",
+      "input": "tasks",
+      "sql": "select first(distinct lane order by due) as lane from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "a DISTINCT aggregate cannot sort its values by a column outside its arguments, in DuckDB either: sort by an argument, or leave out DISTINCT"
       }
     },
     {

@@ -143,6 +143,19 @@ func (b *binder) hasAggregate(e ast.Expr) bool {
 	return slices.ContainsFunc(children(e), b.hasAggregate)
 }
 
+// settledBy reports that x has one value for each value of the arguments args,
+// as DuckDB 2.0.1 asks of what a DISTINCT aggregate sorts by
+// (IsFunctionallyDependent): x is one of them, reads no column, or is made of
+// parts that each are settled by them, as unicode(s) is by s. quern has no
+// function whose value changes from call to call, which DuckDB also refuses.
+func (b *binder) settledBy(x ast.Expr, args []ast.Expr) bool {
+	if !readsColumn(x) || slices.ContainsFunc(args, func(arg ast.Expr) bool { return b.same(x, arg) }) {
+		return true
+	}
+	kids := children(x)
+	return len(kids) > 0 && !slices.ContainsFunc(kids, func(kid ast.Expr) bool { return !b.settledBy(kid, args) })
+}
+
 // readsColumn reports whether e has a name in it.
 func readsColumn(e ast.Expr) bool {
 	if _, ok := e.(*ast.ColumnRef); ok {
@@ -629,6 +642,11 @@ func (b *binder) aggCall(e *ast.Call, f *fn.Func) (*plan.AggCall, error) {
 				continue // DuckDB sorts by the number itself, which changes nothing
 			}
 			if e.Distinct && !slices.ContainsFunc(e.Args, func(arg ast.Expr) bool { return b.same(o.Expr, arg) }) {
+				if !b.settledBy(o.Expr, e.Args) {
+					// DuckDB 2.0.1: "In a DISTINCT aggregate, ORDER BY expressions
+					// must appear in the argument list".
+					return diag.Errorf(diag.SQLSyntax, "a DISTINCT aggregate cannot sort its values by a column outside its arguments, in DuckDB either: sort by an argument, or leave out DISTINCT").At(o.Expr.Pos())
+				}
 				return cannot(o.Expr.Pos(), "sort the values of a DISTINCT aggregate by anything but one of its arguments", "sort by an argument, or leave out DISTINCT")
 			}
 			x, err := b.expr(o.Expr)
