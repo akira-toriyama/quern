@@ -223,7 +223,7 @@ func (q *Query) expect() expectation {
 // case of New. An expect of a list names one of them where only that one of the
 // two stops.
 var stopsAlone = map[bool][]string{
-	true:  {"D-038"},
+	true:  {"D-009", "D-038"},
 	false: {"D-009", "D-010", "D-023", "D-029", "D-049"},
 }
 

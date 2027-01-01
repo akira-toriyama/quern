@@ -126,7 +126,12 @@
 //     conversion, or the conversion in the WHERE of a query in FROM or of WITH
 //     beside a side of a query around it, as "Queries in a query" says),
 //     for D-038 (only quern stops, and the value of an IN is an element of its
-//     list after the conversion) and for D-049 (only DuckDB stops, and the value
+//     list after the conversion), for D-009 (only quern stops, and the query reads
+//     a place that no row has, which DuckDB is given as the word null, as
+//     unnest([]) or as NULLs: DuckDB decides a condition on such a value before it
+//     reads a row, and computes less than quern, which reads the place in each
+//     row, as DuckDB does with the SQL of quern, at which it stops too) and for
+//     D-049 (only DuckDB stops, and the value
 //     of an IN with the conversion in its list is null in every row, in an
 //     aggregate or a key, also beside an AND, or the conversion is in a side of an AND at the top of
 //     WHERE that reads no column of the last unnest of FROM, or in a side of
@@ -155,7 +160,8 @@
 //     with the conversion whose value is null in every row, in a query that holds
 //     a query inside an expression that DuckDB is given as unnest([]) and that
 //     reads no column of the row, where a field of the column of an unnest of
-//     FROM that DuckDB is given as unnest([]) is none: DuckDB computes the list
+//     FROM that DuckDB is given as unnest([]), or of a column of nulls, and a
+//     place below such a field, are none: DuckDB computes the list
 //     there, and not with the SQL of quern, whose query reads the row. So is a side of an AND at the
 //     top of WHERE with the conversion that reads no column but such a query:
 //     DuckDB computes it once, also where no row reaches the WHERE, as beside an
@@ -386,9 +392,10 @@
 //
 //   - It does not say whether a conversion fails. So either of the two may stop to
 //     convert, as in a case that has one: a query at which quern alone stops is
-//     "stops in quern alone", unless expect names D-038, and one at which DuckDB
-//     alone stops is "to fix", unless expect names D-009, D-010, D-023, D-029 or
-//     D-049. These are the ids that "A conversion that fails" lists for the cases.
+//     "stops in quern alone", unless expect names D-009 or D-038, and one at
+//     which DuckDB alone stops is "to fix", unless expect names D-009, D-010,
+//     D-023, D-029 or D-049. These are the ids that "A conversion that fails"
+//     lists for the cases.
 //   - A query that DuckDB refuses needs error. Without it, the query is a mistake
 //     of the list, unless expect names D-056 and DuckDB refuses it with the
 //     internal error of that entry: then it is a listed difference if quern runs
@@ -535,6 +542,11 @@
 //     for DuckDB alone has a lambda (D-009, D-013 and D-035), and the alias of an
 //     item. DuckDB refuses the first as it refuses D-056, where the SQL of quern
 //     has no such aggregate.
+//   - In the list of `= any(…)`, an aggregate with a lambda or a list
+//     comprehension in it in the body of another one (D-056). DuckDB reads the
+//     list as a query, and there it does not stop with the internal error of
+//     D-056: it refuses some such queries with "column … must appear in the GROUP
+//     BY clause", and runs others.
 //   - The list of `= any(…)` with a lambda whose body reads a key of GROUP BY
 //     that holds a lambda that gives its element the same name, as
 //     `-1 = any(list_filter(l, lambda x: [x.a for x in m] is not null))` beside

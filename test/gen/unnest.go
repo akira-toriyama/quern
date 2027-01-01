@@ -2,7 +2,9 @@ package gen
 
 import (
 	"fmt"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/akira-toriyama/quern/internal/diag"
@@ -23,6 +25,9 @@ type opened struct {
 	alias         aliasForm
 	join          joinForm
 	lateral       bool
+	// ties says that a list that it opens holds two numbers that tie and print
+	// otherwise (tiesInPrint).
+	ties bool
 }
 
 type aliasForm uint8
@@ -260,6 +265,7 @@ func (g *maker) fromUnnests(q *query) {
 		}
 		u.elem = leaf(elemType(o.node.typ), elem)
 		u.elem.reads, u.elem.place = u.column, true
+		u.ties = tiesInPrint(o.values)
 		q.from = append(q.from, u)
 		g.from = q.from
 		g.expand(operand{node: u.elem, values: elements(o.values, u.join.outer()), column: u.column}, 2, &g.scope)
@@ -301,11 +307,12 @@ func (q *query) unnests() bool { return len(q.from) > 0 || q.opensItems() }
 
 // rowKeys are the keys that tell the rows of FROM apart: the unique key, and the
 // element of each unnest. ok is false if an element is of a type that sorts
-// otherwise in DuckDB, or not at all.
+// otherwise in DuckDB, or not at all, or if two elements of one list tie and
+// print otherwise (tiesInPrint).
 func (g *maker) rowKeys() (keys []*node, ok bool) {
 	keys = []*node{operandNamed(g.rows, g.key)}
 	for _, u := range g.from {
-		if !sortable(u.elem) {
+		if !sortable(u.elem) || u.ties {
 			return nil, false
 		}
 		keys = append(keys, u.elem)
@@ -401,4 +408,26 @@ func Unnested(engine Engine, c *Case) (problem string, warnings int) {
 		}
 	}
 	return "", warnings
+}
+
+// tiesInPrint reports that one of the lists holds two numbers that compare as
+// equal and print otherwise, which only 0 and -0.0 do. They tie in an ORDER BY,
+// where quern keeps the order of the input and DuckDB may not after an unnest of
+// FROM of an expression (D-007). string_agg shows it: seed 20270105 made such a
+// case (83642) of 100,000, `string_agg(coalesce(piece, -0.0), ', ' order by id,
+// piece)` after `cross join unnest(done[-2:]) as w(piece)` of `[0, -0.0]`, where
+// DuckDB gave "-0.0, 0.0" and quern "0.0, -0.0" (measured with DuckDB 2.0.1).
+func tiesInPrint(lists []value) bool {
+	for _, l := range lists {
+		plus, minus := false, false
+		for _, e := range l.list {
+			if f, err := strconv.ParseFloat(e.text, 64); e.kind == numberValue && err == nil && f == 0 {
+				plus, minus = plus || !math.Signbit(f), minus || math.Signbit(f)
+			}
+		}
+		if plus && minus {
+			return true
+		}
+	}
+	return false
 }

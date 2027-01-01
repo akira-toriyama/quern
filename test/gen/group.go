@@ -317,8 +317,9 @@ var aggregates = []rule[*aggCall]{
 		return g.modify(&aggCall{name: oneOf(g.r, []string{"bool_or", "bool_and"}), args: []*node{x}, typ: scalar(kBool), mixed: -1}), ok
 	}},
 	{2, 3, "median", func(g *maker) (*aggCall, bool) {
-		// An element of a column of nulls is a VARCHAR here (nullElement), and its
-		// median is one in quern too.
+		// An element of a column of nulls (nullElement) is a VARCHAR in DuckDB, and
+		// so is its median. In quern the median has the type "NULL" of the element,
+		// which fits every function (D-010), and is a text beside a text, as here.
 		o, ok := g.argument(ofKinds(kInt, kHuge, kDouble, kDecimal, kNull, kDate, kStamp, kStampTZ, kTime, kText, kUUID))
 		if !ok {
 			return nil, false
@@ -500,6 +501,12 @@ func (g *maker) grouped(q *query) {
 		q.items, q.groupAll = g.items([]rule[item]{literalItem}, false), true
 	} else {
 		q.items = g.items(groupedItemRules, false)
+	}
+	if len(q.items) == 0 {
+		// Not *, which would read the columns outside the groups, at which both
+		// stop: seed 20270105 made `select unnest(done.owner) as elem_k, * from
+		// stdin group by unnest(done.owner), done.owner` (98686) of 100,000.
+		q.items = []item{{expr: leaf(scalar(kInt), "1")}}
 	}
 	if !plain && len(g.keys) == 0 && !opens && !slices.ContainsFunc(q.items, func(it item) bool { return !it.star && it.expr.aggregated() }) {
 		// The name of a column without an alias is its SQL, which differs in the

@@ -904,7 +904,7 @@ func (g *maker) contains(form string, level int) (*node, bool) {
 		return nil, false
 	}
 	l, ok := g.find(func(o operand) bool {
-		if asks && (o.node.foldsNoColumn() || g.shadowsAKey(o.node)) {
+		if asks && (o.node.foldsNoColumn() || o.node.foldsAPickInAPick() || g.shadowsAKey(o.node)) {
 			return false
 		}
 		return searchable(o, form)
