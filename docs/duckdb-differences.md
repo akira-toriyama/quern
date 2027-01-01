@@ -370,8 +370,9 @@ quern   [{"id":1,"r":null},{"id":2,"r":null}]
   as `closed[1]::date`, is NULL in both.
 - The `min`, `max`, `any_value` and `median` of such an element, as `median(closed[1])`, are one rule: each has the
   type `"NULL"` of the element, and fits every function and every other type. Beside a text it is a text, as the
-  `VARCHAR` of DuckDB is: `coalesce(median(closed[1]), '10') > '9'` is false in both. DuckDB stops beside a number, a
-  date, a boolean or a list, as in `coalesce(median(closed[1]), 1.5)`, and quern gives the other side. The `median` of
+  `VARCHAR` of DuckDB is: `coalesce(median(closed[1]), '10') > '9'` is false in both. DuckDB stops where it cannot
+  make one type of it and a number, a date, a boolean or a list, as in `coalesce(median(closed[1]), 1.5)` and
+  `median(closed[1]) > 1.5`, which quern answers with `1.5` and NULL. The `median` of
   the column itself, as `median(closed)`, is a `DOUBLE` in both, because DuckDB gives the same query an answer:
   `coalesce(median(closed), '01')` is `1.0`.
 - `closed in (1, 'a')` is NULL in every row, although the list mixes types. In DuckDB it depends on the place of the
