@@ -99,6 +99,17 @@ const (
 	// Without an Elem it is also the type in which a text of the input is
 	// compared with a HUGEINT that DuckDB has as a DOUBLE (Type.DoubleInDuckDB).
 	KindNumber
+	// KindDocument is a JSON that a query makes: what to_json, json_extract and
+	// -> return. It is the type JSON of DuckDB, as KindJSON is, and a kind of its
+	// own because its rules are DuckDB's, where those of a column that mixes
+	// types are quern's (D-013 in docs/duckdb-differences.md). As a text it is
+	// its JSON, with the quotes of a string. A null in it is a value and no NULL.
+	// It shares a place with another one and with a NULL, and with no other type.
+	//
+	// The binder lets a query do with it only what has the answer of DuckDB under
+	// the rules that a query of quern knows, so nothing compares two of them.
+	// Compare and AppendKey still do what DuckDB does, and go by the text.
+	KindDocument
 )
 
 // Type is a SQL type. Compare two with Equal, not ==.
@@ -264,6 +275,7 @@ var (
 	TimestampTZType   = Type{Kind: KindTimestampTZ}
 	UUIDType          = Type{Kind: KindUUID}
 	JSONType          = Type{Kind: KindJSON}
+	DocumentType      = Type{Kind: KindDocument}
 	StringLiteralType = Type{Kind: KindStringLiteral}
 )
 
@@ -272,6 +284,22 @@ var (
 // It is a NULL, and a "NULL" in DuckDB too where t is one (NullInDuckDB).
 func NullIn(t Type) Type {
 	return Type{Kind: KindNull, NullInDuckDB: t.Kind == KindNull && t.NullInDuckDB}
+}
+
+// HoldsDocument reports whether t is a JSON that a query makes (KindDocument),
+// or has one in it: in a list, in a field or in a map.
+func (t Type) HoldsDocument() bool {
+	switch t.Kind {
+	case KindDocument:
+		return true
+	case KindList:
+		return t.Elem.HoldsDocument()
+	case KindMap:
+		return t.Key.HoldsDocument() || t.Elem.HoldsDocument()
+	case KindStruct:
+		return slices.ContainsFunc(t.Fields, func(f Field) bool { return f.Type.HoldsDocument() })
+	}
+	return false
 }
 
 // NoKeys reports whether t is the type of an object that has no key in any row
@@ -350,6 +378,7 @@ var scalarNames = [...]string{
 	KindJSON:          "JSON",
 	KindStringLiteral: "STRING_LITERAL",
 	KindNumber:        "number",
+	KindDocument:      "JSON",
 }
 
 // String returns the type as DuckDB's DESCRIBE prints it, for example

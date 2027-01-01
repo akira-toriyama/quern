@@ -262,7 +262,7 @@ func appendWritten(dst []byte, v Value, t Type, z *Zone) []byte {
 	}
 	src, written := v.Source()
 	switch v.kind {
-	case KindJSON:
+	case KindJSON, KindDocument:
 		return append(dst, v.text...)
 	case KindVarchar:
 		dst, _ = jsontext.AppendQuote(dst, v.text)

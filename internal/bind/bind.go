@@ -210,6 +210,9 @@ func (b *binder) bind(q *ast.Query) (plan.Node, error) {
 	if q.Distinct {
 		distinct = &plan.DistinctRows{Input: rows}
 		for _, item := range items {
+			if err := b.unordered(item.Expr.Pos(), item.Expr.Type(), "tell apart rows by"); err != nil {
+				return nil, err
+			}
 			distinct.Values = append(distinct.Values, item.Expr)
 		}
 		rows = distinct
@@ -230,6 +233,12 @@ func (b *binder) bind(q *ast.Query) (plan.Node, error) {
 	}
 	if grouped != nil {
 		b.agg.finish(grouped)
+		for _, group := range grouped.Groups {
+			// Every group ends here, also those of GROUP BY ALL.
+			if err := b.unordered(group.Pos(), group.Type(), "group by"); err != nil {
+				return nil, err
+			}
+		}
 	}
 	b.place()
 	return rows, nil
@@ -417,6 +426,9 @@ type binder struct {
 	// lambdas are the lambdas around the expression being bound, the innermost
 	// last (lambda.go).
 	lambdas []*lambdaScope
+	// whole is the expression that the one being bound is a part of, and nil for
+	// one that is a part of no other (operand).
+	whole ast.Expr
 	// nullFields are the NULLs that field made of a field of what is null in
 	// every row, with what they are a field of. A query that groups finds the
 	// column in it (lifted).

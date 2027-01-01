@@ -34,6 +34,7 @@ var binaryText = map[ast.BinaryOp]string{
 	ast.OpEq: "=", ast.OpNe: "!=", ast.OpLt: "<", ast.OpLe: "<=", ast.OpGt: ">", ast.OpGe: ">=",
 	ast.OpDistinct: "IS DISTINCT FROM", ast.OpNotDistinct: "IS NOT DISTINCT FROM",
 	ast.OpAnd: "AND", ast.OpOr: "OR",
+	ast.OpArrow: "->", ast.OpArrowText: "->>",
 }
 
 // write writes its arguments in turn: a string as it is, an expression with

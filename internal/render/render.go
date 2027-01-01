@@ -230,7 +230,7 @@ var escapes = strings.NewReplacer(`\`, `\\`, "\t", `\t`, "\n", `\n`, "\r", `\r`)
 // isJSON reports whether a cell of TSV holds v as JSON.
 func isJSON(v value.Value) bool {
 	switch v.Kind() {
-	case value.KindList, value.KindStruct, value.KindMap, value.KindJSON:
+	case value.KindList, value.KindStruct, value.KindMap, value.KindJSON, value.KindDocument:
 		return true
 	}
 	return false
@@ -280,7 +280,7 @@ func (p *printer) clip(col int, text string) (string, bool) {
 // text is v as a cell of TSV shows it, before the escapes and the cut.
 func (p *printer) text(typ value.Type, v value.Value) string {
 	switch v.Kind() {
-	case value.KindList, value.KindStruct, value.KindMap, value.KindJSON:
+	case value.KindList, value.KindStruct, value.KindMap, value.KindJSON, value.KindDocument:
 		return string(p.appendValue(nil, typ, v))
 	case value.KindTimestamp, value.KindTimestampTZ:
 		if _, ok := v.Source(); !ok {
@@ -386,10 +386,11 @@ func (p *printer) appendValue(out []byte, typ value.Type, v value.Value) []byte 
 }
 
 // writtenJSON returns the JSON that v was read from, and false for a value that
-// a query computed and for one that the input has as a string.
+// a query computed and for one that the input has as a string. A JSON that a
+// query made is its text too.
 func writtenJSON(v value.Value) (string, bool) {
 	switch v.Kind() {
-	case value.KindJSON:
+	case value.KindJSON, value.KindDocument:
 		return v.Str(), true
 	case value.KindDouble, value.KindList, value.KindStruct, value.KindMap:
 		return v.Source()

@@ -68,6 +68,10 @@ func mixArgs(args []Operand) (value.Type, error) {
 	for _, a := range args[1:] {
 		mixed, ok := value.MixType(common, a.Type)
 		if !ok {
+			if common.HoldsDocument() || a.Type.HoldsDocument() {
+				// DuckDB reads the other one as JSON, and stops at a text that holds none.
+				return value.Type{}, diag.Errorf(diag.TypeMismatch, "coalesce cannot mix %s and %s: ->> reads a value of a JSON as a text, and to_json makes a JSON of any value", describe(common), describe(a.Type))
+			}
 			return value.Type{}, diag.Errorf(diag.TypeMismatch, "coalesce cannot mix %s and %s: convert one of them, for example with ::varchar", describe(common), describe(a.Type))
 		}
 		common = mixed

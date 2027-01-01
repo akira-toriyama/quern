@@ -21,7 +21,7 @@ import (
 //	distinct    IS DISTINCT FROM
 //	comparison  = != < <= > >=
 //	membership  IN, LIKE and ILIKE (BetweenInLikeExpression)
-//	quantified  = ANY (OtherOperatorExpression)
+//	quantified  -> and ->>, then = ANY (OtherOperatorExpression)
 //	operand     the sign
 //	primary     a value, a name, a call, parentheses, then .field, [index] and ::type
 //
@@ -413,15 +413,18 @@ func (p *parser) quantifierAhead() bool {
 	return op.kind == tokOp && comparisons[op.text] != 0 && (word.is("any") || word.is("some") || word.is("all"))
 }
 
-// quantified reads an operand and the `= any(list)` after it. DuckDB counts
-// that among the operators, which bind tighter than a comparison:
-// `n < 2 = any(flags)` is `n < (2 = any(flags))`.
+// quantified reads an operand, the arrows after it (arrow.go) and the
+// `= any(list)` after them. DuckDB counts both among the operators, which bind
+// tighter than a comparison: `n < 2 = any(flags)` is `n < (2 = any(flags))`.
 //
-// A second one right after it is an error. DuckDB reads `a = any(b) = any(c)`
-// and silently drops the `= any(c)`.
+// A second = ANY right after the first is an error. DuckDB reads
+// `a = any(b) = any(c)` and silently drops the `= any(c)`.
 func (p *parser) quantified() (ast.Expr, error) {
 	start := p.peek().span.Offset
 	x, err := p.operand()
+	if err == nil {
+		x, err = p.arrowTails(start, x)
+	}
 	if err != nil || !p.quantifierAhead() {
 		return x, err
 	}

@@ -1,0 +1,307 @@
+package bind
+
+import (
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/akira-toriyama/quern/internal/ast"
+	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/fn"
+	"github.com/akira-toriyama/quern/internal/plan"
+	"github.com/akira-toriyama/quern/internal/value"
+)
+
+// This file binds -> and ->>, and says what a query may do with a JSON that it
+// made: the result of ->, json_extract and to_json (value.KindDocument).
+//
+// DuckDB has such a JSON as a text with another name. It compares and sorts the
+// text, in which a string has its quotes, and gives the text to every function
+// that takes one, so len(meta -> 'tags') counts characters. quern has rules of
+// its own for the JSON of a column that mixes types (D-013 in
+// docs/duckdb-differences.md), and a query would get the answer of neither set
+// of rules where it expected the other. So a query does with this JSON only what
+// has one answer under both:
+//
+//   - It prints it: as an item of the select list, alone or in a list.
+//   - It tests it with IS NULL. A null in it is a value, and only a key or a
+//     path that is not there is NULL.
+//   - It reads it with ->, ->>, the json functions and json_each.
+//   - It makes a text of it with ::varchar: its JSON, with the quotes of a string.
+//   - It passes it on unchanged: through coalesce, through an aggregate that
+//     keeps a value (documentArgument), through a list of them, and through a
+//     query in FROM or WITH and an alias.
+//
+// Everything else stops with unsupported-syntax, and the error says how to read
+// a text with ->>, which compares, sorts and converts as any text does.
+//
+// The rule is one place: operand, through which every expression is bound, asks
+// admitted of each part whose type holds such a JSON. What is not listed there
+// stops, so syntax that quern learns later stops too until it is listed. Three
+// places do not go through it, and refuse by themselves: the keys of ORDER BY
+// and GROUP BY and the columns of DISTINCT (unordered), a conversion that the
+// query did not write (convert), and the two sides of a comparison (agree).
+
+// arrow binds `json -> key` and `json ->> key` as the calls of json_extract and
+// json_extract_string that DuckDB makes of them, under the names of the
+// operators.
+func (b *binder) arrow(e *ast.Binary) (plan.Expr, error) {
+	f := fn.Arrow
+	if e.Op == ast.OpArrowText {
+		f = fn.ArrowText
+	}
+	call := &ast.Call{Span: e.Span, Name: ast.Ident{Span: e.OpSpan, Name: f.Name}, Args: []ast.Expr{e.Left, e.Right}, ArgsEnd: e.Span.End()}
+	args, impl, err := b.arguments(call, f)
+	if err != nil {
+		return nil, err
+	}
+	return &plan.Call{Span: e.Span, Func: f, Impl: impl, Args: args}, nil
+}
+
+// isArrow reports whether e is `json -> key` or `json ->> key`.
+func isArrow(e ast.Expr) bool {
+	bin, ok := e.(*ast.Binary)
+	return ok && (bin.Op == ast.OpArrow || bin.Op == ast.OpArrowText)
+}
+
+// documentArgument reports whether the function called name takes a value of the
+// type t, which is a JSON that the query made or holds one, as its argument i,
+// from 0. These are the functions that read a JSON, and the ones that pass a
+// value on without looking at it: what they return is the answer of DuckDB.
+func documentArgument(name string, i int, t value.Type) bool {
+	switch name {
+	case "json_keys", "json_type", "json_extract_string", "json_extract", "to_json", fn.Arrow.Name, fn.ArrowText.Name:
+		return i == 0
+	case "coalesce":
+		return true
+	case "count", "list", "any_value", "first", "last", "arg_max", "arg_min", "arg_max_null", "arg_min_null":
+		return i == 0
+	case "len", "length", "list_extract", "list_filter", "list_transform":
+		// A list of them is a list as any other.
+		return i == 0 && t.Kind == value.KindList
+	}
+	return false
+}
+
+// admitted is the error for part, a part of the expression whole that is bound
+// to x, whose type is a JSON that the query made or holds one, or nil where the
+// query may have it there (see the top of this file). whole is nil for an
+// expression that is no part of another: an item of the select list, a key of
+// ORDER BY, the WHERE.
+func (b *binder) admitted(whole, part ast.Expr, x plan.Expr) error {
+	t := x.Type()
+	switch whole := whole.(type) {
+	case nil, *ast.IsNull, *ast.Subquery:
+		return nil
+	case *ast.ColumnRef:
+		// An alias, which is bound as the item that it names.
+		return nil
+	case *ast.Cast:
+		to, ok := castTarget(whole.Type)
+		if !ok || t.Kind != value.KindDocument || to.Kind == value.KindVarchar {
+			return nil // cast says what becomes of a list, and of a type that is none
+		}
+		return b.hinted(located(value.CheckCast(t, to), whole.Span), part)
+	case *ast.Field, *ast.Index, *ast.Slice:
+		if t.Kind != value.KindDocument {
+			return nil // a list or an object that holds one: field, element and slice say what it has
+		}
+		return b.insideDocument(whole, part)
+	case *ast.Binary:
+		switch {
+		case isArrow(whole) && part == whole.Left:
+			return nil
+		case isArrow(whole):
+			return cannot(part.Pos(), "read a key or a path from a JSON", "write the key as a text, as in meta -> 'owner', or read the text of the JSON with ->>").WithHint(b.asText(part))
+		case whole.Op == ast.OpAnd || whole.Op == ast.OpOr:
+			return b.notCondition(part, t)
+		}
+		return b.notCompared(whole.Span, part)
+	case *ast.In, *ast.InList, *ast.InText, *ast.EqualsAny, *ast.Like:
+		return b.notCompared(whole.Pos(), part)
+	case *ast.Unary, *ast.IsBool:
+		return b.notCondition(part, t)
+	case *ast.Comprehension:
+		if part == whole.List && t.Kind == value.KindList || part == whole.Result {
+			return nil
+		}
+		if part == whole.If {
+			return b.notCondition(part, t)
+		}
+	case *ast.Call:
+		return b.admittedArgument(whole, part, t)
+	}
+	return cannot(part.Pos(), "use a JSON here", documentUses).WithHint(b.asText(part))
+}
+
+// documentUses says what a query does with a JSON that it made.
+const documentUses = "a query prints a JSON, tests it with IS NULL, reads it with ->, ->> and the json functions, and makes a text of it with ::varchar. ->> reads a value of it as a text, which compares, sorts and converts"
+
+// admittedArgument is admitted for a part of the call whole.
+func (b *binder) admittedArgument(whole *ast.Call, part ast.Expr, t value.Type) error {
+	if isUnnest(whole) {
+		return nil // unnest says what it opens
+	}
+	i := slices.Index(whole.Args, part)
+	if i < 0 {
+		for _, arg := range whole.Args {
+			if lambda, ok := arg.(*ast.Lambda); ok && lambda.Body == part {
+				// What the lambda gives for an element: the function converts a
+				// condition (convert), and keeps any other value.
+				return nil
+			}
+		}
+		if whole.Filter == part {
+			return b.notCondition(part, t)
+		}
+		// A key of the ORDER BY in the call.
+		return b.unordered(part.Pos(), t, "sort by")
+	}
+	name := lower(whole.Name.Name)
+	if f, ok := b.funcs.Lookup(whole.Name.Name); ok {
+		name = f.Name
+	}
+	if !whole.Distinct && documentArgument(name, i, t) {
+		return nil
+	}
+	what := "a JSON"
+	if t.Kind != value.KindDocument {
+		what = "a value that holds a JSON"
+	}
+	if whole.Distinct {
+		return cannot(part.Pos(), "tell apart the values of "+what+" (DISTINCT)", documentUses).WithHint(b.asText(part))
+	}
+	instead := documentUses
+	switch name {
+	case "min", "max", "list_min", "list_max", "list_sort", "list_distinct", "list_contains", "median":
+		// They compare.
+	case "len", "length":
+		instead = "DuckDB counts the characters of its text there. json_keys lists the keys of an object, and a path with a * gives a list, as in len(meta -> '$.tags[*]')"
+	default:
+		if _, known := b.funcs.Lookup(whole.Name.Name); known {
+			instead = "->> reads a value of a JSON as a text, and " + name + " takes a text as any other"
+		}
+	}
+	return cannot(part.Pos(), "give "+what+" to "+name, instead).WithHint(b.asText(part))
+}
+
+// notCompared is the error for part, a JSON that the query made, as a side of
+// the comparison at the span at.
+func (b *binder) notCompared(at diag.Span, part ast.Expr) error {
+	return cannot(at, "compare a JSON", "DuckDB compares its text there, in which a string has its quotes. ->> reads a value of a JSON as a text, which compares as any text").
+		WithHint(b.asText(part))
+}
+
+// notCondition is the error for part, a JSON that the query made, where a
+// condition stands.
+func (b *binder) notCondition(part ast.Expr, t value.Type) error {
+	if t.Kind != value.KindDocument {
+		return cannot(part.Pos(), "use a value that holds a JSON as a condition", documentUses)
+	}
+	return b.hinted(located(value.CheckCast(t, value.BooleanType), part.Pos()), part)
+}
+
+// hinted returns err, an error about part, with the query that reads the text of
+// the JSON instead (asText).
+func (b *binder) hinted(err error, part ast.Expr) error {
+	if de, ok := errors.AsType[*diag.Error](err); ok && de.Hint == "" {
+		de.Hint = b.asText(part)
+	}
+	return err
+}
+
+// unordered is the error for a key of ORDER BY or GROUP BY, or a column of
+// DISTINCT, at the span at, whose type t is a JSON that the query made or holds
+// one, and nil for any other type. what is what the query does with it: "sort
+// by".
+func (b *binder) unordered(at diag.Span, t value.Type, what string) error {
+	if !t.HoldsDocument() {
+		return nil
+	}
+	of := "a JSON"
+	if t.Kind != value.KindDocument {
+		of = "a value that holds a JSON"
+	}
+	return cannot(at, what+" "+of, "DuckDB goes by its text there, in which a string has its quotes. ->> reads a value of a JSON as a text, and ::varchar makes a text of the whole JSON")
+}
+
+// insideDocument is the error for `json.key`, `json[n]` and `json[a:b]`, where
+// part is a JSON that the query made: the arrows read what is inside one.
+func (b *binder) insideDocument(whole, part ast.Expr) error {
+	left := b.operandText(part)
+	switch whole := whole.(type) {
+	case *ast.Field:
+		err := cannot(whole.Name.Span, "read a key of a JSON after a dot", "-> reads it as a JSON, and ->> as a text, as in meta ->> 'owner'")
+		return err.WithHint(rewrite(b.sql, whole.Span, left+" ->> "+sqlString(whole.Name.Name)))
+	case *ast.Index:
+		err := cannot(whole.Index.Pos(), "read an element of a JSON with [n]", "-> reads it as a JSON, and ->> as a text. They count from 0: tags ->> 0 is the first element, and tags ->> -1 the last")
+		if c, ok := constant(whole.Index); ok {
+			switch kind := c.Typ.Kind; {
+			case kind == value.KindVarchar:
+				err.Hint = rewrite(b.sql, whole.Span, left+" ->> "+sqlString(c.Value.Str()))
+			case (kind == value.KindInteger || kind == value.KindBigInt) && c.Value.Int64() != 0:
+				// [1] is the first element of a list, and -> 0 that of a JSON. From the
+				// end, both count from -1.
+				n := c.Value.Int64()
+				if n > 0 {
+					n--
+				}
+				err.Hint = rewrite(b.sql, whole.Span, left+" ->> "+strconv.FormatInt(n, 10))
+			}
+		}
+		return err
+	}
+	return cannot(whole.Pos(), "take a part of a JSON with [a:b]", "DuckDB takes a part of its text there. A path with a * gives a list, which has parts: (meta -> '$.tags[*]')[1:2]")
+}
+
+// sqlString returns text as a string of SQL.
+func sqlString(text string) string { return "'" + strings.ReplaceAll(text, "'", "''") + "'" }
+
+// asText returns the query with part, which gives a JSON, as the text of the
+// value instead: ->> for ->, and json_extract_string for json_extract. It
+// returns "" for any other expression. The caller's error goes through
+// suggest.go, which drops a hint that does not bind.
+func (b *binder) asText(part ast.Expr) string {
+	if at, text, ok := b.textOfDocument(part); ok {
+		return rewrite(b.sql, at, text)
+	}
+	return ""
+}
+
+// textOfDocument returns what to write, and where, to read a text in place of
+// the JSON that part gives, and false if part is neither -> nor json_extract.
+func (b *binder) textOfDocument(part ast.Expr) (at diag.Span, text string, ok bool) {
+	switch part := part.(type) {
+	case *ast.Binary:
+		if part.Op == ast.OpArrow {
+			return part.OpSpan, "->>", true
+		}
+	case *ast.Call:
+		if f, ok := b.funcs.Lookup(part.Name.Name); ok && f.Name == "json_extract" {
+			return part.Name.Span, "json_extract_string", true
+		}
+	}
+	return diag.Span{}, "", false
+}
+
+// documentsAsTexts returns the query with a text in place of each argument of
+// the call e of f that is a JSON which the query made (asText), if f takes the
+// arguments so, and else "".
+func (b *binder) documentsAsTexts(e *ast.Call, f *fn.Func, operands []fn.Operand) string {
+	sql, as := b.sql, slices.Clone(operands)
+	for i, o := range slices.Backward(operands) {
+		if !o.Type.HoldsDocument() {
+			continue
+		}
+		at, text, ok := b.textOfDocument(e.Args[i])
+		if !ok || o.Type.Kind != value.KindDocument {
+			return ""
+		}
+		sql, as[i] = rewrite(sql, at, text), fn.Operand{Type: value.VarcharType, PerRow: true}
+	}
+	if _, err := f.Bind(as); err != nil {
+		return ""
+	}
+	return sql
+}

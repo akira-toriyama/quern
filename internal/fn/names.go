@@ -97,8 +97,11 @@ var replacements = byName(
 
 	// JSON, under another name in DuckDB, in jq and in PostgreSQL.
 	renamed("json_extract_path_text", "json_extract_string(json, path)", true),
-	other("json_extract", "json_extract_string(json, path)", true, "gives a text, without the quotes of JSON. meta.owner reads the key of an object as the value that it is"),
-	other("json_extract_path", "json_extract_string(json, path)", true, "gives a text, without the quotes of JSON. meta.owner reads the key of an object as the value that it is"),
+	renamed("json_extract_path", "json_extract(json, path)", true),
+	renamed("json_quote", "to_json(value)", true),
+	renamed("row_to_json", "to_json(value)", true),
+	renamed("array_to_json", "to_json(value)", true),
+	other("json", "to_json(value)", true, "makes a string of a text, where json reads the JSON that the text holds, as json_extract(text, '$') does"),
 	other("json_value", "json_extract_string(json, path)", true, "gives a text, without the quotes of JSON"),
 	renamed("json_object_keys", "json_keys(json)", false),
 	renamed("json_typeof", "json_type(json)", false),
@@ -208,7 +211,7 @@ var lacks = map[string]Lack{
 
 	"date_add": {"calculate with dates", noLength, true}, "age": {"calculate with dates", noLength, true},
 
-	"to_json": {"build JSON", noJSON, true}, "json": {"build JSON", noJSON, true}, "json_object": {"build JSON", noJSON, true},
+	"json_object": {"build JSON", noJSON, true},
 	"json_array": {"build JSON", noJSON, true}, "json_group_array": {"build JSON", noJSON, true}, "json_group_object": {"build JSON", noJSON, true},
 	"struct_pack": {"build JSON", noJSON, true}, "json_build_object": {"build JSON", noJSON, false},
 
