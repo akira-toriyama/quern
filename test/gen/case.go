@@ -37,11 +37,16 @@ func New(seed uint64, index int) *Case {
 	c := &Case{Seed: seed, Index: index, input: in}
 	g := &maker{r: rand.New(rand.NewPCG(seed, uint64(index)*2)), in: in, cols: in.columns(), stage: stage, table: "stdin", key: uniqueKey}
 	c.query = g.query()
-	if chance(g.r, 0.02) {
+	if chance(g.r, spoiled) {
 		g.spoil(c)
 	}
 	return c
 }
+
+// spoiled is the share of the cases that spoil puts a mistake into. It grows with
+// the mistakes: it was 0.02 with 11 of them, and with 27, each came into about 6
+// of 8,000 cases on the average, and some into one or none.
+const spoiled = 0.06
 
 // Input is the JSON.
 func (c *Case) Input() string { return c.input.json() }
@@ -1178,6 +1183,12 @@ func (g *maker) spoil(c *Case) {
 		inFrom
 	)
 	place := anywhere
+	// outside reports that o is a field or an element of a column that the query
+	// does not group by. A place with another form for DuckDB is left out, such as
+	// the field of an object without keys, which DuckDB is given as null (D-009).
+	outside := func(o operand) bool {
+		return o.node.place && len(o.node.kids) == 1 && !q.groupedBy(o.column) && o.node.all(func(n *node) bool { return n.duck == "" })
+	}
 	m, ok := choose(g, []rule[mistake]{
 		{2, 8, "a column outside the groups", func(g *maker) (mistake, bool) {
 			if !q.grouped || q.groupAll {
@@ -1193,26 +1204,40 @@ func (g *maker) spoil(c *Case) {
 			}
 			return mistake{o.node, "sql-syntax", ""}, true
 		}},
-		{2, 4, "a place in a column outside the groups", func(g *maker) (mistake, bool) {
+		{2, 12, "a place in a column outside the groups", func(g *maker) (mistake, bool) {
 			// A field or an element of a column that the query does not group by,
 			// also a place in a column of nulls, which is NULL in every row: DuckDB
 			// 2.0.1 stops at nc.owner there as at nc[1], and so does quern. Half of
-			// them are in a column of nulls, which find would pick seldom. A place
-			// with another form for DuckDB is left out, such as the field of an
-			// object without keys, which DuckDB is given as null (D-009).
+			// them are in a column of nulls, which find would pick seldom.
 			if !q.grouped || q.groupAll {
 				return mistake{}, false
 			}
-			fits := func(o operand) bool {
-				return o.node.place && len(o.node.kids) == 1 && !q.groupedBy(o.column) && o.node.all(func(n *node) bool { return n.duck == "" })
-			}
 			o, ok := operand{}, false
 			if chance(g.r, 0.5) {
-				o, ok = g.find(func(o operand) bool { return fits(o) && o.node.kids[0].typ.kind == kNull })
+				o, ok = g.find(func(o operand) bool { return outside(o) && o.node.kids[0].typ.kind == kNull })
 			}
 			if !ok {
-				o, ok = g.find(fits)
+				o, ok = g.find(outside)
 			}
+			if !ok {
+				return mistake{}, false
+			}
+			place = inItems
+			if chance(g.r, 0.3) {
+				place = inHaving
+			}
+			return mistake{o.node, "sql-syntax", ""}, true
+		}},
+		{2, 40, "a field of a column of nulls outside the groups", func(g *maker) (mistake, bool) {
+			// nc.owner, which quern once took for a constant NULL, and let stand
+			// outside the groups. Few queries with groups have a column of nulls
+			// that they do not group by, so it goes first there.
+			if !q.grouped || q.groupAll {
+				return mistake{}, false
+			}
+			o, ok := g.find(func(o operand) bool {
+				return outside(o) && o.node.kids[0].typ.kind == kNull && o.node.form == "{0}.owner"
+			})
 			if !ok {
 				return mistake{}, false
 			}
@@ -1280,7 +1305,7 @@ func (g *maker) spoil(c *Case) {
 			}
 			return mistake{op(primaryLevel, scalar(kNull), "{0}.nope", []int{primaryLevel}, o.node), "column-not-found", ""}, true
 		}},
-		{1, 1, "function", func(g *maker) (mistake, bool) {
+		{1, 2, "function", func(g *maker) (mistake, bool) {
 			o, ok := g.find(func(operand) bool { return true })
 			return mistake{call(scalar(kNull), "lenn({0})", o.node), "function-not-found", ""}, ok
 		}},
@@ -1310,10 +1335,15 @@ func (g *maker) spoil(c *Case) {
 			return mistake{op(comparisonLevel, scalar(kBool), form, []int{memberLevel}, o.node), "type-mismatch", "D-020"}, true
 		}},
 		{1, 40, "a date among values that mix types", func(g *maker) (mistake, bool) {
-			// Few inputs have both, so it goes first there.
-			day, ok := g.ofKind(kDate, kTime, kStamp, kStampTZ)
+			// Few inputs have a list that mixes types, so it goes first there. The
+			// date is a place of such a type, or where the input has none, a date
+			// or a time that the query makes, as date '2026-12-16'.
 			mixed, found := g.find(func(o operand) bool { return o.kind() == kList && o.node.typ.elem.kind == kMixed })
-			if !ok || !found {
+			if !found {
+				return mistake{}, false
+			}
+			day, ok := g.moment(true, false)
+			if !ok {
 				return mistake{}, false
 			}
 			if chance(g.r, 0.5) {
@@ -1418,7 +1448,7 @@ func (g *maker) spoil(c *Case) {
 			n.folds = true
 			return mistake{n, "sql-syntax", ""}, true
 		}},
-		{1, 2, "a list without parentheses", func(g *maker) (mistake, bool) {
+		{1, 3, "a list without parentheses", func(g *maker) (mistake, bool) {
 			o, ok := g.words()
 			// A text of the input, or a value of a column that mixes types, on the
 			// right is a text too. In parentheses it would be a list of one, and

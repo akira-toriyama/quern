@@ -308,15 +308,16 @@ func (g *maker) lambdaCondition() (*node, bool) {
 
 // lambdaValue is the value of list_transform, or before FOR: a condition
 // sometimes, and a default for a date of the element, which quern converts where
-// the list is a place of the input (D-022).
+// the list is a place of the input (D-022). Few elements have a date, so the
+// value is mostly that where one has.
 func (g *maker) lambdaValue() (*node, bool) {
 	if chance(g.r, 0.15) {
 		return g.lambdaCondition()
 	}
 	element := elementNames[g.lambdas-1]
 	dates := slices.DeleteFunc(slices.Clone(g.scope), func(o operand) bool { return o.column != element || o.kind() != kDate })
-	if len(dates) > 0 && chance(g.r, 0.5) {
-		if o := oneOf(g.r, dates); o.node.place && chance(g.r, 0.7) {
+	if len(dates) > 0 && chance(g.r, 0.8) {
+		if o := oneOf(g.r, dates); o.node.place && chance(g.r, 0.85) {
 			n := call(scalar(kText), "coalesce({0+})", o.node, leaf(scalar(kText), oneOf(g.r, []string{"'-'", "''", "'none'"})))
 			return n.inDuckDB("D-022", "coalesce({0}::varchar, {1+})"), true
 		}
