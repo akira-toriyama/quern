@@ -348,9 +348,9 @@ Decided on 2026-12-18, and confirmed on 2026-12-22 by [measuring DuckDB 2.0.1](d
   start is never after the time, and every time of a unit has the same one, in every time zone and for every unit: a
   day starts at the first instant at which the clocks show it, and an hour that the clocks show twice is two hours.
   DuckDB gives another start where the clocks change in the unit or at its start, and before the year 1. A date or a
-  time without an offset beside a `TIMESTAMPTZ` is the first instant at which the clocks show it (2027-01-01): a date,
-  a `DATE` or a text such as `'2026-12-14'`, is the start of its day, and a time that the clocks show twice is the
-  earlier of the two instants.
+  time without an offset beside a `TIMESTAMPTZ` is the first instant at which the clocks show it or a later time
+  (2027-01-01): a date, a `DATE` or a text such as `'2026-12-14'`, is the start of its day, a time that the clocks show
+  twice is the earlier of the two instants, and one that they skip is the change of the clocks that skips it.
 - A name in `TZ` that quern does not know is a `usage` error. DuckDB 2.0.1 then uses the time zone of the machine and
   says nothing (measured on 2026-12-24).
 - A computed `TIMESTAMPTZ` is printed in RFC 3339 with the offset of this time zone. A computed `TIMESTAMP` has no
