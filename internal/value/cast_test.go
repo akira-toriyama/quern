@@ -847,8 +847,8 @@ func TestCast_betweenTypes(t *testing.T) {
 		{via: "UHUGEINT::UUID", in: "1", want: "00000000-0000-0000-0000-000000000001"},
 		{via: "UHUGEINT::UUID", in: "170141183460469231731687303715884105728", want: "80000000-0000-0000-0000-000000000000"},
 		{via: "UHUGEINT::UUID", in: "340282366920938463463374607431768211455", want: "ffffffff-ffff-ffff-ffff-ffffffffffff"},
-		// A DATE is the midnight that starts it, on the wall of the query's
-		// zone for a TIMESTAMPTZ.
+		// A DATE is the midnight that starts it, and as a TIMESTAMPTZ the first
+		// instant of the day in the query's zone (TestCast_dateIsTheStartOfTheDay).
 		{via: "DATE::TIMESTAMP", in: "2026-12-16", want: "2026-12-16 00:00:00"},
 		{via: "DATE::TIMESTAMP", in: "infinity", want: "infinity"},
 		{via: "DATE::TIMESTAMP", in: "-infinity", want: "-infinity"},
@@ -866,6 +866,70 @@ func TestCast_betweenTypes(t *testing.T) {
 		{via: "TIMESTAMP::TIMESTAMPTZ", in: "infinity", zone: tokyo, want: "infinity"},
 		{via: "TIMESTAMPTZ::VARCHAR::TIMESTAMPTZ", in: "2026-12-16T17:10:00Z", zone: tokyo, want: "2026-12-17 02:10:00+09"},
 	})
+}
+
+// A date that becomes a TIMESTAMPTZ, a DATE or a text of the date alone, is the
+// first instant of the day in the query's zone: its midnight, the earlier one
+// where the clocks show it twice, or the change that skips it, and for a day that
+// they skip, the first instant of the next one. DuckDB gives the later midnight of
+// two, and where the clocks skip it, what they show an hour after it (D-054 in
+// docs/duckdb-differences.md). A time of day without an offset is still read as
+// DuckDB reads it, midnight too. duckdb is what DuckDB gives where quern differs.
+func TestCast_dateIsTheStartOfTheDay(t *testing.T) {
+	for _, c := range []struct{ zone, via, in, want, duckdb string }{
+		// The clocks go back from 01:00 to midnight.
+		{zone: "Atlantic/Azores", via: "DATE::TIMESTAMPTZ", in: "2026-10-25", want: "2026-10-25 00:00:00+00", duckdb: "2026-10-25 00:00:00-01"},
+		{zone: "Atlantic/Azores", via: "TIMESTAMPTZ", in: "2026-10-25", want: "2026-10-25 00:00:00+00", duckdb: "2026-10-25 00:00:00-01"},
+		{zone: "Atlantic/Azores", via: "TIMESTAMPTZ", in: "2026/10/25", want: "2026-10-25 00:00:00+00", duckdb: "2026-10-25 00:00:00-01"},
+		{zone: "Atlantic/Azores", via: "TIMESTAMPTZ", in: "2026 10 25", want: "2026-10-25 00:00:00+00", duckdb: "2026-10-25 00:00:00-01"},
+		{zone: "Atlantic/Azores", via: "DATE::TIMESTAMPTZ", in: "2026-10-26", want: "2026-10-26 00:00:00-01"},
+		{zone: "Atlantic/Azores", via: "TIMESTAMPTZ", in: "2026-10-25 00:00:00", want: "2026-10-25 00:00:00-01"},
+		{zone: "Atlantic/Azores", via: "TIMESTAMPTZ", in: "2026-10-25 00:00", want: "2026-10-25 00:00:00-01"},
+		{zone: "Atlantic/Azores", via: "TIMESTAMPTZ", in: "2026-10-24 24:00:00", want: "2026-10-25 00:00:00-01"},
+		{zone: "Atlantic/Azores", via: "TIMESTAMP::TIMESTAMPTZ", in: "2026-10-25", want: "2026-10-25 00:00:00-01"},
+		{zone: "America/Havana", via: "DATE::TIMESTAMPTZ", in: "2015-11-01", want: "2015-11-01 00:00:00-04", duckdb: "2015-11-01 00:00:00-05"},
+		{zone: "Asia/Amman", via: "DATE::TIMESTAMPTZ", in: "2021-10-29", want: "2021-10-29 00:00:00+03", duckdb: "2021-10-29 00:00:00+02"},
+		{zone: "Asia/Tokyo", via: "DATE::TIMESTAMPTZ", in: "1948-09-12", want: "1948-09-12 00:00:00+10", duckdb: "1948-09-12 00:00:00+09"},
+		// A minute after midnight, back into the day before.
+		{zone: "America/Goose_Bay", via: "DATE::TIMESTAMPTZ", in: "2006-10-29", want: "2006-10-29 00:00:00-03", duckdb: "2006-10-29 00:00:00-04"},
+		{zone: "America/Goose_Bay", via: "TIMESTAMPTZ", in: "2006-10-29", want: "2006-10-29 00:00:00-03", duckdb: "2006-10-29 00:00:00-04"},
+		// Back by a day: the clocks show the day twice.
+		{zone: "America/Juneau", via: "DATE::TIMESTAMPTZ", in: "1867-10-19", want: "1867-10-19 00:00:00+15:02:19", duckdb: "1867-10-19 00:00:00-08:57:41"},
+		// Forward from 23:30 to 00:30.
+		{zone: "America/Montreal", via: "DATE::TIMESTAMPTZ", in: "1919-03-31", want: "1919-03-31 00:30:00-04", duckdb: "1919-03-31 01:00:00-04"},
+		{zone: "America/Montreal", via: "TIMESTAMPTZ", in: "1919-03-31", want: "1919-03-31 00:30:00-04", duckdb: "1919-03-31 01:00:00-04"},
+		{zone: "America/Montreal", via: "TIMESTAMPTZ", in: "1919-03-31 00:00:00", want: "1919-03-31 01:00:00-04"},
+		// Forward from midnight, and by a whole day.
+		{zone: "Africa/Cairo", via: "DATE::TIMESTAMPTZ", in: "2026-04-24", want: "2026-04-24 01:00:00+03"},
+		{zone: "Pacific/Apia", via: "DATE::TIMESTAMPTZ", in: "2011-12-30", want: "2011-12-31 00:00:00+14"},
+		{zone: "Pacific/Apia", via: "TIMESTAMPTZ", in: "2011-12-30", want: "2011-12-31 00:00:00+14"},
+		// Where the clocks change at another time of day.
+		{zone: "America/New_York", via: "DATE::TIMESTAMPTZ", in: "2026-11-01", want: "2026-11-01 00:00:00-04"},
+	} {
+		cast := castCase{via: c.via, in: c.in, zone: c.zone}
+		duckdb := c.want
+		if c.duckdb != "" {
+			duckdb = c.duckdb
+		}
+		reference(t, cast.zone, "", cast.sql(), duckdb)
+		if got := castChain(t, cast); got != c.want {
+			t.Errorf("%s in %s: got %s, want %s", cast.sql(), c.zone, got, c.want)
+		}
+	}
+	// A date in a JSON is the day too: neither its later midnight (05:00 UTC) nor
+	// the midnight in UTC, which DuckDB reads (D-013).
+	havana := zoneNamed(t, "America/Havana")
+	if got, err := Cast(JSON(`"2015-11-01"`), JSONType, TimestampTZType, havana); err != nil || got.Int64() != 16740*microsPerDay+4*microsPerHour {
+		t.Errorf(`"2015-11-01" as a TIMESTAMPTZ in America/Havana: %d (%v), want 04:00 UTC`, got.Int64(), err)
+	}
+	// The instant depends on the zone, also where its clocks never change.
+	for _, from := range []Type{DateType, VarcharType} {
+		zone := zoneNamed(t, "GMT+09:00")
+		v, _ := Cast(Varchar("2026-12-16"), VarcharType, from, nil)
+		if got, err := Cast(v, from, TimestampTZType, zone); err != nil || !zone.Used || got.Int64() != 20803*microsPerDay-9*microsPerHour {
+			t.Errorf("2026-12-16 from a %s as a TIMESTAMPTZ: %d (%v), and the zone counts as used: %v", from, got.Int64(), err, zone.Used)
+		}
+	}
 }
 
 // The conversions that only a CAST asks for: to a type that holds less.

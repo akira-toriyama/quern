@@ -290,6 +290,53 @@ func TestDateTrunc_AroundEveryChangeOfTheClocks(t *testing.T) {
 	t.Logf("%d times in %d zones", times, len(all))
 }
 
+// A date that becomes a TIMESTAMPTZ, as a DATE and as a text of the date alone, is
+// the first instant of its day around every change of the clocks: the first at
+// which they show the day or a later one, which for a day that they show is the
+// start that date_trunc gives it (D-054).
+func TestDateToTimestampTZ_AroundEveryChangeOfTheClocks(t *testing.T) {
+	all := scans(t)
+	days, fails := 0, &failures{t: t}
+	for _, scan := range all {
+		loc, zone := scan.loc, &value.Zone{Loc: scan.loc}
+		show := func(micros int64) string {
+			return time.UnixMicro(micros).In(loc).Format("2006-01-02T15:04:05.999999Z07:00:00")
+		}
+		shownDay := func(at int64) int64 {
+			year, month, day := time.UnixMicro(at).In(loc).Date()
+			return dayOf(year, month, day)
+		}
+		seen := map[int64]bool{}
+		for _, change := range scan.changes {
+			for day := shownDay(change - microsPerDay); day <= shownDay(change+microsPerDay); day++ {
+				if seen[day] {
+					continue
+				}
+				seen[day], days = true, days+1
+				text := time.Unix(day*secondsPerDay, 0).UTC().Format(time.DateOnly)
+				want := clocks.DayStart(day, loc)
+				for _, from := range [...]struct {
+					v   value.Value
+					typ value.Type
+				}{{value.Date(int32(day)), value.DateType}, {value.Varchar(text), value.VarcharType}} { // #nosec G115 -- a day from 1850 to 2040
+					got, err := value.Cast(from.v, from.typ, value.TimestampTZType, zone)
+					if err != nil || got.Int64() != want {
+						fails.add("%s: %s as a TIMESTAMPTZ from a %s is %s (%v), and the day starts at %s", loc, text, from.typ, show(got.Int64()), err, show(want))
+					}
+				}
+				if shownDay(want) != day {
+					continue // the clocks skip the day
+				}
+				if start, err := truncate(value.TimestampTZ(want), unitDay, zone); err != nil || start.Int64() != want {
+					fails.add("%s: %s starts at %s, and date_trunc gives it %s (%v)", loc, text, show(want), show(start.Int64()), err)
+				}
+			}
+		}
+	}
+	fails.done()
+	t.Logf("%d days in %d zones", days, len(all))
+}
+
 // date_diff counts the starts over any number of changes of the clocks, and over
 // the years for which a zone has a rule and no list of changes.
 func TestDateDiff_OverManyChangesOfTheClocks(t *testing.T) {

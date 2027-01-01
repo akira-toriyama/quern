@@ -392,14 +392,14 @@ func Cast(v Value, from, to Type, z *Zone) (Value, error) {
 		case infinite:
 			return signed(to.Kind, days/dateInfinity*timestampInfinity), nil
 		}
+		// A day becomes the instant that it starts at, and not its midnight, which
+		// the clocks may show twice or skip (D-054).
 		local, ok := stampOf(days, 0)
+		if to.Kind == KindTimestampTZ {
+			local, ok = z.DayStart(days)
+		}
 		if !ok {
 			return fail()
-		}
-		if to.Kind == KindTimestampTZ {
-			if local, ok = z.toUTC(local); !ok {
-				return fail()
-			}
 		}
 		return signed(to.Kind, local), nil
 	case KindTimestamp, KindTimestampTZ:
@@ -594,7 +594,17 @@ func castString(s string, to Type, z *Zone) (Value, outcome) {
 				return Null, malformed
 			}
 			return TimestampTZ(utc), converted
+		case st.day:
+			// A date alone is the day, which starts at its first instant, as a
+			// DATE does (D-054).
+			start, ok := z.DayStart(st.days)
+			if !ok {
+				return Null, malformed
+			}
+			return TimestampTZ(start), converted
 		}
+		// A time without an offset is read as DuckDB reads it, also where the
+		// clocks show it twice or skip it.
 		utc, ok := z.toUTC(st.local)
 		if !ok {
 			return Null, malformed
