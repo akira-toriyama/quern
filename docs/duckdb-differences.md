@@ -1209,6 +1209,8 @@ quern   error sql-syntax
   ([D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side)). Beside a text in the query, the hint puts
   the text in parentheses, and `contains('ready', lane)` is the search. Beside any other text, `title = 'web'`
   compares the whole value, and `contains(title, 'web')` is the search.
+- The word `NULL` runs after `in` as in DuckDB, and stops after `not in`, as it does in parentheses
+  ([D-044](#d-044-a-comparison-with-a-written-null-is-an-error)).
 
 ```text
 input   [{"id":"a","lane":"ready"},{"id":"b","lane":"read"},{"id":"c","lane":""}]
@@ -1489,13 +1491,14 @@ quern   [{"id":1,"t":"1"},{"id":2,"t":"2"}]
 ## D-044 A comparison with a written `NULL` is an error
 
 - Kind: stop
-- Date: 2026-12-24
+- Date: 2026-12-24, and 2027-01-01 for `not in null` without parentheses
 - Reason: a comparison with NULL is NULL, so `lane = null` keeps no row, and neither does `lane not in ('done', null)`.
-  The result looks like "nothing found".
-- It covers `=`, `==`, `<>` and `!=` with the word `NULL` on either side, and `not in` with it in the list, wherever
-  they stand: beside an `or`, and as a value in the select list, where DuckDB prints NULL in every row.
-- `in ('done', null)`, `is distinct from null` and `<` with `NULL` run as in DuckDB. So does a comparison in which the
-  NULL comes from the input.
+  The result looks like "nothing found". The parentheses do not change that: `lane not in null` keeps no row either.
+- It covers `=`, `==`, `<>` and `!=` with the word `NULL` on either side, and `not in` with it in the list or in place
+  of the list, as in `lane not in (null)` and `lane not in null`, wherever they stand: beside an `or`, and as a value in
+  the select list, where DuckDB prints NULL in every row. Both forms of `not in` stop with the same message and hint.
+- `in ('done', null)`, `in null`, `is distinct from null` and `<` with `NULL` run as in DuckDB. So does a comparison in
+  which the NULL comes from the input, as in `lane not in closed` for a column that is null in every row.
 
 ```text
 input   [{"id":"a","lane":"done"},{"id":"b","lane":null},{"id":"c","lane":"ready"}]
@@ -1503,6 +1506,9 @@ query   select id from stdin where lane = null
 DuckDB  []
 quern   error sql-syntax
 query   select id from stdin where lane not in ('done', null)
+DuckDB  []
+quern   error sql-syntax
+query   select id from stdin where lane not in null
 DuckDB  []
 quern   error sql-syntax
 ```
