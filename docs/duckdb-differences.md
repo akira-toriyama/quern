@@ -24,7 +24,7 @@ A different result is a **change**. Look at those first.
 | [D-007](#d-007-rows-have-a-fixed-order-without-order-by) | Rows have a fixed order without `ORDER BY` | add | you group or open a list in `from`, leave out `ORDER BY`, call `list_distinct`, or sort `select distinct` by a column that it leaves out |
 | [D-008](#d-008-a-computed-time-is-printed-in-rfc-3339) | A computed time is printed in RFC 3339 | change | you calculate a time |
 | [D-009](#d-009-an-array-or-object-that-is-empty-in-every-row-matches-any-type) | An array or object that is empty in every row matches any type | add | no row has a tag, for example |
-| [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row, and an element of it, fit every function, and every list after `in` | add | no row has a value today |
+| [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row, an element of it, and the `min`, `max`, `any_value` and `median` of the element, fit every function, and every list after `in` | add | no row has a value today |
 | [D-011](#d-011-whole-numbers-keep-every-digit-below-2127) | Whole numbers keep every digit below 2^127 | change, add | an id is 2^64 or more |
 | [D-012](#d-012-an-object-always-has-fields) | An object always has fields, and never becomes a map | change | keys are rare, or there are 200 or more |
 | [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side) | A column that mixes types compares by the type of the other side | change, add, stop | one column holds `"10"` and `9` |
@@ -357,7 +357,8 @@ quern   [{"id":1,"r":null},{"id":2,"r":null}]
 ## D-010 A column that is null in every row fits every function
 
 - Kind: add
-- Date: 2026-12-23, 2026-12-24 for a list after `in`, and 2026-12-31 for an element
+- Date: 2026-12-23, 2026-12-24 for a list after `in`, 2026-12-31 for an element, and 2027-01-01 for the `median` of an
+  element
 - Reason: the same query should not stop on the day when no row has a value. DuckDB cannot choose between the forms of
   a function, most of which take dates and times.
 - One rule covers every function: an argument of the type `"NULL"` fits any parameter. If several forms of the function
@@ -367,6 +368,13 @@ quern   [{"id":1,"r":null},{"id":2,"r":null}]
   `closed[1].owner`. DuckDB gives the element the type `VARCHAR`, so it cannot choose between the forms of a function
   for dates and times there either, cannot read a field of it, and cannot open it with `unnest`. A cast of the element,
   as `closed[1]::date`, is NULL in both.
+- The `min`, `max`, `any_value` and `median` of such an element, as `median(closed[1])`, are one rule: each has the
+  type `"NULL"` of the element, and fits every function and every other type. Beside a text it is a text, as the
+  `VARCHAR` of DuckDB is: `coalesce(median(closed[1]), '10') > '9'` is false in both. DuckDB stops where it cannot
+  make one type of it and a number, a date, a boolean or a list, as in `coalesce(median(closed[1]), 1.5)` and
+  `median(closed[1]) > 1.5`, which quern answers with `1.5` and NULL. The `median` of
+  the column itself, as `median(closed)`, is a `DOUBLE` in both, because DuckDB gives the same query an answer:
+  `coalesce(median(closed), '01')` is `1.0`.
 - `closed in (1, 'a')` is NULL in every row, although the list mixes types. In DuckDB it depends on the place of the
   condition: at the right of an `or`, DuckDB converts `'a'` to a number and stops.
 
@@ -387,6 +395,9 @@ quern   [{"id":"a","m":null},{"id":"b","m":null}]
 query   select id from stdin where closed[1].owner = 'x'
 DuckDB  Binder Error: Cannot extract field 'owner' from expression "NULL::VARCHAR" because it is not a struct, union, map, json or geometry
 quern   []
+query   select coalesce(median(closed[1]), 1.5) as m from stdin
+DuckDB  Binder Error: Cannot mix values of type VARCHAR and DECIMAL(2,1) in COALESCE operator - an explicit cast is required
+quern   [{"m":1.5}]
 ```
 
 ## D-011 Whole numbers keep every digit below 2^127

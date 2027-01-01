@@ -204,6 +204,20 @@
     "returns": {"columns": ["id", "t"], "rows": []}
   },
   {
+    "name": "median-of-an-element-of-an-all-null-column-beside-a-number",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select coalesce(median(closed[1]), 1.5) as m from stdin",
+    "expect": "differs: D-010",
+    "returns": {"columns": ["m"], "rows": [[1.5]]}
+  },
+  {
+    "name": "aggregates-of-an-element-of-an-all-null-column-beside-a-date-and-a-number",
+    "input": [{"id": "a", "closed": null, "n": 1}, {"id": "b", "closed": null, "n": 2}],
+    "sql": "select id, coalesce(median(closed[1]), date '2026-01-01') as d, median(closed[1]) > 1 as gt, coalesce(min(closed[1]), max(n)) as n, coalesce(any_value(closed[1]), 0.5) as a from stdin group by id order by id",
+    "expect": "differs: D-010",
+    "returns": {"columns": ["id", "d", "gt", "n", "a"], "rows": [["a", "2026-01-01", null, 1, 0.5], ["b", "2026-01-01", null, 2, 0.5]]}
+  },
+  {
     "name": "mixed-list-after-in-of-an-all-null-column-alone",
     "input": [{"id": 1, "closed": null}, {"id": 2, "closed": null}],
     "sql": "select id, closed in (1, 'a') as c from stdin",
