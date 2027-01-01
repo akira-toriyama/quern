@@ -138,9 +138,10 @@ type comparer struct {
 // counts the starts in its own way.
 const ownStarts = "D-054"
 
-// rule holds a call of date_trunc or of date_diff to ownStarts: date_trunc gives
-// the first instant of the unit, and date_diff counts those. DuckDB is no
-// reference for that, so the package clocks is: in every row whose times are
+// rule holds a call of date_trunc or of date_diff, or a cast of a DATE to a
+// TIMESTAMPTZ, to ownStarts: date_trunc gives the first instant of the unit,
+// date_diff counts those, and a date is the first instant of its day. DuckDB is
+// no reference for that, so the package clocks is: in every row whose times are
 // finite, quern gives what the rule says, and where it does, the call may differ
 // from DuckDB.
 type rule struct {
@@ -154,6 +155,17 @@ type rule struct {
 	// start is the expression that gives the result of date_trunc in microseconds.
 	// It may differ from DuckDB as the call does.
 	start int
+	// cast: the call is the instant of the date, in microseconds, that times has
+	// in microseconds. start is the call itself.
+	cast bool
+}
+
+// call names the call of the expression expr, which has the rule, in the log.
+func (r rule) call(expr string) string {
+	if r.cast {
+		return "a DATE as a TIMESTAMPTZ"
+	}
+	return expr[:strings.Index(expr, ",")] + ")"
 }
 
 // ruledUnits are the units of ownStarts, as the package clocks names them. Four of
@@ -273,7 +285,7 @@ func (c comparer) compareRuled(t *testing.T, rows, exprs []string, rules map[int
 			}
 			if have := got[i][fmt.Sprintf("c%d", j)]; shown(have) != shown(want) {
 				if k, ok := owner[j]; ok && follows[k] {
-					listed[exprs[k][:strings.Index(exprs[k], ",")]+")"]++
+					listed[rules[k].call(exprs[k])]++
 					continue
 				}
 				fail(j, "%s of %s: quern %s, DuckDB %s", exprs[j], rows[i], shown(have), shown(want))
@@ -286,7 +298,7 @@ func (c comparer) compareRuled(t *testing.T, rows, exprs []string, rules map[int
 			calls = append(calls, fmt.Sprintf("%s %d", call, n))
 		}
 		slices.Sort(calls)
-		t.Logf("%s: texts that differ from DuckDB, where quern gives the first instant of the unit, or counts those (%s): %s", c.zone, ownStarts, strings.Join(calls, ", "))
+		t.Logf("%s: texts that differ from DuckDB, where quern gives the first instant of the unit or of the day of a date, or counts those (%s): %s", c.zone, ownStarts, strings.Join(calls, ", "))
 	}
 	return len(rows) * len(exprs)
 }
@@ -295,6 +307,12 @@ func (c comparer) compareRuled(t *testing.T, rows, exprs []string, rules map[int
 // result is the text of the call, and for date_trunc also the start in
 // microseconds. known has the start of each unit that the rows before had.
 func (r rule) broken(result, micros string, times []int64, loc *time.Location, known map[[5]int]int64) string {
+	if r.cast {
+		if want := strconv.FormatInt(clocks.DayStart(times[0]/(24*int64(time.Hour/time.Microsecond)), loc), 10); result != want {
+			return "is not the first instant of the day, " + want
+		}
+		return ""
+	}
 	if len(times) == 2 {
 		if want := strconv.FormatInt(clocks.Diff(r.unit, times[0], times[1], loc), 10); result != want {
 			return "is not the " + want + " starts between the two"
@@ -431,6 +449,11 @@ func TestDateTime(t *testing.T) {
 				micros[e] = len(exprs)
 				exprs = append(exprs, "epoch_us("+e+")")
 			}
+		}
+		// A date as a TIMESTAMPTZ is the first instant of its day.
+		for _, d := range [...]string{day, second.Replace(day)} {
+			cast := micros["("+d+")::timestamptz"]
+			rules[cast] = rule{unit: "day", times: []int{micros[d]}, start: cast, cast: true}
 		}
 		diff := func(unit, from, to string) {
 			exprs = append(exprs, fmt.Sprintf("date_diff('%s', %s, %s)", unit, from, to))

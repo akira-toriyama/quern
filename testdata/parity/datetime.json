@@ -251,5 +251,40 @@
     "zone": "Pacific/Apia",
     "sql": "select a, date_diff('day', a, b) as days, date_diff('hour', a, b) as hours from stdin order by a",
     "expect": "same"
+  },
+  {
+    "name": "time-at-a-midnight-that-the-clocks-show-twice",
+    "input": [{"t": "2026-10-25T00:30:00Z"}, {"t": "2026-10-25T01:30:00Z"}],
+    "zone": "Atlantic/Azores",
+    "sql": "select t, t >= '2026-10-25 00:00' as since, '2026-10-25 00:00:00'::timestamptz as text, timestamp '2026-10-25 00:00:00'::timestamptz as stamp from stdin order by t",
+    "expect": "same"
+  },
+  {
+    "name": "date-whose-midnight-the-clocks-skip",
+    "input": [{"t": "2026-04-23T21:30:00Z", "d": "2026-04-24"}, {"t": "2026-04-23T22:30:00Z", "d": "2026-04-24"}],
+    "zone": "Africa/Cairo",
+    "sql": "select t, d::timestamptz as day, t >= '2026-04-24' as since, date_trunc('day', t) = d as same from stdin order by t",
+    "expect": "same"
+  },
+  {
+    "name": "date-that-the-clocks-never-show",
+    "input": [{"d": "2011-12-30"}],
+    "zone": "Pacific/Apia",
+    "sql": "select d::timestamptz as day, '2011-12-30'::timestamptz as text from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "date-trunc-of-a-month-beside-a-date-where-two-time-zone-databases-differ",
+    "input": [{"t": "2026-11-01T04:30:00Z", "d": "2026-11-01"}, {"t": "2026-11-01T05:30:00Z", "d": "2026-11-01"}, {"t": "2026-11-15T12:00:00Z", "d": "2026-11-01"}],
+    "zone": "America/Havana",
+    "sql": "select t, date_trunc('month', t) = '2026-11-01' as text, date_trunc('month', t) = d as date from stdin order by t",
+    "expect": "same"
+  },
+  {
+    "name": "date-on-a-day-whose-clocks-change-after-midnight",
+    "input": [{"t": "2026-11-01T04:30:00Z"}, {"t": "2026-11-01T05:30:00Z"}, {"t": "2026-11-01T06:30:00Z"}],
+    "zone": "America/New_York",
+    "sql": "select t, date_trunc('day', t) = '2026-11-01' as text, '2026-11-01'::timestamptz as day from stdin order by t",
+    "expect": "same"
   }
 ]

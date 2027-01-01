@@ -2534,6 +2534,54 @@
     "duckdb": "select case when t::timestamptz < '0001-01-01' then '-infinity' else '0001-01-01' end::timestamptz as e from stdin order by e"
   },
   {
+    "name": "date-trunc-of-a-day-beside-a-date-whose-midnight-the-clocks-show-twice",
+    "input": [{"t": "2026-10-25T00:30:00Z", "d": "2026-10-25"}, {"t": "2026-10-25T01:30:00Z", "d": "2026-10-25"}, {"t": "2026-10-25T12:00:00Z", "d": "2026-10-25"}],
+    "zone": "Atlantic/Azores",
+    "sql": "select t, date_trunc('day', t) = '2026-10-25' as text, date_trunc('day', t) = d as date, date_trunc('day', t) = '2026-10-25'::date as cast from stdin order by t",
+    "expect": "differs: D-054",
+    "duckdb": "select t, true as text, true as date, true as cast from stdin order by t"
+  },
+  {
+    "name": "rows-of-a-day-whose-midnight-the-clocks-show-twice",
+    "input": [{"t": "2026-10-24T23:30:00Z"}, {"t": "2026-10-25T00:30:00Z"}, {"t": "2026-10-25T01:30:00Z"}, {"t": "2026-10-25T12:00:00Z"}, {"t": "2026-10-26T00:30:00Z"}],
+    "zone": "Atlantic/Azores",
+    "sql": "select t from stdin where date_trunc('day', t) = '2026-10-25' order by t",
+    "expect": "differs: D-054",
+    "duckdb": "select t from stdin where t >= '2026-10-25T00:00:00Z' and t < '2026-10-26T01:00:00Z' order by t"
+  },
+  {
+    "name": "date-as-a-time-with-an-offset-on-a-day-whose-midnight-the-clocks-show-twice",
+    "input": [{"t": "2026-10-25T00:30:00Z", "d": "2026-10-25"}, {"t": "2026-10-25T01:30:00Z", "d": "2026-10-25"}],
+    "zone": "Atlantic/Azores",
+    "sql": "select t, d::timestamptz as day, '2026-10-25'::timestamptz as text, t >= '2026-10-25' as since, t < d as before, date_diff('hour', d, t) as hours from stdin order by t",
+    "expect": "differs: D-054",
+    "duckdb": "select t, '2026-10-25T00:00:00Z'::timestamptz as day, '2026-10-25T00:00:00Z'::timestamptz as text, true as since, false as before, case when t < '2026-10-25T01:00:00Z' then 0 else 1 end::bigint as hours from stdin order by t"
+  },
+  {
+    "name": "date-trunc-of-a-month-beside-a-date-whose-midnight-the-clocks-show-twice",
+    "input": [{"t": "2015-11-01T04:30:00Z", "d": "2015-11-01"}, {"t": "2015-11-01T05:30:00Z", "d": "2015-11-01"}, {"t": "2015-11-15T12:00:00Z", "d": "2015-11-01"}],
+    "zone": "America/Havana",
+    "sql": "select t, date_trunc('month', t) = '2015-11-01' as text, date_trunc('month', t) = d as date from stdin order by t",
+    "expect": "differs: D-054",
+    "duckdb": "select t, true as text, true as date from stdin order by t"
+  },
+  {
+    "name": "date-as-a-time-with-an-offset-where-the-clocks-go-back-a-minute-after-midnight",
+    "input": [{"t": "2006-10-29T03:00:30Z", "d": "2006-10-29"}, {"t": "2006-10-29T12:00:00Z", "d": "2006-10-29"}],
+    "zone": "America/Goose_Bay",
+    "sql": "select t, d::timestamptz as day, date_trunc('day', t) = '2006-10-29' as text from stdin order by t",
+    "expect": "differs: D-054",
+    "duckdb": "select t, '2006-10-29T03:00:00Z'::timestamptz as day, true as text from stdin order by t"
+  },
+  {
+    "name": "date-as-a-time-with-an-offset-of-a-day-that-starts-half-an-hour-after-midnight",
+    "input": [{"t": "1919-03-31T04:45:00Z", "d": "1919-03-31"}, {"t": "1919-03-31T12:00:00Z", "d": "1919-03-31"}],
+    "zone": "America/Montreal",
+    "sql": "select t, d::timestamptz as day, '1919-03-31'::timestamptz as text, t >= '1919-03-31' as since from stdin order by t",
+    "expect": "differs: D-054",
+    "duckdb": "select t, '1919-03-31T04:30:00Z'::timestamptz as day, '1919-03-31T04:30:00Z'::timestamptz as text, true as since from stdin order by t"
+  },
+  {
     "name": "lambda-parameter-and-column-in-select",
     "input": [{"id": 1, "x": {"k": "col"}, "s": [{"k": "a"}, {"k": "b"}]}, {"id": 2, "x": {"k": "col2"}, "s": [{"k": "c"}]}],
     "sql": "select id, list_transform(s, lambda x: x.k) as r from stdin order by id",

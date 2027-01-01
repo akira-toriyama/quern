@@ -65,6 +65,39 @@ func Unit(unit string, at int64, loc *time.Location) [5]int {
 	panic("clocks: no unit " + unit)
 }
 
+// DayStart returns the first instant at which the clocks of a zone show the day,
+// a number of days from 1970-01-01, or a later one. That is where the day starts,
+// and the instant that a date is as a TIMESTAMPTZ. A day that the clocks never
+// show gets the first instant of the next one that they do.
+//
+// The clocks come to a day either at a change or where they reach its midnight
+// with the offset that they have then. So that instant is the earliest of those
+// that show the day or a later one.
+func DayStart(days int64, loc *time.Location) int64 {
+	midnight := days * day
+	offset := func(at int64) int64 {
+		_, seconds := time.UnixMicro(at).In(loc).Zone()
+		return int64(seconds) * second
+	}
+	// No offset is as far as two days from UTC.
+	from, to := midnight-2*day, midnight+2*day
+	changes := Changes(loc, from, to)
+	var starts []int64
+	for _, at := range append([]int64{from}, changes...) {
+		if reached := midnight - offset(at); offset(reached) == offset(at) {
+			starts = append(starts, reached)
+		}
+	}
+	starts = append(starts, changes...)
+	first := to
+	for _, at := range starts {
+		if civilDay(at, loc) >= days {
+			first = min(first, at)
+		}
+	}
+	return first
+}
+
 // Changes returns the instants after from, up to to, at which the clocks of a
 // zone change their offset, in order. The caller does not write to them.
 func Changes(loc *time.Location, from, to int64) []int64 {

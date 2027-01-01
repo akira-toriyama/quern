@@ -20,7 +20,7 @@ var unitFuncs = []*Func{
 	{
 		Name:    "date_diff",
 		Usage:   "date_diff(unit, since, until)",
-		Summary: "how many times a unit starts between two times: with 'day', the number of midnights",
+		Summary: "how many times a unit starts after since, up to until, at the starts that date_trunc gives; a 'week' is 7 days",
 		Bind:    bindDateDiff("date_diff"),
 	},
 	{Name: "datediff", Bind: bindDateDiff("datediff")},
