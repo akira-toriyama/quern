@@ -355,11 +355,14 @@ func readsARow(n *node) bool {
 
 // readsTheRowBut is readsTheRow of a query inside an expression in q, where a
 // field of the column of an unnest of FROM of q that DuckDB is given as
-// unnest([]), also one below another, as elem.owner.owner, reads no column
-// (readsOnlyTheEmpty). DuckDB knows that it is NULL, and computes the query once,
-// as for one that reads no column. It does not so for the column itself or an
-// element of it, as elem[1] (measured with DuckDB 2.0.1, beside a list after IN
-// with a conversion that fails whose value is null in every row).
+// unnest([]), or of a column of nulls, also one below another, as
+// elem.owner.owner, and a place below such a field, as nc.owner[1], reads no
+// column (readsOnlyTheEmpty). DuckDB knows that it is NULL, and computes the
+// query once, as for one that reads no column. It does not so for the column
+// itself or an element of it, as elem[1] (measured with DuckDB 2.0.1, beside a
+// list after IN with a conversion that fails whose value is null in every row,
+// of both columns; seed 5 made such a case of a column of nulls, 10859 of
+// 100,000, which was to fix).
 func (q *query) readsTheRowBut(lq *listQuery) bool {
 	var reads func(n *node) bool
 	reads = func(n *node) bool {
@@ -375,7 +378,8 @@ func (q *query) readsTheRowBut(lq *listQuery) bool {
 }
 
 // readsOnlyTheEmpty reports that n is a field of the column of an unnest of FROM
-// of q that DuckDB is given as unnest([]), or a field of one.
+// of q that DuckDB is given as unnest([]), or of a column of nulls of the row, or
+// a field of one.
 func (q *query) readsOnlyTheEmpty(n *node) bool {
 	if !n.place || len(n.kids) != 1 || !strings.HasPrefix(n.form, "{0}.") {
 		return false
@@ -384,7 +388,9 @@ func (q *query) readsOnlyTheEmpty(n *node) bool {
 	if len(base.kids) > 0 {
 		return q.readsOnlyTheEmpty(base)
 	}
-	return slices.ContainsFunc(q.from, func(u *opened) bool { return u.emptyInDuckDB() && base.reads == u.column })
+	unnested := slices.ContainsFunc(q.from, func(u *opened) bool { return base.reads == u.column })
+	return !unnested && readsARow(base) && base.typ.kind == kNull ||
+		slices.ContainsFunc(q.from, func(u *opened) bool { return u.emptyInDuckDB() && base.reads == u.column })
 }
 
 // innerAskedBefore reports that a query in FROM or of WITH has a query inside an

@@ -86,6 +86,11 @@ func (c *Case) Failing() string {
 //   - D-038, only quern: the value of an IN is a constant, and so is an element
 //     after the conversion (inTheListWithItsValue). DuckDB takes the rest of the
 //     list out.
+//   - D-009, only quern: the query reads a place that no row has, which DuckDB
+//     is given as the word null, as unnest([]) or as NULLs (readsTheEmpty).
+//     DuckDB decides a condition on it before it reads a row, and computes less
+//     than quern, which reads the place in each row. With the SQL of quern,
+//     DuckDB stops too.
 //   - D-049, only DuckDB: the conversion is in a list after IN whose value is
 //     null in every row, in an aggregate or a key (inAFold). quern computes no
 //     element there. It comes before the rules of D-029, which look for an AND
@@ -153,6 +158,8 @@ func (c *Case) listedStop(quern bool) (diff, rule string) {
 	switch q := c.query; {
 	case quern && slices.Contains(forms, inTheListWithItsValue):
 		return "D-038", "inTheListWithItsValue"
+	case quern && c.query.computed().readsTheEmpty():
+		return "D-009", "readsTheEmpty"
 	case !quern && slices.Contains(forms, inAFold):
 		return "D-049", "inAFold"
 	case !quern && q.where != nil && strings.Contains(strings.ToLower(c.andText()), " and "):
@@ -285,6 +292,75 @@ func (q *query) readsTheColumn(n *node, u *opened) bool {
 		}
 	}
 	return slices.ContainsFunc(n.kids, func(kid *node) bool { return q.readsTheColumn(kid, u) })
+}
+
+// readsTheEmpty reports that the query, or a query in it, reads a place that no
+// row has: a key of an object without keys in any row, or an element of a list
+// without elements in any row, which DuckDB is given as the word null, or a
+// field or an element of the column of an unnest of such a place or such a
+// list, which DuckDB is given as unnest([]) or as NULLs (D-009). quern reads
+// such a place in each row, as DuckDB does with the SQL of quern: there the
+// value is a JSON, whose places DuckDB looks up in each row. The word null,
+// unnest([]) and the NULLs are values that DuckDB knows before it reads a row,
+// so it decides a condition on them without a row, and does not compute what
+// that condition leaves out: a query in FROM below it, or the other side of an
+// OR. DuckDB stops with the SQL of quern instead: no function, lambda or unnest
+// takes a JSON, and a comparison converts the JSON in each row. Measured with
+// DuckDB 2.0.1 on the 45 cases of seeds 1 and 2 (100,000 each) at which quern
+// alone stopped and that read such a place: DuckDB refused 35 of them, and
+// stopped at the conversion at which quern stopped in the other 10. So a stop of
+// quern alone is D-009 there. The rule does not ask where the place is, so it
+// also counts a stop that another form lets DuckDB leave out: of its 118 cases
+// of seeds 1 to 5, DuckDB stopped at 117 with the forms of D-009 alone taken
+// away, and ran 53646 of seed 4, whose place is in the select list alone, as
+// `date_part('era', c) is null` of a column of nulls in an OR of WHERE was `null
+// is null` for it (D-010). It refuses the SQL of quern there too.
+func (q *query) readsTheEmpty() bool {
+	for _, at := range append(q.allInner(), q) {
+		var empty []string
+		for _, u := range at.from {
+			if u.call.diff == "D-009" {
+				empty = append(empty, u.column)
+			}
+		}
+		found := false
+		at.own(func(n *node) bool {
+			found = found || inTheEmpty(n, empty)
+			return false
+		})
+		if found {
+			return true
+		}
+	}
+	return false
+}
+
+// inTheEmpty reports that n, or a node below it, is a place that no row has
+// (readsTheEmpty). empty are the columns of the unnests around n that DuckDB is
+// given as unnest([]) or as NULLs (D-009). A query inside an expression hides a
+// column of the row by its own name.
+func inTheEmpty(n *node, empty []string) bool {
+	switch {
+	case n == nil:
+		return false
+	case n.place && n.diff == "D-009" && n.duck == "null":
+		return true
+	case n.place && len(n.kids) == 1 && len(n.kids[0].kids) == 0 && n.kids[0].reads != "" && slices.Contains(empty, n.kids[0].reads):
+		return true
+	}
+	inner := empty
+	if lq := n.subquery; lq != nil {
+		inner = slices.DeleteFunc(slices.Clone(empty), func(c string) bool { return c == lq.column })
+		if lq.unnest.diff == "D-009" {
+			inner = append(inner, lq.column)
+		}
+	}
+	return slices.ContainsFunc(n.kids, func(kid *node) bool {
+		if n.subquery != nil && kid != n.subquery.unnest {
+			return inTheEmpty(kid, inner)
+		}
+		return inTheEmpty(kid, empty)
+	})
 }
 
 // twice reports that the select list and ORDER BY hold a conversion that fails
@@ -876,6 +952,9 @@ func (g *maker) query() *query {
 	}
 	q.distinct = g.stage >= 2 && chance(g.r, 0.08)
 	q.items = g.items(itemRules, true)
+	if len(q.items) == 0 {
+		q.items = []item{{star: true}}
+	}
 	if chance(g.r, 0.75) {
 		q.where, _ = g.condition()
 	}
@@ -923,9 +1002,9 @@ func (q *query) unsettled() bool {
 // aliases are names that no key has.
 var aliases = []string{"k", "x1", "Total", "out put", "from", "flag", "条件", "is_late"}
 
-// items makes the select list from the rules. An item can use the alias of one
-// before it. hide lets an alias be the name of a column, which ORDER BY then reads
-// as the alias.
+// items makes the select list from the rules, or none if no rule made an item.
+// An item can use the alias of one before it. hide lets an alias be the name of a
+// column, which ORDER BY then reads as the alias.
 func (g *maker) items(rules []rule[item], hide bool) []item {
 	names := g.r.Perm(len(aliases))
 	var items []item
@@ -938,7 +1017,8 @@ func (g *maker) items(rules []rule[item], hide bool) []item {
 		named := g.grouping && !it.star && asksAnAlias(it.expr, items, true)
 		if !it.star && (it.alias == "" && (chance(g.r, 0.5) || named) || it.expr.reads == "" && (it.expr.differs() || chance(g.r, 0.9))) {
 			it.alias = aliases[names[len(items)]]
-			if c := oneOf(g.r, g.cols); hide && chance(g.r, 0.08) && c.name != g.key && !twins(g.cols) && !slices.Contains(g.hidden, c.name) {
+			if c := oneOf(g.r, g.cols); hide && chance(g.r, 0.08) && c.name != g.key && !twins(g.cols) && !slices.Contains(g.hidden, c.name) &&
+				!slices.ContainsFunc(items, func(o item) bool { return !o.star && o.alias == "" && columnNamed(o.expr, c.name) }) {
 				it.alias = c.name
 				g.hidden = append(g.hidden, c.name)
 			} else if !it.expr.asks() && !it.expr.opened() {
@@ -950,12 +1030,24 @@ func (g *maker) items(rules []rule[item], hide bool) []item {
 			}
 			it.bare = chance(g.r, 0.1)
 		}
+		if !it.star && it.alias == "" && slices.ContainsFunc(g.hidden, func(c string) bool { return columnNamed(it.expr, c) }) {
+			continue
+		}
 		items = append(items, it)
 	}
-	if len(items) == 0 {
-		items = []item{{star: true}}
-	}
 	return items
+}
+
+// columnNamed reports that n is the column of this name, in any case, which is
+// also the name of the item that is n without an alias. An alias that has the
+// name of a column and an item that is the column do not stand side by side:
+// which of the two ORDER BY reads depends on their order and their spelling in
+// DuckDB 2.0.1. Of `e as steps, STEPS` and of `e as steps, Steps`, it reads the
+// column, and of `e as steps, steps` and of `STEPS, e as steps`, the alias
+// (measured). Seed 5 made such a case (59211) of 100,000, whose ORDER BY steps
+// the generator took for the alias.
+func columnNamed(n *node, column string) bool {
+	return len(n.kids) == 0 && !n.alias && n.reads != "" && strings.EqualFold(n.reads, column)
 }
 
 // itemRules are what a select list can hold.

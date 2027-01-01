@@ -61,8 +61,40 @@ func sameProblem(a, b Verdict) bool {
 // largest step first. Each is a case that New could have made.
 func smaller(c *Case) []*Case {
 	return slices.DeleteFunc(candidates(c), func(d *Case) bool {
-		return c.bad != nil && !d.query.has(c.bad) || d.query.unsettled()
+		return c.bad != nil && !d.query.has(c.bad) || d.query.unsettled() || d.query.foldsUnordered()
 	})
+}
+
+// foldsUnordered reports that q has an unnest in FROM and a list or a string_agg
+// without DISTINCT and without ORDER BY, which New does not make (modify): DuckDB
+// can make the rows of FROM in another order than quern, and such a case only
+// shows that order (D-007). A query inside an expression, over a list of the row,
+// is not asked.
+func (q *query) foldsUnordered() bool {
+	if len(q.from) == 0 {
+		return false
+	}
+	var unordered func(n *node) bool
+	unordered = func(n *node) bool {
+		switch {
+		case n == nil || n.subquery != nil:
+			return false
+		case n.folds && n.call != nil && (n.call.name == "list" || n.call.name == "string_agg"):
+			return !n.call.distinct && len(n.call.order) == 0
+		}
+		return slices.ContainsFunc(n.kids, unordered)
+	}
+	found := false
+	q.own(func(n *node) bool {
+		found = found || unordered(n)
+		return false
+	})
+	return found
+}
+
+// standsFor reports that the key o names the item by its alias or its number.
+func (it item) standsFor(o order) bool {
+	return !it.star && o.expr != o.value && o.value == it.expr
 }
 
 func (q *query) has(part *node) bool {
@@ -191,16 +223,32 @@ func changes(c *Case) []*Case {
 		}
 	}
 	for i, it := range q.items {
-		if len(q.items) > 1 && !c.numbered() {
+		// A key of ORDER BY that names the item by its alias or its number stands
+		// for its expression, which makes the form for DuckDB (D-013). Without
+		// the item, or with another alias, the key names something else: the
+		// column of the name, where the alias hid one, whose form DuckDB would
+		// not be given.
+		named := slices.ContainsFunc(q.order, func(o order) bool { return it.standsFor(o) })
+		byAlias := slices.ContainsFunc(q.order, func(o order) bool { return it.standsFor(o) && o.expr.form != itoa(i+1) })
+		if len(q.items) > 1 && !c.numbered() && !named {
 			try(func(q *query) {
 				q.items = slices.Delete(slices.Clone(q.items), i, i+1)
 				q.group = renumber(q.group, i)
 			})
 		}
 		replace := func(changed item) {
+			if named && (changed.star || !sortable(changed.expr)) || byAlias && changed.alias != it.alias {
+				return
+			}
 			try(func(q *query) {
 				q.items = slices.Clone(q.items)
 				q.items[i] = changed
+				q.order = slices.Clone(q.order)
+				for j, o := range q.order {
+					if it.standsFor(o) {
+						q.order[j].value = changed.expr
+					}
+				}
 			})
 		}
 		if it.star && len(it.exclude) > 0 {
