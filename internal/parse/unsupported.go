@@ -448,14 +448,11 @@ func (p *parser) followsValue(n int) bool {
 }
 
 // bothWaysAt reports that the token n ahead can start a value and can also go on
-// with the value in front of it: a mark of bothWays, the NOT of NOT NULL,
-// which is also NOT in front of NULL, as in `where not not null`, or a word
-// that goes on with a value and can also be a column without quotes, as BETWEEN
-// and ESCAPE are in `where not between` and `count(distinct escape)`.
+// with the value in front of it: a mark of bothWays, or the NOT of NOT NULL,
+// which is also NOT in front of NULL, as in `where not not null`.
 func (p *parser) bothWaysAt(n int) bool {
-	t, word := p.peekAt(n), strings.ToLower(p.peekAt(n).text)
-	return t.kind == tokOp && bothWays[t.text] || t.is("not") && p.peekAt(n+1).is("null") ||
-		t.kind == tokWord && isColumn(t) && (continuesExpr[word] || word == "escape")
+	t := p.peekAt(n)
+	return t.kind == tokOp && bothWays[t.text] || t.is("not") && p.peekAt(n+1).is("null")
 }
 
 // usedAsName reports that the word n tokens ahead, a keyword that can be no
@@ -546,9 +543,14 @@ func (p *parser) goesOn(n int) bool {
 			return false
 		}
 		return t.text == "." || t.text == "::" || t.text == ":" || t.text == `\` || isOperator(t.text[0])
-	case t.kind != tokWord || isColumn(t):
-		// A word that can be a column starts a value too (bothWaysAt).
+	case t.kind != tokWord:
 		return false
+	case isColumn(t):
+		// BETWEEN and ESCAPE can be a column too. Before what follows a value, they
+		// are one, as in `where not between` and `count(distinct escape)`, and
+		// before a value, they go on with the one in front of them, as in `order by
+		// at between 1 and 2`.
+		return (continuesExpr[word] || word == "escape") && !p.followsValue(n+1)
 	case word == "not":
 		after := p.peekAt(n + 1)
 		return after.kind == tokWord && notBefore[strings.ToLower(after.text)]

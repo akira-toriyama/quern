@@ -263,6 +263,15 @@
       }
     },
     {
+      "name": "keyword-before-between-which-a-value-follows",
+      "input": "keys",
+      "sql": "select id, where between 1 and 2 from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "WHERE is a keyword: a column with this name needs double quotes. After that, quern cannot read BETWEEN in this version: a >= 1 and a <= 5 is another way to write a between 1 and 5"
+      }
+    },
+    {
       "name": "keyword-after-the-last-comma",
       "input": "keys",
       "sql": "select id from stdin order by id, order",
