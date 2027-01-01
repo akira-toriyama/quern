@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/akira-toriyama/quern"
 	"github.com/akira-toriyama/quern/internal/fn"
+	"github.com/akira-toriyama/quern/test/clocks"
 	"github.com/akira-toriyama/quern/test/oracle"
 )
 
@@ -124,7 +126,7 @@ func sharedChanges(t *testing.T, db *oracle.DuckDB, zone string, changes []time.
 	return out
 }
 
-var clocks = []string{"00:00:00", "00:00:00.0005", "00:00:59.999999", "01:02:03.123456", "11:59:59.5", "12:00:00", "23:59:59.999499", "23:59:59.9995", "23:59:59.999999", "24:00:00"}
+var timesOfDay = []string{"00:00:00", "00:00:00.0005", "00:00:59.999999", "01:02:03.123456", "11:59:59.5", "12:00:00", "23:59:59.999499", "23:59:59.9995", "23:59:59.999999", "24:00:00"}
 
 // comparer runs expressions in quern and in DuckDB, in one time zone.
 type comparer struct {
@@ -132,22 +134,59 @@ type comparer struct {
 	zone string
 }
 
-// laterStart is the listed difference by which date_trunc of a TIMESTAMPTZ to the
-// hour is never after the time, where DuckDB's start is.
-const laterStart = "D-054"
+// ownStarts is the listed difference by which quern gives the start of a unit and
+// counts the starts in its own way.
+const ownStarts = "D-054"
+
+// rule holds a call of date_trunc or of date_diff to ownStarts: date_trunc gives
+// the first instant of the unit, and date_diff counts those. DuckDB is no
+// reference for that, so the package clocks is: in every row whose times are
+// finite, quern gives what the rule says, and where it does, the call may differ
+// from DuckDB.
+type rule struct {
+	// unit is the unit, as the package clocks names it.
+	unit string
+	// naive: the times are a DATE or a TIMESTAMP, which no zone reads.
+	naive bool
+	// times are the expressions that give the times of the call in microseconds:
+	// one for date_trunc, and two for date_diff.
+	times []int
+	// start is the expression that gives the result of date_trunc in microseconds.
+	// It may differ from DuckDB as the call does.
+	start int
+}
+
+// ruledUnits are the units of ownStarts, as the package clocks names them. Four of
+// them are a day to date_trunc and to date_diff.
+var ruledUnits = map[string]string{
+	"minute": "minute", "hour": "hour", "day": "day", "dow": "day", "isodow": "day", "doy": "day", "julian": "day", "week": "week",
+	"yearweek": "yearweek", "isoyear": "isoyear", "month": "month", "quarter": "quarter", "year": "year", "decade": "decade",
+	"century": "century", "millennium": "millennium", "era": "era",
+}
+
+// ruleOf returns the unit of ownStarts for a call with a unit and times of a
+// type. Without a zone, the rule gives what DuckDB gives, but for the units that
+// DuckDB cuts towards the year 1 before it: date_diff also counts the quarters so.
+func ruleOf(unit string, naive, diff bool) (string, bool) {
+	switch {
+	case !naive:
+		name, ok := ruledUnits[unit]
+		return name, ok
+	case unit == "decade", unit == "century", unit == "millennium", unit == "quarter" && diff:
+		return unit, true
+	}
+	return "", false
+}
 
 // compare runs each expression as a text for every row, which is an object of
 // JSON. It returns how many texts it compared. An error in one row stops them all.
 func (c comparer) compare(t *testing.T, rows, exprs []string) int {
 	t.Helper()
-	return c.compareLater(t, rows, exprs, nil)
+	return c.compareRuled(t, rows, exprs, nil)
 }
 
-// compareLater is compare, in which the expression i of later may differ from
-// DuckDB in a row where the expression later[i], which says whether DuckDB's start
-// is after the time, is true in DuckDB and false in quern (laterStart). So may
-// later[i] itself there.
-func (c comparer) compareLater(t *testing.T, rows, exprs []string, later map[int]int) int {
+// compareRuled is compare, in which the expression i has the rule rules[i].
+func (c comparer) compareRuled(t *testing.T, rows, exprs []string, rules map[int]rule) int {
 	t.Helper()
 	cols := make([]string, len(exprs))
 	for i, e := range exprs {
@@ -181,42 +220,110 @@ func (c comparer) compareLater(t *testing.T, rows, exprs []string, later map[int
 	if len(got) != len(rows) || len(duck.Rows) != len(rows) {
 		t.Fatalf("quern gives %d rows and DuckDB %d, want %d", len(got), len(duck.Rows), len(rows))
 	}
-	check := map[int]int{}
-	for i, k := range later {
-		check[i], check[k] = k, k
-	}
-	// startsAfter reports whether DuckDB's start in the row is after the time, and
-	// quern's is not.
-	startsAfter := func(row int, k int) bool {
-		var duckSays *string
-		if err := json.Unmarshal(duck.Rows[row][k], &duckSays); err != nil {
-			t.Fatalf("%s: %v", duck.Rows[row][k], err)
+
+	// owner has the call that an expression may differ with: itself, or the call
+	// whose start it gives.
+	owner := map[int]int{}
+	for i, r := range rules {
+		owner[i] = i
+		if len(r.times) == 1 {
+			owner[r.start] = i
 		}
-		return shown(duckSays) == "true" && shown(got[row][fmt.Sprintf("c%d", k)]) == "false"
 	}
-	wrong, listed := make([]int, len(exprs)), 0
+	wrong, listed := make([]int, len(exprs)), map[string]int{}
+	fail := func(j int, format string, args ...any) {
+		t.Helper()
+		// The first few of each expression say enough.
+		if wrong[j]++; wrong[j] <= 3 {
+			t.Errorf(format, args...)
+		}
+	}
+	known := map[int]map[[5]int]int64{}
 	for i, row := range duck.Rows {
+		cell := func(j int) *string { return got[i][fmt.Sprintf("c%d", j)] }
+		// follows has the calls of the row in which quern gives what the rule says.
+		follows := map[int]bool{}
+		for j, r := range rules {
+			in := loc
+			if r.naive {
+				in = time.UTC
+			}
+			times := make([]int64, len(r.times))
+			finite := true
+			for k, e := range r.times {
+				n, err := strconv.ParseInt(shown(cell(e)), 10, 64)
+				times[k], finite = n, finite && err == nil
+			}
+			if !finite {
+				continue
+			}
+			if known[j] == nil {
+				known[j] = map[[5]int]int64{}
+			}
+			if problem := r.broken(shown(cell(j)), shown(cell(r.start)), times, in, known[j]); problem != "" {
+				fail(j, "%s of %s: quern %s, which %s (%s)", exprs[j], rows[i], shown(cell(j)), problem, ownStarts)
+				continue
+			}
+			follows[j] = true
+		}
 		for j, cell := range row {
 			var want *string
 			if err := json.Unmarshal(cell, &want); err != nil {
 				t.Fatalf("%s: %v", cell, err)
 			}
 			if have := got[i][fmt.Sprintf("c%d", j)]; shown(have) != shown(want) {
-				if k, ok := check[j]; ok && startsAfter(i, k) {
-					listed++
+				if k, ok := owner[j]; ok && follows[k] {
+					listed[exprs[k][:strings.Index(exprs[k], ",")]+")"]++
 					continue
 				}
-				// The first few of each expression say enough.
-				if wrong[j]++; wrong[j] <= 3 {
-					t.Errorf("%s of %s: quern %s, DuckDB %s", exprs[j], rows[i], shown(have), shown(want))
-				}
+				fail(j, "%s of %s: quern %s, DuckDB %s", exprs[j], rows[i], shown(have), shown(want))
 			}
 		}
 	}
-	if listed > 0 {
-		t.Logf("%s: %d texts differ from DuckDB, whose start is after the time (%s)", c.zone, listed, laterStart)
+	if len(listed) > 0 {
+		var calls []string
+		for call, n := range listed {
+			calls = append(calls, fmt.Sprintf("%s %d", call, n))
+		}
+		slices.Sort(calls)
+		t.Logf("%s: texts that differ from DuckDB, where quern gives the first instant of the unit, or counts those (%s): %s", c.zone, ownStarts, strings.Join(calls, ", "))
 	}
 	return len(rows) * len(exprs)
+}
+
+// broken says how a result of quern breaks the rule, and "" if it does not. The
+// result is the text of the call, and for date_trunc also the start in
+// microseconds. known has the start of each unit that the rows before had.
+func (r rule) broken(result, micros string, times []int64, loc *time.Location, known map[[5]int]int64) string {
+	if len(times) == 2 {
+		if want := strconv.FormatInt(clocks.Diff(r.unit, times[0], times[1], loc), 10); result != want {
+			return "is not the " + want + " starts between the two"
+		}
+		return ""
+	}
+	in := clocks.Unit(r.unit, times[0], loc)
+	if r.unit == "era" && in == clocks.Unit("era", -1<<62, loc) {
+		// The era before the year 1 has no first instant.
+		if result != "-infinity" {
+			return "is not -infinity"
+		}
+		return ""
+	}
+	start, err := strconv.ParseInt(micros, 10, 64)
+	switch other, ok := known[in]; {
+	case err != nil:
+		return "is no instant"
+	case start > times[0]:
+		return "is after the time"
+	case clocks.Unit(r.unit, start, loc) != in:
+		return "is in another " + r.unit
+	case clocks.Unit(r.unit, start-1, loc) == in:
+		return "is not the first instant of the " + r.unit
+	case ok && other != start:
+		return "is not the start that another time of the " + r.unit + " has"
+	}
+	known[in] = start
+	return ""
 }
 
 func shown(s *string) string {
@@ -237,11 +344,11 @@ func TestDateTime(t *testing.T) {
 	ran := 0
 	t.Run("time", func(t *testing.T) {
 		var rows, exprs []string
-		for i, a := range clocks {
-			for _, b := range clocks {
+		for i, a := range timesOfDay {
+			for _, b := range timesOfDay {
 				rows = append(rows, fmt.Sprintf(`{"t":%q,"u":%q}`, a, b))
 			}
-			rows = append(rows, fmt.Sprintf(`{"t":%q,"u":%q}`, a, clocks[(i+1)%len(clocks)]))
+			rows = append(rows, fmt.Sprintf(`{"t":%q,"u":%q}`, a, timesOfDay[(i+1)%len(timesOfDay)]))
 		}
 		for _, unit := range [...]string{"hour", "minute", "second", "millisecond", "microsecond", "epoch"} {
 			exprs = append(exprs, "date_part('"+unit+"', t::time)", unit+"(t::time)", "date_diff('"+unit+"', t::time, u::time)")
@@ -282,8 +389,10 @@ func TestDateTime(t *testing.T) {
 			}
 		}
 
-		var exprs []string
-		later := map[int]int{}
+		// The times in microseconds, for the rules.
+		exprs := []string{"epoch_us(" + at + ")", "epoch_us(" + local + ")", "epoch_us(" + day + ")"}
+		micros := map[string]int{at: 0, local: 1, day: 2}
+		rules := map[int]rule{}
 		for _, unit := range dateTimeUnits {
 			for _, x := range [...]string{at, local, day} {
 				zone := strings.HasPrefix(unit, "timezone")
@@ -292,10 +401,10 @@ func TestDateTime(t *testing.T) {
 				}
 				if !zone && (unit != "era" || x == at) {
 					exprs = append(exprs, fmt.Sprintf("date_trunc('%s', %s)", unit, x))
-				}
-				if unit == "hour" && x == at {
-					later[len(exprs)-1] = len(exprs)
-					exprs = append(exprs, fmt.Sprintf("date_trunc('%s', %s) > %s", unit, x, x))
+					if name, ok := ruleOf(unit, x != at, false); ok {
+						rules[len(exprs)-1] = rule{unit: name, naive: x != at, times: []int{micros[x]}, start: len(exprs)}
+						exprs = append(exprs, fmt.Sprintf("epoch_us(date_trunc('%s', %s))", unit, x))
+					}
 				}
 			}
 		}
@@ -311,20 +420,40 @@ func TestDateTime(t *testing.T) {
 				exprs = append(exprs, fmt.Sprintf("strftime('%%c.%%f %%z [%%Z]', %s)", x))
 			}
 		}
-		t.Run(zone+"/one", func(t *testing.T) { ran += c.compareLater(t, rows, exprs, later) })
+		t.Run(zone+"/one", func(t *testing.T) { ran += c.compareRuled(t, rows, exprs, rules) })
 
-		exprs = nil
+		// The two times in microseconds, for the rules: as they are, and as the
+		// TIMESTAMPTZ that date_diff makes of each beside a TIMESTAMPTZ.
 		second := strings.NewReplacer("(t", "(u")
+		exprs, micros, rules = nil, map[string]int{}, map[int]rule{}
+		for _, x := range [...]string{at, local, day} {
+			for _, e := range [...]string{x, second.Replace(x), "(" + x + ")::timestamptz", "(" + second.Replace(x) + ")::timestamptz"} {
+				micros[e] = len(exprs)
+				exprs = append(exprs, "epoch_us("+e+")")
+			}
+		}
+		diff := func(unit, from, to string) {
+			exprs = append(exprs, fmt.Sprintf("date_diff('%s', %s, %s)", unit, from, to))
+			naive := from != at && to != second.Replace(at)
+			if name, ok := ruleOf(unit, naive, true); ok {
+				if !naive {
+					from, to = "("+from+")::timestamptz", "("+to+")::timestamptz"
+				}
+				rules[len(exprs)-1] = rule{unit: name, naive: naive, times: []int{micros[from], micros[to]}}
+			}
+		}
 		for _, unit := range dateTimeUnits {
 			for _, x := range [...]string{at, local, day} {
 				if strings.HasPrefix(unit, "timezone") || unit == "era" && x != at {
 					continue
 				}
-				exprs = append(exprs, fmt.Sprintf("date_diff('%s', %s, %s)", unit, x, second.Replace(x)))
+				diff(unit, x, second.Replace(x))
 			}
 		}
-		exprs = append(exprs, "date_diff('hour', "+day+", "+second.Replace(at)+")", "date_diff('day', "+local+", "+second.Replace(at)+")", "date_diff('day', "+local+", "+second.Replace(day)+")")
-		t.Run(zone+"/two", func(t *testing.T) { ran += c.compare(t, pairs, exprs) })
+		diff("hour", day, second.Replace(at))
+		diff("day", local, second.Replace(at))
+		diff("day", local, second.Replace(day))
+		t.Run(zone+"/two", func(t *testing.T) { ran += c.compareRuled(t, pairs, exprs, rules) })
 	}
 	t.Logf("parity: ran %d calculations with times", ran)
 }

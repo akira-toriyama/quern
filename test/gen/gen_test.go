@@ -127,7 +127,7 @@ func TestNew_MakesEveryForm(t *testing.T) {
 		}
 	}
 	want := slices.Concat(forms, groups, unnests, opensForms, subqueries, lambdas, picks, []string{
-		"D-005", "D-009", "D-010", "D-013", "D-015", "D-020", "D-021", "D-022", "D-023", "D-035", "D-042", "D-044", "D-045", "D-046", "D-047",
+		"D-005", "D-009", "D-010", "D-013", "D-015", "D-020", "D-021", "D-022", "D-023", "D-035", "D-042", "D-044", "D-045", "D-046", "D-047", "D-054",
 		"column-not-found", "function-not-found", "type-mismatch", "zero-index", "sql-syntax",
 		"shape 0", "shape 1", "shape 2",
 		"fails: a constant", "fails: " + inTheListWithItsValue, "fails: beside a column of nulls",

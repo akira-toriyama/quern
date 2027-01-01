@@ -239,10 +239,17 @@
     "expect": "same"
   },
   {
-    "name": "date-trunc-of-a-day-whose-midnight-the-clocks-show-twice",
-    "input": [{"t": "2026-10-25T00:30:00Z"}, {"t": "2026-10-25T01:30:00Z"}, {"t": "2026-10-25T12:00:00Z"}],
-    "zone": "Atlantic/Azores",
-    "sql": "select t, date_trunc('day', t) as d, date_trunc('week', t) as w from stdin order by t",
+    "name": "date-trunc-of-a-day-that-starts-at-a-change-of-the-clocks",
+    "input": [{"t": "2026-04-23T21:30:00Z"}, {"t": "2026-04-23T22:30:00Z"}, {"t": "2026-04-24T12:00:00Z"}],
+    "zone": "Africa/Cairo",
+    "sql": "select t, date_trunc('day', t) as d, date_trunc('week', t) as w, date_trunc('month', t) as m from stdin order by t",
+    "expect": "same"
+  },
+  {
+    "name": "date-diff-over-a-day-that-the-clocks-never-show",
+    "input": [{"a": "2011-12-28T12:00:00Z", "b": "2012-01-02T12:00:00Z"}, {"a": "2011-12-30T09:00:00Z", "b": "2011-12-30T11:00:00Z"}],
+    "zone": "Pacific/Apia",
+    "sql": "select a, date_diff('day', a, b) as days, date_diff('hour', a, b) as hours from stdin order by a",
     "expect": "same"
   }
 ]

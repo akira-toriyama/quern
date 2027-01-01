@@ -341,9 +341,12 @@ Decided on 2026-12-18, and confirmed on 2026-12-22 by [measuring DuckDB 2.0.1](d
 - `date_trunc`, `date_diff`, `strftime` and the functions for a part of a time calculate with a `TIMESTAMPTZ` in this
   time zone, and with a `DATE` or a `TIMESTAMP` as written. A query that uses the time zone in this way has the line
   `time zone:` too. `strftime` with the format first is an error for a `TIMESTAMPTZ`, which DuckDB writes in UTC
-  ([D-053](duckdb-differences.md#d-053-strftime-with-the-format-first-is-an-error-for-a-timestamptz)), and
-  `date_trunc` to the hour never gives a start after the time
-  ([D-054](duckdb-differences.md#d-054-date_trunc-to-the-hour-is-never-after-the-time)).
+  ([D-053](duckdb-differences.md#d-053-strftime-with-the-format-first-is-an-error-for-a-timestamptz)).
+- **`date_trunc` gives the first instant of the unit, and `date_diff` counts those starts** (2026-12-31,
+  [D-054](duckdb-differences.md#d-054-date_trunc-gives-the-first-instant-of-the-unit-and-date_diff-counts-those)). A
+  start is never after the time, and every time of a unit has the same one, in every time zone and for every unit: a
+  day starts at the first instant at which the clocks show it, and an hour that the clocks show twice is two hours.
+  DuckDB gives another start where the clocks change in the unit or at its start, and before the year 1.
 - A name in `TZ` that quern does not know is a `usage` error. DuckDB 2.0.1 then uses the time zone of the machine and
   says nothing (measured on 2026-12-24).
 - A computed `TIMESTAMPTZ` is printed in RFC 3339 with the offset of this time zone. A computed `TIMESTAMP` has no

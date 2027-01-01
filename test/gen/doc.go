@@ -86,6 +86,16 @@
 //     adds them in, on which the last digit of a sum of DOUBLEs depends. Of a
 //     DOUBLE with FILTER alone, DuckDB's avg is that of quern: a value that reads
 //     no column counts once for each row, which the sum with FILTER does not.
+//   - D-054: `date_trunc('era', t)` of a TIMESTAMPTZ is DuckDB's start and a year,
+//     which is the first instant of the year 1. The other starts of D-054, and its
+//     counts of date_diff, have no second form: they leave DuckDB around a change of
+//     the clocks and before the year 1, where no time of the generator is in
+//     Asia/Tokyo, in UTC and in America/New_York. The start of the era is the one
+//     time before these zones had the clocks of today, so no date_diff counts the
+//     hours or the minutes from it or to it: the count over the change from the
+//     time of the sun is one off DuckDB's. In a zone whose clocks change by a part
+//     of an hour, such as Australia/Lord_Howe, date_diff by the hour over such a
+//     change is one more than in DuckDB, and the report has it as "to fix".
 //
 // D-006, D-008 and D-027 are about how a value is printed, and package compare
 // knows them.

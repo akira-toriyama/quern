@@ -2449,6 +2449,91 @@
     "duckdb": "select '2026-10-25T00:00:00Z'::timestamptz as h from stdin"
   },
   {
+    "name": "date-trunc-of-a-day-whose-midnight-the-clocks-show-twice",
+    "input": [{"t": "2026-10-25T00:30:00Z"}, {"t": "2026-10-25T01:30:00Z"}, {"t": "2026-10-25T12:00:00Z"}],
+    "zone": "Atlantic/Azores",
+    "sql": "select t, date_trunc('day', t) as d, date_trunc('week', t) as w from stdin order by t",
+    "expect": "differs: D-054",
+    "duckdb": "select t, '2026-10-25T00:00:00Z'::timestamptz as d, date_trunc('week', t) as w from stdin order by t"
+  },
+  {
+    "name": "date-trunc-of-a-month-whose-first-midnight-the-clocks-show-twice",
+    "input": [{"t": "2015-11-01T04:30:00Z"}, {"t": "2015-11-15T12:00:00Z"}],
+    "zone": "America/Havana",
+    "sql": "select t, date_trunc('month', t) as m from stdin order by t",
+    "expect": "differs: D-054",
+    "duckdb": "select t, '2015-11-01T04:00:00Z'::timestamptz as m from stdin order by t"
+  },
+  {
+    "name": "date-trunc-of-a-day-that-starts-half-an-hour-after-midnight",
+    "input": [{"t": "1919-03-31T04:45:00Z"}, {"t": "1919-03-31T12:00:00Z"}],
+    "zone": "America/Montreal",
+    "sql": "select t, date_trunc('hour', t) as h, date_trunc('day', t) as d from stdin order by t",
+    "expect": "differs: D-054",
+    "duckdb": "select t, case when t < '1919-03-31T05:00:00Z' then '1919-03-31T04:30:00Z'::timestamptz else date_trunc('hour', t) end as h, '1919-03-31T04:30:00Z'::timestamptz as d from stdin order by t"
+  },
+  {
+    "name": "date-trunc-in-the-second-of-two-half-hours",
+    "input": [{"t": "2026-04-04T14:45:00Z"}, {"t": "2026-04-04T15:15:00Z"}, {"t": "2026-04-04T15:45:00Z"}],
+    "zone": "Australia/Lord_Howe",
+    "sql": "select t, date_trunc('hour', t) as h from stdin order by t",
+    "expect": "differs: D-054",
+    "duckdb": "select t, case when t = '2026-04-04T15:15:00Z' then '2026-04-04T15:00:00Z'::timestamptz else date_trunc('hour', t) end as h from stdin order by t"
+  },
+  {
+    "name": "date-trunc-of-a-century-in-a-year-that-starts-an-hour-after-midnight",
+    "input": [{"t": "1990-06-15T12:00:00Z"}, {"t": "1995-06-15T12:00:00Z"}],
+    "zone": "America/Lima",
+    "sql": "select t, date_trunc('year', t) as y, date_trunc('century', t) as c from stdin order by t",
+    "expect": "differs: D-054",
+    "duckdb": "select t, date_trunc('year', t) as y, '1900-01-01T05:08:36Z'::timestamptz as c from stdin order by t"
+  },
+  {
+    "name": "date-diff-of-hours-between-two-hours-that-the-clocks-show-alike",
+    "input": [{"a": "2026-11-01T04:30:00Z", "b": "2026-11-01T05:30:00Z"}, {"a": "2026-11-01T05:30:00Z", "b": "2026-11-01T06:30:00Z"}],
+    "zone": "America/New_York",
+    "sql": "select a, date_diff('hour', a, b) as hours, date_diff('minute', a, b) as minutes from stdin order by a",
+    "expect": "differs: D-054",
+    "duckdb": "select a, 1::bigint as hours, date_diff('minute', a, b) as minutes from stdin order by a"
+  },
+  {
+    "name": "date-diff-of-days-after-a-day-that-starts-an-hour-after-midnight",
+    "input": [{"a": "2026-04-23T12:00:00Z", "b": "2026-04-24T12:00:00Z", "c": "2026-04-25T12:00:00Z", "d": "2026-05-01T12:00:00Z"}],
+    "zone": "Africa/Cairo",
+    "sql": "select date_diff('day', a, b) as ab, date_diff('day', b, c) as bc, date_diff('day', a, c) as ac, date_diff('week', b, d) as weeks from stdin",
+    "expect": "differs: D-054",
+    "duckdb": "select 1::bigint as ab, 1::bigint as bc, 2::bigint as ac, 1::bigint as weeks from stdin"
+  },
+  {
+    "name": "date-diff-of-hours-over-changes-by-half-an-hour",
+    "input": [{"a": "2026-01-01T00:00:00Z", "b": "2027-01-01T00:00:00Z"}],
+    "zone": "Australia/Lord_Howe",
+    "sql": "select date_diff('hour', a, b) as hours, date_diff('day', a, b) as days from stdin",
+    "expect": "differs: D-054",
+    "duckdb": "select 8761::bigint as hours, date_diff('day', a, b) as days from stdin"
+  },
+  {
+    "name": "date-trunc-of-a-decade-before-the-year-1",
+    "input": [{"t": "0044-03-15 (BC)"}, {"t": "0011-07-01 (BC)"}, {"t": "0005-06-01"}],
+    "sql": "select t, date_trunc('decade', t::date) as d, date_trunc('decade', t::date::timestamptz) as z, date_trunc('century', t::date) as c from stdin order by t",
+    "expect": "differs: D-054",
+    "duckdb": "select t, case t when '0044-03-15 (BC)' then '0051-01-01 (BC)' when '0011-07-01 (BC)' then '0011-01-01 (BC)' else '0001-01-01 (BC)' end::timestamp as d, case t when '0044-03-15 (BC)' then '0051-01-01 (BC)' when '0011-07-01 (BC)' then '0011-01-01 (BC)' else '0001-01-01 (BC)' end::timestamp::timestamptz as z, case when t = '0005-06-01' then '0001-01-01 (BC)' else '0101-01-01 (BC)' end::timestamp as c from stdin order by t"
+  },
+  {
+    "name": "date-diff-of-decades-before-the-year-1",
+    "input": [{"a": "0044-03-15 (BC)", "b": "0005-06-01"}],
+    "sql": "select date_diff('decade', a::date, b::date) as d, date_diff('decade', a::date::timestamptz, b::date::timestamptz) as z, date_diff('year', a::date, b::date) as y from stdin",
+    "expect": "differs: D-054",
+    "duckdb": "select 5::bigint as d, 5::bigint as z, date_diff('year', a::date, b::date) as y from stdin"
+  },
+  {
+    "name": "date-trunc-to-the-era",
+    "input": [{"t": "2026-03-04T05:06:07Z"}, {"t": "0044-03-15 (BC) 06:00:00+00"}],
+    "sql": "select date_trunc('era', t::timestamptz) as e from stdin order by e",
+    "expect": "differs: D-054",
+    "duckdb": "select case when t::timestamptz < '0001-01-01' then '-infinity' else '0001-01-01' end::timestamptz as e from stdin order by e"
+  },
+  {
     "name": "lambda-parameter-and-column-in-select",
     "input": [{"id": 1, "x": {"k": "col"}, "s": [{"k": "a"}, {"k": "b"}]}, {"id": 2, "x": {"k": "col2"}, "s": [{"k": "c"}]}],
     "sql": "select id, list_transform(s, lambda x: x.k) as r from stdin order by id",
