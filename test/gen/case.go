@@ -947,6 +947,9 @@ func (g *maker) query() *query {
 	}
 	q.distinct = g.stage >= 2 && chance(g.r, 0.08)
 	q.items = g.items(itemRules, true)
+	if len(q.items) == 0 {
+		q.items = []item{{star: true}}
+	}
 	if chance(g.r, 0.75) {
 		q.where, _ = g.condition()
 	}
@@ -994,9 +997,9 @@ func (q *query) unsettled() bool {
 // aliases are names that no key has.
 var aliases = []string{"k", "x1", "Total", "out put", "from", "flag", "条件", "is_late"}
 
-// items makes the select list from the rules. An item can use the alias of one
-// before it. hide lets an alias be the name of a column, which ORDER BY then reads
-// as the alias.
+// items makes the select list from the rules, or none if no rule made an item.
+// An item can use the alias of one before it. hide lets an alias be the name of a
+// column, which ORDER BY then reads as the alias.
 func (g *maker) items(rules []rule[item], hide bool) []item {
 	names := g.r.Perm(len(aliases))
 	var items []item
@@ -1022,9 +1025,6 @@ func (g *maker) items(rules []rule[item], hide bool) []item {
 			it.bare = chance(g.r, 0.1)
 		}
 		items = append(items, it)
-	}
-	if len(items) == 0 {
-		items = []item{{star: true}}
 	}
 	return items
 }

@@ -541,6 +541,11 @@
 //     for DuckDB alone has a lambda (D-009, D-013 and D-035), and the alias of an
 //     item. DuckDB refuses the first as it refuses D-056, where the SQL of quern
 //     has no such aggregate.
+//   - In the list of `= any(…)`, an aggregate with a lambda or a list
+//     comprehension in it in the body of another one (D-056). DuckDB reads the
+//     list as a query, and there it does not stop with the internal error of
+//     D-056: it refuses some such queries with "column … must appear in the GROUP
+//     BY clause", and runs others.
 //   - The list of `= any(…)` with a lambda whose body reads a key of GROUP BY
 //     that holds a lambda that gives its element the same name, as
 //     `-1 = any(list_filter(l, lambda x: [x.a for x in m] is not null))` beside

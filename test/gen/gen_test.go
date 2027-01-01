@@ -985,6 +985,56 @@ func TestNew_NoAnyOfAnAggregateOfNoColumn(t *testing.T) {
 	}
 }
 
+// The list of `= any(…)` holds no aggregate with a lambda or a list comprehension
+// in it in the body of another one (D-056), which DuckDB refuses there with
+// "column … must appear in the GROUP BY clause". Without foldsAPickInAPick, seed
+// 11 makes such a case (10684) of 100,000: `'web' =
+// any(list_transform(arg_max(list_filter(size.owner, lambda x: …), …), lambda x:
+// arg_max(list_filter(size.owner, lambda x: coalesce(x.owner[1], …) …), …) is
+// null …))`.
+func TestNew_NoAnyOfAFoldOfAPickInAPick(t *testing.T) {
+	asked := 0
+	for i := range 100000 {
+		c := New(11, i)
+		c.query.each(func(n *node) bool {
+			if at := strings.Index(n.form, "= any({"); at >= 0 {
+				asked++
+				if n.kids[n.form[at+7]-'0'].foldsAPickInAPick() {
+					t.Fatalf("case %d: %s", i, c.SQL())
+				}
+			}
+			return true
+		})
+	}
+	if asked == 0 {
+		t.Fatal("no case has = any(…)")
+	}
+}
+
+// A query with groups has no * in its select list, which reads the columns
+// outside the groups. Without the check, seed 20270105 makes such a case (98686)
+// of 100,000, whose rules of the select list made no item: `select
+// unnest(done.owner) as elem_k, * from stdin group by unnest(done.owner),
+// done.owner`.
+func TestNew_NoStarWithGroups(t *testing.T) {
+	grouped := 0
+	for i := range 100000 {
+		c := New(20270105, i)
+		for _, q := range append(c.query.allInner(), c.query) {
+			if !q.grouped || q.groupAll {
+				continue
+			}
+			grouped++
+			if slices.ContainsFunc(q.items, func(it item) bool { return it.star }) {
+				t.Fatalf("case %d: %s", i, c.SQL())
+			}
+		}
+	}
+	if grouped == 0 {
+		t.Fatal("no case has groups")
+	}
+}
+
 // No HAVING beside GROUP BY ALL holds a `= any(…)` whose list reads a column
 // outside an aggregate, which DuckDB refuses. Without the check, seed 99 makes such
 // a case (66446) of 100,000: `select string_agg(to_timestamp(1e9)) is_late from

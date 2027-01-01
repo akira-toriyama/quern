@@ -501,6 +501,12 @@ func (g *maker) grouped(q *query) {
 	} else {
 		q.items = g.items(groupedItemRules, false)
 	}
+	if len(q.items) == 0 {
+		// Not *, which would read the columns outside the groups, at which both
+		// stop: seed 20270105 made `select unnest(done.owner) as elem_k, * from
+		// stdin group by unnest(done.owner), done.owner` (98686) of 100,000.
+		q.items = []item{{expr: leaf(scalar(kInt), "1")}}
+	}
 	if !plain && len(g.keys) == 0 && !opens && !slices.ContainsFunc(q.items, func(it item) bool { return !it.star && it.expr.aggregated() }) {
 		// The name of a column without an alias is its SQL, which differs in the
 		// form for DuckDB.
