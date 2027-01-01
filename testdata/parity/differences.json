@@ -487,7 +487,7 @@
   {
     "name": "path-with-a-star-of-a-null-in-the-query-beside-a-text",
     "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
-    "sql": "select id, coalesce(json_type(null, '$.*'), 'x') as t, json_extract_string(null, '$.*') = 'x' as x from stdin",
+    "sql": "select id, coalesce(json_type(null, '$.*'), 'x') as t, json_extract_string(null, '$.*') = 'x' as x, json_extract_string(closed[1], '$.*') = 'x' as y from stdin",
     "expect": "same"
   },
   {
