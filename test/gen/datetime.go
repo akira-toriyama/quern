@@ -196,25 +196,50 @@ func nullInside(n *node) bool {
 }
 
 // ofTime is n, a call of a function of a time, with values that it may have. If
-// null says that its time is null in every row, quern gives NULL, and DuckDB
-// cannot choose among the forms of the function (D-010). Then n is NULL in both,
-// and has no values: a list after IN that mixes their types stops DuckDB.
+// null says that its time is null in every row, the call is NULL in quern, and
+// DuckDB cannot choose among the forms of the function, or refuses a time that it
+// has as a VARCHAR (D-010). The NULL has the type of n, which every form gives, so
+// DuckDB gets a NULL of that type in its place. It has no values: a list after IN
+// that mixes their types stops DuckDB.
 func ofTime(n *node, values []value, null bool) operand {
 	if !null {
 		return operand{node: n, values: values}
 	}
-	n.typ = scalar(kNull)
-	return operand{node: n.inDuckDB("D-010", nullOf(n))}
+	return operand{node: n.inDuckDB("D-010", nullOf(n, nullTypes[n.typ.kind]))}
 }
 
-// nullOf is the form for DuckDB of a NULL in the place of n. Of an aggregate, it
-// is one, without which a query that has no GROUP BY would have a row for each row
-// of the input.
-func nullOf(n *node) string {
-	if n.aggregated() {
-		return "max(null)"
+// nullTypes are the names in DuckDB of the types that a function of a time gives.
+var nullTypes = map[kind]string{kInt: "bigint", kDouble: "double", kDate: "date", kStamp: "timestamp", kText: "varchar"}
+
+// untyped is n, a call of a function of a time that is null in every row, whose
+// forms give two types: date_trunc is a TIMESTAMPTZ of a TIMESTAMPTZ and a
+// TIMESTAMP of any other. The call is a NULL of no type in quern, and DuckDB gets
+// the word in its place (D-010).
+func untyped(n *node) operand {
+	n.typ = scalar(kNull)
+	return operand{node: n.inDuckDB("D-010", nullOf(n, ""))}
+}
+
+// nullOf is the form for DuckDB of a NULL in the place of n, of the type with
+// this name, or of none. Of an aggregate, it is one, without which a query that
+// has no GROUP BY would have a row for each row of the input.
+func nullOf(n *node, typ string) string {
+	null := "null"
+	if typ != "" {
+		null = "cast(null as " + typ + ")"
 	}
-	return "null"
+	if n.aggregated() {
+		return "max(" + null + ")"
+	}
+	return null
+}
+
+// isNull reports that duck, the form of a node for DuckDB, is a NULL that nullOf
+// writes outside an aggregate, or the word null of a place. DuckDB has both as a
+// constant: it does not group by one beside GROUP BY ALL (measured with
+// `select cast(null as bigint) as c from stdin group by all`, a row for each row).
+func isNull(duck string) bool {
+	return duck == "null" || strings.HasPrefix(duck, "cast(null as ") && strings.HasSuffix(duck, ")") && !strings.ContainsAny(duck[len("cast("):], "({")
 }
 
 func (g *maker) dateTrunc() (operand, bool) {
@@ -239,7 +264,10 @@ func (g *maker) dateTrunc() (operand, bool) {
 		// DuckDB with the year before it. No time of the generator is before the year 1.
 		n.inDuckDB("D-054", "(date_trunc({0}, {1}) + interval 1 year)")
 	}
-	return ofTime(n, nil, k == kNull), true
+	if k == kNull {
+		return untyped(n), true
+	}
+	return operand{node: n}, true
 }
 
 func (g *maker) datePart() (operand, bool) {
@@ -341,8 +369,15 @@ func (g *maker) part(p timePart) (operand, bool) {
 	k := o.kind()
 	// A time that the query calculates can be outside the years of epoch_ns, as
 	// date_trunc('millennium', date '1999-12-31') is.
+	// epoch_ms of a NULL is a TIMESTAMP where DuckDB has the NULL as a "NULL", and
+	// a BIGINT of any other (D-010). The form for DuckDB of a place in an empty
+	// object is the word null (D-009), which would make it the first. So the
+	// generator makes it of a column of the input alone: an alias, an element of
+	// a lambda or a column of an unnest can be either NULL.
+	column := o.node.place && !o.node.alias && len(o.node.kids) == 0 && o.node.duck == "" &&
+		slices.ContainsFunc(g.cols, func(c column) bool { return c.name == o.node.reads && !c.made })
 	fits := slices.DeleteFunc(slices.Clone(timeParts), func(p timePart) bool {
-		return !unitNamed(p.unit).of(k) || p.name == "epoch_ns" && !o.node.place
+		return !unitNamed(p.unit).of(k) || p.name == "epoch_ns" && !o.node.place || p.name == "epoch_ms" && k == kNull && !column
 	})
 	if p.name == "" {
 		p = oneOf(g.r, fits)
@@ -353,7 +388,11 @@ func (g *maker) part(p timePart) (operand, bool) {
 	if p.kind == kInt {
 		values = numbers(unitNamed(p.unit).values)
 	}
-	return ofTime(call(scalar(p.kind), p.name+"({0})", o.node), values, k == kNull), true
+	t := scalar(p.kind)
+	if p.name == "epoch_ms" && k == kNull {
+		t = scalar(kStamp)
+	}
+	return ofTime(call(t, p.name+"({0})", o.node), values, k == kNull), true
 }
 
 // formats are those of strftime: the parts of a date first, then those of the

@@ -156,7 +156,7 @@ type Type struct {
 	// docs/duckdb-differences.md). DuckDB reads such a value in each row, and
 	// converts it wherever it is compared or given to a function, which can fail.
 	// It may be a VARCHAR: an element of a NULL, as closed[1] (D-010). Or DuckDB
-	// refuses it, as a function of dates that cannot choose a form for a NULL.
+	// refuses it, as date_trunc, which cannot choose a form for a NULL.
 	//
 	// Package load sets the mark, and so does the binder for a NULL that the query
 	// writes. A type that is copied keeps it, as that of a field and of a column of

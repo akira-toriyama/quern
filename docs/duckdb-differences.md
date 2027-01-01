@@ -23,12 +23,12 @@ A different result is a **change**. Look at those first.
 | [D-002](#d-002-a-key-that-only-the-schema-lists-is-a-column-of-nulls) | A key that only the schema lists is NULL | add | you pass `--schema` |
 | [D-003](#d-003-the-type-in-the-schema-wins-over-the-inferred-type) | The type in the schema wins | change | you pass `--schema` |
 | [D-004](#d-004-a-comparison-with-a-value-outside-the-schemas-list-is-an-error) | A value outside the schema's list is an error | stop | you pass `--schema` |
-| [D-005](#d-005-a-place-0-is-an-error) | `list[0]`, `text[0]`, `split_part(…, 0)` and `substr(text, 0, n)` are errors | stop | the query has the place `0` |
+| [D-005](#d-005-a-place-0-is-an-error) | `list[0]`, `text[0]`, `list_extract(…, 0)`, `split_part(…, 0)` and `substr(text, 0, n)` are errors | stop | the query has the place `0` |
 | [D-006](#d-006-a-value-that-the-query-does-not-change-is-printed-as-the-input-wrote-it) | A value that the query does not change is printed as the input wrote it | change | you print a time, a UUID, a decimal number or a nested value |
 | [D-007](#d-007-rows-have-a-fixed-order-without-order-by) | Rows have a fixed order without `ORDER BY` | add | you group or open a list in `from`, leave out `ORDER BY`, call `list_distinct`, or sort `select distinct` by a column that it leaves out |
 | [D-008](#d-008-a-computed-time-is-printed-in-rfc-3339) | A computed time is printed in RFC 3339 | change | you calculate a time |
 | [D-009](#d-009-a-place-in-an-array-or-object-that-is-empty-in-every-row-matches-any-type) | A place in an array or object that is empty in every row matches any type, and a value written beside it keeps its type. The object itself is an object, and stops where an object does | add, stop, change | no row has a tag, for example, and you write `coalesce(tags[1], '1')`, or `meta` is `{}` in every row and you write `meta = '1'` |
-| [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row, an element of it, and the `min`, `max`, `any_value`, `first`, `last` and `median` of the element, fit every function, and every list after `in` | add | no row has a value today |
+| [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row, an element of it, and the `min`, `max`, `any_value`, `first`, `last` and `median` of the element, fit every function, and every list after `in`. A function of it has the type of the function | add, stop | no row has a value today |
 | [D-011](#d-011-whole-numbers-keep-every-digit-below-2127) | Whole numbers keep every digit below 2^127 | change, add | an id is 2^64 or more |
 | [D-012](#d-012-an-object-always-has-fields) | An object always has fields, and never becomes a map | change | keys are rare, or there are 200 or more |
 | [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side) | A column that mixes types compares by the type of the other side | change, add, stop | one column holds `"10"` and `9` |
@@ -194,20 +194,24 @@ quern   error value-not-in-schema, candidate ready
 ## D-005 A place `0` is an error
 
 - Kind: stop
-- Date: 2026-12-18, 2026-12-22 for a column that mixes types, and 2026-12-23 for texts
+- Date: 2026-12-18, 2026-12-22 for a column that mixes types, 2026-12-23 for texts, and 2027-01-01 for `list_extract`
 - Reason: lists and texts start at 1 in DuckDB, and at 0 in JSON tools such as `jq`. In DuckDB the mistake silently
   gives NULL, an empty text, or one character less.
-- It covers `list[0]`, `text[0]`, `split_part(text, separator, 0)`, and `substr` and `substring` with a start of `0` and
-  a length. `substr(title, 0)` without a length is the whole text, as in DuckDB.
+- It covers `list[0]`, `text[0]`, `list_extract(list, 0)`, `list_extract(text, 0)`, `split_part(text, separator, 0)`,
+  and `substr` and `substring` with a start of `0` and a length. `substr(title, 0)` without a length is the whole text,
+  as in DuckDB.
 - Only a `0` written in the query is an error. DuckDB counts from 0 on a column that
   [mixes types](#d-013-a-column-that-mixes-types-compares-by-the-other-side). quern counts from 1 there too, so `[0]` is
   the same error.
-- A call of `split_part`, `substr` or `substring` with an argument that the query makes NULL before any row is read,
-  such as `NULL::VARCHAR` or `lower(NULL)`, is NULL as in DuckDB, and the `0` is no error there.
+- A call of `split_part`, `substr`, `substring` or `list_extract` with an argument that the query makes NULL before any
+  row is read, such as `NULL::VARCHAR` or `lower(NULL)`, is NULL as in DuckDB, and the `0` is no error there.
 
 ```text
 input   [{"id":"a","repos":["x","y"]},{"id":"b","repos":[]}]
 query   select id, repos[0] as first_repo from stdin
+DuckDB  [{"id":"a","first_repo":null},{"id":"b","first_repo":null}]
+quern   error zero-index
+query   select id, list_extract(repos, 0) as first_repo from stdin
 DuckDB  [{"id":"a","first_repo":null},{"id":"b","first_repo":null}]
 quern   error zero-index
 
@@ -450,14 +454,32 @@ quern   [{"id":"a","same":true,"keys":[]},{"id":"b","same":false,"keys":[]}]
 
 ## D-010 A column that is null in every row fits every function
 
-- Kind: add
+- Kind: add, stop
 - Date: 2026-12-23, 2026-12-24 for a list after `in`, 2026-12-31 for an element, and 2027-01-01 for the `median`, the
-  `first` and the `last` of an element
-- Reason: the same query should not stop on the day when no row has a value. DuckDB cannot choose between the forms of
-  a function, most of which take dates and times.
+  `first` and the `last` of an element, and for the type of a function of such a column
+- Reason: the same query should not stop on the day when no row has a value, and should mean what it means on a day
+  when a row has one. DuckDB cannot choose between the forms of a function, most of which take dates and times.
 - One rule covers every function: an argument of the type `"NULL"` fits any parameter. If several forms of the function
-  fit, the result is NULL. `unnest` of such a column in `FROM` gives no rows, and `left join unnest(closed) as u(t) on
-  true` keeps each row once, with NULL in `t`, as for an empty list (2026-12-27).
+  fit, the result is NULL, and it has the type that every one of them gives: `year(closed)` is a `BIGINT`,
+  `last_day(closed)` a `DATE` and `dayname(closed)` a `VARCHAR`, as of a date. The forms of `date_trunc` give two
+  types, a `TIMESTAMPTZ` of a `TIMESTAMPTZ` and a `TIMESTAMP` of any other, so its NULL has none. `unnest` of such a
+  column in `FROM` gives no rows, and `left join unnest(closed) as u(t) on true` keeps each row once, with NULL in `t`,
+  as for an empty list (2026-12-27).
+- The type of a NULL shows beside a text in quotes, which is read as that type:
+  `coalesce(last_day(closed), '2026-01-05') > '2026-01-1'` compares two dates and is true. A NULL without a type
+  compares two texts there and is false, which quern answered until 2027-01-01. Where DuckDB can choose a form, quern
+  gives the type of DuckDB: the form of a `DATE` costs it least for `last_day`, `julian`, `dayname` and `monthname`, and
+  that of a `BIGINT` for `epoch_ms`. So `epoch_ms(closed)` is a `TIMESTAMP` in both, as of a number of milliseconds,
+  and not the `BIGINT` that `epoch_ms` gives of a time: `epoch_ms(closed) > 0` stops in both, and a cast of the column
+  [says which it is](limits.md#missing-values-and-types). Of an element, as `epoch_ms(closed[1])`, which DuckDB
+  refuses, it is that `BIGINT`.
+- `date_part` reads its unit for the type, as it does of a date: `date_part('year', closed)` is a `BIGINT`,
+  `date_part('epoch', closed)` is a `DOUBLE`, and a unit that does not exist is the error `sql-syntax`.
+- A text that a function makes of such a column is a text, as it is on a day when a row has a value:
+  `coalesce(dayname(closed), 1)` and `coalesce(lower(closed), 1)` are the error `type-mismatch`. DuckDB computes such a
+  call before it reads a row, and the NULL that it gets takes the type of what stands beside it, as a text in quotes
+  does: both are `1`. On a day when a row has a value, DuckDB refuses both as well. This is the stop, in a form that
+  people seldom write (the rule of 2026-12-26).
 - An element of such a column, as `closed[1]`, has the type `"NULL"` too, and so do its fields and its elements, as
   `closed[1].owner`. DuckDB gives the element the type `VARCHAR`, so it cannot choose between the forms of a function
   for dates and times there either, cannot read a field of it, and cannot open it with `unnest`. A cast of the element,
@@ -479,6 +501,15 @@ input   [{"id":"a","closed":null},{"id":"b","closed":null}]
 query   select id, date_trunc('day', closed) as d from stdin
 DuckDB  Binder Error: Could not choose a best candidate function for the function call "date_trunc(STRING_LITERAL, "NULL")".
 quern   [{"id":"a","d":null},{"id":"b","d":null}]
+query   select id, coalesce(year(closed), 0) as y from stdin
+DuckDB  Binder Error: Could not choose a best candidate function for the function call "year("NULL")".
+quern   [{"id":"a","y":0},{"id":"b","y":0}]
+query   select id, coalesce(last_day(closed), '2026-01-05') > '2026-01-1' as late from stdin
+DuckDB  [{"id":"a","late":true},{"id":"b","late":true}]
+quern   [{"id":"a","late":true},{"id":"b","late":true}]
+query   select id, coalesce(dayname(closed), 1) as d from stdin
+DuckDB  [{"id":"a","d":1},{"id":"b","d":1}]
+quern   error type-mismatch
 query   select id, t from stdin, unnest(closed) as u(t)
 DuckDB  Binder Error: UNNEST requires a single list or array as input
 quern   []
@@ -587,7 +618,8 @@ quern   [{"a":"x"}]
 ## D-013 A column that mixes types compares by the other side
 
 - Kind: change, add, stop
-- Date: 2026-12-22, 2026-12-23 for a null inside a value, and 2026-12-24 for a time without an offset
+- Date: 2026-12-22, 2026-12-23 for a null inside a value, 2026-12-24 for a time without an offset, and 2027-01-01 for
+  `list_extract`
 - Reason: one row of another type changes the result for all rows. DuckDB makes the column `JSON` and compares strings
   as JSON text, with their quotes. So `port = '10'` finds the string `"10"` until one row holds a number, and then
   silently does not.
@@ -604,7 +636,8 @@ among texts. Numbers and booleans in a list have
 | Another value of the column: `order by`, `min`, `max`, `arg_max` and the like, `median`, `group by`, `distinct` | By type first: false, true, numbers, strings, arrays, objects. `1` and `1.0` are one value. `10` and `"10"` are two. |
 
 `v[1]` is the first element, as in a list. `len` and `length` are the error `type-mismatch`: DuckDB counts the
-characters of the JSON text.
+characters of the JSON text. `list_extract(v, 1)` is the error `type-mismatch` too, with `v[1]` as the hint: DuckDB
+takes a character of the JSON text, as `[` of `["x","y"]`.
 
 A null inside such a value is NULL, as it is in a column that does not mix types. In DuckDB, `v.o` of `{"o":null}` is a
 JSON value that is not NULL, so `v.o is null` finds the row only as long as no row of the column has another type. A
@@ -651,6 +684,9 @@ DuckDB  [{"id":1,"n":"y"},{"id":2,"n":null}]
 quern   [{"id":1,"n":"x"},{"id":2,"n":null}]
 query   select id, len(needs) as n from stdin
 DuckDB  [{"id":1,"n":9},{"id":2,"n":3}]
+quern   error type-mismatch
+query   select id, list_extract(needs, 1) as n from stdin
+DuckDB  [{"id":1,"n":"["},{"id":2,"n":"\""}]
 quern   error type-mismatch
 
 input   [{"id":1,"v":{"o":null}},{"id":2,"v":"s"},{"id":3,"v":{"o":"x"}}]

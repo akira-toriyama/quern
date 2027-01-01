@@ -71,6 +71,13 @@ var listCases = []callCase{
 	{"list_sort(null)", `"NULL" [null,null,null]`, ""},
 	{"list_sort(nums, null)", `"NULL" [null,null,null]`, ""},
 	{"list_sort(nums, 'asc', null)", `"NULL" [null,null,null]`, ""},
+	// An order or a place of the NULLs that is a column of nulls is the NULL that
+	// the query writes (D-010).
+	{"list_sort(nums, none)", `"NULL" [null,null,null]`, ""},
+	{"list_sort(nums, 'desc', none)", `"NULL" [null,null,null]`, ""},
+	{"list_sort(nums, none, 'nulls first')", `"NULL" [null,null,null]`, ""},
+	{"list_sort(nums, 'up', none)", `"NULL" [null,null,null]`, ""},
+	{"list_sort(none, none)", `"NULL" [null,null,null]`, ""},
 	{"list_sort(nums, 'up')", "", diag.SQLSyntax},
 	{"list_sort(nums, 'order default')", "", diag.SQLSyntax},
 	{"list_sort(nums, 'asc', 'first')", "", diag.SQLSyntax},
@@ -336,6 +343,9 @@ func TestListFunctions_KeepTheMarkOfANull(t *testing.T) {
 		"list_sort(none, 'desc')": null, "list_sort(tags, null)": null, "list_sort(tags, 'desc', null)": null, "list_sort(nones, null)": null,
 		"list_sort(empty, null)": other, "list_sort(empty, 'desc')": other,
 		"list_sort(tags, null::varchar)": "VARCHAR[]", "list_sort(tags, 'desc', null::varchar)": "VARCHAR[]", "list_sort(none, null::varchar)": null,
+		// A column of nulls as the order, and an element of one, which DuckDB has as
+		// a VARCHAR.
+		"list_sort(tags, none)": null, "list_sort(tags, 'desc', none)": null, "list_sort(tags, empty)": "VARCHAR[]", "list_sort(empty, empty)": other,
 		"concat(nones, nones)": "a list of " + null, "concat(nones, none)": "a list of " + null, "concat(none, nones)": "a list of " + null,
 		"concat(nones, empties)": "a list of " + other, "concat(empties, nones)": "a list of " + other, "concat(empties, none)": "a list of " + other,
 		"concat(nones, empty)": "a list of " + other, "concat(empty, nones, none)": "a list of " + other, "concat(tags, empty)": "VARCHAR[]", "concat(none, tags)": "VARCHAR[]",

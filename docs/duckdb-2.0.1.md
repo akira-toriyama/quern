@@ -175,6 +175,26 @@ $ q "$open" "select date_diff('day', closed, now()) as a, strftime(closed, '%Y')
 [{"a":null,"b":null,"c":null}]
 ```
 
+DuckDB chooses the overload whose parameter costs it least to convert a `"NULL"` to, and stops where two cost the same.
+A `BIGINT` costs least, then a `DOUBLE`, then a `DATE`, a `TIME` and an `INTERVAL` alike, a `TIMESTAMP`, a
+`TIMESTAMP WITH TIME ZONE`, and a `VARCHAR` (`TargetTypeCost` in `src/function/cast_rules.cpp`). `last_day`, `julian`,
+`dayname` and `monthname` have no overload for a `TIME` or an `INTERVAL`, so they are those of a `DATE`. `epoch_ms` is
+that of a `BIGINT`, which gives a `TIMESTAMP`. The call is a NULL of the type that the chosen overload declares, and
+DuckDB makes it before it reads a row. Such a NULL of the type `VARCHAR` takes the type of what stands beside it, as a
+text in quotes does (measured on 2027-01-01):
+
+```console
+$ q "$open" "select typeof(last_day(closed)) as a, typeof(julian(closed)) as b, typeof(dayname(closed)) as c, typeof(epoch_ms(closed)) as d from stdin limit 1"
+[{"a":"DATE","b":"DOUBLE","c":"VARCHAR","d":"TIMESTAMP"}]
+$ q "$open" "select coalesce(last_day(closed), '2026-01-05') > '2026-01-1' as a, coalesce(dayname(closed), 1) as b from stdin limit 1"
+[{"a":true,"b":1}]
+$ q "$open" "select hour(closed) as h from stdin" | head -4
+Binder Error: Could not choose a best candidate function for the function call "hour("NULL")". In order to select one, please add explicit type casts.
+	Candidate functions:
+	"hour"(ts INTERVAL) -> BIGINT
+	"hour"(ts TIME) -> BIGINT
+```
+
 ## Dates and times
 
 ### Types and printing

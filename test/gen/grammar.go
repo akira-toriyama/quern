@@ -773,7 +773,7 @@ func init() {
 			}
 			n := call(truth, "contains({1}, {0})", o.node, leaf(scalar(kText), oneOf(g.r, []string{"'ready or done'", "'10'", "'webweb'", "''"})))
 			if o.kind() == kNull {
-				n.inDuckDB("D-010", nullOf(n))
+				n.inDuckDB("D-010", nullOf(n, "boolean"))
 			}
 			return n, true
 		}},

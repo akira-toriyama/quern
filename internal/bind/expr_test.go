@@ -993,8 +993,9 @@ func TestBind_HugeIntThatDuckDBHasAsDouble(t *testing.T) {
 // median of such a NULL is a DOUBLE, as in DuckDB. DuckDB has any other NULL as
 // a VARCHAR (an element of a NULL), as a JSON (a place that no row has a value
 // for, D-009 in docs/duckdb-differences.md) or refuses it, and its median is the
-// NULL of its min, which fits every function. Each typeof was measured, with gone
-// null, meta {}, refs [] and nones a list of nulls in every row.
+// NULL of its min, which fits every function. A function of dates whose forms all
+// give one type is a NULL of that type (D-010). Each typeof was measured, with
+// gone null, meta {}, refs [] and nones a list of nulls in every row.
 func TestBind_NullThatDuckDBHasAsNull(t *testing.T) {
 	src := stdin(
 		field("id", value.VarcharType),
@@ -1029,14 +1030,21 @@ func TestBind_NullThatDuckDBHasAsNull(t *testing.T) {
 		{"list_sort(meta, null)", other}, {"list_sort(tags, gone[1])", varchar},
 		{"list_min(nones)", null}, {"list_sort(nones)[1]", null}, {"concat(nones, nones)[1]", null}, {"concat(nones, gone)[1]", null}, {"list_transform(tags, lambda x: gone)[1]", null},
 		{"list_min(refs)", other}, {"concat(nones, refs)[1]", other}, {"concat(nones, gone[1])[1]", other}, {"list_transform(tags, lambda x: refs[1])[1]", other},
-		// DuckDB cannot choose a form of these for a NULL.
-		{"date_trunc('day', gone)", other}, {"year(gone)", other},
+		// An order that is a "NULL" there makes list_sort one, as the word null does.
+		{"list_sort(tags, gone)", null}, {"list_sort(tags, 'desc', gone)", null}, {"list_sort(tags, gone.owner)", null},
+		// DuckDB cannot choose a form of these for a NULL. year has the type that
+		// every form gives, and the forms of date_trunc give two (D-010).
+		{"date_trunc('day', gone)", other}, {"year(gone)", "BIGINT"}, {"date_part('year', gone[1])", "BIGINT"}, {"date_diff('day', gone, meta.owner)", "BIGINT"},
+		// DuckDB chooses a form of these for a "NULL", and refuses any other NULL.
+		{"last_day(gone)", "DATE"}, {"last_day(gone[1])", "DATE"}, {"epoch_ms(gone)", "TIMESTAMP"}, {"epoch_ms(null)", "TIMESTAMP"},
+		{"epoch_ms(gone[1])", "BIGINT"}, {"epoch_ms(meta.owner)", "BIGINT"},
 		// An aggregate that returns one of the values keeps the NULL of its argument.
 		{"min(gone)", null}, {"any_value(nones[1])", null}, {"arg_max(gone, id)", null}, {"max(meta.owner)", other}, {"min(gone[1])", other}, {"any_value(refs[1])", other},
 		{"median(gone)", double}, {"median(gone.owner)", double}, {"median(nones[1])", double}, {"median(null)", double}, {"median(tags[null])", double},
 		{"median(coalesce(gone, null))", double}, {"median(list_min(gone))", double}, {"median(list_sort(tags, null))", double}, {"median(concat(nones, nones)[1])", double},
 		{"median(gone[1])", other}, {"median(gone[1].owner)", other}, {"median(gone[null])", other}, {"median(meta)", other}, {"median(meta.owner)", other},
-		{"median(refs[1])", other}, {"median(refs[1][1])", other}, {"median(coalesce(gone, refs[1]))", other}, {"median(list_min(meta))", other}, {"median(year(gone))", other},
+		{"median(refs[1])", other}, {"median(refs[1][1])", other}, {"median(coalesce(gone, refs[1]))", other}, {"median(list_min(meta))", other}, {"median(date_trunc('day', gone))", other},
+		{"median(year(gone))", double}, {"median(date_part('era', gone.owner))", double}, {"median(last_day(gone))", "TIMESTAMP"},
 	} {
 		t.Run(c.item, func(t *testing.T) {
 			q, _, err := bindSQL(t, "select "+c.item+" as v from stdin", src)
