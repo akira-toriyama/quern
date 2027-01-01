@@ -464,8 +464,9 @@ quern   [{"id":"a","same":true,"keys":[]},{"id":"b","same":false,"keys":[]}]
   compares two texts there and is false, which quern answered until 2027-01-01. Where DuckDB can choose a form, quern
   gives the type of DuckDB: the form of a `DATE` costs it least for `last_day`, `julian`, `dayname` and `monthname`, and
   that of a `BIGINT` for `epoch_ms`. So `epoch_ms(closed)` is a `TIMESTAMP` in both, as of a number of milliseconds,
-  and not the `BIGINT` that `epoch_ms` gives of a time. Of an element, as `epoch_ms(closed[1])`, which DuckDB refuses,
-  it is that `BIGINT`.
+  and not the `BIGINT` that `epoch_ms` gives of a time: `epoch_ms(closed) > 0` stops in both, and a cast of the column
+  [says which it is](limits.md#missing-values-and-types). Of an element, as `epoch_ms(closed[1])`, which DuckDB
+  refuses, it is that `BIGINT`.
 - `date_part` reads its unit for the type, as it does of a date: `date_part('year', closed)` is a `BIGINT`,
   `date_part('epoch', closed)` is a `DOUBLE`, and a unit that does not exist is the error `sql-syntax`.
 - A text that a function makes of such a column is a text, as it is on a day when a row has a value:
