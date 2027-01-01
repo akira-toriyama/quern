@@ -24,6 +24,12 @@ var listCases = []callCase{
 	{"list_sum(objs)", "", diag.TypeMismatch},
 	{"list_sum(mx)", "", diag.TypeMismatch},
 	{"list_sum(s)", "", diag.TypeMismatch},
+	// An object without a key in any row is an object, and no list.
+	{"list_sum(eo)", "", diag.TypeMismatch},
+	{"list_max(eo)", "", diag.TypeMismatch},
+	{"list_sort(eo)", "", diag.TypeMismatch},
+	{"list_contains(eo, 1)", "", diag.TypeMismatch},
+	{"list_distinct(eo)", "", diag.TypeMismatch},
 	{"list_sum('[1, 2]')", "", diag.TypeMismatch},
 	{"list_sum(n)", "", diag.TypeMismatch},
 	{"list_sum(o)", "", diag.TypeMismatch},
@@ -121,10 +127,6 @@ var quernListCases = []callCase{
 	{"list_sum(e)", "HUGEINT [null,null,null]", ""},
 	{"list_max(e)", `"NULL" [null,null,null]`, ""},
 	{"list_sort(e)", `"NULL"[] [[],[],null]`, ""},
-	{"list_sum(eo)", `"NULL" [null,null,null]`, ""},
-	{"list_max(eo)", `"NULL" [null,null,null]`, ""},
-	{"list_sort(eo)", `"NULL" [null,null,null]`, ""},
-	{"list_contains(eo, 1)", "BOOLEAN [null,null,null]", ""},
 	{"list_contains(two, 1)", "BOOLEAN [true,false,null]", ""},
 	{"list_contains(two, 1.0)", "BOOLEAN [true,false,null]", ""},
 	{"list_contains(two, 0)", "BOOLEAN [false,false,null]", ""},
@@ -139,7 +141,6 @@ var quernListCases = []callCase{
 	{"list_distinct(bs)", "BOOLEAN[] [[true,false],[],null]", ""},
 	{"list_distinct(two)", `JSON[] [[true,1,"1"],["x"],null]`, ""},
 	{"list_distinct(e)", `"NULL"[] [[],[],null]`, ""},
-	{"list_distinct(eo)", `"NULL" [null,null,null]`, ""},
 }
 
 // The elements that a value can be equal to, where one of the two is of a column

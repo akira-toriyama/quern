@@ -300,20 +300,19 @@ func (p *place) infer() value.Type {
 	case '[':
 		return value.ListOf(p.elem.decide())
 	case '{':
-		if len(p.fields) == 0 {
-			break
-		}
+		// An object without a key in any row is an object too: a STRUCT without
+		// fields (D-009 in docs/duckdb-differences.md). DuckDB reads it as JSON.
 		fields := make([]value.Field, len(p.fields))
 		for i, field := range p.fields {
 			fields[i] = value.Field{Name: p.names[i], Type: field.decide()}
 		}
 		return value.StructOf(fields...)
 	}
-	// The place has no value that says a type: every value is null, or an object
-	// without a key, or the place holds the elements of lists that have none. Only
-	// the first is a "NULL" in DuckDB too, which reads the other two as JSON.
+	// The place has no value that says a type: every value is null, or the place
+	// holds the elements of lists that have none. Only the first is a "NULL" in
+	// DuckDB too, which reads the other as JSON.
 	typ := value.NullType
-	typ.NullInDuckDB = p.first == 0 && p.seen.Nulls > 0
+	typ.NullInDuckDB = p.seen.Nulls > 0
 	return typ
 }
 
@@ -382,9 +381,6 @@ func (p *place) build(text string, at, row int) (value.Value, int) {
 			fields[field], at = p.fields[field].build(text, end+1, row)
 		}
 		return value.Struct(fields).WithSource(text[start : at+1]), at + 1
-	case value.KindNull:
-		// An object without a key in any row.
-		return value.Struct(nil).WithSource("{}"), at + len("{}")
 	case value.KindJSON:
 		end := valueEnd(text, at)
 		return value.JSON(text[start:end]), end

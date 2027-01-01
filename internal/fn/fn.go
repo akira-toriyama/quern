@@ -127,8 +127,8 @@ type Operand struct {
 }
 
 // isNull reports whether the argument is a NULL before any row is read: NULL
-// itself, or one that Null marks. A column of the type "NULL" is none, because
-// it can hold objects without keys (D-009 in docs/duckdb-differences.md).
+// itself, or one that Null marks. A column of the type "NULL" is none: its NULLs
+// are read in each row.
 func (a Operand) isNull() bool {
 	return a.Null || a.Const != nil && a.Const.IsNull()
 }

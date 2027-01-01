@@ -431,8 +431,7 @@ func (b *binder) twice(name string) bool {
 // field binds `x.name`, which is at span.
 func (b *binder) field(x plan.Expr, name ast.Ident, span diag.Span) (plan.Expr, error) {
 	t, parent := x.Type(), textOf(b.sql, x.Pos())
-	switch t.Kind {
-	case value.KindNull:
+	if keyless(t) {
 		// No row has a value here, so nothing says what it would be (D-009).
 		if readInEachRow(x) {
 			// The field is NULL in every row, and reads x in each, as DuckDB does.
@@ -449,6 +448,8 @@ func (b *binder) field(x plan.Expr, name ast.Ident, span diag.Span) (plan.Expr, 
 		}
 		b.nullFields[c] = nullField{x: x, name: name}
 		return c, nil
+	}
+	switch t.Kind {
 	case value.KindStruct, value.KindJSON:
 		names := fieldNames(t.Fields)
 		at, several := find(names, name.Name)
@@ -483,8 +484,29 @@ func null(span diag.Span, t value.Type) *plan.Const {
 	return &plan.Const{Span: span, Value: value.Null, Typ: t}
 }
 
-// readInEachRow reports whether DuckDB 2.0.1 reads a place in x, a value that
-// quern has as a NULL, in each row: a field of it, or an element.
+// keyless reports whether a value of the type t has no key for a name after a
+// dot to find: what quern has as a NULL, and an object that has no key in any
+// row (value.Type.NoKeys). A field of either is NULL in every row (D-009 in
+// docs/duckdb-differences.md).
+func keyless(t value.Type) bool {
+	return t.Kind == value.KindNull || t.NoKeys()
+}
+
+// noKeys says in a message that x, as the query writes it, is an object that
+// has no key in any row (value.Type.NoKeys), and so nothing for an example to
+// name.
+func noKeys(x string) string {
+	return "no object in " + x + " has a key in this input"
+}
+
+// capital returns text with its first letter in upper case, to begin a sentence.
+func capital(text string) string {
+	return strings.ToUpper(text[:1]) + text[1:]
+}
+
+// readInEachRow reports whether DuckDB 2.0.1 reads a place in x, a value in
+// which quern has nothing to find (keyless, or a NULL in the place of a list), in
+// each row: a field of it, or an element.
 //
 // It does not where x is a "NULL" to DuckDB too (value.Type.NullInDuckDB), as a
 // column that is null in every row is. A place in such a value is a NULL before
@@ -511,7 +533,7 @@ func readInEachRow(x plan.Expr) bool {
 func inNothing(x plan.Expr) bool {
 	switch e := x.(type) {
 	case *plan.Field:
-		return e.X.Type().Kind == value.KindNull
+		return keyless(e.X.Type())
 	case *plan.Element:
 		return e.X.Type().Kind == value.KindNull
 	}
