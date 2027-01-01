@@ -50,6 +50,11 @@ import (
 //     (measured). What quern asks drops a row before it has computed every
 //     part (exec/wanted.go), and would give a result where DuckDB stops.
 //   - A query inside an expression, or `= any`.
+//   - A WHERE with `= any`, also that of a query in FROM, is asked none of it
+//     (wanted.go): DuckDB runs `= any` as a join, and computes the sides of that
+//     WHERE without it, as `v::int > 0`, for every row before it tests the
+//     condition (its plan). A row in which such a side fails stops DuckDB, also
+//     where the condition would drop it (measured).
 //   - An OR with a part of which DuckDB may have the answer before it reads a
 //     row (knownEarly). It takes such a part out of an AND and an OR one at a
 //     time, and what is left of the first pass decides (ConjunctionSimplificationRule

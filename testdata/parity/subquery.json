@@ -8334,5 +8334,31 @@
     "sql": "select z, count(n) as c from (select zone as z, port::int as n from stdin limit 5) group by z having z = 'x' or z = 'al' and count(*) > 0 order by z",
     "expect": "same",
     "error": "conversion"
+  },
+  {
+    "name": "an-or-of-having-drops-a-row-by-its-keys-before-group-by-beside-a-where-with-any",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, count(port::int) as c from stdin where 'a' = any(tags) or id > 0 group by all having zone = 'x' or zone = 'al' and count(*) > 0 order by host",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-is-no-side-of-a-where-with-any-whose-other-sides-duckdb-computes-first",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, count(*) as c from stdin where port::int > 0 and 'z' = any(tags) group by all having zone = 'x' or zone = 'al' and count(*) > 0 order by host",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-or-of-having-goes-below-the-select-list-of-a-query-in-from-with-any",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select z, count(p) as c from (select zone as z, port::int as p from stdin where 'z' = any(tags) or id > 0 order by id) group by z having z = 'x' or z = 'al' and count(*) > 0 order by z",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-is-no-side-of-a-where-with-any-in-a-query-in-from",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select z, count(*) as c from (select zone as z, port from stdin where port::int > 0 and 'z' = any(tags) order by id) group by z having z = 'x' or z = 'al' and count(*) > 0 order by z",
+    "expect": "same",
+    "error": "conversion"
   }
 ]
