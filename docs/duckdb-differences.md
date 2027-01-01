@@ -1,7 +1,11 @@
 # Differences from DuckDB
 
 quern gives the result of DuckDB 2.0.1 for the same SQL, except in the places on this page. A difference that is not
-here is a bug in quern. The user decided each one on the date in its entry, and the rule for adding one is in
+here is a bug in quern. Each one was decided on the date in its entry, by the user or by the rules for deciding that
+the user set on 2026-12-31. Those rules choose what is consistent and of high quality, a rule that does not change with
+how or where the query is written; leave no debt, even at the cost of a breaking change while quern is at v0.x; and
+weigh most that Claude Code can use quern: no wrong answer in silence, an error and a hint that tell the SQL to type
+next, and short rules that it can foresee. When in doubt, quern does what DuckDB does. The rule for adding one is in
 [CLAUDE.md](../CLAUDE.md). One kind is added without asking, as the user decided on 2026-12-26: a form that people
 seldom write, in which a conversion that fails stops only one of the two, and both give the same rows whenever both
 answer.
