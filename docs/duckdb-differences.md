@@ -2178,10 +2178,15 @@ quern   [{"day":"2026-12-16 09:30"}]
   | go forward over midnight | `America/Montreal`, 1919-03-31 | `date_trunc('day', '04:45')` | 05:00, after the time | 04:30 |
   | change by half an hour | `Australia/Lord_Howe`, 2026-04-04 | `date_trunc('hour', '15:15')` | 14:00, in the hour before | 15:00 |
   | | | `date_diff('hour', '2026-01-01 00:00', '2027-01-01 00:00')` | 8760 | 8761 |
+  | go back by 18 minutes and 59 seconds, from the time of the sun to that of the zone | `Asia/Tokyo`, 1888-01-01 | `date_diff('minute', '1887-12-31 14:59:30', '1887-12-31 15:00:30')` | 0 | 1 |
+  | | | `date_diff('hour', '1887-12-31 14:30', '1887-12-31 15:30')` | 1 | 2 |
+  | | | `date_diff('minute', date_trunc('millennium', date '1999-12-31'), to_timestamp(-1))` | 510170957 | 510170958 |
 
   The clocks also changed by minutes and seconds when a place went from the time of the sun to that of a zone, mostly
-  before 1925, and the first hour and the first minute after such a change start at it. The counts of the hours and of
-  the minutes from a time before it to one after it are then one more than in DuckDB, or one less.
+  before 1925, as in the last rows, and the first hour and the first minute after such a change start at it. The counts
+  of the hours and of the minutes from a time before it to one after it are then one more than in DuckDB, or one less:
+  DuckDB divides the time between its two starts by an hour or a minute, and drops the part of one that the change
+  leaves over. Both count the seconds and the days alike there.
 - A date or a time without an offset that becomes a `TIMESTAMPTZ` is the first instant at which the clocks of the time
   zone show it or a later time. Where they show it twice, that is the earlier of the two instants, and where they skip
   it, the change of the clocks that skips it. A date is its midnight, so it is the first instant of its day, the start
