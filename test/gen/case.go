@@ -309,7 +309,12 @@ func (q *query) readsTheColumn(n *node, u *opened) bool {
 // DuckDB 2.0.1 on the 45 cases of seeds 1 and 2 (100,000 each) at which quern
 // alone stopped and that read such a place: DuckDB refused 35 of them, and
 // stopped at the conversion at which quern stopped in the other 10. So a stop of
-// quern alone is D-009 there.
+// quern alone is D-009 there. The rule does not ask where the place is, so it
+// also counts a stop that another form lets DuckDB leave out: of its 118 cases
+// of seeds 1 to 5, DuckDB stopped at 117 with the forms of D-009 alone taken
+// away, and ran 53646 of seed 4, whose place is in the select list alone, as
+// `date_part('era', c) is null` of a column of nulls in an OR of WHERE was `null
+// is null` for it (D-010). It refuses the SQL of quern there too.
 func (q *query) readsTheEmpty() bool {
 	for _, at := range append(q.allInner(), q) {
 		var empty []string
