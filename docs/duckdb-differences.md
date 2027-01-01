@@ -2012,7 +2012,8 @@ quern   error conversion
   - `group by`, where a block has 128 rows or more. Over a key that is not a constant, DuckDB may add the rows of one
     group in the block at once, as its hash table decides, and quern adds them one at a time. Over keys that are all
     constants, where the query has two aggregates or more that DuckDB updates in runs, such as `count(*)` beside the
-    `sum`, DuckDB adds the two halves of the block on their own, and quern the whole block at once.
+    `sum`, DuckDB adds the two halves of the block on their own, also in a perfect hash table. quern adds the whole
+    block at once, or one row at a time in a perfect hash table.
   - A constant column of a query in `from`, added after an unnest of the outer `from` that is no `left join` and that
     no `where` on the element follows. DuckDB adds it at once, and quern one row at a time.
   - A query in `from` with more than 2,048 groups. DuckDB passes the groups on in other blocks than quern counts.

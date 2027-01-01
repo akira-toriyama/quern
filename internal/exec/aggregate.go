@@ -332,7 +332,8 @@ func (c compiler) constantKeys(n *plan.Aggregate, keys []evaluator, rows [][]val
 // src/optimizer/compressed_materialization.cpp). It adds the rows at once over
 // the others, such as NULL, BOOLEAN, DOUBLE, UUID, a DECIMAL of 19 digits, a text
 // of no byte or of two, and seven whole numbers (measured). The binder has made
-// keys that are written the same one key, as DuckDB does (same).
+// keys that are written the same one key, as DuckDB does (same). Beside another
+// aggregate, it takes the two halves of constantKeys there too (measured).
 func perfectlyHashed(keys []plan.Expr, vals []value.Value) bool {
 	if len(keys) > 6 {
 		return false
