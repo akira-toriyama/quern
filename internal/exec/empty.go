@@ -161,12 +161,14 @@ func chain(e plan.Expr, op plan.LogicOp) []plan.Expr { return chainOf(e, op, nil
 
 // filters returns the conditions that DuckDB filters by, each on its own, for
 // the condition cond of a filter: the sides of the AND at its top, and those of
-// the AND that DuckDB makes of the NOT of an OR there (plan.Not, Split).
+// the AND that DuckDB makes of the NOT of an OR there (plan.Not, Split). Such an
+// AND is one of them, with all its sides, where DuckDB took a part out of the OR
+// (plan.OneFilter).
 func filters(cond plan.Expr) []plan.Expr {
 	var out []plan.Expr
-	for _, side := range chain(cond, plan.And) {
+	for _, side := range chainOf(cond, plan.And, plan.OneFilter) {
 		if not, ok := side.(*plan.Not); ok && not.Split != nil {
-			if and, ok := not.Split.(*plan.Logic); ok && and.Op == plan.And {
+			if and, ok := not.Split.(*plan.Logic); ok && and.Op == plan.And && !plan.OneFilter(and) {
 				out = append(out, filters(and)...)
 				continue
 			}
