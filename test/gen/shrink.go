@@ -65,11 +65,11 @@ func smaller(c *Case) []*Case {
 	})
 }
 
-// foldsUnordered reports that q has an unnest in FROM and a list or a string_agg
-// without DISTINCT and without ORDER BY, which New does not make (modify): DuckDB
-// can make the rows of FROM in another order than quern, and such a case only
-// shows that order (D-007). A query inside an expression, over a list of the row,
-// is not asked.
+// foldsUnordered reports that q has an unnest in FROM and a call that takes the
+// rows in an order that shows (showsOrder), as list, without DISTINCT and without
+// ORDER BY, which New does not make (modify): DuckDB can make the rows of FROM in
+// another order than quern, and such a case only shows that order (D-007). A
+// query inside an expression, over a list of the row, is not asked.
 func (q *query) foldsUnordered() bool {
 	if len(q.from) == 0 {
 		return false
@@ -79,7 +79,7 @@ func (q *query) foldsUnordered() bool {
 		switch {
 		case n == nil || n.subquery != nil:
 			return false
-		case n.folds && n.call != nil && (n.call.name == "list" || n.call.name == "string_agg"):
+		case n.folds && n.call != nil && showsOrder(n.call.name):
 			return !n.call.distinct && len(n.call.order) == 0
 		}
 		return slices.ContainsFunc(n.kids, unordered)

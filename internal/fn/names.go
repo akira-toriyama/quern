@@ -110,6 +110,7 @@ var replacements = byName(
 	other("pg_typeof", "json_type(json)", true, "gives the type that the value has in JSON, such as VARCHAR or OBJECT, and not the type of a column"),
 
 	// Aggregates, under the other names that DuckDB has for a function.
+	renamed("arbitrary", "first(value)", true),
 	renamed("argmax", "arg_max(value, order)", true),
 	renamed("argmin", "arg_min(value, order)", true),
 	renamed("array_agg", "list(value)", true),
@@ -193,7 +194,6 @@ const (
 	noClock  = "write the day itself, as in due < '2026-12-31'"
 	noLength = "date_diff('day', {due}, '2026-12-31') counts the days between two dates. To move a date by some days, " + diag.Elsewhere
 	noJSON   = "print the values as columns, or use jq to build JSON"
-	noFirst  = "any_value(value) takes the first value that is not NULL, and arg_max(value, order) the value of the row with the largest order"
 )
 
 // lacks has the functions that a query is most likely to call and that quern has
@@ -212,8 +212,6 @@ var lacks = map[string]Lack{
 	"to_json": {"build JSON", noJSON, true}, "json": {"build JSON", noJSON, true}, "json_object": {"build JSON", noJSON, true},
 	"json_array": {"build JSON", noJSON, true}, "json_group_array": {"build JSON", noJSON, true}, "json_group_object": {"build JSON", noJSON, true},
 	"struct_pack": {"build JSON", noJSON, true}, "json_build_object": {"build JSON", noJSON, false},
-
-	"first": {"take the value of the first or the last row of a group", noFirst, true}, "last": {"take the value of the first or the last row of a group", noFirst, true},
 
 	"round": {"calculate", diag.Elsewhere, true}, "abs": {"calculate", diag.Elsewhere, true}, "floor": {"calculate", diag.Elsewhere, true},
 	"ceil": {"calculate", diag.Elsewhere, true}, "ceiling": {"calculate", diag.Elsewhere, true}, "trunc": {"calculate", diag.Elsewhere, true},

@@ -411,6 +411,18 @@
     "expect": "same"
   },
   {
+    "name": "last-value-in-each-group",
+    "input": "parity/inputs/examples/changes.json",
+    "sql": "select id, last(status order by day) as status from stdin group by id order by id",
+    "expect": "same"
+  },
+  {
+    "name": "last-value-in-each-group-with-nulls-first",
+    "input": "parity/inputs/examples/changes.json",
+    "sql": "select id, last(status order by day nulls first) as status from stdin group by id order by id",
+    "expect": "same"
+  },
+  {
     "name": "count-beside-each-row",
     "input": "parity/inputs/examples/lanes.json",
     "sql": "select id, count(*) over (partition by lane) from stdin",
