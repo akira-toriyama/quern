@@ -229,6 +229,6 @@
     "input": [{"id": 1, "meta": {}}, {"id": 2, "meta": {}}],
     "sql": "select id, list_extract(meta, 1) as f from stdin",
     "expect": "differs: D-009",
-    "returns": {"columns": ["id", "f"], "rows": [[1, null], [2, null]]}
+    "error": "type-mismatch"
   }
 ]

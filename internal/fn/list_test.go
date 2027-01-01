@@ -155,7 +155,8 @@ var listCases = []callCase{
 // boolean find only an element of their own type (D-035), a list that is empty in
 // every row has no type (D-009), and list_distinct has an order (D-007).
 // list_extract is list[n]: a position 0 is an error (D-005), a column that mixes
-// types is one too, where DuckDB takes a character of its JSON text (D-013), and
+// types is one too, where DuckDB takes a character of its JSON text (D-013), as
+// is an object without a key in any row, which DuckDB has as a JSON (D-009), and
 // the element of a NULL is a NULL of no type (D-009, D-010), where DuckDB has a
 // VARCHAR.
 var quernListCases = []callCase{
@@ -165,8 +166,8 @@ var quernListCases = []callCase{
 	{"list_extract(nn, 0)", "", diag.ZeroIndex},
 	{"list_extract(e, 0)", "", diag.ZeroIndex},
 	{"list_extract(mixed, 1)", "", diag.TypeMismatch},
+	{"list_extract(eo, 1)", "", diag.TypeMismatch},
 	{"list_extract(e, 1)", `"NULL" [null,null,null]`, ""},
-	{"list_extract(eo, 1)", `"NULL" [null,null,null]`, ""},
 	{"list_extract(none, 1)", `"NULL" [null,null,null]`, ""},
 	{"list_extract(null, 1)", `"NULL" [null,null,null]`, ""},
 	{"list_extract(null, 0)", `"NULL" [null,null,null]`, ""},

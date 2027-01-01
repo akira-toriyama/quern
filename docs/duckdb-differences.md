@@ -369,13 +369,14 @@ quern   [{"id":"a","updated":"2026-12-16T17:10:00+09:00"},{"id":"b","updated":"2
   answers as DuckDB does, but for the equality of the next point: `=` and `<` beside another object, `in`, `coalesce`
   with an object or a NULL, `json_keys`, `json_type`, `group by`, `order by`, `distinct`, `count`, `min`, `max` and
   `list`. What takes no object stops, with the error of a day when a row has a key. This is the stop. It stops a
-  comparison with a text, a number, a date, a boolean or a list, `like`, `len`, a part `[a:b]` and a position `[n]`,
-  `coalesce` with a value that is no object, a cast, the functions of texts, of times and of lists, `sum`, `meta.*`, and
-  `unnest` of the object itself, which gave no rows until then. DuckDB has such an object as the JSON text `{}`, and
-  answers from that text: `meta = '1'` is false, `meta like '{%'` is true, `len(meta)` is `2`, `coalesce(meta, 1)` is
-  `{}`, and `lower(meta)` and `meta[1:2]` are the text `"{}"`. None of these answers holds on a day when one row has a
-  key: DuckDB stops at each of them then. Until 2027-01-01 quern gave a third answer in silence, that of a value that
-  matches any type: `meta = '1'` was NULL, `len(meta)` was `0` and `coalesce(meta, 1)` was `1`.
+  comparison with a text, a number, a date, a boolean or a list, `like`, `len`, a part `[a:b]`, a position `[n]` and
+  `list_extract`, `coalesce` with a value that is no object, a cast, the functions of texts, of times and of lists,
+  `sum`, `meta.*`, and `unnest` of the object itself, which gave no rows until then. DuckDB has such an object as the
+  JSON text `{}`, and answers from that text: `meta = '1'` is false, `meta like '{%'` is true, `len(meta)` is `2`,
+  `coalesce(meta, 1)` is `{}`, `lower(meta)` and `meta[1:2]` are the text `"{}"`, and `list_extract(meta, 1)` is `"{"`.
+  None of these answers holds on a day when one row has a key: DuckDB stops at each of them then. Until 2027-01-01 quern
+  gave a third answer in silence, that of a value that matches any type: `meta = '1'` was NULL, `len(meta)` was `0` and
+  `coalesce(meta, 1)` was `1`.
 - Such an object is equal to an object of another place that has no value at any key, as `{}` and `{"k":null}` are
   in both when the two are of one place, or on a day when a row has a key (2027-01-01). This is a change too. DuckDB
   compares the JSON text `{}` with the text of the other object, which has each key of its place, and so finds the
