@@ -209,7 +209,7 @@ func (lv *level) want(from, implied asked) {
 	// yet one that it tests below the list: one that reads an item with a query
 	// inside stays above that query.
 	for _, s := range from.sides {
-		if cut || canFail(s) {
+		if cut || canFail(s) || withoutValue(s, &value.Zone{Loc: lv.b.src.Zone}) {
 			lv.above = append(lv.above, s)
 		} else {
 			lv.through = append(lv.through, s)
@@ -349,6 +349,9 @@ func (lv *level) want(from, implied asked) {
 }
 
 // sidesOfAnd returns the sides of the AND at the top of e, in their order, or e.
+// The AND that DuckDB makes of the NOT of an OR is such an AND (plan.Not,
+// Split): its sides are those of Split, which stay the same expressions for as
+// long as the NOT does.
 func sidesOfAnd(e plan.Expr) []plan.Expr {
 	return appendSidesOfAnd(nil, e)
 }
@@ -356,10 +359,27 @@ func sidesOfAnd(e plan.Expr) []plan.Expr {
 // appendSidesOfAnd appends the sides of the AND at the top of e to out. It
 // copies no side twice, also where an AND is the right side of another.
 func appendSidesOfAnd(out []plan.Expr, e plan.Expr) []plan.Expr {
-	if logic, ok := e.(*plan.Logic); ok && logic.Op == plan.And {
+	if logic, ok := andOf(e); ok {
 		return appendSidesOfAnd(appendSidesOfAnd(out, logic.Left), logic.Right)
 	}
 	return append(out, e)
+}
+
+// andOf returns the AND that e is, or that DuckDB makes of it where e is the NOT
+// of an OR (logicOf).
+func andOf(e plan.Expr) (*plan.Logic, bool) {
+	logic, ok := logicOf(e)
+	return logic, ok && logic.Op == plan.And
+}
+
+// logicOf returns the AND or the OR that e is, or that DuckDB makes of it where
+// e is the NOT of one (plan.Not, Split).
+func logicOf(e plan.Expr) (*plan.Logic, bool) {
+	if not, ok := e.(*plan.Not); ok && not.Split != nil {
+		e = not.Split
+	}
+	logic, ok := e.(*plan.Logic)
+	return logic, ok
 }
 
 // readsOnly reports whether ok is true for every column that e reads.
@@ -476,8 +496,13 @@ const (
 // A conversion can fail unless every value of its type has one in the other
 // (BoundCastExpression::CastCanThrow): TRY_CAST, to VARCHAR, and to a wider type
 // of numbers cannot. A part that reads no column cannot either: DuckDB has its
-// value before it looks. If the part has none, the side stays where it is, which
-// the executor finds out (exec/wanted.go).
+// value before it looks. If the part has none, the side stays where it is. Of a
+// constant under conversions the binder knows that here (withoutValue), and of
+// any other part the executor finds it out (exec/wanted.go), for what it is
+// asked by the queries around. A side that goes through a select list with such
+// a part, as one with a function of constants that fails, is not found out: it
+// computes an item of the list where it needs the value, and DuckDB in each
+// row.
 //
 // A value that DuckDB has as a JSON can fail wherever it is converted: its JSON
 // is a type of an extension, of whose conversions DuckDB knows nothing, and it
@@ -499,29 +524,128 @@ const (
 // item of an inner select list in the place of a column. A call with a column
 // where a number or a text has to be written counts as one that can fail, and so
 // it never comes here with the value of an item there.
-func canFail(e plan.Expr) bool {
+func canFail(e plan.Expr) bool { return fails(e, nil) }
+
+// failsAsWritten is canFail for a place where nothing finds out later whether a
+// part that reads no column has a value: it says of such a part what it says of
+// any other. DuckDB counts a part without a value as one that can fail, as it
+// is still the expression that the query wrote (ConstantFoldingRule leaves it).
+// A constant under conversions is converted here, in the time zone of the
+// query, and cannot fail where it has a value: `'5'::int` and `date
+// '2026-12-16'` cannot, and `'zz'::date` can.
+func (b *binder) failsAsWritten(e plan.Expr) bool {
+	if canFail(e) {
+		return true
+	}
+	zone := &value.Zone{Loc: b.src.Zone}
+	sure := true
+	var see func(x plan.Expr) plan.Expr
+	see = func(x plan.Expr) plan.Expr {
+		switch {
+		case !sure:
+		case foldable(x):
+			sure = !fails(x, zone)
+		default:
+			rebuilt(x, see)
+		}
+		return x
+	}
+	see(e)
+	return !sure
+}
+
+// twoCanFail reports whether an AND in split, which DuckDB makes of a NOT
+// (plan.SplitNot), has two sides that can fail once the item of each query in
+// FROM stands in the place of its column. DuckDB tests a side that cannot fail
+// before one that can, which it leaves above the select list of the query in
+// FROM, so one side that can fail counts only in the rows that the others keep,
+// as quern counts it (D-029 in docs/duckdb-differences.md). Two that can fail it
+// tests in an order of its own, and stops at the first of them in that order:
+// `not (n > 0 or k = 2)` over `marks[1]::int as n, id::varchar::int as k` stops
+// at a row whose n does not convert, also where k is 2 (measured). quern
+// computes such a NOT as it is written, with every part, and stops where DuckDB
+// does, and where DuckDB drops the row first.
+//
+// Above an aggregate the sides read groups, and no item comes into them.
+func (b *binder) twoCanFail(split plan.Expr) bool {
+	if b.agg != nil && b.agg.above {
+		return false
+	}
+	logic, ok := split.(*plan.Logic)
+	if !ok {
+		return false
+	}
+	if logic.Op == plan.Or {
+		return b.twoCanFail(logic.Left) || b.twoCanFail(logic.Right)
+	}
+	fail := 0
+	for _, side := range sidesOfAnd(split) {
+		if b.twoCanFail(side) {
+			return true
+		}
+		if canFail(b.inItems(side)) {
+			fail++
+		}
+	}
+	return fail > 1
+}
+
+// inItems returns e, an expression over the rows of the table of b, with the
+// item of the select list of each query in FROM in the place of its column, down
+// to the first query that groups, that reads every column of an input whose
+// columns are not known, or that is none.
+func (b *binder) inItems(e plan.Expr) plan.Expr {
+	in := b.below
+	if in == nil || in.open {
+		return e
+	}
+	list, _ := selectList(in.root)
+	if list == nil {
+		return e
+	}
+	return inPlace(e, func(c *plan.Column) plan.Expr {
+		if c.Index >= len(list.Items) {
+			return c
+		}
+		item := list.Items[c.Index].Expr
+		if in.b.agg != nil {
+			return item
+		}
+		return in.b.inItems(item)
+	})
+}
+
+// fails is canFail. With the zone written, it is what failsAsWritten says of a
+// part that reads no column.
+func fails(e plan.Expr, written *value.Zone) bool {
 	t := e.Type()
 	if hasKind(t, value.KindJSON) {
 		return true
 	}
-	if foldable(e) {
+	if _, constant := e.(*plan.Const); constant || written == nil && foldable(e) {
 		return false
 	}
 	if maybeJSON(t) {
 		return true
 	}
-	fails := false
+	canFail := func(x plan.Expr) bool { return fails(x, written) }
+	some := false
 	operands := func() bool {
 		rebuilt(e, func(x plan.Expr) plan.Expr {
-			fails = fails || canFail(x)
+			some = some || canFail(x)
 			return x
 		})
-		return fails
+		return some
 	}
 	switch e := e.(type) {
 	case *plan.Column, *plan.Const, *plan.Param:
 		return false
 	case *plan.Cast:
+		if written != nil {
+			if _, known, ok := converted(e, written); known {
+				return !ok
+			}
+		}
 		return castFails(e.X.Type(), e.To, e.Try) || operands()
 	case *plan.Compare:
 		if x := prefixOf(e); x != nil {
@@ -558,6 +682,50 @@ func canFail(e plan.Expr) bool {
 	}
 	// A slice, `= any`, a query inside, a lambda.
 	return true
+}
+
+// converted returns the value of e where e is a constant under conversions, in
+// the time zone zone. known says that e is one, and ok that every conversion
+// gives a value: a TRY_CAST gives NULL for a value that does not convert, and
+// nothing for a conversion below it that fails.
+func converted(e plan.Expr, zone *value.Zone) (v value.Value, known, ok bool) {
+	switch e := e.(type) {
+	case *plan.Const:
+		return e.Value, true, true
+	case *plan.Cast:
+		v, known, ok := converted(e.X, zone)
+		if !known || !ok {
+			return value.Null, known, false
+		}
+		v, err := value.Cast(v, e.X.Type(), e.To, zone)
+		if err != nil && e.Try {
+			return value.Null, true, true
+		}
+		return v, true, err == nil
+	}
+	return value.Null, false, false
+}
+
+// withoutValue reports whether e has a constant under conversions of which one
+// fails, as `'zz'::int` and `'2026-02-30'::date`. DuckDB counts e then as an
+// expression that can fail: the part is still the conversion that the query
+// wrote. zone is the time zone of the query.
+func withoutValue(e plan.Expr, zone *value.Zone) bool {
+	found := false
+	var see func(x plan.Expr) plan.Expr
+	see = func(x plan.Expr) plan.Expr {
+		if found {
+			return x
+		}
+		if _, known, ok := converted(x, zone); known {
+			found = !ok
+			return x
+		}
+		rebuilt(x, see)
+		return x
+	}
+	see(e)
+	return found
 }
 
 // besideNullConstant reports whether one of a and b is a NULL constant, and the

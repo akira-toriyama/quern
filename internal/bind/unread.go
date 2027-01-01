@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/akira-toriyama/quern/internal/plan"
+	"github.com/akira-toriyama/quern/internal/value"
 )
 
 // This file takes out of the plan of a query that is the table of another one
@@ -41,6 +42,20 @@ import (
 //     and the level says that it is such a one (level.lazy): where the item has
 //     a query inside, the query around computes the query alone for each row
 //     (join), and no longer the expression around it.
+//   - Any other item that a query around reads is computed in the list, in each
+//     row that comes to the list, also where the query around reads its value
+//     in no row. Of such an item that can fail and has no query inside, the
+//     level says so (level.stops), and the query around that takes the list
+//     computes it in each of those rows (join).
+//   - But DuckDB reads an item only in what is left of the place that reads it
+//     once it has taken out each side of an AND or an OR that reads no column
+//     and is TRUE or FALSE, with the other side where that side decides
+//     (ConjunctionSimplificationRule, before it places anything): `1 = 1 or n
+//     > 0` reads no n. Only the executor has the value of such a side (reduce
+//     there). So an item that is read only in places with such a side
+//     (mayTakeOut) is none that the level says that of: it is computed where a
+//     row needs its value, which is right where the side decides, and computes
+//     the item in fewer rows than DuckDB where it does not.
 //
 // The outermost query is read whole: its columns are the result.
 //
@@ -57,26 +72,35 @@ import (
 // says of each column of the result of lv whether a query around lv reads it,
 // and nil that all are read. listed says whether DuckDB then computes the column
 // in the select list of lv (level.listed): of a column that is read and that it
-// does not compute there, lv keeps that (level.lazy). unread runs before the
-// plans are joined (bindQuery), as want does, and after it: a side of an outer
-// WHERE says what it asks in the items of the select lists as the queries wrote
-// them, and it reads no item that unread takes away.
-func (lv *level) unread(read, listed []bool) {
+// does not compute there, lv keeps that (level.lazy). sure says whether one of
+// the places that make it compute the column there reads it whatever a constant
+// in that place is (level.listed). unread runs before the plans are joined
+// (bindQuery), as want does, and after it: a side of an outer WHERE says what
+// it asks in the items of the select lists as the queries wrote them, and it
+// reads no item that unread takes away.
+func (lv *level) unread(read, listed, sure []bool) {
 	list, _ := selectList(lv.root)
 	if lv.open || list == nil {
 		return
 	}
 	if read != nil && !hasDistinct(list.Input) {
+		lv.sure = sure
 		for i, item := range list.Items {
 			if i >= len(read) {
 				continue
 			}
 			if read[i] {
-				if !listed[i] {
+				switch {
+				case !listed[i]:
 					if lv.lazy == nil {
 						lv.lazy = make([]bool, len(list.Items))
 					}
 					lv.lazy[i] = true
+				case !hasSubquery(item.Expr) && canFail(item.Expr) && sure[i]:
+					if lv.stops == nil {
+						lv.stops = make([]bool, len(list.Items))
+					}
+					lv.stops[i] = true
 				}
 				continue
 			}
@@ -104,7 +128,8 @@ func (lv *level) unread(read, listed []bool) {
 		return e
 	}
 	overRows(lv.root, see)
-	lv.table.unread(used, lv.listed(list))
+	inList, whatever := lv.listed(list)
+	lv.table.unread(used, inList, whatever)
 }
 
 // listed says of each column of the query that is the table of lv whether DuckDB
@@ -118,38 +143,112 @@ func (lv *level) unread(read, listed []bool) {
 // all gone on to the table (level.handed): they read the column in the place of
 // the item. One of them that DuckDB leaves above the list of the table
 // (level.above) is such a place again.
-func (lv *level) listed(list *plan.Project) []bool {
-	out := make([]bool, len(lv.b.scan.Cols))
+//
+// sure says of each such column whether one of those places reads it whatever
+// the value of a constant is: the place has no side of an AND or an OR that
+// DuckDB may take out (mayTakeOut), and it is no item of lv that is read only
+// in places with such a side itself (level.sure). A place is a side of the AND
+// at the top of an expression.
+func (lv *level) listed(list *plan.Project) (out, sure []bool) {
+	out, sure = make([]bool, len(lv.b.scan.Cols)), make([]bool, len(lv.b.scan.Cols))
 	through := make(map[plan.Expr]bool, len(lv.table.through))
 	for _, s := range lv.table.through {
 		through[s] = true
 	}
+	// whatever says that of the place that see is looking through.
+	whatever := false
 	var see func(e plan.Expr) plan.Expr
 	see = func(e plan.Expr) plan.Expr {
-		switch col, ok := e.(*plan.Column); {
-		case through[e]:
-		case !ok:
+		if through[e] {
+			return e
+		}
+		switch x := e.(type) {
+		case *plan.Column:
+			if x.Index < len(out) {
+				out[x.Index] = true
+				sure[x.Index] = sure[x.Index] || whatever
+			}
+		case *plan.Not:
+			// What DuckDB makes of the NOT reads the same columns, and has the
+			// sides that go through the list (sidesOfAnd).
+			if x.Split != nil {
+				see(x.Split)
+				break
+			}
 			rebuilt(e, see)
-		case col.Index < len(out):
-			out[col.Index] = true
+		default:
+			rebuilt(e, see)
 		}
 		return e
 	}
-	if !rowsOf(list.Input, see, false) {
+	places := func(e plan.Expr, read bool) {
+		sides := sidesOfAnd(e)
+		// A side of that AND itself that is FALSE decides the whole of e. Where e
+		// is a condition, no row is left then, and a side of it that DuckDB
+		// leaves above the list is a place of its own (above, below).
+		read = read && !slices.ContainsFunc(sides, lv.b.mayDecide)
+		for _, s := range sides {
+			whatever = read && !lv.b.mayTakeOut(s)
+			see(s)
+		}
+	}
+	rows := func(e plan.Expr) plan.Expr {
+		places(e, true)
+		return e
+	}
+	if !rowsOf(list.Input, rows, false) {
 		for i, item := range list.Items {
 			if lv.handed && lv.lazy != nil && lv.lazy[i] {
 				continue
 			}
-			see(item.Expr)
+			places(item.Expr, lv.sure == nil || lv.sure[i])
 		}
 		for _, x := range list.Also {
-			see(x)
+			places(x, true)
 		}
 	}
 	for _, s := range lv.table.above {
-		see(s)
+		places(s, true)
 	}
-	return out
+	return out, sure
+}
+
+// mayTakeOut reports whether DuckDB may read less of e than its form says: an
+// AND or an OR in e has a side that reads no column, and the binder does not
+// know that the side stays. DuckDB takes such a side out before it places a
+// condition, with the other side where the side decides
+// (ConjunctionSimplificationRule, which the executor follows: reduce there), so
+// only the executor knows what e reads in the end. A side that is NULL or that
+// fails stays, and the binder knows that of a constant under conversions
+// (converted, withoutValue).
+func (b *binder) mayTakeOut(e plan.Expr) bool {
+	found := false
+	var see func(x plan.Expr) plan.Expr
+	see = func(x plan.Expr) plan.Expr {
+		if found {
+			return x
+		}
+		if logic, ok := x.(*plan.Logic); ok && (b.mayDecide(logic.Left) || b.mayDecide(logic.Right)) {
+			found = true
+			return x
+		}
+		rebuilt(x, see)
+		return x
+	}
+	see(e)
+	return found
+}
+
+// mayDecide reports whether side, a side of an AND or an OR, is one that DuckDB
+// may take out of it (mayTakeOut): it reads no column, and the binder does not
+// know that it is NULL or that it fails.
+func (b *binder) mayDecide(side plan.Expr) bool {
+	zone := &value.Zone{Loc: b.src.Zone}
+	if !foldable(side) || withoutValue(side, zone) {
+		return false
+	}
+	v, known, ok := converted(side, zone)
+	return !known || !ok || !v.IsNull()
 }
 
 // unreadQuery returns the query inside an expression s as DuckDB 2.0.1 runs it

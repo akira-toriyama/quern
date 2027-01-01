@@ -159,6 +159,23 @@ func (r *run) quiet(input plan.Node) compiler {
 // the query. The tree of a long run is as deep to the left as the run is long.
 func chain(e plan.Expr, op plan.LogicOp) []plan.Expr { return chainOf(e, op, nil) }
 
+// filters returns the conditions that DuckDB filters by, each on its own, for
+// the condition cond of a filter: the sides of the AND at its top, and those of
+// the AND that DuckDB makes of the NOT of an OR there (plan.Not, Split).
+func filters(cond plan.Expr) []plan.Expr {
+	var out []plan.Expr
+	for _, side := range chain(cond, plan.And) {
+		if not, ok := side.(*plan.Not); ok && not.Split != nil {
+			if and, ok := not.Split.(*plan.Logic); ok && and.Op == plan.And {
+				out = append(out, filters(and)...)
+				continue
+			}
+		}
+		out = append(out, side)
+	}
+	return out
+}
+
 // sides is chain for a notice: the column of a query in FROM is one condition,
 // whatever its expression is (pos).
 func (c compiler) sides(e plan.Expr, op plan.LogicOp) []plan.Expr {

@@ -32,10 +32,12 @@ import (
 //     stands for is looked into.
 //   - The condition is the OR of what it took of each side.
 //
-// DuckDB rewrites the OR before that rule sees it. Where it takes a part that
-// every side has out of the OR (DistributivityRule), or an AND out of a NOT
-// (NotConjunctionSimplificationRule), what it tests before it groups drops the
-// rows that the condition here drops, and may drop more.
+// DuckDB rewrites the OR before that rule sees it. The NOT of an AND or of an OR
+// is then the OR or the AND that DuckDB makes of it (plan.Not, Split): an OR of
+// HAVING as any other, and parts of a side of one (measured). Where DuckDB takes
+// a part that every side has out of the OR (DistributivityRule), what it tests
+// before it groups drops the rows that the condition here drops, and may drop
+// more.
 //
 // The condition here is never one that drops a row which DuckDB keeps and then
 // fails in. So nothing is made where that is not sure:
@@ -50,11 +52,6 @@ import (
 //     (measured). What quern asks drops a row before it has computed every
 //     part (exec/wanted.go), and would give a result where DuckDB stops.
 //   - A query inside an expression, or `= any`.
-//   - A WHERE with `= any`, also that of a query in FROM, is asked none of it
-//     (wanted.go): DuckDB runs `= any` as a join, and computes the sides of that
-//     WHERE without it, as `v::int > 0`, for every row before it tests the
-//     condition (its plan). A row in which such a side fails stops DuckDB, also
-//     where the condition would drop it (measured).
 //   - An OR with a part of which DuckDB may have the answer before it reads a
 //     row (knownEarly). It takes such a part out of an AND and an OR one at a
 //     time, and what is left of the first pass decides (ConjunctionSimplificationRule
@@ -70,6 +67,12 @@ import (
 // and the same of an OR in WHERE for each column. Those are weaker than their OR
 // and count only where they go further down than it does, into a query in FROM
 // or below an unnest: quern makes none, and stops there where DuckDB does not.
+//
+// A condition that is made is not asked everywhere. A WHERE with `= any`, also
+// that of a query in FROM, is asked none of it (wanted.go): DuckDB runs `= any`
+// as a join, and computes the sides of that WHERE without it, as `v::int > 0`,
+// for every row before it tests the condition (its plan). A row in which such a
+// side fails stops DuckDB, also where the condition would drop it (measured).
 
 // impliedOnKeys returns the conditions on the keys that the ORs of cond imply,
 // one for each side of the AND at the top of cond that gives one. cond is the
@@ -103,7 +106,7 @@ func impliedOnKeys(cond plan.Expr, keys []plan.Expr) []plan.Expr {
 // columns, and sure says of one that it cannot fail where the query writes it
 // out.
 func impliedByOr(e plan.Expr, groups int, sure func(*plan.Column) bool) plan.Expr {
-	or, ok := e.(*plan.Logic)
+	or, ok := logicOf(e)
 	if !ok || or.Op != plan.Or || hasSubquery(e) || hasEqualsAny(e) || knownEarly(e) {
 		return nil
 	}
