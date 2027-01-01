@@ -36,6 +36,7 @@ func New(seed uint64, index int) *Case {
 	in := newInput(rand.New(rand.NewPCG(seed, uint64(index/perInput)*2+1)))
 	c := &Case{Seed: seed, Index: index, input: in}
 	g := &maker{r: rand.New(rand.NewPCG(seed, uint64(index)*2)), in: in, cols: in.columns(), stage: stage, table: "stdin", key: uniqueKey}
+	g.beyond = slices.ContainsFunc(in.rows, beyondDouble)
 	c.query = g.query()
 	if chance(g.r, spoiled) {
 		g.spoil(c)

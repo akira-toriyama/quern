@@ -91,6 +91,9 @@
 //     adds them in, on which the last digit of a sum of DOUBLEs depends. Of a
 //     DOUBLE with FILTER alone, DuckDB's avg is that of quern: a value that reads
 //     no column counts once for each row, which the sum with FILTER does not.
+//     The avg of whole numbers has the same form where the input holds a whole
+//     number of more than 53 bits: DuckDB divides the sum in the long double of
+//     the machine, and its last digit on x86-64 is not that on arm64.
 //   - D-054: `date_trunc('era', t)` of a TIMESTAMPTZ is DuckDB's start and a year,
 //     which is the first instant of the year 1. The other starts of D-054, its
 //     counts of date_diff, and its instants of a date or a time without an offset,

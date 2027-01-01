@@ -538,7 +538,7 @@ func (g *maker) over(v *view, table string) {
 // child is a maker for a query inside the one that g makes, over the table that
 // g reads.
 func (g *maker) child() *maker {
-	return &maker{r: g.r, in: g.in, cols: g.cols, stage: g.stage, table: g.table, key: g.key, levels: g.levels + 1}
+	return &maker{r: g.r, in: g.in, cols: g.cols, stage: g.stage, table: g.table, key: g.key, levels: g.levels + 1, beyond: g.beyond}
 }
 
 // source makes the table of q a query in FROM or of WITH, sometimes, and g then

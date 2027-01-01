@@ -85,6 +85,9 @@ type maker struct {
 	// key is the column with another value in each row: uniqueKey, or the name
 	// that a query in FROM gives it.
 	key string
+	// beyond says that the input of the case holds a whole number of more than
+	// 53 bits (beyondDouble).
+	beyond bool
 	// queries says that a query inside an expression may be made here. opened
 	// says that the select list opens a list, and asked that such a query was
 	// made: quern runs none beside an unnest of the select list. nest is how many

@@ -1573,6 +1573,18 @@ DuckDB  [{"a":0.23333333333333334}]
 quern   [{"a":0.2333333333333333}]
 ```
 
+The average of whole numbers whose sum has more than 53 bits depends on the machine in DuckDB (2027-01-01). It divides
+the sum by the count in the `long double` of the machine, which has 80 bits on x86-64 and 64 bits on arm64, and the
+last digit can differ between the two. quern divides the `DOUBLE` of the sum by the count on every machine, which is
+DuckDB's answer on arm64.
+
+```text
+input   [{"n":9007199254740993},{"n":9007199254740993},{"n":9007199254740993}]
+query   select avg(n) as a from stdin
+DuckDB  [{"a":9007199254740992.0}] on x86-64, [{"a":9007199254740994.0}] on arm64
+quern   [{"a":9007199254740994.0}]
+```
+
 ## D-043 The JSON functions read a list that mixes types and has a null
 
 - Kind: add
