@@ -1,11 +1,13 @@
 // Package clocks reads the clocks of a time zone with the package time alone: the
 // unit of time that they show at an instant, the instants at which they change,
-// and how many units start between two instants. It knows nothing of quern.
+// the first at which they show a time, and how many units start between two
+// instants. It knows nothing of quern.
 //
-// quern gives the start of a unit and counts the starts by a rule of its own
-// (D-054 in docs/duckdb-differences.md), so DuckDB is no reference for them. The
-// tests of date_trunc and date_diff hold quern to what this package says: a
-// result that differs from DuckDB passes only if it is what the rule gives.
+// quern gives the start of a unit, counts the starts, and reads a date or a time
+// without an offset by a rule of its own (D-054 in docs/duckdb-differences.md), so
+// DuckDB is no reference for them. The tests of date_trunc, of date_diff and of a
+// cast to a TIMESTAMPTZ hold quern to what this package says: a result that
+// differs from DuckDB passes only if it is what the rule gives.
 //
 // An instant is a number of microseconds from 1970-01-01 00:00:00 UTC. A unit has
 // the name that date_trunc gives it, from the minute to the era.
@@ -65,33 +67,35 @@ func Unit(unit string, at int64, loc *time.Location) [5]int {
 	panic("clocks: no unit " + unit)
 }
 
-// DayStart returns the first instant at which the clocks of a zone show the day,
-// a number of days from 1970-01-01, or a later one. That is where the day starts,
-// and the instant that a date is as a TIMESTAMPTZ. A day that the clocks never
-// show gets the first instant of the next one that they do.
+// FirstShown returns the first instant at which the clocks of a zone show a
+// wall-clock time, in microseconds from 1970-01-01 00:00, or a later one. That is
+// the instant that a time without an offset is as a TIMESTAMPTZ: the earlier of
+// two where the clocks show it twice, and the change that skips it where they
+// skip it. A date is its midnight, so its instant is where the day starts, and a
+// day that the clocks never show gets the first instant of the next one that they
+// do.
 //
-// The clocks come to a day either at a change or where they reach its midnight
-// with the offset that they have then. So that instant is the earliest of those
-// that show the day or a later one.
-func DayStart(days int64, loc *time.Location) int64 {
-	midnight := days * day
+// The clocks come to a time either at a change or where they reach it with the
+// offset that they have then. So that instant is the earliest of those at which
+// they show the time or a later one.
+func FirstShown(local int64, loc *time.Location) int64 {
 	offset := func(at int64) int64 {
 		_, seconds := time.UnixMicro(at).In(loc).Zone()
 		return int64(seconds) * second
 	}
 	// No offset is as far as two days from UTC.
-	from, to := midnight-2*day, midnight+2*day
+	from, to := local-2*day, local+2*day
 	changes := Changes(loc, from, to)
-	var starts []int64
+	var candidates []int64
 	for _, at := range append([]int64{from}, changes...) {
-		if reached := midnight - offset(at); offset(reached) == offset(at) {
-			starts = append(starts, reached)
+		if reached := local - offset(at); offset(reached) == offset(at) {
+			candidates = append(candidates, reached)
 		}
 	}
-	starts = append(starts, changes...)
+	candidates = append(candidates, changes...)
 	first := to
-	for _, at := range starts {
-		if civilDay(at, loc) >= days {
+	for _, at := range candidates {
+		if at+offset(at) >= local {
 			first = min(first, at)
 		}
 	}

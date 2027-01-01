@@ -48,40 +48,30 @@ func (z *Zone) offsetAt(utc int64) int64 {
 	return int64(off) * microsPerSecond
 }
 
-// toUTC returns the instant of the wall-clock time local in the zone, and
-// false when it is past the range of a timestamp. Where the clocks of the zone
-// change, it follows DuckDB: a wall time that they skip is read with the
-// offset from before the change, which moves it ahead by the gap, and one that
-// they show twice is the later of the two instants.
-func (z *Zone) toUTC(local int64) (int64, bool) {
-	before := z.offsetAt(saturate(local, -microsPerDay))
-	after := z.offsetAt(saturate(local, microsPerDay))
-	early, ok := minusOffset(local, before)
-	if before == after {
-		return early, ok
-	}
-	late, lateOK := minusOffset(local, after)
-	holds, lateHolds := ok && z.offsetAt(early) == before, lateOK && z.offsetAt(late) == after
-	switch {
-	case lateHolds && (!holds || late > early):
-		return late, true
-	case holds || ok:
-		return early, true
-	}
-	return late, lateOK
-}
-
-// DayStart returns the first instant at which the clocks of the zone show the day,
-// a count of days from 1970-01-01, or a later one: its midnight, the earlier one
-// where they show it twice, or the change of the clocks that skips it. That is
-// where the day starts (D-054 in docs/duckdb-differences.md), and a date that
-// becomes a TIMESTAMPTZ is that instant. It reports false where the instant is
-// past the range of a timestamp, and marks the zone as used.
+// DayStart returns the instant at which the day starts, a count of days from
+// 1970-01-01: the first instant at which the clocks of the zone show the day or a
+// later one (firstShown of its midnight). That is its midnight, the earlier one
+// where they show it twice, or the change of the clocks that skips it, and the
+// start that date_trunc gives the day (D-054 in docs/duckdb-differences.md). It
+// reports false where the instant is past the range of a timestamp, and marks the
+// zone as used.
 func (z *Zone) DayStart(days int64) (int64, bool) {
 	local, ok := stampOf(days, 0)
 	if !ok {
 		return 0, false
 	}
+	return z.firstShown(local)
+}
+
+// firstShown returns the instant of the wall-clock time local in the zone: the
+// first at which the clocks show it or a later time. Where they show it twice, that
+// is the earlier of the two instants, and where they skip it, the change of the
+// clocks that skips it. So a date, which is its midnight, is the start of its day,
+// and a time is never after a time that the clocks show later (D-054 in
+// docs/duckdb-differences.md). DuckDB reads the later of two, and moves a skipped
+// time ahead by the gap. It reports false where the instant is past the range of a
+// timestamp, and marks the zone as used.
+func (z *Zone) firstShown(local int64) (int64, bool) {
 	if z == nil {
 		return local, true
 	}
@@ -89,7 +79,7 @@ func (z *Zone) DayStart(days int64) (int64, bool) {
 	if z.Loc == nil {
 		return local, true
 	}
-	// No time zone is a day from UTC, so the clocks show an earlier day at every
+	// No time zone is a day from UTC, so the clocks show an earlier time at every
 	// instant before this one.
 	for at := time.UnixMicro(max(local, -timestampInfinity+microsPerDay) - microsPerDay).In(z.Loc); ; {
 		_, seconds := at.Zone()
@@ -116,17 +106,6 @@ func minusOffset(local, offset int64) (int64, bool) {
 	}
 	utc := local - offset
 	return utc, utc != timestampInfinity && utc != -timestampInfinity
-}
-
-// saturate adds without leaving the range of an int64.
-func saturate(a, b int64) int64 {
-	switch {
-	case b > 0 && a > math.MaxInt64-b:
-		return math.MaxInt64
-	case b < 0 && a < math.MinInt64-b:
-		return math.MinInt64
-	}
-	return a + b
 }
 
 func floorDiv(a, b int64) int64 {
@@ -406,10 +385,6 @@ type stamp struct {
 	written string
 	// zone is a time zone name after the time: `UTC`, `Asia/Tokyo`.
 	zone string
-	// day reports a date alone, without a time, an offset or a word such as
-	// epoch. days is that date, as a count of days from 1970-01-01.
-	day  bool
-	days int64
 }
 
 // parseStamp reads a date, then optionally a time and what follows it.
@@ -425,7 +400,6 @@ func parseStamp(s string) (st stamp, ok bool) {
 		}
 	}
 	st.hasOffset = st.hasOffset || named
-	st.day, st.days = pos == len(s) && !named, days
 	switch days {
 	case dateInfinity:
 		st.local = timestampInfinity

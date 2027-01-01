@@ -732,15 +732,13 @@ func TestCast_stringToTimestampTZ(t *testing.T) {
 		{via: "TIMESTAMPTZ", in: "2026-12-16T17:10:00Z", zone: "GMT-03:30", want: "2026-12-16 13:40:00-03:30"},
 		{via: "TIMESTAMPTZ", in: "2026-12-16T17:10:00Z", zone: "Asia/Kolkata", want: "2026-12-16 22:40:00+05:30"},
 		// A zone with daylight saving time: the offset is the one in force at
-		// the instant. A wall time the clocks skipped moves ahead by the gap,
-		// and one they showed twice is the later instant.
+		// the instant. Where the clocks skip a wall time or show it twice:
+		// TestCast_timeIsTheFirstInstantShown.
 		{via: "TIMESTAMPTZ", in: "2026-07-01 12:00:00", zone: newYork, want: "2026-07-01 12:00:00-04"},
 		{via: "TIMESTAMPTZ", in: "2026-12-16 12:00:00", zone: newYork, want: "2026-12-16 12:00:00-05"},
 		{via: "TIMESTAMPTZ", in: "2026-03-08 01:59:59", zone: newYork, want: "2026-03-08 01:59:59-05"},
-		{via: "TIMESTAMPTZ", in: "2026-03-08 02:30:00", zone: newYork, want: "2026-03-08 03:30:00-04"},
 		{via: "TIMESTAMPTZ", in: "2026-03-08 03:00:00", zone: newYork, want: "2026-03-08 03:00:00-04"},
 		{via: "TIMESTAMPTZ", in: "2026-11-01 00:59:59", zone: newYork, want: "2026-11-01 00:59:59-04"},
-		{via: "TIMESTAMPTZ", in: "2026-11-01 01:30:00", zone: newYork, want: "2026-11-01 01:30:00-05"},
 		{via: "TIMESTAMPTZ", in: "2026-11-01 02:00:00", zone: newYork, want: "2026-11-01 02:00:00-05"},
 		// DuckDB looks a zone name up among the zones it knows. quern takes
 		// only UTC.
@@ -868,14 +866,16 @@ func TestCast_betweenTypes(t *testing.T) {
 	})
 }
 
-// A date that becomes a TIMESTAMPTZ, a DATE or a text of the date alone, is the
-// first instant of the day in the query's zone: its midnight, the earlier one
-// where the clocks show it twice, or the change that skips it, and for a day that
-// they skip, the first instant of the next one. DuckDB gives the later midnight of
-// two, and where the clocks skip it, what they show an hour after it (D-054 in
-// docs/duckdb-differences.md). A time of day without an offset is still read as
-// DuckDB reads it, midnight too. duckdb is what DuckDB gives where quern differs.
-func TestCast_dateIsTheStartOfTheDay(t *testing.T) {
+// A time without an offset that becomes a TIMESTAMPTZ, a TIMESTAMP or a text, is
+// the first instant at which the clocks of the query's zone show it or a later
+// time: where they show it twice, the earlier of the two instants, and where they
+// skip it, the change of the clocks that skips it. A date, a DATE or a text of the
+// date alone, is its midnight, and so the first instant of the day, and for a day
+// that the clocks skip, the first instant of the next one. DuckDB gives the later
+// instant of two, and where the clocks skip a time, what they show the gap after
+// it (D-054 in docs/duckdb-differences.md). duckdb is what DuckDB gives where
+// quern differs.
+func TestCast_timeIsTheFirstInstantShown(t *testing.T) {
 	for _, c := range []struct{ zone, via, in, want, duckdb string }{
 		// The clocks go back from 01:00 to midnight.
 		{zone: "Atlantic/Azores", via: "DATE::TIMESTAMPTZ", in: "2026-10-25", want: "2026-10-25 00:00:00+00", duckdb: "2026-10-25 00:00:00-01"},
@@ -883,28 +883,47 @@ func TestCast_dateIsTheStartOfTheDay(t *testing.T) {
 		{zone: "Atlantic/Azores", via: "TIMESTAMPTZ", in: "2026/10/25", want: "2026-10-25 00:00:00+00", duckdb: "2026-10-25 00:00:00-01"},
 		{zone: "Atlantic/Azores", via: "TIMESTAMPTZ", in: "2026 10 25", want: "2026-10-25 00:00:00+00", duckdb: "2026-10-25 00:00:00-01"},
 		{zone: "Atlantic/Azores", via: "DATE::TIMESTAMPTZ", in: "2026-10-26", want: "2026-10-26 00:00:00-01"},
-		{zone: "Atlantic/Azores", via: "TIMESTAMPTZ", in: "2026-10-25 00:00:00", want: "2026-10-25 00:00:00-01"},
-		{zone: "Atlantic/Azores", via: "TIMESTAMPTZ", in: "2026-10-25 00:00", want: "2026-10-25 00:00:00-01"},
-		{zone: "Atlantic/Azores", via: "TIMESTAMPTZ", in: "2026-10-24 24:00:00", want: "2026-10-25 00:00:00-01"},
-		{zone: "Atlantic/Azores", via: "TIMESTAMP::TIMESTAMPTZ", in: "2026-10-25", want: "2026-10-25 00:00:00-01"},
+		{zone: "Atlantic/Azores", via: "TIMESTAMPTZ", in: "2026-10-25 00:00:00", want: "2026-10-25 00:00:00+00", duckdb: "2026-10-25 00:00:00-01"},
+		{zone: "Atlantic/Azores", via: "TIMESTAMPTZ", in: "2026-10-25 00:00", want: "2026-10-25 00:00:00+00", duckdb: "2026-10-25 00:00:00-01"},
+		{zone: "Atlantic/Azores", via: "TIMESTAMPTZ", in: "2026-10-24 24:00:00", want: "2026-10-25 00:00:00+00", duckdb: "2026-10-25 00:00:00-01"},
+		{zone: "Atlantic/Azores", via: "TIMESTAMP::TIMESTAMPTZ", in: "2026-10-25", want: "2026-10-25 00:00:00+00", duckdb: "2026-10-25 00:00:00-01"},
+		{zone: "Atlantic/Azores", via: "TIMESTAMP::TIMESTAMPTZ", in: "2026-10-25 00:59:59.999999", want: "2026-10-25 00:59:59.999999+00", duckdb: "2026-10-25 00:59:59.999999-01"},
+		{zone: "Atlantic/Azores", via: "TIMESTAMP::TIMESTAMPTZ", in: "2026-10-25 01:00:00", want: "2026-10-25 01:00:00-01"},
 		{zone: "America/Havana", via: "DATE::TIMESTAMPTZ", in: "2015-11-01", want: "2015-11-01 00:00:00-04", duckdb: "2015-11-01 00:00:00-05"},
 		{zone: "Asia/Amman", via: "DATE::TIMESTAMPTZ", in: "2021-10-29", want: "2021-10-29 00:00:00+03", duckdb: "2021-10-29 00:00:00+02"},
 		{zone: "Asia/Tokyo", via: "DATE::TIMESTAMPTZ", in: "1948-09-12", want: "1948-09-12 00:00:00+10", duckdb: "1948-09-12 00:00:00+09"},
 		// A minute after midnight, back into the day before.
 		{zone: "America/Goose_Bay", via: "DATE::TIMESTAMPTZ", in: "2006-10-29", want: "2006-10-29 00:00:00-03", duckdb: "2006-10-29 00:00:00-04"},
 		{zone: "America/Goose_Bay", via: "TIMESTAMPTZ", in: "2006-10-29", want: "2006-10-29 00:00:00-03", duckdb: "2006-10-29 00:00:00-04"},
+		{zone: "America/Goose_Bay", via: "TIMESTAMPTZ", in: "2006-10-28 23:30:00", want: "2006-10-28 23:30:00-03", duckdb: "2006-10-28 23:30:00-04"},
 		// Back by a day: the clocks show the day twice.
 		{zone: "America/Juneau", via: "DATE::TIMESTAMPTZ", in: "1867-10-19", want: "1867-10-19 00:00:00+15:02:19", duckdb: "1867-10-19 00:00:00-08:57:41"},
 		// Forward from 23:30 to 00:30.
 		{zone: "America/Montreal", via: "DATE::TIMESTAMPTZ", in: "1919-03-31", want: "1919-03-31 00:30:00-04", duckdb: "1919-03-31 01:00:00-04"},
 		{zone: "America/Montreal", via: "TIMESTAMPTZ", in: "1919-03-31", want: "1919-03-31 00:30:00-04", duckdb: "1919-03-31 01:00:00-04"},
-		{zone: "America/Montreal", via: "TIMESTAMPTZ", in: "1919-03-31 00:00:00", want: "1919-03-31 01:00:00-04"},
+		{zone: "America/Montreal", via: "TIMESTAMPTZ", in: "1919-03-31 00:00:00", want: "1919-03-31 00:30:00-04", duckdb: "1919-03-31 01:00:00-04"},
+		{zone: "America/Montreal", via: "TIMESTAMPTZ", in: "1919-03-30 23:45:00", want: "1919-03-31 00:30:00-04", duckdb: "1919-03-31 00:45:00-04"},
+		{zone: "America/Montreal", via: "TIMESTAMPTZ", in: "1919-03-31 00:30:00", want: "1919-03-31 00:30:00-04"},
 		// Forward from midnight, and by a whole day.
 		{zone: "Africa/Cairo", via: "DATE::TIMESTAMPTZ", in: "2026-04-24", want: "2026-04-24 01:00:00+03"},
+		{zone: "Africa/Cairo", via: "TIMESTAMPTZ", in: "2026-04-24 00:30:00", want: "2026-04-24 01:00:00+03", duckdb: "2026-04-24 01:30:00+03"},
 		{zone: "Pacific/Apia", via: "DATE::TIMESTAMPTZ", in: "2011-12-30", want: "2011-12-31 00:00:00+14"},
 		{zone: "Pacific/Apia", via: "TIMESTAMPTZ", in: "2011-12-30", want: "2011-12-31 00:00:00+14"},
-		// Where the clocks change at another time of day.
+		{zone: "Pacific/Apia", via: "TIMESTAMP::TIMESTAMPTZ", in: "2011-12-30 12:00:00", want: "2011-12-31 00:00:00+14", duckdb: "2011-12-31 12:00:00+14"},
+		// Where the clocks change at another time of day: back from 02:00 to 01:00,
+		// and forward from 02:00 to 03:00.
 		{zone: "America/New_York", via: "DATE::TIMESTAMPTZ", in: "2026-11-01", want: "2026-11-01 00:00:00-04"},
+		{zone: "America/New_York", via: "TIMESTAMPTZ", in: "2026-11-01 01:00:00", want: "2026-11-01 01:00:00-04", duckdb: "2026-11-01 01:00:00-05"},
+		{zone: "America/New_York", via: "TIMESTAMPTZ", in: "2026-11-01 01:30:00", want: "2026-11-01 01:30:00-04", duckdb: "2026-11-01 01:30:00-05"},
+		{zone: "America/New_York", via: "TIMESTAMP::TIMESTAMPTZ", in: "2026-11-01 01:30:00", want: "2026-11-01 01:30:00-04", duckdb: "2026-11-01 01:30:00-05"},
+		{zone: "America/New_York", via: "TIMESTAMPTZ", in: "2026-11-01 01:59:59.999999", want: "2026-11-01 01:59:59.999999-04", duckdb: "2026-11-01 01:59:59.999999-05"},
+		{zone: "America/New_York", via: "TIMESTAMPTZ", in: "2026-03-08 02:00:00", want: "2026-03-08 03:00:00-04"},
+		{zone: "America/New_York", via: "TIMESTAMPTZ", in: "2026-03-08 02:30:00", want: "2026-03-08 03:00:00-04", duckdb: "2026-03-08 03:30:00-04"},
+		{zone: "America/New_York", via: "TIMESTAMP::TIMESTAMPTZ", in: "2026-03-08 02:30:00", want: "2026-03-08 03:00:00-04", duckdb: "2026-03-08 03:30:00-04"},
+		{zone: "America/New_York", via: "TIMESTAMPTZ", in: "2026-03-08 02:59:59.999999", want: "2026-03-08 03:00:00-04", duckdb: "2026-03-08 03:59:59.999999-04"},
+		// Back by half an hour, from 02:00 to 01:30.
+		{zone: "Australia/Lord_Howe", via: "TIMESTAMPTZ", in: "2026-04-05 01:45:00", want: "2026-04-05 01:45:00+11", duckdb: "2026-04-05 01:45:00+10:30"},
+		{zone: "Australia/Lord_Howe", via: "TIMESTAMPTZ", in: "2026-04-05 01:29:59", want: "2026-04-05 01:29:59+11"},
 	} {
 		cast := castCase{via: c.via, in: c.in, zone: c.zone}
 		duckdb := c.want

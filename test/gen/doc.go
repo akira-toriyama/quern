@@ -87,10 +87,11 @@
 //     DOUBLE with FILTER alone, DuckDB's avg is that of quern: a value that reads
 //     no column counts once for each row, which the sum with FILTER does not.
 //   - D-054: `date_trunc('era', t)` of a TIMESTAMPTZ is DuckDB's start and a year,
-//     which is the first instant of the year 1. The other starts of D-054, and its
-//     counts of date_diff, have no second form: they leave DuckDB around a change of
-//     the clocks and before the year 1, where no time of the generator is in
-//     Asia/Tokyo, in UTC and in America/New_York. The start of the era is the one
+//     which is the first instant of the year 1. The other starts of D-054, its
+//     counts of date_diff, and its instants of a date or a time without an offset,
+//     have no second form: they leave DuckDB around a change of the clocks and
+//     before the year 1, where no time of the generator is in Asia/Tokyo, in UTC
+//     and in America/New_York. The start of the era is the one
 //     time before these zones had the clocks of today, so no date_diff counts the
 //     hours or the minutes from it or to it: the count over the change from the
 //     time of the sun is one off DuckDB's. In a zone whose clocks change by a part

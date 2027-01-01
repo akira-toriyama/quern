@@ -314,7 +314,7 @@ func TestDateToTimestampTZ_AroundEveryChangeOfTheClocks(t *testing.T) {
 				}
 				seen[day], days = true, days+1
 				text := time.Unix(day*secondsPerDay, 0).UTC().Format(time.DateOnly)
-				want := clocks.DayStart(day, loc)
+				want := clocks.FirstShown(day*microsPerDay, loc)
 				for _, from := range [...]struct {
 					v   value.Value
 					typ value.Type
@@ -335,6 +335,50 @@ func TestDateToTimestampTZ_AroundEveryChangeOfTheClocks(t *testing.T) {
 	}
 	fails.done()
 	t.Logf("%d days in %d zones", days, len(all))
+}
+
+// A time without an offset that becomes a TIMESTAMPTZ, as a TIMESTAMP and as a
+// text, is the first instant at which the clocks show it or a later time, around
+// every change of the clocks: at the times that they show last before the change
+// and first after it, between the two, and near them (D-054).
+func TestTimeToTimestampTZ_AroundEveryChangeOfTheClocks(t *testing.T) {
+	all := scans(t)
+	times, fails := 0, &failures{t: t}
+	for _, scan := range all {
+		loc, zone := scan.loc, &value.Zone{Loc: scan.loc}
+		show := func(micros int64) string {
+			return time.UnixMicro(micros).In(loc).Format("2006-01-02T15:04:05.999999Z07:00:00")
+		}
+		offset := func(at int64) int64 {
+			_, seconds := time.UnixMicro(at).In(loc).Zone()
+			return int64(seconds) * microsPerSecond
+		}
+		for _, change := range scan.changes {
+			before, after := change+offset(change-1), change+offset(change)
+			walls := []int64{before + (after-before)/2}
+			for _, edge := range [...]int64{before, after} {
+				for _, by := range [...]int64{-microsPerHour, -microsPerSecond, -1, 0, 1, microsPerSecond, 30 * microsPerMinute, microsPerHour} {
+					walls = append(walls, edge+by)
+				}
+			}
+			for _, local := range walls {
+				times++
+				text := time.UnixMicro(local).UTC().Format("2006-01-02 15:04:05.999999")
+				want := clocks.FirstShown(local, loc)
+				for _, from := range [...]struct {
+					v   value.Value
+					typ value.Type
+				}{{value.Timestamp(local), value.TimestampType}, {value.Varchar(text), value.VarcharType}} {
+					got, err := value.Cast(from.v, from.typ, value.TimestampTZType, zone)
+					if err != nil || got.Int64() != want {
+						fails.add("%s: %s as a TIMESTAMPTZ from a %s is %s (%v), and the clocks first show it or a later time at %s", loc, text, from.typ, show(got.Int64()), err, show(want))
+					}
+				}
+			}
+		}
+	}
+	fails.done()
+	t.Logf("%d times in %d zones", times, len(all))
 }
 
 // date_diff counts the starts over any number of changes of the clocks, and over
