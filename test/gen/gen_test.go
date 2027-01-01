@@ -1053,6 +1053,46 @@ func TestNew_NoAnyOfAFoldOfAPickInAPick(t *testing.T) {
 	}
 }
 
+// No date_diff of TIMESTAMPTZs counts the hours or the minutes from the start of
+// the era or of a millennium, or to it: in Asia/Tokyo and America/New_York, that
+// is before the clocks of today, which came with a change by minutes and seconds,
+// and quern counts the hour and the minute that start at such a change (D-054).
+// The start is in the date_diff or, by node.old, behind an alias or a column of a
+// query in FROM. A start of a millennium can be in 2000, which is after the
+// change, and counts too: the generator does not know the values. Without the
+// check of the millennium, case 77567 of seed 41 counts the minutes from the
+// year 1000: `select … datediff('minute', date_trunc('millennium',
+// cast('1999-12-31' as date)), to_timestamp(n)) …`, which is one more than in
+// DuckDB in Asia/Tokyo.
+func TestNew_NoHoursOrMinutesFromBeforeTheClocksOfToday(t *testing.T) {
+	word := func(unit *node) string { return strings.ToLower(strings.Trim(unit.form, "'")) }
+	start := func(n *node) bool {
+		return n.old || (strings.HasPrefix(n.form, "date_trunc(") || strings.HasPrefix(n.form, "datetrunc(")) &&
+			(word(n.kids[0]) == "era" || slices.Contains(unitNamed("millennium").words, word(n.kids[0])))
+	}
+	counted := 0
+	for i := range 100000 {
+		c := New(41, i)
+		c.query.each(func(n *node) bool {
+			if !strings.HasPrefix(n.form, "date_diff(") && !strings.HasPrefix(n.form, "datediff(") || len(n.kids) != 3 {
+				return true
+			}
+			a, b := n.kids[1], n.kids[2]
+			if a.typ.kind != kStampTZ && b.typ.kind != kStampTZ || a.all(func(m *node) bool { return !start(m) }) && b.all(func(m *node) bool { return !start(m) }) {
+				return true
+			}
+			counted++
+			if u := word(n.kids[0]); slices.Contains(unitNamed("hour").words, u) || slices.Contains(unitNamed("minute").words, u) {
+				t.Fatalf("case %d: %s", i, c.SQL())
+			}
+			return true
+		})
+	}
+	if counted == 0 {
+		t.Fatal("no date_diff of TIMESTAMPTZs counts from such a start")
+	}
+}
+
 // No select list has an alias with the name of a column beside an item that is
 // that column, in any case: DuckDB reads one or the other in ORDER BY by their
 // order and their spelling (columnNamed). Without the check, seed 5 makes such a

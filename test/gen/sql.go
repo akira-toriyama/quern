@@ -54,6 +54,10 @@ type node struct {
 	// node. Whether a query stops at the conversion is up to which rows it is
 	// computed for.
 	fails string
+	// old says that the node is a time that can be before the clocks of today in
+	// the time zones of the generator (dateTrunc), or an alias of an item that
+	// holds one, or a column of a query in FROM that holds one.
+	old bool
 	// folds says that the node is an aggregate, such as count(*): a call that
 	// folds the rows of a group into one value. call is what made it.
 	folds bool
@@ -125,6 +129,12 @@ func (n *node) all(yield func(*node) bool) bool {
 // differs reports that DuckDB needs another form somewhere in n.
 func (n *node) differs() bool {
 	return !n.all(func(n *node) bool { return n.duck == "" })
+}
+
+// holdsOld reports that n is or holds a time that can be before the clocks of
+// today (node.old).
+func (n *node) holdsOld() bool {
+	return !n.all(func(n *node) bool { return !n.old })
 }
 
 // fixed reports that n is a constant in the form for DuckDB: it reads no column,

@@ -499,10 +499,21 @@ const (
 )
 
 // Logic is `Left AND Right` or `Left OR Right`.
+//
+// Made and Apart are set only in what DuckDB makes of a NOT (Not.Split). Made
+// is set on every AND and OR there: it is none that the query writes, and an
+// AND of them tests its sides in their order below an OR. A side of Split says
+// so too where it is read without the NOT, as a filter of its own.
+//
+// Apart is set on the AND or the OR that a NOT became: the one at the top of
+// Split, and one below it that a NOT inside was written into. DuckDB keeps such
+// an AND or OR as one side of an AND or an OR of the same kind around it, where
+// the sides of a written `a or (b or c)` are three sides of one OR (Run).
 type Logic struct {
 	Span        diag.Span
 	Op          LogicOp
 	Left, Right Expr
+	Made, Apart bool
 }
 
 // Not is `NOT X`.
@@ -530,6 +541,10 @@ type Logic struct {
 // that is true, and each side of an AND is a filter of its own. Where the value
 // of the NOT is wanted, X is computed, whole.
 //
+// DuckDB also takes a part that every side of an OR has out of that OR
+// (takenout.go). Split does not show that: it has each OR as the query wrote
+// it. What reads Split asks for it where it counts (Shared, OneFilter).
+//
 // Split is nil too where DuckDB makes an AND of which quern does not know the
 // order in which DuckDB tests its sides: two of them can fail once the items are
 // in place (the binder says which). X is computed there, whole.
@@ -547,7 +562,7 @@ type Not struct {
 func SplitNot(x Expr) Expr {
 	switch x := x.(type) {
 	case *Logic:
-		return split(x, true)
+		return apart(split(x, true))
 	case *Not:
 		if x.Split != nil {
 			return split(x, true)
@@ -561,13 +576,22 @@ func SplitNot(x Expr) Expr {
 func split(x Expr, not bool) Expr {
 	switch x := x.(type) {
 	case *Logic:
-		return &Logic{Span: x.Span, Op: below(x.Op, not), Left: split(x.Left, not), Right: split(x.Right, not)}
+		return &Logic{Span: x.Span, Op: below(x.Op, not), Left: split(x.Left, not), Right: split(x.Right, not), Made: true}
 	case *Not:
 		if x.Split != nil {
-			return split(x.X, !not)
+			return apart(split(x.X, !not))
 		}
 	}
 	return oneValue(x, not)
+}
+
+// apart marks made, which split made of the AND or the OR below a NOT, as what
+// that NOT became (Logic.Apart).
+func apart(made Expr) Expr {
+	if logic, ok := made.(*Logic); ok {
+		logic.Apart = true
+	}
+	return made
 }
 
 // below returns what op is below an odd number of NOTs (not) that are written
@@ -620,7 +644,7 @@ func resplit(was, x Expr, not bool) Expr {
 		if left == nil || right == nil {
 			return nil
 		}
-		return &Logic{Span: x.Span, Op: logic.Op, Left: left, Right: right}
+		return &Logic{Span: x.Span, Op: logic.Op, Left: left, Right: right, Made: logic.Made, Apart: logic.Apart}
 	case *Not:
 		return resplit(was, x.X, !not)
 	}

@@ -50,7 +50,7 @@ labels under the table, and a new entry writes its Why too.
 | [D-026](#d-026---json-stops-at-two-columns-of-one-name) | `--json` stops at two columns of one name | stop | you select `before.value, after.value` | CLI and agents: a JSON object holds one value for each name, and `jq`, Python and JavaScript keep the last without an error, so a column disappears |
 | [D-027](#d-027-null-is-n-in-tsv) | NULL is `\N` in TSV | change | a result has a NULL | CLI and agents: the string `NULL` and a NULL must not look the same. PostgreSQL's `COPY` writes the same form |
 | [D-028](#d-028-one-object-may-be-larger-than-16-mib) | One object may be larger than 16 MiB, and the used values may take 1.5 GB of memory | add, stop | the input is large | JSON input: rows inside an outer object make the input one object, and DuckDB refuses it above 16 MiB, although it is only long |
-| [D-029](#d-029-an-error-in-one-side-of-and-counts-only-if-the-other-side-keeps-the-row) | An error in one side of `AND` counts only if the other side keeps the row | add, stop | one side of an `AND` in `WHERE` or `HAVING` cannot be computed for a row or a group that the other side drops, also where the other side is in the `WHERE` of a query around a query in `from` or of `with` | CLI and agents: one side of `and` often says which rows the other can read. DuckDB runs such a query for some forms of that side and stops for others |
+| [D-029](#d-029-an-error-in-one-side-of-and-counts-only-if-the-other-side-keeps-the-row) | An error in one side of `AND` counts only if the other side keeps the row | add, stop | one side of an `AND` in `WHERE` or `HAVING` cannot be computed for a row or a group that the other side drops, also where the other side is in the `WHERE` of a query around a query in `from` or of `with`; or every side of an `OR` has the same part, one of the sides comes from a `NOT`, and the query is in one of five forms that hardly anyone writes | CLI and agents: one side of `and` often says which rows the other can read. DuckDB runs such a query for some forms of that side and stops for others |
 | [D-030](#d-030-a-group-that-the-pattern-lacks-and-the-options-m-and-n-are-errors) | A group that the pattern lacks, and the options `m` and `n`, are errors | stop | you count the groups of `regexp_extract` wrong, or pass `'m'` to match at every line | CLI and agents: DuckDB reports neither mistake, and the result looks like a pattern that does not match |
 | [D-031](#d-031-the-json-functions-see-the-keys-of-the-row) | The JSON functions see only the keys that the object of the row has | change | the objects of a column have different keys | JSON input: DuckDB makes one type with the keys of all rows, so `json_keys` gives the same list for every row |
 | [D-032](#d-032-a-json-path-without--is-an-error) | A JSON path without `$` is an error | stop | you write `'owner.name'` for `'$.owner.name'` | CLI and agents: DuckDB reads `'owner.name'`, and the `jq` form `'.owner.name'`, as one key with a dot in it, and gives NULL for every row |
@@ -1201,9 +1201,9 @@ quern   [{"total":1}]
 ## D-029 An error in one side of `AND` counts only if the other side keeps the row
 
 - Kind: add, stop
-- Date: 2026-12-23, 2026-12-27 for `HAVING`, 2026-12-28 for an `AND` that `HAVING` reads by an alias, and 2026-12-31
+- Date: 2026-12-23, 2026-12-27 for `HAVING`, 2026-12-28 for an `AND` that `HAVING` reads by an alias, 2026-12-31
   for a side of the query around a query in `from` or of `with`, and for a second row of a query in the place of a
-  value
+  value, and 2027-01-01 for a part that every side of an `OR` has
 - Reason: one side of an `AND` often says which rows the other side can read, as in
   `kind = 'day' and v::date > '2026-01-01'`. DuckDB runs such a query for some forms of the other side and stops for
   others, in either order of the two sides. With the input below it runs if the other side is `id = 1`,
@@ -1241,6 +1241,34 @@ quern   [{"total":1}]
   before a later one is computed. So either of the two can stop at a conversion for a group that the other drops.
 - An `OR` stops at the first side that is true, as in DuckDB, except beside an `= any` that fails
   ([D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb)).
+- DuckDB writes an `OR` every side of which has the same part as that part `AND` the `OR` of what is left, also an
+  `OR` that it made of a `NOT`: `not ((v = 'web' or n > 100) and (id = 2 or n > 100))` is
+  `(v <> 'web' and n <= 100) or (id <> 2 and n <= 100)`, and then `n <= 100 and (v <> 'web' or id <> 2)`. Below the top
+  of a condition it computes that part first, in every row that reaches the `OR`, also in a row for which no side
+  would compute it. quern computes the part in those rows too, where one of the sides is an `AND` that DuckDB made of
+  a `NOT`, and then the sides as they are written. With `AND` and `OR` the other way round, the `AND` that DuckDB
+  makes of `not ((id <> 9 and n <= 100) or (id <> 9 and v = 'web'))` is `id = 9 or (n > 100 and v <> 'web')` to it: one
+  condition, and no two sides of `WHERE`. So quern tests the sides of that `AND` one after another, and a conversion
+  that fails in one counts whatever the other says. Where every side of the `OR` is written in the query, as in
+  `(v <> 'web' and n <= 100) or (id <> 2 and n <= 100)` below the top of a condition, the part is a side of an `AND`
+  as any other: the rule above applies to it, and quern answers where DuckDB stops at the part in a row that the other
+  side of each `AND` drops. Five forms that hardly anyone writes stop one of the two alone:
+  - Two parts that every side has. DuckDB tests them in an order that is not known (it keeps them in a set without
+    an order), and stops at the one that fails only in a row that the other keeps, or in every row. quern computes
+    both in every row that reaches the `OR`, and stops where DuckDB may answer.
+  - A part that the sides write in two ways. To quern two parts are the same where they are the same expression, with
+    the `NOT` of a comparison for the opposite comparison and `is not null` for the `NOT` of `is null`. DuckDB
+    compares them after its other rewrites. It takes `n is not null` and `not (n is null)` for two, where quern stops
+    alone, and `(n > 100) = true` or `n::bigint > 100` for `n > 100`, where DuckDB stops alone.
+  - A side that reads no column, as `or 1 = 2`, in an `OR` right below a `NOT`. DuckDB takes that side out, and does
+    not look for a part in the `OR` that is left. quern looks, and stops alone.
+  - A `NOT` at the top of `WHERE` that is one condition as above, and each side of it tests the same column alone, as
+    `id` in `id = 9 or (n > 100 and id <> 2)`. DuckDB tests what the sides say of that column, `id = 9 or id <> 2`,
+    before the rest. quern makes no such condition, and stops alone.
+  - A side that writes something else before the part, as `n > 100` in
+    `not ((n > 100 or v = 'web') and (v = 'web' or id = 2))`. DuckDB computes what is left of a side only in the rows
+    that the part does not decide. quern computes each side as it is written, and stops alone at what fails before
+    the part.
 
 ```text
 input   [{"id":1,"v":"2026-01-02","tags":["a"]},{"id":2,"v":"web","tags":[]}]
@@ -1284,6 +1312,29 @@ quern   [{"ok":true,"n":1}]
 query   select id from (select id, ok from stdin where v::date > '2025-01-01') as t where ok
 DuckDB  [{"id":1}]
 quern   [{"id":1}]
+
+input   [{"id":1,"v":"3","marks":["7"]},{"id":2,"v":"web","marks":["x"]}]
+query   select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((v = 'web' or n > 100) and (id = 2 or n > 100))
+DuckDB  Conversion Error: Could not convert string 'x' to INT32
+quern   error conversion
+query   select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or (id > 0 and ((v <> 'web' and n <= 100) or (id <> 2 and n <= 100)))
+DuckDB  Conversion Error: Could not convert string 'x' to INT32
+quern   [{"id":1}]
+query   select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((v = 'web' or n is not null) and (id = 2 or not (n is null)))
+DuckDB  []
+quern   error conversion
+query   select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((v = 'web' or n > 100) and (id = 2 or (n > 100) = true))
+DuckDB  Conversion Error: Could not convert string 'x' to INT32
+quern   [{"id":1}]
+query   select id from (select id, v, marks[1]::int as n from stdin) as a where not ((id <> 9 and n <= 100) or (id <> 9 and v = 'web') or 1 = 2)
+DuckDB  []
+quern   error conversion
+query   select id from (select id, v, marks[1]::int as n from stdin) as a where not ((id <> 9 and n <= 100) or (id <> 9 and id = 2))
+DuckDB  []
+quern   error conversion
+query   select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((n > 100 or v = 'web') and (v = 'web' or id = 2))
+DuckDB  [{"id":1}]
+quern   error conversion
 ```
 
 ## D-030 A group that the pattern lacks, and the options `m` and `n`, are errors
@@ -2177,10 +2228,15 @@ quern   [{"day":"2026-12-16 09:30"}]
   | go forward over midnight | `America/Montreal`, 1919-03-31 | `date_trunc('day', '04:45')` | 05:00, after the time | 04:30 |
   | change by half an hour | `Australia/Lord_Howe`, 2026-04-04 | `date_trunc('hour', '15:15')` | 14:00, in the hour before | 15:00 |
   | | | `date_diff('hour', '2026-01-01 00:00', '2027-01-01 00:00')` | 8760 | 8761 |
+  | go back by 18 minutes and 59 seconds, from the time of the sun to that of the zone | `Asia/Tokyo`, 1888-01-01 | `date_diff('minute', '1887-12-31 14:59:30', '1887-12-31 15:00:30')` | 0 | 1 |
+  | | | `date_diff('hour', '1887-12-31 14:30', '1887-12-31 15:30')` | 1 | 2 |
+  | | | `date_diff('minute', date_trunc('millennium', date '1999-12-31'), to_timestamp(-1))` | 510170957 | 510170958 |
 
   The clocks also changed by minutes and seconds when a place went from the time of the sun to that of a zone, mostly
-  before 1925, and the first hour and the first minute after such a change start at it. The counts of the hours and of
-  the minutes from a time before it to one after it are then one more than in DuckDB, or one less.
+  before 1925, as in the last rows, and the first hour and the first minute after such a change start at it. The counts
+  of the hours and of the minutes from a time before it to one after it are then one more than in DuckDB, or one less:
+  DuckDB divides the time between its two starts by an hour or a minute, and drops the part of one that the change
+  leaves over. Both count the seconds and the days alike there.
 - A date or a time without an offset that becomes a `TIMESTAMPTZ` is the first instant at which the clocks of the time
   zone show it or a later time. Where they show it twice, that is the earlier of the two instants, and where they skip
   it, the change of the clocks that skips it. A date is its midnight, so it is the first instant of its day, the start
