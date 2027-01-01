@@ -427,5 +427,26 @@
     "input": "parity/inputs/examples/lanes.json",
     "sql": "select id, count(*) over (partition by lane) from stdin",
     "expect": "unsupported"
+  },
+  {
+    "name": "keys-that-are-data-in-the-row",
+    "input": "parity/inputs/examples/days.json",
+    "sql": "select key, value.open from stdin, json_each(stdin) order by value.open desc",
+    "expect": "differs: D-024",
+    "returns": {"columns": ["key", "open"], "rows": [["2026-12-17", 12], ["2026-12-16", 3]]}
+  },
+  {
+    "name": "keys-that-are-data-in-a-column",
+    "input": "parity/inputs/examples/sizes.json",
+    "sql": "select repo, key, value from stdin, json_each(bytes) order by value desc",
+    "expect": "differs: D-024",
+    "returns": {"columns": ["repo", "key", "value"], "rows": [["app", "Go", 1200], ["site", "CSS", 300], ["app", "Shell", 40]]}
+  },
+  {
+    "name": "keys-that-are-data-in-groups",
+    "input": "parity/inputs/examples/sizes.json",
+    "sql": "select key, sum(value) as bytes from stdin, json_each(bytes) group by key order by bytes desc",
+    "expect": "differs: D-024",
+    "returns": {"columns": ["key", "bytes"], "rows": [["Go", 1200], ["CSS", 300], ["Shell", 40]]}
   }
 ]

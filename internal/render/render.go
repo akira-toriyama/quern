@@ -351,11 +351,19 @@ func (p *printer) appendValue(out []byte, typ value.Type, v value.Value) []byte 
 		}
 		return append(out, ']')
 	case value.KindStruct:
+		// One that the input wrote has its text. This one is a row of the input as
+		// one value, or what a query made: the first has the keys of its row
+		// alone, and the second has a value for every key.
 		out = append(out, '{')
+		first := true
 		for i, field := range v.Elems() {
-			if i > 0 {
+			if field.IsMissing() {
+				continue
+			}
+			if !first {
 				out = append(out, ',')
 			}
+			first = false
 			out = appendString(out, typ.Fields[i].Name)
 			out = append(out, ':')
 			out = p.appendValue(out, typ.Fields[i].Type, field)

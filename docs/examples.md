@@ -583,6 +583,40 @@ a	{"name":"Kim"}	Kim
 b	\N	\N
 ```
 
+### What if the keys are data?
+
+`json_each` has a row for each key of an object, with the columns `key`, `value` and `type`. `json_each(stdin)` opens
+the row itself, for an input that is one object with such keys. `value` has a type as a column has one, so it sorts as
+a number, and `value.open` reads inside it. In DuckDB it is JSON, which sorts `12` before `3` as a text, and a key that
+a row does not have is a row with `null`
+([D-024](duckdb-differences.md#d-024-json_each-types-its-values-and-skips-missing-keys)).
+
+```console
+$ cat days.json
+{"2026-12-16":{"open":3,"closed":1},
+ "2026-12-17":{"open":12}}
+$ quern "select key, value.open from stdin, json_each(stdin) order by value.open desc" < days.json
+rows: 2 (read 1)
+key	open
+2026-12-17	12
+2026-12-16	3
+$ cat sizes.json
+[{"repo":"app","bytes":{"Go":1200,"Shell":40}},
+ {"repo":"site","bytes":{"CSS":300}}]
+$ quern "select repo, key, value from stdin, json_each(bytes) order by value desc" < sizes.json
+rows: 3 (read 2)
+repo	key	value
+app	Go	1200
+site	CSS	300
+app	Shell	40
+$ quern "select key, sum(value) as bytes from stdin, json_each(bytes) group by key order by bytes desc" < sizes.json
+rows: 3 (read 2)
+key	bytes
+Go	1200
+CSS	300
+Shell	40
+```
+
 ### What if the input has no rows?
 
 The result has none either, and the exit code is 0. Without a row no key is known, so a misspelled name is no error. An

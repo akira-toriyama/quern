@@ -79,6 +79,11 @@
 //     table of the column.
 //   - D-022: coalesce of a date and a text converts the date.
 //   - D-023: `from stdin.tasks` is a subquery with unnest.
+//   - D-024: a json_each of FROM is a query for DuckDB, `lateral (select key, …
+//     as value, type from json_each(x))`, which gives the column value the type
+//     that it has in quern. If an object that it opens lacks a key that another
+//     has, the query leaves out the keys that are null, as quern has no row for a
+//     key that the object lacks and DuckDB has one with a null.
 //   - D-035: a number or a boolean is looked for among the elements of its own type,
 //     and equals no element of another type.
 //   - D-042: avg of a DECIMAL with GROUP BY, DISTINCT, ORDER BY or FILTER, and
@@ -89,6 +94,9 @@
 //     adds them in, on which the last digit of a sum of DOUBLEs depends. Of a
 //     DOUBLE with FILTER alone, DuckDB's avg is that of quern: a value that reads
 //     no column counts once for each row, which the sum with FILTER does not.
+//     The avg of whole numbers has the same form where the input holds a whole
+//     number of more than 53 bits: DuckDB divides the sum in the long double of
+//     the machine, and its last digit on x86-64 is not that on arm64.
 //   - D-054: `date_trunc('era', t)` of a TIMESTAMPTZ is DuckDB's start and a year,
 //     which is the first instant of the year 1. The other starts of D-054, its
 //     counts of date_diff, and its instants of a date or a time without an offset,
@@ -257,6 +265,32 @@
 // A to-fix case with an unnest of FROM says so in the count: DuckDB can compute a
 // conversion for a row that the unnest leaves out, and quern does not, in more
 // forms than those that D-049 lists.
+//
+// # Objects that are opened
+//
+// A json_each of FROM is a table as an unnest there, with the same joins. It
+// names its table and its three columns, as je(jk, jv, jt), only its table, or
+// nothing, which leaves the names key, value and type: those only where no
+// column of the input has one of them, and for one json_each of a query. It
+// opens an object at a place of the input of the case, also inside the element of
+// an unnest before it. Some inputs have a column for it, whose objects have keys
+// that are data (keyedOf): each object has some of the keys, and the values
+// under all of them are of one recipe. ORDER BY ends with the column key.
+//
+// The column value has the type that value.SharedType gives the types of the
+// keys (sharedType), and the generator leaves out the objects for which DuckDB
+// cannot be given a value of that type: keys that share only a mix, unless
+// DuckDB writes the values inside a JSON as the input does (a boolean, a whole
+// number, a text and a date), times of two kinds, which share the text of the
+// input in quern, and a part that is a mix or empty in every row. DuckDB cannot
+// tell a key that an object lacks from one that is null, so no object that a
+// json_each opens has both (D-024 above). Shrink changes the input, and keeps
+// that (eachFits): the query for DuckDB is written for the input that the case
+// has then.
+//
+// The name of the table is also an item of the select list, which is the row as
+// one value: `select stdin from stdin`. Package compare knows that quern prints
+// it with the keys that the row has (D-006).
 //
 // # Queries in a query
 //
@@ -561,13 +595,19 @@
 //     quotes and one without, as `null in ('10', 2.5)`. DuckDB gives the list the
 //     type of the numbers, DECIMAL(2,1) there, and stops at a text that does not
 //     fit it. The generator writes the number in quotes without them there.
+//   - A json_each of a column of a query in FROM or of WITH, of a list, of a value
+//     that is no object, in a query inside an expression, or with names for only
+//     some of its columns. The cases of testdata/parity have those.
+//   - The row of a table as one value anywhere but as an item, and the row of a
+//     query in FROM or of WITH: such a row reads every column of that query, and
+//     the generator knows what a query reads by the columns that it names.
 //
 // # A new stage
 //
 // The SQL is that of stages 1, 2 and 3 of docs/design.md, and the constant stage
 // is 3. Of stage 3, it does not make the functions of lists and of JSON, as
-// list_sum, list_sort, json_each, json_keys, -> and ->> in the SQL of quern, or
-// to_json. To add one of those, add a rule with stage 3 to the lists operands,
+// list_sum, list_sort, json_keys, -> and ->> in the SQL of quern, or to_json. To
+// add one of those, add a rule with stage 3 to the lists operands,
 // conditions, itemRules, aggregates and the like. For stage 4, add its rules
 // with stage 4, and its clauses to query where g.stage is 4 or more, and raise
 // the constant stage when quern has the stage. A rule of a later stage is there
