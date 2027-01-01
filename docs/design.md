@@ -211,6 +211,20 @@ v0.2.0 and stage 3 is v0.3.0. The order follows how often past `jq` expressions 
   column that the query does not name has the name that DuckDB writes for those calls, and the value is computed for
   the elements that the condition keeps. Where DuckDB computes the value for every element, quern does too:
   [docs/limits.md](limits.md#a-lambda) says where. A list that the query writes, `[1, 2]`, comes with stage 4.
+- `json_each` is a table of `FROM` after the table of the input, as an `unnest` there is (2027-01-01):
+  `from stdin, json_each(deps)` has a row for each key of `deps`, with the columns `key`, `value` and `type`. It takes
+  the joins of such an `unnest`, leaves out a row whose value has no key with the same warning, and
+  `left join json_each(deps) on true` keeps it. It opens what DuckDB opens: a list has a row for each element, with its
+  place from 0 as the key, any other value has one row without a key, and NULL has none. A text has to hold JSON.
+  What differs from DuckDB is in [D-024](duckdb-differences.md#d-024-json_each-types-its-values-and-skips-missing-keys).
+  With a path as a second argument, and as the first table of `FROM`, it stops with `unsupported-syntax`.
+- The name of the table in the place of a value is its row as one object, with a key for each column, as in DuckDB
+  (2027-01-01): `select s from stdin as s where s.n > 1`, `json_each(stdin)`, `json_keys(stdin)`. A column of that
+  name goes first, as in DuckDB. A row of the input has the keys that the row has: it is printed without the others
+  ([D-006](duckdb-differences.md#d-006-a-value-that-the-query-does-not-change-is-printed-as-the-input-wrote-it)), in
+  the order of the columns, and the JSON functions see only them
+  ([D-031](duckdb-differences.md#d-031-the-json-functions-see-the-keys-of-the-row)). A row of a query in `FROM` has
+  every column of that query.
 - A path such as `$.a[*].b` can have a `*`, and the result is then a list, as in DuckDB (2026-12-23). One that looks at
   every depth, `$..b`, stops with `unsupported-syntax`: searching JSON of an unknown shape stays with `jq`.
 - **Added when someone asks**: map functions, reading files, a second input.
@@ -500,7 +514,7 @@ The list of kinds is closed. A new kind is added here in the same pull request a
 | `table-not-found` | 2 | The query names a table other than `stdin` |
 | `column-not-found` | 2 | No such column, or no such field in a nested value |
 | `function-not-found` | 2 | No such function |
-| `duplicate-column` | 2 | Two columns of the result have the same name, with `--json` |
+| `duplicate-column` | 2 | Two columns have the same name where an object is made of them: the result with `--json`, and a row of a query in `FROM` as one value |
 | `type-mismatch` | 2 | The types do not fit the operation. A comparison stops with it before any row is read. |
 | `zero-index` | 2 | A place in a list or a text is written as `0` |
 | `value-not-in-schema` | 2 | A comparison uses a value that the schema does not list |

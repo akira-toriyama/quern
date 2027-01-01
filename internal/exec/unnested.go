@@ -65,7 +65,8 @@ func unnested(f *facts) []diag.Warning {
 func (r *run) bringsBack(k, i int) bool {
 	quiet := *r // as in facts.eval
 	quiet.zone = &value.Zone{Loc: r.zone.Loc}
-	made := [][]value.Value{append(slices.Clip(r.unnested[k].rows[i]), value.Value{})}
+	gone := r.unnested[k]
+	made := [][]value.Value{append(slices.Clip(gone.rows[i]), make([]value.Value, len(gone.node.Columns())-len(gone.node.Input.Columns()))...)}
 	for _, next := range r.unnested[k+1:] {
 		if !next.node.FromTable {
 			break
@@ -85,6 +86,7 @@ func (r *run) unnestAgain(n *plan.Unnest, rows [][]value.Value) [][]value.Value 
 	if err != nil {
 		return nil
 	}
+	added := len(n.Columns()) - len(n.Input.Columns())
 	var out [][]value.Value
 	for _, row := range rows {
 		v, err := list(row)
@@ -99,7 +101,14 @@ func (r *run) unnestAgain(n *plan.Unnest, rows [][]value.Value) [][]value.Value 
 			elems = []value.Value{{}}
 		}
 		for _, e := range elems {
-			out = append(out, append(slices.Clip(row), e))
+			made := append(slices.Clip(row), make([]value.Value, added)...)
+			switch {
+			case !n.Entries:
+				made[len(row)] = e
+			case !e.IsNull():
+				copy(made[len(row):], e.Elems())
+			}
+			out = append(out, made)
 		}
 	}
 	return out
@@ -158,10 +167,14 @@ func (r *run) leftOutWarning(gone leftOut, empty, null []int) diag.Warning {
 	}
 	var columns []string
 	if len(n.Lists) == 1 {
-		list := n.Lists[0]
+		list, none := n.Lists[0], "[]"
+		if n.Entries {
+			// What has no entry is the value that the json_each opens.
+			list, none = eachArgument(list)
+		}
 		var why []string
 		if len(empty) > 0 {
-			why = append(why, "[] in "+rowsOf(len(empty)))
+			why = append(why, none+" in "+rowsOf(len(empty)))
 		}
 		if len(null) > 0 {
 			why = append(why, "NULL in "+rowsOf(len(null)))
@@ -208,6 +221,30 @@ func (r *run) leftOutWarning(gone leftOut, empty, null []int) diag.Warning {
 		Columns: columns,
 		Hint:    n.Keep,
 	}
+}
+
+// eachArgument returns the value that a json_each opens, whose entries the plan
+// has as list, and how a message writes one that has no entry.
+func eachArgument(list plan.Expr) (arg plan.Expr, none string) {
+	call, ok := list.(*plan.Call)
+	if !ok || len(call.Args) != 1 {
+		return list, "{}"
+	}
+	arg = call.Args[0]
+	for {
+		cast, ok := arg.(*plan.Cast)
+		if !ok || !cast.Implicit {
+			break
+		}
+		arg = cast.X
+	}
+	switch arg.Type().Kind {
+	case value.KindList:
+		return arg, "[]"
+	case value.KindStruct:
+		return arg, "{}"
+	}
+	return arg, "{} or []"
 }
 
 // rowsOf is "1 row" or "n rows".

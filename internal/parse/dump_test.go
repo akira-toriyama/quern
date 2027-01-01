@@ -43,6 +43,9 @@ func dump(q *ast.Query) string {
 	}
 	for _, u := range q.Unnests {
 		text := "unnest " + dumpExpr(u.List) + dumpAlias(u.Alias)
+		if u.Each {
+			text = "each " + dumpExpr(u.List) + dumpAlias(u.Alias)
+		}
 		if u.Left {
 			text = "left " + text
 		}

@@ -127,7 +127,7 @@
       "sql": "select id from stdin, lateral (select title)",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot run a query for each row (LATERAL) in this version: it opens a list for each row with unnest, as in from stdin, unnest(tags) as t(tag). For a query there, use jq or DuckDB"
+        "message": "quern cannot run a query for each row (LATERAL) in this version: it opens a list for each row with unnest, as in from stdin, unnest(tags) as t(tag), and an object with json_each. For a query there, use jq or DuckDB"
       }
     },
     {
@@ -614,12 +614,57 @@
       }
     },
     {
-      "name": "keys-as-rows",
+      "name": "json-each-place-in-the-document",
       "input": "tasks",
-      "sql": "select e.key from stdin, json_each(meta) as e",
+      "sql": "select e.fullkey from stdin, json_each(meta) as e",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot turn the keys of an object into rows (json_each) in this version: use jq, whose to_entries does it, or DuckDB. json_keys(object) gives the keys of each row as a list"
+        "message": "quern cannot say where a value is in the document (the column fullkey of json_each) in this version: json_each has the columns key, value and type. The key of an entry is key, and a json_each of value opens what is inside it"
+      }
+    },
+    {
+      "name": "json-each-place-in-the-document-without-the-table",
+      "input": "tasks",
+      "sql": "select key, fullkey from stdin, json_each(meta)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot say where a value is in the document (the column fullkey of json_each) in this version: json_each has the columns key, value and type. The key of an entry is key, and a json_each of value opens what is inside it"
+      }
+    },
+    {
+      "name": "json-each-whole-row",
+      "input": "tasks",
+      "sql": "select id, e from stdin, json_each(meta) as e",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot use a whole row of json_each as one value (e) in this version: write its columns, key, value and type"
+      }
+    },
+    {
+      "name": "json-each-with-a-path",
+      "input": "tasks",
+      "sql": "select key from stdin, json_each(meta, '$.owner')",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot open what a value has at a path with json_each in this version: write the place in the value itself, as in json_each(meta.deps)"
+      }
+    },
+    {
+      "name": "json-each-first-in-from",
+      "input": "tasks",
+      "sql": "select key from json_each(stdin)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read a json_each as the first table of FROM in this version: write it after the table of the input, as in from stdin, json_each(deps)"
+      }
+    },
+    {
+      "name": "json-each-more-columns",
+      "input": "tasks",
+      "sql": "select k from stdin, json_each(meta) as e(k, v, t, a)",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot name more than the 3 columns of json_each in this version: it has key, value and type, and not the columns of DuckDB that say where a value is in the document"
       }
     },
     {
@@ -628,7 +673,16 @@
       "sql": "select t.value from stdin, json_tree(stdin) as t where t.key = 'id'",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern cannot look at every depth of a JSON (json_tree) in this version: use jq, whose .. does it, or DuckDB"
+        "message": "quern cannot look at every depth of a JSON (json_tree) in this version: quern --describe < input.json lists every place of the input with its type, and json_each opens one object, as in from stdin, json_each(deps). For a search at every depth, use jq, whose .. does it, or DuckDB"
+      }
+    },
+    {
+      "name": "every-depth-as-a-function",
+      "input": "tasks",
+      "sql": "select json_tree(meta) from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot look at every depth of a JSON (json_tree) in this version: quern --describe < input.json lists every place of the input with its type. For a search at every depth, use jq, whose .. does it, or DuckDB"
       }
     },
     {

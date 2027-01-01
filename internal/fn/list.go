@@ -552,7 +552,10 @@ func bindListSort(args []Operand) (*Impl, error) {
 	if null := nullCall(args, result); null != nil {
 		return null, nil
 	}
-	if args[0].Type.Kind == value.KindNull {
+	if slices.ContainsFunc(args, func(a Operand) bool { return a.Type.Kind == value.KindNull }) {
+		// A list, an order or a place of the NULLs that is NULL in every row: the
+		// call is NULL as for a NULL that the query writes (D-010 in
+		// docs/duckdb-differences.md).
 		return nullFor(args, result), nil
 	}
 	var desc, nullsFirst bool
