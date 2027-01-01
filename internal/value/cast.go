@@ -392,11 +392,11 @@ func Cast(v Value, from, to Type, z *Zone) (Value, error) {
 		case infinite:
 			return signed(to.Kind, days/dateInfinity*timestampInfinity), nil
 		}
-		// A day becomes the instant that it starts at, and not its midnight, which
-		// the clocks may show twice or skip (D-054).
+		// A day becomes the instant that it starts at, the first at which the clocks
+		// show its midnight or a later time (D-054).
 		local, ok := stampOf(days, 0)
-		if to.Kind == KindTimestampTZ {
-			local, ok = z.DayStart(days)
+		if ok && to.Kind == KindTimestampTZ {
+			local, ok = z.firstShown(local)
 		}
 		if !ok {
 			return fail()
@@ -498,7 +498,8 @@ func castDouble(f float64, to Type, fail func() (Value, error)) (Value, error) {
 }
 
 // castTimestamp converts a TIMESTAMP or a TIMESTAMPTZ to the types of a date
-// and a time. A TIMESTAMPTZ becomes the wall-clock time in the zone.
+// and a time. A TIMESTAMPTZ becomes the wall-clock time in the zone, and a
+// TIMESTAMP the first instant at which the clocks there show it or a later time.
 func castTimestamp(micros int64, from, to Type, z *Zone, fail func() (Value, error)) (Value, error) {
 	switch {
 	case from.Kind == to.Kind:
@@ -522,7 +523,7 @@ func castTimestamp(micros int64, from, to Type, z *Zone, fail func() (Value, err
 	default:
 		var ok bool
 		if to.Kind == KindTimestampTZ {
-			micros, ok = z.toUTC(micros)
+			micros, ok = z.firstShown(micros)
 		} else {
 			micros, ok = minusOffset(micros, -z.offsetAt(micros))
 		}
@@ -594,18 +595,10 @@ func castString(s string, to Type, z *Zone) (Value, outcome) {
 				return Null, malformed
 			}
 			return TimestampTZ(utc), converted
-		case st.day:
-			// A date alone is the day, which starts at its first instant, as a
-			// DATE does (D-054).
-			start, ok := z.DayStart(st.days)
-			if !ok {
-				return Null, malformed
-			}
-			return TimestampTZ(start), converted
 		}
-		// A time without an offset is read as DuckDB reads it, also where the
-		// clocks show it twice or skip it.
-		utc, ok := z.toUTC(st.local)
+		// A time without an offset, and a date alone, which is its midnight, is the
+		// first instant at which the clocks show it or a later time (D-054).
+		utc, ok := z.firstShown(st.local)
 		if !ok {
 			return Null, malformed
 		}
