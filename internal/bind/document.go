@@ -243,18 +243,13 @@ func (b *binder) insideDocument(whole, part ast.Expr) error {
 	arrow := func(span diag.Span, right string) string {
 		return rewrite(b.sql, span, "("+b.operandText(part)+" -> "+right+")")
 	}
-	const arrows = "-> reads it as a JSON, and ->> as a text, as in meta ->> 'owner'"
 	switch whole := whole.(type) {
 	case *ast.Field:
-		err := cannot(whole.Name.Span, "read a key of a JSON after a dot", arrows)
-		if plainKey(whole.Name.Name) {
-			err.Hint = arrow(whole.Span, sqlString(whole.Name.Name))
-		}
-		return err
+		return b.keyOfDocument(whole.Span, b.operandText(part), whole.Name)
 	case *ast.Index:
 		c, ok := constant(whole.Index)
 		if ok && c.Typ.Kind == value.KindVarchar {
-			err := cannot(whole.Index.Pos(), "read a key of a JSON between brackets", arrows)
+			err := cannot(whole.Index.Pos(), "read a key of a JSON between brackets", arrowsRead)
 			key := c.Value.Str()
 			if _, number := strconv.ParseFloat(strings.TrimSpace(key), 64); plainKey(key) && number != nil {
 				err.Hint = arrow(whole.Span, sqlString(key))
@@ -269,6 +264,20 @@ func (b *binder) insideDocument(whole, part ast.Expr) error {
 		return err
 	}
 	return cannot(whole.Pos(), "take a part of a JSON with [a:b]", "DuckDB takes a part of its text there. A path with a * gives a list, which has parts: (meta -> '$.tags[*]')[1:2]")
+}
+
+// arrowsRead says what reads a key of a JSON.
+const arrowsRead = "-> reads it as a JSON, and ->> as a text, as in meta ->> 'owner'"
+
+// keyOfDocument is the error for `json.name` at span, where left is the text of
+// the JSON: after a value (insideDocument), and in a name with dots, as `j.owner`
+// for a column j of a query in FROM (field).
+func (b *binder) keyOfDocument(span diag.Span, left string, name ast.Ident) error {
+	err := cannot(name.Span, "read a key of a JSON after a dot", arrowsRead)
+	if plainKey(name.Name) {
+		err.Hint = rewrite(b.sql, span, "("+left+" -> "+sqlString(name.Name)+")")
+	}
+	return err
 }
 
 // plainKey reports whether the arrows read the text key as the name of a key: one

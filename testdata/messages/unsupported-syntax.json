@@ -695,6 +695,16 @@
       }
     },
     {
+      "name": "json-field-of-a-column",
+      "input": "tasks",
+      "sql": "select j.owner as x from (select to_json(meta) as j from stdin) as q",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot read a key of a JSON after a dot in this version: -> reads it as a JSON, and ->> as a text, as in meta ->> 'owner'",
+        "hint": "select (j -> 'owner') as x from (select to_json(meta) as j from stdin) as q"
+      }
+    },
+    {
       "name": "json-key-between-brackets",
       "input": "tasks",
       "sql": "select to_json(meta)['owner'] as x from stdin",
