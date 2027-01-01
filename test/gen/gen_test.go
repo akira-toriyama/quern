@@ -219,8 +219,9 @@ func groupForms(c *Case) []string {
 	}
 	add("a column outside the groups", q.grouped && c.Error == "sql-syntax" && c.bad != nil && c.bad.reads != "" && !c.bad.folds)
 	outsidePlace := q.grouped && c.Error == "sql-syntax" && c.bad != nil && c.bad.place && len(c.bad.kids) == 1
-	add("a place in a column outside the groups", outsidePlace)
-	add("a field of a column of nulls outside the groups", outsidePlace && c.bad.kids[0].typ.kind == kNull && strings.HasSuffix(c.bad.form, ".owner"))
+	field := outsidePlace && c.bad.kids[0].typ.kind == kNull && strings.HasSuffix(c.bad.form, ".owner")
+	add("a place in a column outside the groups", outsidePlace && !field)
+	add("a field of a column of nulls outside the groups", field)
 	add("group by all of constants alone", q.groupAll && len(q.group) == 0 && q.having == nil &&
 		!slices.ContainsFunc(q.items, func(it item) bool { return it.expr.aggregated() }))
 	isKey := func(n *node) bool { return slices.ContainsFunc(q.group, func(k groupKey) bool { return k.expr == n }) }

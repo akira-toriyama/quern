@@ -1204,7 +1204,7 @@ func (g *maker) spoil(c *Case) {
 			}
 			return mistake{o.node, "sql-syntax", ""}, true
 		}},
-		{2, 4, "a place in a column outside the groups", func(g *maker) (mistake, bool) {
+		{2, 12, "a place in a column outside the groups", func(g *maker) (mistake, bool) {
 			// A field or an element of a column that the query does not group by,
 			// also a place in a column of nulls, which is NULL in every row: DuckDB
 			// 2.0.1 stops at nc.owner there as at nc[1], and so does quern. Half of
