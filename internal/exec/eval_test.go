@@ -524,6 +524,10 @@ func TestCondition(t *testing.T) {
 		{"not (id = 'r2' or x > 7) and b", and(split(or(is("r2"), bigX(plan.Gt, 7))), col("b")), "r1 r4"},
 		{"not (id <> 'r2' and (x > 1 or b))", split(and(isNot("r2"), or(bigX(plan.Gt, 1), col("b")))), "r2"},
 		{"not (id <> 'r2' and not (x <= 1 and b))", split(and(isNot("r2"), split(and(bigX(plan.Le, 1), col("b"))))), "r2"},
+		// An AND of such a NOT below an OR is in one filter: its sides from the left.
+		{"n = 9 or not (x > 7 or id = 'r2')", or(cmp(col("n"), plan.Eq, lit(9)), split(or(bigX(plan.Gt, 7), is("r2")))), fails},
+		{"n = 9 or not (id = 'r2' or x > 7)", or(cmp(col("n"), plan.Eq, lit(9)), split(or(is("r2"), bigX(plan.Gt, 7)))), "r1 r4"},
+		{"not (n <> 9 and (x > 7 or id = 'r2'))", split(and(cmp(col("n"), plan.Ne, lit(9)), or(bigX(plan.Gt, 7), is("r2")))), fails},
 		{"not not (id = 'r2' or x > 7)", split(split(or(is("r2"), bigX(plan.Gt, 7)))), "r2"},
 		{"(not (id <> 'r2' and x > 1)) is true", &plan.IsBool{X: split(and(isNot("r2"), bigX(plan.Gt, 1))), Value: true}, fails},
 		{"not (id <> 'r2' and n in (2, x))", split(and(isNot("r2"), in(col("n"), lit(2), xBig))), "r1 r2 r4"},

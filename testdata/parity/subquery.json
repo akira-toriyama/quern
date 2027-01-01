@@ -9122,5 +9122,25 @@
     "input": "parity/inputs/marks.json",
     "sql": "select id from (select id, marks[1]::int as n, id::varchar::int as k from stdin) as a where not (k = 2 and n > 0) and id <> 2 order by id",
     "expect": "same"
+  },
+  {
+    "name": "the-and-of-the-not-of-an-or-below-an-or-tests-its-sides-from-the-left-and-stops-at-the-first",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not (n > 100 or v = 'web') order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-and-of-the-not-of-an-or-below-an-or-drops-the-row-at-a-side-before-the-one-that-fails",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not (v = 'web' or n > 100) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-and-that-the-not-of-an-and-has-below-its-or-tests-its-sides-from-the-left",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where not (id <> 9 and (n > 100 or v = 'web')) order by id",
+    "expect": "same",
+    "error": "conversion"
   }
 ]

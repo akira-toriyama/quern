@@ -42,6 +42,11 @@ type compiler struct {
 	// that reads no column and has no value. A NOT there is computed as the
 	// query writes it, and not as what DuckDB makes of it (part).
 	asWritten bool
+	// made says that the condition is what DuckDB makes of a NOT (plan.Not,
+	// Split). An AND in it below a side of a filter is in that one filter, and
+	// DuckDB tests its sides from the left there: an error in a side counts
+	// where the sides before it keep the row (part).
+	made bool
 	// frames are the lambdas around the expression being compiled, the innermost
 	// last (each).
 	frames []*frame
@@ -1190,7 +1195,8 @@ func (c compiler) reduced(e plan.Expr) (evaluator, error) {
 //     does (lazyIn).
 //   - The NOT of an AND or an OR is the OR or the AND that DuckDB makes of it,
 //     where it makes one (plan.Not, Split): `not (a and b)` stops at `not a`
-//     where that is true, and each side of `not (a or b)` is a side of an AND.
+//     where that is true, and each side of `not (a or b)` is a side of an AND,
+//     which stops at the first side that is not true below an OR (made).
 //     What the NOT was written over is one value there, with every part computed.
 //     Not in an OR with a part that reads no column and has no value, as a
 //     function of constants that fails: DuckDB leaves such a side above the
@@ -1263,6 +1269,7 @@ func (c compiler) part(e plan.Expr, at place) (evaluator, error) {
 		}
 		// The AND or the OR that DuckDB makes of the NOT stands where the NOT
 		// stands.
+		c.made = true
 		return c.part(c.reduce(e.Split), at)
 	default:
 		return c.compile(e)
@@ -1298,7 +1305,7 @@ func (c compiler) part(e plan.Expr, at place) (evaluator, error) {
 			}
 			return value.Or(l, r), nil
 		}, nil
-	case c.ordered:
+	case c.ordered || c.made && at != split:
 		return func(row []value.Value) (value.Value, error) {
 			l, err := left(row)
 			if err != nil || l.IsNull() || !l.Bool() {
