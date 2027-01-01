@@ -138,7 +138,7 @@ func (b *binder) agree(c comparison) (left, right plan.Expr, mixed bool, err err
 func readBeside(x plan.Expr, other value.Type) plan.Expr {
 	if c, ok := x.(*plan.Const); ok && isLiteral(x) {
 		if d, ok := value.DoubleBeside(c.Value.Str(), other); ok {
-			return &plan.Const{Span: c.Span, Value: d, Typ: value.DoubleType}
+			return &plan.Const{Span: c.Span, Value: d, Typ: value.DoubleType, CanFail: true}
 		}
 	}
 	return x

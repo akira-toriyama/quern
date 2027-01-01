@@ -69,6 +69,15 @@ import (
 //   - A query with an unnest in FROM, or with a query inside an expression in
 //     its WHERE, lets nothing into the query that is its table: DuckDB numbers the
 //     rows of that table first, with a window that no filter passes (measured).
+//   - The WHERE over an unnest of FROM is asked as any WHERE is, and what fails
+//     in a side of it that DuckDB tests below the unnest still counts in a row
+//     that a side from above drops (exec/wanted.go, belowUnnest). A few sides
+//     from above are tested before those: the planner of DuckDB moves conditions
+//     below such an unnest before its optimizer runs, through select lists
+//     alone, and the optimizer then tests what is no comparison with a value
+//     first. The WHERE holds those sides apart (plan.Filter, First), and a row
+//     that one of them drops is left out whatever fails in the WHERE (first.go
+//     has the rule).
 //   - A WHERE with a query inside is still asked the sides that came to it and
 //     that cannot fail (canFail) as they are there, with the items and the keys
 //     in the place of their columns: DuckDB tests those before it looks for a
@@ -193,7 +202,13 @@ func (a asked) and(b asked) asked {
 // The WHERE and the HAVING of lv ask the query that is its table too. Their
 // sides that read a column go there alone (own), and those that read none are
 // asked from the filter that has them on down.
-func (lv *level) want(from, implied asked) {
+//
+// moving are the sides that the planner of DuckDB moves below an unnest of FROM,
+// if the query has one right below its select list and its WHERE: those of the
+// WHERE of each query around, from the inside out, in the columns of the result
+// of lv (first.go). They are sides of from too. The WHERE over the unnest takes
+// those of them that DuckDB tests before its own sides (plan.Filter, First).
+func (lv *level) want(from, implied asked, moving [][]plan.Expr) {
 	list, _ := selectList(lv.root)
 	if lv.open || list == nil {
 		return
@@ -216,6 +231,13 @@ func (lv *level) want(from, implied asked) {
 		}
 	}
 	a := asked{always: from.always, sides: lv.through}
+	// The sides that DuckDB moves below an unnest of FROM before it runs go on
+	// through a list that only selects (first.go). Every operator between the
+	// list and the WHERE ends them, and so do a LIMIT and a query of WITH.
+	if cut || lv.ofWith {
+		moving = nil
+	}
+	moving = throughList(moving, list)
 	// What DuckDB makes of the ORs of HAVING and tests before it groups
 	// (impliedOnKeys) is asked from that HAVING on down, with what is asked from
 	// above and by the same rules, but of a WHERE with `= any`. It cannot fail,
@@ -249,9 +271,11 @@ func (lv *level) want(from, implied asked) {
 			inside = inside || hasSubquery(key.Expr)
 		}
 		sort.Wanted, n = wanted(), sort.Input
+		moving = nil
 	}
 	if distinct, ok := n.(*plan.DistinctRows); ok {
 		distinct.Wanted, n = wanted(), distinct.Input
+		moving = nil
 	}
 	if inside {
 		each(asked.none)
@@ -262,6 +286,7 @@ func (lv *level) want(from, implied asked) {
 			implied = implied.add(impliedOnKeys(having.Cond, agg.Groups)...)
 		}
 		having.Wanted, n = wanted(), having.Input
+		moving = nil
 	}
 	var keys []plan.Expr
 	if agg, ok := n.(*plan.Aggregate); ok {
@@ -275,6 +300,7 @@ func (lv *level) want(from, implied asked) {
 			})
 		})
 		agg.Wanted, n = wanted(), agg.Input
+		moving = nil
 	}
 	for {
 		u, ok := n.(*plan.Unnest)
@@ -288,6 +314,7 @@ func (lv *level) want(from, implied asked) {
 			}, nil)
 		})
 		u.Wanted, n = wanted(), u.Input
+		moving = nil
 	}
 	if where, ok := n.(*plan.Filter); ok {
 		cond := where.Cond
@@ -299,19 +326,43 @@ func (lv *level) want(from, implied asked) {
 		case hasSubquery(cond) && hasEqualsAny(cond):
 			each(asked.none)
 			where.Wanted = wanted()
+			moving = nil
 		case hasSubquery(cond):
 			// No side of implied can fail (impliedOnKeys).
 			where.Wanted = a.safe().and(implied).expr()
 			each(asked.none)
+			moving = nil
 		case hasEqualsAny(cond):
 			// Not implied: DuckDB computes the sides without `= any` for every
 			// row before it tests that (implied.go).
 			where.Wanted = a.expr()
 			each(asked.none)
 			own = asked{}.add(cond).sides
+			moving = nil
+			if !where.Having {
+				// The side with `= any` stays, and the others move from below
+				// the join that it is.
+				sides, _ := movable(where.Cond)
+				moving = [][]plan.Expr{sides}
+			}
 		default:
 			where.Wanted = wanted()
 			own = asked{}.add(cond).sides
+			switch u, ok := where.Input.(*plan.Unnest); {
+			case ok && u.FromTable:
+				if lv.table == nil && !where.Having && where.Grouped == nil {
+					where.First = lv.b.firstBelow(moving, where.Cond, u)
+				}
+			case where.Having:
+				// No WHERE of the query: the sides are of its HAVING.
+				moving = nil
+			default:
+				sides, all := movable(where.Cond)
+				if !all {
+					moving = nil
+				}
+				moving = append([][]plan.Expr{sides}, moving...)
+			}
 		}
 		// A key of GROUP BY is one value to DuckDB in a side of HAVING, also where
 		// the side writes the key out. So `left(g, 2) = 'al'` is no test of the
@@ -340,11 +391,12 @@ func (lv *level) want(from, implied asked) {
 		}
 		each(asked.none)
 		own = nil
+		moving = nil
 		u.Wanted, n = wanted(), u.Input
 	}
 	lv.handed = !a.lost
 	if lv.table != nil {
-		lv.table.want(a.and(asked{sides: own}), implied)
+		lv.table.want(a.and(asked{sides: own}), implied, moving)
 	}
 }
 
@@ -524,7 +576,22 @@ const (
 // item of an inner select list in the place of a column. A call with a column
 // where a number or a text has to be written counts as one that can fail, and so
 // it never comes here with the value of an item there.
-func canFail(e plan.Expr) bool { return fails(e) }
+func canFail(e plan.Expr) bool { return fails(e, false) }
+
+// failsAsBound is canFail for the planner of DuckDB 2.0.1, which looks at an
+// expression as the binder of DuckDB made it: before the optimizer computes the
+// parts that read no column and rewrites the rest. So it counts more as an
+// expression that can fail than canFail does:
+//
+//   - a part that reads no column, by what it is made of: `'5'::int` and
+//     `date '2026-12-16'` can fail, and a quoted string that is compared with a
+//     number or a date too, as it is converted (plan.Const, CanFail).
+//   - what only a rewrite makes a test that cannot fail: a comparison of
+//     left(x, n) with a text (prefixOf), regexp_matches with a plain pattern
+//     (plainPattern), and a comparison with a NULL constant
+//     (besideNullConstant).
+//   - a coalesce with an argument that the binder converted (converted).
+func failsAsBound(e plan.Expr) bool { return fails(e, true) }
 
 // failsAsWritten is canFail for a place where nothing finds out later whether a
 // part that reads no column has a value: a part without one counts as one that
@@ -623,19 +690,22 @@ func (b *binder) inItems(e plan.Expr) plan.Expr {
 	})
 }
 
-// fails is canFail.
-func fails(e plan.Expr) bool {
+// fails is canFail, or failsAsBound where bound is set.
+func fails(e plan.Expr, bound bool) bool {
+	if c, ok := e.(*plan.Const); ok && bound {
+		return c.CanFail
+	}
 	t := e.Type()
 	if hasKind(t, value.KindJSON) {
 		return true
 	}
-	if foldable(e) {
+	if !bound && foldable(e) {
 		return false
 	}
 	if maybeJSON(t) {
 		return true
 	}
-	canFail := fails
+	canFail := func(x plan.Expr) bool { return fails(x, bound) }
 	some := false
 	operands := func() bool {
 		rebuilt(e, func(x plan.Expr) plan.Expr {
@@ -650,17 +720,17 @@ func fails(e plan.Expr) bool {
 	case *plan.Cast:
 		return castFails(e.X.Type(), e.To, e.Try) || operands()
 	case *plan.Compare:
-		if x := prefixOf(e); x != nil {
+		if x := prefixOf(e); x != nil && !bound {
 			return canFail(x)
 		}
-		if e.Op != plan.Distinct && e.Op != plan.NotDistinct && besideNullConstant(e.Left, e.Right) {
+		if !bound && e.Op != plan.Distinct && e.Op != plan.NotDistinct && besideNullConstant(e.Left, e.Right) {
 			return false
 		}
 		return e.Mixed || operands()
 	case *plan.In:
 		return e.Mixed && !besideNull(e) || operands()
 	case *plan.IsNull:
-		return !asItIs(e.X) && operands()
+		return !asItIs(e.X, bound) && operands()
 	case *plan.Logic, *plan.Not, *plan.IsBool, *plan.Field:
 		return operands()
 	case *plan.Element:
@@ -675,15 +745,28 @@ func fails(e plan.Expr) bool {
 		}
 		return true
 	case *plan.Like:
-		if e.Escape == nil && besideNullConstant(e.X, e.Pattern) {
+		if !bound && e.Escape == nil && besideNullConstant(e.X, e.Pattern) {
 			return false
 		}
 		return e.Escape != nil || operands()
 	case *plan.Call:
-		return !looksAt(e) && (callFails(e) || operands())
+		if bound && e.Func.Name == "coalesce" && slices.ContainsFunc(e.Args, converted) {
+			return true
+		}
+		return !looksAt(e, bound) && (callFails(e, bound) || operands())
 	}
 	// A slice, `= any`, a query inside, a lambda.
 	return true
+}
+
+// converted reports whether e is under a conversion that the binder put around
+// it. In a coalesce, DuckDB 2.0.1 may convert another argument where quern
+// converts this one, by a conversion that can fail: `coalesce(due, '-')` is a
+// text in quern, and in DuckDB the date that '-' is not (D-022 in
+// docs/duckdb-differences.md).
+func converted(e plan.Expr) bool {
+	cast, ok := e.(*plan.Cast)
+	return ok && cast.Implicit
 }
 
 // besideNullConstant reports whether one of a and b is a NULL constant, and the
@@ -754,16 +837,17 @@ func besideNull(e *plan.In) bool {
 // column, a field of such a STRUCT, or an element of such a LIST at a place that
 // cannot fail. `e is null` and `e is not null` then cannot fail, whatever the
 // type of e is (measured, also for a JSON, a NULL and a list of either). A field
-// or an element of a JSON is looked up in each row, and can fail.
-func asItIs(e plan.Expr) bool {
+// or an element of a JSON is looked up in each row, and can fail. bound is that
+// of fails, for the place.
+func asItIs(e plan.Expr, bound bool) bool {
 	switch e := e.(type) {
 	case *plan.Column:
 		return true
 	case *plan.Field:
 		// Not of an object without a key in any row, which DuckDB has as a JSON.
-		return e.X.Type().Kind == value.KindStruct && !e.X.Type().NoKeys() && asItIs(e.X)
+		return e.X.Type().Kind == value.KindStruct && !e.X.Type().NoKeys() && asItIs(e.X, bound)
 	case *plan.Element:
-		return e.X.Type().Kind == value.KindList && asItIs(e.X) && !canFail(e.Index)
+		return e.X.Type().Kind == value.KindList && asItIs(e.X, bound) && !fails(e.Index, bound)
 	}
 	return false
 }
@@ -773,8 +857,8 @@ func asItIs(e plan.Expr) bool {
 // a NULL or a list of either: len of a list, and json_type and json_keys of a
 // JSON without a path (measured). With a path, and of any other type, DuckDB
 // converts first.
-func looksAt(e *plan.Call) bool {
-	if len(e.Args) != 1 || !asItIs(e.Args[0]) {
+func looksAt(e *plan.Call, bound bool) bool {
+	if len(e.Args) != 1 || !asItIs(e.Args[0], bound) {
 		return false
 	}
 	switch kind := e.Args[0].Type().Kind; e.Func.Name {
@@ -789,8 +873,9 @@ func looksAt(e *plan.Call) bool {
 // callFails reports whether DuckDB 2.0.1 counts the call e as one that can fail,
 // apart from what its arguments compute. It was measured for each function and
 // each form of its arguments here (the cases of testdata/parity/subquery.json
-// show them).
-func callFails(e *plan.Call) bool {
+// show them). Where bound is set, it is asked of the call before DuckDB
+// rewrites any (failsAsBound).
+func callFails(e *plan.Call, bound bool) bool {
 	name := e.Func.Name
 	switch name {
 	case "substring", "substr":
@@ -813,7 +898,7 @@ func callFails(e *plan.Call) bool {
 		}
 		return false
 	case "regexp_matches":
-		return len(e.Args) != 2 || !plainPattern(e.Args[1])
+		return bound || len(e.Args) != 2 || !plainPattern(e.Args[1])
 	case "list_contains":
 		// Not of a "NULL" that a row gives in the place of the list: DuckDB
 		// converts it to a LIST, which counts as a conversion that can fail
