@@ -83,6 +83,9 @@ func (b *binder) starColumn(name ast.Ident) (*plan.Column, error) {
 		return nil, cannot(name.Span, "list the keys of "+col.Name+" with .*, because it is not an object in every row,", "write the keys one by one, as in "+written(col.Name)+".id")
 	case col.Typ.Kind != value.KindStruct && !b.src.Open:
 		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and only an object has fields that .* can list: write %s by itself", col.Name, a(col.Typ), written(col.Name)).At(name.Span)
+	case col.Typ.NoKeys() && !b.src.Open:
+		// DuckDB stops too: it has the column as a JSON (D-009).
+		return nil, diag.Errorf(diag.TypeMismatch, "%s.* is a column for each key of %s, and %s: write %s by itself", col.Name, col.Name, noKeys(col.Name), written(col.Name)).At(name.Span)
 	}
 	return col, nil
 }

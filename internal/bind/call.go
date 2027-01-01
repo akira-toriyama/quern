@@ -166,8 +166,8 @@ func kept(f *fn.Func, result value.Type, args []plan.Expr) value.Type {
 
 // noValue reports whether the argument x gives no value but NULL: it is NULL
 // before any row is read (nullConstant), or it was a place of the type "NULL"
-// before a conversion. Such a place holds NULLs, and objects without keys (D-009
-// in docs/duckdb-differences.md), which hold no value either.
+// before a conversion. Such a place holds NULLs alone (D-009 and D-010 in
+// docs/duckdb-differences.md).
 func noValue(x plan.Expr) bool {
 	if nullConstant(x) {
 		return true

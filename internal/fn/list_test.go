@@ -24,6 +24,12 @@ var listCases = []callCase{
 	{"list_sum(objs)", "", diag.TypeMismatch},
 	{"list_sum(mx)", "", diag.TypeMismatch},
 	{"list_sum(s)", "", diag.TypeMismatch},
+	// An object without a key in any row is an object, and no list.
+	{"list_sum(eo)", "", diag.TypeMismatch},
+	{"list_max(eo)", "", diag.TypeMismatch},
+	{"list_sort(eo)", "", diag.TypeMismatch},
+	{"list_contains(eo, 1)", "", diag.TypeMismatch},
+	{"list_distinct(eo)", "", diag.TypeMismatch},
 	{"list_sum('[1, 2]')", "", diag.TypeMismatch},
 	{"list_sum(n)", "", diag.TypeMismatch},
 	{"list_sum(o)", "", diag.TypeMismatch},
@@ -149,7 +155,8 @@ var listCases = []callCase{
 // boolean find only an element of their own type (D-035), a list that is empty in
 // every row has no type (D-009), and list_distinct has an order (D-007).
 // list_extract is list[n]: a position 0 is an error (D-005), a column that mixes
-// types is one too, where DuckDB takes a character of its JSON text (D-013), and
+// types is one too, where DuckDB takes a character of its JSON text (D-013), as
+// is an object without a key in any row, which DuckDB has as a JSON (D-009), and
 // the element of a NULL is a NULL of no type (D-009, D-010), where DuckDB has a
 // VARCHAR.
 var quernListCases = []callCase{
@@ -159,8 +166,8 @@ var quernListCases = []callCase{
 	{"list_extract(nn, 0)", "", diag.ZeroIndex},
 	{"list_extract(e, 0)", "", diag.ZeroIndex},
 	{"list_extract(mixed, 1)", "", diag.TypeMismatch},
+	{"list_extract(eo, 1)", "", diag.TypeMismatch},
 	{"list_extract(e, 1)", `"NULL" [null,null,null]`, ""},
-	{"list_extract(eo, 1)", `"NULL" [null,null,null]`, ""},
 	{"list_extract(none, 1)", `"NULL" [null,null,null]`, ""},
 	{"list_extract(null, 1)", `"NULL" [null,null,null]`, ""},
 	{"list_extract(null, 0)", `"NULL" [null,null,null]`, ""},
@@ -172,10 +179,6 @@ var quernListCases = []callCase{
 	{"list_sum(e)", "HUGEINT [null,null,null]", ""},
 	{"list_max(e)", `"NULL" [null,null,null]`, ""},
 	{"list_sort(e)", `"NULL"[] [[],[],null]`, ""},
-	{"list_sum(eo)", `"NULL" [null,null,null]`, ""},
-	{"list_max(eo)", `"NULL" [null,null,null]`, ""},
-	{"list_sort(eo)", `"NULL" [null,null,null]`, ""},
-	{"list_contains(eo, 1)", "BOOLEAN [null,null,null]", ""},
 	{"list_contains(two, 1)", "BOOLEAN [true,false,null]", ""},
 	{"list_contains(two, 1.0)", "BOOLEAN [true,false,null]", ""},
 	{"list_contains(two, 0)", "BOOLEAN [false,false,null]", ""},
@@ -190,7 +193,6 @@ var quernListCases = []callCase{
 	{"list_distinct(bs)", "BOOLEAN[] [[true,false],[],null]", ""},
 	{"list_distinct(two)", `JSON[] [[true,1,"1"],["x"],null]`, ""},
 	{"list_distinct(e)", `"NULL"[] [[],[],null]`, ""},
-	{"list_distinct(eo)", `"NULL" [null,null,null]`, ""},
 }
 
 // The elements that a value can be equal to, where one of the two is of a column

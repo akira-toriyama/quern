@@ -507,8 +507,9 @@ const (
 // A value that DuckDB has as a JSON can fail wherever it is converted: its JSON
 // is a type of an extension, of whose conversions DuckDB knows nothing, and it
 // converts such a value before it compares it or gives it to a function. That is
-// a JSON of quern, and also a place where an object has no key or a list no
-// element in any row, and a place in either, which quern has as a NULL. What
+// a JSON of quern, and also an object that has no key in any row
+// (value.Type.NoKeys), and what quern has as a NULL: a key of such an object,
+// an element of a list that has none in any row, and a place in either. What
 // reads such a value without a conversion cannot fail (asItIs).
 //
 // A place that is null in every row is a "NULL" in DuckDB too, and what reads
@@ -802,7 +803,8 @@ func asItIs(e plan.Expr) bool {
 	case *plan.Column:
 		return true
 	case *plan.Field:
-		return e.X.Type().Kind == value.KindStruct && asItIs(e.X)
+		// Not of an object without a key in any row, which DuckDB has as a JSON.
+		return e.X.Type().Kind == value.KindStruct && !e.X.Type().NoKeys() && asItIs(e.X)
 	case *plan.Element:
 		return e.X.Type().Kind == value.KindList && asItIs(e.X) && !canFail(e.Index)
 	}
@@ -981,9 +983,10 @@ func hasKind(t value.Type, k value.Kind) bool {
 
 // maybeJSON reports whether t is a NULL that DuckDB may have as a JSON, or a
 // LIST or a MAP of one: a NULL without the mark of a "NULL" in DuckDB
-// (value.Type.NullInDuckDB).
+// (value.Type.NullInDuckDB). An object without a key in any row is a JSON in
+// DuckDB too (value.Type.NoKeys).
 func maybeJSON(t value.Type) bool {
-	return hasType(t, func(t value.Type) bool { return t.Kind == value.KindNull && !t.NullInDuckDB })
+	return hasType(t, func(t value.Type) bool { return t.Kind == value.KindNull && !t.NullInDuckDB || t.NoKeys() })
 }
 
 // hasType reports whether is holds for t, or for what a LIST or a MAP of the

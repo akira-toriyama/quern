@@ -57,8 +57,8 @@ func TestRead_Shapes(t *testing.T) {
 		{"null twice", "null\nnull", "json \"NULL\"\nNULL\nNULL"},
 
 		// Objects without a key, and the empty key.
-		{"objects without a key", `[{},{}]`, "json \"NULL\"\n{}\n{}"},
-		{"an object without a key, and null", `[{},null]`, "json \"NULL\"\n{}\nNULL"},
+		{"objects without a key", `[{},{}]`, "json STRUCT()\n{}\n{}"},
+		{"an object without a key, and null", `[{},null]`, "json STRUCT()\n{}\nNULL"},
 		{"an object without a key, and one with", `[{},{"a":1}]`, "a BIGINT\nNULL\n1"},
 		{"the empty key", `[{"":1,"a":2}]`, " BIGINT | a BIGINT\n1 | 2"},
 		{"keys that differ in case", `[{"id":1,"ID":2}]`, "id BIGINT | ID BIGINT\n1 | 2"},
@@ -193,7 +193,7 @@ func TestRead_Place(t *testing.T) {
 	}{
 		{"an array of objects", `{"total":2,"tasks":[{"id":"a"},{"id":"b"}]}`, "tasks", "id VARCHAR\na\nb"},
 		{"one object", `{"meta":{"id":"a"}}`, "meta", "id VARCHAR\na"},
-		{"an object without a key", `{"meta":{}}`, "meta", "json \"NULL\"\n{}"},
+		{"an object without a key", `{"meta":{}}`, "meta", "json STRUCT()\n{}"},
 		{"an array of strings", `{"tags":["x","y"]}`, "tags", "json VARCHAR\nx\ny"},
 		{"one number", `{"total":2}`, "total", "json BIGINT\n2"},
 		{"deeper", `{"data":{"tasks":[1],"items":[{"id":"a"}]}}`, "data.items", "id VARCHAR\na"},

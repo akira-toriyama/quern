@@ -27,8 +27,8 @@ A different result is a **change**. Look at those first.
 | [D-006](#d-006-a-value-that-the-query-does-not-change-is-printed-as-the-input-wrote-it) | A value that the query does not change is printed as the input wrote it | change | you print a time, a UUID, a decimal number or a nested value |
 | [D-007](#d-007-rows-have-a-fixed-order-without-order-by) | Rows have a fixed order without `ORDER BY` | add | you group or open a list in `from`, leave out `ORDER BY`, call `list_distinct`, or sort `select distinct` by a column that it leaves out |
 | [D-008](#d-008-a-computed-time-is-printed-in-rfc-3339) | A computed time is printed in RFC 3339 | change | you calculate a time |
-| [D-009](#d-009-an-array-or-object-that-is-empty-in-every-row-matches-any-type) | An array or object that is empty in every row matches any type, and a value written beside a place in it keeps its type | add, change | no row has a tag, for example, and you write `coalesce(tags[1], '1')` |
-| [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row, an element of it, and the `min`, `max`, `any_value` and `median` of the element, fit every function, and every list after `in` | add | no row has a value today |
+| [D-009](#d-009-a-place-in-an-array-or-object-that-is-empty-in-every-row-matches-any-type) | A place in an array or object that is empty in every row matches any type, and a value written beside it keeps its type. The object itself is an object, and stops where an object does | add, stop, change | no row has a tag, for example, and you write `coalesce(tags[1], '1')`, or `meta` is `{}` in every row and you write `meta = '1'` |
+| [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row, an element of it, and the `min`, `max`, `any_value`, `first`, `last` and `median` of the element, fit every function, and every list after `in` | add | no row has a value today |
 | [D-011](#d-011-whole-numbers-keep-every-digit-below-2127) | Whole numbers keep every digit below 2^127 | change, add | an id is 2^64 or more |
 | [D-012](#d-012-an-object-always-has-fields) | An object always has fields, and never becomes a map | change | keys are rare, or there are 200 or more |
 | [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side) | A column that mixes types compares by the type of the other side | change, add, stop | one column holds `"10"` and `9` |
@@ -230,11 +230,11 @@ quern   error zero-index
   DuckDB prints it in the form of the inferred type, prints a time in the time zone of the machine, and adds keys that
   the input did not have.
 - The rule covers columns, fields and list elements, and values that pass through `distinct`, `group by`, `min`, `max`,
-  `arg_max`, `arg_min`, `arg_max_null`, `arg_min_null`, `any_value`, `median` of anything but numbers and times, or
-  `coalesce`. A value that is calculated, or converted to text, has the form of DuckDB. In a column that mixes
-  types, [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side) applies instead: a number becomes text as
-  the input wrote it. Comparing, sorting and grouping use the value and not its spelling, as in DuckDB. A group of equal
-  values is printed in the spelling that comes first.
+  `arg_max`, `arg_min`, `arg_max_null`, `arg_min_null`, `any_value`, `first`, `last`, `median` of anything but numbers
+  and times, or `coalesce`. A value that is calculated, or converted to text, has the form of DuckDB. In a column that
+  mixes types, [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side) applies instead: a number becomes
+  text as the input wrote it. Comparing, sorting and grouping use the value and not its spelling, as in DuckDB. A group
+  of equal values is printed in the spelling that comes first.
 - A nested object keeps its own keys. A column at the top level is NULL in a row without the key, because every row of a
   table has every column. A row of the input as one value, as `stdin` in `select stdin from stdin`, is an object, and
   keeps its own keys too, in the order of the columns (2027-01-01).
@@ -266,13 +266,15 @@ quern   [{"stdin":{"id":"a","price":12.50}},{"stdin":{"id":"b"}}]
 ## D-007 Rows have a fixed order without `ORDER BY`
 
 - Kind: add
-- Date: 2026-12-18, 2026-12-23 for `list_distinct`, and 2026-12-27 for an unnest of `from`
+- Date: 2026-12-18, 2026-12-23 for `list_distinct`, 2026-12-27 for an unnest of `from`, and 2027-01-01 for an aggregate
+  with `distinct`
 - Reason: the same input and SQL should print the same output. DuckDB
   [guarantees no order](https://duckdb.org/docs/2.0/sql/dialect/order_preservation.html) for a join or for
   `GROUP BY`, so no order that it promises is changed.
 - Rows keep the order of the input. Groups and distinct values keep the order in which they first appear, also inside a
   list: `list_distinct` leaves out the NULLs, as DuckDB does, and DuckDB
-  [does not keep the order](https://duckdb.org/docs/2.0/sql/functions/list) of the rest.
+  [does not keep the order](https://duckdb.org/docs/2.0/sql/functions/list) of the rest. An aggregate with `distinct`
+  takes the values in that order too: `last(distinct x)` of `[2, null, 1, null]` is `1`, where DuckDB gives `null`.
 - With `ORDER BY`, rows of equal rank keep the order of the input as well. DuckDB can return them in another order when
   the query has a `LIMIT`.
 - `select distinct lane from stdin order by due` sorts each lane by the `due` of the first row that has it. DuckDB takes
@@ -293,6 +295,15 @@ input   [{"tags":["b","a",null,"b"]}]
 query   select list_distinct(tags) as t from stdin
 DuckDB  [{"t":["a","b"]}]
 quern   [{"t":["b","a"]}]
+```
+
+An aggregate with `distinct`. DuckDB gave this answer on each of 20 runs:
+
+```text
+input   [{"x":2},{"x":null},{"x":1},{"x":null}]
+query   select first(distinct x) as f, last(distinct x) as l from stdin
+DuckDB  [{"f":2,"l":null}]
+quern   [{"f":2,"l":1}]
 ```
 
 After an unnest of `from`, DuckDB gave this order on each of 20 runs:
@@ -332,29 +343,50 @@ DuckDB  [{"id":"a","updated":"2026-12-16 17:10:00+09"},{"id":"b","updated":"2026
 quern   [{"id":"a","updated":"2026-12-16T17:10:00+09:00"},{"id":"b","updated":"2026-01-01T00:00:00+09:00"}]
 ```
 
-## D-009 An array or object that is empty in every row matches any type
+## D-009 A place in an array or object that is empty in every row matches any type
 
-- Kind: add, change
+- Kind: add, stop, change
 - Date: 2026-12-22, 2026-12-26 for a conversion beside a place in such a value, and 2027-01-01 for a value that the
-  query writes beside such a place
-- Reason: the same query should not stop on the day when no row has an element. The type of the elements is then
-  unknown. DuckDB reads them as JSON, and stops because the text in the query is not JSON. quern gives them the type
-  `"NULL"`, which can be compared with anything. It is the type that DuckDB gives the elements of an empty list written
-  in SQL.
-- The value itself is not NULL. An empty object is printed as `{}`, and `meta is null` is false, as in DuckDB.
+  query writes beside such a place, and for the object itself
+- Reason: the same query should not stop on the day when no row has an element, and should not give another answer
+  on that day either. The type of the elements is then unknown. DuckDB reads them as JSON, and stops because the text
+  in the query is not JSON. quern gives them the type `"NULL"`, which can be compared with anything. It is the type
+  that DuckDB gives the elements of an empty list written in SQL.
+- The value itself is not NULL. It is a list or an object, as on a day when a row has an element or a key. An empty
+  object is printed as `{}`, and `meta is null` is false, as in DuckDB.
 - A place in such a value, as `meta.gh`, `tags[1]` or `tags[1].name`, is NULL in every row. A comparison of it with a
   conversion after it is NULL, and quern does not convert, as both do beside a column that is null in every row. DuckDB
   converts here, and stops at a row that fails.
-- `unnest` of a place in an object that is empty in every row, as `unnest(meta.tags)`, and of the object itself, gives no
-  rows, in `FROM` and in the select list (2026-12-27). DuckDB reads such a value as JSON, and stops.
+- quern reads a place in such a value in each row, as DuckDB does, although it is NULL in every row (2027-01-01). A
+  condition on it is not decided before a row is read, so a conversion that fails below it, in a query in `FROM` or on
+  the other side of an `or`, stops quern as it stops DuckDB, on a day when no row has a key, where the same query gives
+  a result on another day.
+- `unnest` of a place in an object that is empty in every row, as `unnest(meta.tags)`, gives no rows, in `FROM` and in
+  the select list (2026-12-27). DuckDB reads such a value as JSON, and stops.
 - A value that the query writes beside such a place keeps the type that the query gave it: `coalesce(tags[1], '1')` is
-  the text `"1"`, as it is in both on a day when a row has a tag. This is the change. DuckDB reads the text as JSON,
+  the text `"1"`, as it is in both on a day when a row has a tag. This is a change. DuckDB reads the text as JSON,
   because it has the place as JSON: `'1'` is the number `1` there and `'null'` is a `null`, and `'[1,2]'` is a list, so
   `coalesce(tags[1], '[1,2]')[1]` is `2` there, its second element, and in quern `"["`, the first character of the
   text. DuckDB stops at a text that is no JSON, as `'web'`.
-- The `min`, `max`, `any_value` and `median` of such a place, as `median(tags[1])`, are one rule with the place: each
-  has its type `"NULL"`, and a value written beside it keeps its type in the same way. `coalesce(median(tags[1]), '10') >
-  '9'` compares two texts and is false in both.
+- The `min`, `max`, `any_value`, `first`, `last` and `median` of such a place, as `median(tags[1])`, are one rule with
+  the place: each has its type `"NULL"`, and a value written beside it keeps its type in the same way.
+  `coalesce(median(tags[1]), '10') > '9'` compares two texts and is false in both.
+- An object that is empty in every row is an object without a key (2027-01-01). What takes an object takes it, and
+  answers as DuckDB does, but for the equality of the next point: `=` and `<` beside another object, `in`, `coalesce`
+  with an object or a NULL, `json_keys`, `json_type`, `group by`, `order by`, `distinct`, `count`, `min`, `max` and
+  `list`. What takes no object stops, with the error of a day when a row has a key. This is the stop. It stops a
+  comparison with a text, a number, a date, a boolean or a list, `like`, `len`, a part `[a:b]`, a position `[n]` and
+  `list_extract`, `coalesce` with a value that is no object, a cast, the functions of texts, of times and of lists,
+  `sum`, `meta.*`, and `unnest` of the object itself, which gave no rows until then. DuckDB has such an object as the
+  JSON text `{}`, and answers from that text: `meta = '1'` is false, `meta like '{%'` is true, `len(meta)` is `2`,
+  `coalesce(meta, 1)` is `{}`, `lower(meta)` and `meta[1:2]` are the text `"{}"`, and `list_extract(meta, 1)` is `"{"`.
+  None of these answers holds on a day when one row has a key: DuckDB stops at each of them then. Until 2027-01-01 quern
+  gave a third answer in silence, that of a value that matches any type: `meta = '1'` was NULL, `len(meta)` was `0` and
+  `coalesce(meta, 1)` was `1`.
+- Such an object is equal to an object of another place that has no value at any key, as `{}` and `{"k":null}` are
+  in both when the two are of one place, or on a day when a row has a key (2027-01-01). This is a change too. DuckDB
+  compares the JSON text `{}` with the text of the other object, which has each key of its place, and so finds the
+  empty object greater than every other one, also than one that the input wrote as `{}`.
 
 ```text
 input   [{"id":1,"tags":[]},{"id":2,"tags":[]}]
@@ -381,11 +413,46 @@ DuckDB  [{"id":1,"v":2},{"id":2,"v":2}]
 quern   [{"id":1,"v":"["},{"id":2,"v":"["}]
 ```
 
+A place in such a value is read in each row. The second input has a key in one row, and both answer:
+
+```text
+input   [{"id":1,"x":"no","meta":{}},{"id":2,"x":"2026-01-08","meta":{}}]
+query   select id from (select * from stdin where x::date is null) t where meta.gh is not null
+DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
+quern   error conversion
+
+input   [{"id":1,"x":"no","meta":{"gh":null}},{"id":2,"x":"2026-01-08","meta":{"gh":"a"}}]
+query   select id from (select * from stdin where x::date is null) t where meta.gh is not null
+DuckDB  []
+quern   []
+```
+
+The object itself. On a day when `meta` has a key in one row, DuckDB stops at each of the first four queries too:
+
+```text
+input   [{"id":"a","meta":{},"other":{}},{"id":"b","meta":{},"other":{"k":1}}]
+query   select id from stdin where meta = '1'
+DuckDB  []
+quern   error type-mismatch
+query   select id from stdin where meta like '{%'
+DuckDB  [{"id":"a"},{"id":"b"}]
+quern   error type-mismatch
+query   select len(meta) as n, coalesce(meta, 1) as v from stdin
+DuckDB  [{"n":2,"v":{}},{"n":2,"v":{}}]
+quern   error type-mismatch
+query   select id, u from stdin, unnest(meta) as t(u)
+DuckDB  Binder Error: UNNEST requires a single list or array as input
+quern   error type-mismatch
+query   select id, meta = other as same, json_keys(meta) as keys from stdin
+DuckDB  [{"id":"a","same":false,"keys":[]},{"id":"b","same":false,"keys":[]}]
+quern   [{"id":"a","same":true,"keys":[]},{"id":"b","same":false,"keys":[]}]
+```
+
 ## D-010 A column that is null in every row fits every function
 
 - Kind: add
-- Date: 2026-12-23, 2026-12-24 for a list after `in`, 2026-12-31 for an element, and 2027-01-01 for the `median` of an
-  element
+- Date: 2026-12-23, 2026-12-24 for a list after `in`, 2026-12-31 for an element, and 2027-01-01 for the `median`, the
+  `first` and the `last` of an element
 - Reason: the same query should not stop on the day when no row has a value. DuckDB cannot choose between the forms of
   a function, most of which take dates and times.
 - One rule covers every function: an argument of the type `"NULL"` fits any parameter. If several forms of the function
@@ -395,15 +462,15 @@ quern   [{"id":1,"v":"["},{"id":2,"v":"["}]
   `closed[1].owner`. DuckDB gives the element the type `VARCHAR`, so it cannot choose between the forms of a function
   for dates and times there either, cannot read a field of it, and cannot open it with `unnest`. A cast of the element,
   as `closed[1]::date`, is NULL in both.
-- The `min`, `max`, `any_value` and `median` of such an element, as `median(closed[1])`, are one rule: each has the
-  type `"NULL"` of the element, and fits every function and every other type. Beside a text it is a text, as the
-  `VARCHAR` of DuckDB is: `coalesce(median(closed[1]), '10') > '9'` is false in both. DuckDB stops where it cannot
-  make one type of it and a number, a date, a boolean or a list, as in `coalesce(median(closed[1]), 1.5)` and
-  `median(closed[1]) > 1.5`, which quern answers with `1.5` and NULL. The `median` of
-  the column itself, as `median(closed)`, is a `DOUBLE` in both, because DuckDB gives the same query an answer:
-  `coalesce(median(closed), '01')` is `1.0`. So is the `median` of every other NULL that DuckDB has as a `"NULL"` too: a
-  written `null`, a field of the column, as `closed.owner`, and what a function of a list makes of them, as
-  `list_min(closed)`.
+- The `min`, `max`, `any_value`, `first`, `last` and `median` of such an element, as `median(closed[1])`, are one
+  rule: each has the type `"NULL"` of the element, and fits every function and every other type. Beside a text it is a
+  text, as the `VARCHAR` of DuckDB is: `coalesce(median(closed[1]), '10') > '9'` is false in both. DuckDB stops where it
+  cannot make one type of it and a number, a date, a boolean or a list, as in `coalesce(median(closed[1]), 1.5)` and
+  `median(closed[1]) > 1.5`, which quern answers with `1.5` and NULL, and as in `coalesce(first(closed[1]), 1.5)` and
+  `last(closed[1]) > 1.5`. The `median` of the column itself, as `median(closed)`, is a `DOUBLE` in both, because
+  DuckDB gives the same query an answer: `coalesce(median(closed), '01')` is `1.0`. So is the `median` of every other
+  NULL that DuckDB has as a `"NULL"` too: a written `null`, a field of the column, as `closed.owner`, and what a
+  function of a list makes of them, as `list_min(closed)`.
 - `closed in (1, 'a')` is NULL in every row, although the list mixes types. In DuckDB it depends on the place of the
   condition: at the right of an `or`, DuckDB converts `'a'` to a number and stops.
 
@@ -427,6 +494,9 @@ quern   []
 query   select coalesce(median(closed[1]), 1.5) as m from stdin
 DuckDB  Binder Error: Cannot mix values of type VARCHAR and DECIMAL(2,1) in COALESCE operator - an explicit cast is required
 quern   [{"m":1.5}]
+query   select coalesce(first(closed[1]), 1.5) as f, last(closed[1]) > 1.5 as g from stdin
+DuckDB  Binder Error: Cannot mix values of type VARCHAR and DECIMAL(2,1) in COALESCE operator - an explicit cast is required
+quern   [{"f":1.5,"g":null}]
 ```
 
 ## D-011 Whole numbers keep every digit below 2^127
@@ -485,7 +555,7 @@ quern   [{"n":1},{"n":9223372036854775808},{"n":9007199254740992}]
   rows themselves become a `MAP`, all columns are gone.
 - In quern each key of a row is a column and each key of an object is a field, also the empty key `""`. A key that no
   object has is an error with candidates. An object that is empty in every row is
-  [the exception](#d-009-an-array-or-object-that-is-empty-in-every-row-matches-any-type), because it has no key to offer.
+  [the exception](#d-009-a-place-in-an-array-or-object-that-is-empty-in-every-row-matches-any-type), because it has no key to offer.
 
 30 rows with an empty `meta`, and one with a key:
 
@@ -904,7 +974,7 @@ quern   [{"id":1}]
   `if`, also as a field of it (`[s.due for s in steps]`), a column of a query in FROM or WITH, or a query in the place
   of a value, that is one of these, and what a function returns of it without a change. Such a function returns one of
   the values (`coalesce`, `list_min`, `list_max`, and the aggregates `min`, `max`, `arg_min`, `arg_max`, `arg_min_null`,
-  `arg_max_null` and `any_value`) or a list of them (`list_sort`, `list_distinct`, `list_filter`, `concat` of lists,
+  `arg_max_null`, `any_value`, `first` and `last`) or a list of them (`list_sort`, `list_distinct`, `list_filter`, `concat` of lists,
   `list_transform` where the lambda gives one of them, and the aggregate `list`). So
   `[coalesce(s.due, '-') for s in steps if s.n > 1]`, `[coalesce(t.due, '-') for t in [s for s in steps if s.n > 1]]`,
   `list_transform(list_filter(steps, lambda s: s.n > 1), lambda s: coalesce(s.due, '-'))`, and the same over a column
@@ -926,6 +996,9 @@ input   [{"id":"a","due":"2026-12-16"},{"id":"b","due":null}]
 query   select id, coalesce(due, '-') as due from stdin
 DuckDB  Conversion Error: invalid date field format: "-", expected format is (YYYY-MM-DD)
 quern   [{"id":"a","due":"2026-12-16"},{"id":"b","due":"-"}]
+query   select coalesce(first(due order by id desc), '-') as f, coalesce(last(due order by id desc), 'x') as l from stdin
+DuckDB  Conversion Error: invalid date field format: "-", expected format is (YYYY-MM-DD)
+quern   [{"f":"-","l":"2026-12-16"}]
 ```
 
 ## D-023 `from stdin.tasks` reads one place in the input
@@ -1233,7 +1306,7 @@ quern   error sql-syntax
   inside the text of each value, and inside the JSON text of a list, such as `["web","x"]`. The same `in` should not
   stop one way beside a text in the query and another way beside a column of texts.
 - After `in` and `not in` without parentheses, quern takes a list, such as `'web' in labels`, and a column that is
-  empty or null in every row ([D-009](#d-009-an-array-or-object-that-is-empty-in-every-row-matches-any-type),
+  empty or null in every row ([D-009](#d-009-a-place-in-an-array-or-object-that-is-empty-in-every-row-matches-any-type),
   [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function)). It stops at a text: a text in the query, a
   column or an expression of texts, such as `lower(title)` or `n::varchar`, and a value of a column that mixes types
   ([D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side)). Beside a text in the query, the hint puts

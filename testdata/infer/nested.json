@@ -46,7 +46,7 @@
   {
     "name": "lists-of-empty-objects",
     "input": [{"l": [{}, {}]}],
-    "types": ["l \"NULL\"[]"],
+    "types": ["l STRUCT()[]"],
     "differs": "D-009",
     "duckdb": ["l JSON[]"]
   },
@@ -78,14 +78,14 @@
   {
     "name": "objects-that-are-empty-in-every-row",
     "input": [{"id": 1, "meta": {}}, {"id": 2, "meta": {}}],
-    "types": ["id BIGINT", "meta \"NULL\""],
+    "types": ["id BIGINT", "meta STRUCT()"],
     "differs": "D-009",
     "duckdb": ["id BIGINT", "meta JSON"]
   },
   {
     "name": "an-object-in-an-object-that-is-empty-in-every-row",
     "input": [{"o": {"id": 1, "meta": {}}}, {"o": {"id": 2}}],
-    "types": ["o STRUCT(id BIGINT, meta \"NULL\")"],
+    "types": ["o STRUCT(id BIGINT, meta STRUCT())"],
     "differs": "D-009",
     "duckdb": ["o STRUCT(id BIGINT, meta JSON)"]
   },
@@ -137,7 +137,7 @@
   {
     "name": "rows-without-a-key",
     "input": [{}, {}],
-    "types": ["json \"NULL\""],
+    "types": ["json STRUCT()"],
     "differs": "D-009",
     "duckdb": ["json JSON"]
   },

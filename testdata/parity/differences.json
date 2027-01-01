@@ -183,6 +183,133 @@
     "returns": {"columns": ["id", "v"], "rows": [[1, "["], [2, "["]]}
   },
   {
+    "name": "text-beside-an-object-that-is-empty-in-every-row",
+    "input": [{"id": "a", "meta": {}}, {"id": "b", "meta": {}}],
+    "sql": "select id from stdin where meta = '1'",
+    "expect": "differs: D-009",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "like-of-an-object-that-is-empty-in-every-row",
+    "input": [{"id": "a", "meta": {}}, {"id": "b", "meta": {}}],
+    "sql": "select id from stdin where meta like '{%'",
+    "expect": "differs: D-009",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "len-of-an-object-that-is-empty-in-every-row",
+    "input": [{"id": "a", "meta": {}}, {"id": "b", "meta": {}}],
+    "sql": "select len(meta) as n from stdin",
+    "expect": "differs: D-009",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "coalesce-of-an-object-that-is-empty-in-every-row-and-a-number",
+    "input": [{"id": "a", "meta": {}}, {"id": "b", "meta": {}}],
+    "sql": "select coalesce(meta, 1) as v from stdin",
+    "expect": "differs: D-009",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "part-of-an-object-that-is-empty-in-every-row",
+    "input": [{"id": "a", "meta": {}}, {"id": "b", "meta": {}}],
+    "sql": "select meta[1:2] as v from stdin",
+    "expect": "differs: D-009",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "position-in-an-object-that-is-empty-in-every-row",
+    "input": [{"id": "a", "meta": {}}, {"id": "b", "meta": {}}],
+    "sql": "select meta[1] as v from stdin",
+    "expect": "differs: D-009",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "text-function-of-an-object-that-is-empty-in-every-row",
+    "input": [{"id": "a", "meta": {}}, {"id": "b", "meta": {}}],
+    "sql": "select lower(meta) as v from stdin",
+    "expect": "differs: D-009",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "text-beside-the-min-of-an-object-that-is-empty-in-every-row",
+    "input": [{"id": "a", "meta": {}}, {"id": "b", "meta": {}}],
+    "sql": "select min(meta) = '1' as r from stdin",
+    "expect": "differs: D-009",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "number-among-objects-that-are-all-empty",
+    "input": [{"id": "a", "steps": [{}]}, {"id": "b", "steps": [{}, {}]}],
+    "sql": "select id from stdin where 1 = any(steps)",
+    "expect": "differs: D-009",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "len-of-an-element-of-lists-of-objects-that-are-all-empty",
+    "input": [{"id": "a", "steps": [{}]}, {"id": "b", "steps": [{}, {}]}],
+    "sql": "select id, len(steps[1]) as n from stdin",
+    "expect": "differs: D-009",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "object-that-is-empty-in-every-row-is-equal-to-an-object-without-a-value-at-any-key",
+    "input": [
+      {"id": "a", "meta": {}, "other": {}},
+      {"id": "b", "meta": {}, "other": {"k": 1}},
+      {"id": "c", "meta": {}, "other": {"k": null}}
+    ],
+    "sql": "select id, meta = other as same, meta > other as more from stdin order by id",
+    "expect": "differs: D-009",
+    "returns": {"columns": ["id", "same", "more"], "rows": [["a", true, false], ["b", false, true], ["c", true, false]]}
+  },
+  {
+    "name": "object-that-is-empty-in-every-row-beside-objects",
+    "input": [{"id": "a", "meta": {}, "other": {"k": 1}}, {"id": "b", "meta": {}, "other": {"k": 2}}],
+    "sql": "select id, meta = meta as a, meta = other as b, meta < other as c, meta in (other, meta) as d, coalesce(meta, other) as e, json_keys(meta) as k, meta is null as n, meta.gh as g from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "object-that-is-empty-in-every-row-in-groups",
+    "input": [{"id": "a", "meta": {}, "other": {"k": 1}}, {"id": "b", "meta": {}, "other": {"k": 2}}],
+    "sql": "select meta, count(*) as n, count(distinct meta) as d, min(meta) as lo, max(id) as hi from stdin group by meta order by meta",
+    "expect": "same"
+  },
+  {
+    "name": "unnest-of-an-object-that-is-empty-in-every-row",
+    "input": [{"id": "a", "meta": {}}, {"id": "b", "meta": {}}],
+    "sql": "select id, u from stdin, unnest(meta) as t(u)",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "star-of-an-object-that-is-empty-in-every-row",
+    "input": [{"id": "a", "meta": {}}, {"id": "b", "meta": {}}],
+    "sql": "select id, meta.* from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "boolean-of-an-object-that-is-empty-in-every-row",
+    "input": [{"id": "a", "meta": {}}, {"id": "b", "meta": {}}],
+    "sql": "select id from stdin where meta",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "conversion-below-a-condition-on-a-place-in-objects-that-are-all-empty",
+    "input": [{"id": 1, "x": "no", "meta": {}}, {"id": 2, "x": "2026-01-08", "meta": {}}],
+    "sql": "select id from (select * from stdin where x::date is null) t where 1 = 2 or meta.gh is not null",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "conversion-below-a-condition-on-a-place-in-objects-with-a-key",
+    "input": [{"id": 1, "x": "no", "meta": {"gh": null}}, {"id": 2, "x": "2026-01-08", "meta": {"gh": "a"}}],
+    "sql": "select id from (select * from stdin where x::date is null) t where 1 = 2 or meta.gh is not null",
+    "expect": "same"
+  },
+  {
     "name": "function-of-an-all-null-column",
     "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
     "sql": "select id, date_trunc('day', closed) as d from stdin",
@@ -237,6 +364,13 @@
     "sql": "select id, coalesce(median(closed[1]), date '2026-01-01') as d, median(closed[1]) > 1 as gt, coalesce(min(closed[1]), max(n)) as n, coalesce(any_value(closed[1]), 0.5) as a from stdin group by id order by id",
     "expect": "differs: D-010",
     "returns": {"columns": ["id", "d", "gt", "n", "a"], "rows": [["a", "2026-01-01", null, 1, 0.5], ["b", "2026-01-01", null, 2, 0.5]]}
+  },
+  {
+    "name": "first-and-last-of-an-element-of-an-all-null-column-beside-a-number",
+    "input": [{"id": "a", "closed": null}, {"id": "b", "closed": null}],
+    "sql": "select coalesce(first(closed[1]), 1.5) as f, last(closed[1]) > 1.5 as g from stdin",
+    "expect": "differs: D-010",
+    "returns": {"columns": ["f", "g"], "rows": [[1.5, null]]}
   },
   {
     "name": "mixed-list-after-in-of-an-all-null-column-alone",
@@ -1064,6 +1198,13 @@
     "returns": {"columns": ["id", "due"], "rows": [["a", "2026-12-16"], ["b", "-"]]}
   },
   {
+    "name": "default-text-for-the-first-and-the-last-date",
+    "input": [{"id": "a", "due": "2026-12-16"}, {"id": "b", "due": null}],
+    "sql": "select coalesce(first(due order by id desc), '-') as f, coalesce(last(due order by id desc), 'x') as l from stdin",
+    "expect": "differs: D-022",
+    "returns": {"columns": ["f", "l"], "rows": [["-", "2026-12-16"]]}
+  },
+  {
     "name": "default-text-for-a-date-of-a-lambda-over-list-filter",
     "input": [
       {"id": 1, "steps": [{"due": "2026-12-20", "n": 1}, {"due": null, "n": 2}]},
@@ -1480,6 +1621,13 @@
     "sql": "select list_distinct(tags) as t, list_distinct(v) as v from stdin",
     "expect": "differs: D-007",
     "duckdb": "select ['b', 'a'] as t, ['1'::json, '\"a\"'::json, '\"1\"'::json] as v from stdin"
+  },
+  {
+    "name": "first-and-last-of-distinct-values-keep-the-order",
+    "input": [{"x": 2}, {"x": null}, {"x": 1}, {"x": null}],
+    "sql": "select first(distinct x) as f, last(distinct x) as l from stdin",
+    "expect": "differs: D-007",
+    "duckdb": "select 2::bigint as f, 1::bigint as l"
   },
   {
     "name": "left-join-of-an-unnest-keeps-the-order-of-the-input",

@@ -214,21 +214,22 @@ func TestRead_HugeIntThatDuckDBHasAsDouble(t *testing.T) {
 }
 
 // A place that is null in every row is a "NULL" in DuckDB too, and has the mark
-// of that: in a column, in a field and in a list. An object without a key in any
-// row and what a list without an element holds are a NULL here and a JSON in
-// DuckDB, and have none. The answers of DuckDB are in
-// testdata/parity/subquery.json, where a condition on the one goes into a query
-// in FROM and one on the other does not.
+// of that: in a column, in a field and in a list. What a list without an element
+// holds is a NULL here and a JSON in DuckDB, and has none. An object without a
+// key in any row is a JSON in DuckDB too, and here an object: a STRUCT without
+// fields (D-009), also where some rows have null in its place. The answers of
+// DuckDB are in testdata/parity/subquery.json, where a condition on the one goes
+// into a query in FROM and one on the other does not.
 func TestRead_NullThatDuckDBHasAsNull(t *testing.T) {
 	for _, c := range []struct {
 		values string
-		want   bool
+		want   string
 	}{
-		{`null, null`, true},
-		{`null`, true},
-		{`{}, {}`, false},
-		{`null, {}`, false},
-		{`{}, null`, false},
+		{`null, null`, `a "NULL" in DuckDB too`},
+		{`null`, `a "NULL" in DuckDB too`},
+		{`{}, {}`, "an object without a key"},
+		{`null, {}`, "an object without a key"},
+		{`{}, null`, "an object without a key"},
 	} {
 		var rows []string
 		for v := range strings.SplitSeq(c.values, ", ") {
@@ -237,8 +238,15 @@ func TestRead_NullThatDuckDBHasAsNull(t *testing.T) {
 		in := load(t, "["+strings.Join(rows, ",")+"]", Options{})
 		n, o, l := in.Table.Columns[0].Type, in.Table.Columns[1].Type, in.Table.Columns[2].Type
 		for name, typ := range map[string]value.Type{"the column": n, "the field": o.Fields[0].Type, "the element": *l.Elem} {
-			if typ.Kind != value.KindNull || typ.NullInDuckDB != c.want {
-				t.Errorf("%s: %s is a %s with the mark %t, want a \"NULL\" with the mark %t", c.values, name, typ, typ.NullInDuckDB, c.want)
+			got := typ.String()
+			switch {
+			case typ.Kind == value.KindNull && typ.NullInDuckDB:
+				got = `a "NULL" in DuckDB too`
+			case typ.NoKeys() && !typ.NullInDuckDB:
+				got = "an object without a key"
+			}
+			if got != c.want {
+				t.Errorf("%s: %s is %s, want %s", c.values, name, got, c.want)
 			}
 		}
 	}

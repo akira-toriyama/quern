@@ -165,7 +165,7 @@ Decided on 2026-12-18.
   - [keys that differ only in case](duckdb-differences.md#d-015-a-key-with-the-same-spelling-is-found-first)
   - [columns that mix types](duckdb-differences.md#d-013-a-column-that-mixes-types-compares-by-the-other-side)
   - [dates that are not in an ISO form](duckdb-differences.md#d-014-only-iso-dates-are-read-as-dates)
-  - [arrays and objects that are empty in every row](duckdb-differences.md#d-009-an-array-or-object-that-is-empty-in-every-row-matches-any-type)
+  - [arrays and objects that are empty in every row](duckdb-differences.md#d-009-a-place-in-an-array-or-object-that-is-empty-in-every-row-matches-any-type)
 
 ## The range of SQL
 

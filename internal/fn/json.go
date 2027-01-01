@@ -260,7 +260,7 @@ func (n node) shape() jsonShape {
 		return shapeText
 	case value.KindList:
 		return shapeArray
-	case value.KindStruct, value.KindNull: // the second is an object that has no key in any row
+	case value.KindStruct:
 		return shapeObject
 	case value.KindJSON:
 		return shapeOf(n.val.Str())

@@ -338,9 +338,9 @@ func (b *binder) matchPlace(x, y plan.Expr, is func(a, c string) bool) bool {
 		if !ok || x.Index != y.Index {
 			return false
 		}
-		// A field of a NULL has no key, and its name is the one that the query
-		// writes, which is compares.
-		null := x.X.Type().Kind == value.KindNull && y.X.Type().Kind == value.KindNull
+		// A field of a NULL, or of an object without a key in any row, has no key,
+		// and its name is the one that the query writes, which is compares.
+		null := keyless(x.X.Type()) && keyless(y.X.Type())
 		return (null || x.Name == y.Name) && is(nx.Name, ny.Name) && b.matchPlace(of, alsoOf, is)
 	case *plan.Const:
 		_, ok := y.(*plan.Const)
