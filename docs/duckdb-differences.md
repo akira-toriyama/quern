@@ -2160,7 +2160,7 @@ quern   [{"day":"2026-12-16 09:30"}]
   | | | `date_diff('hour', '2026-01-01 00:00', '2027-01-01 00:00')` | 8760 | 8761 |
   | go back by 18 minutes and 59 seconds, from the time of the sun to that of the zone | `Asia/Tokyo`, 1888-01-01 | `date_diff('minute', '1887-12-31 14:59:30', '1887-12-31 15:00:30')` | 0 | 1 |
   | | | `date_diff('hour', '1887-12-31 14:30', '1887-12-31 15:30')` | 1 | 2 |
-  | | | `date_diff('minute', date_trunc('millennium', date '1999-12-31'), '1969-12-31 23:59:59')` | 510170957 | 510170958 |
+  | | | `date_diff('minute', date_trunc('millennium', date '1999-12-31'), to_timestamp(-1))` | 510170957 | 510170958 |
 
   The clocks also changed by minutes and seconds when a place went from the time of the sun to that of a zone, mostly
   before 1925, as in the last rows, and the first hour and the first minute after such a change start at it. The counts
