@@ -71,8 +71,11 @@ type maker struct {
 	// rows are the places in a row, which an aggregate and WHERE read.
 	rows []operand
 	// keys are those of GROUP BY, and grouping says that there are some.
-	keys     []operand
-	grouping bool
+	// constantKeys says that every key is a constant in the form for DuckDB
+	// (fixed), and that no unnest of the select list is one (adds).
+	keys         []operand
+	grouping     bool
+	constantKeys bool
 	// folding says that what is made is a key of GROUP BY or in an aggregate.
 	folding bool
 	// hidden are the columns whose names ORDER BY reads as an alias.
