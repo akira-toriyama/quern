@@ -2785,6 +2785,20 @@
     "duckdb": "with a as (select v, (select e from unnest(marks) as s(e)) as k, (select e from unnest(marks) as s(e) where try_cast(e as int) > 0) as n, (select e from unnest(marks) as s(e)) as m from stdin) select v from a where v = 1"
   },
   {
+    "name": "column-of-a-query-in-from-beside-a-true-side-of-and-in-the-outer-where",
+    "input": [{"id": 1, "marks": ["7"]}, {"id": 2, "marks": ["x"]}],
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 0 or (1 = 1 and n::varchar::int > 0)",
+    "expect": "differs: D-049",
+    "duckdb": "select id from (select id, try_cast(marks[1] as int) as n from stdin) as a where id > 0 or (1 = 1 and n::varchar::int > 0)"
+  },
+  {
+    "name": "column-of-a-query-of-with-beside-a-false-side-of-or-in-the-outer-where",
+    "input": [{"id": 1, "marks": ["7"]}, {"id": 2, "marks": ["x"]}],
+    "sql": "with a as (select id, marks[1]::int as n from stdin) select id from a where id > 0 or (1 = 2 or n::varchar::int > 0)",
+    "expect": "differs: D-049",
+    "duckdb": "with a as (select id, try_cast(marks[1] as int) as n from stdin) select id from a where id > 0 or (1 = 2 or n::varchar::int > 0)"
+  },
+  {
     "name": "average-of-a-constant-double-over-a-left-join-of-an-unnest",
     "input": [{"id": 1, "tags": ["a", "b", "c", "d", "e", "f"]}, {"id": 2, "tags": []}],
     "sql": "select avg(0.3::double) as a from stdin left join unnest(tags) as u(t) on true",
