@@ -8163,5 +8163,176 @@
     "input": "parity/inputs/marks.json",
     "sql": "select id from (select id from stdin, unnest(tags) as u(t) where v::int::varchar = any(tags) or id > 0 order by id) where id <> 2",
     "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-drops-a-row-by-its-keys-before-group-by",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, count(port::int) as c from stdin group by all having zone = 'x' or zone = 'al' and count(*) > 0 order by host",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-drops-a-row-by-its-keys-in-a-query-in-from",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select c from (select host, zone, count(port::int) as c from stdin group by all having zone = 'x' or zone = 'al' and count(*) > 0) order by c",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-drops-a-group-by-its-keys-before-an-aggregate-that-fails-in-it",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone from stdin group by all having zone = 'x' or max(port)::int > 0 and zone = 'al' order by host",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-drops-a-row-by-its-keys-before-a-where-that-fails",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, count(*) as c from stdin where port::int > 0 group by all having zone = 'x' or zone = 'al' and count(*) > 0 order by host",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-takes-every-part-on-the-keys-of-a-side",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, count(port::int) as c from stdin group by all having zone = 'x' or zone = 'al' and host = 'alto' and count(*) > 0 order by host",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-in-a-side-of-an-and",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, count(port::int) as c from stdin group by all having count(*) < 9 and (zone = 'x' or zone = 'al' and count(*) > 0) order by host",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-in-parentheses-inside-an-or-is-a-run-of-sides",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, count(port::int) as c from stdin group by all having zone = 'x' or (host = 'q' or zone = 'al' and count(*) > 0) order by host",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-with-a-not-around-keys",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, count(port::int) as c from stdin group by all having not (zone = 'zz' or host = 'q') and count(*) > 0 or zone = 'x' order by host",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-with-a-part-that-every-side-has",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, count(port::int) as c from stdin group by all having zone = 'al' and host = 'alpha' and count(*) > 0 or zone = 'al' and host = 'alto' and count(*) > 5 order by host",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-on-a-key-that-is-a-call-which-cannot-fail",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select lower(zone) as z, count(port::int) as c from stdin group by z having z = 'x' or z = 'al' and count(*) > 0 order by z",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-on-a-key-that-is-a-field",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select owner.name as who, count(port::int) as c from stdin group by who having who = 'x' or who = 'kim' and count(*) > 0 order by who",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-that-an-alias-stands-for",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, (zone = 'x' or zone = 'al' and count(*) > 0) as ok, count(port::int) as c from stdin group by host, zone having ok order by host",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-looks-into-an-and-that-an-alias-stands-for",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, (zone = 'al' and count(*) > 0) as ok, count(port::int) as c from stdin group by host, zone having zone = 'x' or ok order by host",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-goes-below-an-unnest-of-the-select-list",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select unnest(tags) as t, zone, count(port::int) as c from stdin group by t, zone having zone = 'x' or zone = 'al' and count(*) > 0 order by t",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-goes-below-the-order-by-of-a-query-in-from",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select z, count(n) as c from (select zone as z, port::int as n from stdin order by id) group by z having z = 'x' or z = 'al' and count(*) > 0 order by z",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-goes-into-the-where-of-a-query-in-from",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select z, count(*) as c from (select zone as z from stdin where port::int > 0) group by z having z = 'x' or z = 'al' and count(*) > 0 order by z",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-goes-below-the-group-by-of-a-query-in-from",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select z, count(*) as c from (select zone as z, host, count(port::int) as n from stdin group by zone, host) group by z having z = 'x' or z = 'al' and count(*) > 0 order by z",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-beside-a-where-on-another-column",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, count(port::int) as c from stdin where id < 9 group by all having zone = 'x' or zone = 'al' and count(*) > 0 order by host",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-having-without-a-key-in-a-side-drops-no-row",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, count(port::int) as c from stdin group by all having count(*) > 5 or zone = 'al' and count(*) > 0 order by host",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-or-of-having-with-an-or-that-an-alias-stands-for-as-a-side-drops-no-row",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, (zone = 'x' or zone = 'al' and count(*) > 0) as ok, count(port::int) as c from stdin group by host, zone having ok or host = 'q' and count(*) > 5 order by host",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-or-of-having-with-an-and-below-is-true-drops-no-row",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, count(port::int) as c from stdin group by all having (zone = 'al' and count(*) > 0) is true or zone = 'x' order by host",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-or-of-having-with-two-sides-that-read-no-column-drops-no-row",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, count(port::int) as c from stdin group by all having zone = 'al' and count(*) > 0 or 1 = 2 or 1 = 3 order by host",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-or-of-having-with-a-null-after-a-side-that-reads-no-column-drops-no-row",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, count(port::int) as c from stdin group by all having zone = 'al' and count(*) > 0 or 1 = 2 or null order by host",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-or-of-having-with-a-key-beside-a-value-that-is-computed-to-null-drops-no-row",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select host, zone, count(port::int) as c from stdin group by all having zone = try_cast('zz' as int)::varchar and count(*) > 0 or host = 'alpha' and count(*) > 5 order by host",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-or-of-having-in-a-query-that-aggregates-all-its-rows-drops-no-row",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select count(port::int) as c from stdin having count(*) > 5 or count(*) < 9 and max(zone) = 'al'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-or-of-having-on-a-key-that-is-written-with-left-stays-above-the-select-list-of-a-query-in-from",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select left(zone, 1) as z, count(p) as c from (select zone, port::int as p from stdin) group by z having z = 'a' and count(*) > 0 or z = 'x' order by z",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-or-of-having-stays-above-the-limit-of-a-query-in-from",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select z, count(n) as c from (select zone as z, port::int as n from stdin limit 5) group by z having z = 'x' or z = 'al' and count(*) > 0 order by z",
+    "expect": "same",
+    "error": "conversion"
   }
 ]

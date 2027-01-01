@@ -39,13 +39,15 @@ type Query struct {
 // binder has the rules). Where the query of the operator is the table of
 // another one, the queries around it ask the sides of their WHERE, and the
 // sides of their HAVING that are tested with it. The WHERE and the HAVING of
-// its own query ask their sides that read no column, as `1 = 2`, so an operator
-// of any query can hold Wanted. A row for which Wanted is false or NULL is no
-// row of the result, so what fails in it stops nothing: where the operator
-// cannot compute such a row, the executor leaves the row out. It computes
-// Wanted only then, so a run in which nothing fails is the same with and
-// without it. The Wanted of an Aggregate reads only what the query groups by,
-// and so it is one value for the rows of a group.
+// its own query ask their sides that read no column, as `1 = 2`, and the HAVING
+// what an OR of it says of the keys alone, as `zone = 'x' or zone = 'al'` for
+// `zone = 'x' or zone = 'al' and count(*) > 0`, so an operator of any query can
+// hold Wanted. A row for which Wanted is false or NULL is no row of the result,
+// so what fails in it stops nothing: where the operator cannot compute such a
+// row, the executor leaves the row out. It computes Wanted only then, so a run
+// in which nothing fails is the same with and without it. The Wanted of an
+// Aggregate reads only what the query groups by, and so it is one value for the
+// rows of a group.
 type Node interface {
 	// Columns are the names and types of the rows the node produces.
 	Columns() []value.Field

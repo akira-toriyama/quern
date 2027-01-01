@@ -10,9 +10,9 @@ import (
 )
 
 // This file leaves out a row that an operator cannot compute, where the row is
-// not wanted (plan.Node, Wanted): the queries around the operator drop it, or a
+// not wanted (plan.Node, Wanted): the queries around the operator drop it, a
 // side of the WHERE or the HAVING of its own query that reads no column is false
-// or NULL.
+// or NULL, or what an OR of that HAVING says of the keys alone is.
 //
 // DuckDB 2.0.1 tests the WHERE of a query below the operators of the query that
 // is its table, where it can, so a row that the WHERE drops never reaches them.
