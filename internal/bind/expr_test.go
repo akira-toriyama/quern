@@ -109,8 +109,10 @@ func TestBind_Expressions(t *testing.T) {
 			"COALESCE(lane, '-')=coalesce(lane#1, '-'):VARCHAR, COALESCE(n, 1.5)=coalesce(n#2~>DECIMAL(20,1), 1.5:DECIMAL(20,1)):DECIMAL(20,1), COALESCE(n, 'x')=coalesce(n#2, 'x'~>BIGINT):BIGINT, COALESCE(due, '-')=coalesce(due#5~>VARCHAR as written, '-'):VARCHAR, COALESCE(due, '2026-01-01')=coalesce(due#5, 2026-01-01:DATE):DATE, COALESCE(u, 'none')=coalesce(u#7~>VARCHAR as written, 'none'):VARCHAR, COALESCE(closed, 1)=coalesce(closed#12~>INTEGER, 1:INTEGER):INTEGER"},
 		{"select len(tags), len(lane), len('abc'), len(closed), list_contains(tags, 'a'), list_contains(none, 'a'), list_contains(closed, 'a'), lower(closed), strptime(closed, '%Y') from stdin",
 			"len(tags)=len(tags#8):BIGINT, len(lane)=len(lane#1):BIGINT, len('abc')=len('abc'):BIGINT, len(closed)=len(closed#12):BIGINT, list_contains(tags, 'a')=list_contains(tags#8, 'a'):BOOLEAN, list_contains(\"none\", 'a')=list_contains(none#10~>VARCHAR[], 'a'):BOOLEAN, list_contains(closed, 'a')=list_contains(closed#12, 'a'):BOOLEAN, lower(closed)=lower(closed#12~>VARCHAR):VARCHAR, strptime(closed, '%Y')=strptime(closed#12~>VARCHAR, '%Y'):TIMESTAMP"},
-		{"select n in null, n not in null from stdin",
-			"contains(NULL, n)=list_contains(null:\"NULL\", n#2):BOOLEAN, (NOT contains(NULL, n))=not list_contains(null:\"NULL\", n#2):BOOLEAN"},
+		// D-044 stops at n not in null, with the word NULL, as at n not in (null), but
+		// at none of these.
+		{"select n in null, n not in closed, not n in null from stdin",
+			"contains(NULL, n)=list_contains(null:\"NULL\", n#2):BOOLEAN, (NOT contains(closed, n))=not list_contains(closed#12, n#2):BOOLEAN, (NOT contains(NULL, n))=not list_contains(null:\"NULL\", n#2):BOOLEAN"},
 		{"select id, n = 1 as one from stdin where one order by lower(lane), n = 1 desc limit 3",
 			"limit 3 offset 0 | id=id#0:VARCHAR, one=(n#2 = 1:BIGINT):BOOLEAN | sort lower(lane#1), (n#2 = 1:BIGINT) desc | where (n#2 = 1:BIGINT)"},
 		{"select id from stdin where n > 1 limit 2",
@@ -601,6 +603,13 @@ func TestBind_SilentReadings(t *testing.T) {
 		{"«lane not in ('done', null)»", diag.SQLSyntax, "lane not in ('done', null)" + never + "leave out the NULL", "lane not in ('done')"},
 		{"«lane not in (null, ('a'), null, 'b')»", diag.SQLSyntax, "lane not in (null, ('a'), null, 'b')" + never + "leave out the NULL", "lane not in ('a', 'b')"},
 		{"«n not in (null)»", diag.SQLSyntax, "n not in (null)" + never + "IS NOT NULL finds the rows with a value", "n is not null"},
+		// Without the parentheses, the NULL stands in place of the list, and stops in
+		// the same way.
+		{"«n not in null»", diag.SQLSyntax, "n not in null" + never + "IS NOT NULL finds the rows with a value", "n is not null"},
+		{"id = 'x' or «coalesce(lane, id) not in NULL»", diag.SQLSyntax,
+			"coalesce(lane, id) not in NULL" + never + "IS NOT NULL finds the rows with a value", "id = 'x' or coalesce(lane, id) is not null"},
+		{"«(n = 1) not in null»", diag.SQLSyntax, "(n = 1) not in null" + never + "IS NOT NULL finds the rows with a value", "(n = 1) is not null"},
+		{"«tags not in null»", diag.SQLSyntax, "tags not in null" + never + "IS NOT NULL finds the rows with a value", "tags is not null"},
 
 		// D-045: a backslash that is no escape.
 		{`lane like «'a\_b'»`, diag.SQLSyntax,

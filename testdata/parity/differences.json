@@ -1988,6 +1988,33 @@
     "error": "sql-syntax"
   },
   {
+    "name": "not-in-only-a-null",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id from stdin where lane not in (null)",
+    "expect": "differs: D-044",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "not-in-a-null-without-parentheses",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id from stdin where lane not in null",
+    "expect": "differs: D-044",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "not-in-a-null-without-parentheses-in-a-value",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id, lane not in null as free from stdin",
+    "expect": "differs: D-044",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "in-a-null-without-parentheses",
+    "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
+    "sql": "select id, lane in null as free from stdin where id = 'a' or not lane in null",
+    "expect": "same"
+  },
+  {
     "name": "in-with-a-null",
     "input": [{"id": "a", "lane": "done"}, {"id": "b", "lane": null}, {"id": "c", "lane": "ready"}],
     "sql": "select id from stdin where lane in ('done', null)",

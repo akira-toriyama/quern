@@ -242,9 +242,10 @@
 // has no ORDER BY and no LIMIT. After an unnest of FROM, DuckDB can make the
 // rows in another order than quern: a left join puts the rows without an element
 // last, and a WHERE that reads the input and the elements reorders them. So
-// list and string_agg are ordered by the same keys there, arg_max, arg_min and
-// any_value, and sum and avg of doubles, are left out, and a query with DISTINCT
-// has no ORDER BY, which would order a row by the first of the rows that make it.
+// list, string_agg, first and last are ordered by the same keys there, arg_max,
+// arg_min and any_value, and sum and avg of doubles, are left out, and a query
+// with DISTINCT has no ORDER BY, which would order a row by the first of the rows
+// that make it.
 //
 // The mistakes are an unnest of a value that is no list, in FROM or in the select
 // list, an unnest in WHERE and one inside an aggregate. A mistake that DuckDB
@@ -503,8 +504,9 @@
 //     date_trunc('millennium', date '1999-12-31') is in 1001.
 //   - A field of a column that has the name of the place of the rows, if the rows
 //     have a column of the name of the field. quern reads that column (D-023).
-//   - list and string_agg with DISTINCT and without ORDER BY. DuckDB puts the values
-//     in another order in each run. They are ordered by their argument.
+//   - list, string_agg, first and last with DISTINCT and without ORDER BY. DuckDB
+//     takes the values in another order in each run. They are ordered by their
+//     argument.
 //   - GROUP BY ALL beside a key that is a constant in the form for DuckDB, which
 //     DuckDB does not group by, or beside an ORDER BY of a column that mixes types.
 //     A lambda over a list that is a constant there is one too, as

@@ -727,6 +727,30 @@ done
 ready
 ```
 
+### What is the latest value in each group?
+
+`last(status order by day)` is the status of the row with the latest `day`. A row without `day` sorts last, as in any
+`order by`, so its status wins: `nulls first` puts such a row first. Of the rows that sort alike at the end, `last`
+takes the first one, as DuckDB does.
+
+```console
+$ cat changes.json
+[{"id":"a","status":"ready","day":"2026-12-01"},
+ {"id":"a","status":"done","day":"2026-12-03"},
+ {"id":"b","status":"ready","day":"2026-12-02"},
+ {"id":"b","status":"blocked","day":null}]
+$ quern "select id, last(status order by day) as status from stdin group by id order by id" < changes.json
+rows: 2 (read 4)
+id	status
+a	done
+b	blocked
+$ quern "select id, last(status order by day nulls first) as status from stdin group by id order by id" < changes.json
+rows: 2 (read 4)
+id	status
+a	done
+b	ready
+```
+
 ## SQL that this build does not run
 
 `quern --help` lists what it runs. At other SQL of DuckDB it stops with `unsupported-syntax`, and the message has another

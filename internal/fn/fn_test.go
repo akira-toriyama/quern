@@ -160,6 +160,8 @@ func TestKeeps(t *testing.T) {
 		"arg_max_null":   {Shape: Itself, Of: []int{0}},
 		"arg_min_null":   {Shape: Itself, Of: []int{0}},
 		"any_value":      {Shape: Itself},
+		"first":          {Shape: Itself},
+		"last":           {Shape: Itself},
 	}
 	seen := 0
 	for _, g := range Builtins().Groups() {

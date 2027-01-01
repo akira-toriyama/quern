@@ -343,6 +343,19 @@ func aggCases(t *testing.T) []aggCase {
 		{call("any_value"), aggOf(t, "BIGINT"), "BIGINT", "NULL"},
 		{call("any_value"), aggOf(t, `"NULL"`, "NULL"), `"NULL"`, "NULL"},
 
+		// first and last take the value of the row as it is, also where it is NULL.
+		{call("first"), aggOf(t, "VARCHAR", "NULL", "b", "a"), "VARCHAR", "NULL"},
+		{call("first"), aggOf(t, "VARCHAR", "b", "NULL", "a"), "VARCHAR", "b"},
+		{call("last"), aggOf(t, "VARCHAR", "b", "a", "NULL"), "VARCHAR", "NULL"},
+		{call("last"), aggOf(t, "VARCHAR", "NULL", "b", "a"), "VARCHAR", "a"},
+		{call("first"), aggOf(t, "BIGINT"), "BIGINT", "NULL"},
+		{call("last"), aggOf(t, "BIGINT"), "BIGINT", "NULL"},
+		{call("first"), aggOf(t, `"NULL"`, "NULL"), `"NULL"`, "NULL"},
+		{call("last"), aggOf(t, `"NULL"`, "NULL"), `"NULL"`, "NULL"},
+		{call("first"), aggOf(t, "DECIMAL(4,2)", "1.50", "-0.10"), "DECIMAL(4,2)", "1.50"},
+		{call("last"), aggLists(n(1), oneAndNull, nil), "BIGINT[]", "NULL"},
+		{call("last"), aggLists(nil, n(1), oneAndNull), "BIGINT[]", "[1, NULL]"},
+
 		{call("count_if"), aggOf(t, "BOOLEAN", "true", "false", "NULL", "true"), "HUGEINT", "2"},
 		{call("count_if"), aggOf(t, "BOOLEAN", "false", "NULL"), "HUGEINT", "0"},
 		{call("count_if"), aggOf(t, "BOOLEAN", "NULL"), "HUGEINT", "NULL"},
@@ -458,6 +471,8 @@ func aggRefusals(t *testing.T) []aggRefusal {
 		{aggCall{name: "arg_min_null", star: true}, aggOf(t, "BIGINT", "1"), diag.TypeMismatch, "as in arg_min_null(id, day), and this call has 0"},
 		{aggCall{name: "arg_max_null", by: &one, separator: number}, one, diag.TypeMismatch, "takes two arguments"},
 		{aggCall{name: "any_value", star: true}, one, diag.TypeMismatch, "any_value takes one argument, and this call has 0"},
+		{aggCall{name: "first", star: true}, one, diag.TypeMismatch, "first takes one argument, and this call has 0"},
+		{aggCall{name: "last", separator: number}, one, diag.TypeMismatch, "last takes one argument, and this call has 2"},
 		{aggCall{name: "median", separator: number}, one, diag.TypeMismatch, "median takes one argument, and this call has 2"},
 		{aggCall{name: "count_if", star: true}, one, diag.TypeMismatch, "count_if takes one argument, and this call has 0"},
 		{aggCall{name: "count_if"}, one, diag.TypeMismatch, "count_if does not take BIGINT: it takes a condition, as in count_if(n > 0)"},
@@ -496,12 +511,15 @@ func TestAggregates_KeepTheTextOfTheInput(t *testing.T) {
 		value.Double(1).WithSource("1"), value.Double(1).WithSource("1.00"), value.Double(1).WithSource("1e0"),
 	}}
 	for _, c := range []aggCall{
-		{name: "min"}, {name: "max"}, {name: "any_value"}, {name: "arg_max", by: &numbers}, {name: "arg_min_null", by: &numbers},
+		{name: "min"}, {name: "max"}, {name: "any_value"}, {name: "first"}, {name: "arg_max", by: &numbers}, {name: "arg_min_null", by: &numbers},
 	} {
 		_, v, err := aggRun(t, c, numbers)
 		if src, _ := v.Source(); err != nil || src != "1" {
 			t.Errorf("%s = %q, %v, want the first spelling, 1", c, src, err)
 		}
+	}
+	if _, v, err := aggRun(t, aggCall{name: "last"}, numbers); err != nil || v.Text() != "1e0" {
+		t.Errorf("last = %s, %v, want the last spelling, 1e0", v.Text(), err)
 	}
 	_, v, err := aggRun(t, aggCall{name: "list"}, numbers)
 	if err != nil {
@@ -539,7 +557,7 @@ func TestAggregates_KeepTheTextOfTheInput(t *testing.T) {
 func TestAggregates_ExtremesKeepTheValuesOfTheSchema(t *testing.T) {
 	lane := value.VarcharType
 	lane.Allowed = []value.Value{value.Varchar("ready"), value.Varchar("done")}
-	for _, c := range []aggCall{{name: "min"}, {name: "any_value"}, {name: "median"}, {name: "arg_max", by: &aggColumn{typ: value.BigIntType}}} {
+	for _, c := range []aggCall{{name: "min"}, {name: "any_value"}, {name: "first"}, {name: "last"}, {name: "median"}, {name: "arg_max", by: &aggColumn{typ: value.BigIntType}}} {
 		typ, _, err := aggRun(t, c, aggColumn{typ: lane})
 		if err != nil || len(typ.Allowed) != 2 {
 			t.Errorf("%s has the values %v, %v, want the two of its argument", c, typ.Allowed, err)
@@ -561,6 +579,8 @@ func TestAggregates_ColumnThatMixesTypes(t *testing.T) {
 		{aggCall{name: "list"}, `["http", 9, NULL, "10", 100, true]`},
 		{aggCall{name: "string_agg", separator: aggQuoted(" ")}, "http 9 10 100 true"},
 		{aggCall{name: "any_value"}, `"http"`},
+		{aggCall{name: "first"}, `"http"`},
+		{aggCall{name: "last"}, "true"},
 		{aggCall{name: "arg_min", by: &col}, "true"},
 		{aggCall{name: "arg_max", by: &col}, `"http"`},
 		{aggCall{name: "median"}, "100"},
