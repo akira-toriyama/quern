@@ -140,7 +140,7 @@ func (u *unwanted) drops(err error, row []value.Value) bool {
 func (u *unwanted) compile() {
 	c := u.run.compiler(u.in)
 	var cond plan.Expr
-	for _, side := range chain(u.cond, plan.And) {
+	for _, side := range filters(u.cond) {
 		switch {
 		case !c.folds(side):
 		case foldable(side):
@@ -209,7 +209,7 @@ func belowUnnest(cond plan.Expr, in plan.Node) plan.Expr {
 	}
 	last := len(u.Columns()) - 1
 	var below plan.Expr
-	for _, side := range chain(cond, plan.And) {
+	for _, side := range filters(cond) {
 		switch {
 		case !readsOnlyIn(side, func(c *plan.Column) bool { return c.Index != last }, true):
 		case below == nil:
@@ -246,7 +246,7 @@ func (c compiler) aheadOf(cond plan.Expr) (evaluator, error) {
 	last := all[len(all)-1]
 	var before plan.Expr
 	var with []*plan.Subquery
-	for _, side := range chain(cond, plan.And) {
+	for _, side := range filters(cond) {
 		inside := subqueries(side)
 		switch {
 		case slices.Contains(inside, last):

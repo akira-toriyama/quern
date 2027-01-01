@@ -107,18 +107,69 @@ var listCases = []callCase{
 	{"array_to_string(o, ',')", "", diag.TypeMismatch},
 	{"array_to_string(day, ',')", "", diag.TypeMismatch},
 
+	{"list_extract(tags, 1)", `VARCHAR ["b",null,null]`, ""},
+	{"list_extract(tags, -1)", `VARCHAR ["a",null,null]`, ""},
+	{"list_extract(tags, 3)", "VARCHAR [null,null,null]", ""},
+	{"list_extract(tags, -3)", "VARCHAR [null,null,null]", ""},
+	{"list_extract(tags, '2')", `VARCHAR ["a",null,null]`, ""},
+	{"list_extract(nums, 2)", "BIGINT [null,null,null]", ""},
+	{"list_extract(nums, -1)", "BIGINT [1,null,null]", ""},
+	{"list_extract(days, 1)", `DATE ["2026-01-02",null,null]`, ""},
+	{"list_extract(lists, 1)", `VARCHAR[] [["b"],null,null]`, ""},
+	{"list_extract(objs, 2)", `STRUCT(k BIGINT) [{"k":1},null,null]`, ""},
+	{"list_extract(mx, 2)", `JSON ["a",null,null]`, ""},
+	{"list_extract(nn, 1)", `"NULL" [null,null,null]`, ""},
+	{"list_extract(s, 2)", `VARCHAR ["b",null,null]`, ""},
+	{"list_extract(s, -1)", `VARCHAR ["c",null,null]`, ""},
+	{"list_extract(s, 9)", `VARCHAR ["",null,null]`, ""},
+	{"list_extract(s, -9)", `VARCHAR ["",null,null]`, ""},
+	{"list_extract('héllo', 2)", `VARCHAR ["é","é","é"]`, ""},
+	{"list_extract(tags, null)", `"NULL" [null,null,null]`, ""},
+	{"list_extract(s, null)", "VARCHAR [null,null,null]", ""},
+	{"list_extract(s, 4294967296)", "", diag.Conversion},
+	{"list_extract(tags, 'x')", "", diag.Conversion},
+	{"list_extract(tags, 1.5)", "", diag.TypeMismatch},
+	{"list_extract(tags, x)", "", diag.TypeMismatch},
+	{"list_extract(tags, s)", "", diag.TypeMismatch},
+	{"list_extract(tags, b)", "", diag.TypeMismatch},
+	{"list_extract(s, neg)", "", diag.TypeMismatch},
+	{"list_extract(tags, 99999999999999999999)", "", diag.TypeMismatch},
+	{"list_extract(n, 1)", "", diag.TypeMismatch},
+	{"list_extract(day, 1)", "", diag.TypeMismatch},
+	{"list_extract(o, 1)", "", diag.TypeMismatch},
+	{"list_extract(o, 'a')", "", diag.TypeMismatch},
+	{"list_extract(tags)", "", diag.TypeMismatch},
+	{"list_extract(tags, 1, 2)", "", diag.TypeMismatch},
+
 	// DuckDB runs these.
 	{"array_to_string(lists, ',')", "", diag.UnsupportedSyntax},
 	{"array_to_string(objs, ',')", "", diag.UnsupportedSyntax},
 	{"array_to_string(s, ',')", "", diag.UnsupportedSyntax},
 	{"array_to_string('[a, b]', ',')", "", diag.UnsupportedSyntax},
+	{"list_extract(tags, n)", "", diag.UnsupportedSyntax},
+	{"list_extract(s, n)", "", diag.UnsupportedSyntax},
 }
 
 // quernListCases are calls that differ in DuckDB on purpose: the elements that
 // mix types compare and print without the quotes of JSON (D-013), a number and a
 // boolean find only an element of their own type (D-035), a list that is empty in
 // every row has no type (D-009), and list_distinct has an order (D-007).
+// list_extract is list[n]: a position 0 is an error (D-005), a column that mixes
+// types is one too, where DuckDB takes a character of its JSON text (D-013), and
+// the element of a NULL is a NULL of no type (D-009, D-010), where DuckDB has a
+// VARCHAR.
 var quernListCases = []callCase{
+	{"list_extract(tags, 0)", "", diag.ZeroIndex},
+	{"list_extract(tags, '0')", "", diag.ZeroIndex},
+	{"list_extract(s, 0)", "", diag.ZeroIndex},
+	{"list_extract(nn, 0)", "", diag.ZeroIndex},
+	{"list_extract(e, 0)", "", diag.ZeroIndex},
+	{"list_extract(mixed, 1)", "", diag.TypeMismatch},
+	{"list_extract(e, 1)", `"NULL" [null,null,null]`, ""},
+	{"list_extract(eo, 1)", `"NULL" [null,null,null]`, ""},
+	{"list_extract(none, 1)", `"NULL" [null,null,null]`, ""},
+	{"list_extract(null, 1)", `"NULL" [null,null,null]`, ""},
+	{"list_extract(null, 0)", `"NULL" [null,null,null]`, ""},
 	{"list_min(mx)", "JSON [1,null,null]", ""},
 	{"list_sort(mx)", `JSON[] [[1,"a",{"z":1.5},null],[],null]`, ""},
 	{"list_sort(mx, 'desc', 'nulls first')", `JSON[] [[null,{"z":1.5},"a",1],[],null]`, ""},
@@ -322,7 +373,7 @@ func TestListFunctions_keepTheTextOfTheInput(t *testing.T) {
 	list := map[string]callColumn{"l": {value.ListOf(value.DoubleType), value.List([]value.Value{
 		value.Double(2.5).WithSource("2.50"), value.Double(1).WithSource("1e0"),
 	})}}
-	for sql, want := range map[string]string{"list_min(l)": "1e0", "list_max(l)": "2.50"} {
+	for sql, want := range map[string]string{"list_min(l)": "1e0", "list_max(l)": "2.50", "list_extract(l, 1)": "2.50", "list_extract(l, -1)": "1e0"} {
 		v, _, err := evalCall(t, sql, list)
 		if src, _ := v.Source(); err != nil || src != want {
 			t.Errorf("%s has the text %q (%v), want %q", sql, src, err, want)

@@ -91,9 +91,8 @@ var replacements = byName(
 	other("list_position", "list_contains(list, value)", true, "tells whether the value is there, and not where"),
 	Replacement{Name: "list_reverse_sort", Use: "list_sort(list, 'desc')", DuckDB: true, Call: "list_sort($1, 'desc')"},
 	Replacement{Name: "list_unique", Use: "len(list_distinct(list))", DuckDB: true, Call: "len(list_distinct($1))"},
-	Replacement{Name: "array_extract", Use: "list[n]", DuckDB: true, Call: "$1[$2]"},
-	Replacement{Name: "list_element", Use: "list[n]", DuckDB: true, Call: "$1[$2]"},
-	Replacement{Name: "list_extract", Use: "list[n]", DuckDB: true, Call: "$1[$2]"},
+	renamed("array_extract", "list_extract(list, n)", true),
+	renamed("list_element", "list_extract(list, n)", true),
 	other("json_array_length", "len(list)", true, "counts the elements of a list, and takes no path"),
 
 	// JSON, under another name in DuckDB, in jq and in PostgreSQL.

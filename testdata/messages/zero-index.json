@@ -1,0 +1,51 @@
+{
+  "inputs": {
+    "tasks": [
+      {
+        "id": "a",
+        "title": "fix the tab",
+        "tags": [
+          "web",
+          "cli"
+        ]
+      },
+      {
+        "id": "b",
+        "title": "",
+        "tags": []
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "element-at-zero",
+      "input": "tasks",
+      "sql": "select id, tags[0] as first from stdin",
+      "error": {
+        "kind": "zero-index",
+        "message": "tags[0] is no element: a list starts at [1], and [-1] is the last element",
+        "hint": "select id, tags[1] as first from stdin"
+      }
+    },
+    {
+      "name": "list-extract-at-zero",
+      "input": "tasks",
+      "sql": "select id, list_extract(tags, 0) as first from stdin",
+      "error": {
+        "kind": "zero-index",
+        "message": "the position 0 in list_extract is no element: a list starts at 1, and -1 is the last element",
+        "hint": "select id, list_extract(tags, 1) as first from stdin"
+      }
+    },
+    {
+      "name": "list-extract-of-a-text-at-zero",
+      "input": "tasks",
+      "sql": "select id, list_extract(title, 0) as initial from stdin",
+      "error": {
+        "kind": "zero-index",
+        "message": "the position 0 in list_extract is no character: a text starts at 1, and -1 is the last character",
+        "hint": "select id, list_extract(title, 1) as initial from stdin"
+      }
+    }
+  ]
+}

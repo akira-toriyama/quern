@@ -847,13 +847,38 @@
       }
     },
     {
-      "name": "function-list-extract",
+      "name": "function-list-element",
       "input": "tasks",
-      "sql": "select id, list_extract(tags, 1) as first from stdin",
+      "sql": "select id, list_element(tags, 1) as first from stdin",
       "error": {
         "kind": "unsupported-syntax",
-        "message": "quern does not have the function list_extract in this version: write list[n]",
-        "hint": "select id, tags[1] as first from stdin"
+        "message": "quern does not have the function list_element in this version: write list_extract(list, n)",
+        "candidates": [
+          "list_extract"
+        ],
+        "hint": "select id, list_extract(tags, 1) as first from stdin"
+      }
+    },
+    {
+      "name": "function-array-extract",
+      "input": "tasks",
+      "sql": "select id, array_extract(tags, -1) as last from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern does not have the function array_extract in this version: write list_extract(list, n)",
+        "candidates": [
+          "list_extract"
+        ],
+        "hint": "select id, list_extract(tags, -1) as last from stdin"
+      }
+    },
+    {
+      "name": "list-extract-at-a-column",
+      "input": "tasks",
+      "sql": "select id, list_extract(tags, n) as tag from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot calculate the position of an element in this version: write a number, as in list_extract(tags, 1)"
       }
     },
     {

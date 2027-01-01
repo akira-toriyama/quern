@@ -650,6 +650,34 @@
         "kind": "type-mismatch",
         "message": "the separator in array_to_string has to be one string for all the rows, and this one has a value for each row: write it in quotes, as in array_to_string(list, ', ')"
       }
+    },
+    {
+      "name": "list-extract-of-a-column-that-mixes-types",
+      "input": "notes",
+      "sql": "select id, list_extract(v, 1) as first from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "list_extract does not take a column that mixes types: DuckDB takes a character of its JSON text, and [n] takes an element of a list in it, from 1",
+        "hint": "select id, v[1] as first from stdin"
+      }
+    },
+    {
+      "name": "list-extract-of-an-object",
+      "input": "tasks",
+      "sql": "select id, list_extract(meta, 1) as m from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "list_extract takes a list or a text, and this is an object: a key of an object is after a dot, as in meta.owner"
+      }
+    },
+    {
+      "name": "list-extract-at-a-decimal",
+      "input": "tasks",
+      "sql": "select id, list_extract(tags, 1.5) as tag from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "the position in list_extract is a whole number, and the first element is 1: this one has the type DECIMAL(2,1)"
+      }
     }
   ]
 }

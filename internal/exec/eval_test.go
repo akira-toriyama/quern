@@ -361,13 +361,19 @@ func TestCondition(t *testing.T) {
 	nullIn := func(negated bool) plan.Expr {
 		return &plan.IsNull{X: in(lit(nil), noNumber, lit("a")), Negated: negated}
 	}
+	// A NOT as the binder makes it where no side can fail when it binds the NOT:
+	// with what DuckDB makes of it (plan.Not, Split). The x of these comes into
+	// the place of a column later, as an item of a query in FROM does.
+	split := func(x plan.Expr) plan.Expr { return &plan.Not{X: x, Split: plan.SplitNot(x)} }
+	isNot := func(id string) plan.Expr { return cmp(col("id"), plan.Ne, lit(id)) }
 	const fails = "Conversion Error"
-	cases := []struct {
+	type condition struct {
 		sql  string
 		cond plan.Expr
 		// want are the ids of the rows that pass, or fails.
 		want string
-	}{
+	}
+	cases := []condition{
 		{"b", col("b"), "r1 r4"},
 		{"not b", &plan.Not{X: col("b")}, "r2"},
 		{"null", lit(nil), ""},
@@ -465,7 +471,7 @@ func TestCondition(t *testing.T) {
 		{"id <> 'r3' and x in ('7', 'zz', '2.5', lower(id), 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), call("lower", col("id")), noNumber)), "r1 r2 r4"},
 		{"id <> 'r3' and x in ('7', 'zz', '2.5', id, 'no'::bigint::varchar)", and(cmp(col("id"), plan.Ne, lit("r3")), in(col("x"), lit("7"), lit("zz"), lit("2.5"), col("id"), noNumber)), "r1 r2 r4"},
 	}
-	for _, c := range cases {
+	check := func(from string, c condition) {
 		t.Run(c.sql, func(t *testing.T) {
 			q := &plan.Query{Root: &plan.Project{Input: &plan.Filter{Input: cellsScan(), Cond: c.cond}, Items: []plan.Item{{Name: "id", Expr: col("id")}}}}
 			res, err := Execute(q, cells, nil)
@@ -485,7 +491,7 @@ func TestCondition(t *testing.T) {
 			if !withDuckDB {
 				return
 			}
-			answer := runDuckDB(t, "select coalesce(string_agg(id, ' ' order by id), '') from stdin where "+c.sql)
+			answer := runDuckDB(t, "select coalesce(string_agg(id, ' ' order by id), '') from "+from+" where "+c.sql)
 			duck := fails
 			if answer.Err == "" {
 				duck = strings.Trim(string(answer.Rows[0][0]), `"`)
@@ -496,6 +502,50 @@ func TestCondition(t *testing.T) {
 				t.Errorf("DuckDB answers %q, want %q", duck, c.want)
 			}
 		})
+	}
+	for _, c := range cases {
+		check("stdin", c)
+	}
+	// The NOT of an AND is the OR of the NOTs, which stops at the first that is
+	// true, and the NOT of an OR is the AND of them, whose sides are filters of
+	// their own. DuckDB makes them so where no side of the NOT can fail, so the x
+	// of these is an item of a query in FROM, which comes into the place of the
+	// column later. Where DuckDB leaves the NOT as it is, as in the case of
+	// `not (id = 'r1' and x::bigint > 1)` above, and where its value is wanted,
+	// every side is computed.
+	const items = "(select id, n, b, x::bigint as x, id = 'r1' and x::bigint > 1 as c from stdin)"
+	for _, c := range []condition{
+		{"not (id <> 'r2' and x > 1)", split(and(isNot("r2"), bigX(plan.Gt, 1))), "r2"},
+		{"not (x > 1 and id <> 'r2')", split(and(bigX(plan.Gt, 1), isNot("r2"))), fails},
+		{"not (id = 'r2' or x > 7)", split(or(is("r2"), bigX(plan.Gt, 7))), "r1 r4"},
+		{"not (x > 7 or id = 'r2')", split(or(bigX(plan.Gt, 7), is("r2"))), "r1 r4"},
+		{"not (id <> 'r2' and x > 1) or id = 'r1'", or(split(and(isNot("r2"), bigX(plan.Gt, 1))), is("r1")), "r1 r2"},
+		{"id = 'r1' or not (id <> 'r2' and x > 1)", or(is("r1"), split(and(isNot("r2"), bigX(plan.Gt, 1)))), "r1 r2"},
+		{"not (id = 'r2' or x > 7) and b", and(split(or(is("r2"), bigX(plan.Gt, 7))), col("b")), "r1 r4"},
+		{"not (id <> 'r2' and (x > 1 or b))", split(and(isNot("r2"), or(bigX(plan.Gt, 1), col("b")))), "r2"},
+		{"not (id <> 'r2' and not (x <= 1 and b))", split(and(isNot("r2"), split(and(bigX(plan.Le, 1), col("b"))))), "r2"},
+		// An AND of such a NOT below an OR is in one filter: its sides from the left.
+		{"n = 9 or not (x > 7 or id = 'r2')", or(cmp(col("n"), plan.Eq, lit(9)), split(or(bigX(plan.Gt, 7), is("r2")))), fails},
+		{"n = 9 or not (id = 'r2' or x > 7)", or(cmp(col("n"), plan.Eq, lit(9)), split(or(is("r2"), bigX(plan.Gt, 7)))), "r1 r4"},
+		{"not (n <> 9 and (x > 7 or id = 'r2'))", split(and(cmp(col("n"), plan.Ne, lit(9)), or(bigX(plan.Gt, 7), is("r2")))), fails},
+		{"not not (id = 'r2' or x > 7)", split(split(or(is("r2"), bigX(plan.Gt, 7)))), "r2"},
+		{"(not (id <> 'r2' and x > 1)) is true", &plan.IsBool{X: split(and(isNot("r2"), bigX(plan.Gt, 1))), Value: true}, fails},
+		{"not (id <> 'r2' and n in (2, x))", split(and(isNot("r2"), in(col("n"), lit(2), xBig))), "r1 r2 r4"},
+		{"not (id = 'r9' or n in (2, x))", split(or(is("r9"), in(col("n"), lit(2), xBig))), fails},
+		{"not (id <> 'r2' and false)", split(and(isNot("r2"), lit(false))), "r1 r2 r3 r4"},
+		{"not (id = 'r2' or true) and x > 1", and(split(or(is("r2"), lit(true))), bigX(plan.Gt, 1)), ""},
+		// In an OR with a part that reads no column and has no value, the NOT is
+		// computed as it is written.
+		{"not (id <> 'r2' and x > 1) or 'no'::bigint > 1", or(split(and(isNot("r2"), bigX(plan.Gt, 1))), cmp(cast(lit("no"), value.BigIntType), plan.Gt, lit(1))), fails},
+		{"not (id <> 'r2' and x > 1) or '7'::bigint > 8", or(split(and(isNot("r2"), bigX(plan.Gt, 1))), cmp(cast(lit("7"), value.BigIntType), plan.Gt, lit(8))), "r2"},
+		{"not (id <> 'r2' and x > 1) and 'no'::bigint > 1", and(split(and(isNot("r2"), bigX(plan.Gt, 1))), cmp(cast(lit("no"), value.BigIntType), plan.Gt, lit(1))), fails},
+		// What came into the place of a column below such a NOT is one value, also
+		// where it is an AND, as c is.
+		{"not (id = 'r9' or c)", &plan.Not{X: or(is("r9"), and(is("r1"), bigX(plan.Gt, 1))),
+			Split: and(&plan.Not{X: is("r9")}, &plan.Not{X: and(is("r1"), bigX(plan.Gt, 1))})}, fails},
+		{"not (id = 'r9' or (id = 'r1' and x > 1))", split(or(is("r9"), and(is("r1"), bigX(plan.Gt, 1)))), "r2 r3 r4"},
+	} {
+		check(items, c)
 	}
 	// The other side reads a column: a constant FALSE would decide the AND before a row is read.
 	dropped := &plan.Filter{Input: cellsScan(), Cond: and(&plan.IsNull{X: call("strptime", lit("zz"), lit("%H"))}, cmp(col("id"), plan.Eq, lit("no such id")))}
