@@ -117,6 +117,7 @@ func TestParts(t *testing.T) {
 // or the last item, a * that DuckDB has as its columns one by one or the item next
 // to one, and the texts pair one of those columns with the item next to the *.
 func TestCarry_AsTheGeneratorWrites(t *testing.T) {
+	t.Parallel()
 	changes := []struct {
 		name   string
 		change func(*query)

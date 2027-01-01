@@ -21,9 +21,15 @@ import (
 	"github.com/akira-toriyama/quern/test/oracle"
 )
 
+// A test that makes 1,000 cases or more, here and in carry_test.go, runs beside
+// the others (t.Parallel): with -race, one of 100,000 cases takes minutes, and one
+// after another they went over the 10 minutes that go test gives a package. The
+// program, too, makes cases in several workers at a time.
+
 // quern reads every query, so none of them is `sql-syntax`. DuckDB says the same
 // of them in the runs of the program.
 func TestNew_QuernReadsTheSQL(t *testing.T) {
+	t.Parallel()
 	for i := range 5000 {
 		c := New(1, i)
 		if _, err := parse.Parse(c.SQL()); err != nil {
@@ -37,6 +43,7 @@ func TestNew_QuernReadsTheSQL(t *testing.T) {
 // coalesce for a text and d was the alias of a date that the query calculates,
 // which stays a date (D-022 in docs/duckdb-differences.md).
 func TestNew_OnlyAMistakeStops(t *testing.T) {
+	t.Parallel()
 	for i := range 6000 {
 		c := New(7, i)
 		if c.Error != "" {
@@ -98,6 +105,7 @@ func TestNew_TheNumberGivesTheCase(t *testing.T) {
 // once in 8,000 runs. A form that few inputs or queries fit goes first where it
 // fits, so that it does not become rarer than that.
 func TestNew_MakesEveryForm(t *testing.T) {
+	t.Parallel()
 	const n, most = 8000, 24000
 	made := map[string]int{}
 	count := func(c *Case) {
@@ -314,6 +322,7 @@ func TestExpand_TheFirstOfAList(t *testing.T) {
 // In a mix, quern keeps the spelling of a number and DuckDB does not, so a text
 // test of 2.50 would look like a bug of quern.
 func TestNew_AMixHasNoNumberThatDuckDBSpellsAnew(t *testing.T) {
+	t.Parallel()
 	anew := regexp.MustCompile(`(^|[:,\[])(2\.50|1e3)($|[,}\]])`)
 	mixes := 0
 	for i := range 6000 {
@@ -794,6 +803,7 @@ func TestShrink(t *testing.T) {
 
 // The mistake that quern has to stop at stays in the query.
 func TestShrink_KeepsTheMistake(t *testing.T) {
+	t.Parallel()
 	for i := range 1000 {
 		c := New(1, i)
 		if c.Error == "" {
@@ -970,6 +980,7 @@ func TestAsksTheUnnested(t *testing.T) {
 // asksTheUnnested, seed 23 makes three such cases of 100,000, as
 // `select 0.3 = any(port) as k, … group by port, 1`.
 func TestNew_NoAnyOverTheListOfTheGroupedUnnest(t *testing.T) {
+	t.Parallel()
 	grouped := 0
 	for _, seed := range []uint64{23} {
 		for i := range 100000 {
@@ -1008,6 +1019,7 @@ func TestNew_NoAnyOverTheListOfTheGroupedUnnest(t *testing.T) {
 // `select 3 = any(min(date_trunc('epoch', unnest))) … left join unnest(due.owner)
 // on true`, which is `3 = any(min(null))` for DuckDB (D-010).
 func TestNew_NoAnyOfAnAggregateOfNoColumn(t *testing.T) {
+	t.Parallel()
 	asked := 0
 	for i := range 100000 {
 		c := New(7277, i)
@@ -1034,6 +1046,7 @@ func TestNew_NoAnyOfAnAggregateOfNoColumn(t *testing.T) {
 // arg_max(list_filter(size.owner, lambda x: coalesce(x.owner[1], …) …), …) is
 // null …))`.
 func TestNew_NoAnyOfAFoldOfAPickInAPick(t *testing.T) {
+	t.Parallel()
 	asked := 0
 	for i := range 100000 {
 		c := New(11, i)
@@ -1058,6 +1071,7 @@ func TestNew_NoAnyOfAFoldOfAPickInAPick(t *testing.T) {
 // case (59211) of 100,000: `select id as "条件", "end" as steps, STEPS from stdin
 // … order by steps, id limit 2`, where DuckDB orders by the column.
 func TestNew_NoAliasBesideItsColumn(t *testing.T) {
+	t.Parallel()
 	hidden := 0
 	for i := range 100000 {
 		c := New(5, i)
@@ -1084,6 +1098,7 @@ func TestNew_NoAliasBesideItsColumn(t *testing.T) {
 // unnest(done.owner) as elem_k, * from stdin group by unnest(done.owner),
 // done.owner`.
 func TestNew_NoStarWithGroups(t *testing.T) {
+	t.Parallel()
 	grouped := 0
 	for i := range 100000 {
 		c := New(20270105, i)
@@ -1107,6 +1122,7 @@ func TestNew_NoStarWithGroups(t *testing.T) {
 // a case (66446) of 100,000: `select string_agg(to_timestamp(1e9)) is_late from
 // stdin group by all having 3 = any(user[-1])`.
 func TestNew_NoAnyOfAColumnInHavingBesideGroupByAll(t *testing.T) {
+	t.Parallel()
 	having := 0
 	for i := range 100000 {
 		c := New(99, i)
@@ -1130,6 +1146,7 @@ func TestNew_NoAnyOfAColumnInHavingBesideGroupByAll(t *testing.T) {
 // x in list_transform(…, lambda x: (X)[9] in (X))], '2026-12-14')`, which
 // compares a number with a list, and stops quern alone (D-020).
 func TestNew_NoParenthesisAfterABareIn(t *testing.T) {
+	t.Parallel()
 	bare := 0
 	for i := range 20000 {
 		c := New(2, i)
@@ -1165,6 +1182,7 @@ func TestNew_NoParenthesisAfterABareIn(t *testing.T) {
 // aggregate whose form for DuckDB alone has a lambda: DuckDB would stop at it in
 // the same way, where the SQL of quern has no such aggregate.
 func TestNew_AggregateWithAPickInAPick(t *testing.T) {
+	t.Parallel()
 	found := 0
 	for i := range 100000 {
 		c := New(7, i)
@@ -2633,6 +2651,7 @@ func TestSideIntoInner(t *testing.T) {
 // An expect of a list names any difference by which listedStop lets one of the
 // two stop alone.
 func TestStopsAlone_HasWhatListedStopFinds(t *testing.T) {
+	t.Parallel()
 	found := 0
 	for i := range 20000 {
 		c := New(1, i)
