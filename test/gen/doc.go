@@ -160,7 +160,9 @@
 //     DuckDB computes it once, also where no row reaches the WHERE, as beside an
 //     unnest of FROM that makes none. A side of HAVING is one of an AND at its top,
 //     or `not b` of `not (a or b)`, which DuckDB writes as `not a and not b`
-//     where no conversion that fails is in a or b outside the keys. A query of
+//     where no conversion that fails is in a or b outside the keys, or a side of
+//     b in `a or b` whose a is a constant with no conversion that fails, which
+//     DuckDB computes first, and takes the OR for b if a is FALSE or NULL. A query of
 //     WITH that no query reads holds no listed stop and no listed difference:
 //     neither program computes it;
 //   - "to fix" if only DuckDB stops in any other form. Nothing says that the
