@@ -102,12 +102,14 @@
 //     counts of date_diff, and its instants of a date or a time without an offset,
 //     have no second form: they leave DuckDB around a change of the clocks and
 //     before the year 1, where no time of the generator is in Asia/Tokyo, in UTC
-//     and in America/New_York. The start of the era is the one
-//     time before these zones had the clocks of today, so no date_diff counts the
-//     hours or the minutes from it or to it: the count over the change from the
-//     time of the sun is one off DuckDB's. In a zone whose clocks change by a part
-//     of an hour, such as Australia/Lord_Howe, date_diff by the hour over such a
-//     change is one more than in DuckDB, and the report has it as "to fix".
+//     and in America/New_York. Two starts are before these zones had the clocks
+//     of today: that of the era, and that of the millennium of a time before
+//     2000, in the year 1000. So no date_diff of TIMESTAMPTZs counts the hours or
+//     the minutes from one of them or to it, also by an alias or a column of a
+//     query in FROM: the count over the change from the time of the sun is one
+//     off DuckDB's (measured on 2027-01-01). In a zone whose clocks change by a
+//     part of an hour, such as Australia/Lord_Howe, date_diff by the hour over
+//     such a change is one more than in DuckDB, and the report has it as "to fix".
 //
 // D-006, D-008 and D-027 are about how a value is printed, and package compare
 // knows them.

@@ -796,7 +796,7 @@ func (g *maker) viewItem(q *query, v *view) {
 	}
 	add := func(it item, o operand, name string) {
 		q.items = append(q.items, it)
-		c := column{name: name, duck: name, typ: o.node.typ, made: !o.node.place, unknown: !o.node.place || o.values == nil}
+		c := column{name: name, duck: name, typ: o.node.typ, made: !o.node.place, unknown: !o.node.place || o.values == nil, old: o.node.holdsOld()}
 		if at := slices.IndexFunc(g.cols, func(c column) bool { return c.name == o.node.reads }); top(o) && at >= 0 {
 			c.made, c.unknown = g.cols[at].made, g.cols[at].unknown
 		}
