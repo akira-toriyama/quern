@@ -617,6 +617,29 @@ CSS	300
 Shell	40
 ```
 
+### What if a text holds JSON?
+
+`->>` reads a key, a path or the place of an element as a text, also out of a text that holds JSON. That text compares,
+sorts and converts as any text. `->` reads the same as a JSON, which is printed or read further with another arrow: a
+string keeps its quotes there, and quern does not compare it. The place of an element counts from 0 after an arrow.
+
+```console
+$ cat payloads.json
+[{"id":1,"payload":"{\"kind\":\"push\",\"files\":[\"a.go\",\"b.go\"]}"},
+ {"id":2,"payload":"{\"kind\":\"tag\",\"files\":[]}"}]
+$ quern "select id, payload->>'kind' as kind, payload->'files'->>0 as first from stdin where payload->>'kind' = 'push'" < payloads.json
+rows: 1 (read 2)
+id	kind	first
+1	push	a.go
+$ quern "select id, payload->'kind' as kind, payload->'files' as files from stdin" < payloads.json
+rows: 2 (read 2)
+id	kind	files
+1	"push"	["a.go","b.go"]
+2	"tag"	[]
+$ quern "select id from stdin where (payload->'kind') = 'push'" < payloads.json
+{"error":{"kind":"unsupported-syntax","retryable":false,"exit":2,"message":"quern cannot compare a JSON in this version: DuckDB reads the other side as a JSON there and compares the two texts, so it finds the string x with '\"x\"' and stops at 'x'. ->> reads a value of a JSON as a text, which compares as any text. As a text: select id from stdin where (payload->>'kind') = 'push'","position":{"offset":27,"length":26}}}
+```
+
 ### What if the input has no rows?
 
 The result has none either, and the exit code is 0. Without a row no key is known, so a misspelled name is no error. An

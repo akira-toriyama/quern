@@ -587,5 +587,549 @@
     "input": [{"id": "a", "deps": {"x": 10, "y": 9}}],
     "sql": "select d from stdin, json_each(deps) as d",
     "expect": "unsupported"
+  },
+  {
+    "name": "arrow",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, meta->'t' as a, meta->>'t' as b, meta->'o'->'j'->>'q' as c, meta->'o'->'k' as d, meta->>'n' as e, meta->'n' as f, meta->'nope' as g, meta->>'nope' as h from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arrow-names-of-the-columns",
+    "input": "parity/inputs/documents.json",
+    "sql": "select meta->'t', meta ->> 't', meta->'o'->>'k', json_extract(meta, '$.t'), to_json(meta), l->0, l->>-1 from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arrow-text-in-a-condition",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id from stdin where meta->>'t' = 'x' or meta->'o'->>'k' is null and meta->>'t' in ('y', 'q') or meta->>'s' like 'it%' order by id",
+    "expect": "same"
+  },
+  {
+    "name": "arrow-text-on-the-right-of-a-comparison",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, 'v' = meta->'o'->>'k' as a, meta->>'n' = '1.5' as b, meta->>'tags' as c, meta->>'o' as d from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arrow-null-of-json-is-no-null",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, (meta->'z') is null as a, (meta->'o'->'k') is null as b, (meta->'nope') is null as c, (meta->'z') is not null as d, meta->>'z' is null as e, json_type(meta->'z') as t, not (meta->'z') is null as n from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arrow-null-of-json-in-where",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id from stdin where (meta->'z') is null and id > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "arrow-place-of-an-element",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, l->0 as a, l->>-1 as b, l->5 as c, meta->'tags'->>0 as d, meta->'$.tags[#-1]' as e, meta->'tags'->-1 as f, meta->'tags'->0->>'$' as g from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arrow-key-from-a-column",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, meta->k as a, meta->>k as b, json_extract(meta, k) as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arrow-paths",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, meta->'$.o.k' as a, meta->'/o/k' as b, meta->'$.o.j' as c, meta->>'$.o.j' as d, meta->'$' as e, meta->'$.\"t\"' as f, (meta->'o')->'j' as g, meta->('o') as h from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arrow-path-with-a-star",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, meta->'$.tags[*]' as a, meta->>'$.tags[*]' as b, meta->'$.o.*' as c, json_extract(meta, '$.*.k') as d, len(meta->'$.tags[*]') as n, (meta->'$.tags[*]')[1] as e from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arrow-over-lines",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, meta ->'tags'->> 0 as a, meta\n->\n'tags' as b from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arrow-of-a-text",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, raw->'a' as a, raw->'$.a[1]' as b, raw->>'$.a[1]' as c, raw->0 as d, raw->'$.a[2].b' as e, json_extract(raw, '$') as f, raw->>'a' as g from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arrow-of-a-text-that-is-no-json",
+    "input": "parity/inputs/documents.json",
+    "sql": "select k->'a' as a from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "arrow-of-other-types",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, d->>'$' as a, ts->>'$' as b, f->'$' as c, b->>'$' as e, id->'a' as g, ts->'a' as h from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arrow-of-a-column-that-mixes-types",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, v->'$' as a, v->>'$' as b, to_json(v) as c, json_type(to_json(v)) as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arrow-of-the-row",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, to_json(stdin) as r, stdin->>'k' as k, json_extract(stdin, '$.meta.t') as t from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "to-json",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, to_json(id) as a, to_json(k) as b, to_json(f) as c, to_json(b) as d, to_json(l) as e, to_json(meta) as g, to_json(raw) as i, to_json(null) as j, to_json('it''s') as m, to_json(1.50) as o from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "to-json-of-a-time",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, to_json(d::date) as a, to_json(ts::timestamp) as b, to_json(ts::timestamptz) as c, to_json(ts) as i, to_json(d) as j from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "to-json-of-a-json",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, to_json(to_json(meta)) as a, to_json(meta->'o') as b, to_json(l)->0 as c, to_json(meta)->'o'->'j' as e, json_extract(to_json(l), '$[#-1]') as g from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "json-as-a-text",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, (meta->'t')::varchar as a, to_json(meta)::varchar as b, cast(meta->'n' as varchar) as c, (meta->'z')::varchar as d, try_cast(meta->'o' as varchar) as e, to_json(raw)::varchar as g from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "json-spelling-of-numbers",
+    "input": [
+      {"id": 1, "a": 1e20, "b": 1e-7, "c": 1.5e300, "d": -0.0, "e": 123456789012345678, "g": 0.1, "h": 100.0, "k": 3.14159265358979, "l": [1, 2.50, 3e2], "m": {"x": 1.0, "y": "s", "z": [true, null]}, "s": "a\tb\u00e9\u3042\"\\/"},
+      {"id": 2, "a": 0.5, "b": 2.0, "c": -1e-300, "d": 5, "e": -9, "g": 1e0, "h": 0.000001, "k": -2.5, "l": [], "m": {"x": 2, "y": "", "z": []}, "s": ""}
+    ],
+    "sql": "select id, to_json(a)::varchar as a, to_json(b)::varchar as b, to_json(c)::varchar as c, to_json(d)::varchar as d, to_json(e)::varchar as e, to_json(g)::varchar as g, to_json(h)::varchar as h, to_json(k)::varchar as k, to_json(l)::varchar as l, to_json(m)::varchar as m, to_json(s)::varchar as s, to_json(stdin)::varchar as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "json-spelling-of-numbers-as-a-text",
+    "input": [
+      {"id": 1, "a": 1e20, "b": 1e-7, "c": 1.5e300, "d": -0.0, "e": 123456789012345678, "g": 0.1, "h": 100.0, "k": 3.14159265358979, "l": [1, 2.50, 3e2], "m": {"x": 1.0, "y": "s", "z": [true, null]}, "s": "a\tb\u00e9\u3042\"\\/"},
+      {"id": 2, "a": 0.5, "b": 2.0, "c": -1e-300, "d": 5, "e": -9, "g": 1e0, "h": 0.000001, "k": -2.5, "l": [], "m": {"x": 2, "y": "", "z": []}, "s": ""}
+    ],
+    "sql": "select id, stdin->>'a' as a, stdin->>'b' as b, stdin->>'c' as c, stdin->>'d' as d, stdin->>'e' as e, stdin->>'g' as g, stdin->>'h' as h, stdin->>'k' as k, stdin->>'l' as l, stdin->>'m' as m, stdin->>'s' as s, (m->'z'->1)::varchar as z from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "json-spelling-of-values-of-the-query",
+    "input": "parity/inputs/documents.json",
+    "sql": "select to_json(1.50)::varchar as a, to_json(1e3)::varchar as b, to_json(-0.0)::varchar as c, to_json(100)::varchar as d, to_json(true)::varchar as e, to_json('a''b\"c')::varchar as f, to_json(0.10)::varchar as h, to_json('2026-12-16'::date)::varchar as i, to_json('2026-12-16T17:10:00Z'::timestamptz)::varchar as j, to_json('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'::uuid)::varchar as u from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "json-functions-of-a-json",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, json_keys(meta->'o') as a, json_type(meta->'o') as b, json_extract_string(meta->'o', 'k') as f, json_keys(to_json(meta)) as g, json_type(to_json(l), '$[0]') as h, json_extract(to_json(meta), '$.o.j') as j, json_extract_string(to_json(meta), '$.o.j.q') as q from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "each-of-a-json",
+    "input": "parity/inputs/documents.json",
+    "sql": "select s.id, e.key, e.value, e.value->>'k' as k, e.value->'j'->>'q' as q, e.type from stdin as s, json_each(to_json(s.meta)) as e order by s.id, e.key",
+    "expect": "same"
+  },
+  {
+    "name": "each-of-a-json-list",
+    "input": "parity/inputs/documents.json",
+    "sql": "select s.id, e.key, e.value, (e.value) is null as n from stdin as s, json_each(to_json(s.l)) as e order by s.id, e.key",
+    "expect": "same"
+  },
+  {
+    "name": "each-of-an-arrow",
+    "input": "parity/inputs/documents.json",
+    "sql": "select s.id, e.key, e.value, e.type, (e.value) is null as n from stdin as s, json_each(s.meta->'o') as e order by s.id, e.key",
+    "expect": "same"
+  },
+  {
+    "name": "aggregates-of-a-json",
+    "input": "parity/inputs/documents.json",
+    "sql": "select list(meta->'t' order by id) as a, first(meta->'t' order by id) as b, last(meta->'o' order by id) as c, count(meta->'t') as e, count(meta->'z') as f, list(meta->'z' order by id) as g from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "aggregates-of-a-json-by-group",
+    "input": "parity/inputs/documents.json",
+    "sql": "select b, list(meta->'t' order by id desc) as a, any_value(to_json(l)) as d, arg_max(meta->'t', id) as m, arg_min(to_json(l), id) as n from stdin group by b order by b",
+    "expect": "same"
+  },
+  {
+    "name": "aggregate-filter-with-a-json",
+    "input": "parity/inputs/documents.json",
+    "sql": "select count(*) filter (where (meta->'z') is null) as a, count(meta->'o') filter (where id = 1) as b from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "aggregates-of-the-text-of-a-json",
+    "input": "parity/inputs/documents.json",
+    "sql": "select max(meta->>'t') as a, min((meta->>'n')::double) as b, list(distinct meta->>'t' order by meta->>'t') as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-the-text-of-a-json",
+    "input": "parity/inputs/documents.json",
+    "sql": "select meta->>'t' as t, count(*) as c from stdin group by all order by t",
+    "expect": "same"
+  },
+  {
+    "name": "order-by-the-text-of-a-json",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, meta->'t' as t from stdin order by meta->>'t' desc nulls last",
+    "expect": "same"
+  },
+  {
+    "name": "coalesce-of-jsons",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, coalesce(meta->'nope', meta->'t') as a, coalesce(meta->'z', to_json(id)) as b, coalesce(to_json(l), to_json(id)) as c, coalesce(meta->'t', null) as e from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "list-of-jsons",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, list_transform(json_extract(meta, '$.tags[*]'), lambda x: x->>'$') as k, [x->>'$' for x in json_extract(meta, '$.tags[*]')] as c, list_filter(json_extract(meta, '$.tags[*]'), lambda x: x->>'$' = 'a') as g, list_extract(meta->'$.tags[*]', 2) as a, (meta->'$.tags[*]')[-1] as b, (meta->'$.tags[*]')[1:1] as s from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "list-of-the-texts-of-a-json",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, list_transform(meta->>'$.tags[*]', lambda x: upper(x)) as a, [upper(x) for x in meta->>'$.tags[*]' if x <> 'a'] as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "unnest-of-jsons",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, unnest(meta->'$.tags[*]') as u from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "unnest-of-jsons-in-from",
+    "input": "parity/inputs/documents.json",
+    "sql": "select s.id, u.x from stdin as s, unnest(s.meta->'$.tags[*]') as u(x) order by s.id, u.x->>'$'",
+    "expect": "same"
+  },
+  {
+    "name": "json-of-a-query-in-from",
+    "input": "parity/inputs/documents.json",
+    "sql": "select q.id, j->>'t' as t, j->'o' as o from (select id, to_json(meta) as j from stdin) as q order by q.id",
+    "expect": "same"
+  },
+  {
+    "name": "json-of-with",
+    "input": "parity/inputs/documents.json",
+    "sql": "with d as (select id, to_json(meta) as j, meta->'tags' as tags from stdin) select id, tags->>0 as first, json_keys(j) as k from d where j->>'t' = 'x'",
+    "expect": "same"
+  },
+  {
+    "name": "row-that-holds-a-json",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, to_json(q) as r, json_keys(q) as k, json_extract(q, '$.j.t') as x, q->'j'->'o' as y from (select id, to_json(meta) as j from stdin) as q",
+    "expect": "same"
+  },
+  {
+    "name": "row-that-holds-a-json-as-one-value",
+    "input": "parity/inputs/documents.json",
+    "sql": "select q from (select id, to_json(meta) as j, meta->'z' as z from stdin) as q",
+    "expect": "same"
+  },
+  {
+    "name": "json-in-a-lambda",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, list_transform(l, lambda x: meta->'t') as k, list_transform(l, lambda x: to_json(x)) as j, [to_json(x) for x in l] as c, list_filter(l, lambda x: (meta->'z') is null) as n from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "arrow-before-a-comparison",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id from stdin where meta->'t' = 'x'",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "arrow-before-is-null",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id from stdin where meta->'z' is null",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "arrow-before-in",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id from stdin where meta->'t' in ('x')",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "arrow-before-like",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id from stdin where meta->'t' like 'x%'",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "arrow-before-and",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id from stdin where meta->'t' and id = 1",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "arrow-as-a-lambda",
+    "input": "parity/inputs/documents.json",
+    "sql": "select list_sort(l, x -> x) from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "arrow-with-a-boolean",
+    "input": "parity/inputs/documents.json",
+    "sql": "select meta->true from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "arrow-with-a-fraction",
+    "input": "parity/inputs/documents.json",
+    "sql": "select meta->1.5 from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "arrow-wrong-path",
+    "input": "parity/inputs/documents.json",
+    "sql": "select meta->'$.t[' from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "to-json-of-two-values",
+    "input": "parity/inputs/documents.json",
+    "sql": "select to_json(id, k) from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "to-json-without-a-value",
+    "input": "parity/inputs/documents.json",
+    "sql": "select to_json() from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "extract-without-a-path",
+    "input": "parity/inputs/documents.json",
+    "sql": "select json_extract(meta) from stdin",
+    "expect": "same",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "sum-of-a-json",
+    "input": "parity/inputs/documents.json",
+    "sql": "select sum(meta->'n') from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "unsupported-json-compared",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id from stdin where (meta->'t') = 'x'",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "unsupported-json-compared-with-its-text",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id from stdin where (meta->'t') = '\"x\"'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-in-a-list-of-values",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id from stdin where (meta->'t') in ('x', 'y')",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "unsupported-json-like",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id from stdin where (meta->'t') like 'x%'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-is-distinct-from",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, (meta->'t') is distinct from (meta->'s') as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-sorted",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id from stdin order by meta->'t'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-grouped",
+    "input": "parity/inputs/documents.json",
+    "sql": "select meta->'t' as t, count(*) as c from stdin group by all",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-distinct",
+    "input": "parity/inputs/documents.json",
+    "sql": "select distinct meta->'t' as t from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-count-distinct",
+    "input": "parity/inputs/documents.json",
+    "sql": "select count(distinct meta->'t') as c from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-sorted-in-an-aggregate",
+    "input": "parity/inputs/documents.json",
+    "sql": "select list(id order by meta->'n') as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-min",
+    "input": "parity/inputs/documents.json",
+    "sql": "select min(meta->'n') as a, max(meta->'t') as b from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-arg-max-by-a-json",
+    "input": "parity/inputs/documents.json",
+    "sql": "select arg_max(id, meta->'n') as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-cast-to-a-number",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, (meta->'n')::double as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-cast-to-a-boolean",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, (meta->'o'->'j'->'q')::boolean as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-as-a-condition",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id from stdin where meta->'o'->'j'->'q'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-as-a-text-function",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, upper(meta->'t') as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-concat",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, concat(meta->'t', '-') as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-len",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, len(to_json(l)) as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-field",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, to_json(meta).t as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-element",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, to_json(l)[1] as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-slice",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, to_json(l)[1:2] as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-list-sort",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, list_sort(meta->'$.tags[*]') as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-list-contains",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, list_contains(meta->'$.tags[*]', '\"a\"') as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-any",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, '\"a\"' = any(meta->'$.tags[*]') as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-coalesce-with-a-text",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, coalesce(meta->'t', '\"none\"') as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-as-a-key",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, meta->(to_json(k)) as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-list-of-paths",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, meta->['t', 'n'] as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-cast-to-json",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, meta::json as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-function",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id, json(raw) as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-row-compared",
+    "input": "parity/inputs/documents.json",
+    "sql": "select id from (select id, to_json(meta) as j from stdin) as q where q = q",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unsupported-json-each-of-a-row-that-holds-a-json",
+    "input": "parity/inputs/documents.json",
+    "sql": "select e.key from (select id, to_json(meta) as j from stdin) as q, json_each(q) as e",
+    "expect": "unsupported"
   }
 ]

@@ -54,6 +54,12 @@ const sqlHelp = `SQL:
   Values      'text', 10, 1.5, true, null, date '2026-12-16', timestamp '2026-12-16 10:00:00'
   Nested      meta.owner, meta."a key", tags[1], tags[-1], items[1].name; a part of a list or of a
               text: tags[2:3], tags[2:], tags[:-2], title[1:5], counted from 1 with both ends in it
+  JSON        meta->'owner' reads a key as a JSON, and meta->>'owner' as a text; tags->>0 is the first
+              element and tags->>-1 the last; meta->>'$.a[0].b' follows a path. A JSON is printed,
+              tested with is null, read again with ->, ->> and the json functions, opened with
+              json_each, and made a text with ::varchar. Compare, sort and convert the text that ->>
+              reads: meta->>'owner' = 'kim', (meta->>'n')::int. After the key of the last ->, a
+              comparison needs parentheses: (meta->'owner') is null
   Compare     = <> < <= > >=, is distinct from, is not distinct from
   Test        in (1, 2), like, ilike, is null, is true, is false, each also with not;
               'web' = any(tags), 'web' in tags; and, or, not
@@ -75,6 +81,8 @@ const pitfallHelp = `Easy to get wrong:
   order by due desc nulls first             without "nulls first", NULL is last, also with desc
   tags[1]                                   the first element; tags[0] is an error
   tags[1:2]                                 the first two elements: from 1, and with both ends
+  meta->>'owner' = 'kim'                    ->> reads a text; -> reads a JSON, which is not compared
+  tags->>0                                  the first element after an arrow, which counts from 0
   concat(id, ' ', title)                    joins texts, and leaves out a NULL
   lane <> 'done'                            not !=, because some shells and tools change the !
   More, with the input and the output of each: ` + docs + `examples.md

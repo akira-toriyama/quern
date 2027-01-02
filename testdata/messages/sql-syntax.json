@@ -64,6 +64,20 @@
         "k": "website"
       }
     ],
+    "switches": [
+      {
+        "id": "a",
+        "meta": {
+          "on": true
+        }
+      },
+      {
+        "id": "b",
+        "meta": {
+          "on": false
+        }
+      }
+    ],
     "tasks": [
       {
         "id": "a",
@@ -120,6 +134,55 @@
       "error": {
         "kind": "sql-syntax",
         "message": "json_each is a table of FROM, with a row for each key of an object, and not a function: write it after the table of the input, as in from stdin, json_each(deps)"
+      }
+    },
+    {
+      "name": "json-arrow-before-a-comparison",
+      "input": "tasks",
+      "sql": "select id from stdin where meta->'owner' = 'kim'",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "-> takes all that follows as its right side, so DuckDB reads the = after it as a part of the key: write ->> to read a text, which takes the key alone, or put the -> and its key in parentheses",
+        "hint": "select id from stdin where meta->>'owner' = 'kim'"
+      }
+    },
+    {
+      "name": "json-arrow-before-is-null",
+      "input": "tasks",
+      "sql": "select id from stdin where meta->'owner' is null",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "-> takes all that follows as its right side, so DuckDB reads the is after it as a part of the key: write ->> to read a text, which takes the key alone, or put the -> and its key in parentheses",
+        "hint": "select id from stdin where (meta->'owner') is null"
+      }
+    },
+    {
+      "name": "json-arrow-before-and",
+      "input": "switches",
+      "sql": "select id from stdin where meta->'on' and id = 'a'",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "-> takes all that follows as its right side, so DuckDB reads the and after it as a part of the key: write ->> to read a text, which takes the key alone, or put the -> and its key in parentheses",
+        "hint": "select id from stdin where meta->>'on' and id = 'a'"
+      }
+    },
+    {
+      "name": "json-arrow-as-a-lambda",
+      "input": "tasks",
+      "sql": "select list_sort(labels, x -> x.name) from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "-> reads a value in a JSON, as in meta -> 'owner', and a lambda starts with LAMBDA: list_filter(labels, lambda x: x.name = 'bug') keeps the elements of a list that the condition after LAMBDA holds for, and list_transform(labels, lambda x: x.name) takes a value from each"
+      }
+    },
+    {
+      "name": "json-arrow-path-without-root",
+      "input": "tasks",
+      "sql": "select meta->>'owner.name' from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the path 'owner.name' does not start with $: write '$.owner.name', or '$.\"owner.name\"' for the key with this whole name",
+        "hint": "select meta->>'$.owner.name' from stdin"
       }
     },
     {

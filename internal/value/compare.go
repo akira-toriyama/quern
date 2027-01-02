@@ -56,7 +56,7 @@ func Compare(a, b Value) int {
 			return cmp.Compare(btoi(math.IsNaN(x)), btoi(math.IsNaN(y)))
 		}
 		return cmp.Compare(x, y)
-	case KindVarchar:
+	case KindVarchar, KindDocument:
 		return strings.Compare(a.text, b.text)
 	case KindJSON:
 		return compareJSON(a.text, b.text)
@@ -192,7 +192,7 @@ func (v Value) AppendKey(dst []byte) []byte {
 		dst = appendBytes(dst, []byte(text))
 	case KindBigNum:
 		dst = appendBytes(dst, []byte(v.integer().String()))
-	case KindVarchar:
+	case KindVarchar, KindDocument:
 		dst = appendBytes(dst, []byte(v.text))
 	case KindJSON:
 		dst = appendJSONKey(dst, v.text)

@@ -27,6 +27,10 @@ import (
 // The column value has one type for all entries, which the type of the argument
 // gives (value.SharedType), and a null in it is NULL. In DuckDB it is a JSON.
 // The column type is what json_type says of the value.
+//
+// Of a JSON that the query made (value.KindDocument), as in
+// json_each(to_json(deps)), the column value is such a JSON, as in DuckDB: a
+// null in it is a value, and no NULL.
 var JSONEach = &Func{Name: "json_each", Bind: bindEach}
 
 // EachColumns are the names of the columns of json_each. DuckDB has five more,
@@ -51,6 +55,12 @@ func bindEach(args []Operand) (*Impl, error) {
 		if args[0].Const != nil { // DuckDB takes 1.5 and not 5, as documentType says
 			return nil, refuse(name, want, args)
 		}
+	case value.KindStruct, value.KindMap:
+		if t.HoldsDocument() {
+			// The values of its entries would share one type, and a JSON that a
+			// query made shares none with a value of another type.
+			return nil, diag.Errorf(diag.UnsupportedSyntax, "quern cannot open an object that holds a JSON which the query made with %s in this version: to_json makes one JSON of the whole object, and %s opens that", name, name)
+		}
 	}
 	if _, ok := timesAsText(param); !ok {
 		return nil, diag.Errorf(diag.UnsupportedSyntax, "quern cannot read a %s with %s in this version: %s", t, name, diag.Elsewhere)
@@ -69,7 +79,12 @@ func bindEach(args []Operand) (*Impl, error) {
 		var entries []value.Value
 		add := func(key value.Value, n node) error {
 			shared := value.JSONNull
-			if n.shape() != shapeNull {
+			switch {
+			case val.Kind == value.KindDocument:
+				// What is inside a JSON that a query made is such a JSON, and a null
+				// in it is one too.
+				shared = jsonDocument(n)
+			case n.shape() != shapeNull:
 				if shared, err = value.Shared(n.val, n.typ, val, args.Zone()); err != nil {
 					return err
 				}
