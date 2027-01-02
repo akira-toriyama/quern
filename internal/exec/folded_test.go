@@ -16,6 +16,8 @@ func TestFolded(t *testing.T) {
 	null := func() plan.Expr { return cast(lit(nil), value.IntegerType) }
 	fails := func() plan.Expr { return &plan.IsNull{X: cast(lit("zz"), value.DateType)} }
 	n := func() plan.Expr { return cmp(col("n"), plan.Gt, lit(0)) }
+	// nc is a column that is NULL in every row, which has the type NULL.
+	nc := func() plan.Expr { return &plan.Column{Name: "nc", Typ: value.NullType} }
 	cases := []struct {
 		name string
 		e    plan.Expr
@@ -33,6 +35,9 @@ func TestFolded(t *testing.T) {
 		{"coalesce computes no argument after its first value", call("coalesce", lit(1), zz()), true, value.BigInt(1), false},
 		{"but those before it", call("coalesce", lit(nil), zz()), false, value.Null, true},
 		{"coalesce that reads a column keeps its arguments", call("coalesce", lit(1), col("n"), zz()), false, value.Null, true},
+		{"coalesce computes an and before its first value with every side", call("coalesce", and(fails(), lit(false)), lit(true)), false, value.Null, true},
+		{"and an or", call("coalesce", cast(or(fails(), lit(true)), value.IntegerType), lit(5)), false, value.Null, true},
+		{"but no and after its first value", call("coalesce", lit(nil), lit(true), and(fails(), lit(false))), true, value.Boolean(true), false},
 		{"false first in an and is its value", and(lit(false), fails()), true, value.Boolean(false), false},
 		{"true first in an or is its value", or(lit(true), fails()), true, value.Boolean(true), false},
 		{"a side without a value first ends it: the and computes every side", and(fails(), lit(false)), false, value.Null, true},
@@ -51,6 +56,9 @@ func TestFolded(t *testing.T) {
 		{"but not where the NULL is second", cmp(zz(), plan.Ne, null()), false, value.Null, true},
 		{"nor in IS DISTINCT FROM", cmp(null(), plan.Distinct, zz()), false, value.Null, true},
 		{"a like whose text is NULL is NULL", &plan.Like{X: cast(lit(nil), value.VarcharType), Pattern: cast(zz(), value.VarcharType)}, true, value.Null, false},
+		{"a column that is NULL in every row reads a column, and is no NULL first", cmp(nc(), plan.Ne, zz()), false, value.Null, true},
+		{"nor converted", cmp(cast(nc(), value.IntegerType), plan.Gt, zz()), false, value.Null, true},
+		{"nor as the text of a like", &plan.Like{X: cast(nc(), value.VarcharType), Pattern: cast(zz(), value.VarcharType)}, false, value.Null, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

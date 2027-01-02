@@ -32,9 +32,10 @@ func Folded(e plan.Expr, zone *time.Location) plan.Expr {
 //     operand of a function, a conversion, a comparison and an IN, and every
 //     side of an AND and an OR, before it gives the part a value. coalesce alone
 //     computes no argument after its first value, so `coalesce(1, 'zz'::int)`
-//     is 1 (measured).
-//   - A comparison or a LIKE whose first operand is NULL is NULL, whatever the
-//     other operands are (nullFirst).
+//     is 1 (measured). The executor is asked only for a part whose operands
+//     that DuckDB computes are constants (computes).
+//   - A comparison or a LIKE whose first operand reads no column and is NULL is
+//     NULL, whatever the other operands are (nullFirst).
 //   - Of an AND or an OR that has no value so, DuckDB looks at its first side
 //     that reads no column, in the order of the query, and at the next one only
 //     where it takes that one out (ConjunctionSimplificationRule, whose matcher
@@ -94,13 +95,8 @@ func (c compiler) folded(e plan.Expr) plan.Expr {
 	if nullFirst(out) {
 		return &plan.Const{Span: e.Pos(), Value: value.Null, Typ: e.Type()}
 	}
-	if !foldable(out) {
+	if !foldable(out) || !computes(out) {
 		return out
-	}
-	if call, ok := out.(*plan.Call); !ok || call.Func.Name != "coalesce" {
-		if slices.ContainsFunc(operands(out), func(x plan.Expr) bool { return !isConst(x) }) {
-			return out
-		}
 	}
 	if v, ok := c.foldKnown(out); ok {
 		return &plan.Const{Span: e.Pos(), Value: v, Typ: e.Type()}
@@ -157,19 +153,50 @@ func (c compiler) foldedLogic(e *plan.Logic) plan.Expr {
 	return out
 }
 
-// nullFirst reports whether e is a comparison or a LIKE whose first operand is a
-// NULL that DuckDB knows before it reads a row (alwaysNull), as folded returns
-// the operands. DuckDB makes a NULL of such a comparison, and what stands after
-// the operand goes, also a part without a value (ComparisonSimplificationRule,
-// which looks at the first operand that reads no column, and at no other): `null
-// <> 'zz'::int` is NULL, and `'zz'::int <> null` has no value (measured). The
+// computes reports whether every operand of e, which reads no column, that
+// DuckDB computes to give e a value is a constant, as folded returns the
+// operands: an operand without a value stops DuckDB there, and the executor,
+// which is asked for the value of e then, is not to find one in its own way (an
+// AND or an OR in the operand computes its sides in either order there:
+// reduce). coalesce computes its arguments up to its first one that is not
+// NULL, so `coalesce(('zz'::date is null and false)::int, 5)` has no value
+// (measured).
+func computes(e plan.Expr) bool {
+	if call, ok := e.(*plan.Call); ok && call.Func.Name == "coalesce" {
+		for _, arg := range call.Args {
+			k, ok := arg.(*plan.Const)
+			if !ok {
+				return false
+			}
+			if !k.Value.IsNull() {
+				return true
+			}
+		}
+		return true
+	}
+	return !slices.ContainsFunc(operands(e), func(x plan.Expr) bool { return !isConst(x) })
+}
+
+// nullFirst reports whether e is a comparison or a LIKE whose first operand
+// reads no column and is NULL (alwaysNull), as folded returns the operands.
+// DuckDB makes a NULL of such a comparison, and what stands after the operand
+// goes, also a part without a value (ComparisonSimplificationRule, which looks
+// at the first operand that reads no column, and at no other): `null <>
+// 'zz'::int` is NULL, and `'zz'::int <> null` has no value (measured). The
 // executor computes no other operand of either (compare, like).
+//
+// A column that is NULL in every row is no such operand: it reads a column, and
+// `nc <> 'zz'::int` and `nc::varchar like 'zz'::int::varchar` have no value in
+// DuckDB (measured), where the executor computes no other operand all the same.
+// DuckDB makes a NULL of `nc like 'zz'::int::varchar`, whose nc has the type
+// NULL (the function binder, whose NULL of an argument folded does not copy),
+// and quern stops there.
 func nullFirst(e plan.Expr) bool {
 	switch x := e.(type) {
 	case *plan.Compare:
-		return x.Op != plan.Distinct && x.Op != plan.NotDistinct && alwaysNull(x.Left)
+		return x.Op != plan.Distinct && x.Op != plan.NotDistinct && foldable(x.Left) && alwaysNull(x.Left)
 	case *plan.Like:
-		return alwaysNull(x.X)
+		return foldable(x.X) && alwaysNull(x.X)
 	}
 	return false
 }
