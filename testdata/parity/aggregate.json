@@ -907,6 +907,67 @@
     "error": "column-not-found"
   },
   {
+    "name": "group-by-a-negative-position",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, count(*) as n from stdin group by -1",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "group-by-a-negative-position-with-only-an-aggregate",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as n from stdin group by -1",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "group-by-a-negative-position-in-parentheses",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as n from stdin group by - (1)",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "group-by-minus-zero",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, count(*) as n from stdin group by -0",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "group-by-a-negative-position-beside-a-star",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * from stdin group by -1",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "group-by-the-least-bigint",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as n from stdin group by -9223372036854775808",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "group-by-a-position-with-two-minus-signs",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, count(*) as n from stdin group by -(-1) order by lane",
+    "expect": "same"
+  },
+  {
+    "name": "group-by-a-position-with-two-minus-signs-to-an-aggregate",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as n from stdin group by - -1",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "group-by-a-negative-number-too-large-for-a-position",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as n from stdin group by -99999999999999999999",
+    "expect": "same"
+  },
+  {
     "name": "mixed-types-string-agg",
     "input": [{"id": 1, "port": "10"}, {"id": 2, "port": 9}, {"id": 3, "port": "http"}, {"id": 4, "port": 100}, {"id": 5, "port": 10}, {"id": 6, "port": 2.5}],
     "sql": "select string_agg(port, '-' order by id) as s from stdin",
