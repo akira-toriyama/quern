@@ -217,7 +217,7 @@ func (b *binder) bind(q *ast.Query) (plan.Node, error) {
 	if q.Distinct {
 		distinct = &plan.DistinctRows{Input: rows}
 		for _, item := range items {
-			if err := b.unordered(item.Expr.Pos(), item.Expr.Type(), "tell apart rows by"); err != nil {
+			if err := b.unordered(item.Expr.Pos(), item.Expr, "tell apart rows by"); err != nil {
 				return nil, err
 			}
 			distinct.Values = append(distinct.Values, item.Expr)
@@ -249,7 +249,7 @@ func (b *binder) bind(q *ast.Query) (plan.Node, error) {
 		b.agg.finish(grouped)
 		for _, group := range grouped.Groups {
 			// Every group ends here, also those of GROUP BY ALL.
-			if err := b.unordered(group.Pos(), group.Type(), "group by"); err != nil {
+			if err := b.unordered(group.Pos(), group, "group by"); err != nil {
 				return nil, err
 			}
 		}

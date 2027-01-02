@@ -24,7 +24,7 @@ func (b *binder) sorted(q *ast.Query, rows plan.Node, items []plan.Item) (plan.N
 			// ORDER BY ALL, which is alone in ORDER BY.
 			sort.All = o.Span
 			for _, item := range items {
-				if err := b.unordered(o.Span, item.Expr.Type(), "sort by every column (ORDER BY ALL), of which one is"); err != nil {
+				if err := b.unordered(o.Span, item.Expr, "sort by every column (ORDER BY ALL), of which one is"); err != nil {
 					return nil, err
 				}
 				sort.Keys = append(sort.Keys, plan.SortKey{Expr: item.Expr, Desc: o.Desc, NullsFirst: o.Nulls == ast.NullsFirst})
@@ -35,7 +35,7 @@ func (b *binder) sorted(q *ast.Query, rows plan.Node, items []plan.Item) (plan.N
 		if err != nil {
 			return nil, err
 		}
-		if err := b.unordered(o.Expr.Pos(), x.Type(), "sort by"); err != nil {
+		if err := b.unordered(o.Expr.Pos(), x, "sort by"); err != nil {
 			return nil, b.orAsText(err, o.Expr)
 		}
 		// NULL goes last without a word about it, even with DESC.

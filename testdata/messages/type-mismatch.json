@@ -287,6 +287,120 @@
       }
     },
     {
+      "name": "date-beside-a-text-compared",
+      "input": "tasks",
+      "sql": "select id from stdin where coalesce(due, '-') > '2026-12-3'",
+      "try": [
+        "select id from stdin where coalesce(due::varchar, '-') > '2026-12-3'"
+      ],
+      "error": {
+        "kind": "type-mismatch",
+        "message": "quern does not compare coalesce(due, '-'): it is a text here, due as the input wrote it or the text beside it, and a DATE in DuckDB, which stops at that text or refuses it. A query prints such a value, tests it with IS NULL and passes it on. By itself, due compares and sorts as a DATE, and ::varchar after it in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text. As a text: select id from stdin where coalesce(due::varchar, '-') > '2026-12-3'"
+      }
+    },
+    {
+      "name": "date-beside-the-text-of-a-null-compared",
+      "input": "tasks",
+      "sql": "select id from stdin where coalesce(lower(null), due) > '2026-12-3'",
+      "try": [
+        "select id from stdin where coalesce(lower(null), due::varchar) > '2026-12-3'"
+      ],
+      "error": {
+        "kind": "type-mismatch",
+        "message": "quern does not compare coalesce(lower(null), due): it is a text here, due as the input wrote it or the text beside it, and a DATE in DuckDB, which stops at that text or refuses it. A query prints such a value, tests it with IS NULL and passes it on. By itself, due compares and sorts as a DATE, and ::varchar after it in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text. As a text: select id from stdin where coalesce(lower(null), due::varchar) > '2026-12-3'"
+      }
+    },
+    {
+      "name": "date-beside-a-text-in-a-list-of-values",
+      "input": "tasks",
+      "sql": "select id from stdin where coalesce(due, 'none') in ('2026-12-20', 'none')",
+      "try": [
+        "select id from stdin where coalesce(due::varchar, 'none') in ('2026-12-20', 'none')"
+      ],
+      "error": {
+        "kind": "type-mismatch",
+        "message": "quern does not compare coalesce(due, 'none'): it is a text here, due as the input wrote it or the text beside it, and a DATE in DuckDB, which stops at that text or refuses it. A query prints such a value, tests it with IS NULL and passes it on. By itself, due compares and sorts as a DATE, and ::varchar after it in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text. As a text: select id from stdin where coalesce(due::varchar, 'none') in ('2026-12-20', 'none')"
+      }
+    },
+    {
+      "name": "date-beside-a-text-sorted",
+      "input": "tasks",
+      "sql": "select id, coalesce(due, '-') as due from stdin order by 2, id",
+      "try": [
+        "select id, coalesce(due::varchar, '-') as due from stdin order by 2, id"
+      ],
+      "error": {
+        "kind": "type-mismatch",
+        "message": "quern does not sort by coalesce(due, '-'): it is a text here, due as the input wrote it or the text beside it, and a DATE in DuckDB, which stops at that text or refuses it. A query prints such a value, tests it with IS NULL and passes it on. By itself, due compares and sorts as a DATE, and ::varchar after it in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text. As a text: select id, coalesce(due::varchar, '-') as due from stdin order by 2, id"
+      }
+    },
+    {
+      "name": "time-beside-a-text-in-max",
+      "input": "tasks",
+      "sql": "select max(coalesce(updated, '-')) as last from stdin",
+      "try": [
+        "select max(coalesce(updated::varchar, '-')) as last from stdin"
+      ],
+      "error": {
+        "kind": "type-mismatch",
+        "message": "quern does not give coalesce(updated, '-') to max: it is a text here, updated as the input wrote it or the text beside it, and a TIMESTAMP WITH TIME ZONE in DuckDB, which stops at that text or refuses it. A query prints such a value, tests it with IS NULL and passes it on. By itself, updated compares and sorts as a TIMESTAMP WITH TIME ZONE, and ::varchar after it in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text. As a text: select max(coalesce(updated::varchar, '-')) as last from stdin"
+      }
+    },
+    {
+      "name": "date-beside-a-text-grouped",
+      "input": "tasks",
+      "sql": "select coalesce(due, '-') as due, count(*) as n from stdin group by all",
+      "try": [
+        "select coalesce(due::varchar, '-') as due, count(*) as n from stdin group by all"
+      ],
+      "error": {
+        "kind": "type-mismatch",
+        "message": "quern does not group by coalesce(due, '-'): it is a text here, due as the input wrote it or the text beside it, and a DATE in DuckDB, which stops at that text or refuses it. A query prints such a value, tests it with IS NULL and passes it on. By itself, due compares and sorts as a DATE, and ::varchar after it in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text. As a text: select coalesce(due::varchar, '-') as due, count(*) as n from stdin group by all"
+      }
+    },
+    {
+      "name": "date-beside-a-text-in-a-text-function",
+      "input": "tasks",
+      "sql": "select id, upper(coalesce(due, 'none')) as due from stdin",
+      "try": [
+        "select id, upper(coalesce(due::varchar, 'none')) as due from stdin"
+      ],
+      "error": {
+        "kind": "type-mismatch",
+        "message": "quern does not give coalesce(due, 'none') to upper: it is a text here, due as the input wrote it or the text beside it, and a DATE in DuckDB, which stops at that text or refuses it. A query prints such a value, tests it with IS NULL and passes it on. By itself, due compares and sorts as a DATE, and ::varchar after it in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text. As a text: select id, upper(coalesce(due::varchar, 'none')) as due from stdin"
+      }
+    },
+    {
+      "name": "date-beside-a-text-converted",
+      "input": "tasks",
+      "sql": "select id, coalesce(updated, '-')::varchar as at from stdin",
+      "try": [
+        "select id, coalesce(updated::varchar, '-')::varchar as at from stdin"
+      ],
+      "error": {
+        "kind": "type-mismatch",
+        "message": "quern does not convert coalesce(updated, '-'): it is a text here, updated as the input wrote it or the text beside it, and a TIMESTAMP WITH TIME ZONE in DuckDB, which stops at that text or refuses it. A query prints such a value, tests it with IS NULL and passes it on. By itself, updated compares and sorts as a TIMESTAMP WITH TIME ZONE, and ::varchar after it in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text. As a text: select id, coalesce(updated::varchar, '-')::varchar as at from stdin"
+      }
+    },
+    {
+      "name": "date-beside-a-text-in-a-date-function",
+      "input": "tasks",
+      "sql": "select id, year(coalesce(due, '-')) as y from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "quern does not give coalesce(due, '-') to year: it is a text here, due as the input wrote it or the text beside it, and a DATE in DuckDB, which stops at that text or refuses it. A query prints such a value, tests it with IS NULL and passes it on. By itself, due compares and sorts as a DATE, and ::varchar after it in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text"
+      }
+    },
+    {
+      "name": "date-beside-a-text-of-a-query-in-from",
+      "input": "tasks",
+      "sql": "select id from (select id, coalesce(due, '-') as d from stdin) where d > '2026-12-3'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "quern does not compare d: it is a text here, a date, a time or a UUID as the input wrote it or the text beside it in a coalesce, and no text in DuckDB, which stops at that text or refuses it. A query prints such a value, tests it with IS NULL and passes it on. By itself, the date compares and sorts as one, and ::varchar after it in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text"
+      }
+    },
+    {
       "name": "list-and-a-value",
       "input": "tasks",
       "sql": "select id from stdin where tags = 'web'",

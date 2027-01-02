@@ -1519,6 +1519,114 @@
     "error": "conversion"
   },
   {
+    "name": "default-text-for-a-date-compared",
+    "input": [{"id": "a", "due": "2026-01-05", "closed": null}, {"id": "b", "due": "2026-02-01", "closed": null}],
+    "sql": "select id, coalesce(due, '-') > '2026-01-1' as late from stdin order by id",
+    "expect": "differs: D-022",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "text-of-a-null-beside-a-date-compared",
+    "input": [{"id": "a", "due": "2026-01-05", "closed": null}, {"id": "b", "due": "2026-02-01", "closed": null}],
+    "sql": "select id, coalesce(lower(null), due) > '2026-01-1' as late from stdin order by id",
+    "expect": "differs: D-022",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "text-of-a-column-of-nulls-beside-a-date-compared",
+    "input": [{"id": "a", "due": "2026-01-05", "closed": null}, {"id": "b", "due": "2026-02-01", "closed": null}],
+    "sql": "select id, coalesce(lower(closed), due) > '2026-01-1' as late from stdin order by id",
+    "expect": "differs: D-022",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "default-text-for-a-date-in-a-list-of-values",
+    "input": [{"id": "a", "due": "2026-01-05", "closed": null}, {"id": "b", "due": "2026-02-01", "closed": null}],
+    "sql": "select id from stdin where coalesce(due, '-') in ('2026-01-5', '2026-02-01') order by id",
+    "expect": "differs: D-022",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "default-text-for-a-date-of-a-query-in-from-compared",
+    "input": [{"id": "a", "due": "2026-01-05", "closed": null}, {"id": "b", "due": "2026-02-01", "closed": null}],
+    "sql": "select id from (select id, coalesce(due, '-') as d from stdin) where d > '2026-01-1' order by id",
+    "expect": "differs: D-022",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "default-text-for-a-time-sorted",
+    "input": [{"id": "a", "seen": "2026-01-05T10:00:00+09:00", "uid": "0f8fad5b-d9cb-469f-a165-70867728950e"}, {"id": "b", "seen": "2026-01-05T00:30:00Z", "uid": "0F8FAD5B-D9CB-469F-A165-70867728950E"}, {"id": "c", "seen": "2026-01-05T01:00:00Z", "uid": "1b4e28ba-2fa1-11d2-883f-0016d3cca427"}],
+    "sql": "select id from stdin order by coalesce(seen, '-'), id",
+    "expect": "differs: D-022",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "default-text-for-a-time-in-max",
+    "input": [{"id": "a", "seen": "2026-01-05T10:00:00+09:00", "uid": "0f8fad5b-d9cb-469f-a165-70867728950e"}, {"id": "b", "seen": "2026-01-05T00:30:00Z", "uid": "0F8FAD5B-D9CB-469F-A165-70867728950E"}, {"id": "c", "seen": "2026-01-05T01:00:00Z", "uid": "1b4e28ba-2fa1-11d2-883f-0016d3cca427"}],
+    "sql": "select max(coalesce(seen, '-')) as last from stdin",
+    "expect": "differs: D-022",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "default-text-for-a-time-as-a-text",
+    "input": [{"id": "a", "seen": "2026-01-05T10:00:00+09:00", "uid": "0f8fad5b-d9cb-469f-a165-70867728950e"}, {"id": "b", "seen": "2026-01-05T00:30:00Z", "uid": "0F8FAD5B-D9CB-469F-A165-70867728950E"}, {"id": "c", "seen": "2026-01-05T01:00:00Z", "uid": "1b4e28ba-2fa1-11d2-883f-0016d3cca427"}],
+    "sql": "select id, coalesce(seen, '-')::varchar as seen from stdin order by id",
+    "expect": "differs: D-022",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "default-text-for-a-uuid-grouped",
+    "input": [{"id": "a", "seen": "2026-01-05T10:00:00+09:00", "uid": "0f8fad5b-d9cb-469f-a165-70867728950e"}, {"id": "b", "seen": "2026-01-05T00:30:00Z", "uid": "0F8FAD5B-D9CB-469F-A165-70867728950E"}, {"id": "c", "seen": "2026-01-05T01:00:00Z", "uid": "1b4e28ba-2fa1-11d2-883f-0016d3cca427"}],
+    "sql": "select coalesce(uid, '-') as uid, count(*) as n from stdin group by all order by n",
+    "expect": "differs: D-022",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "default-text-for-a-uuid-distinct",
+    "input": [{"id": "a", "seen": "2026-01-05T10:00:00+09:00", "uid": "0f8fad5b-d9cb-469f-a165-70867728950e"}, {"id": "b", "seen": "2026-01-05T00:30:00Z", "uid": "0F8FAD5B-D9CB-469F-A165-70867728950E"}, {"id": "c", "seen": "2026-01-05T01:00:00Z", "uid": "1b4e28ba-2fa1-11d2-883f-0016d3cca427"}],
+    "sql": "select count(distinct coalesce(uid, '-')) as n from stdin",
+    "expect": "differs: D-022",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "text-of-a-date-or-a-default-compared",
+    "input": [{"id": "a", "due": "2026-01-05"}, {"id": "b", "due": "2026-02-01"}, {"id": "c", "due": null}],
+    "sql": "select id, coalesce(due::varchar, '-') > '2026-01-1' as late from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "date-or-a-date-compared",
+    "input": [{"id": "a", "due": "2026-01-05"}, {"id": "b", "due": "2026-02-01"}, {"id": "c", "due": null}],
+    "sql": "select id, coalesce(due, '9999-12-31') > '2026-01-01' as late from stdin order by id",
+    "expect": "same"
+  },
+  {
+    "name": "text-of-a-time-or-a-default-sorted",
+    "input": [{"id": "a", "seen": "2026-01-05T10:00:00+09:00", "uid": "0f8fad5b-d9cb-469f-a165-70867728950e"}, {"id": "b", "seen": "2026-01-05T00:30:00Z", "uid": "0F8FAD5B-D9CB-469F-A165-70867728950E"}, {"id": "c", "seen": "2026-01-05T01:00:00Z", "uid": "1b4e28ba-2fa1-11d2-883f-0016d3cca427"}],
+    "sql": "select id from stdin order by coalesce(seen::varchar, '-'), id",
+    "expect": "same"
+  },
+  {
+    "name": "text-of-a-uuid-or-a-default-grouped",
+    "input": [{"id": "a", "seen": "2026-01-05T10:00:00+09:00", "uid": "0f8fad5b-d9cb-469f-a165-70867728950e"}, {"id": "b", "seen": "2026-01-05T00:30:00Z", "uid": "0F8FAD5B-D9CB-469F-A165-70867728950E"}, {"id": "c", "seen": "2026-01-05T01:00:00Z", "uid": "1b4e28ba-2fa1-11d2-883f-0016d3cca427"}],
+    "sql": "select coalesce(uid::varchar, '-') as uid, count(*) as n from stdin group by all order by n, uid",
+    "expect": "same"
+  },
+  {
+    "name": "default-text-for-a-date-that-aggregates-pass-on",
+    "input": [{"id": "a", "due": "2026-01-05"}, {"id": "b", "due": "2026-02-01"}, {"id": "c", "due": null}],
+    "sql": "select list(coalesce(due, '-') order by id) as l, first(coalesce(due, '-') order by id) as f, count(coalesce(due, '-')) as n from stdin",
+    "expect": "differs: D-022",
+    "duckdb": "select list(coalesce(due::varchar, '-') order by id) as l, first(coalesce(due::varchar, '-') order by id) as f, count(coalesce(due::varchar, '-')) as n from stdin"
+  },
+  {
+    "name": "default-text-for-a-date-of-a-query-in-from-tested-for-null",
+    "input": [{"id": "a", "due": "2026-01-05"}, {"id": "b", "due": "2026-02-01"}, {"id": "c", "due": null}],
+    "sql": "select id, d from (select id, coalesce(due, '-') as d from stdin) where d is not null order by id",
+    "expect": "differs: D-022",
+    "duckdb": "select id, d from (select id, coalesce(due::varchar, '-') as d from stdin) where d is not null order by id"
+  },
+  {
     "name": "rows-in-one-place",
     "input": {"total": 2, "tasks": [{"id": "a"}, {"id": "b"}]},
     "sql": "select id from stdin.tasks",

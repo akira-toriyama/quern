@@ -305,6 +305,18 @@ b	2026-12-31
 c	-
 ```
 
+That text is for printing. quern stops where a query compares or sorts it, because DuckDB compares the date there. To
+read it as a text, make a text of the date first, which DuckDB runs too.
+
+```console
+$ quern "select id, coalesce(due::varchar, '-') as due from stdin order by due desc" < events.json
+rows: 3 (read 3)
+id	due
+b	2026-12-31
+a	2026-12-20
+c	-
+```
+
 ### Why are dates like `22/12/2026` in the wrong order?
 
 They are texts, and sort as texts. Only the form `2026-12-22` is read as a date.

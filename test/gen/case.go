@@ -41,7 +41,34 @@ func New(seed uint64, index int) *Case {
 	if chance(g.r, spoiled) {
 		g.spoil(c)
 	}
+	g.shown(c)
 	return c
+}
+
+// shown puts a date of the input beside a text into the select list of some
+// queries: `coalesce(day, '-')`, which quern has as the string of the input or
+// the text, and which a query only prints and passes on (D-022). So it goes in
+// after every other choice, where nothing reads it: no alias, no key, and no
+// query around it. A query with DISTINCT, ORDER BY ALL or groups would read it,
+// and has none. For the dates of a list, the item is a list of them.
+func (g *maker) shown(c *Case) {
+	q := c.query
+	if c.Error != "" || q.grouped || q.distinct || q.orderAll {
+		return
+	}
+	g.scope = g.rows
+	var n *node
+	// Few inputs have a list of dates, so it goes first where one has.
+	if l, ok := g.find(func(o operand) bool { return o.node.place && o.kind() == kList && o.node.typ.elem.kind == kDate }); ok && chance(g.r, 0.4) {
+		text := oneOf(g.r, defaults)
+		n = call(&typ{kind: kList, elem: scalar(kText)}, "list_transform({0}, lambda x: coalesce(x, "+text+"))", l.node).
+			inDuckDB("D-022", "list_transform({0}, lambda x: coalesce(x::varchar, "+text+"))")
+	} else if d, ok := g.find(func(o operand) bool { return o.node.place && o.kind() == kDate }); ok && chance(g.r, 0.04) {
+		n = dateOrDefault(g.r, d.node)
+	} else {
+		return
+	}
+	q.items = append(slices.Clone(q.items), item{expr: n, alias: "shown"})
 }
 
 // spoiled is the share of the cases that spoil puts a mistake into. It grows with
@@ -1382,6 +1409,19 @@ func (g *maker) spoil(c *Case) {
 			}
 			form := oneOf(g.r, []string{" = 'ready'", " != ''", " in ('m', 'ready')", " like '%a%'"})
 			return mistake{leaf(scalar(kBool), literalText(oneOf(g.r, g.cols).name)+form), "sql-syntax", "D-046"}, true
+		}},
+		{1, 3, "a date beside a text that the query reads", func(g *maker) (mistake, bool) {
+			o, ok := g.find(func(o operand) bool { return o.kind() == kDate && o.node.place })
+			if !ok {
+				return mistake{}, false
+			}
+			// What quern only prints (D-022): DuckDB compares the date, and stops at
+			// the text in a row where the date is NULL.
+			n := call(scalar(kText), "coalesce({0+})", o.node, leaf(scalar(kText), oneOf(g.r, defaults)))
+			form := oneOf(g.r, []string{
+				"{0} > '2026-01-1'", "{0} = '-'", "{0} in ('-', 'none')", "{0} like '2%'", "upper({0}) = 'NONE'", "{0}::varchar = ''", "{0} is true",
+			})
+			return mistake{op(comparisonLevel, scalar(kBool), form, []int{memberLevel}, n), "type-mismatch", "D-022"}, true
 		}},
 		{1, 2, "a list and a number", func(g *maker) (mistake, bool) {
 			o, ok := g.find(func(o operand) bool { return (o.kind() == kList || o.kind() == kStruct) && o.node.typ.plain() })

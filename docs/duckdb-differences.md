@@ -43,7 +43,7 @@ labels under the table, and a new entry writes its Why too.
 | [D-019](#d-019-a-key-that-an-object-has-twice-is-always-an-error) | A key that an object has twice is always an error | stop | the column also mixes types | DuckDB defect: it stops at a key that an object has twice, but in a column that mixes types it silently takes the first. Tools disagree on which one counts |
 | [D-020](#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) | Types that cannot be compared stop before any row is read, and so does a text that the type of the column would change | stop | you write `priority = 'high'` or `priority > '2.5'` for a whole number, `due > '26-12-16'`, or a time with an offset for times without one | CLI and agents: DuckDB stops only when a row reaches the comparison, so where no row does, the mistake looks like nothing found |
 | [D-021](#d-021-user-is-only-a-column-name) | `user` is only a column name | stop, change, add | no row has the key `user`, or you write `= any(user)` | JSON input: `user` is a common key, and quern has no session with a user. In DuckDB, a `user` that no row has silently compares the name `duckdb` |
-| [D-022](#d-022-coalesce-of-a-date-and-a-text-is-a-text) | `coalesce(due, '-')` works on dates | add | you give a date a default that is not a date | JSON input: in the JSON the date is a string, and `'-'` is a common default. DuckDB stops, but only on a day when a row is NULL |
+| [D-022](#d-022-coalesce-of-a-date-and-a-text-is-a-text) | `coalesce(due, '-')` prints the date or the text, and stops where the query reads it | add, stop | you give a date a default that is not a date | JSON input: in the JSON the date is a string, and `'-'` is a common default. DuckDB stops, but only on a day when a row is NULL. Read as a text, the date gives other rows than the date of DuckDB, so a read of it stops on every day |
 | [D-023](#d-023-from-stdintasks-reads-one-place-in-the-input) | `from stdin.tasks` reads one place in the input | add | the rows are inside an outer object | JSON input: many commands put their rows inside an outer object, next to a count or a cursor. DuckDB needs an unnest there, and `count(*)` is 1 |
 | [D-024](#d-024-json_each-types-its-values-and-skips-missing-keys) | `json_each` types its values and skips missing keys | change, add | the keys of an object are data | JSON input: `json_each` turns keys that are data into rows, and in DuckDB its `value` is JSON text, which sorts 123 before 4 |
 | [D-025](#d-025---json-is-always-standard-json) | `--json` is always standard JSON | change | a sum, a negative number, NaN or an infinity is printed | CLI and agents: the next command has to read it. `NaN`, `Infinity` and `NULL` are not JSON, and `jq` compares a number in quotes as text without an error |
@@ -125,8 +125,8 @@ The type of a column is compared as well, for the inputs in `testdata/infer/`. A
 this page.
 
 The DuckDB lines are the output of DuckDB 2.0.1, measured on 2026-12-23, 2026-12-24, 2026-12-26, 2026-12-27,
-2026-12-28, 2026-12-29, 2026-12-31 and 2027-01-01 in the time zone `Asia/Tokyo`, or in the one that the entry names,
-without its line breaks or the stack trace of an internal error. Both sides are shown as
+2026-12-28, 2026-12-29, 2026-12-31, 2027-01-01 and 2027-01-02 in the time zone `Asia/Tokyo`, or in the one that the
+entry names, without its line breaks or the stack trace of an internal error. Both sides are shown as
 JSON, and `…` stands for rows left out. An `input` that starts with `$` is a command that prints the input. With the
 input in `input.json`, this runs an example on DuckDB. The header of [`scripts/duckdb.sh`](../scripts/duckdb.sh)
 explains the options:
@@ -499,7 +499,10 @@ quern   [{"id":"a","same":true,"keys":[]},{"id":"b","same":false,"keys":[]}]
   row, and the NULL that it gets takes the type of what stands beside it, as a text in quotes does: it answers `1`, NULL
   and NULL. Where the argument has a value, as in `coalesce(lower(title), 1)`, DuckDB refuses each of them as well. This
   is the stop, in a form that people seldom write (the rule of 2026-12-26). A cast, as `null::varchar`, is a text in
-  both: DuckDB makes such a NULL only of a call of a function.
+  both: DuckDB makes such a NULL only of a call of a function. Beside a date of the input, as in
+  `coalesce(lower(closed), due)`, the text makes the `coalesce` the text of
+  [D-022](#d-022-coalesce-of-a-date-and-a-text-is-a-text), which a query prints and does not read:
+  `coalesce(lower(closed), due) > '2026-01-1'` stops, where DuckDB compares the date (2027-01-02).
 - A path with `*` gives a list, as it does on a day when a row has a value: `json_extract_string(closed, '$.*')` is a
   `VARCHAR[]`, so `json_extract_string(closed, '$.*') = 'x'` is the error `type-mismatch`, and
   `'x' = any(json_extract_string(closed, '$.*'))` is false. DuckDB does not read the path of a NULL, so its NULL there
@@ -1038,12 +1041,47 @@ quern   [{"id":1}]
 
 ## D-022 `coalesce` of a date and a text is a text
 
-- Kind: add
-- Date: 2026-12-23, and 2026-12-31 for a value that the query carries unchanged however it writes it
+- Kind: add, stop
+- Date: 2026-12-23, 2026-12-31 for a value that the query carries unchanged however it writes it, and 2027-01-02 for
+  the stop where a query reads the text
 - Reason: in the JSON the date is a string, and a default such as `'-'` is a common way to print it. DuckDB stops, but
-  only if a row is NULL.
+  only if a row is NULL. Where a query reads the text, quern stops: DuckDB reads a date there, and the two give other
+  rows without a word.
 - The value is the string of the input, and the result is a `VARCHAR`. It applies to a date, a time or a UUID that was
   inferred from a string, together with a text that is not one, in `coalesce`.
+- A query prints such a text, tests it with `is null` and passes it on. Every other use stops with `type-mismatch`
+  before a row is read (2027-01-02):
+  - It runs: the text as an item of the select list, `is null` and `is not null`, and what passes it on without
+    looking at it: `coalesce`, `count`, `list`, `first`, `last`, `any_value`, the first argument of `arg_max` and
+    `arg_min`, an alias, and a column of a query in FROM or WITH. A list of such texts is printed too, and `len`, `[n]`,
+    a slice, `list_extract`, `list_filter`, `list_transform`, a list comprehension and `unnest` take it.
+  - It stops: a comparison, `in`, `like`, a condition, `order by`, `group by`, `distinct`, `min`, `max`, the second
+    argument of `arg_max`, every other function, of texts, of dates and of lists, a cast, also `::varchar`, and `[a:b]`
+    of the text.
+- DuckDB has a `DATE` in that place. On a day without a NULL it answers `coalesce(due, '-') > '2026-01-1'` by the
+  dates, and a text compares letter by letter: `2026-01-05` is after `2026-01-1` as a date and before it as a text.
+  The date of the input is also spelled as the input spells it, and a time with an offset or a UUID has more than one
+  spelling: `2026-01-05T10:00:00+09:00` and `2026-01-05T01:00:00Z` are one instant, so as texts they sort apart, make
+  two groups and count twice with `distinct`, and `max` gives the other one. `::varchar` and `concat` make DuckDB's
+  spelling of the value, and not the input's. quern answered all of these by the text until 2027-01-02. Of 2,750
+  queries, which are 55 uses of five forms of the `coalesce` over a `DATE`, a `TIMESTAMPTZ`, a `TIMESTAMP`, a `TIME`
+  and a `UUID`, on a day with a NULL and on one without, the rows differed in 464. Now they differ in none: quern
+  answers 550, with the rows of DuckDB in the 315 that DuckDB answers too, and stops at the other 2,200, of which
+  DuckDB answers 1,038.
+- The stop is one rule for every use. It does not look at the type, at the function or at the rows: a `DATE` sorts as
+  its text does, and DuckDB refuses `upper(coalesce(due, '-'))` and the whole of `coalesce(due, title)` on every day,
+  so a text there would be a wrong answer to no query. They stop too, so that the rule is the same wherever the text
+  stands. It stops on every day, and not only on one where the two would differ, as
+  [D-020](#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) does.
+- The message names the two ways to write the query. The date by itself compares and sorts as a date: `due >
+  '2026-01-1'`. `::varchar` after the date makes the `coalesce` a text in DuckDB too, which compares, sorts and converts
+  as any text, with the same rows in both: `coalesce(due::varchar, '-')`. The message ends with that query, after
+  `As a text:`. It is no hint, because DuckDB answers the query that was typed by the date. A `coalesce` in a query in
+  FROM or WITH is not written again: the message says where to put the `::varchar`.
+- The text that a function makes of a NULL is a text in quern
+  ([D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function)), so `coalesce(lower(null), due)` and
+  `coalesce(lower(closed), due)`, where `closed` is null in every row, are such texts too. DuckDB has a `DATE` there on
+  every day, and a read of them stops in quern.
 - It applies to such a value wherever the query carries it unchanged, whatever the form or the place: a column, a field,
   an element or a slice of one (`steps[2:]`), an element of a list that a list comprehension keeps, with or without
   `if`, also as a field of it (`[s.due for s in steps]`), a column of a query in FROM or WITH, or a query in the place
@@ -1063,8 +1101,9 @@ quern   [{"id":1}]
   (`[s.due::date for s in steps]`), a cast, and a column of a query in FROM that is one of these.
 - It does not apply to a number, to a column that a schema declares as a date or a time, to a comparison (`due = '-'` is
   an error), or to text functions.
-- Without a NULL, DuckDB runs the query and gives a date. There a calculation with the result, such as
-  `coalesce(due, '-') + interval 1 day`, works in DuckDB and stops in quern.
+- Without a NULL, DuckDB runs the query and gives a date. There many of the uses that quern stops at work in DuckDB, as
+  a calculation with the result does: `year(coalesce(due, '-'))`. Others stop in DuckDB too, as
+  `coalesce(due, '-') = '-'` and `upper(coalesce(due, '-'))` do.
 
 ```text
 input   [{"id":"a","due":"2026-12-16"},{"id":"b","due":null}]
@@ -1074,6 +1113,34 @@ quern   [{"id":"a","due":"2026-12-16"},{"id":"b","due":"-"}]
 query   select coalesce(first(due order by id desc), '-') as f, coalesce(last(due order by id desc), 'x') as l from stdin
 DuckDB  Conversion Error: invalid date field format: "-", expected format is (YYYY-MM-DD)
 quern   [{"f":"-","l":"2026-12-16"}]
+
+input   [{"id":"a","due":"2026-01-05","closed":null},{"id":"b","due":"2026-02-01","closed":null}]
+query   select id, coalesce(due, '-') > '2026-01-1' as late from stdin
+DuckDB  [{"id":"a","late":true},{"id":"b","late":true}]
+quern   error type-mismatch
+query   select id, coalesce(lower(null), due) > '2026-01-1' as late from stdin
+DuckDB  [{"id":"a","late":true},{"id":"b","late":true}]
+quern   error type-mismatch
+query   select id, coalesce(lower(closed), due) > '2026-01-1' as late from stdin
+DuckDB  [{"id":"a","late":true},{"id":"b","late":true}]
+quern   error type-mismatch
+query   select id, coalesce(due::varchar, '-') > '2026-01-1' as late from stdin
+DuckDB  [{"id":"a","late":false},{"id":"b","late":true}]
+quern   [{"id":"a","late":false},{"id":"b","late":true}]
+query   select id, due > '2026-01-1' as late from stdin
+DuckDB  [{"id":"a","late":true},{"id":"b","late":true}]
+quern   [{"id":"a","late":true},{"id":"b","late":true}]
+
+input   [{"id":"a","seen":"2026-01-05T10:00:00+09:00"},{"id":"b","seen":"2026-01-05T00:30:00Z"},{"id":"c","seen":"2026-01-05T01:00:00Z"}]
+query   select id from stdin order by coalesce(seen, '-'), id
+DuckDB  [{"id":"b"},{"id":"a"},{"id":"c"}]
+quern   error type-mismatch
+query   select max(coalesce(seen, '-')) as last, count(distinct coalesce(seen, '-')) as n from stdin
+DuckDB  [{"last":"2026-01-05 10:00:00+09","n":2}]
+quern   error type-mismatch
+query   select id from stdin order by coalesce(seen::varchar, '-'), id
+DuckDB  [{"id":"b"},{"id":"a"},{"id":"c"}]
+quern   [{"id":"b"},{"id":"a"},{"id":"c"}]
 ```
 
 ## D-023 `from stdin.tasks` reads one place in the input
