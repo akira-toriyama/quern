@@ -146,6 +146,8 @@ type level struct {
 	// table is the level of the query that is the table of this one, or nil
 	// where the table is the input.
 	table *level
+	// ofWith says that the query is one of WITH.
+	ofWith bool
 	// inside says that an item of the select list of the query, as it is
 	// written, holds a query inside: one of its own, and not one of the list
 	// below that it took.
@@ -231,7 +233,7 @@ func bindQuery(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (
 	if err != nil || top == nil {
 		return top, err
 	}
-	top.want(asked{}, asked{})
+	top.want(asked{}, asked{}, nil)
 	top.unread(nil, nil, nil)
 	top.join()
 	return top, nil
@@ -279,6 +281,7 @@ func bound(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (*lev
 		if err = b.derive(in, with, src); err != nil {
 			return nil, err
 		}
+		in.ofWith = with != nil
 		b.below = in
 	}
 	root, err := b.bind(q)
@@ -785,6 +788,7 @@ func rowsOf(n plan.Node, change func(plan.Expr) plan.Expr, wanted bool) (groups 
 			n.Also[i] = change(x)
 		}
 		asked(&n.Wanted)
+		asked(&n.First)
 	case *plan.Aggregate:
 		overRows(n.Input, change)
 		asked(&n.Wanted)
