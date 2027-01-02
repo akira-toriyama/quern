@@ -1058,6 +1058,26 @@
       }
     },
     {
+      "name": "epoch-ms-of-a-column-null-in-every-row-read-by-a-query-inside-an-expression",
+      "input": "unset",
+      "sql": "select id from (select id, ns, epoch_ms(closed) as ms from stdin) where exists (select 1 from unnest(ns) as u(e) where ms > e)",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "ms is a TIMESTAMP, and e is a BIGINT: > does not order two values of these types. ms is a TIMESTAMP because closed is null in every row, and no value gives it a type. With a cast to the type that closed has on a day with values, as closed::timestamptz, ms is a BIGINT",
+        "hint": "select id from (select id, ns, epoch_ms(closed::timestamptz) as ms from stdin) where exists (select 1 from unnest(ns) as u(e) where ms > e)"
+      }
+    },
+    {
+      "name": "epoch-ms-of-a-column-null-in-every-row-by-its-alias-in-a-query-inside-an-expression",
+      "input": "unset",
+      "sql": "select id, epoch_ms(closed) as ms from stdin where exists (select 1 from unnest(ns) as u(e) where ms > e)",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "ms is a TIMESTAMP, and e is a BIGINT: > does not order two values of these types. ms is a TIMESTAMP because closed is null in every row, and no value gives it a type. With a cast to the type that closed has on a day with values, as closed::timestamptz, ms is a BIGINT",
+        "hint": "select id, epoch_ms(closed::timestamptz) as ms from stdin where exists (select 1 from unnest(ns) as u(e) where ms > e)"
+      }
+    },
+    {
       "name": "median-of-a-column-null-in-every-row-beside-a-date",
       "input": "unset",
       "sql": "select median(closed) > max(due) as late from stdin",

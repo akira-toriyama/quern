@@ -158,13 +158,15 @@ func (b *binder) castHint(u untyped) string {
 
 // nullPlaces returns the places in x that are null in every row (nullPlace),
 // also those in what a column of x stands for: an aggregate or a group of a
-// query that groups (standsFor), and an item of the select list of a query in FROM
-// (itemOf).
+// query that groups (standsFor), what a query inside an expression reads of the
+// row of the query around it (outerOf), and an item of the select list of a
+// query in FROM (itemOf).
 func (b *binder) nullPlaces(x plan.Expr) []plan.Expr {
 	var out []plan.Expr
 	var see func(e plan.Expr) plan.Expr
 	see = func(e plan.Expr) plan.Expr {
 		call, group := b.standsFor(e)
+		read, around := b.outerOf(e)
 		item, in := b.itemOf(e)
 		switch {
 		case b.nullPlace(e):
@@ -175,6 +177,8 @@ func (b *binder) nullPlaces(x plan.Expr) []plan.Expr {
 			}
 		case group != nil:
 			see(group)
+		case read != nil:
+			out = append(out, around.nullPlaces(read)...)
 		case item != nil:
 			out = append(out, in.nullPlaces(item)...)
 		default:
@@ -217,6 +221,17 @@ func (b *binder) standsFor(x plan.Expr) (*plan.AggCall, plan.Expr) {
 		return &g.calls[at], nil
 	}
 	return nil, nil
+}
+
+// outerOf returns what x, a column of a query inside an expression, reads of the
+// row of the query around it (outerRef), with the binder of that query, and nil
+// where x is no such column.
+func (b *binder) outerOf(x plan.Expr) (plan.Expr, *binder) {
+	col, ok := x.(*plan.Column)
+	if !ok || !b.outerCols[col] {
+		return nil, nil
+	}
+	return b.params[col.Index], b.outer
 }
 
 // itemOf returns the item of the select list of the query in FROM that x, a
@@ -269,6 +284,7 @@ func (b *binder) recast(x, p plan.Expr, to value.Type) (plan.Expr, bool) {
 // expression has with the cast.
 func (b *binder) recastColumn(x *plan.Column, p plan.Expr, to value.Type) (plan.Expr, bool) {
 	call, group := b.standsFor(x)
+	read, around := b.outerOf(x)
 	item, in := b.itemOf(x)
 	var t value.Type
 	switch {
@@ -280,6 +296,12 @@ func (b *binder) recastColumn(x *plan.Column, p plan.Expr, to value.Type) (plan.
 		t = impl.Result
 	case group != nil:
 		y, ok := b.recast(group, p, to)
+		if !ok {
+			return nil, false
+		}
+		t = y.Type()
+	case read != nil:
+		y, ok := around.recast(read, p, to)
 		if !ok {
 			return nil, false
 		}
