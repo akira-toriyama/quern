@@ -321,8 +321,13 @@ func (b *binder) mistake(e *ast.Call, f *fn.Func, operands []fn.Operand, err err
 // asTexts returns the query with ::varchar after the fewest arguments of the call
 // e that make f take them, or "" if no such choice does. Only a number, a date, a
 // time, a UUID or a BOOLEAN becomes a text this way: the text of a list or of an
-// object is rarely what a query is after.
+// object is rarely what a query is after. Where f returns one of its arguments
+// and one is an object or a list, the query has a JSON of each instead
+// (asJSONs).
 func (b *binder) asTexts(e *ast.Call, f *fn.Func, operands []fn.Operand) string {
+	if sql := b.asJSONs(e, f, operands); sql != "" {
+		return sql
+	}
 	if holdDocument(operands) {
 		// Its text has the quotes of JSON, and ->> reads the value without them.
 		// DuckDB stops at the call too, so the query is a hint.

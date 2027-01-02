@@ -68,6 +68,45 @@
       }
     },
     {
+      "name": "isnull-of-a-value",
+      "input": "tasks",
+      "sql": "select id from stdin where isnull(due)",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function isnull: write value is null, and coalesce(value, other) for other in place of a NULL",
+        "hint": "select id from stdin where (due is null)"
+      }
+    },
+    {
+      "name": "isnull-beside-a-comparison",
+      "input": "tasks",
+      "sql": "select id from stdin where false = isnull(due)",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function isnull: write value is null, and coalesce(value, other) for other in place of a NULL",
+        "hint": "select id from stdin where false = (due is null)"
+      }
+    },
+    {
+      "name": "isnull-with-a-value-in-place-of-a-null",
+      "input": "tasks",
+      "sql": "select id, isnull(n, 0) as n from stdin",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function isnull: write value is null, and coalesce(value, other) for other in place of a NULL"
+      }
+    },
+    {
+      "name": "notnull-of-a-value",
+      "input": "tasks",
+      "sql": "select id, notnull(n) as has from stdin",
+      "error": {
+        "kind": "function-not-found",
+        "message": "there is no function notnull: write value is not null",
+        "hint": "select id, (n is not null) as has from stdin"
+      }
+    },
+    {
       "name": "iif",
       "input": "tasks",
       "sql": "select id, iif(n > 2, 'big', 'small') from stdin",
