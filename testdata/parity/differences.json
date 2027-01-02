@@ -3053,6 +3053,67 @@
     "duckdb": "with a as (select id, try_cast(marks[1] as int) as n from stdin) select id from a where id > 0 or (1 = 2 or n::varchar::int > 0)"
   },
   {
+    "name": "default-of-coalesce-twice-in-a-coalesce-inside-another",
+    "input": [{"id": "a", "n": 9, "m": 1, "due": "2026-12-16"}, {"id": "b", "n": 10, "m": 2, "due": "2026-12-18"}],
+    "sql": "select id, coalesce(coalesce(n, '-'), '-') as c from stdin",
+    "expect": "differs: D-049",
+    "duckdb": "select id, coalesce(coalesce(n, try_cast('-' as bigint)), try_cast('-' as bigint)) as c from stdin"
+  },
+  {
+    "name": "default-of-coalesce-twice-in-one-coalesce",
+    "input": [{"id": "a", "n": 9, "m": 1, "due": "2026-12-16"}, {"id": "b", "n": 10, "m": 2, "due": "2026-12-18"}],
+    "sql": "select id, coalesce(n, '-', '-') as c from stdin",
+    "expect": "differs: D-049",
+    "duckdb": "select id, coalesce(n, try_cast('-' as bigint), try_cast('-' as bigint)) as c from stdin"
+  },
+  {
+    "name": "default-of-coalesce-twice-at-the-end-of-three",
+    "input": [{"id": "a", "n": 9, "m": 1, "due": "2026-12-16"}, {"id": "b", "n": 10, "m": 2, "due": "2026-12-18"}],
+    "sql": "select id, coalesce(coalesce(coalesce(n, '-'), 'x'), 'x') as c from stdin",
+    "expect": "differs: D-049",
+    "duckdb": "select id, coalesce(coalesce(coalesce(n, try_cast('-' as bigint)), try_cast('x' as bigint)), try_cast('x' as bigint)) as c from stdin"
+  },
+  {
+    "name": "default-of-coalesce-in-two-items",
+    "input": [{"id": "a", "n": 9, "m": 1, "due": "2026-12-16"}, {"id": "b", "n": 10, "m": 2, "due": "2026-12-18"}],
+    "sql": "select id, coalesce(n, '-') as a, coalesce(m, '-') as b from stdin",
+    "expect": "differs: D-049",
+    "duckdb": "select id, coalesce(n, try_cast('-' as bigint)) as a, coalesce(m, try_cast('-' as bigint)) as b from stdin"
+  },
+  {
+    "name": "default-of-coalesce-in-an-item-and-order-by",
+    "input": [{"id": "a", "n": 9, "m": 1, "due": "2026-12-16"}, {"id": "b", "n": 10, "m": 2, "due": "2026-12-18"}],
+    "sql": "select id, coalesce(n, '-') as a from stdin order by coalesce(m, '-')",
+    "expect": "differs: D-049",
+    "duckdb": "select id, coalesce(n, try_cast('-' as bigint)) as a from stdin order by coalesce(m, try_cast('-' as bigint))"
+  },
+  {
+    "name": "default-of-coalesce-in-two-aggregates",
+    "input": [{"id": "a", "n": 9, "m": 1, "due": "2026-12-16"}, {"id": "b", "n": 10, "m": 2, "due": "2026-12-18"}],
+    "sql": "select min(coalesce(n, '-')) as lo, max(coalesce(m, '-')) as hi from stdin",
+    "expect": "differs: D-049",
+    "duckdb": "select min(coalesce(n, try_cast('-' as bigint))) as lo, max(coalesce(m, try_cast('-' as bigint))) as hi from stdin"
+  },
+  {
+    "name": "default-of-coalesce-of-a-date-twice",
+    "input": [{"id": "a", "n": 9, "m": 1, "due": "2026-12-16"}, {"id": "b", "n": 10, "m": 2, "due": "2026-12-18"}],
+    "sql": "select id, coalesce(coalesce(due, '-'), '-') as c from stdin",
+    "expect": "differs: D-049",
+    "duckdb": "select id, coalesce(coalesce(due::varchar, '-'), '-') as c from stdin"
+  },
+  {
+    "name": "two-defaults-of-coalesce-that-differ",
+    "input": [{"id": "a", "n": 9, "m": 1, "due": "2026-12-16"}, {"id": "b", "n": 10, "m": 2, "due": "2026-12-18"}],
+    "sql": "select id, coalesce(coalesce(n, '-'), 'x') as c from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "the-same-coalesce-with-a-default-twice",
+    "input": [{"id": "a", "n": 9, "m": 1, "due": "2026-12-16"}, {"id": "b", "n": 10, "m": 2, "due": "2026-12-18"}],
+    "sql": "select id, coalesce(n, '-') as a, coalesce(n, '-') as b from stdin",
+    "expect": "same"
+  },
+  {
     "name": "average-of-a-constant-double-over-a-left-join-of-an-unnest",
     "input": [{"id": 1, "tags": ["a", "b", "c", "d", "e", "f"]}, {"id": 2, "tags": []}],
     "sql": "select avg(0.3::double) as a from stdin left join unnest(tags) as u(t) on true",
