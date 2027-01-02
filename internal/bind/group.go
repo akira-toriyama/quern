@@ -291,21 +291,19 @@ func (b *binder) addGroup(written ast.Expr) error {
 // groupEntry returns what an entry of GROUP BY groups by: the item of the select
 // list that a number counts to, the item that has the entry as its alias if no
 // column has that name, and else the entry itself.
+//
+// A number is what it is in ORDER BY (sortKey): a whole number with its signs,
+// as -1, - 1 and -(-1), that fits a BIGINT. DuckDB folds the signs into the
+// constant and counts the items with what fits an int64 (ReplaceSelectRef in
+// src/planner/expression_binder/group_binder.cpp of DuckDB 2.0.1). 1.5 and
+// 99999999999999999999 are constants, by which every row is in one group.
 func (b *binder) groupEntry(q *ast.Query, entry ast.Expr) (ast.Expr, error) {
-	if lit, ok := entry.(*ast.Literal); ok && lit.Kind == ast.LiteralNumber {
-		n, err := strconv.Atoi(lit.Text)
-		if err != nil {
-			return entry, nil // 1.5 is a constant, by which every row is in one group
+	if n, _ := number(entry); n != nil {
+		c, ok := constant(entry)
+		if !ok || c.Typ.Kind != value.KindInteger && c.Typ.Kind != value.KindBigInt {
+			return entry, nil
 		}
-		if n < 1 || n > len(q.Select) {
-			return nil, diag.Errorf(diag.ColumnNotFound, "GROUP BY %d names no item of the select list, which has %d, counted from 1", n, len(q.Select)).At(lit.Span)
-		}
-		for _, item := range q.Select {
-			if _, star := item.Expr.(*ast.Star); star {
-				return nil, cannot(lit.Span, "count the columns of a * for GROUP BY "+lit.Text, "name what to group by")
-			}
-		}
-		return q.Select[n-1].Expr, nil
+		return b.groupItem(q, c)
 	}
 	ref, ok := entry.(*ast.ColumnRef)
 	if !ok || len(ref.Path) != 1 || b.src.Open {
@@ -319,6 +317,54 @@ func (b *binder) groupEntry(q *ast.Query, entry ast.Expr) (ast.Expr, error) {
 		return q.Select[i].Expr, nil
 	}
 	return entry, nil
+}
+
+// groupItem returns the item of the select list that the number c of GROUP BY
+// counts to. A number below 1 names no item, also beside a *, which quern cannot
+// count.
+func (b *binder) groupItem(q *ast.Query, c *plan.Const) (ast.Expr, error) {
+	n := c.Value.Int64()
+	star := slices.ContainsFunc(q.Select, func(item ast.SelectItem) bool {
+		_, is := item.Expr.(*ast.Star)
+		return is
+	})
+	switch {
+	case n < 1 && star:
+		return nil, diag.Errorf(diag.ColumnNotFound, "GROUP BY %d names no item of the select list, whose items are counted from 1%s", n, fromTheEnd(n)).At(c.Span)
+	case star:
+		return nil, cannot(c.Span, "count the columns of a * for GROUP BY "+textOf(b.sql, c.Span), "name what to group by")
+	case n < 1 || n > int64(len(q.Select)):
+		err := diag.Errorf(diag.ColumnNotFound, "GROUP BY %d names no item of the select list, which has %d, counted from 1%s", n, len(q.Select), fromTheEnd(n)).At(c.Span)
+		// Only an item without an aggregate can be a group.
+		if i := meant(n, len(q.Select)); i > 0 && !b.hasAggregate(q.Select[i-1].Expr) {
+			err = err.WithHint(rewrite(b.sql, c.Span, strconv.Itoa(i)))
+		}
+		return nil, err
+	}
+	return q.Select[n-1].Expr, nil
+}
+
+// fromTheEnd ends the message of a number in GROUP BY or ORDER BY that names no
+// item: a negative one does not count from the end, as [-1] does in a list.
+func fromTheEnd(n int64) string {
+	if n < 0 {
+		return " and not from the end"
+	}
+	return ""
+}
+
+// meant is the number of the item that a number n of GROUP BY or ORDER BY names
+// if it counts as a position in a list: -1 the last of count items, as [-1] is
+// the last element, and 0 the first, as a list starts at [1]. It is 0 where n
+// names none that way either.
+func meant(n int64, count int) int {
+	switch {
+	case n == 0 && count > 0:
+		return 1
+	case n < 0 && n >= -int64(count):
+		return count + 1 + int(n)
+	}
+	return 0
 }
 
 // lastWithAlias returns the index of the last of items that has the alias name,

@@ -689,8 +689,10 @@ func TestBind_Errors(t *testing.T) {
 		{board, "select closed[«0»] from stdin", diag.ZeroIndex, "closed[0] is no element: a list starts at [1], and [-1] is the last element", "select closed[1] from stdin", nil},
 
 		{board, "select id, n from stdin order by «3»", diag.ColumnNotFound, "ORDER BY 3 names no column: the result has 2, counted from 1", "", nil},
-		{board, "select id from stdin order by «0»", diag.ColumnNotFound, "ORDER BY 0 names no column: the result has 1, counted from 1", "", nil},
-		{board, "select id from stdin order by «-1»", diag.ColumnNotFound, "ORDER BY -1 names no column: the result has 1, counted from 1", "", nil},
+		{board, "select id from stdin order by «0»", diag.ColumnNotFound, "ORDER BY 0 names no column: the result has 1, counted from 1", "select id from stdin order by 1", nil},
+		{board, "select id from stdin order by «-1»", diag.ColumnNotFound, "ORDER BY -1 names no column: the result has 1, counted from 1 and not from the end", "select id from stdin order by 1", nil},
+		{board, "select id, n from stdin order by «-(2)»", diag.ColumnNotFound, "ORDER BY -2 names no column: the result has 2, counted from 1 and not from the end", "select id, n from stdin order by 1", nil},
+		{board, "select id from stdin order by «-2»", diag.ColumnNotFound, "ORDER BY -2 names no column: the result has 1, counted from 1 and not from the end", "", nil},
 		{board, "select id from stdin order by «'id'»", diag.SQLSyntax, "ORDER BY 'id' does nothing: it takes a name, or the number of a column of the result", "", nil},
 		{board, "select id from stdin order by «1.0»", diag.SQLSyntax, "ORDER BY 1.0 does nothing: it takes a name, or the number of a column of the result", "", nil},
 		{board, "select id from stdin order by «null»", diag.SQLSyntax, "ORDER BY null does nothing: it takes a name, or the number of a column of the result", "", nil},
