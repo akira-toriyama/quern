@@ -46,5 +46,80 @@
     "input": "parity/inputs/tasks.json",
     "sql": "select id, regexp_extract(null::varchar, '(a)', 2) as g, regexp_extract(title, null, 1, 'm') as m from stdin",
     "expect": "same"
+  },
+  {
+    "name": "a-pattern-that-is-not-valid-where-no-row-computes-it",
+    "input": [{"id": 1, "t": "a(b", "n": null}, {"id": 2, "t": "xyz", "n": null}],
+    "sql": "select id from stdin where id < 0 and regexp_matches(t, '(')",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "a-pattern-that-is-not-valid-beside-or",
+    "input": [{"id": 1, "t": "a(b", "n": null}, {"id": 2, "t": "xyz", "n": null}],
+    "sql": "select id from stdin where id > 0 or regexp_extract(t, '[', 1) = ''",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "a-pattern-that-is-not-valid-with-options",
+    "input": [{"id": 1, "t": "a(b", "n": null}, {"id": 2, "t": "xyz", "n": null}],
+    "sql": "select id from stdin where id < 0 and regexp_replace(t, '*', '-', 'gi') = ''",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "a-pattern-that-is-not-valid-for-a-text-null-in-every-row",
+    "input": [{"id": 1, "t": "a(b", "n": null}, {"id": 2, "t": "xyz", "n": null}],
+    "sql": "select id, regexp_matches(n, 'a)') as m from stdin",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "a-group-out-of-range-before-a-pattern-that-is-not-valid",
+    "input": [{"id": 1, "t": "a(b", "n": null}, {"id": 2, "t": "xyz", "n": null}],
+    "sql": "select id from stdin where id < 0 and regexp_extract(t, '(', 12) = ''",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "the-option-l-takes-any-pattern",
+    "input": [{"id": 1, "t": "a(b", "n": null}, {"id": 2, "t": "xyz", "n": null}],
+    "sql": "select id, regexp_matches(t, '(', 'l') as m from stdin where id > 0 or regexp_matches(t, ')', 'li')",
+    "expect": "same"
+  },
+  {
+    "name": "a-pattern-that-is-not-valid-in-an-item-that-the-outer-query-does-not-read",
+    "input": [{"id": 1, "t": "a(b", "n": null}, {"id": 2, "t": "xyz", "n": null}],
+    "sql": "select id from (select id, regexp_matches(t, '(') as m from stdin) as a",
+    "expect": "differs: D-058",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "a-pattern-that-is-not-valid-beside-false",
+    "input": [{"id": 1, "t": "a(b", "n": null}, {"id": 2, "t": "xyz", "n": null}],
+    "sql": "select id from stdin where false and regexp_extract(t, '[', 1) = ''",
+    "expect": "differs: D-058",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "a-pattern-that-is-not-valid-beside-true-in-the-select-list",
+    "input": [{"id": 1, "t": "a(b", "n": null}, {"id": 2, "t": "xyz", "n": null}],
+    "sql": "select id, regexp_replace(t, '*', '-') = '' or true as m from stdin",
+    "expect": "differs: D-058",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "a-pattern-that-is-not-valid-in-a-query-whose-where-is-false",
+    "input": [{"id": 1, "t": "a(b", "n": null}, {"id": 2, "t": "xyz", "n": null}],
+    "sql": "select regexp_matches(t, '(', 'i') as m from stdin where false",
+    "expect": "differs: D-058",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "a-pattern-that-quern-cannot-run-where-no-row-computes-it",
+    "input": [{"id": 1, "t": "a(b", "n": null}, {"id": 2, "t": "xyz", "n": null}],
+    "sql": "select id from stdin where id < 0 and regexp_matches(t, '\\C')",
+    "expect": "unsupported"
   }
 ]

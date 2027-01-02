@@ -29,6 +29,7 @@ quern stops with an error at each of these.
 | Know a user or a session | `user` and [the like](duckdb-differences.md#d-021-user-is-only-a-column-name) are column names |
 | Take parameters: `$name` | Write the value into the query |
 | Search JSON whose shape is unknown, or edit one part of a document | [`jq`](design.md#left-to-jq) |
+| Match one byte with `\C` in a regular expression, or read a group whose name is not in ASCII letters, as `(?P<é>a)`. A pattern in quotes stops the query before any row, wherever the call is ([D-058](duckdb-differences.md#d-058-a-pattern-in-quotes-that-is-not-valid-stops-the-query-wherever-the-call-is)) | `.` for one whole character, and a name of ASCII letters |
 
 ## Input
 
