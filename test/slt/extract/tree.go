@@ -53,10 +53,10 @@ type tableName struct {
 var functionStages = stages(map[int]string{
 	1: `~~ !~~ ~~* !~~* like_escape not_like_escape ilike_escape not_ilike_escape
 	    list_contains len strptime try_strptime`,
-	2: `count count_star sum min max avg list string_agg arg_max arg_min arg_max_null arg_min_null any_value
-	    count_if bool_or bool_and median`,
+	2: `count count_star sum min max avg list string_agg first last arg_max arg_min arg_max_null arg_min_null
+	    any_value count_if bool_or bool_and median`,
 	3: `unnest json_each list_filter list_transform list_sum list_min list_max list_sort list_distinct
-	    array_to_string json_keys json_type json_extract_string to_json -> ->>`,
+	    array_to_string json_keys json_type json_extract json_extract_string to_json -> ->>`,
 	// "String functions" and "regular expressions" are the functions that
 	// duckdb_functions() of DuckDB 2.0.1 puts in the categories string and regex,
 	// without those about files, hashes and encodings.

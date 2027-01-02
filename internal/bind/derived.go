@@ -229,7 +229,7 @@ func Base(q *ast.Query) *ast.Query {
 // (wanted.go), and what they read of its columns (unread.go), is said in the
 // columns of the select lists, which joining takes away.
 func bindQuery(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (*level, error) {
-	top, err := bound(q, src, funcs, visible)
+	top, err := bound(q, src, funcs, visible, false)
 	if err != nil || top == nil {
 		return top, err
 	}
@@ -249,13 +249,14 @@ func (lv *level) join() {
 	lv.b.joined(lv.root, lv.table)
 }
 
-// bound is bindQuery before the plans are joined.
-func bound(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (*level, error) {
+// bound is bindQuery before the plans are joined. above says that q is the
+// table of another query.
+func bound(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With, above bool) (*level, error) {
 	if q.From == nil {
 		return nil, checkShape(q, src, funcs)
 	}
 	visible = slices.Concat(visible, q.With)
-	b := &binder{query: q, sql: q.Text, funcs: funcs}
+	b := &binder{query: q, sql: q.Text, funcs: funcs, above: above}
 	inner, scope, with := tableQuery(q, visible)
 	var in *level
 	if inner == nil {
@@ -275,7 +276,7 @@ func bound(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (*lev
 		}
 	} else {
 		var err error
-		if in, err = bound(inner, src, funcs, scope); err != nil {
+		if in, err = bound(inner, src, funcs, scope, true); err != nil {
 			return nil, err
 		}
 		if err = b.derive(in, with, src); err != nil {

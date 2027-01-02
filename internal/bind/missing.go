@@ -229,6 +229,7 @@ func (b *binder) missing(name ast.Ident) *diag.Error {
 		if first := places[0].Path; b.src.Rows == 1 && first[0].Arrays == 1 {
 			err.Message += ". A list is read as rows by its name in FROM, as in from " + b.tableText() + "." + afterDot(first[0].Key)
 		}
+		b.keysAsData(err, name, places)
 		return err
 	}
 	path := places[0].Path

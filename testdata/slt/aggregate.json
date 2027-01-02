@@ -9,6 +9,16 @@
     ]
   },
   {
+    "source": "test/sql/aggregate/aggregate_state_export/first_last_export_state.test",
+    "inputs": [
+      [{"g":0,"d":0},{"g":1,"d":1},{"g":2,"d":2},{"g":3,"d":3},{"g":4,"d":4},{"g":5,"d":5},{"g":6,"d":6},{"g":7,"d":7},{"g":8,"d":8},{"g":9,"d":9},{"g":0,"d":10},{"g":1,"d":11},{"g":2,"d":12},{"g":3,"d":13},{"g":4,"d":14},{"g":5,"d":15},{"g":6,"d":16},{"g":7,"d":17},{"g":8,"d":18},{"g":9,"d":19},{"g":0,"d":20},{"g":1,"d":21},{"g":2,"d":22},{"g":3,"d":23},{"g":4,"d":24},{"g":5,"d":25},{"g":6,"d":26},{"g":7,"d":27},{"g":8,"d":28},{"g":9,"d":29},{"g":0,"d":30},{"g":1,"d":31},{"g":2,"d":32},{"g":3,"d":33},{"g":4,"d":34},{"g":5,"d":35},{"g":6,"d":36},{"g":7,"d":37},{"g":8,"d":38},{"g":9,"d":39},{"g":0,"d":40},{"g":1,"d":41},{"g":2,"d":42},{"g":3,"d":43},{"g":4,"d":44},{"g":5,"d":45},{"g":6,"d":46},{"g":7,"d":47},{"g":8,"d":48},{"g":9,"d":49},{"g":0,"d":50},{"g":1,"d":51},{"g":2,"d":52},{"g":3,"d":53},{"g":4,"d":54},{"g":5,"d":55},{"g":6,"d":56},{"g":7,"d":57},{"g":8,"d":58},{"g":9,"d":59},{"g":0,"d":60},{"g":1,"d":61},{"g":2,"d":62},{"g":3,"d":63},{"g":4,"d":64},{"g":5,"d":65},{"g":6,"d":66},{"g":7,"d":67},{"g":8,"d":68},{"g":9,"d":69},{"g":0,"d":70},{"g":1,"d":71},{"g":2,"d":72},{"g":3,"d":73},{"g":4,"d":74},{"g":5,"d":75},{"g":6,"d":76},{"g":7,"d":77},{"g":8,"d":78},{"g":9,"d":79},{"g":0,"d":80},{"g":1,"d":81},{"g":2,"d":82},{"g":3,"d":83},{"g":4,"d":84},{"g":5,"d":85},{"g":6,"d":86},{"g":7,"d":87},{"g":8,"d":88},{"g":9,"d":89},{"g":0,"d":90},{"g":1,"d":91},{"g":2,"d":92},{"g":3,"d":93},{"g":4,"d":94},{"g":5,"d":95},{"g":6,"d":96},{"g":7,"d":97},{"g":8,"d":98},{"g":9,"d":99}]
+    ],
+    "cases": [
+      {"line":112,"stage":2,"input":0,"sql":"SELECT g, first(d), last(d), any_value(d) FROM stdin GROUP BY g ORDER BY g"},
+      {"line":124,"stage":2,"input":0,"sql":"SELECT g, first(d), last(d) FROM stdin GROUP BY g ORDER BY g"}
+    ]
+  },
+  {
     "source": "test/sql/aggregate/aggregate_state_export/list_export_state.test",
     "inputs": [
       [{"g":0,"d":0},{"g":1,"d":1},{"g":2,"d":2},{"g":3,"d":3},{"g":4,"d":4},{"g":5,"d":5},{"g":6,"d":6},{"g":7,"d":7},{"g":8,"d":8},{"g":9,"d":9},{"g":0,"d":10},{"g":1,"d":11},{"g":2,"d":12},{"g":3,"d":13},{"g":4,"d":14},{"g":5,"d":15},{"g":6,"d":16},{"g":7,"d":17},{"g":8,"d":18},{"g":9,"d":19},{"g":0,"d":20},{"g":1,"d":21},{"g":2,"d":22},{"g":3,"d":23},{"g":4,"d":24},{"g":5,"d":25},{"g":6,"d":26},{"g":7,"d":27},{"g":8,"d":28},{"g":9,"d":29},{"g":0,"d":30},{"g":1,"d":31},{"g":2,"d":32},{"g":3,"d":33},{"g":4,"d":34},{"g":5,"d":35},{"g":6,"d":36},{"g":7,"d":37},{"g":8,"d":38},{"g":9,"d":39},{"g":0,"d":40},{"g":1,"d":41},{"g":2,"d":42},{"g":3,"d":43},{"g":4,"d":44},{"g":5,"d":45},{"g":6,"d":46},{"g":7,"d":47},{"g":8,"d":48},{"g":9,"d":49},{"g":0,"d":50},{"g":1,"d":51},{"g":2,"d":52},{"g":3,"d":53},{"g":4,"d":54},{"g":5,"d":55},{"g":6,"d":56},{"g":7,"d":57},{"g":8,"d":58},{"g":9,"d":59},{"g":0,"d":60},{"g":1,"d":61},{"g":2,"d":62},{"g":3,"d":63},{"g":4,"d":64},{"g":5,"d":65},{"g":6,"d":66},{"g":7,"d":67},{"g":8,"d":68},{"g":9,"d":69},{"g":0,"d":70},{"g":1,"d":71},{"g":2,"d":72},{"g":3,"d":73},{"g":4,"d":74},{"g":5,"d":75},{"g":6,"d":76},{"g":7,"d":77},{"g":8,"d":78},{"g":9,"d":79},{"g":0,"d":80},{"g":1,"d":81},{"g":2,"d":82},{"g":3,"d":83},{"g":4,"d":84},{"g":5,"d":85},{"g":6,"d":86},{"g":7,"d":87},{"g":8,"d":88},{"g":9,"d":89},{"g":0,"d":90},{"g":1,"d":91},{"g":2,"d":92},{"g":3,"d":93},{"g":4,"d":94},{"g":5,"d":95},{"g":6,"d":96},{"g":7,"d":97},{"g":8,"d":98},{"g":9,"d":99}]
@@ -151,6 +161,12 @@
       {"line":62,"stage":2,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT MAX(1), MAX(NULL), MAX(33.3), MAX('hello'), MAX(True), MAX(DATE '1992-02-02'), MAX(TIMESTAMP '2008-01-01 00:00:01') FROM stdin"},
       {"line":67,"stage":2,"input":0,"fails":true,"sql":"SELECT MAX() FROM stdin"},
       {"line":71,"stage":2,"input":0,"sql":"SELECT MAX(1, 2) FROM stdin"},
+      {"line":76,"stage":2,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT FIRST(1), FIRST(NULL), FIRST(33.3), FIRST('hello'), FIRST(True), FIRST(DATE '1992-02-02'), FIRST(TIMESTAMP '2008-01-01 00:00:01') FROM stdin"},
+      {"line":81,"stage":2,"input":0,"fails":true,"sql":"SELECT FIRST() FROM stdin"},
+      {"line":85,"stage":2,"input":0,"fails":true,"sql":"SELECT FIRST(1, 2) FROM stdin"},
+      {"line":89,"stage":2,"gaps":["a type in front of a string"],"input":0,"sql":"SELECT LAST(1), LAST(NULL), LAST(33.3), LAST('hello'), LAST(True), LAST(DATE '1992-02-02'), LAST(TIMESTAMP '2008-01-01 00:00:01') FROM stdin"},
+      {"line":94,"stage":2,"input":0,"fails":true,"sql":"SELECT LAST() FROM stdin"},
+      {"line":98,"stage":2,"input":0,"fails":true,"sql":"SELECT LAST(1, 2) FROM stdin"},
       {"line":102,"stage":2,"input":0,"sql":"SELECT AVG(1), AVG(NULL), AVG(33.3) FROM stdin"},
       {"line":107,"stage":2,"input":0,"fails":true,"sql":"SELECT AVG(True) FROM stdin"},
       {"line":111,"stage":2,"input":0,"fails":true,"sql":"SELECT AVG('hello') FROM stdin"},
@@ -385,12 +401,31 @@
       [{"i":1,"grp":null},{"i":2,"grp":3},{"i":3,"grp":2},{"i":null,"grp":1}]
     ],
     "cases": [
+      {"line":12,"stage":2,"input":0,"sql":"SELECT FIRST(i ORDER BY grp NULLS LAST) FROM stdin"},
+      {"line":17,"stage":2,"input":0,"sql":"SELECT FIRST(i ORDER BY grp NULLS FIRST) FROM stdin"},
       {"line":22,"stage":2,"input":0,"sql":"SELECT ANY_VALUE(i ORDER BY grp NULLS FIRST) FROM stdin"},
       {"line":27,"stage":2,"input":0,"sql":"SELECT ANY_VALUE(i ORDER BY grp NULLS LAST) FROM stdin"},
       {"line":32,"stage":2,"input":0,"sql":"SELECT ARG_MIN(i, grp) FROM stdin"},
+      {"line":37,"stage":2,"input":0,"sql":"SELECT FIRST(i ORDER BY grp DESC NULLS LAST) FROM stdin"},
       {"line":42,"stage":2,"input":0,"sql":"SELECT ANY_VALUE(i ORDER BY grp DESC NULLS FIRST) FROM stdin"},
       {"line":47,"stage":2,"input":0,"sql":"SELECT ANY_VALUE(i ORDER BY grp DESC NULLS LAST) FROM stdin"},
-      {"line":52,"stage":2,"input":0,"sql":"SELECT ARG_MAX(i, grp) FROM stdin"}
+      {"line":52,"stage":2,"input":0,"sql":"SELECT ARG_MAX(i, grp) FROM stdin"},
+      {"line":57,"stage":2,"input":0,"sql":"SELECT LAST(i ORDER BY grp NULLS FIRST) FROM stdin"},
+      {"line":67,"stage":2,"input":0,"sql":"SELECT LAST(i ORDER BY grp DESC NULLS FIRST) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/aggregate/aggregates/test_first_noninlined.test",
+    "inputs": [
+      [{"a":1,"b":null},{"a":2,"b":"thisisalongstring"},{"a":3,"b":"thisisalsoalongstring"}]
+    ],
+    "cases": [
+      {"line":16,"stage":2,"input":0,"sql":"SELECT FIRST(b) FROM stdin WHERE a=2"},
+      {"line":27,"stage":2,"input":0,"sql":"SELECT FIRST(b) FROM stdin WHERE a=1"},
+      {"line":32,"stage":2,"input":0,"sql":"SELECT FIRST(b) FROM stdin WHERE a=1 GROUP BY a"},
+      {"line":37,"stage":2,"input":0,"sql":"SELECT FIRST(b) FROM stdin WHERE a=0"},
+      {"line":42,"stage":2,"input":0,"sql":"SELECT FIRST(b) FROM stdin WHERE a=0 GROUP BY b"},
+      {"line":47,"stage":2,"input":0,"ordered":true,"sql":"SELECT a, FIRST(b) FROM stdin GROUP BY a ORDER BY a"}
     ]
   },
   {
@@ -420,10 +455,49 @@
       {"line":11,"stage":2,"input":0,"fails":true,"sql":"SELECT COUNT(COUNT(1)) FROM stdin"},
       {"line":36,"stage":2,"input":0,"fails":true,"sql":"SELECT SUM(1, 2, 3) FROM stdin"},
       {"line":41,"stage":2,"input":0,"fails":true,"sql":"SELECT SUM(SUM(1)) FROM stdin"},
+      {"line":51,"stage":2,"input":0,"fails":true,"sql":"SELECT FIRST(1, 2, 3) FROM stdin"},
+      {"line":56,"stage":2,"input":0,"fails":true,"sql":"SELECT FIRST(FIRST(1)) FROM stdin"},
       {"line":66,"stage":2,"input":0,"fails":true,"sql":"SELECT MAX(1, 2, 3) FROM stdin"},
       {"line":71,"stage":2,"input":0,"fails":true,"sql":"SELECT MAX(MAX(1)) FROM stdin"},
       {"line":81,"stage":2,"input":0,"fails":true,"sql":"SELECT MIN(1, 2, 3) FROM stdin"},
       {"line":86,"stage":2,"input":0,"fails":true,"sql":"SELECT MIN(MIN(1)) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/aggregate/aggregates/test_last.test",
+    "inputs": [
+      [{"i":1},{"i":2},{"i":3},{"i":4},{"i":5}],
+      [{"i":1.0},{"i":2.0},{"i":3.0},{"i":4.0},{"i":5.0}],
+      [{"i":1,"s":"1","l":[1],"r":{"a":1}},{"i":2,"s":"2","l":[2],"r":{"a":2}},{"i":3,"s":"3","l":[3],"r":{"a":3}},{"i":4,"s":"4","l":[4],"r":{"a":4}},{"i":5,"s":"5","l":[5],"r":{"a":5}}]
+    ],
+    "cases": [
+      {"line":16,"stage":2,"input":0,"sql":"SELECT LAST(i) FROM stdin"},
+      {"line":21,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT i % 3 AS g, LAST(i) FROM stdin GROUP BY 1 ORDER BY 1"},
+      {"line":28,"stage":4,"gaps":["arithmetic"],"input":0,"sql":"SELECT LAST(i ORDER BY 5-i) FROM stdin"},
+      {"line":33,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT i % 3 AS g, LAST(i ORDER BY 5-i) FROM stdin GROUP BY 1 ORDER BY 1"},
+      {"line":16,"stage":2,"input":1,"sql":"SELECT LAST(i) FROM stdin"},
+      {"line":21,"stage":4,"gaps":["arithmetic"],"input":1,"sql":"SELECT i % 3 AS g, LAST(i) FROM stdin GROUP BY 1 ORDER BY 1"},
+      {"line":28,"stage":4,"gaps":["arithmetic"],"input":1,"sql":"SELECT LAST(i ORDER BY 5-i) FROM stdin"},
+      {"line":33,"stage":4,"gaps":["arithmetic"],"input":1,"ordered":true,"sql":"SELECT i % 3 AS g, LAST(i ORDER BY 5-i) FROM stdin GROUP BY 1 ORDER BY 1"},
+      {"line":56,"stage":4,"gaps":["arithmetic","cast to another type"],"input":1,"ordered":true,"sql":"SELECT i::INTEGER % 3 AS g, LAST(i ORDER BY 5-i) FROM stdin GROUP BY 1 ORDER BY 1"},
+      {"line":153,"stage":2,"input":2,"sql":"SELECT LAST(s), LAST(l), LAST(r)\nFROM stdin"},
+      {"line":159,"stage":4,"gaps":["arithmetic"],"input":2,"sql":"SELECT i % 3 AS g, LAST(s), LAST(l), LAST(r)\nFROM stdin\nGROUP BY 1\nORDER BY 1"},
+      {"line":169,"stage":4,"gaps":["arithmetic"],"input":2,"sql":"SELECT LAST(s ORDER BY 5-i), LAST(l ORDER BY 5-i), LAST(r ORDER BY 5-i)\nFROM stdin"},
+      {"line":175,"stage":4,"gaps":["arithmetic"],"input":2,"ordered":true,"sql":"SELECT i % 3 AS g, LAST(s ORDER BY 5-i), LAST(l ORDER BY 5-i), LAST(r ORDER BY 5-i)\nFROM stdin\nGROUP BY 1\nORDER BY 1"}
+    ]
+  },
+  {
+    "source": "test/sql/aggregate/aggregates/test_last_noninlined.test",
+    "inputs": [
+      [{"a":1,"b":null},{"a":2,"b":"thisisalongstring"},{"a":3,"b":"thisisalsoalongstring"}]
+    ],
+    "cases": [
+      {"line":13,"stage":2,"input":0,"sql":"SELECT LAST(b) FROM stdin WHERE a=2"},
+      {"line":18,"stage":2,"input":0,"sql":"SELECT LAST(b) FROM stdin WHERE a=1"},
+      {"line":23,"stage":2,"input":0,"sql":"SELECT LAST(b) FROM stdin WHERE a=1 GROUP BY a"},
+      {"line":28,"stage":2,"input":0,"sql":"SELECT LAST(b) FROM stdin WHERE a=0"},
+      {"line":33,"stage":2,"input":0,"sql":"SELECT LAST(b) FROM stdin WHERE a=0 GROUP BY b"},
+      {"line":38,"stage":2,"input":0,"ordered":true,"sql":"SELECT a, LAST(b) FROM stdin GROUP BY a ORDER BY a"}
     ]
   },
   {
@@ -448,11 +522,21 @@
   {
     "source": "test/sql/aggregate/aggregates/test_order_by_aggregate.test",
     "inputs": [
+      [{"grp":1,"i":10},{"grp":2,"i":15},{"grp":1,"i":30},{"grp":2,"i":20}],
       [{"user_id":1,"cause":"Environmental","date":"2024-03-18"},{"user_id":1,"cause":"Environmental","date":"2024-02-18"},{"user_id":1,"cause":"Health","date":"2024-01-18"},{"user_id":1,"cause":"Social","date":"2023-12-18"},{"user_id":1,"cause":null,"date":"2023-11-19"}]
     ],
     "cases": [
-      {"line":77,"stage":2,"input":0,"fails":true,"sql":"SELECT \n    user_id, \n    list(DISTINCT cause ORDER BY \"date\" DESC) FILTER(cause IS NOT NULL) AS causes\nFROM stdin \nGROUP BY user_id"},
-      {"line":86,"stage":2,"input":0,"sql":"SELECT \n    user_id, \n    list(DISTINCT cause ORDER BY cause DESC) FILTER(cause IS NOT NULL) AS causes\nFROM stdin \nGROUP BY user_id"}
+      {"line":12,"stage":2,"input":0,"sql":"SELECT FIRST(i ORDER BY i) FROM stdin"},
+      {"line":18,"stage":2,"input":0,"sql":"SELECT FIRST(i ORDER BY i, i, i) FROM stdin"},
+      {"line":23,"stage":2,"input":0,"sql":"SELECT FIRST(i ORDER BY i, i DESC, i) FROM stdin"},
+      {"line":28,"stage":2,"input":0,"sql":"SELECT FIRST(i ORDER BY i DESC) FROM stdin"},
+      {"line":33,"stage":2,"input":0,"sql":"SELECT FIRST(i ORDER BY i DESC, i ASC) FROM stdin"},
+      {"line":38,"stage":2,"input":0,"sql":"SELECT FIRST(i ORDER BY i), FIRST(i ORDER BY i DESC) FROM stdin"},
+      {"line":43,"stage":2,"input":0,"ordered":true,"sql":"SELECT grp, FIRST(i ORDER BY i) FROM stdin GROUP BY grp ORDER BY ALL"},
+      {"line":50,"stage":2,"input":0,"ordered":true,"sql":"SELECT grp, FIRST(i ORDER BY grp, i, grp DESC, i DESC) FROM stdin GROUP BY grp ORDER BY ALL"},
+      {"line":56,"stage":2,"input":0,"ordered":true,"sql":"SELECT grp, FIRST(i ORDER BY i DESC) FROM stdin GROUP BY grp ORDER BY ALL"},
+      {"line":77,"stage":2,"input":1,"fails":true,"sql":"SELECT \n    user_id, \n    list(DISTINCT cause ORDER BY \"date\" DESC) FILTER(cause IS NOT NULL) AS causes\nFROM stdin \nGROUP BY user_id"},
+      {"line":86,"stage":2,"input":1,"sql":"SELECT \n    user_id, \n    list(DISTINCT cause ORDER BY cause DESC) FILTER(cause IS NOT NULL) AS causes\nFROM stdin \nGROUP BY user_id"}
     ]
   },
   {
@@ -467,6 +551,21 @@
       {"line":35,"stage":2,"input":0,"sql":"SELECT year, LIST(val), STRING_AGG(val::VARCHAR, ',') FROM stdin GROUP BY year ORDER BY year"},
       {"line":52,"stage":2,"input":1,"sql":"select a, b, c, d, e FROM stdin GROUP BY 1, 2, 3, 4, 5"},
       {"line":85,"stage":4,"input":2,"ordered":true,"sql":"select extract(year from d), extract(month from d) from stdin group by 1, 2 ORDER BY ALL"}
+    ]
+  },
+  {
+    "source": "test/sql/aggregate/aggregates/test_scalar_aggr.test",
+    "inputs": [
+      [{"one":1}],
+      [{"i":1},{"i":2},{"i":null}]
+    ],
+    "cases": [
+      {"line":10,"stage":2,"input":0,"sql":"SELECT COUNT(1), MIN(1), FIRST(1), LAST(1),MAX(1), SUM(1), STRING_AGG('hello', ',') FROM stdin"},
+      {"line":22,"stage":2,"input":0,"sql":"SELECT COUNT(NULL), MIN(NULL), FIRST(NULL), LAST(NULL), MAX(NULL), SUM(NULL), STRING_AGG(NULL, NULL) FROM stdin"},
+      {"line":33,"stage":2,"input":0,"sql":"SELECT FIRST(NULL) FROM stdin"},
+      {"line":38,"stage":2,"input":0,"sql":"SELECT LAST(NULL) FROM stdin"},
+      {"line":56,"stage":2,"input":1,"sql":"SELECT COUNT(1), MIN(1), FIRST(1), LAST(1), MAX(1), SUM(1), STRING_AGG('hello', ',') FROM stdin"},
+      {"line":68,"stage":2,"input":1,"sql":"SELECT COUNT(NULL), MIN(NULL), FIRST(NULL), LAST(NULL), MAX(NULL), SUM(NULL), STRING_AGG(NULL, NULL) FROM stdin"}
     ]
   },
   {
@@ -838,6 +937,8 @@
       {"line":98,"stage":4,"gaps":["arithmetic"],"input":2,"ordered":true,"sql":"SELECT b, SUM(a), COUNT(*), SUM(a+2) FROM stdin WHERE a <= 12 GROUP BY b ORDER BY b"},
       {"line":112,"stage":4,"gaps":["arithmetic"],"input":3,"ordered":true,"sql":"SELECT i, i + 10 FROM stdin GROUP BY i ORDER BY i"},
       {"line":119,"stage":2,"input":3,"fails":true,"sql":"SELECT i, SUM(j), j FROM stdin GROUP BY i ORDER BY i"},
+      {"line":124,"stage":2,"input":3,"ordered":true,"sql":"SELECT i, SUM(j), FIRST(j) FROM stdin GROUP BY i ORDER BY i"},
+      {"line":130,"stage":2,"input":3,"ordered":true,"sql":"SELECT i, SUM(j), LAST(j) FROM stdin GROUP BY i ORDER BY i"},
       {"line":137,"stage":2,"input":3,"ordered":true,"sql":"SELECT 1 AS k, SUM(i) FROM stdin GROUP BY k ORDER BY 2"},
       {"line":143,"stage":2,"input":3,"ordered":true,"sql":"SELECT 1 AS i, SUM(i) FROM stdin GROUP BY i ORDER BY 2"},
       {"line":150,"stage":4,"gaps":["arithmetic"],"input":3,"ordered":true,"sql":"SELECT i % 2 AS k, SUM(i) FROM stdin GROUP BY k, k ORDER BY 1"},
@@ -862,7 +963,8 @@
       {"line":62,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT i, i % 2 AS k, SUM(i) FROM stdin GROUP BY i ORDER BY i"},
       {"line":71,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT i % 2 AS k, SUM(k) FROM stdin GROUP BY k ORDER BY ALL"},
       {"line":79,"stage":2,"input":0,"ordered":true,"sql":"SELECT i, SUM(i) FROM stdin GROUP BY i ORDER BY i"},
-      {"line":91,"stage":4,"gaps":["arithmetic"],"input":0,"fails":true,"sql":"SELECT (10-i) AS k, SUM(i) FROM stdin GROUP BY k ORDER BY i"}
+      {"line":91,"stage":4,"gaps":["arithmetic"],"input":0,"fails":true,"sql":"SELECT (10-i) AS k, SUM(i) FROM stdin GROUP BY k ORDER BY i"},
+      {"line":96,"stage":4,"gaps":["arithmetic"],"input":0,"ordered":true,"sql":"SELECT (10-i) AS k, SUM(i) FROM stdin GROUP BY k ORDER BY FIRST(i)"}
     ]
   },
   {

@@ -301,6 +301,10 @@ func (b *binder) mistake(e *ast.Call, f *fn.Func, operands []fn.Operand, err err
 		de, ok := errors.AsType[*diag.Error](out)
 		switch {
 		case !ok || de.Hint != "":
+		case de.Kind == diag.TypeMismatch && holdsLists(f, operands):
+			count := "(select count(*) from json_each(" + b.operandText(e.Args[0]) + "))"
+			de.Message += ". " + count + " counts " + entriesText(operands[0].Type) + " and 0 for NULL"
+			de.Hint = rewrite(b.sql, e.Span, count)
 		case de.Kind == diag.TypeMismatch:
 			de.Hint = b.asTexts(e, f, operands)
 		case holdDocument(operands):

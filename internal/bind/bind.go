@@ -393,7 +393,10 @@ type binder struct {
 	// query, which derived says, the columns of that result.
 	src     Source
 	derived bool
-	funcs   *fn.Table
+	// above says that the query is the table of another, in its FROM or of the
+	// WITH that its FROM names: the query above reads the rows of this one.
+	above bool
+	funcs *fn.Table
 	// table is what the query calls the table: its alias, or else the name of the
 	// input.
 	table string

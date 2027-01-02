@@ -445,6 +445,15 @@
     ]
   },
   {
+    "source": "test/sql/parser/test_columns_unpacked.test",
+    "inputs": [
+      [{"amount":150,"date":"2017-06-12","priority":3},{"amount":125,"date":"2017-08-29","priority":2},{"amount":175,"date":"2017-06-12","priority":4}]
+    ],
+    "cases": [
+      {"line":48,"stage":2,"input":0,"sql":"SELECT first(amount ORDER BY date ASC, priority DESC) FROM stdin"}
+    ]
+  },
+  {
     "source": "test/sql/parser/test_columns_where.test",
     "inputs": [
       [{"col1":1,"col2":200,"col3":10},{"col1":2,"col2":100,"col3":20},{"col1":3,"col2":200,"col3":0}]

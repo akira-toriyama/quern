@@ -580,7 +580,8 @@ quern   error type-mismatch
 ## D-011 Whole numbers keep every digit below 2^127
 
 - Kind: change, add
-- Date: 2026-12-22, 2026-12-23 for the comparison with a decimal number, and 2026-12-25 for the two kinds of `HUGEINT`
+- Date: 2026-12-22, 2026-12-23 for the comparison with a decimal number, 2026-12-25 for the two kinds of `HUGEINT`, and
+  2027-01-02 for the JSON of a value
 - Reason: large whole numbers in JSON are ids. DuckDB rounds the whole column when one value is 2^64 or more, or below
   -2^63, and different ids become equal.
 - A column of whole numbers is a `BIGINT` in the same cases as in DuckDB, and otherwise a `HUGEINT`. A column with a
@@ -595,7 +596,9 @@ quern   error type-mismatch
   are a `DOUBLE`. `n < ok` and `coalesce(n, ok)` are errors for a `BOOLEAN`. Beside a whole number, both kinds keep
   every digit. An `in` with a text of the input is the exception, if such a column is only among its entries, as in
   `m in (n, s)`: every side is a `DOUBLE` there, as in DuckDB. The text of a value keeps every digit too: `n::varchar`
-  is `1`, and `1.0` in DuckDB. `n = '0x10'` still looks for 16, where DuckDB stops: no `DOUBLE` is written that way.
+  is `1`, and `1.0` in DuckDB. So does the JSON of it: `to_json(n)` is `1`, whose `json_type` is `UBIGINT`, and
+  `json_each` of a JSON that holds it says so too, where DuckDB has `1.0` and `DOUBLE`. `n = '0x10'` still looks for
+  16, where DuckDB stops: no `DOUBLE` is written that way.
 
 ```text
 input   [{"n":10000000000000000000000000000000000000},{"n":1},{"n":0}]
@@ -608,6 +611,11 @@ quern   [{"s":"10000000000000000000000000000000000000"},{"s":"1"},{"s":"0"}]
 query   select n from stdin where n::varchar = '1'
 DuckDB  []
 quern   [{"n":1}]
+
+input   [{"n":18446744073709551616},{"n":1}]
+query   select to_json(n)::varchar as j, json_type(to_json(n)) as t from stdin
+DuckDB  [{"j":"18446744073709552000.0","t":"DOUBLE"},{"j":"1.0","t":"DOUBLE"}]
+quern   [{"j":"18446744073709551616","t":"DOUBLE"},{"j":"1","t":"UBIGINT"}]
 
 input   [{"id":18446744073709551617,"x":1},{"id":18446744073709551616,"x":2},{"id":5,"x":3}]
 query   select x from stdin where id = 18446744073709551617
@@ -683,7 +691,9 @@ among texts. Numbers and booleans in a list have
 | Another value of the column: `order by`, `min`, `max`, `arg_max` and the like, `median`, `group by`, `distinct` | By type first: false, true, numbers, strings, arrays, objects. `1` and `1.0` are one value. `10` and `"10"` are two. |
 
 `v[1]` is the first element, as in a list. `len` and `length` are the error `type-mismatch`: DuckDB counts the
-characters of the JSON text. `list_extract(v, 1)` is the error `type-mismatch` too, with `v[1]` as the hint: DuckDB
+characters of the JSON text. Where the column holds lists, the hint counts its values with `json_each` (2027-01-02):
+`(select count(*) from json_each(needs))` is the number of elements of a list, 1 for a text and 0 for NULL.
+`list_extract(v, 1)` is the error `type-mismatch` too, with `v[1]` as the hint: DuckDB
 takes a character of the JSON text, as `[` of `["x","y"]`.
 
 A null inside such a value is NULL, as it is in a column that does not mix types. In DuckDB, `v.o` of `{"o":null}` is a

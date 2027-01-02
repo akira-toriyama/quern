@@ -539,6 +539,13 @@
     "returns": {"columns": ["n"], "rows": [[1]]}
   },
   {
+    "name": "json-of-a-hugeint-that-duckdb-has-as-a-double",
+    "input": [{"n": 18446744073709551616}, {"n": 1}],
+    "sql": "select to_json(n)::varchar as j, json_type(to_json(n)) as t from stdin",
+    "expect": "differs: D-011",
+    "returns": {"columns": ["j", "t"], "rows": [["18446744073709551616", "DOUBLE"], ["1", "UBIGINT"]]}
+  },
+  {
     "name": "field-of-a-rare-key",
     "input": "parity/inputs/rare-key.json",
     "sql": "select id from stdin where meta.Env = 'prod'",
