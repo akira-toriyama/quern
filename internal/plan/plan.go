@@ -258,13 +258,29 @@ type Limit struct {
 // list of the query in its FROM (Scan.Whole), they are also the items of that
 // list that it reads and that can fail: DuckDB computes such an item for each
 // row of this list, also where an item here reads its value in no row.
+//
+// Lazy says, for each item, that the queries around read it only in sides of
+// their WHERE that DuckDB 2.0.1 tests below this list, where this is the select
+// list of a query in FROM. DuckDB then does not compute the item in the list:
+// such a side has the item in the place of its column, and computes it in the
+// rows in which it needs its value, so not where an `or` or a coalesce has a
+// value without it. Readers are those sides, written for a row of Input. Where
+// such an item fails in a row, the executor computes Readers for the row. If
+// they keep it, it is a NULL in that row: none of them read the item there, or
+// the one that did is a side of an AND whose other side is false or NULL there,
+// which the error does not count in (D-029 in docs/duckdb-differences.md). If
+// they drop it, the row is left out. If they fail, as they do where one of them
+// needs the item, the error of the item counts. Lazy and Readers are nil where
+// no item is such a one.
 type Project struct {
 	Input Node
 	Items []Item
 	Also  []Expr
 	// Wanted is what is asked of a row of Input before it is computed here, or
 	// nil (Node).
-	Wanted Expr
+	Wanted  Expr
+	Lazy    []bool
+	Readers Expr
 }
 
 // Item is one output column of a Project: its name in the result and the

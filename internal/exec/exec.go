@@ -349,31 +349,38 @@ func (r *run) project(n *plan.Project) (rows, error) {
 	out := rows{vals: make([][]value.Value, len(in.vals)), from: in.from}
 	cells := make([]value.Value, len(in.vals)*len(items))
 	unwanted := r.unwanted(n.Wanted, n.Input)
+	lazy := &lazily{unwanted: unwanted, c: c, list: n}
 	var left []int
 	// compute fills in the row of the result for row, and computes what nothing
-	// reads of it (plan.Project.Also).
-	compute := func(row, into []value.Value) error {
+	// reads of it (plan.Project.Also). It reports whether the row is one to leave
+	// out instead: something failed in it, and the row is not wanted.
+	compute := func(row, into []value.Value) (leave bool, err error) {
 		for j, item := range items {
 			v, err := item(row)
 			if err != nil {
-				return err
+				switch lazy.fate(j, err, row) {
+				case errorCounts:
+					return false, err
+				case rowLeftOut:
+					return true, nil
+				}
+				v = value.Null
 			}
 			into[j] = v
 		}
 		for _, eval := range also {
 			if _, err := eval(row); err != nil {
-				return err
+				return unwanted.drops(err, row), err
 			}
 		}
-		return nil
+		return false, nil
 	}
 	for i, row := range in.vals {
 		out.vals[i], cells = cells[:len(items):len(items)], cells[len(items):]
-		if err := compute(row, out.vals[i]); err != nil {
-			if unwanted.drops(err, row) {
-				left = append(left, i)
-				continue
-			}
+		switch leave, err := compute(row, out.vals[i]); {
+		case leave:
+			left = append(left, i)
+		case err != nil:
 			return rows{}, r.inRow(err, in.input(i))
 		}
 	}
