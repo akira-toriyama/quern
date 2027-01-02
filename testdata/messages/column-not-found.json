@@ -587,8 +587,7 @@
       "sql": "select sum(open) as total from stdin",
       "error": {
         "kind": "column-not-found",
-        "message": "the one row of stdin has no key \"open\". It is inside: \"2026-12-16\".open, \"2026-12-17\".open. from stdin, json_each(stdin) has a row for each key of the row, with the key in key and what it holds in value",
-        "hint": "select sum(value.open) as total from stdin, json_each(stdin)"
+        "message": "the one row of stdin has no key \"open\". It is inside: \"2026-12-16\".open, \"2026-12-17\".open. from stdin, json_each(stdin) has a row for each key of the row, with the key in key and what it holds in value"
       }
     },
     {
@@ -604,14 +603,44 @@
     {
       "name": "keys-that-are-data-after-a-dot",
       "input": "packages",
-      "sql": "select name from stdin where deps.version = '1.3.0'",
+      "sql": "select name, deps.version from stdin",
       "error": {
         "kind": "column-not-found",
         "message": "no object in deps has the key \"version\". Its keys are: \"left-pad\", \"tiny-date\". from stdin, json_each(deps) has a row for each key of deps, with the key in key and what it holds in value",
         "candidates": [
           "left-pad"
         ],
-        "hint": "select name from stdin, json_each(deps) where value.version = '1.3.0'"
+        "hint": "select name, key, value.version from stdin, json_each(deps)"
+      }
+    },
+    {
+      "name": "keys-that-are-data-after-a-dot-only-in-where",
+      "input": "packages",
+      "sql": "select name from stdin where deps.version = '1.3.0'",
+      "error": {
+        "kind": "column-not-found",
+        "message": "no object in deps has the key \"version\". Its keys are: \"left-pad\", \"tiny-date\". from stdin, json_each(deps) has a row for each key of deps, with the key in key and what it holds in value",
+        "candidates": [
+          "left-pad"
+        ]
+      }
+    },
+    {
+      "name": "keys-that-are-data-with-a-limit",
+      "input": "packages",
+      "sql": "select name, version from stdin limit 1",
+      "error": {
+        "kind": "column-not-found",
+        "message": "none of the 2 rows of stdin has the key \"version\". It is inside: deps.\"left-pad\".version, deps.\"tiny-date\".version. from stdin, json_each(deps) has a row for each key of deps, with the key in key and what it holds in value"
+      }
+    },
+    {
+      "name": "keys-that-are-data-beside-an-unnest",
+      "input": "releases",
+      "sql": "select name, unnest(tags), version from stdin",
+      "error": {
+        "kind": "column-not-found",
+        "message": "the one row of stdin has no key \"version\". It is inside: deps.\"left-pad\".version, deps.\"tiny-date\".version. from stdin, json_each(deps) has a row for each key of deps, with the key in key and what it holds in value"
       }
     },
     {

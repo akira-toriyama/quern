@@ -128,15 +128,16 @@ func (b *binder) rowName() (string, bool) {
 }
 
 // entriesQuery returns the query with json_each(object) after its table, and
-// value.open in the place of open, the key called name, or "" where the query
-// reads another column that the rows and the objects lack, a name that a lambda
-// or a query inside the query can give, or an alias that a column of json_each
-// would hide. path is the way to name in one of the keys, whose step at is that
-// key. Where name is in the select list, the column key goes in front of it, so
-// that each row says which key it is for, unless the query makes one row of
-// several or ORDER BY counts its columns.
+// value.open in the place of open, the key called name, and value.k in the place
+// of the other keys of the objects that the query reads. The column key goes in
+// front of the first item of the select list that reads value, so that each row
+// says which key it is for, unless ORDER BY counts the columns. It returns ""
+// but for a query whose rows each come from one row of its table (rowByRow), and
+// where the select list does not read value, or the query reads another column
+// that the rows and the objects lack. path is the way to name in one of the
+// keys, whose step at is that key.
 func (b *binder) entriesQuery(name ast.Ident, path []Step, at int, object string) string {
-	if len(b.lists) > 0 || b.derived {
+	if len(b.lists) > 0 || b.derived || !b.rowByRow() {
 		return ""
 	}
 	for _, column := range fn.EachColumns {
@@ -165,12 +166,15 @@ func (b *binder) entriesQuery(name ast.Ident, path []Step, at int, object string
 	for _, step := range path[at+1:] {
 		fault += "." + afterDot(step.Key)
 	}
-	given, inside := givenNames(b.query)
+	// reads are the places that read value now.
+	var reads []diag.Span
 	found := false
 	for _, ref := range r.refs {
 		if i := slices.IndexFunc(ref.Path, func(n ast.Ident) bool { return n.Span == name.Span }); i >= 0 {
 			// The name at fault, with the table and the object in front of it.
-			edits = append(edits, edit{ref.Path[0].Span.Cover(name.Span), fault})
+			span := ref.Path[0].Span.Cover(name.Span)
+			edits = append(edits, edit{span, fault})
+			reads = append(reads, span)
 			found = true
 			continue
 		}
@@ -183,38 +187,33 @@ func (b *binder) entriesQuery(name ast.Ident, path []Step, at int, object string
 		}
 		// A table in front of the name goes, as the key is in value now.
 		span := ref.Path[0].Span.Cover(first.Span)
-		isAlias := len(ref.Path) == 1 && slices.ContainsFunc(b.query.Select, func(item ast.SelectItem) bool {
-			return item.Alias != nil && value.EqualName(item.Alias.Name, first.Name)
-		})
 		outer, _ := find(b.src.Names, first.Name)
 		key, _ := find(inner, first.Name)
+		text := ""
 		switch {
-		case isAlias && slices.ContainsFunc(fn.EachColumns[:], func(c string) bool { return value.EqualName(c, first.Name) }):
-			// The column of json_each would take the name of the alias, as key in
-			// `where key = 'a'` after `name as key`.
-			return ""
-		case isAlias || outer >= 0:
-		case slices.ContainsFunc(given, func(g string) bool {
-			return value.EqualName(g, first.Name) || value.EqualName(g, ref.Path[0].Name)
-		}) || slices.ContainsFunc(inside, func(s diag.Span) bool { return s.Offset <= first.Span.Offset && first.Span.End() <= s.End() }):
-			// The name can be a parameter or a column of the query inside, and
-			// value.open in its place would read another value. So can a name
-			// behind a parameter that has the name of the table: s.closed in
-			// `lambda s: s.closed` after `from stdin as s`.
-			return ""
+		case outer >= 0:
+			continue
 		case first.Name == name.Name && len(ref.Path) == 1:
-			edits = append(edits, edit{span, fault})
+			text = fault
 		case key >= 0:
-			edits = append(edits, edit{span, "value." + textOf(b.sql, first.Span)})
+			text = "value." + textOf(b.sql, first.Span)
 		default:
 			return ""
 		}
+		edits = append(edits, edit{span, text})
+		reads = append(reads, span)
 	}
-	if !found {
+	// Each row of the hint is one key. Where the select list does not read value,
+	// the rows of a row of the input would repeat that row, as name in `select
+	// name from stdin where version = '1'` after two keys of version 1.
+	item := slices.IndexFunc(b.query.Select, func(item ast.SelectItem) bool {
+		return slices.ContainsFunc(reads, func(s diag.Span) bool { return item.Span.Offset <= s.Offset && s.End() <= item.Span.End() })
+	})
+	if !found || item < 0 {
 		return ""
 	}
-	if item := b.selectItemOf(name.Span); item != nil && !b.makesOneRowOfSeveral() && !b.sortsByNumber() {
-		edits = append(edits, edit{diag.Span{Offset: item.Span.Offset}, "key, "})
+	if !b.sortsByNumber() {
+		edits = append(edits, edit{diag.Span{Offset: b.query.Select[item].Span.Offset}, "key, "})
 	}
 	// The last one first, so that the places of the others stay right. Of two at
 	// one place, the one with a length goes first, as it is behind the other.
@@ -234,28 +233,44 @@ func (b *binder) entriesQuery(name ast.Ident, path []Step, at int, object string
 	return sql
 }
 
-// selectItemOf returns the item of the select list that has the part of the
-// query at span, or nil.
-func (b *binder) selectItemOf(span diag.Span) *ast.SelectItem {
-	for i, item := range b.query.Select {
-		if item.Span.Offset <= span.Offset && span.End() <= item.Span.End() {
-			return &b.query.Select[i]
-		}
+// rowByRow reports whether each row of the query comes from one row of its
+// table, and the query gives no name of its own: the queries whose meaning the
+// hint of entriesQuery keeps. json_each makes a row of each key, and an
+// aggregate, GROUP BY, HAVING, DISTINCT, LIMIT, OFFSET or an unnest in the
+// select list would count, merge or cut those rows as if they were the rows of
+// the input: sum(n) would add n of a row once for each of its keys. An alias of
+// the select list, a lambda, a list comprehension or a query inside gives a name
+// that a column of json_each could hide, or that value.open in its place could
+// take.
+func (b *binder) rowByRow() bool {
+	q := b.query
+	if q.Distinct || len(q.GroupBy) > 0 || q.GroupByAll || q.Having != nil || q.Limit != nil || q.Offset != nil {
+		return false
 	}
-	return nil
+	exprs := []ast.Expr{q.Where}
+	for _, item := range q.Select {
+		if item.Alias != nil {
+			return false
+		}
+		exprs = append(exprs, item.Expr)
+	}
+	for _, o := range q.OrderBy {
+		exprs = append(exprs, o.Expr)
+	}
+	return !slices.ContainsFunc(exprs, func(e ast.Expr) bool {
+		return aggregates(e, b.funcs) || hasUnnest(e) || givesNames(e)
+	})
 }
 
-// makesOneRowOfSeveral reports whether the query groups its rows, aggregates
-// them, or leaves out the rows that repeat, or has a column called key already:
-// the column key does not go in front of an item there.
-func (b *binder) makesOneRowOfSeveral() bool {
-	q := b.query
-	if q.Distinct || len(q.GroupBy) > 0 || q.GroupByAll || q.Having != nil {
+// givesNames reports whether e has a lambda, a list comprehension or a query
+// inside it, which give names to their parameters and to the columns of their
+// tables.
+func givesNames(e ast.Expr) bool {
+	switch e.(type) {
+	case *ast.Lambda, *ast.Comprehension, *ast.Subquery:
 		return true
 	}
-	return slices.ContainsFunc(q.Select, func(item ast.SelectItem) bool {
-		return aggregates(item.Expr, b.funcs) || item.Alias != nil && value.EqualName(item.Alias.Name, fn.EachColumns[0])
-	})
+	return slices.ContainsFunc(children(e), givesNames)
 }
 
 // sortsByNumber reports whether ORDER BY names a column of the result by its
@@ -269,44 +284,4 @@ func (b *binder) sortsByNumber() bool {
 		_, ok := constant(o.Expr)
 		return ok
 	})
-}
-
-// givenNames returns the names that the lambdas and the list comprehensions of
-// q give to their parameters, and the places of its queries inside an
-// expression, whose tables give names too.
-func givenNames(q *ast.Query) (names []string, inside []diag.Span) {
-	var walk func(e ast.Expr)
-	walk = func(e ast.Expr) {
-		switch e := e.(type) {
-		case nil:
-			return
-		case *ast.Subquery:
-			inside = append(inside, e.Span)
-			return
-		case *ast.Lambda:
-			for _, p := range e.Params {
-				names = append(names, p.Name)
-			}
-		case *ast.Comprehension:
-			for _, p := range e.Params {
-				names = append(names, p.Name)
-			}
-		}
-		for _, child := range children(e) {
-			walk(child)
-		}
-	}
-	for _, u := range q.Unnests {
-		walk(u.List)
-	}
-	for _, item := range q.Select {
-		walk(item.Expr)
-	}
-	for _, o := range q.OrderBy {
-		walk(o.Expr)
-	}
-	for _, e := range append(slices.Clone(q.GroupBy), q.Where, q.Having, q.Limit, q.Offset) {
-		walk(e)
-	}
-	return names, inside
 }
