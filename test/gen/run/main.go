@@ -1,5 +1,37 @@
 // Command run makes queries with package gen and checks them on quern and on
 // DuckDB, or checks the queries of a list. The package says what the numbers mean.
+//
+// Of a list, -classes prints a line for each query instead of the report, in the
+// order of the list: its number, its name if it has one, and its class, with the
+// listed difference by which only one of the two stopped to convert or by which
+// DuckDB refused it, and the first line of what is wrong, or else the kind of
+// quern's error:
+//
+//	query 0: same
+//	query 1 (no time): stops in quern alone, quern's error conversion
+//	query 2: listed difference D-009, quern's error conversion
+//
+// A line holds no time and no path, so the lines of two builds of quern differ
+// only at the queries whose class changed, and diff shows them. To count the
+// queries that a change moves to stops in quern alone, run the list on main and on
+// the branch:
+//
+//	go run ./test/gen/run -queries list.json -classes > main.txt
+//	go run ./test/gen/run -queries list.json -classes > branch.txt
+//	diff main.txt branch.txt | grep -c '^> .*: stops in quern alone'
+//
+// -explain prints the same lines, and after a tab on each the condition of each
+// FILTER in DuckDB's plan of the query: the Expression of EXPLAIN (FORMAT JSON), from
+// the top of the plan down. DuckDB plans the SQL for DuckDB, over the input of the
+// query and in the zone of -zone. Its optimizer has rewritten the condition by
+// then, so the line shows, for one, whether DuckDB took a term that both sides of
+// an OR have out of the OR. Of `where (a = 1 and b = 2) or (a = 1 and c = 3)` it
+// prints
+//
+//	query 3: same	((a = 1) AND ((b = 2) OR (c = 3)))
+//
+// A plan without a FILTER adds nothing to the line, and a query that DuckDB
+// refuses to plan adds "no plan: " and the first line of DuckDB's error.
 package main
 
 import (
@@ -67,6 +99,9 @@ type options struct {
 	show printing
 	// list is the path of the list of queries, or "".
 	list string
+	// classes asks for a line for each query of the list instead of the report,
+	// and explain for the same lines with the conditions of DuckDB's plans.
+	classes, explain bool
 }
 
 // parse reads the flags. If they do not go together, it says why and returns
@@ -83,6 +118,8 @@ func parse(args []string, stderr io.Writer) (options, bool) {
 	flags.StringVar(&o.plan.Zone, "zone", oracle.Zone, "the time zone of the cases or of the queries of a list, such as UTC or America/New_York")
 	flags.Var(&o.show, "print", "print the cases and run nothing; -print=sql prints the SQL of each case on a line of its own")
 	flags.StringVar(&o.list, "queries", "", "check the queries of this list instead of making cases")
+	flags.BoolVar(&o.classes, "classes", false, "of a list: print a line for each query with its class instead of the report, so that diff compares the lines of two builds")
+	flags.BoolVar(&o.explain, "explain", false, "of a list: print the lines of -classes, each with the condition of each FILTER in DuckDB's plan of the query after a tab")
 	flags.BoolVar(&o.plan.Rules, "rules", false, "print each case at which only DuckDB or only quern stops to convert and that a listed difference lets stop, and each that DuckDB refuses as one lets it, with the rule that counted it (a name in the comment of listedStop or of listedRefusal in test/gen/case.go), and count them by the rule")
 	if err := flags.Parse(args); err != nil {
 		return o, false
@@ -97,17 +134,29 @@ func parse(args []string, stderr io.Writer) (options, bool) {
 		return o, false
 	}
 
+	lines := o.classes || o.explain
+	if lines && o.list == "" {
+		fmt.Fprintln(stderr, "run: -classes and -explain print a line for each query of a list, so they go with -queries")
+		return o, false
+	}
 	if o.list != "" {
-		var made []string
+		var made, reported []string
 		stops := false
 		flags.Visit(func(f *flag.Flag) {
-			if slices.Contains([]string{"seed", "from", "n", "print", "rules"}, f.Name) {
+			switch {
+			case slices.Contains([]string{"seed", "from", "n", "print", "rules"}, f.Name):
 				made = append(made, "-"+f.Name)
+			case lines && (f.Name == "shrink" || f.Name == "stops"):
+				reported = append(reported, "-"+f.Name)
 			}
 			stops = stops || f.Name == "stops"
 		})
 		if len(made) > 0 {
 			fmt.Fprintf(stderr, "run: -queries checks a list and makes no cases, so %v has nothing to do\n", made)
+			return o, false
+		}
+		if len(reported) > 0 {
+			fmt.Fprintf(stderr, "run: -classes and -explain print a line for each query and no report, so %v has nothing to do\n", reported)
 			return o, false
 		}
 		if !stops {
@@ -148,6 +197,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
+	}
+	if o.classes || o.explain {
+		failed, err := writeLines(ctx, db, engine, queries, plan.Zone, o.explain, stdout)
+		switch {
+		case err != nil:
+			fmt.Fprintln(stderr, err)
+			return 2
+		case failed:
+			return 1
+		}
+		return 0
 	}
 	var report *gen.Report
 	if list != "" {
