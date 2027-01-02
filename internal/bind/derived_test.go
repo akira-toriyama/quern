@@ -382,7 +382,7 @@ func TestDerived_DuplicateColumn(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", sql, err)
 		}
-		bound, _, err := Bind(q, board, fn.Builtins())
+		bound, _, err := Bind(q, folding(board), fn.Builtins())
 		if err != nil {
 			t.Fatalf("%s: %v", sql, err)
 		}

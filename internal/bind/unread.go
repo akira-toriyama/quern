@@ -4,7 +4,6 @@ import (
 	"slices"
 
 	"github.com/akira-toriyama/quern/internal/plan"
-	"github.com/akira-toriyama/quern/internal/value"
 )
 
 // This file takes out of the plan of a query that is the table of another one
@@ -231,8 +230,7 @@ func (lv *level) listed(list *plan.Project) (out, sure []bool) {
 // condition, with the other side where the side decides
 // (ConjunctionSimplificationRule, which the executor follows: reduce there), so
 // only the executor knows what e reads in the end. A side that is NULL or that
-// fails stays, and the binder knows that of a constant under conversions
-// (converted, withoutValue).
+// has no value stays, and the binder knows which side that is (Source.Folded).
 func (b *binder) mayTakeOut(e plan.Expr) bool {
 	found := false
 	var see func(x plan.Expr) plan.Expr
@@ -252,15 +250,14 @@ func (b *binder) mayTakeOut(e plan.Expr) bool {
 }
 
 // mayDecide reports whether side, a side of an AND or an OR, is one that DuckDB
-// may take out of it (mayTakeOut): it reads no column, and the binder does not
-// know that it is NULL or that it fails.
+// may take out of it (mayTakeOut): it reads no column, and has a value that is
+// not NULL (Source.Folded).
 func (b *binder) mayDecide(side plan.Expr) bool {
-	zone := &value.Zone{Loc: b.src.Zone}
-	if !foldable(side) || withoutValue(side, zone) {
+	if !foldable(side) {
 		return false
 	}
-	v, known, ok := converted(side, zone)
-	return !known || !ok || !v.IsNull()
+	k, ok := b.src.Folded(side).(*plan.Const)
+	return ok && !k.Value.IsNull()
 }
 
 // unreadQuery returns the query inside an expression s as DuckDB 2.0.1 runs it

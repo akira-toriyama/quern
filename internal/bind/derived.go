@@ -422,7 +422,7 @@ func (b *binder) derive(in *level, with *ast.With, src Source) error {
 	for i, column := range renamed {
 		cols[i].Name = column.Name
 	}
-	b.src = Source{Name: name, Columns: cols, Open: in.open, Zone: src.Zone}
+	b.src = Source{Name: name, Columns: cols, Open: in.open, Zone: src.Zone, Folded: src.Folded}
 	b.derived = true
 	b.table, b.from = name, shown
 	b.tables, b.hidden = tableNames(from, name)

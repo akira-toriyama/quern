@@ -1219,9 +1219,9 @@ func (c compiler) reduced(e plan.Expr) (evaluator, error) {
 //     Not in an OR with a part that reads no column and has no value, as a
 //     function of constants that fails: DuckDB leaves such a side above the
 //     select list of a query in FROM, and computes there each item that the
-//     side reads, in each row. quern has those items in the side, and computes
-//     the NOT whole, with those that it reads (bind's canFail has what is left
-//     of that).
+//     side reads, in each row. So does quern (bind's withoutValue, which asks
+//     folded), and where it has such an item in the side still, it computes the
+//     NOT whole, with those that it reads.
 func (c compiler) condition(e plan.Expr) (evaluator, error) { return c.part(c.reduce(e), split) }
 
 // place is where a part of a condition stands. It decides whether an IN stops at

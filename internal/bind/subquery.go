@@ -53,7 +53,7 @@ func (b *binder) subquery(e *ast.Subquery) (plan.Expr, error) {
 	q := e.Query
 	inner := &binder{
 		query: q, sql: b.sql, funcs: b.funcs, outer: b,
-		src:  Source{Zone: b.src.Zone},
+		src:  Source{Zone: b.src.Zone, Folded: b.src.Folded},
 		scan: &plan.Scan{},
 	}
 	root, err := inner.bind(q)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/diag"
+	"github.com/akira-toriyama/quern/internal/exec"
 	"github.com/akira-toriyama/quern/internal/fn"
 	"github.com/akira-toriyama/quern/internal/parse"
 	"github.com/akira-toriyama/quern/internal/plan"
@@ -72,13 +73,21 @@ func bindSQL(t *testing.T, sql string, src Source) (*plan.Query, []diag.Warning,
 }
 
 // asInput returns src with the mark that package load puts on the type of each
-// place of the input, also inside a list or an object (value.Type.Inferred).
+// place of the input, also inside a list or an object (value.Type.Inferred), and
+// with the Folded that quern gives Bind (folding).
 func asInput(src Source) Source {
 	cols := make([]value.Field, len(src.Columns))
 	for i, c := range src.Columns {
 		cols[i] = value.Field{Name: c.Name, Type: inferredType(c.Type)}
 	}
 	src.Columns = cols
+	return folding(src)
+}
+
+// folding returns src with the Folded that quern gives Bind: the executor's, in
+// the time zone of src.
+func folding(src Source) Source {
+	src.Folded = func(e plan.Expr) plan.Expr { return exec.Folded(e, src.Zone) }
 	return src
 }
 
@@ -898,7 +907,7 @@ func TestDuplicateColumn(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%s: %v", sql, err)
 				}
-				bound, _, err := Bind(q, src, fn.Builtins())
+				bound, _, err := Bind(q, folding(src), fn.Builtins())
 				if err != nil {
 					t.Fatalf("%s: %v", sql, err)
 				}
@@ -915,7 +924,7 @@ func TestDuplicateColumn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bound, _, err := Bind(q, src, fn.Builtins())
+	bound, _, err := Bind(q, folding(src), fn.Builtins())
 	if err != nil {
 		t.Fatal(err)
 	}
