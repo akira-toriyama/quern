@@ -1,0 +1,1091 @@
+distinct-on-keeps-the-first-row-of-order-by [same]
+  SQL    select distinct on (wf) wf, id from stdin order by wf, ts desc, id
+  DuckDB [{"wf": "build", "id": 2}, {"wf": "lint", "id": 4}, {"wf": null, "id": 5}]
+
+distinct-on-rows-of-equal-rank-keep-the-first-of-the-input [same]
+  SQL    select distinct on (wf) wf, id from stdin order by wf, ts desc
+  DuckDB [{"wf": "build", "id": 2}, {"wf": "lint", "id": 4}, {"wf": null, "id": 5}]
+
+distinct-on-last-key-descending [same]
+  SQL    select distinct on (wf) wf, id from stdin order by wf, ts desc, id desc
+  DuckDB [{"wf": "build", "id": 6}, {"wf": "lint", "id": 4}, {"wf": null, "id": 5}]
+
+distinct-on-ascending [same]
+  SQL    select distinct on (wf) wf, id from stdin order by wf, ts
+  DuckDB [{"wf": "build", "id": 1}, {"wf": "lint", "id": 3}, {"wf": null, "id": 5}]
+
+distinct-on-null-sorts-last-so-it-does-not-stay [same]
+  SQL    select distinct on (wf) wf, id, ts from stdin order by wf, ts desc
+  DuckDB [{"wf": "build", "id": 2, "ts": "2026-12-02 19:00:00+09"}, {"wf": "lint", "id": 4, "ts": "2026-12-03 18:00:00+09"}, {"wf": null, "id": 5, "ts": "2026-12-02 18:00:00+09"}]
+
+distinct-on-nulls-first-keeps-the-null [same]
+  SQL    select distinct on (wf) wf, id from stdin order by wf, ts nulls first
+  DuckDB [{"wf": "build", "id": 1}, {"wf": "lint", "id": 3}, {"wf": null, "id": 7}]
+
+distinct-on-nulls-first-on-the-key [same]
+  SQL    select distinct on (wf) wf, id from stdin order by wf nulls first, ts desc nulls first, id
+  DuckDB [{"wf": null, "id": 7}, {"wf": "build", "id": 2}, {"wf": "lint", "id": 4}]
+
+distinct-on-key-descending-keeps-null-last [same]
+  SQL    select distinct on (wf) wf, id from stdin order by wf desc, id
+  DuckDB [{"wf": "lint", "id": 3}, {"wf": "build", "id": 1}, {"wf": null, "id": 5}]
+
+distinct-on-two-keys [same]
+  SQL    select distinct on (wf, branch) wf, branch, id from stdin order by wf, branch, ts desc
+  DuckDB [{"wf": "build", "branch": "dev", "id": 6}, {"wf": "build", "branch": "main", "id": 2}, {"wf": "lint", "branch": "dev", "id": 4}, {"wf": "lint", "branch": "main", "id": 3}, {"wf": null, "branch": "dev", "id": 5}, {"wf": null, "branch": "main", "id": 7}]
+
+distinct-on-without-order-by-keeps-the-first-of-the-input [order]
+  SQL    select distinct on (wf) wf, id from stdin
+  DuckDB [{"wf": "lint", "id": 3}, {"wf": null, "id": 5}, {"wf": "build", "id": 1}]
+
+distinct-on-key-outside-the-select-list [order]
+  SQL    select distinct on (wf) id from stdin
+  DuckDB [{"id": 3}, {"id": 5}, {"id": 1}]
+
+distinct-on-star [same]
+  SQL    select distinct on (wf) * from stdin order by wf, id
+  DuckDB [{"id": 1, "wf": "build", "branch": "main", "status": "ok", "ts": "2026-12-01 19:00:00+09", "n": 3, "tags": ["a", "b"]}, {"id": 3, "wf": "lint", "branch": "main", "status": "ok", "ts": "2026-12-01 20:00:00+09", "n": null, "tags": ["a"]}, {"id": 5, "wf": null, "branch": "dev", "status": "fail", "ts": "2026-12-02 18:00:00+09", "n": 1, "tags": ["c"]}]
+
+distinct-on-order-by-another-column-than-the-key [same]
+  SQL    select distinct on (wf) wf, id from stdin order by id desc
+  DuckDB [{"wf": null, "id": 7}, {"wf": "build", "id": 6}, {"wf": "lint", "id": 4}]
+
+distinct-on-order-by-starts-with-another-column [same]
+  SQL    select distinct on (wf) wf, id from stdin order by ts desc, id
+  DuckDB [{"wf": "lint", "id": 4}, {"wf": "build", "id": 2}, {"wf": null, "id": 5}]
+
+distinct-on-order-by-the-keys-in-another-order [same]
+  SQL    select distinct on (wf, branch) wf, branch, id from stdin order by branch, wf, id desc
+  DuckDB [{"wf": "build", "branch": "dev", "id": 6}, {"wf": "lint", "branch": "dev", "id": 4}, {"wf": null, "branch": "dev", "id": 5}, {"wf": "build", "branch": "main", "id": 2}, {"wf": "lint", "branch": "main", "id": 3}, {"wf": null, "branch": "main", "id": 7}]
+
+distinct-on-order-by-all [same]
+  SQL    select distinct on (wf) wf, id from stdin order by all
+  DuckDB [{"wf": "build", "id": 1}, {"wf": "lint", "id": 3}, {"wf": null, "id": 5}]
+
+distinct-on-order-by-numbers [same]
+  SQL    select distinct on (wf) wf, id from stdin order by 1, 2 desc
+  DuckDB [{"wf": "build", "id": 6}, {"wf": "lint", "id": 4}, {"wf": null, "id": 7}]
+
+distinct-on-a-condition [same]
+  SQL    select distinct on (status = 'ok') status, id from stdin order by status = 'ok', id
+  DuckDB [{"status": "fail", "id": 2}, {"status": "ok", "id": 1}]
+
+distinct-on-the-number-of-an-item [same]
+  SQL    select distinct on (1) wf, id from stdin order by 1, id
+  DuckDB [{"wf": "build", "id": 1}, {"wf": "lint", "id": 3}, {"wf": null, "id": 5}]
+
+distinct-on-the-number-of-the-second-item [same]
+  SQL    select distinct on (2) id, wf from stdin order by wf, id
+  DuckDB [{"id": 1, "wf": "build"}, {"id": 3, "wf": "lint"}, {"id": 5, "wf": null}]
+
+distinct-on-an-alias [same]
+  SQL    select distinct on (w) wf as w, id from stdin order by w, id
+  DuckDB [{"w": "build", "id": 1}, {"w": "lint", "id": 3}, {"w": null, "id": 5}]
+
+distinct-on-a-function [same]
+  SQL    select distinct on (upper(wf)) wf, id from stdin order by upper(wf), id
+  DuckDB [{"wf": "build", "id": 1}, {"wf": "lint", "id": 3}, {"wf": null, "id": 5}]
+
+distinct-on-a-column-with-its-table [same]
+  SQL    select distinct on (s.wf) wf, id from stdin as s order by wf, id
+  DuckDB [{"wf": "build", "id": 1}, {"wf": "lint", "id": 3}, {"wf": null, "id": 5}]
+
+distinct-on-a-list [same]
+  SQL    select distinct on (tags) id from stdin order by id
+  DuckDB [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}, {"id": 5}, {"id": 6}]
+
+distinct-on-an-element [same]
+  SQL    select distinct on (tags[1]) id from stdin order by id
+  DuckDB [{"id": 1}, {"id": 2}, {"id": 5}, {"id": 6}]
+
+distinct-on-the-same-key-twice [same]
+  SQL    select distinct on (wf, wf) wf, id from stdin order by wf, id
+  DuckDB [{"wf": "build", "id": 1}, {"wf": "lint", "id": 3}, {"wf": null, "id": 5}]
+
+distinct-on-every-column [same]
+  SQL    select distinct on (*) id from stdin order by id
+  DuckDB [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}, {"id": 5}, {"id": 6}, {"id": 7}]
+
+distinct-on-comma-after-the-last-key [same]
+  SQL    select distinct on (wf,) wf, id from stdin order by wf, id
+  DuckDB [{"wf": "build", "id": 1}, {"wf": "lint", "id": 3}, {"wf": null, "id": 5}]
+
+distinct-on-unknown-column [error column-not-found]
+  SQL    select distinct on (nope) id from stdin
+  DuckDB Binder Error: Referenced column "nope" not found in FROM clause!
+
+distinct-on-no-key [error sql-syntax]
+  SQL    select distinct on () id from stdin
+  DuckDB Parser Error: syntax error at or near ")"
+
+distinct-on-without-parentheses [error sql-syntax]
+  SQL    select distinct on wf, id from stdin
+  DuckDB Parser Error: syntax error at or near "wf"
+
+distinct-on-comma-after-the-keys [error sql-syntax]
+  SQL    select distinct on (wf), id from stdin
+  DuckDB Parser Error: syntax error at or near ","
+
+distinct-on-and-distinct [error sql-syntax]
+  SQL    select distinct on (wf) distinct id from stdin
+  DuckDB Parser Error: syntax error at or near "distinct"
+
+distinct-on-without-select-list [error sql-syntax]
+  SQL    select distinct on (wf) from stdin
+  DuckDB Parser Error: SELECT clause without selection list
+
+distinct-on-number-zero [error column-not-found]
+  SQL    select distinct on (0) wf, id from stdin
+  DuckDB Binder Error: ORDER term out of range - should be between 1 and 2
+
+distinct-on-number-past-the-select-list [error column-not-found]
+  SQL    select distinct on (3) wf, id from stdin
+  DuckDB Binder Error: ORDER term out of range - should be between 1 and 2
+
+distinct-on-a-text-does-nothing [error sql-syntax]
+  SQL    select distinct on ('x') wf, id from stdin
+  DuckDB Binder Error: DISTINCT ON non-integer literal has no effect.
+
+distinct-on-null-does-nothing [error sql-syntax]
+  SQL    select distinct on (null) wf, id from stdin
+  DuckDB Binder Error: DISTINCT ON non-integer literal has no effect.
+
+distinct-on-with-an-aggregate-and-no-group-by [error sql-syntax]
+  SQL    select distinct on (wf) wf, count(*) as c from stdin
+  DuckDB Binder Error: column "wf" must appear in the GROUP BY clause or must be part of an aggregate function.
+
+distinct-on-after-where [same]
+  SQL    select distinct on (wf) wf, id from stdin where status = 'ok' order by wf, id
+  DuckDB [{"wf": "build", "id": 1}, {"wf": "lint", "id": 3}, {"wf": null, "id": 7}]
+
+distinct-on-before-limit [same]
+  SQL    select distinct on (wf) wf, id from stdin order by wf, id limit 2
+  DuckDB [{"wf": "build", "id": 1}, {"wf": "lint", "id": 3}]
+
+distinct-on-before-offset [same]
+  SQL    select distinct on (wf) wf, id from stdin order by wf, ts desc, id limit 1 offset 1
+  DuckDB [{"wf": "lint", "id": 4}]
+
+distinct-on-limit-zero [same]
+  SQL    select distinct on (wf) wf, id from stdin order by wf, id limit 0
+  DuckDB []
+
+distinct-on-over-groups [same]
+  SQL    select distinct on (branch) branch, wf, count(*) as c from stdin group by branch, wf order by branch, c desc, wf
+  DuckDB [{"branch": "dev", "wf": "build", "c": 1}, {"branch": "main", "wf": "build", "c": 2}]
+
+distinct-on-after-unnest-of-the-select-list [same]
+  SQL    select distinct on (wf) wf, unnest(tags) as t from stdin order by wf, t desc
+  DuckDB [{"wf": "build", "t": "b"}, {"wf": "lint", "t": "a"}, {"wf": null, "t": "c"}]
+
+distinct-on-an-unnest-of-the-select-list [same]
+  SQL    select distinct on (t) unnest(tags) as t, id from stdin order by t, id desc
+  DuckDB [{"t": "a", "id": 7}, {"t": "b", "id": 6}, {"t": "c", "id": 5}]
+
+distinct-on-after-unnest-of-from [same]
+  SQL    select distinct on (t) t, id from stdin, unnest(tags) as u(t) order by t, id desc
+  DuckDB [{"t": "a", "id": 7}, {"t": "b", "id": 6}, {"t": "c", "id": 5}]
+
+distinct-on-in-a-query-of-from [same]
+  SQL    select wf, id from (select distinct on (wf) wf, id from stdin order by wf, id desc) where id > 4 order by id
+  DuckDB [{"wf": "build", "id": 6}, {"wf": null, "id": 7}]
+
+distinct-on-in-a-query-of-with [same]
+  SQL    with last as (select distinct on (wf) wf, id, status from stdin order by wf, ts desc, id) select status, count(*) as c from last group by status order by status
+  DuckDB [{"status": "fail", "c": 2}, {"status": "ok", "c": 1}]
+
+distinct-on-one-row [same]
+  SQL    select distinct on (wf) wf, id from stdin order by wf
+  DuckDB [{"wf": "build", "id": 1}]
+
+row-number-for-each-group [same]
+  SQL    select id, row_number() over (partition by wf order by ts desc, id) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 3}, {"id": 2, "rn": 1}, {"id": 3, "rn": 2}, {"id": 4, "rn": 1}, {"id": 5, "rn": 1}, {"id": 6, "rn": 2}, {"id": 7, "rn": 2}]
+
+row-number-rows-of-equal-rank-keep-the-order-of-the-input [same]
+  SQL    select id, row_number() over (partition by wf order by ts desc) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 3}, {"id": 2, "rn": 1}, {"id": 3, "rn": 2}, {"id": 4, "rn": 1}, {"id": 5, "rn": 1}, {"id": 6, "rn": 2}, {"id": 7, "rn": 2}]
+
+row-number-over-all-rows-in-the-order-of-the-input [same]
+  SQL    select id, row_number() over () as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 2, "rn": 2}, {"id": 3, "rn": 3}, {"id": 4, "rn": 4}, {"id": 5, "rn": 5}, {"id": 6, "rn": 6}, {"id": 7, "rn": 7}]
+
+row-number-partition-alone-in-the-order-of-the-input [same]
+  SQL    select id, row_number() over (partition by wf) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 2, "rn": 2}, {"id": 3, "rn": 1}, {"id": 4, "rn": 2}, {"id": 5, "rn": 1}, {"id": 6, "rn": 3}, {"id": 7, "rn": 2}]
+
+row-number-order-alone [same]
+  SQL    select id, row_number() over (order by n, id) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 3}, {"id": 2, "rn": 4}, {"id": 3, "rn": 7}, {"id": 4, "rn": 5}, {"id": 5, "rn": 1}, {"id": 6, "rn": 6}, {"id": 7, "rn": 2}]
+
+row-number-descending-keeps-null-last [same]
+  SQL    select id, row_number() over (order by n desc, id) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 4}, {"id": 2, "rn": 1}, {"id": 3, "rn": 7}, {"id": 4, "rn": 2}, {"id": 5, "rn": 6}, {"id": 6, "rn": 3}, {"id": 7, "rn": 5}]
+
+row-number-nulls-first [same]
+  SQL    select id, row_number() over (order by n nulls first, id) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 4}, {"id": 2, "rn": 5}, {"id": 3, "rn": 1}, {"id": 4, "rn": 6}, {"id": 5, "rn": 2}, {"id": 6, "rn": 7}, {"id": 7, "rn": 3}]
+
+row-number-descending-nulls-first [same]
+  SQL    select id, row_number() over (partition by wf order by ts desc nulls first, id) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 3}, {"id": 2, "rn": 1}, {"id": 3, "rn": 2}, {"id": 4, "rn": 1}, {"id": 5, "rn": 2}, {"id": 6, "rn": 2}, {"id": 7, "rn": 1}]
+
+row-number-two-keys-of-partition [same]
+  SQL    select id, row_number() over (partition by wf, branch order by id desc) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 2}, {"id": 2, "rn": 1}, {"id": 3, "rn": 1}, {"id": 4, "rn": 1}, {"id": 5, "rn": 1}, {"id": 6, "rn": 1}, {"id": 7, "rn": 1}]
+
+row-number-partition-by-a-condition [same]
+  SQL    select id, row_number() over (partition by status = 'ok' order by id) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 2, "rn": 1}, {"id": 3, "rn": 2}, {"id": 4, "rn": 3}, {"id": 5, "rn": 2}, {"id": 6, "rn": 4}, {"id": 7, "rn": 5}]
+
+row-number-partition-by-a-function [same]
+  SQL    select id, row_number() over (partition by upper(wf) order by id) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 2, "rn": 2}, {"id": 3, "rn": 1}, {"id": 4, "rn": 2}, {"id": 5, "rn": 1}, {"id": 6, "rn": 3}, {"id": 7, "rn": 2}]
+
+row-number-order-by-a-function [same]
+  SQL    select id, row_number() over (order by len(tags) desc, id) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 2, "rn": 6}, {"id": 3, "rn": 2}, {"id": 4, "rn": 7}, {"id": 5, "rn": 3}, {"id": 6, "rn": 4}, {"id": 7, "rn": 5}]
+
+row-number-partition-by-a-list [same]
+  SQL    select id, row_number() over (partition by tags order by id) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 2, "rn": 1}, {"id": 3, "rn": 1}, {"id": 4, "rn": 1}, {"id": 5, "rn": 1}, {"id": 6, "rn": 1}, {"id": 7, "rn": 2}]
+
+row-number-order-by-a-list [same]
+  SQL    select id, row_number() over (order by tags, id) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 4}, {"id": 2, "rn": 1}, {"id": 3, "rn": 2}, {"id": 4, "rn": 7}, {"id": 5, "rn": 6}, {"id": 6, "rn": 5}, {"id": 7, "rn": 3}]
+
+row-number-partition-by-an-element [same]
+  SQL    select id, row_number() over (partition by tags[1] order by id) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 2, "rn": 1}, {"id": 3, "rn": 2}, {"id": 4, "rn": 2}, {"id": 5, "rn": 1}, {"id": 6, "rn": 1}, {"id": 7, "rn": 3}]
+
+row-number-two-windows [same]
+  SQL    select id, row_number() over (order by id desc) as a, row_number() over (partition by wf order by id desc) as b from stdin order by id
+  DuckDB [{"id": 1, "a": 7, "b": 3}, {"id": 2, "a": 6, "b": 2}, {"id": 3, "a": 5, "b": 2}, {"id": 4, "a": 4, "b": 1}, {"id": 5, "a": 3, "b": 2}, {"id": 6, "a": 2, "b": 1}, {"id": 7, "a": 1, "b": 1}]
+
+row-number-the-same-window-twice [same]
+  SQL    select id, row_number() over (partition by wf order by ts desc, id) as a, row_number() over (partition by wf order by ts desc, id) as b from stdin order by id
+  DuckDB [{"id": 1, "a": 3, "b": 3}, {"id": 2, "a": 1, "b": 1}, {"id": 3, "a": 2, "b": 2}, {"id": 4, "a": 1, "b": 1}, {"id": 5, "a": 1, "b": 1}, {"id": 6, "a": 2, "b": 2}, {"id": 7, "a": 2, "b": 2}]
+
+row-number-a-number-in-order-by-is-a-constant [same]
+  SQL    select n, row_number() over (order by 1) as rn from stdin order by rn
+  DuckDB [{"n": 3, "rn": 1}, {"n": 5, "rn": 2}, {"n": null, "rn": 3}, {"n": 5, "rn": 4}, {"n": 1, "rn": 5}, {"n": 5, "rn": 6}, {"n": 2, "rn": 7}]
+
+row-number-a-text-in-order-by-is-a-constant [same]
+  SQL    select id, row_number() over (order by 'x') as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 2, "rn": 2}, {"id": 3, "rn": 3}, {"id": 4, "rn": 4}, {"id": 5, "rn": 5}, {"id": 6, "rn": 6}, {"id": 7, "rn": 7}]
+
+row-number-a-constant-in-partition-by [same]
+  SQL    select id, row_number() over (partition by 1 order by id desc) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 7}, {"id": 2, "rn": 6}, {"id": 3, "rn": 5}, {"id": 4, "rn": 4}, {"id": 5, "rn": 3}, {"id": 6, "rn": 2}, {"id": 7, "rn": 1}]
+
+row-number-comma-after-the-last-key [same]
+  SQL    select id, row_number() over (partition by wf, order by id,) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 2, "rn": 2}, {"id": 3, "rn": 1}, {"id": 4, "rn": 2}, {"id": 5, "rn": 1}, {"id": 6, "rn": 3}, {"id": 7, "rn": 2}]
+
+row-number-column-with-its-table [same]
+  SQL    select s.id, row_number() over (partition by s.wf order by s.id) as rn from stdin as s order by s.id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 2, "rn": 2}, {"id": 3, "rn": 1}, {"id": 4, "rn": 2}, {"id": 5, "rn": 1}, {"id": 6, "rn": 3}, {"id": 7, "rn": 2}]
+
+row-number-one-row [same]
+  SQL    select id, row_number() over (partition by wf order by n) as rn from stdin
+  DuckDB [{"id": 1, "rn": 1}]
+
+row-number-no-rows [same]
+  SQL    select row_number() over () as rn from stdin
+  DuckDB []
+
+row-number-without-order-by-keeps-the-order-of-the-input [order]
+  SQL    select id, row_number() over (partition by wf order by ts desc, id) as rn from stdin
+  DuckDB [{"id": 2, "rn": 1}, {"id": 6, "rn": 2}, {"id": 1, "rn": 3}, {"id": 4, "rn": 1}, {"id": 3, "rn": 2}, {"id": 5, "rn": 1}, {"id": 7, "rn": 2}]
+
+row-number-sorted-the-other-way-keeps-the-order-of-the-input [order]
+  SQL    select id, row_number() over (order by id desc) as rn from stdin
+  DuckDB [{"id": 7, "rn": 1}, {"id": 6, "rn": 2}, {"id": 5, "rn": 3}, {"id": 4, "rn": 4}, {"id": 3, "rn": 5}, {"id": 2, "rn": 6}, {"id": 1, "rn": 7}]
+
+row-number-name-without-alias [same]
+  SQL    select id, row_number() over (partition by wf order by ts desc) from stdin order by id
+  DuckDB [{"id": 1, "row_number() OVER (PARTITION BY wf ORDER BY ts DESC)": 3}, {"id": 2, "row_number() OVER (PARTITION BY wf ORDER BY ts DESC)": 1}, {"id": 3, "row_number() OVER (PARTITION BY wf ORDER BY ts DESC)": 2}, {"id": 4, "row_number() OVER (PARTITION BY wf ORDER BY ts DESC)": 1}, {"id": 5, "row_number() OVER (PARTITION BY wf ORDER BY ts DESC)": 1}, {"id": 6, "row_number() OVER (PARTITION BY wf ORDER BY ts DESC)": 2}, {"id": 7, "row_number() OVER (PARTITION BY wf ORDER BY ts DESC)": 2}]
+
+row-number-name-without-alias-empty-window [same]
+  SQL    select id, row_number() over () from stdin order by id
+  DuckDB [{"id": 1, "row_number() OVER ()": 1}, {"id": 2, "row_number() OVER ()": 2}, {"id": 3, "row_number() OVER ()": 3}, {"id": 4, "row_number() OVER ()": 4}, {"id": 5, "row_number() OVER ()": 5}, {"id": 6, "row_number() OVER ()": 6}, {"id": 7, "row_number() OVER ()": 7}]
+
+row-number-name-without-alias-keeps-the-written-words [same]
+  SQL    select id, row_number() over (order by n desc nulls first, id asc) from stdin order by id
+  DuckDB [{"id": 1, "row_number() OVER (ORDER BY n DESC NULLS FIRST, id ASC)": 5}, {"id": 2, "row_number() OVER (ORDER BY n DESC NULLS FIRST, id ASC)": 2}, {"id": 3, "row_number() OVER (ORDER BY n DESC NULLS FIRST, id ASC)": 1}, {"id": 4, "row_number() OVER (ORDER BY n DESC NULLS FIRST, id ASC)": 3}, {"id": 5, "row_number() OVER (ORDER BY n DESC NULLS FIRST, id ASC)": 7}, {"id": 6, "row_number() OVER (ORDER BY n DESC NULLS FIRST, id ASC)": 4}, {"id": 7, "row_number() OVER (ORDER BY n DESC NULLS FIRST, id ASC)": 6}]
+
+row-number-name-without-alias-with-a-table [same]
+  SQL    select id, row_number() over (partition by stdin.wf order by ts nulls last, id) from stdin order by id
+  DuckDB [{"id": 1, "row_number() OVER (PARTITION BY \"stdin\".wf ORDER BY ts NULLS LAST, id)": 1}, {"id": 2, "row_number() OVER (PARTITION BY \"stdin\".wf ORDER BY ts NULLS LAST, id)": 2}, {"id": 3, "row_number() OVER (PARTITION BY \"stdin\".wf ORDER BY ts NULLS LAST, id)": 1}, {"id": 4, "row_number() OVER (PARTITION BY \"stdin\".wf ORDER BY ts NULLS LAST, id)": 2}, {"id": 5, "row_number() OVER (PARTITION BY \"stdin\".wf ORDER BY ts NULLS LAST, id)": 1}, {"id": 6, "row_number() OVER (PARTITION BY \"stdin\".wf ORDER BY ts NULLS LAST, id)": 3}, {"id": 7, "row_number() OVER (PARTITION BY \"stdin\".wf ORDER BY ts NULLS LAST, id)": 2}]
+
+row-number-a-column-goes-before-an-alias [same]
+  SQL    select id as wf, row_number() over (partition by wf order by id) as rn from stdin order by 1
+  DuckDB [{"wf": 1, "rn": 1}, {"wf": 2, "rn": 2}, {"wf": 3, "rn": 1}, {"wf": 4, "rn": 2}, {"wf": 5, "rn": 1}, {"wf": 6, "rn": 3}, {"wf": 7, "rn": 2}]
+
+row-number-reads-an-alias-of-an-earlier-item [same]
+  SQL    select n as m, id, row_number() over (order by m desc nulls last, id) as r from stdin order by id
+  DuckDB [{"m": 3, "id": 1, "r": 4}, {"m": 5, "id": 2, "r": 1}, {"m": null, "id": 3, "r": 7}, {"m": 5, "id": 4, "r": 2}, {"m": 1, "id": 5, "r": 6}, {"m": 5, "id": 6, "r": 3}, {"m": 2, "id": 7, "r": 5}]
+
+row-number-alias-of-a-later-item [error column-not-found]
+  SQL    select row_number() over (order by m) as r, n as m from stdin
+  DuckDB Binder Error: Column "m" referenced that exists in the SELECT clause - but this column cannot be referenced before it is defined
+
+row-number-its-alias-in-a-later-item [same]
+  SQL    select id, row_number() over (order by id) as r, r = 1 as first from stdin order by id
+  DuckDB [{"id": 1, "r": 1, "first": true}, {"id": 2, "r": 2, "first": false}, {"id": 3, "r": 3, "first": false}, {"id": 4, "r": 4, "first": false}, {"id": 5, "r": 5, "first": false}, {"id": 6, "r": 6, "first": false}, {"id": 7, "r": 7, "first": false}]
+
+row-number-its-alias-in-order-by [same]
+  SQL    select id, row_number() over (order by n desc nulls last, id) as r from stdin order by r
+  DuckDB [{"id": 2, "r": 1}, {"id": 4, "r": 2}, {"id": 6, "r": 3}, {"id": 1, "r": 4}, {"id": 7, "r": 5}, {"id": 5, "r": 6}, {"id": 3, "r": 7}]
+
+over-is-a-name [today]
+  SQL    select id as over from stdin order by id limit 1
+  DuckDB [{"over": 1}]
+
+row-number-in-a-comparison [same]
+  SQL    select id, row_number() over (partition by wf order by id) = 1 as first from stdin order by id
+  DuckDB [{"id": 1, "first": true}, {"id": 2, "first": false}, {"id": 3, "first": true}, {"id": 4, "first": false}, {"id": 5, "first": true}, {"id": 6, "first": false}, {"id": 7, "first": false}]
+
+row-number-converted [same]
+  SQL    select id, row_number() over (order by id)::varchar as s from stdin order by id
+  DuckDB [{"id": 1, "s": "1"}, {"id": 2, "s": "2"}, {"id": 3, "s": "3"}, {"id": 4, "s": "4"}, {"id": 5, "s": "5"}, {"id": 6, "s": "6"}, {"id": 7, "s": "7"}]
+
+row-number-in-a-function [same]
+  SQL    select id, coalesce(row_number() over (partition by wf order by id), 0) as c from stdin order by id
+  DuckDB [{"id": 1, "c": 1}, {"id": 2, "c": 2}, {"id": 3, "c": 1}, {"id": 4, "c": 2}, {"id": 5, "c": 1}, {"id": 6, "c": 3}, {"id": 7, "c": 2}]
+
+row-number-in-order-by [same]
+  SQL    select id from stdin order by row_number() over (order by n desc nulls last, id)
+  DuckDB [{"id": 2}, {"id": 4}, {"id": 6}, {"id": 1}, {"id": 7}, {"id": 5}, {"id": 3}]
+
+row-number-counts-the-rows-that-where-keeps [same]
+  SQL    select id, row_number() over (order by id) as rn from stdin where status = 'ok' order by id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 3, "rn": 2}, {"id": 4, "rn": 3}, {"id": 6, "rn": 4}, {"id": 7, "rn": 5}]
+
+row-number-before-distinct [same]
+  SQL    select distinct wf, row_number() over (partition by wf order by id) as rn from stdin order by wf, rn
+  DuckDB [{"wf": "build", "rn": 1}, {"wf": "build", "rn": 2}, {"wf": "build", "rn": 3}, {"wf": "lint", "rn": 1}, {"wf": "lint", "rn": 2}, {"wf": null, "rn": 1}, {"wf": null, "rn": 2}]
+
+row-number-before-limit [same]
+  SQL    select id, row_number() over (order by id desc) as rn from stdin order by id limit 2
+  DuckDB [{"id": 1, "rn": 7}, {"id": 2, "rn": 6}]
+
+row-number-after-unnest-of-from [same]
+  SQL    select t, row_number() over (partition by t order by id) as rn, id from stdin, unnest(tags) as u(t) order by id, t
+  DuckDB [{"t": "a", "rn": 1, "id": 1}, {"t": "b", "rn": 1, "id": 1}, {"t": "a", "rn": 2, "id": 3}, {"t": "c", "rn": 1, "id": 5}, {"t": "b", "rn": 2, "id": 6}, {"t": "a", "rn": 3, "id": 7}]
+
+row-number-before-unnest-of-the-select-list [same]
+  SQL    select id, row_number() over (order by id) as rn, unnest(tags) as t from stdin order by id, t
+  DuckDB [{"id": 1, "rn": 1, "t": "a"}, {"id": 1, "rn": 1, "t": "b"}, {"id": 3, "rn": 3, "t": "a"}, {"id": 5, "rn": 5, "t": "c"}, {"id": 6, "rn": 6, "t": "b"}, {"id": 7, "rn": 7, "t": "a"}]
+
+row-number-in-a-query-of-from [same]
+  SQL    select wf, list(id order by id) as ids from (select wf, id, row_number() over (partition by wf order by ts desc, id) as rn from stdin) where rn <= 2 group by wf order by wf
+  DuckDB [{"wf": "build", "ids": [2, 6]}, {"wf": "lint", "ids": [3, 4]}, {"wf": null, "ids": [5, 7]}]
+
+row-number-in-a-query-of-from-aggregated [same]
+  SQL    select max(rn) as m from (select row_number() over (partition by wf order by id) as rn from stdin)
+  DuckDB [{"m": 3}]
+
+row-number-in-a-query-of-with [same]
+  SQL    with numbered as (select id, wf, row_number() over (partition by wf order by ts desc, id) as rn from stdin) select id, wf from numbered where rn = 1 order by id
+  DuckDB [{"id": 2, "wf": "build"}, {"id": 4, "wf": "lint"}, {"id": 5, "wf": null}]
+
+row-number-in-where [error sql-syntax]
+  SQL    select id from stdin where row_number() over (order by id) = 1
+  DuckDB Binder Error: WHERE clause cannot contain window functions!
+
+row-number-in-where-by-its-alias [error sql-syntax]
+  SQL    select id, row_number() over (order by id) as rn from stdin where rn = 1
+  DuckDB Binder Error: WHERE clause cannot contain window functions!
+
+row-number-in-group-by [error sql-syntax]
+  SQL    select count(*) as c from stdin group by row_number() over (order by id)
+  DuckDB Binder Error: GROUP BY clause cannot contain window functions!
+
+row-number-in-having [error sql-syntax]
+  SQL    select wf from stdin group by wf having row_number() over (order by wf) = 1
+  DuckDB Binder Error: HAVING clause cannot contain window functions!
+
+row-number-in-an-aggregate [error sql-syntax]
+  SQL    select max(row_number() over (order by id)) as m from stdin
+  DuckDB Binder Error: aggregate function calls cannot contain window function calls
+
+row-number-in-a-window [error sql-syntax]
+  SQL    select row_number() over (order by row_number() over (order by id)) as rn from stdin
+  DuckDB Parser Error: window functions are not allowed in window definitions
+
+row-number-in-limit [error sql-syntax]
+  SQL    select id from stdin limit row_number() over ()
+  DuckDB Binder Error: Window functions are not supported here
+
+row-number-partition-by-an-unnest [error sql-syntax]
+  SQL    select id, row_number() over (partition by unnest(tags)) as rn from stdin
+  DuckDB Binder Error: UNNEST not supported here
+
+row-number-reads-the-alias-of-an-unnest [error sql-syntax]
+  SQL    select id, unnest(tags) as t, row_number() over (order by t desc) as rn from stdin
+  DuckDB Binder Error: UNNEST not supported here
+
+row-number-over-groups [same]
+  SQL    select wf, count(*) as c, row_number() over (order by count(*) desc, wf) as rn from stdin group by wf order by wf
+  DuckDB [{"wf": "build", "c": 3, "rn": 1}, {"wf": "lint", "c": 2, "rn": 2}, {"wf": null, "c": 2, "rn": 3}]
+
+row-number-over-groups-by-an-alias [same]
+  SQL    select wf, count(*) as c, row_number() over (order by c desc, wf) as rn from stdin group by wf order by wf
+  DuckDB [{"wf": "build", "c": 3, "rn": 1}, {"wf": "lint", "c": 2, "rn": 2}, {"wf": null, "c": 2, "rn": 3}]
+
+row-number-over-groups-partition-by-a-key [same]
+  SQL    select wf, branch, count(*) as c, row_number() over (partition by wf order by count(*) desc, branch) as rn from stdin group by wf, branch order by wf, branch
+  DuckDB [{"wf": "build", "branch": "dev", "c": 1, "rn": 2}, {"wf": "build", "branch": "main", "c": 2, "rn": 1}, {"wf": "lint", "branch": "dev", "c": 1, "rn": 1}, {"wf": "lint", "branch": "main", "c": 1, "rn": 2}, {"wf": null, "branch": "dev", "c": 1, "rn": 1}, {"wf": null, "branch": "main", "c": 1, "rn": 2}]
+
+row-number-over-the-one-row-of-an-aggregate [same]
+  SQL    select count(*) as c, row_number() over () as rn from stdin
+  DuckDB [{"c": 7, "rn": 1}]
+
+row-number-over-group-by-all-with-an-aggregate-in-it [same]
+  SQL    select wf, max(id) as m, row_number() over (order by max(id) desc) as rn from stdin group by all order by wf
+  DuckDB [{"wf": "build", "m": 6, "rn": 2}, {"wf": "lint", "m": 4, "rn": 3}, {"wf": null, "m": 7, "rn": 1}]
+
+row-number-over-group-by-all-with-an-aggregate-and-a-column-in-it [error sql-syntax]
+  SQL    select wf, count(*) as c, row_number() over (order by count(*) desc, wf) as rn from stdin group by all
+  DuckDB Binder Error: Cannot mix aggregates with non-aggregated columns!
+
+row-number-over-group-by-all-without-an-aggregate-in-it [error sql-syntax]
+  SQL    select wf, count(*) as c, row_number() over (order by wf) as rn from stdin group by all
+  DuckDB Binder Error: Cannot group on a window clause
+
+row-number-over-groups-reads-a-column-outside-group-by [error sql-syntax]
+  SQL    select wf, row_number() over (order by id) as rn from stdin group by wf
+  DuckDB Binder Error: column "id" must appear in the GROUP BY clause or must be part of an aggregate function.
+
+row-number-over-groups-of-an-unnest [same]
+  SQL    select unnest(tags) as t, count(*) as c, row_number() over (order by count(*) desc, unnest(tags)) as rn from stdin group by unnest(tags) order by t
+  DuckDB [{"t": "a", "c": 3, "rn": 1}, {"t": "b", "c": 2, "rn": 2}, {"t": "c", "c": 1, "rn": 3}]
+
+row-number-without-over [error sql-syntax]
+  SQL    select id, row_number() as rn from stdin
+  DuckDB Binder Error: Window functions are not supported here
+
+row-number-without-over-in-where [error sql-syntax]
+  SQL    select id from stdin where row_number() = 1
+  DuckDB Binder Error: Window functions are not supported here
+
+row-number-with-an-argument [error type-mismatch]
+  SQL    select row_number(id) over () as rn from stdin
+  DuckDB Binder Error: No function matches the given name and argument types 'row_number(BIGINT)'. You might need to add explicit type casts.
+
+row-number-with-filter [error sql-syntax]
+  SQL    select row_number() filter (where id > 1) over () as rn from stdin
+  DuckDB Binder Error: FILTER is not implemented for the window function "row_number"
+
+row-number-ignore-nulls [error sql-syntax]
+  SQL    select row_number() over (order by id) ignore nulls from stdin
+  DuckDB Parser Error: syntax error at or near "ignore"
+
+over-without-parentheses [error sql-syntax]
+  SQL    select row_number() over from stdin
+  DuckDB Parser Error: syntax error at or near "from"
+
+over-partition-without-by [error sql-syntax]
+  SQL    select row_number() over (partition wf) as rn from stdin
+  DuckDB Parser Error: syntax error at or near "wf"
+
+over-order-by-nothing [error sql-syntax]
+  SQL    select row_number() over (order by) as rn from stdin
+  DuckDB Parser Error: syntax error at or near ")"
+
+over-partition-by-nothing [error sql-syntax]
+  SQL    select row_number() over (partition by) as rn from stdin
+  DuckDB Parser Error: syntax error at or near ")"
+
+over-order-by-before-partition-by [error sql-syntax]
+  SQL    select row_number() over (order by id partition by wf) as rn from stdin
+  DuckDB Parser Error: syntax error at or near "partition"
+
+over-a-column-alone-names-a-window [error sql-syntax]
+  SQL    select row_number() over (id) as rn from stdin
+  DuckDB Parser Error: window "id" does not exist
+
+over-unknown-column [error column-not-found]
+  SQL    select row_number() over (order by nope) as rn from stdin
+  DuckDB Binder Error: Referenced column "nope" not found in FROM clause!
+
+over-after-a-function-of-a-row [error sql-syntax]
+  SQL    select upper(wf) over () as u from stdin
+  DuckDB Catalog Error: upper is not an aggregate function
+
+over-after-an-unknown-function [error function-not-found]
+  SQL    select nope() over () as u from stdin
+  DuckDB Catalog Error: Aggregate Function with name nope does not exist!
+
+over-after-coalesce [error sql-syntax]
+  SQL    select coalesce(id, 1) over () as u from stdin
+  DuckDB Parser Error: syntax error at or near "over"
+
+qualify-the-latest-of-each-group [same]
+  SQL    select id, wf from stdin qualify row_number() over (partition by wf order by ts desc, id) = 1 order by id
+  DuckDB [{"id": 2, "wf": "build"}, {"id": 4, "wf": "lint"}, {"id": 5, "wf": null}]
+
+qualify-the-latest-two-of-each-group [same]
+  SQL    select id, wf from stdin qualify row_number() over (partition by wf order by ts desc, id) <= 2 order by id
+  DuckDB [{"id": 2, "wf": "build"}, {"id": 3, "wf": "lint"}, {"id": 4, "wf": "lint"}, {"id": 5, "wf": null}, {"id": 6, "wf": "build"}, {"id": 7, "wf": null}]
+
+qualify-rows-of-equal-rank-keep-the-first-of-the-input [same]
+  SQL    select id, wf from stdin qualify row_number() over (partition by wf order by ts desc) = 1 order by id
+  DuckDB [{"id": 2, "wf": "build"}, {"id": 4, "wf": "lint"}, {"id": 5, "wf": null}]
+
+qualify-by-an-alias [same]
+  SQL    select id, row_number() over (partition by wf order by ts desc, id) as rn from stdin qualify rn = 1 order by id
+  DuckDB [{"id": 2, "rn": 1}, {"id": 4, "rn": 1}, {"id": 5, "rn": 1}]
+
+qualify-by-an-alias-beside-star [same]
+  SQL    select *, row_number() over (partition by wf order by ts desc, id) as rn from stdin qualify rn = 1 order by id
+  DuckDB [{"id": 2, "wf": "build", "branch": "main", "status": "fail", "ts": "2026-12-02 19:00:00+09", "n": 5, "tags": [], "rn": 1}, {"id": 4, "wf": "lint", "branch": "dev", "status": "ok", "ts": "2026-12-03 18:00:00+09", "n": 5, "tags": null, "rn": 1}, {"id": 5, "wf": null, "branch": "dev", "status": "fail", "ts": "2026-12-02 18:00:00+09", "n": 1, "tags": ["c"], "rn": 1}]
+
+qualify-after-where [same]
+  SQL    select id from stdin where status = 'ok' qualify row_number() over (partition by wf order by ts desc, id) = 1 order by id
+  DuckDB [{"id": 4}, {"id": 6}, {"id": 7}]
+
+qualify-with-the-condition-of-where [same]
+  SQL    select id from stdin qualify row_number() over (partition by wf order by ts desc, id) = 1 and status = 'ok' order by id
+  DuckDB [{"id": 4}]
+
+qualify-or [same]
+  SQL    select id from stdin qualify row_number() over (order by id) = 1 or status = 'fail' order by id
+  DuckDB [{"id": 1}, {"id": 2}, {"id": 5}]
+
+qualify-not [same]
+  SQL    select id from stdin qualify not (row_number() over (order by id) > 2) order by id
+  DuckDB [{"id": 1}, {"id": 2}]
+
+qualify-in [same]
+  SQL    select id from stdin qualify row_number() over (order by id) in (1, 3) order by id
+  DuckDB [{"id": 1}, {"id": 3}]
+
+qualify-before-limit [same]
+  SQL    select id from stdin qualify row_number() over (partition by wf order by ts desc, id) <= 2 order by id limit 3
+  DuckDB [{"id": 2}, {"id": 3}, {"id": 4}]
+
+qualify-before-distinct [same]
+  SQL    select distinct wf from stdin qualify row_number() over (partition by wf order by ts desc, id) = 2 order by wf
+  DuckDB [{"wf": "build"}, {"wf": "lint"}, {"wf": null}]
+
+qualify-before-distinct-on [same]
+  SQL    select distinct on (branch) branch, id from stdin qualify row_number() over (partition by wf order by id) = 2 order by branch, id
+  DuckDB [{"branch": "dev", "id": 4}, {"branch": "main", "id": 2}]
+
+qualify-a-column-goes-before-an-alias [same]
+  SQL    select id, 1 as n, row_number() over (order by id) as r from stdin qualify n > 2 order by id
+  DuckDB [{"id": 1, "n": 1, "r": 1}, {"id": 2, "n": 1, "r": 2}, {"id": 4, "n": 1, "r": 4}, {"id": 6, "n": 1, "r": 6}]
+
+qualify-a-column-goes-before-the-alias-of-the-window [same]
+  SQL    select id, row_number() over (order by id) as n from stdin qualify n = 1 order by id
+  DuckDB [{"id": 5, "n": 5}]
+
+qualify-a-column-goes-before-an-alias-in-its-window [same]
+  SQL    select id, status as wf from stdin qualify row_number() over (partition by wf order by id) = 1 order by id
+  DuckDB [{"id": 1, "wf": "ok"}, {"id": 3, "wf": "ok"}, {"id": 5, "wf": "fail"}]
+
+qualify-its-window-reads-an-alias [same]
+  SQL    select id, n as m from stdin qualify row_number() over (order by m desc nulls last, id) <= 2 order by id
+  DuckDB [{"id": 2, "m": 5}, {"id": 4, "m": 5}]
+
+qualify-window-in-the-select-list-alone [same]
+  SQL    select id, row_number() over (order by id) as rn from stdin qualify status = 'fail' order by id
+  DuckDB [{"id": 2, "rn": 2}, {"id": 5, "rn": 5}]
+
+qualify-null-drops-the-row [same]
+  SQL    select id from stdin qualify row_number() over (partition by wf order by id) = 1 and n <> 3 order by id
+  DuckDB [{"id": 5}]
+
+qualify-no-row [same]
+  SQL    select id from stdin qualify row_number() over (order by id) = 0
+  DuckDB []
+
+qualify-over-groups [same]
+  SQL    select wf, count(*) as c from stdin group by wf qualify row_number() over (order by count(*) desc, wf) = 1
+  DuckDB [{"wf": "build", "c": 3}]
+
+qualify-after-having [same]
+  SQL    select wf, count(*) as c from stdin group by wf having count(*) > 1 qualify row_number() over (order by c desc, wf) <= 2 order by wf
+  DuckDB [{"wf": "build", "c": 3}, {"wf": "lint", "c": 2}]
+
+qualify-before-unnest-of-the-select-list [same]
+  SQL    select id, unnest(tags) as t from stdin qualify row_number() over (order by id) <= 3 order by id, t
+  DuckDB [{"id": 1, "t": "a"}, {"id": 1, "t": "b"}, {"id": 3, "t": "a"}]
+
+qualify-after-unnest-of-from [same]
+  SQL    select id, t from stdin, unnest(tags) as u(t) qualify row_number() over (partition by t order by id desc) = 1 order by t
+  DuckDB [{"id": 7, "t": "a"}, {"id": 6, "t": "b"}, {"id": 5, "t": "c"}]
+
+qualify-in-a-query-of-from [same]
+  SQL    select count(*) as c from (select id from stdin qualify row_number() over (partition by wf order by ts desc, id) = 1)
+  DuckDB [{"c": 3}]
+
+qualify-in-a-query-of-with [same]
+  SQL    with last as (select id, wf from stdin qualify row_number() over (partition by wf order by ts desc, id) = 1) select wf, id from last order by id
+  DuckDB [{"wf": "build", "id": 2}, {"wf": "lint", "id": 4}, {"wf": null, "id": 5}]
+
+qualify-in-a-query-after-in [same]
+  SQL    select id from stdin where id in (select id from stdin qualify row_number() over (partition by wf order by ts desc, id) = 1) order by id
+  DuckDB [{"id": 2}, {"id": 4}, {"id": 5}]
+
+qualify-in-a-query-over-the-list-of-a-row [same]
+  SQL    select id, exists (select 1 from unnest(tags) as u(t) qualify row_number() over (order by t) = 2) as two from stdin order by id
+  DuckDB [{"id": 1, "two": true}, {"id": 2, "two": false}, {"id": 3, "two": false}, {"id": 4, "two": false}, {"id": 5, "two": false}, {"id": 6, "two": false}, {"id": 7, "two": false}]
+
+qualify-without-order-by-keeps-the-order-of-the-input [order]
+  SQL    select id, wf from stdin qualify row_number() over (partition by wf order by ts desc, id) = 1
+  DuckDB [{"id": 2, "wf": "build"}, {"id": 5, "wf": null}, {"id": 4, "wf": "lint"}]
+
+qualify-one-row [same]
+  SQL    select id from stdin qualify row_number() over (partition by wf order by n) = 1
+  DuckDB [{"id": 1}]
+
+qualify-without-a-window [error sql-syntax]
+  SQL    select id from stdin qualify id > 5
+  DuckDB Binder Error: at least one window function must appear in the SELECT column or QUALIFY clause
+
+qualify-true-without-a-window [error sql-syntax]
+  SQL    select id from stdin qualify true
+  DuckDB Binder Error: at least one window function must appear in the SELECT column or QUALIFY clause
+
+qualify-an-aggregate-without-a-window [error sql-syntax]
+  SQL    select wf, count(*) as c from stdin group by wf qualify c > 2
+  DuckDB Binder Error: at least one window function must appear in the SELECT column or QUALIFY clause
+
+qualify-unknown-alias [error column-not-found]
+  SQL    select id from stdin qualify rn = 1
+  DuckDB Binder Error: Referenced column rn not found in FROM clause and can't find in alias map.
+
+qualify-an-unnest-of-the-select-list [error sql-syntax]
+  SQL    select id, unnest(tags) as t, row_number() over () as rn from stdin qualify t = 'a'
+  DuckDB Binder Error: UNNEST not supported here
+
+qualify-with-group-by-all [error sql-syntax]
+  SQL    select wf, count(*) as c from stdin group by all qualify row_number() over (order by wf) = 1
+  DuckDB Binder Error: Combining QUALIFY with GROUP BY ALL is not supported yet
+
+qualify-after-order-by [error sql-syntax]
+  SQL    select id from stdin order by id qualify row_number() over (order by id) = 1
+  DuckDB Parser Error: syntax error at or near "qualify"
+
+qualify-before-where [error sql-syntax]
+  SQL    select id from stdin qualify row_number() over (order by id) = 1 where id > 1
+  DuckDB Parser Error: syntax error at or near "where"
+
+qualify-before-having [error sql-syntax]
+  SQL    select wf from stdin group by wf qualify row_number() over (order by wf) = 1 having count(*) > 1
+  DuckDB Parser Error: syntax error at or near "having"
+
+qualify-after-limit [error sql-syntax]
+  SQL    select id from stdin limit 2 qualify row_number() over (order by id) = 1
+  DuckDB Parser Error: syntax error at or near "qualify"
+
+qualify-twice [error sql-syntax]
+  SQL    select id from stdin qualify row_number() over (order by id) = 1 qualify id = 1
+  DuckDB Parser Error: syntax error at or near "qualify"
+
+qualify-nothing [error sql-syntax]
+  SQL    select id from stdin qualify
+  DuckDB Parser Error: syntax error at or near "qualify"
+
+latest-of-each-name-distinct-on-after-unnest-of-from [same]
+  SQL    select distinct on (r.name) r.name, r.result from stdin, unnest(runs) as t(r) order by r.name, r.ts desc
+  DuckDB [{"name": "ci", "result": null}, {"name": "ship", "result": "fail"}]
+
+latest-of-each-name-qualify-over-unnest-of-a-select-list [same]
+  SQL    select r.name, r.result from (select unnest(runs) as r from stdin) qualify row_number() over (partition by r.name order by r.ts desc) = 1 order by r.name
+  DuckDB [{"name": "ci", "result": null}, {"name": "ship", "result": "fail"}]
+
+latest-of-each-name-qualify-over-the-fields-of-an-element [same]
+  SQL    select name, result from (select r.* from stdin, unnest(runs) as t(r)) qualify row_number() over (partition by name order by ts desc) = 1 order by name
+  DuckDB [{"name": "ci", "result": null}, {"name": "ship", "result": "fail"}]
+
+latest-of-each-name-in-a-place [place]
+  SQL    select name, result from stdin.runs qualify row_number() over (partition by name order by ts desc) = 1 order by name
+  DuckDB [{"name": "ci", "result": null}, {"name": "ship", "result": "fail"}]
+
+latest-of-each-name-distinct-on-in-a-place [place]
+  SQL    select distinct on (name) name, result from stdin.runs order by name, ts desc
+  DuckDB [{"name": "ci", "result": null}, {"name": "ship", "result": "fail"}]
+
+named-window-stays-unsupported [never]
+  SQL    select id, row_number() over w as rn from stdin window w as (partition by wf order by id) order by id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 2, "rn": 2}, {"id": 3, "rn": 1}, {"id": 4, "rn": 2}, {"id": 5, "rn": 1}, {"id": 6, "rn": 3}, {"id": 7, "rn": 2}]
+
+named-window-in-parentheses-stays-unsupported [never]
+  SQL    select id, row_number() over (w order by id desc) as rn from stdin window w as (partition by wf) order by id
+  DuckDB [{"id": 1, "rn": 3}, {"id": 2, "rn": 2}, {"id": 3, "rn": 2}, {"id": 4, "rn": 1}, {"id": 5, "rn": 2}, {"id": 6, "rn": 1}, {"id": 7, "rn": 1}]
+
+named-window-in-qualify-stays-unsupported [never]
+  SQL    select id from stdin window w as (partition by wf order by id) qualify row_number() over w = 1 order by id
+  DuckDB [{"id": 1}, {"id": 3}, {"id": 5}]
+
+window-clause-that-no-call-reads-stays-unsupported [never]
+  SQL    select id from stdin window w as (order by id) order by id
+  DuckDB [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}, {"id": 5}, {"id": 6}, {"id": 7}]
+
+named-window-that-is-not-defined [error sql-syntax]
+  SQL    select row_number() over w as rn from stdin
+  DuckDB Parser Error: window "w" does not exist
+
+frame-rows-between-stays-unsupported [never]
+  SQL    select id, row_number() over (order by id rows between unbounded preceding and current row) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 2, "rn": 2}, {"id": 3, "rn": 3}, {"id": 4, "rn": 4}, {"id": 5, "rn": 5}, {"id": 6, "rn": 6}, {"id": 7, "rn": 7}]
+
+frame-rows-preceding-stays-unsupported [never]
+  SQL    select id, row_number() over (partition by wf order by id rows 1 preceding) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 2, "rn": 2}, {"id": 3, "rn": 1}, {"id": 4, "rn": 2}, {"id": 5, "rn": 1}, {"id": 6, "rn": 3}, {"id": 7, "rn": 2}]
+
+frame-range-stays-unsupported [never]
+  SQL    select id, row_number() over (order by id range between unbounded preceding and unbounded following) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 2, "rn": 2}, {"id": 3, "rn": 3}, {"id": 4, "rn": 4}, {"id": 5, "rn": 5}, {"id": 6, "rn": 6}, {"id": 7, "rn": 7}]
+
+frame-groups-stays-unsupported [never]
+  SQL    select id, row_number() over (order by id groups between 1 preceding and 1 following) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 2, "rn": 2}, {"id": 3, "rn": 3}, {"id": 4, "rn": 4}, {"id": 5, "rn": 5}, {"id": 6, "rn": 6}, {"id": 7, "rn": 7}]
+
+frame-exclude-stays-unsupported [never]
+  SQL    select id, row_number() over (order by id rows between unbounded preceding and current row exclude current row) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 2, "rn": 2}, {"id": 3, "rn": 3}, {"id": 4, "rn": 4}, {"id": 5, "rn": 5}, {"id": 6, "rn": 6}, {"id": 7, "rn": 7}]
+
+rank-stays-unsupported [never]
+  SQL    select id, rank() over (partition by wf order by ts desc) as r from stdin order by id
+  DuckDB [{"id": 1, "r": 3}, {"id": 2, "r": 1}, {"id": 3, "r": 2}, {"id": 4, "r": 1}, {"id": 5, "r": 1}, {"id": 6, "r": 1}, {"id": 7, "r": 2}]
+
+dense-rank-stays-unsupported [never]
+  SQL    select id, dense_rank() over (order by n desc nulls last) as r from stdin order by id
+  DuckDB [{"id": 1, "r": 2}, {"id": 2, "r": 1}, {"id": 3, "r": 5}, {"id": 4, "r": 1}, {"id": 5, "r": 4}, {"id": 6, "r": 1}, {"id": 7, "r": 3}]
+
+lag-stays-unsupported [never]
+  SQL    select id, lag(id) over (partition by wf order by id) as before from stdin order by id
+  DuckDB [{"id": 1, "before": null}, {"id": 2, "before": 1}, {"id": 3, "before": null}, {"id": 4, "before": 3}, {"id": 5, "before": null}, {"id": 6, "before": 2}, {"id": 7, "before": 5}]
+
+lead-stays-unsupported [never]
+  SQL    select id, lead(id) over (partition by wf order by id) as after from stdin order by id
+  DuckDB [{"id": 1, "after": 2}, {"id": 2, "after": 6}, {"id": 3, "after": 4}, {"id": 4, "after": null}, {"id": 5, "after": 7}, {"id": 6, "after": null}, {"id": 7, "after": null}]
+
+first-value-stays-unsupported [never]
+  SQL    select id, first_value(id) over (partition by wf order by id desc) as f from stdin order by id
+  DuckDB [{"id": 1, "f": 6}, {"id": 2, "f": 6}, {"id": 3, "f": 4}, {"id": 4, "f": 4}, {"id": 5, "f": 7}, {"id": 6, "f": 6}, {"id": 7, "f": 7}]
+
+last-value-stays-unsupported [never]
+  SQL    select id, last_value(id) over (partition by wf order by id) as l from stdin order by id
+  DuckDB [{"id": 1, "l": 1}, {"id": 2, "l": 2}, {"id": 3, "l": 3}, {"id": 4, "l": 4}, {"id": 5, "l": 5}, {"id": 6, "l": 6}, {"id": 7, "l": 7}]
+
+nth-value-stays-unsupported [never]
+  SQL    select id, nth_value(id, 2) over (partition by wf order by id) as x from stdin order by id
+  DuckDB [{"id": 1, "x": null}, {"id": 2, "x": 2}, {"id": 3, "x": null}, {"id": 4, "x": 4}, {"id": 5, "x": null}, {"id": 6, "x": 2}, {"id": 7, "x": 7}]
+
+ntile-stays-unsupported [never]
+  SQL    select id, ntile(2) over (order by id) as half from stdin order by id
+  DuckDB [{"id": 1, "half": 1}, {"id": 2, "half": 1}, {"id": 3, "half": 1}, {"id": 4, "half": 1}, {"id": 5, "half": 2}, {"id": 6, "half": 2}, {"id": 7, "half": 2}]
+
+percent-rank-stays-unsupported [never]
+  SQL    select id, percent_rank() over (order by id) as p from stdin order by id
+  DuckDB [{"id": 1, "p": 0.0}, {"id": 2, "p": 0.16666666666666666}, {"id": 3, "p": 0.3333333333333333}, {"id": 4, "p": 0.5}, {"id": 5, "p": 0.6666666666666666}, {"id": 6, "p": 0.8333333333333334}, {"id": 7, "p": 1.0}]
+
+cume-dist-stays-unsupported [never]
+  SQL    select id, cume_dist() over (order by id) as p from stdin order by id
+  DuckDB [{"id": 1, "p": 0.14285714285714285}, {"id": 2, "p": 0.2857142857142857}, {"id": 3, "p": 0.42857142857142855}, {"id": 4, "p": 0.5714285714285714}, {"id": 5, "p": 0.7142857142857143}, {"id": 6, "p": 0.8571428571428571}, {"id": 7, "p": 1.0}]
+
+count-over-stays-unsupported [never]
+  SQL    select id, count(*) over (partition by wf) as c from stdin order by id
+  DuckDB [{"id": 1, "c": 3}, {"id": 2, "c": 3}, {"id": 3, "c": 2}, {"id": 4, "c": 2}, {"id": 5, "c": 2}, {"id": 6, "c": 3}, {"id": 7, "c": 2}]
+
+count-over-all-rows-stays-unsupported [never]
+  SQL    select id, count(*) over () as c from stdin order by id
+  DuckDB [{"id": 1, "c": 7}, {"id": 2, "c": 7}, {"id": 3, "c": 7}, {"id": 4, "c": 7}, {"id": 5, "c": 7}, {"id": 6, "c": 7}, {"id": 7, "c": 7}]
+
+sum-over-stays-unsupported [never]
+  SQL    select id, sum(n) over (partition by wf order by id) as s from stdin order by id
+  DuckDB [{"id": 1, "s": "3"}, {"id": 2, "s": "8"}, {"id": 3, "s": null}, {"id": 4, "s": "5"}, {"id": 5, "s": "1"}, {"id": 6, "s": "13"}, {"id": 7, "s": "3"}]
+
+max-over-stays-unsupported [never]
+  SQL    select id, max(ts) over (partition by wf) as last from stdin order by id
+  DuckDB [{"id": 1, "last": "2026-12-02 19:00:00+09"}, {"id": 2, "last": "2026-12-02 19:00:00+09"}, {"id": 3, "last": "2026-12-03 18:00:00+09"}, {"id": 4, "last": "2026-12-03 18:00:00+09"}, {"id": 5, "last": "2026-12-02 18:00:00+09"}, {"id": 6, "last": "2026-12-02 19:00:00+09"}, {"id": 7, "last": "2026-12-02 18:00:00+09"}]
+
+list-over-stays-unsupported [never]
+  SQL    select id, list(id) over (partition by wf order by id) as l from stdin order by id
+  DuckDB [{"id": 1, "l": [1]}, {"id": 2, "l": [1, 2]}, {"id": 3, "l": [3]}, {"id": 4, "l": [3, 4]}, {"id": 5, "l": [5]}, {"id": 6, "l": [1, 2, 6]}, {"id": 7, "l": [5, 7]}]
+
+string-agg-over-stays-unsupported [never]
+  SQL    select id, string_agg(status, ',') over (partition by wf order by id) as s from stdin order by id
+  DuckDB [{"id": 1, "s": "ok"}, {"id": 2, "s": "ok,fail"}, {"id": 3, "s": "ok"}, {"id": 4, "s": "ok,ok"}, {"id": 5, "s": "fail"}, {"id": 6, "s": "ok,fail,ok"}, {"id": 7, "s": "fail,ok"}]
+
+arg-max-over-stays-unsupported [never]
+  SQL    select id, arg_max(id, ts) over (partition by wf) as last from stdin order by id
+  DuckDB [{"id": 1, "last": 2}, {"id": 2, "last": 2}, {"id": 3, "last": 4}, {"id": 4, "last": 4}, {"id": 5, "last": 5}, {"id": 6, "last": 2}, {"id": 7, "last": 5}]
+
+qualify-rank-stays-unsupported [never]
+  SQL    select id from stdin qualify rank() over (partition by wf order by ts desc) = 1 order by id
+  DuckDB [{"id": 2}, {"id": 4}, {"id": 5}, {"id": 6}]
+
+qualify-max-over-stays-unsupported [never]
+  SQL    select id from stdin qualify ts = max(ts) over (partition by wf) order by id
+  DuckDB [{"id": 2}, {"id": 4}, {"id": 5}, {"id": 6}]
+
+row-number-in-a-lambda-stays-unsupported [never]
+  SQL    select id, list_transform(tags, lambda x: row_number() over ()) as l from stdin order by id
+  DuckDB [{"id": 1, "l": [1, 1]}, {"id": 2, "l": []}, {"id": 3, "l": [3]}, {"id": 4, "l": null}, {"id": 5, "l": [5]}, {"id": 6, "l": [6]}, {"id": 7, "l": [7]}]
+
+distinct-on-computes-the-select-list-for-every-row [error conversion]
+  SQL    select distinct on (g) g, v::int as n from stdin order by g, id
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+distinct-on-sorts-every-row [error conversion]
+  SQL    select distinct on (g) g, id from stdin order by g, v::int
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+distinct-on-a-key-that-fails [error conversion]
+  SQL    select distinct on (v::int) id from stdin
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+distinct-on-where-drops-the-row-first [same]
+  SQL    select distinct on (g) g, v::int as n from stdin where id <> 2 order by g, id
+  DuckDB [{"g": "a", "n": 10}, {"g": "b", "n": 2000}]
+
+distinct-on-column-that-the-query-around-does-not-read [same]
+  SQL    select g, id from (select distinct on (g) g, id, v::int as n from stdin order by g, id) order by g
+  DuckDB [{"g": "a", "id": 1}, {"g": "b", "id": 3}]
+
+distinct-on-where-of-the-query-around-comes-after [same]
+  SQL    select g, id from (select distinct on (g) g, id, v from stdin order by g, id) where v::int > 5 order by g
+  DuckDB [{"g": "a", "id": 1}, {"g": "b", "id": 3}]
+
+distinct-on-where-of-the-query-around-on-a-key-comes-after [error conversion]
+  SQL    select g, n from (select distinct on (g) g, v::int as n from stdin order by g, id) where g = 'b'
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+distinct-on-where-of-the-query-around-sees-the-row-that-stays [same]
+  SQL    select g, id from (select distinct on (g) g, id from stdin order by g, id) where id > 1 order by g
+  DuckDB [{"g": "b", "id": 3}]
+
+row-number-order-by-a-conversion-that-fails [error conversion]
+  SQL    select id, row_number() over (order by v::int) as rn from stdin
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+row-number-partition-by-a-conversion-that-fails [error conversion]
+  SQL    select id, row_number() over (partition by v::int) as rn from stdin
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+row-number-where-drops-the-row-first [same]
+  SQL    select id, row_number() over (order by v::int, id) as rn from stdin where id <> 2 order by id
+  DuckDB [{"id": 1, "rn": 2}, {"id": 3, "rn": 3}, {"id": 4, "rn": 1}, {"id": 5, "rn": 4}, {"id": 6, "rn": 5}]
+
+row-number-try-cast [same]
+  SQL    select id, row_number() over (order by try_cast(v as int), id) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 2}, {"id": 2, "rn": 5}, {"id": 3, "rn": 3}, {"id": 4, "rn": 1}, {"id": 5, "rn": 4}, {"id": 6, "rn": 6}]
+
+row-number-where-false [same]
+  SQL    select id, row_number() over (order by v::int) as rn from stdin where false
+  DuckDB []
+
+row-number-limit-zero [same]
+  SQL    select id, row_number() over (order by v::int) as rn from stdin limit 0
+  DuckDB []
+
+row-number-that-the-query-around-does-not-read [same]
+  SQL    select id from (select id, row_number() over (order by v::int) as rn from stdin) order by id
+  DuckDB [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}, {"id": 5}, {"id": 6}]
+
+row-number-that-count-star-around-does-not-read [same]
+  SQL    select count(*) as c from (select id, row_number() over (order by v::int) as rn from stdin)
+  DuckDB [{"c": 6}]
+
+qualify-computes-the-select-list-for-the-rows-it-keeps [same]
+  SQL    select id, v::int as n from stdin qualify row_number() over (order by id) = 3
+  DuckDB [{"id": 3, "n": 2000}]
+
+qualify-by-an-alias-computes-the-select-list-for-the-rows-it-keeps [same]
+  SQL    select id, row_number() over (order by id) as rn, v::int as n from stdin qualify rn = 1
+  DuckDB [{"id": 1, "rn": 1, "n": 10}]
+
+qualify-keeps-a-row-whose-select-list-fails [error conversion]
+  SQL    select id, v::int as n from stdin qualify row_number() over (order by id) = 2
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+qualify-and-window-first-drops-the-row-before-the-conversion [same]
+  SQL    select id from stdin qualify row_number() over (order by id) = 1 and v::int > 1000
+  DuckDB []
+
+qualify-and-conversion-first-of-a-row-that-the-window-drops [differs D-029]
+  SQL    select id from stdin qualify v::int > 1000 and row_number() over (order by id) = 1
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+qualify-and-window-first-keeps-one-row [same]
+  SQL    select id from stdin qualify row_number() over (order by id) = 3 and v::int > 1000
+  DuckDB [{"id": 3}]
+
+qualify-and-conversion-first-keeps-one-row [differs D-029]
+  SQL    select id from stdin qualify v::int > 1000 and row_number() over (order by id) = 3
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+qualify-and-window-first-not-equal [same]
+  SQL    select id from stdin qualify row_number() over (order by id) <> 2 and v::int > 1000 order by id
+  DuckDB [{"id": 3}, {"id": 5}]
+
+qualify-and-conversion-first-not-equal [differs D-029]
+  SQL    select id from stdin qualify v::int > 1000 and row_number() over (order by id) <> 2 order by id
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+qualify-and-three-sides-conversion-last [same]
+  SQL    select id from stdin qualify g = 'b' and row_number() over (order by id) > 0 and v::int > 5 order by id
+  DuckDB [{"id": 3}, {"id": 4}]
+
+qualify-and-three-sides-conversion-first [differs D-029]
+  SQL    select id from stdin qualify v::int > 5 and g = 'b' and row_number() over (order by id) > 0 order by id
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+qualify-and-conversion-of-a-row-that-the-window-keeps [error conversion]
+  SQL    select id from stdin qualify row_number() over (order by id) = 2 and v::int > 1000
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+qualify-and-conversion-first-of-a-row-that-the-window-keeps [error conversion]
+  SQL    select id from stdin qualify v::int > 1000 and row_number() over (order by id) = 2
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+qualify-or-computes-the-conversion [error conversion]
+  SQL    select id from stdin qualify row_number() over (order by id) = 1 or v::int > 1000
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+qualify-and-a-constant-that-is-false [same]
+  SQL    select id from stdin qualify row_number() over (order by v::int) = 1 and 1 = 2
+  DuckDB []
+
+qualify-side-on-the-partition-key-is-tested-first [same]
+  SQL    select id from stdin qualify row_number() over (partition by g order by v::int) = 1 and g = 'b'
+  DuckDB [{"id": 4}]
+
+qualify-side-on-the-partition-key-written-first [same]
+  SQL    select id from stdin qualify g = 'b' and row_number() over (partition by g order by v::int) = 1
+  DuckDB [{"id": 4}]
+
+qualify-function-of-the-partition-key-is-tested-first [same]
+  SQL    select id from stdin qualify row_number() over (partition by g order by v::int) = 1 and upper(g) = 'B'
+  DuckDB [{"id": 4}]
+
+qualify-side-on-one-of-two-partition-keys-is-tested-first [same]
+  SQL    select id from stdin qualify row_number() over (partition by g, id order by v::int) = 1 and g = 'b' order by id
+  DuckDB [{"id": 3}, {"id": 4}, {"id": 6}]
+
+qualify-side-on-a-partition-that-is-no-column-comes-after [error conversion]
+  SQL    select id from stdin qualify row_number() over (partition by upper(g) order by v::int) = 1 and upper(g) = 'B'
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+qualify-side-on-the-key-of-one-of-two-windows-comes-after [error conversion]
+  SQL    select id from stdin qualify row_number() over (partition by g order by v::int) = 1 and row_number() over (partition by id order by id) = 1 and g = 'b'
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+qualify-side-on-a-column-without-partition-comes-after [error conversion]
+  SQL    select id from stdin qualify row_number() over (order by v::int) = 1 and g = 'b'
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+where-around-on-the-partition-key-is-tested-first [same]
+  SQL    select id, rn from (select id, g, row_number() over (partition by g order by v::int) as rn from stdin) where g = 'b' order by id
+  DuckDB [{"id": 3, "rn": 2}, {"id": 4, "rn": 1}, {"id": 6, "rn": 3}]
+
+where-around-on-an-alias-of-the-partition-key-is-tested-first [same]
+  SQL    select id, rn from (select id, g as h, row_number() over (partition by g order by v::int) as rn from stdin) where h = 'b' order by id
+  DuckDB [{"id": 3, "rn": 2}, {"id": 4, "rn": 1}, {"id": 6, "rn": 3}]
+
+where-around-or-on-the-partition-key-is-tested-first [same]
+  SQL    select id, rn from (select id, g, row_number() over (partition by g order by v::int) as rn from stdin) where g = 'b' or g = 'c' order by id
+  DuckDB [{"id": 3, "rn": 2}, {"id": 4, "rn": 1}, {"id": 6, "rn": 3}]
+
+where-around-in-on-the-partition-key-is-tested-first [same]
+  SQL    select id, rn from (select id, g, row_number() over (partition by g order by v::int) as rn from stdin) where g in ('b', 'c') order by id
+  DuckDB [{"id": 3, "rn": 2}, {"id": 4, "rn": 1}, {"id": 6, "rn": 3}]
+
+where-around-like-on-the-partition-key-is-tested-first [same]
+  SQL    select id, rn from (select id, g, row_number() over (partition by g order by v::int) as rn from stdin) where g like 'b%' order by id
+  DuckDB [{"id": 3, "rn": 2}, {"id": 4, "rn": 1}, {"id": 6, "rn": 3}]
+
+where-around-on-the-partition-key-and-on-the-number [same]
+  SQL    select id, rn from (select id, g, row_number() over (partition by g order by v::int) as rn from stdin) where g = 'b' and rn = 1
+  DuckDB [{"id": 4, "rn": 1}]
+
+where-around-on-the-key-of-both-windows-is-tested-first [same]
+  SQL    select id, rn, r2 from (select id, g, row_number() over (partition by g order by v::int) as rn, row_number() over (partition by g, id) as r2 from stdin) where g = 'b' order by id
+  DuckDB [{"id": 3, "rn": 2, "r2": 1}, {"id": 4, "rn": 1, "r2": 1}, {"id": 6, "rn": 3, "r2": 1}]
+
+where-around-on-the-key-of-one-of-two-windows-comes-after [error conversion]
+  SQL    select id, rn, r2 from (select id, g, row_number() over (partition by g order by v::int) as rn, row_number() over (partition by id) as r2 from stdin) where g = 'b' order by id
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+where-around-on-the-key-of-one-of-two-windows-of-which-one-is-not-read [error conversion]
+  SQL    select id, rn from (select id, g, row_number() over (partition by g order by v::int) as rn, row_number() over (partition by id) as r2 from stdin) where g = 'b' order by id
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+where-around-on-a-partition-that-is-no-column-comes-after [error conversion]
+  SQL    select id, rn from (select id, upper(g) as h, row_number() over (partition by upper(g) order by v::int) as rn from stdin) where h = 'B' order by id
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+where-around-on-a-column-without-partition-comes-after [error conversion]
+  SQL    select id, rn from (select id, g, row_number() over (order by v::int) as rn from stdin) where g = 'b'
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+where-around-on-another-column-comes-after-the-window [same]
+  SQL    select id, rn from (select id, g, row_number() over (partition by g order by id) as rn from stdin) where id > 2 order by id
+  DuckDB [{"id": 3, "rn": 1}, {"id": 4, "rn": 2}, {"id": 5, "rn": 3}, {"id": 6, "rn": 3}]
+
+where-around-on-the-number-comes-before-the-select-list [same]
+  SQL    select id, n from (select id, v::int as n, row_number() over (partition by g order by id) as rn from stdin) where rn = 1 order by id
+  DuckDB [{"id": 1, "n": 10}, {"id": 3, "n": 2000}]
+
+where-around-and-the-number-first [same]
+  SQL    select id from (select id, v, row_number() over (order by id) as rn from stdin) where rn = 3 and v::int > 1000
+  DuckDB [{"id": 3}]
+
+where-around-and-the-conversion-first [same]
+  SQL    select id from (select id, v, row_number() over (order by id) as rn from stdin) where v::int > 1000 and rn = 3
+  DuckDB [{"id": 3}]
+
+where-around-and-the-conversion-first-of-a-row-that-the-number-drops [same]
+  SQL    select id from (select id, v, row_number() over (order by id) as rn from stdin) where v::int > 1000 and rn = 1
+  DuckDB []
+
+where-around-a-qualify-drops-the-row-before-its-select-list [same]
+  SQL    select id, n from (select id, g, v::int as n from stdin qualify row_number() over (partition by g order by id) = 2) where g = 'b'
+  DuckDB [{"id": 4, "n": 9}]
+
+qualify-in-a-query-of-from-keeps-a-row-whose-select-list-fails [error conversion]
+  SQL    select id, n from (select id, g, v::int as n from stdin qualify row_number() over (partition by g order by id) = 2) order by id
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column v
+
+row-number-partition-by-a-column-that-mixes-types [differs D-013]
+  SQL    select id, row_number() over (partition by k order by id) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 1}, {"id": 2, "rn": 1}, {"id": 3, "rn": 1}, {"id": 4, "rn": 1}, {"id": 5, "rn": 1}, {"id": 6, "rn": 2}]
+
+row-number-order-by-a-column-that-mixes-types [differs D-013]
+  SQL    select id, row_number() over (order by k, id) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 3}, {"id": 2, "rn": 1}, {"id": 3, "rn": 4}, {"id": 4, "rn": 5}, {"id": 5, "rn": 6}, {"id": 6, "rn": 2}]
+
+qualify-partition-by-a-column-that-mixes-types [differs D-013]
+  SQL    select id from stdin qualify row_number() over (partition by k order by id) = 1 order by id
+  DuckDB [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}, {"id": 5}]
+
+distinct-on-a-column-that-mixes-types [differs D-013]
+  SQL    select distinct on (k) id from stdin order by id
+  DuckDB [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}, {"id": 5}]
+
+row-number-over-a-column-of-nulls [same]
+  SQL    select id, row_number() over (partition by z order by z, id desc) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 6}, {"id": 2, "rn": 5}, {"id": 3, "rn": 4}, {"id": 4, "rn": 3}, {"id": 5, "rn": 2}, {"id": 6, "rn": 1}]
+
+qualify-a-column-of-nulls [same]
+  SQL    select id from stdin qualify z and row_number() over () = 1
+  DuckDB []
+
+distinct-on-a-column-of-nulls [same]
+  SQL    select distinct on (z) id from stdin order by id
+  DuckDB [{"id": 1}]
+
+row-number-order-by-numbers-in-texts [same]
+  SQL    select id, row_number() over (order by v desc, id) as rn from stdin order by id
+  DuckDB [{"id": 1, "rn": 5}, {"id": 2, "rn": 1}, {"id": 3, "rn": 4}, {"id": 4, "rn": 2}, {"id": 5, "rn": 3}, {"id": 6, "rn": 6}]
+
+distinct-on-order-by-numbers-in-texts [same]
+  SQL    select distinct on (g) g, v from stdin order by g, v desc
+  DuckDB [{"g": "a", "v": "web"}, {"g": "b", "v": "9"}]
