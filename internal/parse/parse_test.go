@@ -199,6 +199,17 @@ func TestParse_Trees(t *testing.T) {
 		{"parentheses", "from stdin where (a or b) and not (c or d)", "select * | from stdin | where (and (or a b) (not (or c d)))"},
 		{"not binds looser than =", "from stdin where not a = b and c", "select * | from stdin | where (and (not (= a b)) c)"},
 		{"not not", "from stdin where not not a", "select * | from stdin | where (not (not a))"},
+		{"not in front of not null", "from stdin where not not null", "select * | from stdin | where (not (not null))"},
+		// DuckDB reads these as calls too, and has no such function.
+		{"not in front of a call of isnull", "from stdin where not isnull(a)", "select * | from stdin | where (not (call isnull a))"},
+		{"distinct and any in front of a call of notnull", "select count(distinct notnull(a)) from stdin where b = any notnull(c)", "select (call count distinct (call notnull a)) | from stdin | where (=any b (call notnull c))"},
+		// BETWEEN and ESCAPE can be a column too, which NOT, ALL, DISTINCT and ANY
+		// stand in front of.
+		{"not, all, distinct and any in front of between and escape", "select count(all between), count(distinct escape), (not escape) from stdin where not between and a = any escape",
+			"select (call count between), (call count distinct escape), (not escape) | from stdin | where (and (not between) (=any a escape))"},
+		// NOT in front of between is no NOT BETWEEN where nothing follows between.
+		{"not in front of not and between", "select count(distinct not between) from stdin where not not between is null",
+			"select (call count distinct (not between)) | from stdin | where (not (not (null? between)))"},
 		{"not after =", "from stdin where a = not b = c and d", "select * | from stdin | where (and (= a (not (= b c))) d)"},
 
 		{"in", "from stdin where a in (1, 'x', b) and c not in (null)", "select * | from stdin | where (and (in a 1 'x' b) (not-in c null))"},
@@ -558,6 +569,50 @@ func TestParse_WrongSQL(t *testing.T) {
 		{"select «end» from stdin", "END is a keyword: a column with this name needs double quotes", `select "end" from stdin`},
 		{"select «lambda» from stdin", "LAMBDA is a keyword: a column with this name needs double quotes", `select "lambda" from stdin`},
 		{"select «default» from stdin", "DEFAULT is a keyword: a column with this name needs double quotes", `select "default" from stdin`},
+		// Whatever can only follow a value makes a keyword a name: what ends the value
+		// of the place, and what goes on with it.
+		{"select id from stdin order by «at» nulls first", "AT is a keyword: a column with this name needs double quotes", `select id from stdin order by "at" nulls first`},
+		{"select list(id order by «at» nulls last) from stdin", "AT is a keyword: a column with this name needs double quotes", `select list(id order by "at" nulls last) from stdin`},
+		{"select id from stdin order by «desc» nulls first", "DESC is a keyword: a column with this name needs double quotes", `select id from stdin order by "desc" nulls first`},
+		{"select id from stdin order by «at»;", "AT is a keyword: a column with this name needs double quotes", `select id from stdin order by "at";`},
+		{"select id from stdin order by id, «order»", "ORDER is a keyword: a column with this name needs double quotes", `select id from stdin order by id, "order"`},
+		{"select [x for x in tags if x = «desc»] from stdin", "DESC is a keyword: a column with this name needs double quotes", `select [x for x in tags if x = "desc"] from stdin`},
+		{"select id from stdin where «by» not in ('kim')", "BY is a keyword: a column with this name needs double quotes", `select id from stdin where "by" not in ('kim')`},
+		{"select id from stdin where «by» not like 'k%'", "BY is a keyword: a column with this name needs double quotes", `select id from stdin where "by" not like 'k%'`},
+		{"select id from stdin where «order» not ilike 2", "ORDER is a keyword: a column with this name needs double quotes", `select id from stdin where "order" not ilike 2`},
+		{"select id from stdin where «at» isnull", "AT is a keyword: a column with this name needs double quotes", `select id from stdin where "at" isnull`},
+		{"select id from stdin where «at» notnull", "AT is a keyword: a column with this name needs double quotes", `select id from stdin where "at" notnull`},
+		{"select id from stdin where «end» is not distinct from 1", "END is a keyword: a column with this name needs double quotes", `select id from stdin where "end" is not distinct from 1`},
+		{"select tags[«end»] from stdin", "END is a keyword: a column with this name needs double quotes", `select tags["end"] from stdin`},
+		{"select id from stdin order by «case»", "CASE is a keyword: a column with this name needs double quotes", `select id from stdin order by "case"`},
+		// With no WHEN after it, CASE is a name before what ends a value.
+		{"select id from stdin order by «case» ascending", "CASE is a keyword: a column with this name needs double quotes", `select id from stdin order by "case" ascending`},
+		{"select id from stdin where 'a' in («desc», id)", "DESC is a keyword: a column with this name needs double quotes", `select id from stdin where 'a' in ("desc", id)`},
+		{"select id from stdin where id in («from»)", "FROM is a keyword: a column with this name needs double quotes", `select id from stdin where id in ("from")`},
+		{"select («select» = 1) from stdin", "SELECT is a keyword: a column with this name needs double quotes", `select ("select" = 1) from stdin`},
+		{"select coalesce(«both») from stdin", "BOTH is a keyword: a column with this name needs double quotes", `select coalesce("both") from stdin`},
+		{"select list(«leading» order by id) from stdin", "LEADING is a keyword: a column with this name needs double quotes", `select list("leading" order by id) from stdin`},
+		// ALL and DISTINCT are the keywords before what ends a value, and names only
+		// before what goes on with one.
+		{"select id from stdin order by «all» is null", "ALL is a keyword: a column with this name needs double quotes", `select id from stdin order by "all" is null`},
+		{"select list(id order by «all» is null) from stdin", "ALL is a keyword: a column with this name needs double quotes", `select list(id order by "all" is null) from stdin`},
+		{"select id from stdin group by «all» = 1", "ALL is a keyword: a column with this name needs double quotes", `select id from stdin group by "all" = 1`},
+		{"select id from stdin limit «all» is null", "ALL is a keyword: a column with this name needs double quotes", `select id from stdin limit "all" is null`},
+		{"select «all» is null from stdin", "ALL is a keyword: a column with this name needs double quotes", `select "all" is null from stdin`},
+		{"select «distinct» = 1 from stdin", "DISTINCT is a keyword: a column with this name needs double quotes", `select "distinct" = 1 from stdin`},
+		{"select count(«all» = 1) from stdin", "ALL is a keyword: a column with this name needs double quotes", `select count("all" = 1) from stdin`},
+		{"select count(distinct «all») from stdin", "ALL is a keyword: a column with this name needs double quotes", `select count(distinct "all") from stdin`},
+		{"select id from stdin where n = «all» is null", "ALL is a keyword: a column with this name needs double quotes", `select id from stdin where n = "all" is null`},
+		// No value follows ORDER BY ALL, GROUP BY ALL and LIMIT ALL.
+		{"select id from stdin order by «all»[1]", "ALL is a keyword: a column with this name needs double quotes", `select id from stdin order by "all"[1]`},
+		{"select count(*) from stdin group by «all»[1]", "ALL is a keyword: a column with this name needs double quotes", `select count(*) from stdin group by "all"[1]`},
+		// NOT takes a value, as ANY does.
+		{"select id from stdin where «not» is null", "NOT is a keyword: a column with this name needs double quotes", `select id from stdin where "not" is null`},
+		// ESCAPE goes on with a value too, as BETWEEN does.
+		{"select id from stdin where lane like «at» escape '!'", "AT is a keyword: a column with this name needs double quotes", `select id from stdin where lane like "at" escape '!'`},
+		{"select id from stdin where n = «not» is null", "NOT is a keyword: a column with this name needs double quotes", `select id from stdin where n = "not" is null`},
+		// AT goes on with a value only in AT TIME ZONE.
+		{"select id from stdin where not «at»", "AT is a keyword: a column with this name needs double quotes", `select id from stdin where not "at"`},
 		{"select «.»id from stdin", "a column has no dot in front of it", "select id from stdin"},
 		{"select repos«.0» from stdin", "a list element is read with [n], and the first one is [1]", "select repos[1] from stdin"},
 		{"select repos«[]» from stdin", "the brackets need an index, and the first element is [1]", ""},
@@ -785,6 +840,11 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		{"select lane «||» '!' from stdin", "quern cannot join texts with ||", ""},
 		{"select substring(lane «from» 1 for 2) from stdin", "quern cannot read FROM inside SUBSTRING", "select substring(lane, 1, 2) from stdin"},
 		{"select trim(«both» 'r' from lane) from stdin", "quern cannot read BOTH inside TRIM", "select trim(lane, 'r') from stdin"},
+		// BOTH takes FROM after it.
+		{"select trim(«both» from lane) from stdin", "quern cannot read BOTH inside TRIM", "select trim(lane) from stdin"},
+		// A column named escape or between can be the characters.
+		{"select trim(«leading» escape from lane) from stdin", "quern cannot read LEADING inside TRIM", "select ltrim(lane, escape) from stdin"},
+		{"select trim(«both» between) from stdin", "quern cannot read BOTH inside TRIM", ""},
 		{"select id from stdin where lane «~» '^r'", "quern cannot match a regular expression with ~", "select id from stdin where regexp_matches(lane, '^r')"},
 		// After the key of ->>, an operator takes the chain; the last -> takes it into the key.
 		{"select id from stdin where meta->'o'->>'k' «~» '^r'", "quern cannot match a regular expression with ~", "select id from stdin where regexp_matches(meta->'o'->>'k', '^r')"},
@@ -848,6 +908,21 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		{"select n «operator»(+) 1 from stdin", "quern cannot name an operator (OPERATOR)", ""},
 		{"select id from stdin where n = «(»select max(n) from stdin)", "quern cannot run a query inside a query", ""},
 		{"select id from stdin where id in «(»select id from other)", "quern cannot run a query inside a query", ""},
+		// DuckDB reads these as queries too: DESC alone lists the tables, and the
+		// table nulls follows FROM.
+		{"select id from stdin where 'a' in «(»desc)", "quern cannot run a query inside a query", ""},
+		{"select id from stdin where id in «(»from nulls first)", "quern cannot run a query inside a query", ""},
+		// The value after CASE can start with a sign.
+		{"select «case» - n when 1 then 2 end from stdin", "quern cannot choose between values (CASE)", ""},
+		// CASE is the keyword where a WHEN follows it, whatever its value starts
+		// with: a name that can end a value or go on with one, or NOT.
+		{"select «case» if when 1 then 'one' end from stdin", "quern cannot choose between values (CASE)", ""},
+		{"select «case» between when 2 then 1 end from stdin", "quern cannot choose between values (CASE)", ""},
+		{"select «case» escape when 3 then 1 end from stdin", "quern cannot choose between values (CASE)", ""},
+		{"select «case» if + 1 when 2 then 'two' end from stdin", "quern cannot choose between values (CASE)", ""},
+		{"select «case» ascending is null when false then 1 end from stdin", "quern cannot choose between values (CASE)", ""},
+		{"select «case» not between when true then 1 end from stdin", "quern cannot choose between values (CASE)", ""},
+		{"select «case» case when n = 1 then 2 end when 2 then 3 end from stdin", "quern cannot choose between values (CASE)", ""},
 		{"select id from stdin where «exists» (select 1)", "quern cannot run a query inside a query (EXISTS)", ""},
 		{"select id from «(»stdin join other)", "quern cannot read a table in parentheses", ""},
 		{"with «recursive» t as (select id from stdin) select * from t", "quern cannot run a query that reads its own rows (WITH RECURSIVE)", "with t as (select id from stdin) select * from t"},

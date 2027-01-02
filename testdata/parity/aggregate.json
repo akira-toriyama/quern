@@ -695,8 +695,20 @@
     "name": "a-distinct-aggregate-sorts-by-its-argument-in-another-case",
     "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
     "sql": "select list(distinct meta.owner order by meta.OWNER desc) as l from stdin",
-    "expect": "unsupported",
+    "expect": "same",
     "error": "sql-syntax"
+  },
+  {
+    "name": "a-distinct-aggregate-sorts-by-a-field-of-its-argument",
+    "input": [{"id": 1, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}, {"id": 2, "lane": "ready", "meta": {"owner": "bo", "at": {"day": 2}}, "closed": null}, {"id": 3, "lane": "done", "meta": {"owner": "ann", "at": {"day": 1}}, "closed": null}],
+    "sql": "select list(distinct meta order by meta.owner desc) as l, list(distinct meta.at order by meta.at.day) as d from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-distinct-aggregate-sorts-by-what-a-lambda-makes-of-its-argument",
+    "input": [{"id": 1, "tags": ["a", "b"]}, {"id": 2, "tags": ["c"]}, {"id": 3, "tags": ["a", "b"]}],
+    "sql": "select list(distinct tags order by list_transform(tags, lambda x: upper(x))) as l, list(distinct tags order by [x for x in tags if x > 'a'] desc) as c from stdin",
+    "expect": "unsupported"
   },
   {
     "name": "order-by-an-aggregate-outside-the-select-list",
