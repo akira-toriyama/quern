@@ -733,8 +733,23 @@ func canFail(e plan.Expr) bool {
 		}
 	case *plan.Like, *plan.Call:
 		return true
+	case *plan.Element:
+		if e.X.Type().Kind == value.KindVarchar && pastPlaces(e.Index) {
+			return true
+		}
 	}
 	return slices.ContainsFunc(operands(e), canFail)
+}
+
+// pastPlaces reports whether the place of a character of a text can be one that
+// DuckDB does not read (textElement): it is not a constant, or one outside them.
+func pastPlaces(at plan.Expr) bool {
+	k, ok := at.(*plan.Const)
+	if !ok {
+		return true
+	}
+	n := k.Value
+	return !n.IsNull() && (n.Int64() < firstCharacter || n.Int64() > lastCharacter)
 }
 
 // changed returns n with change made to every expression in it and below it.

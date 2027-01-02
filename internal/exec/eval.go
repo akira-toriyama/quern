@@ -443,7 +443,7 @@ func (c compiler) element(e *plan.Element) (evaluator, error) {
 			return value.Null
 		}
 	case value.KindVarchar:
-		pick = func(x, at value.Value) value.Value { return value.Varchar(character(x.Str(), at.Int64())) }
+		return c.textElement(e, args[0], args[1]), nil
 	case value.KindJSON:
 		pick = func(x, at value.Value) value.Value {
 			if at.Kind() == value.KindVarchar {
@@ -527,6 +527,60 @@ func (c compiler) slice(e *plan.Slice) (evaluator, error) {
 		}
 		return value.List(elems[from-1 : to : to]), nil
 	}, nil
+}
+
+// The places [n] of a character that DuckDB reads in a text. It computes
+// `x[n]` of a text as substring(x, n, 1) (StringExtractBind), which stops at a
+// place outside these, in each row with a text, also where the text has no
+// character there (measured): `g[4294967296]` over "abc". A list has no such
+// bound: `tags[4294967296]` is NULL.
+const (
+	firstCharacter = -1 << 32
+	lastCharacter  = 1<<32 - 1
+)
+
+// textElement is the character [n] of a text (plan.Element). A row whose text or
+// place is NULL gives NULL, and stops nowhere, as in DuckDB.
+func (c compiler) textElement(e *plan.Element, x, at evaluator) evaluator {
+	eval := func(row []value.Value) (value.Value, error) {
+		s, err := x(row)
+		if err != nil {
+			return value.Null, err
+		}
+		n, err := at(row)
+		if err != nil || s.IsNull() || n.IsNull() {
+			return value.Null, err
+		}
+		if n.Int64() < firstCharacter || n.Int64() > lastCharacter {
+			return value.Null, c.pastText(e, n.Int64())
+		}
+		return value.Varchar(character(s.Str(), n.Int64())), nil
+	}
+	if constant(e.X) {
+		// Of the query, and not of a row: 'abc'[4294967296].
+		return c.once(eval)
+	}
+	return eval
+}
+
+// pastText is the error of the character [n] of a text at a place that DuckDB
+// does not read (firstCharacter, lastCharacter). The hint reads the nearest place
+// that it does, which no text reaches either: it gives "" where the query stopped.
+func (c compiler) pastText(e *plan.Element, n int64) error {
+	nearest := int64(lastCharacter)
+	if n < 0 {
+		nearest = firstCharacter
+	}
+	of := c.text(e.Span)
+	if of == "" {
+		of = "the place [" + strconv.FormatInt(n, 10) + "]"
+	}
+	de := diag.Errorf(diag.Conversion, "%s is out of range: a place [n] in a text is from [%d] to [%d], and [-1] is the last character", of, int64(firstCharacter), int64(lastCharacter))
+	at := e.Index.Pos()
+	if c.text(at) == "" {
+		return de
+	}
+	return de.At(at).WithHint(c.spliced(diag.Span{Offset: 0, Length: len(c.run.query.SQL)}, []edit{{at, strconv.FormatInt(nearest, 10)}}))
 }
 
 // character returns character n of s, counting from 1, or from the end when n is

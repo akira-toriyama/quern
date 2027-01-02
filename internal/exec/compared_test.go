@@ -601,4 +601,11 @@ func TestCompared_Stops(t *testing.T) {
 	if got := warned(t, zones, sql, diag.ComparedAsText); len(got) != 1 || got[0].Hint != "" {
 		t.Errorf("%s: %+v, want one warning, without a hint", sql, got)
 	}
+	// A character of a text at a place that DuckDB does not read stops too, in the row
+	// that numbers keep: r1, where 9 < 50.
+	sql = "select id, b[4294967296] as c from stdin where p < '50' and id = 'r1'"
+	const past = " With numbers there, the query stops: row 1 of the input: b[4294967296] is out of range:"
+	if got := warned(t, wholeRows, sql, diag.ComparedAsText); len(got) != 1 || got[0].Hint != "" || !strings.Contains(got[0].Message, past) {
+		t.Errorf("%s: %+v, want one warning, without a hint, that has %q", sql, got, past)
+	}
 }
