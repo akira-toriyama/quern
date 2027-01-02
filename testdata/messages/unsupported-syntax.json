@@ -36,6 +36,22 @@
         }
       ]
     },
+    "loose": [
+      {
+        "id": "a",
+        "st": {
+          "k": 1
+        },
+        "j": 1,
+        "n": 5
+      },
+      {
+        "id": "b",
+        "st": null,
+        "j": "x",
+        "n": 7
+      }
+    ],
     "switches": [
       {
         "id": "a",
@@ -724,6 +740,36 @@
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern cannot mix JSON and VARCHAR in coalesce in this version: DuckDB reads the other value as a JSON there, and stops at a text that holds none. ->> reads a value of a JSON as a text, and to_json makes a JSON of any value. As a text: select coalesce(meta->>'owner', 'none') from stdin"
+      }
+    },
+    {
+      "name": "coalesce-of-a-json-and-a-column-that-mixes-types",
+      "input": "loose",
+      "sql": "select id, coalesce(to_json(st), j) as r from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot mix JSON and a column that mixes types in coalesce in this version: DuckDB makes a JSON of the other value there, as to_json does",
+        "hint": "select id, coalesce(to_json(st), to_json(j)) as r from stdin"
+      }
+    },
+    {
+      "name": "coalesce-of-a-column-that-mixes-types-and-a-json",
+      "input": "loose",
+      "sql": "select id, coalesce(j, to_json(st)) as r from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot mix a column that mixes types and JSON in coalesce in this version: DuckDB makes a JSON of the other value there, as to_json does",
+        "hint": "select id, coalesce(to_json(j), to_json(st)) as r from stdin"
+      }
+    },
+    {
+      "name": "coalesce-of-a-json-and-a-number",
+      "input": "loose",
+      "sql": "select id, coalesce(to_json(st), n) as r from stdin",
+      "error": {
+        "kind": "unsupported-syntax",
+        "message": "quern cannot mix JSON and BIGINT in coalesce in this version: DuckDB makes a JSON of the other value there, as to_json does",
+        "hint": "select id, coalesce(to_json(st), to_json(n)) as r from stdin"
       }
     },
     {

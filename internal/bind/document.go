@@ -357,20 +357,34 @@ func (b *binder) documentsAsTexts(e *ast.Call, f *fn.Func, operands []fn.Operand
 }
 
 // asJSONs returns the query with to_json around each argument of the call e of
-// f, if f returns one of its arguments (fn.Itself), one of them is an object or
-// a list, and f takes a JSON of each, and else "". The JSON of each argument
-// keeps the one that f returns, as coalesce(to_json(meta), to_json(1)) is meta
-// as a JSON, and 1 where meta is NULL. A text of such a value is rarely what a
-// query is after, and no cast makes one in quern (asTexts).
+// f, if f returns one of its arguments (fn.Itself), one of them is an object, a
+// list or a JSON that the query made, and f takes a JSON of each, and else "".
+// The JSON of each argument keeps the one that f returns, as
+// coalesce(to_json(meta), to_json(1)) is meta as a JSON, and 1 where meta is
+// NULL. A text of an object or a list is rarely what a query is after, and no
+// cast makes one in quern (asTexts).
 //
 // A NULL that the query writes stays, and so does a JSON that a query makes. A
 // column that mixes types gets to_json too, which mixes it with the others.
+//
+// Beside a JSON that the query made, DuckDB makes a JSON of every other value,
+// the same one that to_json makes (measured with 2.0.1 for a column that mixes
+// types, numbers, BOOLEAN, dates and times, UUID, objects and lists), so the
+// query has the answer of DuckDB. Not of a text: DuckDB reads the JSON in a text
+// there, where to_json makes a JSON string of it. So there is no query if a
+// text stands beside such a JSON.
 func (b *binder) asJSONs(e *ast.Call, f *fn.Func, operands []fn.Operand) string {
 	if k := f.Keeps; k == nil || k.Shape != fn.Itself || k.Of != nil || len(operands) < 2 {
 		return ""
 	}
-	nested := func(o fn.Operand) bool { return o.Type.Kind == value.KindStruct || o.Type.Kind == value.KindList }
-	if !slices.ContainsFunc(operands, nested) {
+	made := func(o fn.Operand) bool { return o.Type.Kind == value.KindDocument }
+	text := func(o fn.Operand) bool {
+		return o.Type.Kind == value.KindVarchar || o.Type.Kind == value.KindStringLiteral
+	}
+	nested := func(o fn.Operand) bool {
+		return o.Type.Kind == value.KindStruct || o.Type.Kind == value.KindList || made(o)
+	}
+	if !slices.ContainsFunc(operands, nested) || slices.ContainsFunc(operands, made) && slices.ContainsFunc(operands, text) {
 		return ""
 	}
 	sql, as := b.sql, slices.Clone(operands)

@@ -432,10 +432,12 @@ type binder struct {
 	opening     int
 	// outer is the query around this one, for a query inside an expression
 	// (subquery.go), whose table is then the one row of params: what it reads of
-	// the row of the outer query. ownRefs and outerRefs count the names that it
-	// found in itself and in the outer query.
+	// the row of the outer query, and outerCols are the columns that read them.
+	// ownRefs and outerRefs count the names that it found in itself and in the
+	// outer query.
 	outer              *binder
 	params             []plan.Expr
+	outerCols          map[*plan.Column]bool
 	ownRefs, outerRefs int
 	// lambdas are the lambdas around the expression being bound, the innermost
 	// last (lambda.go).

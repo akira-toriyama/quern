@@ -52,7 +52,7 @@ func (b *binder) subquery(e *ast.Subquery) (plan.Expr, error) {
 	}
 	q := e.Query
 	inner := &binder{
-		query: q, sql: b.sql, funcs: b.funcs, outer: b,
+		query: q, sql: b.sql, funcs: b.funcs, outer: b, outerCols: map[*plan.Column]bool{},
 		src:  Source{Zone: b.src.Zone, Folded: b.src.Folded},
 		scan: &plan.Scan{},
 	}
@@ -129,7 +129,9 @@ func (b *binder) outerRef(ref *ast.ColumnRef) (plan.Expr, error) {
 	b.params = append(b.params, x)
 	b.scan.Cols = append(b.scan.Cols, value.Field{Type: x.Type()})
 	b.outerRefs++
-	return &plan.Column{Span: ref.Span, Index: len(b.params) - 1, Name: label(b.sql, ref), Typ: x.Type()}, nil
+	col := &plan.Column{Span: ref.Span, Index: len(b.params) - 1, Name: label(b.sql, ref), Typ: x.Type()}
+	b.outerCols[col] = true
+	return col, nil
 }
 
 // readsOuterAlone is the error for an aggregate of an inner query whose
