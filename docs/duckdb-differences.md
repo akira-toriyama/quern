@@ -125,8 +125,8 @@ The type of a column is compared as well, for the inputs in `testdata/infer/`. A
 this page.
 
 The DuckDB lines are the output of DuckDB 2.0.1, measured on 2026-12-23, 2026-12-24, 2026-12-26, 2026-12-27,
-2026-12-28, 2026-12-29, 2026-12-31, 2027-01-01 and 2027-01-02 in the time zone `Asia/Tokyo`, or in the one that the entry names,
-without its line breaks or the stack trace of an internal error. Both sides are shown as
+2026-12-28, 2026-12-29, 2026-12-31, 2027-01-01 and 2027-01-02 in the time zone `Asia/Tokyo`, or in the one that the
+entry names, without its line breaks or the stack trace of an internal error. Both sides are shown as
 JSON, and `…` stands for rows left out. An `input` that starts with `$` is a command that prints the input. With the
 input in `input.json`, this runs an example on DuckDB. The header of [`scripts/duckdb.sh`](../scripts/duckdb.sh)
 explains the options:
