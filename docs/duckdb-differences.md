@@ -79,6 +79,7 @@ labels under the table, and a new entry writes its Why too.
 | [D-055](#d-055-a-parameter-of-a-lambda-with-the-name-of-a-column-is-an-error-before-a-dot) | A parameter of a lambda with the name of a column is an error before a dot | stop | you write `lambda x: x.k`, and the query has a column `x` or reads `from stdin as x` | DuckDB defect: it reads `x.k` as a field of the column in some clauses and of the element in others, so the same lambda gives other values, and nothing says so |
 | [D-056](#d-056-an-aggregate-with-a-lambda-in-it-runs-inside-another-lambda) | An aggregate with a lambda in it runs inside another lambda | add | you write `[sum(len([y for y in tags])) for x in max(tags)]` | DuckDB defect: it stops with an internal error, which follows no rule of SQL. The query has one natural answer |
 | [D-057](#d-057-an-arrow-runs-as-the-list-of-a-lambda) | `->` runs as the list of a lambda or of a list comprehension | add | you write `list_transform(meta->'$.tags[*]', lambda x: x->>'$')` | DuckDB defect: it takes the `->` there for the older form of a lambda and stops, where the same list written with `json_extract` runs. An arrow should mean the same wherever it is written |
+| [D-058](#d-058-a-pattern-in-quotes-that-is-not-valid-stops-the-query-wherever-the-call-is) | A pattern in quotes that is not valid stops the query wherever the call is | stop | you write such a pattern below `LIMIT 0`, beside `false and`, or in an item that the outer query does not read | CLI and agents: one rule where DuckDB has several. DuckDB stops at such a pattern before it reads a row, except where its optimizer has taken the call out first |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -2442,4 +2443,37 @@ quern   [{"id":1,"k":["a","b"]},{"id":2,"k":[]}]
 query   select id, list_transform(json_extract(meta, '$.tags[*]'), lambda x: x->>'$') as k from stdin
 DuckDB  [{"id":1,"k":["a","b"]},{"id":2,"k":[]}]
 quern   [{"id":1,"k":["a","b"]},{"id":2,"k":[]}]
+```
+
+## D-058 A pattern in quotes that is not valid stops the query wherever the call is
+
+- Kind: stop
+- Date: 2027-01-02
+- Reason: a pattern that the query writes in quotes is a part of the query. DuckDB 2.0.1 compiles it as each operator
+  of the plan starts, before it reads a row (`RegexInitLocalState`), so a pattern that is not valid stops the query
+  also where no row computes the call, as in `where id < 0 and regexp_matches(t, '(')`. It does not start what its
+  optimizer has taken out, and answers there. quern checks the pattern once, before any row, as it checks the other
+  mistakes of the query. So the rule does not depend on where the call is, nor on what the optimizer of DuckDB
+  removes, and a typing mistake in a pattern never gives an answer.
+- It applies to `regexp_matches`, `regexp_extract` and `regexp_replace`, with a pattern in quotes and without the
+  option `l`. DuckDB answers in these places, and quern stops with `sql-syntax`: below `LIMIT 0`; in a side of `and` or
+  `or` that a side without a column decides, as `false and …`, `null and …` and `true or …`; in an item of a query in
+  `FROM` that the outer query does not read; and in a query whose `WHERE` is `false`. Where both answer, the rows are
+  the same.
+- The first mistake that DuckDB finds is the one that stops: a letter of the options that the function does not have,
+  then a group above 9, then the pattern. The stops of [D-030](#d-030-a-group-that-the-pattern-lacks-and-the-options-m-and-n-are-errors)
+  come after them.
+- A pattern that quern cannot run, with `\C` or with a group whose name is not in ASCII letters, stops with
+  `unsupported-syntax` before any row in the same way ([limits.md](limits.md#what-quern-does-not-have)). DuckDB runs
+  both.
+- A pattern from the input is checked in each row that has it, as in DuckDB.
+
+```text
+input   [{"id":1,"t":"a(b"},{"id":2,"t":"xyz"}]
+query   select id from stdin where regexp_matches(t, '(') limit 0
+DuckDB  []
+quern   error sql-syntax
+query   select id from (select id, regexp_matches(t, '(') as m from stdin) as a
+DuckDB  [{"id":1},{"id":2}]
+quern   error sql-syntax
 ```
