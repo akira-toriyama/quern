@@ -42,6 +42,9 @@ func TestReplacements_run(t *testing.T) {
 		if strings.Contains(r.Use, "lambda ") {
 			continue // a call with a lambda, which the binder runs (bind's tests)
 		}
+		if strings.HasPrefix(r.Use, "value is ") {
+			continue // a test for NULL, which the binder runs (testdata/messages)
+		}
 		// ORDER is a keyword, and neither the separator of string_agg nor the
 		// position of list_extract is a column.
 		use := strings.NewReplacer(", order)", ", ordering)", "string_agg(value, separator)", "string_agg(value, ',')", "list_extract(list, n)", "list_extract(list, 1)").Replace(r.Use)

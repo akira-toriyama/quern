@@ -50,6 +50,51 @@
         ]
       }
     ],
+    "shapes": [
+      {
+        "id": "a",
+        "meta": {
+          "my key": "kim",
+          "size": 3
+        },
+        "opts": {
+          "order": "asc"
+        },
+        "st": {
+          "k": 1
+        },
+        "su": {
+          "k": "x"
+        },
+        "ls": [
+          1,
+          2
+        ],
+        "lt": [
+          "a"
+        ],
+        "no keys": {}
+      },
+      {
+        "id": "b",
+        "meta": {
+          "my key": "lee",
+          "size": 1
+        },
+        "opts": {
+          "order": "desc"
+        },
+        "st": null,
+        "su": {
+          "k": "y"
+        },
+        "ls": null,
+        "lt": [
+          "b"
+        ],
+        "no keys": {}
+      }
+    ],
     "tasks": [
       {
         "id": "a",
@@ -183,6 +228,15 @@
       }
     },
     {
+      "name": "like-of-an-object-with-a-key-in-quotes",
+      "input": "shapes",
+      "sql": "select id from stdin where meta like '%kim%'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "LIKE compares texts, and meta is an object: compare a field of the object, such as meta.\"my key\""
+      }
+    },
+    {
       "name": "date-and-a-number",
       "input": "tasks",
       "sql": "select id from stdin where due > 20261225",
@@ -284,6 +338,76 @@
       "error": {
         "kind": "type-mismatch",
         "message": "coalesce cannot mix VARCHAR and INTEGER: convert one of them, for example with ::varchar"
+      }
+    },
+    {
+      "name": "coalesce-of-an-object-and-a-number",
+      "input": "tasks",
+      "sql": "select id, coalesce(meta, 1) as m from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "coalesce cannot mix STRUCT(\"owner\" VARCHAR, size BIGINT) and INTEGER: an object mixes only with another object. to_json makes a JSON of any value, and a JSON mixes with another one",
+        "hint": "select id, coalesce(to_json(meta), to_json(1)) as m from stdin"
+      }
+    },
+    {
+      "name": "coalesce-of-a-list-and-a-number",
+      "input": "tasks",
+      "sql": "select id, coalesce(tags, 0) as t from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "coalesce cannot mix VARCHAR[] and INTEGER: a list mixes only with another list. to_json makes a JSON of any value, and a JSON mixes with another one",
+        "hint": "select id, coalesce(to_json(tags), to_json(0)) as t from stdin"
+      }
+    },
+    {
+      "name": "coalesce-of-an-object-and-a-list",
+      "input": "tasks",
+      "sql": "select id, coalesce(meta, tags) as v from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "coalesce cannot mix STRUCT(\"owner\" VARCHAR, size BIGINT) and VARCHAR[]: an object mixes only with another object. to_json makes a JSON of any value, and a JSON mixes with another one",
+        "hint": "select id, coalesce(to_json(meta), to_json(tags)) as v from stdin"
+      }
+    },
+    {
+      "name": "coalesce-of-two-objects-whose-keys-do-not-mix",
+      "input": "shapes",
+      "sql": "select id, coalesce(st, su) as v from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "coalesce cannot mix STRUCT(k BIGINT) and STRUCT(k VARCHAR): two objects mix only where each key of both holds values that mix. to_json makes a JSON of any value, and a JSON mixes with another one",
+        "hint": "select id, coalesce(to_json(st), to_json(su)) as v from stdin"
+      }
+    },
+    {
+      "name": "coalesce-of-two-lists-whose-elements-do-not-mix",
+      "input": "shapes",
+      "sql": "select id, coalesce(ls, lt) as v from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "coalesce cannot mix BIGINT[] and VARCHAR[]: two lists mix only where their elements do. to_json makes a JSON of any value, and a JSON mixes with another one",
+        "hint": "select id, coalesce(to_json(ls), to_json(lt)) as v from stdin"
+      }
+    },
+    {
+      "name": "coalesce-of-an-object-without-a-key-and-a-number",
+      "input": "bare",
+      "sql": "select id, coalesce(meta, 1) as m from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "coalesce cannot mix STRUCT() and INTEGER: an object mixes only with another object. to_json makes a JSON of any value, and a JSON mixes with another one",
+        "hint": "select id, coalesce(to_json(meta), to_json(1)) as m from stdin"
+      }
+    },
+    {
+      "name": "coalesce-of-a-number-a-null-and-an-object",
+      "input": "tasks",
+      "sql": "select id, coalesce(n, null, meta) as v from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "coalesce cannot mix BIGINT and STRUCT(\"owner\" VARCHAR, size BIGINT): an object mixes only with another object. to_json makes a JSON of any value, and a JSON mixes with another one",
+        "hint": "select id, coalesce(to_json(n), null, to_json(meta)) as v from stdin"
       }
     },
     {
@@ -438,6 +562,33 @@
       }
     },
     {
+      "name": "object-with-a-key-in-quotes-and-a-value",
+      "input": "shapes",
+      "sql": "select id from stdin where meta = 'kim'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "meta is an object, and 'kim' is not: compare a field of the object, such as meta.\"my key\""
+      }
+    },
+    {
+      "name": "object-with-a-keyword-key-and-a-value",
+      "input": "shapes",
+      "sql": "select id from stdin where opts = 'asc'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "opts is an object, and 'asc' is not: compare a field of the object, such as opts.order"
+      }
+    },
+    {
+      "name": "object-with-a-key-in-quotes-and-a-number-in-order",
+      "input": "shapes",
+      "sql": "select id from stdin where meta > 1",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "meta is an object, and 1 is an INTEGER: > does not order two values of these types. Compare a field of the object, such as meta.\"my key\""
+      }
+    },
+    {
       "name": "any-of-a-text",
       "input": "tasks",
       "sql": "select id from stdin where 'web' = any(lane)",
@@ -567,6 +718,15 @@
       }
     },
     {
+      "name": "position-in-an-object-with-a-keyword-key",
+      "input": "shapes",
+      "sql": "select opts[1] as o from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "opts is an object, and only a list has a position [n]: a key of the object is after a dot, as in opts.order"
+      }
+    },
+    {
       "name": "star-of-a-text",
       "input": "tasks",
       "sql": "select lane.* from stdin",
@@ -672,6 +832,15 @@
       "error": {
         "kind": "type-mismatch",
         "message": "meta.* is a column for each key of meta, and no object in meta has a key in this input: write meta by itself"
+      }
+    },
+    {
+      "name": "star-of-an-object-without-a-key-in-quotes",
+      "input": "shapes",
+      "sql": "select id, \"no keys\".* from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "\"no keys\".* is a column for each key of \"no keys\", and no object in \"no keys\" has a key in this input: write \"no keys\" by itself"
       }
     },
     {
