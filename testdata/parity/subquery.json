@@ -12224,5 +12224,388 @@
     ],
     "sql": "select w from (select g as w from (select gone as g, count(distinct 1) as a, count(v::int) as c from stdin group by gone) as o) as p",
     "expect": "same"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-computed-beside-one-with-distinct-where-an-aggregate-over-it-is-read-only-beside-a-side-of-or-that-is-true",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select m = 1 or 1 = 1 as r from (select max(a) as m from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id) as o) as p",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-computed-beside-one-with-distinct-where-the-outer-where-reads-an-aggregate-over-it-only-beside-a-side-of-or-that-is-true",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select 1 as one from (select max(a) as m from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id) as o) as p where m > 0 or 1 = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-computed-beside-one-with-distinct-where-an-aggregate-over-a-query-over-it-is-read-only-beside-a-side-of-or-that-is-true",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select w = 1 or 1 = 1 as z from (select max(m) as w from (select g as m from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id) as o) as p) as q",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-computed-beside-one-with-distinct-where-an-aggregate-over-it-is-read-only-beside-a-side-of-or-that-is-true-in-with",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "with w as (select max(a) as m from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id) as o) select m = 1 or 1 = 1 as r from w",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-computed-beside-one-with-distinct-where-an-aggregate-over-it-is-read-only-beside-a-side-of-or-that-is-true-beside-a-having-that-reads-another",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select m = 1 or 1 = 1 as r from (select max(a) as m from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id) as o having count(*) > 0) as p",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-not-computed-beside-one-with-distinct-where-a-having-reads-an-aggregate-over-it",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select m = 1 or 1 = 1 as r from (select max(a) as m from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id) as o having max(a) > 0) as p",
+    "expect": "same"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-not-computed-beside-one-with-distinct-where-an-aggregate-over-it-is-read",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select m from (select max(a) as m from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id) as o) as p",
+    "expect": "same"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-computed-beside-one-with-distinct-below-two-aggregates-with-distinct-of-one-value",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select 1 as one from (select count(distinct 1) as p1, sum(distinct 1) as p2 from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id) as o) as q",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-not-computed-beside-one-with-distinct-below-an-aggregate-with-distinct-and-one-without",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select 1 as one from (select count(distinct 1) as p1, count(*) as p2 from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id) as o) as q",
+    "expect": "same"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-not-computed-beside-one-with-distinct-where-the-order-by-of-the-query-names-a-key-that-the-outer-query-reads-only-beside-a-side-of-or-that-is-true",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select g = 1 or 1 = 1 as r from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id order by g) as o",
+    "expect": "same"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-not-computed-beside-one-with-distinct-where-the-order-by-of-the-query-names-an-aggregate-that-the-outer-query-reads-only-beside-a-side-of-or-that-is-true",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select a = 1 or 1 = 1 as r from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id order by a) as o",
+    "expect": "same"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-not-computed-beside-one-with-distinct-where-the-order-by-of-a-query-over-it-names-an-aggregate-that-the-outer-query-reads-only-beside-a-side-of-or-that-is-true",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select m = 1 or 1 = 1 as r from (select max(a) as m from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id) as o order by m) as p",
+    "expect": "same"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-not-computed-beside-one-with-distinct-where-the-order-by-of-a-query-over-it-names-a-key-that-the-outer-query-reads-only-beside-a-side-of-or-that-is-true",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select w = 1 or 1 = 1 as z from (select g as w from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id) as o order by w) as p",
+    "expect": "same"
   }
 ]

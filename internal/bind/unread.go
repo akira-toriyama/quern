@@ -176,7 +176,12 @@ func (lv *level) unread(read, listed, sure, duck []bool) {
 	ducked := lv.ducked(list, duck)
 	if len(used) > 0 && lv.b.keepsFirst(lv.root, kept) {
 		used[0], inList[0], whatever[0] = true, true, true
-		if ducked != nil {
+		// keepsFirst counts two kinds where DuckDB may have one (kinds), and
+		// quern then computes the first column where DuckDB does not. That is
+		// more, but a query below that took it for a column that DuckDB reads
+		// would take out the aggregates beside one with DISTINCT there
+		// (unusedCalls), and compute less.
+		if ducked != nil && twoKinds(aggregateOf(lv.root)) {
 			ducked[0] = true
 		}
 	}
@@ -201,6 +206,20 @@ func (lv *level) unread(read, listed, sure, duck []bool) {
 // does, and `select g` does not. So do `select len(g2) as v` and `select g2 like
 // 'a' as v` over `nc as g2 … group by nc`, where nc is null in every row.
 //
+// Where lv groups, what it reads of the rows are its keys, its calls with a
+// DISTINCT that stays (staysDistinct), and the other calls that something above
+// the Aggregate reads so (readCalls): DuckDB takes out the others
+// (RemoveUnusedColumns, LOGICAL_AGGREGATE_AND_GROUP_BY). Where lv has two kinds
+// of aggregates (kinds) and nothing above reads one, DuckDB keeps them all, but
+// it then also computes the first column of the rows (keepsFirst), so it reads
+// a column of them all the same. Measured in front of `from (select max(a) as m
+// from o) as p`, with o as above: `select m = 1 or 1 = 1 as v`, `select count(m
+// = 1 or 1 = 1) as v` and `select 1 as one … where m > 0 or 1 = 1` stop, and
+// `select m` and `select 1 as one … where m > 0` do not. So does `select m = 1
+// or 1 = 1 as v` over `(select max(a) as m from o having count(*) > 0)`, and
+// not over `(select max(a) as m from o having max(a) > 0)`, nor over
+// `(select count(distinct g) as m from o)`.
+//
 // It is nil, for every column, where no query below lv has an aggregate with a
 // DISTINCT that stays (staysDistinct): only unusedCalls of such a query reads
 // it, and made folds each operand again, which takes long over a long run of
@@ -210,13 +229,6 @@ func (lv *level) ducked(list *plan.Project, duck []bool) []bool {
 		return nil
 	}
 	out := make([]bool, len(lv.b.scan.Cols))
-	// unasked are the items that the query around does not read so.
-	unasked := map[plan.Expr]bool{}
-	for i, item := range list.Items {
-		if i < len(duck) && !duck[i] {
-			unasked[item.Expr] = true
-		}
-	}
 	var see func(e plan.Expr) plan.Expr
 	see = func(e plan.Expr) plan.Expr {
 		if col, ok := e.(*plan.Column); ok {
@@ -228,14 +240,120 @@ func (lv *level) ducked(list *plan.Project, duck []bool) []bool {
 		rebuilt(e, see)
 		return e
 	}
-	overRows(lv.root, func(e plan.Expr) plan.Expr {
-		if !unasked[e] {
+	read := func(e plan.Expr) plan.Expr {
+		if e != nil {
 			see(lv.b.made(e))
 		}
 		return e
-	})
+	}
+	agg := aggregateOf(lv.root)
+	if agg == nil {
+		// Of the list, lv reads the items that the query around reads so
+		// (asks), and the rest of lv reads what it reads: an ORDER BY of an
+		// item, which has the expression of the item, also where nothing reads
+		// the item.
+		overRows(list.Input, read)
+		for i, item := range list.Items {
+			if asks(duck, i) {
+				read(item.Expr)
+			}
+		}
+		for _, x := range list.Also {
+			read(x)
+		}
+		read(list.Wanted)
+		read(list.Readers)
+		return out
+	}
+	calls := lv.readCalls(list, agg, duck)
+	overRows(agg.Input, read)
+	read(agg.Wanted)
+	for _, group := range agg.Groups {
+		read(group)
+	}
+	for i := range agg.Calls {
+		call := &agg.Calls[i]
+		if !staysDistinct(call) && !calls[i] {
+			continue
+		}
+		for _, arg := range call.Args {
+			read(arg)
+		}
+		read(call.Filter)
+		for _, key := range call.OrderBy {
+			read(key.Expr)
+		}
+	}
 	return out
 }
+
+// readCalls says of each call of agg, the Aggregate below list, whether
+// something above agg in the query reads its column in what is left of it as
+// DuckDB 2.0.1 has it (binder.made): an item of list that the query around
+// reads so (duck, as for level.ducked), and what the query computes beside its
+// list, sorts by, tests in HAVING, or is asked of its rows (level.ducked). Of a
+// form that it does not know it says that nothing reads the call, which makes
+// the query below compute more.
+func (lv *level) readCalls(list *plan.Project, agg *plan.Aggregate, duck []bool) []bool {
+	out := make([]bool, len(agg.Calls))
+	var see func(e plan.Expr) plan.Expr
+	see = func(e plan.Expr) plan.Expr {
+		if col, ok := e.(*plan.Column); ok {
+			if i := col.Index - len(agg.Groups); i >= 0 && i < len(out) {
+				out[i] = true
+			}
+			return e
+		}
+		rebuilt(e, see)
+		return e
+	}
+	read := func(e plan.Expr) {
+		if e != nil {
+			see(lv.b.made(e))
+		}
+	}
+	reads := func(es ...plan.Expr) {
+		for _, e := range es {
+			read(e)
+		}
+	}
+	for i, item := range list.Items {
+		if asks(duck, i) {
+			read(item.Expr)
+		}
+	}
+	reads(list.Also...)
+	reads(list.Wanted, list.Readers)
+	for n := list.Input; n != agg; {
+		switch x := n.(type) {
+		case *plan.Limit:
+			n = x.Input
+		case *plan.Sort:
+			for _, key := range x.Keys {
+				read(key.Expr)
+			}
+			read(x.Wanted)
+			n = x.Input
+		case *plan.Filter:
+			reads(x.Cond, x.Grouped, x.Wanted, x.First)
+			reads(x.Also...)
+			n = x.Input
+		case *plan.DistinctRows:
+			reads(x.Values...)
+			reads(x.Computed...)
+			read(x.Wanted)
+			n = x.Input
+		default:
+			return make([]bool, len(agg.Calls))
+		}
+	}
+	return out
+}
+
+// asks reports whether the query around a list reads its item i as DuckDB has
+// it, where duck says that of each item, or is nil where it reads each so
+// (level.ducked).
+func asks(duck []bool, i int) bool { return i >= len(duck) || duck[i] }
 
 // distinctBelow reports whether a query that lv reads through FROM or WITH, or
 // one that such a query reads so, has an aggregate with a DISTINCT that stays
@@ -350,6 +468,13 @@ func staysDistinct(call *plan.AggCall) bool {
 // one, over no column, quern computes the first column (keepsFirst) and DuckDB
 // does not. It is the same with a list that DuckDB does not sort so: by a number,
 // as in list(distinct o.p order by 1), or by a key of GROUP BY.
+//
+// So the first column that quern computes then is none that it tells the query
+// below of as one that DuckDB reads, unless DuckDB surely has two kinds there
+// (twoKinds). `select 1 as one from (select count(distinct 1) as p1, sum(distinct
+// 1) as p2 from o) as q` stops in DuckDB 2.0.1 over `o` of level.ducked, whose
+// other aggregates it computes, and `… count(distinct 1) as p1, count(*) as p2
+// …` does not (measured).
 func kinds(agg *plan.Aggregate) int {
 	distinct, plain := 0, 0
 	for i := range agg.Calls {
@@ -364,6 +489,19 @@ func kinds(agg *plan.Aggregate) int {
 		}
 	}
 	return distinct + plain
+}
+
+// twoKinds reports whether DuckDB 2.0.1 surely computes the aggregates of agg in
+// two kinds or more (kinds): agg has a call with a DISTINCT that stays, and one
+// without it. Of two calls with DISTINCT, DuckDB may make one kind, and of a
+// list with DISTINCT whose ORDER BY is not its argument, one too.
+func twoKinds(agg *plan.Aggregate) bool {
+	if agg == nil {
+		return false
+	}
+	distinct := func(call plan.AggCall) bool { return staysDistinct(&call) }
+	return slices.ContainsFunc(agg.Calls, distinct) &&
+		slices.ContainsFunc(agg.Calls, func(call plan.AggCall) bool { return !distinct(call) })
 }
 
 // made returns e as DuckDB 2.0.1 has it where it looks which columns an
@@ -684,7 +822,10 @@ func ownCalls(n plan.Node) plan.Node {
 // An item of the list is such a reader only where the query around reads it as
 // DuckDB has its own expressions (duck): not where it reads it only in a part of
 // which DuckDB makes a constant, as `g = 1 or 1 = 1` or `len(g)` of a key g that
-// is null in every row (level.ducked).
+// is null in every row (level.ducked). An ORDER BY of the query that names the
+// item still reads it: `select g = 1 or 1 = 1 as v` over `(select id as g,
+// count(distinct 1) as a, count(x::int) as c from stdin group by id order by
+// g)` does not stop (measured).
 //
 // made is binder.made, and listed says of each item of the list whether DuckDB
 // computes it in the list. Both are nil for a query inside an expression whose
@@ -695,30 +836,38 @@ func ownCalls(n plan.Node) plan.Node {
 // whether the query around reads it so, and nil that it reads every item so.
 func unusedCalls(list *plan.Project, made func(plan.Expr) plan.Expr, listed, duck []bool) (kept bool) {
 	// keyed are the readers in which a key is a column of the Aggregate for
-	// DuckDB, and asking are the ones in which only an aggregate is. unasked
-	// are the items that the query around does not read as DuckDB has them.
-	keyed := slices.Clone(list.Also)
-	var asking []plan.Expr
-	unasked := map[plan.Expr]bool{}
-	for i, item := range list.Items {
-		if i < len(duck) && !duck[i] {
-			unasked[item.Expr] = true
+	// DuckDB, and asking are the ones in which only an aggregate is. Of each,
+	// the one of duck leaves out the items that the query around does not read
+	// as DuckDB has them (asks). An ORDER BY of such an item stays in it.
+	var keyed, asking, duckKeyed, duckAsking []plan.Expr
+	key := func(e plan.Expr, asked bool) {
+		keyed = append(keyed, e)
+		if asked {
+			duckKeyed = append(duckKeyed, e)
 		}
+	}
+	ask := func(e plan.Expr, asked bool) {
+		if e != nil {
+			asking = append(asking, e)
+			if asked {
+				duckAsking = append(duckAsking, e)
+			}
+		}
+	}
+	for _, x := range list.Also {
+		key(x, true)
+	}
+	for i, item := range list.Items {
 		if i < len(listed) && listed[i] {
-			keyed = append(keyed, item.Expr)
+			key(item.Expr, asks(duck, i))
 		} else {
-			asking = append(asking, item.Expr)
+			ask(item.Expr, asks(duck, i))
 		}
 	}
 	// What the queries around ask of a group reads no aggregate that the list
 	// does not read, and it is here so that this holds whatever they ask.
-	asked := func(wanted plan.Expr) {
-		if wanted != nil {
-			asking = append(asking, wanted)
-		}
-	}
-	asked(list.Wanted)
-	asked(list.Readers)
+	ask(list.Wanted, true)
+	ask(list.Readers, true)
 	var agg *plan.Aggregate
 	for n := list.Input; agg == nil; {
 		switch x := n.(type) {
@@ -727,14 +876,14 @@ func unusedCalls(list *plan.Project, made func(plan.Expr) plan.Expr, listed, duc
 		case *plan.Limit:
 			n = x.Input
 		case *plan.Sort:
-			for _, key := range x.Keys {
-				keyed = append(keyed, key.Expr)
+			for _, k := range x.Keys {
+				key(k.Expr, true)
 			}
-			asked(x.Wanted)
+			ask(x.Wanted, true)
 			n = x.Input
 		case *plan.Filter:
-			asking = append(asking, x.Cond)
-			asked(x.Wanted)
+			ask(x.Cond, true)
+			ask(x.Wanted, true)
 			n = x.Input
 		default:
 			return false
@@ -762,16 +911,12 @@ func unusedCalls(list *plan.Project, made func(plan.Expr) plan.Expr, listed, duc
 	if made != nil && slices.ContainsFunc(agg.Calls, func(call plan.AggCall) bool { return staysDistinct(&call) }) {
 		was := slices.Clone(used)
 		read = false
-		for _, e := range keyed {
-			if !unasked[e] {
-				see(made(e))
-			}
+		for _, e := range duckKeyed {
+			see(made(e))
 		}
 		from = len(agg.Groups)
-		for _, e := range asking {
-			if !unasked[e] {
-				see(made(e))
-			}
+		for _, e := range duckAsking {
+			see(made(e))
 		}
 		if used = was; !read {
 			return true

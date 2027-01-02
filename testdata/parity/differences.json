@@ -2899,6 +2899,20 @@
     "error": "conversion"
   },
   {
+    "name": "unread-first-column-of-a-query-in-from-below-two-aggregates-with-distinct-alone-over-a-query-with-an-aggregate-with-distinct",
+    "input": [{"id": 1, "v": "8080"}, {"id": 2, "v": "web"}],
+    "sql": "select 1 as one from (select count(distinct 1) as p1, count(distinct 2) as p2 from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id) as o) as q",
+    "expect": "differs: D-049",
+    "error": "conversion"
+  },
+  {
+    "name": "unread-first-column-of-a-query-in-from-below-a-list-with-distinct-sorted-by-its-argument-over-a-query-with-an-aggregate-with-distinct",
+    "input": [{"id": 1, "v": "8080"}, {"id": 2, "v": "web"}],
+    "sql": "select 1 as one from (select list(distinct 1 order by 1) as l from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id) as o) as q",
+    "expect": "differs: D-049",
+    "error": "conversion"
+  },
+  {
     "name": "unread-first-column-of-a-query-in-from-beside-list-contains-of-a-column-of-nulls",
     "input": [{"id": "t1", "tags": ["web"], "meta": null}],
     "sql": "select count(distinct 1) as a, count(list_contains(v, 'a')) as c from (select 'web'::int as n, meta as v from stdin) as t",
