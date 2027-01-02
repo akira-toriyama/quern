@@ -363,7 +363,8 @@ func (b *binder) documentsAsTexts(e *ast.Call, f *fn.Func, operands []fn.Operand
 // as a JSON, and 1 where meta is NULL. A text of such a value is rarely what a
 // query is after, and no cast makes one in quern (asTexts).
 //
-// A NULL that the query writes stays, and so does a JSON, which is one already.
+// A NULL that the query writes stays, and so does a JSON that a query makes. A
+// column that mixes types gets to_json too, which mixes it with the others.
 func (b *binder) asJSONs(e *ast.Call, f *fn.Func, operands []fn.Operand) string {
 	if k := f.Keeps; k == nil || k.Shape != fn.Itself || k.Of != nil || len(operands) < 2 {
 		return ""
@@ -374,7 +375,7 @@ func (b *binder) asJSONs(e *ast.Call, f *fn.Func, operands []fn.Operand) string 
 	}
 	sql, as := b.sql, slices.Clone(operands)
 	for i, o := range slices.Backward(operands) {
-		if o.Type.HoldsDocument() || o.Type.Kind == value.KindJSON || writtenNull(e.Args[i]) {
+		if o.Type.HoldsDocument() || writtenNull(e.Args[i]) {
 			continue
 		}
 		sql = rewrite(sql, e.Args[i].Pos(), "to_json("+textOf(b.sql, e.Args[i].Pos())+")")

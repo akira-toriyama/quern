@@ -692,6 +692,7 @@ func TestBind_Errors(t *testing.T) {
 		{board, "select tags[«n»] from stdin", diag.UnsupportedSyntax, "quern cannot calculate the position of an element in this version: write a number, as in tags[1]", "", nil},
 		{board, "select (facet)[ «'work space'» ] from stdin", diag.UnsupportedSyntax, "quern cannot read a key in brackets in this version: write it after a dot, as in meta.owner", `select (facet)."work space" from stdin`, nil},
 		{board, "select meta[«'Owner'»] from stdin", diag.UnsupportedSyntax, "quern cannot read a key in brackets in this version: write it after a dot, as in meta.owner", `select meta.Owner from stdin`, nil},
+		{board, "select «coalesce(facet, 1, meta)» from stdin", diag.TypeMismatch, "coalesce cannot mix STRUCT(workspace VARCHAR, tags VARCHAR[], frame STRUCT(w DOUBLE)) and INTEGER: an object mixes only with another object. to_json makes a JSON of any value, and a JSON mixes with another one", "select coalesce(to_json(facet), to_json(1), to_json(meta)) from stdin", nil},
 		{board, "select facet.tags[«0»] from stdin", diag.ZeroIndex, "facet.tags[0] is no element: a list starts at [1], and [-1] is the last element", "select facet.tags[1] from stdin", nil},
 		{board, "select meta[«-0»] from stdin", diag.ZeroIndex, "meta[0] is no element: a list starts at [1], and [-1] is the last element", "select meta[1] from stdin", nil},
 		{board, "select lane[«0»] from stdin", diag.ZeroIndex, "lane[0] is no character: a text starts at [1], and [-1] is the last character", "select lane[1] from stdin", nil},
