@@ -2885,11 +2885,74 @@
     "duckdb": "select 1 as one from (select tags, try_cast('zz' as date) as d from stdin) as t where 'm' = any(tags)"
   },
   {
-    "name": "unread-column-of-a-query-in-from-beside-an-aggregate-with-distinct",
+    "name": "unread-first-column-of-a-query-in-from-below-two-aggregates-with-distinct-of-one-value",
     "input": [{"id": "t1", "tags": ["web"], "meta": null}],
-    "sql": "select avg(distinct v.owner) as a, max(v.owner) as m from (select 'web'::int as n, meta as v from stdin) as t",
+    "sql": "select count(distinct 1) as a, sum(distinct 1) as b from (select 'web'::int as n, meta as v from stdin) as t",
     "expect": "differs: D-049",
-    "duckdb": "select avg(distinct v.owner) as a, max(v.owner) as m from (select try_cast('web' as int) as n, meta as v from stdin) as t"
+    "error": "conversion"
+  },
+  {
+    "name": "unread-first-column-of-a-query-in-from-below-two-aggregates-with-distinct-of-places-in-a-column-of-nulls",
+    "input": [{"id": "t1", "tags": ["web"], "meta": null}],
+    "sql": "select count(distinct v.owner) as a, count(distinct v.due) as b from (select 'web'::int as n, meta as v from stdin) as t",
+    "expect": "differs: D-049",
+    "error": "conversion"
+  },
+  {
+    "name": "unread-first-column-of-a-query-in-from-below-two-aggregates-with-distinct-alone-over-a-query-with-an-aggregate-with-distinct",
+    "input": [{"id": 1, "v": "8080"}, {"id": 2, "v": "web"}],
+    "sql": "select 1 as one from (select count(distinct 1) as p1, count(distinct 2) as p2 from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id) as o) as q",
+    "expect": "differs: D-049",
+    "error": "conversion"
+  },
+  {
+    "name": "unread-first-column-of-a-query-in-from-below-a-list-with-distinct-sorted-by-its-argument-over-a-query-with-an-aggregate-with-distinct",
+    "input": [{"id": 1, "v": "8080"}, {"id": 2, "v": "web"}],
+    "sql": "select 1 as one from (select list(distinct 1 order by 1) as l from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id) as o) as q",
+    "expect": "differs: D-049",
+    "error": "conversion"
+  },
+  {
+    "name": "unread-first-column-of-a-query-in-from-beside-list-contains-of-a-column-of-nulls",
+    "input": [{"id": "t1", "tags": ["web"], "meta": null}],
+    "sql": "select count(distinct 1) as a, count(list_contains(v, 'a')) as c from (select 'web'::int as n, meta as v from stdin) as t",
+    "expect": "differs: D-049",
+    "error": "conversion"
+  },
+  {
+    "name": "unread-first-column-of-a-query-in-from-below-a-list-with-distinct-sorted-by-a-number",
+    "input": [{"id": "t1", "tags": ["web"], "meta": null}],
+    "sql": "select list(distinct v.owner order by 1) as l from (select 'web'::int as n, meta as v from stdin) as t",
+    "expect": "differs: D-049",
+    "error": "conversion"
+  },
+  {
+    "name": "unread-first-column-of-a-query-in-from-below-a-list-with-distinct-sorted-by-a-key",
+    "input": [{"id": "t1", "tags": ["web"], "meta": null}],
+    "sql": "select list(distinct v.owner order by v.owner) as l from (select 'web'::int as n, meta as v from stdin) as t group by v.owner",
+    "expect": "differs: D-049",
+    "error": "conversion"
+  },
+  {
+    "name": "unread-first-column-of-a-query-in-from-below-an-aggregate-with-distinct-and-one-that-nothing-reads",
+    "input": [{"id": "t1", "tags": ["web"], "meta": null}],
+    "sql": "select 1 as one from (select count(distinct 1) as a, count(id) as c from (select 'web'::int as n, id from stdin) as t) as o",
+    "expect": "differs: D-049",
+    "error": "conversion"
+  },
+  {
+    "name": "unread-aggregate-beside-one-with-distinct-where-the-outer-query-reads-a-key-that-is-a-field-of-a-column-of-nulls",
+    "input": [{"id": "t1", "tags": ["web"], "meta": null}],
+    "sql": "select g from (select meta.owner as g, count(distinct 1) as a, count('web'::int) as c from stdin group by meta.owner) as o",
+    "expect": "differs: D-049",
+    "error": "conversion"
+  },
+  {
+    "name": "unread-first-column-of-a-query-in-from-beside-a-filter-that-the-second-constant-of-an-or-decides",
+    "input": [{"id": "t1", "tags": ["web"], "meta": null}],
+    "sql": "select count(distinct 1) as a, count(*) filter (where id = 'x' or 1 = 2 or 1 = 1) as c from (select 'web'::int as n, id from stdin) as t",
+    "expect": "differs: D-049",
+    "error": "conversion"
   },
   {
     "name": "unread-column-of-a-query-in-from-beside-an-unnest",
