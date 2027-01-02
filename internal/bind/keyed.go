@@ -129,10 +129,11 @@ func (b *binder) rowName() (string, bool) {
 
 // entriesQuery returns the query with json_each(object) after its table, and
 // value.open in the place of open, the key called name, or "" where the query
-// reads another column that the rows and the objects lack. path is the way to
-// name in one of the keys, whose step at is that key. Where name is in the
-// select list, the column key goes in front of it, so that each row says which
-// key it is for, unless the query makes one row of several.
+// reads another column that the rows and the objects lack, or a name that a
+// lambda or a query inside the query can give. path is the way to name in one
+// of the keys, whose step at is that key. Where name is in the select list, the
+// column key goes in front of it, so that each row says which key it is for,
+// unless the query makes one row of several or ORDER BY counts its columns.
 func (b *binder) entriesQuery(name ast.Ident, path []Step, at int, object string) string {
 	if len(b.lists) > 0 || b.derived {
 		return ""
@@ -163,6 +164,7 @@ func (b *binder) entriesQuery(name ast.Ident, path []Step, at int, object string
 	for _, step := range path[at+1:] {
 		fault += "." + afterDot(step.Key)
 	}
+	given, inside := givenNames(b.query)
 	found := false
 	for _, ref := range r.refs {
 		if i := slices.IndexFunc(ref.Path, func(n ast.Ident) bool { return n.Span == name.Span }); i >= 0 {
@@ -187,6 +189,11 @@ func (b *binder) entriesQuery(name ast.Ident, path []Step, at int, object string
 		key, _ := find(inner, first.Name)
 		switch {
 		case isAlias || outer >= 0:
+		case slices.ContainsFunc(given, func(g string) bool { return value.EqualName(g, first.Name) }) ||
+			slices.ContainsFunc(inside, func(s diag.Span) bool { return s.Offset <= first.Span.Offset && first.Span.End() <= s.End() }):
+			// The name can be a parameter or a column of the query inside, and
+			// value.open in its place would read another value.
+			return ""
 		case first.Name == name.Name && len(ref.Path) == 1:
 			edits = append(edits, edit{span, fault})
 		case key >= 0:
@@ -198,7 +205,7 @@ func (b *binder) entriesQuery(name ast.Ident, path []Step, at int, object string
 	if !found {
 		return ""
 	}
-	if item := b.selectItemOf(name.Span); item != nil && !b.makesOneRowOfSeveral() {
+	if item := b.selectItemOf(name.Span); item != nil && !b.makesOneRowOfSeveral() && !b.sortsByNumber() {
 		edits = append(edits, edit{diag.Span{Offset: item.Span.Offset}, "key, "})
 	}
 	// The last one first, so that the places of the others stay right. Of two at
@@ -241,4 +248,57 @@ func (b *binder) makesOneRowOfSeveral() bool {
 	return slices.ContainsFunc(q.Select, func(item ast.SelectItem) bool {
 		return aggregates(item.Expr, b.funcs) || item.Alias != nil && value.EqualName(item.Alias.Name, fn.EachColumns[0])
 	})
+}
+
+// sortsByNumber reports whether ORDER BY names a column of the result by its
+// number, as order by 1, or sorts by every column, as ORDER BY ALL does: a column
+// key in front of the others would change what it sorts by.
+func (b *binder) sortsByNumber() bool {
+	return slices.ContainsFunc(b.query.OrderBy, func(o ast.OrderItem) bool {
+		if _, all := o.Expr.(*ast.Star); all {
+			return true
+		}
+		_, ok := constant(o.Expr)
+		return ok
+	})
+}
+
+// givenNames returns the names that the lambdas and the list comprehensions of
+// q give to their parameters, and the places of its queries inside an
+// expression, whose tables give names too.
+func givenNames(q *ast.Query) (names []string, inside []diag.Span) {
+	var walk func(e ast.Expr)
+	walk = func(e ast.Expr) {
+		switch e := e.(type) {
+		case nil:
+			return
+		case *ast.Subquery:
+			inside = append(inside, e.Span)
+			return
+		case *ast.Lambda:
+			for _, p := range e.Params {
+				names = append(names, p.Name)
+			}
+		case *ast.Comprehension:
+			for _, p := range e.Params {
+				names = append(names, p.Name)
+			}
+		}
+		for _, child := range children(e) {
+			walk(child)
+		}
+	}
+	for _, u := range q.Unnests {
+		walk(u.List)
+	}
+	for _, item := range q.Select {
+		walk(item.Expr)
+	}
+	for _, o := range q.OrderBy {
+		walk(o.Expr)
+	}
+	for _, e := range append(slices.Clone(q.GroupBy), q.Where, q.Having, q.Limit, q.Offset) {
+		walk(e)
+	}
+	return names, inside
 }

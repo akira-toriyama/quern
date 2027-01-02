@@ -222,9 +222,11 @@ v0.2.0. Stage 3 came in two, v0.3.0 and v0.4.0, the second with list comprehensi
   A key that no row has, but the object under each key of one object has, is an error that names `json_each` of that
   object (2027-01-02): over `{"2026-12-16": {"open": 3}, "2026-12-17": {"open": 5}}`, the hint of `select open from
   stdin` is `select key, value.open from stdin, json_each(stdin)`, and `deps.version` becomes `value.version` after
-  `json_each(deps)`. The column `key` goes in front where the query keeps its rows, and the hint is left out where the
-  query reads another name that the rows lack. `len` of a column that is a list in some rows and a text in others
-  counts with `json_each` in its hint: `(select count(*) from json_each(needs))`.
+  `json_each(deps)`. The column `key` goes in front where the query keeps its rows and ORDER BY does not count its
+  columns, as `order by 1` and `order by all` do. The hint is left out where the query reads another name that the
+  rows lack, or a name that a lambda, a list comprehension or a query inside the query can give, as `tag` in
+  `lambda tag: …`. `len` of a column that is a list in some rows and a text in others counts with `json_each` in its
+  hint: `(select count(*) from json_each(needs))`.
 - The name of the table in the place of a value is its row as one object, with a key for each column, as in DuckDB
   (2027-01-01): `select s from stdin as s where s.n > 1`, `json_each(stdin)`, `json_keys(stdin)`. A column of that
   name goes first, as in DuckDB. A row of the input has the keys that the row has: it is printed without the others

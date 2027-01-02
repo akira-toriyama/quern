@@ -584,8 +584,9 @@ quern   error type-mismatch
   are a `DOUBLE`. `n < ok` and `coalesce(n, ok)` are errors for a `BOOLEAN`. Beside a whole number, both kinds keep
   every digit. An `in` with a text of the input is the exception, if such a column is only among its entries, as in
   `m in (n, s)`: every side is a `DOUBLE` there, as in DuckDB. The text of a value keeps every digit too: `n::varchar`
-  is `1`, and `1.0` in DuckDB. So does the JSON of it: `to_json(n)` is `1`, whose `json_type` is
-  `UBIGINT`, and `json_each` of a JSON that holds it says so too, where DuckDB has `1.0` and `DOUBLE`. `n = '0x10'` still looks for 16, where DuckDB stops: no `DOUBLE` is written that way.
+  is `1`, and `1.0` in DuckDB. So does the JSON of it: `to_json(n)` is `1`, whose `json_type` is `UBIGINT`, and
+  `json_each` of a JSON that holds it says so too, where DuckDB has `1.0` and `DOUBLE`. `n = '0x10'` still looks for
+  16, where DuckDB stops: no `DOUBLE` is written that way.
 
 ```text
 input   [{"n":10000000000000000000000000000000000000},{"n":1},{"n":0}]
