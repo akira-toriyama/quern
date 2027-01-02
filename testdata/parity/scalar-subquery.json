@@ -664,6 +664,74 @@
     "expect": "unsupported"
   },
   {
+    "name": "limit-cuts-before-the-select-list-beside-it",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select port::int as p, (select max(id) from stdin) as m from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "limit-cuts-before-the-select-list-below-a-condition-with-it",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select port::int as p from stdin where id <= (select max(id) from stdin) limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "select-list-is-computed-for-the-rows-that-it-keeps",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id, port::int as p from stdin where id = (select max(id) from stdin)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "select-list-is-not-computed-where-it-keeps-no-row",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id, port::int as p from stdin where (select count(*) from stdin) > 100",
+    "expect": "unsupported"
+  },
+  {
+    "name": "side-without-it-goes-into-a-query-in-from",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id, p from (select id, port::int as p from stdin) as t where id = 1 and 0 < (select max(id) from stdin)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "conversion-that-fails-compared-with-it-beside-a-side-that-drops-the-row",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where port::int > (select min(id) from stdin) and id = 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "side-with-it-drops-the-row-that-fails",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where id = (select max(id) from stdin) and port::int > 0",
+    "expect": "unsupported",
+    "then": "differs: D-029",
+    "duckdb": "select id from stdin where id = (select max(id) from stdin) and try_cast(port as int) > 0"
+  },
+  {
+    "name": "side-with-it-drops-the-row-that-fails-written-last",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where port::int > 0 and id = (select max(id) from stdin)",
+    "expect": "unsupported",
+    "then": "differs: D-029",
+    "duckdb": "select id from stdin where try_cast(port as int) > 0 and id = (select max(id) from stdin)"
+  },
+  {
+    "name": "side-that-is-it-alone-drops-the-row-that-fails",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where (select count(*) from stdin) > 100 and port::int > 0",
+    "expect": "unsupported",
+    "then": "differs: D-029",
+    "duckdb": "select id from stdin where (select count(*) from stdin) > 100 and try_cast(port as int) > 0"
+  },
+  {
+    "name": "side-with-it-drops-the-row-that-fails-in-a-query-in-from",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id, p from (select id, port::int as p from stdin) as t where id = (select max(id) from stdin)",
+    "expect": "unsupported",
+    "then": "differs: D-049",
+    "duckdb": "select id, p from (select id, try_cast(port as int) as p from stdin) as t where id = (select max(id) from stdin)"
+  },
+  {
     "name": "inside-limit-1-computes-one-row",
     "input": "parity/inputs/hosts.json",
     "sql": "select id, (select port::int from stdin limit 1) as p from stdin order by id",

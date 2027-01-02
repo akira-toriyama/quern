@@ -424,6 +424,54 @@ row-that-fails-beside-a-side-that-drops-it [same]
   SQL    select id from stdin where id = 1 and port::int = (select max(id) from stdin)
   DuckDB id BIGINT: []
 
+limit-cuts-before-the-select-list-beside-it [same]
+  SQL    select port::int as p, (select max(id) from stdin) as m from stdin limit 1
+  DuckDB p INTEGER, m BIGINT: [{"p": 8080, "m": 3}]
+
+limit-cuts-before-the-select-list-below-a-condition-with-it [same]
+  SQL    select port::int as p from stdin where id <= (select max(id) from stdin) limit 1
+  DuckDB p INTEGER: [{"p": 8080}]
+
+select-list-is-computed-for-the-rows-that-it-keeps [same]
+  SQL    select id, port::int as p from stdin where id = (select max(id) from stdin)
+  DuckDB id BIGINT, p INTEGER: [{"id": 3, "p": 443}]
+
+select-list-is-not-computed-where-it-keeps-no-row [same]
+  SQL    select id, port::int as p from stdin where (select count(*) from stdin) > 100
+  DuckDB id BIGINT, p INTEGER: []
+
+side-without-it-goes-into-a-query-in-from [same]
+  SQL    select id, p from (select id, port::int as p from stdin) as t where id = 1 and 0 < (select max(id) from stdin)
+  DuckDB id BIGINT, p INTEGER: [{"id": 1, "p": 8080}]
+
+conversion-that-fails-compared-with-it-beside-a-side-that-drops-the-row [same]
+  SQL    select id from stdin where port::int > (select min(id) from stdin) and id = 1
+  DuckDB id BIGINT: [{"id": 1}]
+
+side-with-it-drops-the-row-that-fails [ahead D-029]
+  SQL    select id from stdin where id = (select max(id) from stdin) and port::int > 0
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+  other  select id from stdin where id = (select max(id) from stdin) and try_cast(port as int) > 0
+  DuckDB id BIGINT: [{"id": 3}]
+
+side-with-it-drops-the-row-that-fails-written-last [ahead D-029]
+  SQL    select id from stdin where port::int > 0 and id = (select max(id) from stdin)
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+  other  select id from stdin where try_cast(port as int) > 0 and id = (select max(id) from stdin)
+  DuckDB id BIGINT: [{"id": 3}]
+
+side-that-is-it-alone-drops-the-row-that-fails [ahead D-029]
+  SQL    select id from stdin where (select count(*) from stdin) > 100 and port::int > 0
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+  other  select id from stdin where (select count(*) from stdin) > 100 and try_cast(port as int) > 0
+  DuckDB id BIGINT: []
+
+side-with-it-drops-the-row-that-fails-in-a-query-in-from [ahead D-049]
+  SQL    select id, p from (select id, port::int as p from stdin) as t where id = (select max(id) from stdin)
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+  other  select id, p from (select id, try_cast(port as int) as p from stdin) as t where id = (select max(id) from stdin)
+  DuckDB id BIGINT, p INTEGER: [{"id": 3, "p": 443}]
+
 inside-limit-1-computes-one-row [same]
   SQL    select id, (select port::int from stdin limit 1) as p from stdin order by id
   DuckDB id BIGINT, p INTEGER: [{"id": 1, "p": 8080}, {"id": 2, "p": 8080}, {"id": 3, "p": 8080}]
@@ -540,7 +588,7 @@ union-distinct [same]
 
 union-of-one-query-with-itself [order]
   SQL    select lane from stdin union select lane from stdin
-  DuckDB lane VARCHAR: [{"lane": null}, {"lane": "done"}, {"lane": "ready"}]
+  DuckDB lane VARCHAR: [{"lane": "done"}, {"lane": null}, {"lane": "ready"}]
 
 union-all-of-one-query-with-itself [same]
   SQL    select id from stdin union all select id from stdin order by id
@@ -684,11 +732,11 @@ three-queries [order]
 
 union-after-union-all-drops-the-rows-of-all-three [order]
   SQL    select lane from stdin union all select lane from stdin union select lane from stdin
-  DuckDB lane VARCHAR: [{"lane": "ready"}, {"lane": null}, {"lane": "done"}]
+  DuckDB lane VARCHAR: [{"lane": "done"}, {"lane": "ready"}, {"lane": null}]
 
 union-all-after-union-keeps-the-rows-of-the-third [order]
   SQL    select lane from stdin union select lane from stdin union all select lane from stdin
-  DuckDB lane VARCHAR: [{"lane": "done"}, {"lane": null}, {"lane": "ready"}, {"lane": "ready"}, {"lane": "done"}, {"lane": "done"}, {"lane": null}]
+  DuckDB lane VARCHAR: [{"lane": null}, {"lane": "done"}, {"lane": "ready"}, {"lane": "ready"}, {"lane": "done"}, {"lane": "done"}, {"lane": null}]
 
 parentheses-group-the-last-two [order]
   SQL    select lane from stdin union all (select lane from stdin union select lane from stdin)
@@ -760,11 +808,11 @@ queries-that-group [same]
 
 queries-that-group-keep-their-own-order [order]
   SQL    select lane from stdin group by lane union all select lane from stdin group by lane
-  DuckDB lane VARCHAR: [{"lane": "done"}, {"lane": "ready"}, {"lane": null}, {"lane": "done"}, {"lane": null}, {"lane": "ready"}]
+  DuckDB lane VARCHAR: [{"lane": "done"}, {"lane": null}, {"lane": "ready"}, {"lane": "done"}, {"lane": null}, {"lane": "ready"}]
 
 queries-with-distinct [order]
   SQL    select distinct lane from stdin union all select distinct lane from stdin
-  DuckDB lane VARCHAR: [{"lane": null}, {"lane": "ready"}, {"lane": "done"}, {"lane": "done"}, {"lane": null}, {"lane": "ready"}]
+  DuckDB lane VARCHAR: [{"lane": "done"}, {"lane": "ready"}, {"lane": null}, {"lane": "done"}, {"lane": null}, {"lane": "ready"}]
 
 query-with-an-unnest-in-from [same]
   SQL    select l from stdin, unnest(labels) as t(l) union all select id from stdin where id = 'a' order by 1
@@ -804,11 +852,11 @@ texts-in-other-case-are-two [same]
 
 lists [order]
   SQL    select labels as v from stdin union select labels from stdin
-  DuckDB v VARCHAR[]: [{"v": ["cli", "web"]}, {"v": ["web"]}, {"v": []}, {"v": null}]
+  DuckDB v VARCHAR[]: [{"v": []}, {"v": null}, {"v": ["web"]}, {"v": ["cli", "web"]}]
 
 lists-of-objects [same]
   SQL    select steps as v from stdin where id <> 'b' union select steps from stdin where id <> 'b'
-  DuckDB v STRUCT("text" VARCHAR, done BOOLEAN)[]: [{"v": [{"text": "sand it", "done": true}, {"text": "prime it", "done": false}]}, {"v": [{"text": "find it", "done": true}]}, {"v": [{"text": "ask", "done": false}]}]
+  DuckDB v STRUCT("text" VARCHAR, done BOOLEAN)[]: [{"v": [{"text": "ask", "done": false}]}, {"v": [{"text": "sand it", "done": true}, {"text": "prime it", "done": false}]}, {"v": [{"text": "find it", "done": true}]}]
 
 dates [same]
   SQL    select due as v from stdin union select due from stdin order by v
@@ -1112,7 +1160,7 @@ only-column-that-is-not-read-stops-duckdb [ahead D-049]
 
 except-stays-unsupported [never]
   SQL    select id from stdin where lane = 'done' except select id from stdin where priority > 90
-  DuckDB id VARCHAR: [{"id": "b"}, {"id": "c"}]
+  DuckDB id VARCHAR: [{"id": "c"}, {"id": "b"}]
 
 except-all-stays-unsupported [never]
   SQL    select lane from stdin except all select lane from stdin where id = 'b'
@@ -1120,7 +1168,7 @@ except-all-stays-unsupported [never]
 
 intersect-stays-unsupported [never]
   SQL    select id from stdin where lane = 'done' intersect select id from stdin where priority > 30
-  DuckDB id VARCHAR: [{"id": "b"}, {"id": "c"}]
+  DuckDB id VARCHAR: [{"id": "c"}, {"id": "b"}]
 
 intersect-all-stays-unsupported [never]
   SQL    select lane from stdin intersect all select lane from stdin where id = 'b'
@@ -1132,7 +1180,7 @@ intersect-after-union-all-stays-unsupported [never]
 
 union-by-name-stays-unsupported [never]
   SQL    select id, lane from stdin union by name select lane, id from stdin
-  DuckDB id VARCHAR, lane VARCHAR: [{"id": "b", "lane": "done"}, {"id": "a", "lane": "ready"}, {"id": "d", "lane": null}, {"id": "c", "lane": "done"}]
+  DuckDB id VARCHAR, lane VARCHAR: [{"id": "d", "lane": null}, {"id": "b", "lane": "done"}, {"id": "a", "lane": "ready"}, {"id": "c", "lane": "done"}]
 
 union-all-by-name-stays-unsupported [never]
   SQL    select id, lane from stdin union all by name select lane, id from stdin
