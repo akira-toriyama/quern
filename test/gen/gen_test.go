@@ -1370,6 +1370,15 @@ func TestNullWord_MakesTheMedianMaxForDuckDB(t *testing.T) {
 		n.picks = &lambdaPick{form: comprehension, list: list, element: "x", cond: true}
 		return n
 	}
+	// The median of an element of this is the NULL of the date_trunc in quern:
+	// `coalesce(…, 2)` of it is 2 there and of its max in DuckDB, and 2.0 of its
+	// median in DuckDB (measured).
+	x := leaf(scalar(kNull), "x")
+	x.reads = "x"
+	each := op(primaryLevel, tags.typ, "[{1} for x in {0}]", []int{primaryLevel, anyLevel},
+		call(tags.typ, "{0}", tags).inDuckDB("D-009", "list_transform({0}, lambda e: null)"),
+		call(scalar(kNull), "date_trunc('doy', {0})", x).inDuckDB("D-010", "null"))
+	each.picks = &lambdaPick{form: comprehension, list: tags, element: "x"}
 	for _, tc := range []struct {
 		name, id string
 		n        *node
@@ -1381,6 +1390,7 @@ func TestNullWord_MakesTheMedianMaxForDuckDB(t *testing.T) {
 		{"a function of a column of nulls that DuckDB is given as the word", "D-010", trunc},
 		{"a list comprehension of a column of nulls, with the word in its condition", "", picked(nc)},
 		{"a list comprehension of an element of lists that are empty in every row", "D-009", picked(first)},
+		{"an element of a list comprehension of lists that are empty in every row", "D-010", op(primaryLevel, scalar(kNull), "{0}[1]", []int{primaryLevel}, each)},
 	} {
 		if got := nullWord(tc.n); got != tc.id {
 			t.Errorf("%s: nullWord(%s) = %q, want %q", tc.name, tc.n.sql(anyLevel, false), got, tc.id)

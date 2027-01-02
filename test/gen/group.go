@@ -380,13 +380,15 @@ var aggregates = []rule[*aggCall]{
 // whatever the lambda computes, so only the list counts there: the median of
 // `[x for x, i in nc if date_trunc('doy', nc) in (2.5)]`, over a column of nulls
 // nc, is a DOUBLE in quern, although DuckDB is given the date_trunc as the word
-// null (seed 20270109, case 21701 of the generator of quern#165).
+// null (seed 20270109, case 21701 of the generator of quern#165). One of a list
+// has what the lambda computes: an element of `[date_trunc('doy', x) for x in
+// tags]`, over lists that are empty in every row, is the NULL of the date_trunc.
 func nullWord(n *node) string {
 	if n.duck == "null" {
 		return n.diff
 	}
 	kids := n.kids
-	if n.picks != nil && len(kids) > 1 {
+	if n.picks != nil && len(kids) > 1 && kids[0].typ.kind == kNull {
 		kids = kids[:1]
 	}
 	for _, k := range kids {
