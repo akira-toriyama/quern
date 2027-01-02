@@ -114,7 +114,7 @@ import (
 // (level.lazy), also through the queries between. An inner query that keeps its
 // list computes such an item with the list, and where it fails in a row, the
 // sides that read it say what becomes of the row (plan.Project, Lazy): the item
-// is a NULL where they keep the row without it.
+// is a NULL where they keep the row.
 //
 // An inner query that only selects, with no WHERE, no unnest and no query
 // inside its list, has the rows of its own table, and DuckDB looks through it

@@ -170,7 +170,11 @@ const (
 //   - A side drops the row, and none fails: the row is left out, as DuckDB drops
 //     it below the list.
 //   - The sides keep the row: none of them read the item there, so nothing does,
-//     and the item is a NULL in the row.
+//     and the item is a NULL in the row. So is it where the side that read it is
+//     a side of an AND whose other side is false or NULL in the row, which the
+//     error does not count in (eitherFalse). DuckDB 2.0.1 stops there where that
+//     side comes first in the AND, and quern answers, as it does where the
+//     query around takes the list (D-029 in docs/duckdb-differences.md).
 //   - A side fails, as the one does that reads the item: the error of the item
 //     counts.
 //

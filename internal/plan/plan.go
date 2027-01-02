@@ -266,10 +266,12 @@ type Limit struct {
 // rows in which it needs its value, so not where an `or` or a coalesce has a
 // value without it. Readers are those sides, written for a row of Input. Where
 // such an item fails in a row, the executor computes Readers for the row. If
-// they keep it, none of them read the item there, and it is a NULL in that row.
-// If they drop it, the row is left out. If they fail, as they do where one of
-// them reads the item, the error of the item counts. Lazy and Readers are nil
-// where no item is such a one.
+// they keep it, it is a NULL in that row: none of them read the item there, or
+// the one that did is a side of an AND whose other side is false or NULL there,
+// which the error does not count in (D-029 in docs/duckdb-differences.md). If
+// they drop it, the row is left out. If they fail, as they do where one of them
+// needs the item, the error of the item counts. Lazy and Readers are nil where
+// no item is such a one.
 type Project struct {
 	Input Node
 	Items []Item

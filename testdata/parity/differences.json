@@ -1713,6 +1713,20 @@
     "duckdb": "select id from (select id, v, try_cast(marks[1] as int) as n from stdin) as a where id = 9 or (id > 0 and ((v <> 'web' and n <= 100) or (id <> 2 and n <= 100))) order by id"
   },
   {
+    "name": "the-other-side-of-an-and-below-an-or-excuses-an-item-that-fails-in-a-list-that-is-kept",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin order by id) as a where (n > 0 and id < 0) or id <> 3 order by id",
+    "expect": "differs: D-029",
+    "duckdb": "select id from (select id, try_cast(marks[1] as int) as n from stdin order by id) as a where (n > 0 and id < 0) or id <> 3 order by id"
+  },
+  {
+    "name": "the-other-side-of-an-and-below-an-or-excuses-an-item-that-fails-in-a-list-that-groups",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, max(v)::int as w from stdin group by id) as a where (w > 0 and id < 0) or id <> 3 order by id",
+    "expect": "differs: D-029",
+    "duckdb": "select id from (select id, try_cast(max(v) as int) as w from stdin group by id) as a where (w > 0 and id < 0) or id <> 3 order by id"
+  },
+  {
     "name": "a-part-that-duckdb-takes-for-two-is-computed-before-the-sides-of-an-or-that-write-it-in-two-ways",
     "input": "parity/inputs/marks.json",
     "sql": "select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((v = 'web' or n is not null) and (id = 2 or not (n is null))) order by id",
