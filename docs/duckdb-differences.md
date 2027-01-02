@@ -2456,10 +2456,11 @@ quern   [{"id":1,"k":["a","b"]},{"id":2,"k":[]}]
   mistakes of the query. So the rule does not depend on where the call is, nor on what the optimizer of DuckDB
   removes, and a typing mistake in a pattern never gives an answer.
 - It applies to `regexp_matches`, `regexp_extract` and `regexp_replace`, with a pattern in quotes and without the
-  option `l`. DuckDB answers in these places, and quern stops with `sql-syntax`: below `LIMIT 0`; in a side of `and` or
-  `or` that a side without a column decides, as `false and …`, `null and …` and `true or …`; in an item of a query in
-  `FROM` that the outer query does not read; and in a query whose `WHERE` is `false`. Where both answer, the rows are
-  the same.
+  option `l`. DuckDB answers in places such as these, and quern stops with `sql-syntax`: below `LIMIT 0`; in a side of
+  `and` or `or` that a side without a column decides, as `false and …`, `null and …` and `true or …`; beside
+  conditions on one column that cannot all hold, as `id = 1 and id = 2`; in the lambda of a call that no row
+  computes; in an item of a query in `FROM` that the outer query does not read; and in a query whose `WHERE` is
+  `false`. Where both answer, the rows are the same.
 - The first mistake that DuckDB finds is the one that stops: a letter of the options that the function does not have,
   then a group above 9, then the pattern. The stops of [D-030](#d-030-a-group-that-the-pattern-lacks-and-the-options-m-and-n-are-errors)
   come after them.
