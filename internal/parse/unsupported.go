@@ -469,27 +469,65 @@ func columnOperator(t token) bool {
 // usedAsName reports that the word n tokens ahead, a keyword that can be no
 // name without quotes, is a name at a place where the keyword can stand: what
 // follows it can follow a value (followsValue), and the keyword does not take it
-// after it, as FROM takes a name, BOTH takes FROM, and CASE takes a name that
-// WHEN follows, as in `case if when 1 then 'one' end`. The places that read a
-// keyword followed by one of the words of endsValue, as `select from stdin` and
-// `is distinct from 1` are, read it before they ask.
+// after it, as FROM takes a name, BOTH takes FROM, and CASE takes the WHEN that
+// follows it (whenAhead), as in `case if + 1 when 2 then 'two' end`. The places
+// that read a keyword followed by one of the words of endsValue, as `select from
+// stdin` and `is distinct from 1` are, read it before they ask.
 func (p *parser) usedAsName(n int) bool {
 	word, after := strings.ToLower(p.peekAt(n).text), p.peekAt(n+1)
 	switch {
-	case takesName[word] && isColumn(after), trimSides[word] && after.is("from"),
-		word == "case" && isColumn(after) && p.peekAt(n+2).is("when"):
+	case takesName[word] && isColumn(after), trimSides[word] && after.is("from"), word == "case" && p.whenAhead(n):
 		return false
-	case p.bothWaysAt(n+1) && valueAfter[word]:
+	case p.bothWaysAt(n+1) && valueAfter[word], trimSides[word] && columnOperator(after):
 		// The value after the keyword starts with the mark. It goes on after the
 		// brackets, as the condition of `where [x for x in tags] = tags` does.
 		// Where it ends there, the brackets are a part of a name, as in `select
 		// id, where[1] from stdin`. BETWEEN and ESCAPE start it where they do not
 		// go on with the keyword (goesOn), as in `where between = 2`, and make the
 		// keyword a name before a value, as in `select case between 1 and 2 from
-		// stdin`.
+		// stdin`. So do they after BOTH, LEADING and TRAILING, which take the
+		// characters that TRIM takes off, as in `trim(leading escape from s)`.
+		// Those are a text, which starts with no mark: before one, the keyword is
+		// a name, as in `coalesce(both - 1)`.
 		return after.isOp("[") && p.endsAt(p.closes(p.at+n+1)-p.at+1) || p.goesOn(n+1)
 	}
 	return p.followsValue(n + 1)
+}
+
+// whenAhead reports that a WHEN follows the CASE n tokens ahead, before what
+// ends the expression: a comma, a closing bracket, the end of the query, or a
+// word of endsValue that can be no name, as THEN and FROM are. A WHEN inside
+// brackets, or of a CASE that comes after, is none. WHEN stands only in a CASE,
+// so the CASE is the keyword, whatever its value starts with, as in `case not
+// between when true then 1 end`. Where no WHEN follows, what follows CASE tells,
+// as in `order by case nulls first`.
+func (p *parser) whenAhead(n int) bool {
+	depth, cases := 0, 0
+	for i := n + 1; ; i++ {
+		t := p.peekAt(i)
+		word := strings.ToLower(t.text)
+		switch {
+		case t.kind == tokEOF, t.kind == tokSemicolon:
+			return false
+		case t.isOp("("), t.isOp("["):
+			depth++
+		case t.isOp(")"), t.isOp("]"):
+			if depth == 0 {
+				return false
+			}
+			depth--
+		case depth > 0 || t.kind != tokWord && !t.isOp(","):
+		case word == "case":
+			cases++
+		case word == "end" && cases > 0:
+			cases--
+		case cases > 0:
+		case word == "when":
+			return true
+		case t.isOp(","), endsValue[word] && !isColumn(t):
+			return false
+		}
+	}
 }
 
 // valueAfter are the keywords that a value follows which can start with what

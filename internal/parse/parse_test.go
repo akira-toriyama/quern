@@ -585,6 +585,8 @@ func TestParse_WrongSQL(t *testing.T) {
 		{"select id from stdin where «end» is not distinct from 1", "END is a keyword: a column with this name needs double quotes", `select id from stdin where "end" is not distinct from 1`},
 		{"select tags[«end»] from stdin", "END is a keyword: a column with this name needs double quotes", `select tags["end"] from stdin`},
 		{"select id from stdin order by «case»", "CASE is a keyword: a column with this name needs double quotes", `select id from stdin order by "case"`},
+		// With no WHEN after it, CASE is a name before what ends a value.
+		{"select id from stdin order by «case» ascending", "CASE is a keyword: a column with this name needs double quotes", `select id from stdin order by "case" ascending`},
 		{"select id from stdin where 'a' in («desc», id)", "DESC is a keyword: a column with this name needs double quotes", `select id from stdin where 'a' in ("desc", id)`},
 		{"select id from stdin where id in («from»)", "FROM is a keyword: a column with this name needs double quotes", `select id from stdin where id in ("from")`},
 		{"select («select» = 1) from stdin", "SELECT is a keyword: a column with this name needs double quotes", `select ("select" = 1) from stdin`},
@@ -842,6 +844,9 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		{"select trim(«both» 'r' from lane) from stdin", "quern cannot read BOTH inside TRIM", "select trim(lane, 'r') from stdin"},
 		// BOTH takes FROM after it.
 		{"select trim(«both» from lane) from stdin", "quern cannot read BOTH inside TRIM", "select trim(lane) from stdin"},
+		// A column named escape or between can be the characters.
+		{"select trim(«leading» escape from lane) from stdin", "quern cannot read LEADING inside TRIM", "select ltrim(lane, escape) from stdin"},
+		{"select trim(«both» between) from stdin", "quern cannot read BOTH inside TRIM", ""},
 		{"select id from stdin where lane «~» '^r'", "quern cannot match a regular expression with ~", "select id from stdin where regexp_matches(lane, '^r')"},
 		{"select id from stdin where lane «similar» to 'r.*'", "quern cannot match with SIMILAR TO", "select id from stdin where regexp_matches(lane, '^(?:r.*)$')"},
 		{"select updated «+» interval '1 day' from stdin", "quern cannot calculate (+)", ""},
@@ -905,11 +910,15 @@ func TestParse_UnsupportedSQL(t *testing.T) {
 		{"select id from stdin where id in «(»from nulls first)", "quern cannot run a query inside a query", ""},
 		// The value after CASE can start with a sign.
 		{"select «case» - n when 1 then 2 end from stdin", "quern cannot choose between values (CASE)", ""},
-		// CASE takes a name that WHEN follows, even one that can end a value or go
-		// on with one.
+		// CASE is the keyword where a WHEN follows it, whatever its value starts
+		// with: a name that can end a value or go on with one, or NOT.
 		{"select «case» if when 1 then 'one' end from stdin", "quern cannot choose between values (CASE)", ""},
 		{"select «case» between when 2 then 1 end from stdin", "quern cannot choose between values (CASE)", ""},
 		{"select «case» escape when 3 then 1 end from stdin", "quern cannot choose between values (CASE)", ""},
+		{"select «case» if + 1 when 2 then 'two' end from stdin", "quern cannot choose between values (CASE)", ""},
+		{"select «case» ascending is null when false then 1 end from stdin", "quern cannot choose between values (CASE)", ""},
+		{"select «case» not between when true then 1 end from stdin", "quern cannot choose between values (CASE)", ""},
+		{"select «case» case when n = 1 then 2 end when 2 then 3 end from stdin", "quern cannot choose between values (CASE)", ""},
 		{"select id from stdin where «exists» (select 1)", "quern cannot run a query inside a query (EXISTS)", ""},
 		{"select id from «(»stdin join other)", "quern cannot read a table in parentheses", ""},
 		{"with «recursive» t as (select id from stdin) select * from t", "quern cannot run a query that reads its own rows (WITH RECURSIVE)", "with t as (select id from stdin) select * from t"},
