@@ -42,6 +42,40 @@
     "expect": "same"
   },
   {
+    "name": "coalesce-of-objects-with-other-keys",
+    "input": [{"id": "a", "st": {"k": 1}, "st2": {"j": "x"}}, {"id": "b", "st": null, "st2": {"j": "y"}}],
+    "sql": "select id, coalesce(st, st2) as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "coalesce-of-objects-that-share-a-key",
+    "input": [{"id": "a", "st": {"k": 1, "m": 2}, "st2": {"j": "x", "k": 5}}, {"id": "b", "st": null, "st2": {"j": "y", "k": 6}}],
+    "sql": "select id, coalesce(st, st2) as r, coalesce(st2, st) as s from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "coalesce-of-objects-whose-key-has-another-type",
+    "input": [{"id": "a", "st": {"k": 1}, "st2": {"k": 2.5, "j": "x"}}, {"id": "b", "st": null, "st2": {"k": 3.5, "j": "y"}}],
+    "sql": "select id, coalesce(st, st2) as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "coalesce-of-objects-with-other-keys-inside-objects",
+    "input": [
+      {"id": "a", "o": {"in": {"k": 1}}, "p": {"in": {"j": "x"}}},
+      {"id": "b", "o": null, "p": {"in": {"j": "y"}}},
+      {"id": "c", "o": {"in": null}, "p": {"in": {"j": "z"}}}
+    ],
+    "sql": "select id, coalesce(o, p) as r from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "coalesce-and-concat-of-lists-of-objects-with-other-keys",
+    "input": [{"id": "a", "ls1": [{"k": 1}], "ls2": [{"j": "x"}]}, {"id": "b", "ls1": null, "ls2": [{"j": "y"}, {"j": "z"}]}],
+    "sql": "select id, coalesce(ls1, ls2) as r, concat(ls1, ls2) as c from stdin",
+    "expect": "same"
+  },
+  {
     "name": "empty-in-every-row",
     "input": [{"id": 1, "meta": {}, "tags": []}, {"id": 2, "meta": {}, "tags": []}],
     "sql": "select id, meta, tags from stdin",

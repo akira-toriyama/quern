@@ -257,6 +257,9 @@ quern   error zero-index
 - A nested object keeps its own keys. A column at the top level is NULL in a row without the key, because every row of a
   table has every column. A row of the input as one value, as `stdin` in `select stdin from stdin`, is an object, and
   keeps its own keys too, in the order of the columns (2027-01-01).
+- An object keeps its own keys also where `coalesce`, or `concat` of lists, puts it beside objects with other keys
+  (2027-01-02). DuckDB gives all of them one type, and so adds each key of the others as null, in an object inside
+  another one or inside a list too. In quern the keys of an object do not depend on what stands beside it.
 - Two things are rewritten in a nested value. White space between its parts is left out. An escape in a string becomes
   the character, so `\u65e5` is printed as `日` and `\/` as `/`.
 
@@ -280,6 +283,11 @@ input   [{"id":"a","price":12.50},{"id":"b"}]
 query   select stdin from stdin
 DuckDB  [{"stdin":{"id":"a","price":12.5}},{"stdin":{"id":"b","price":null}}]
 quern   [{"stdin":{"id":"a","price":12.50}},{"stdin":{"id":"b"}}]
+
+input   [{"id":"a","st":{"k":1},"st2":{"j":"x"}},{"id":"b","st":null,"st2":{"j":"y"}}]
+query   select id, coalesce(st, st2) as r from stdin
+DuckDB  [{"id":"a","r":{"k":1,"j":null}},{"id":"b","r":{"k":null,"j":"y"}}]
+quern   [{"id":"a","r":{"k":1}},{"id":"b","r":{"j":"y"}}]
 ```
 
 ## D-007 Rows have a fixed order without `ORDER BY`
@@ -1473,6 +1481,10 @@ quern   error sql-syntax
   each of them.
 - The object may be a row of the input as one value (2027-01-01): `json_keys(stdin)` has the keys that the row has. A
   row of a query in `FROM` has every column of that query.
+- The object may come from `coalesce`, or from `concat` of lists, beside objects with other keys (2027-01-02):
+  `json_keys(to_json(coalesce(st, st2)))` has the keys of the object that `coalesce` gives, which keeps its own keys
+  ([D-006](#d-006-a-value-that-the-query-does-not-change-is-printed-as-the-input-wrote-it)). DuckDB has the keys of
+  both `st` and `st2` in every row.
 - It does not hold outside these functions: `meta.color` is NULL whether the key is `null` or missing, and
   `meta = other` and `distinct meta` compare the two as one value.
 
