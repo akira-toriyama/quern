@@ -186,6 +186,12 @@
     "error": "conversion"
   },
   {
+    "name": "element-past-the-places-of-a-substring",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, labels[4294967296] as a, labels[-4294967297] as b, list_extract(labels, 4294967296) as c from stdin",
+    "expect": "same"
+  },
+  {
     "name": "list-extract-at-a-column",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, list_extract(labels, value) as l from stdin",

@@ -53,6 +53,54 @@
     "expect": "same"
   },
   {
+    "name": "character-at-the-last-places-of-a-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, title[4294967295] as a, title[-4294967296] as b from stdin",
+    "expect": "same"
+  },
+  {
+    "name": "character-past-the-places-of-a-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, title[4294967296] as t from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "character-before-the-places-of-a-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, title[-4294967297] as t from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "character-past-the-places-of-a-constant-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, 'abc'[4294967296] as t from stdin",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "character-past-the-places-of-a-text-in-no-row",
+    "input": [
+      {
+        "id": 1,
+        "t": "ab"
+      },
+      {
+        "id": 2,
+        "t": null
+      }
+    ],
+    "sql": "select id, t[4294967296] as a, t[-4294967297] as b from stdin where t is null",
+    "expect": "same"
+  },
+  {
+    "name": "character-past-the-places-of-a-text-that-no-row-keeps",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, 'abc'[4294967296] as t from stdin where id = 'none'",
+    "expect": "same"
+  },
+  {
     "name": "replace",
     "input": "parity/inputs/tasks.json",
     "sql": "select id, replace(title, ' ', '_') as t from stdin",
