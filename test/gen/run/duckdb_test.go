@@ -118,3 +118,48 @@ func TestRun_PrintsBothResultsOfRowsThatDiffer(t *testing.T) {
 		}
 	}
 }
+
+// -classes prints a line for each query of the list, in its order, and nothing
+// else: no time and no path, so that the lines of two builds differ only where a
+// class does.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestRun_TheClassOfEachQueryOfAList(t *testing.T) {
+	const stops = `{"name": "no time", "input": [{"id": 1, "lane": 9223372036854775808}, {"id": 2, "lane": null}], "sql": "select id from stdin where to_timestamp(lane) <= null"}`
+	lines := runList(t, "-queries", writeList(t, t.TempDir(), sameQuery, stops, sameQuery), "-classes")
+	if want := "query 0: same\nquery 1 (no time): stops in quern alone, quern's error conversion\nquery 2: same\n"; lines != want {
+		t.Errorf("%q, want %q", lines, want)
+	}
+}
+
+// -explain ends the line of each query in the conditions of DuckDB's plan of the
+// SQL for DuckDB: of a query with its own SQL for DuckDB, that SQL. DuckDB takes
+// the term that both sides of the OR have out of it.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestRun_ThePlanOfEachQueryOfAList(t *testing.T) {
+	list := writeList(t, t.TempDir(),
+		`{"input": [{"a": 1, "b": 2, "c": 3}, {"a": 2, "b": 2, "c": 3}], "sql": "select a from stdin where (a = 1 and b = 2) or (a = 1 and c = 3) order by a"}`,
+		`{"input": [{"id": 1}, {"id": 2}], "sql": "select id from stdin where id = 1", "expect": "differs: D-013", "duckdb": "select id from stdin where id < 2"}`,
+		sameQuery,
+	)
+	lines := runList(t, "-queries", list, "-explain")
+	if want := "query 0: same\t((a = 1) AND ((b = 2) OR (c = 3)))\nquery 1: listed difference\t(id < 2)\nquery 2: same\n"; lines != want {
+		t.Errorf("%q, want %q", lines, want)
+	}
+}
+
+// Of a query that DuckDB refuses, -explain prints DuckDB's error in place of the
+// conditions, and the program fails as the report would.
+//
+// bite-exempt: needs the build tag parity, which go-bite does not pass
+func TestRun_NoPlanOfAQueryThatDuckDBRefuses(t *testing.T) {
+	var out, errs bytes.Buffer
+	args := []string{"-queries", writeList(t, t.TempDir(), sameQuery, `{"input": [{"id": 1}], "sql": "select nope(id) from stdin"}`), "-explain"}
+	if code := run(args, &out, &errs); code != 1 {
+		t.Fatalf("exit %d, want 1: %s%s", code, out.String(), errs.String())
+	}
+	if want := "\nquery 1: mistake of the list: DuckDB refuses the query: Catalog Error: Scalar Function with name nope does not exist!\tno plan: Catalog Error: "; !strings.Contains(out.String(), want) {
+		t.Errorf("%q does not have %q", out.String(), want)
+	}
+}

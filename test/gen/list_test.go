@@ -57,8 +57,8 @@ func TestReadQueries(t *testing.T) {
 				{`{"id":2}`, oracle.Query{Input: other, SQL: "select 1 as x from stdin"}},
 				{`[{"id":3}]`, oracle.Query{JSON: `[{"id":3}]`, SQL: "select 3 as id"}},
 			} {
-				if q := queries[i]; q.json != want.json || q.oracle() != want.duck {
-					t.Errorf("query %d: quern reads %s, and DuckDB is asked %+v; want %s and %+v", i, q.json, q.oracle(), want.json, want.duck)
+				if q := queries[i]; q.json != want.json || q.Oracle() != want.duck {
+					t.Errorf("query %d: quern reads %s, and DuckDB is asked %+v; want %s and %+v", i, q.json, q.Oracle(), want.json, want.duck)
 				}
 			}
 			if e := queries[2].expect(); !e.differs || queries[2].Name != "inline" {
@@ -95,8 +95,8 @@ func TestReadQueries_Case(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, want := range []string{c.DuckDB(), other.DuckDB(), "select 2"} {
-		if q := queries[i]; q.json != c.Input() || q.oracle() != (oracle.Query{JSON: c.Input(), SQL: want}) {
-			t.Errorf("query %d of case %s: quern reads %s, and DuckDB is asked %+v; want %s and %s", i, name, q.json, q.oracle(), c.Input(), want)
+		if q := queries[i]; q.json != c.Input() || q.Oracle() != (oracle.Query{JSON: c.Input(), SQL: want}) {
+			t.Errorf("query %d of case %s: quern reads %s, and DuckDB is asked %+v; want %s and %s", i, name, q.json, q.Oracle(), c.Input(), want)
 		}
 	}
 	// The report prints what DuckDB was given where it is not the SQL of the query.
