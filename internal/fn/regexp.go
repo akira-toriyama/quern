@@ -102,10 +102,11 @@ func bindRegexpExtract(args []Operand) (*Impl, error) {
 	return bindRegexp(regexpExtractGroup, usage, args)
 }
 
-// bindRegexp stops at a mistake in the options and in the number of the group
-// before any row is read, as DuckDB does, and at two that DuckDB takes without a
-// word (D-030 in docs/duckdb-differences.md). A pattern that is not valid is left
-// to the rows, also as in DuckDB.
+// bindRegexp stops at a mistake in the options, in the number of the group and in
+// a pattern that the query writes before any row is read, as DuckDB does, and at
+// two that DuckDB takes without a word (D-030 in docs/duckdb-differences.md). A
+// pattern from the input that is not valid is left to the rows, also as in
+// DuckDB.
 func bindRegexp(f regexpFunc, usage string, args []Operand) (*Impl, error) {
 	n, sig := len(f.params), params(f.params...)
 	given := make([]value.Type, len(args))
@@ -133,12 +134,30 @@ func bindRegexp(f regexpFunc, usage string, args []Operand) (*Impl, error) {
 		if c.options, err = f.readOptions(args[n].Const.Str()); err != nil {
 			return nil, err
 		}
-		if err := f.everyLine(args); err != nil && !null {
+	}
+	withGroup := n == 3 && f.params[2] == smallCountParam
+	if withGroup {
+		if err := groupInRange(args[2]); err != nil {
 			return nil, err
 		}
 	}
-	if n == 3 && f.params[2] == smallCountParam {
-		if err := c.checkGroup(args, null); err != nil {
+	// DuckDB reads the options and the group as it binds the call, and compiles
+	// a pattern that the query writes before it reads a row (RegexInitLocalState
+	// in DuckDB 2.0.1). So one that is not valid stops the query wherever the call
+	// is, also where no row computes it, as in `where id < 0 and
+	// regexp_matches(t, '(')`, and where a text is NULL in every row.
+	if c.literal && args[1].Const != nil {
+		if _, err := c.compiled(args[1].Const.Str()); err != nil {
+			return nil, &Mistake{Arg: 1, Err: err}
+		}
+	}
+	if len(args) == n+1 && !null {
+		if err := f.everyLine(args); err != nil {
+			return nil, err
+		}
+	}
+	if withGroup && !null {
+		if err := c.checkGroup(args); err != nil {
 			return nil, err
 		}
 	}
@@ -230,24 +249,32 @@ func (f regexpFunc) everyLine(args []Operand) error {
 	return m
 }
 
-// checkGroup stops at a group that the query writes and that the function or
-// the pattern does not have. With a number or a pattern from the input, a group
-// that is not there gives an empty text, as in DuckDB. null says that a text is
-// NULL in every row, and so is the result: only DuckDB's own check stops then.
-func (c *compiler) checkGroup(args []Operand, null bool) error {
-	if args[2].Const == nil || args[2].Const.IsNull() {
+// groupInRange stops at a group that the query writes and that regexp_extract
+// does not have, as DuckDB does (RegexExtractBind), also where a text is NULL in
+// every row.
+func groupInRange(arg Operand) error {
+	if arg.Const == nil || arg.Const.IsNull() {
+		return nil
+	}
+	if group := arg.Const.Int64(); group < 0 || group > 9 {
+		return noGroup(group)
+	}
+	return nil
+}
+
+// checkGroup stops at a group that the query writes and that the pattern does
+// not have, where the query writes the pattern too. With a number or a pattern
+// from the input, a group that is not there gives an empty text, as in DuckDB.
+// The caller has checked the range of the group and the pattern, and calls it
+// only where the result can be other than NULL.
+func (c *compiler) checkGroup(args []Operand) error {
+	if args[2].Const == nil || args[2].Const.IsNull() || !c.literal || args[1].Const == nil {
 		return nil
 	}
 	group := args[2].Const.Int64()
-	if group < 0 || group > 9 {
-		return noGroup(group)
-	}
-	if !c.literal || null {
-		return nil
-	}
 	p, err := c.program(args[1].Const.Str())
 	if err != nil || group <= int64(p.re.NumSubexp()) {
-		return nil // a pattern that is not valid is left to the rows
+		return nil
 	}
 	has := p.re.NumSubexp()
 	m := &Mistake{Arg: 2, Instead: map[int]string{2: strconv.Itoa(has)}}
@@ -267,6 +294,15 @@ func noGroup(group int64) *diag.Error {
 }
 
 func (c *compiler) program(pattern string) (*program, error) {
+	p, err := c.compiled(pattern)
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// compiled is program with the error as a *diag.Error.
+func (c *compiler) compiled(pattern string) (*program, *diag.Error) {
 	if c.last != nil && c.pattern == pattern {
 		return c.last, nil
 	}
@@ -296,15 +332,22 @@ func compile(pattern string, opts options) (*regexp.Regexp, *diag.Error) {
 	}
 	re, err := regexp.Compile(flags + pattern)
 	if err != nil {
-		return nil, patternError(pattern, err)
+		return nil, patternError(pattern, err, flags)
 	}
 	return re, nil
 }
 
-func patternError(pattern string, err error) *diag.Error {
+// patternError is the error of a pattern that is not valid. flags are the ones
+// that the options put before the pattern, which an error about a parenthesis
+// quotes with the whole pattern and which the query does not have.
+func patternError(pattern string, err error, flags string) *diag.Error {
 	why := err.Error()
 	if se, ok := errors.AsType[*syntax.Error](err); ok {
-		why = string(se.Code) + ": " + se.Expr
+		expr := se.Expr
+		if expr == flags+pattern {
+			expr = pattern
+		}
+		why = string(se.Code) + ": " + expr
 		switch {
 		case se.Code == syntax.ErrInvalidPerlOp:
 			why = "there is no " + se.Expr + "…): look-ahead, look-behind and other extensions of Perl do not exist"
@@ -357,7 +400,7 @@ func checkPattern(pattern string) *diag.Error {
 				i++
 			}
 		case strings.HasPrefix(rest, "(?<=") || strings.HasPrefix(rest, "(?<!"):
-			return patternError(pattern, &syntax.Error{Code: syntax.ErrInvalidPerlOp, Expr: rest[:4]})
+			return patternError(pattern, &syntax.Error{Code: syntax.ErrInvalidPerlOp, Expr: rest[:4]}, "")
 		case strings.HasPrefix(rest, "(?<"):
 			return diag.Errorf(diag.SQLSyntax, "the regular expression '%s' is not valid: a group with a name starts with (?P<", pattern)
 		case strings.HasPrefix(rest, "(?P<"):
