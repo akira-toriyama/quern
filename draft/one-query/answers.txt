@@ -1,0 +1,1155 @@
+# scalar-subquery
+
+where-equals-the-largest [same]
+  SQL    select id from stdin where priority = (select max(priority) from stdin)
+  DuckDB id VARCHAR: [{"id": "a"}]
+
+share-of-all-rows [same]
+  SQL    select lane, count(*) * 100.0 / (select count(*) from stdin) as pct from stdin group by lane order by lane
+  DuckDB lane VARCHAR, pct DOUBLE: [{"lane": "done", "pct": 50.0}, {"lane": "ready", "pct": 25.0}, {"lane": null, "pct": 25.0}]
+
+share-of-all-rows-rounded [same]
+  SQL    select lane, round(count(*) * 100.0 / (select count(*) from stdin), 1) as pct from stdin group by lane order by lane
+  DuckDB lane VARCHAR, pct DOUBLE: [{"lane": "done", "pct": 50.0}, {"lane": "ready", "pct": 25.0}, {"lane": null, "pct": 25.0}]
+
+item-of-the-select-list [same]
+  SQL    select id, (select max(priority) from stdin) as top from stdin
+  DuckDB id VARCHAR, top BIGINT: [{"id": "a", "top": 100}, {"id": "b", "top": 100}, {"id": "c", "top": 100}, {"id": "d", "top": 100}]
+
+item-beside-an-aggregate [same]
+  SQL    select (select max(priority) from stdin) as m, count(*) as c from stdin
+  DuckDB m BIGINT, c BIGINT: [{"m": 100, "c": 4}]
+
+item-beside-a-group [same]
+  SQL    select lane, (select max(priority) from stdin) as m from stdin group by lane order by lane
+  DuckDB lane VARCHAR, m BIGINT: [{"lane": "done", "m": 100}, {"lane": "ready", "m": 100}, {"lane": null, "m": 100}]
+
+added-to-an-aggregate [same]
+  SQL    select lane, max(value) + (select max(priority) from stdin) as m from stdin group by lane order by lane
+  DuckDB lane VARCHAR, m BIGINT: [{"lane": "done", "m": 105}, {"lane": "ready", "m": 103}, {"lane": null, "m": 103}]
+
+difference-from-the-smallest [same]
+  SQL    select id, priority - (select min(priority) from stdin) as more from stdin order by id
+  DuckDB id VARCHAR, more BIGINT: [{"id": "a", "more": 93}, {"id": "b", "more": 33}, {"id": "c", "more": 33}, {"id": "d", "more": 0}]
+
+in-having [same]
+  SQL    select lane, count(*) as c from stdin group by lane having count(*) = (select count(*) from stdin where done)
+  DuckDB lane VARCHAR, c BIGINT: [{"lane": "done", "c": 2}]
+
+in-order-by [same]
+  SQL    select id from stdin order by priority = (select max(priority) from stdin) desc, id desc
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "d"}, {"id": "c"}, {"id": "b"}]
+
+in-group-by [same]
+  SQL    select count(*) as c from stdin group by priority = (select max(priority) from stdin) order by c
+  DuckDB c BIGINT: [{"c": 1}, {"c": 3}]
+
+inside-an-aggregate [same]
+  SQL    select sum((select max(priority) from stdin)) as s, max((select min(priority) from stdin)) as m from stdin
+  DuckDB s HUGEINT, m BIGINT: [{"s": "400", "m": 7}]
+
+in-the-filter-of-an-aggregate [same]
+  SQL    select count(*) filter (where priority = (select max(priority) from stdin)) as c from stdin
+  DuckDB c BIGINT: [{"c": 1}]
+
+in-a-list-after-in [same]
+  SQL    select id from stdin where priority in ((select max(priority) from stdin), (select min(priority) from stdin)) order by id
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "d"}]
+
+in-between [same]
+  SQL    select id from stdin where priority between (select min(priority) from stdin) and 40 order by id
+  DuckDB id VARCHAR: [{"id": "b"}, {"id": "c"}, {"id": "d"}]
+
+in-coalesce [same]
+  SQL    select id, coalesce(value, (select max(value) from stdin)) as v from stdin order by id
+  DuckDB id VARCHAR, v BIGINT: [{"id": "a", "v": 3}, {"id": "b", "v": 5}, {"id": "c", "v": 5}, {"id": "d", "v": 3}]
+
+in-case [same]
+  SQL    select id, case when id = 'a' then (select max(priority) from stdin) end as m from stdin order by id
+  DuckDB id VARCHAR, m BIGINT: [{"id": "a", "m": 100}, {"id": "b", "m": null}, {"id": "c", "m": null}, {"id": "d", "m": null}]
+
+condition-that-is-a-query-alone [same]
+  SQL    select id from stdin where (select count(*) from stdin) > 3 order by id
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}]
+
+two-queries-in-one-condition [same]
+  SQL    select id from stdin where priority < (select max(priority) from stdin) and priority > (select min(priority) from stdin) order by id
+  DuckDB id VARCHAR: [{"id": "b"}, {"id": "c"}]
+
+the-same-query-twice [same]
+  SQL    select (select count(*) from stdin) as a, (select count(*) from stdin) as b from stdin limit 1
+  DuckDB a BIGINT, b BIGINT: [{"a": 4, "b": 4}]
+
+not-equal [same]
+  SQL    select id from stdin where priority <> (select max(priority) from stdin) order by id
+  DuckDB id VARCHAR: [{"id": "b"}, {"id": "c"}, {"id": "d"}]
+
+is-distinct-from [same]
+  SQL    select id from stdin where lane is distinct from (select lane from stdin where id = 'b') order by id
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "d"}]
+
+a-query-inside-the-query [same]
+  SQL    select id from stdin where priority = (select max(priority) from stdin where lane = (select lane from stdin where id = 'b')) order by id
+  DuckDB id VARCHAR: [{"id": "b"}, {"id": "c"}]
+
+over-a-query-in-from [same]
+  SQL    select id from stdin where priority = (select max(p) from (select priority as p from stdin where lane = 'done') as t) order by id
+  DuckDB id VARCHAR: [{"id": "b"}, {"id": "c"}]
+
+reads-a-query-of-with-of-the-query-around-it [same]
+  SQL    with m as (select max(priority) as p from stdin) select id from stdin where priority = (select p from m)
+  DuckDB id VARCHAR: [{"id": "a"}]
+
+with-inside [same]
+  SQL    select id from stdin where priority = (with m as (select max(priority) as p from stdin) select p from m)
+  DuckDB id VARCHAR: [{"id": "a"}]
+
+inside-a-query-in-from [same]
+  SQL    select id from (select id, priority = (select max(priority) from stdin) as top from stdin) as t where top
+  DuckDB id VARCHAR: [{"id": "a"}]
+
+inside-a-query-of-with [same]
+  SQL    with t as (select id, (select max(priority) from stdin) as top from stdin) select id, top from t order by id
+  DuckDB id VARCHAR, top BIGINT: [{"id": "a", "top": 100}, {"id": "b", "top": 100}, {"id": "c", "top": 100}, {"id": "d", "top": 100}]
+
+beside-an-unnest-of-from [same]
+  SQL    select id, l from stdin, unnest(labels) as t(l) where priority = (select max(priority) from stdin) order by l
+  DuckDB id VARCHAR, l VARCHAR: [{"id": "a", "l": "cli"}, {"id": "a", "l": "web"}]
+
+beside-an-unnest-of-the-select-list [same]
+  SQL    select id, unnest(labels) as l, (select count(*) from stdin) as n from stdin order by id, l
+  DuckDB id VARCHAR, l VARCHAR, n BIGINT: [{"id": "a", "l": "cli", "n": 4}, {"id": "a", "l": "web", "n": 4}, {"id": "d", "l": "web", "n": 4}]
+
+beside-a-query-over-the-lists-of-the-row [same]
+  SQL    select id, (select count(*) from unnest(labels) as t(l)) as own, (select count(*) from stdin) as every from stdin order by id
+  DuckDB id VARCHAR, own BIGINT, every BIGINT: [{"id": "a", "own": 2, "every": 4}, {"id": "b", "own": 0, "every": 4}, {"id": "c", "own": 0, "every": 4}, {"id": "d", "own": 1, "every": 4}]
+
+in-both-queries-of-a-union [order]
+  SQL    select id from stdin where id = (select max(id) from stdin) union all select id from stdin where id = (select min(id) from stdin)
+  DuckDB id BIGINT: [{"id": 3}, {"id": 1}]
+
+inside-order-by-and-limit-1 [same]
+  SQL    select id, (select id from stdin order by priority desc, id limit 1) as top from stdin order by id
+  DuckDB id VARCHAR, top VARCHAR: [{"id": "a", "top": "a"}, {"id": "b", "top": "a"}, {"id": "c", "top": "a"}, {"id": "d", "top": "a"}]
+
+inside-limit-1-offset-1 [same]
+  SQL    select id, (select id from stdin order by priority desc, id limit 1 offset 1) as next from stdin order by id
+  DuckDB id VARCHAR, next VARCHAR: [{"id": "a", "next": "b"}, {"id": "b", "next": "b"}, {"id": "c", "next": "b"}, {"id": "d", "next": "b"}]
+
+inside-distinct [same]
+  SQL    select id from stdin where lane = (select distinct lane from stdin where lane = 'done') order by id
+  DuckDB id VARCHAR: [{"id": "b"}, {"id": "c"}]
+
+inside-group-by-and-having [same]
+  SQL    select id from stdin where lane = (select lane from stdin group by lane having count(*) > 1) order by id
+  DuckDB id VARCHAR: [{"id": "b"}, {"id": "c"}]
+
+inside-an-unnest-of-its-own-table [same]
+  SQL    select id, (select count(*) from stdin, unnest(labels) as t(l)) as n from stdin order by id
+  DuckDB id VARCHAR, n BIGINT: [{"id": "a", "n": 3}, {"id": "b", "n": 3}, {"id": "c", "n": 3}, {"id": "d", "n": 3}]
+
+inside-a-count-of-no-row [same]
+  SQL    select id, (select count(*) from stdin where lane = 'zz') as n from stdin order by id
+  DuckDB id VARCHAR, n BIGINT: [{"id": "a", "n": 0}, {"id": "b", "n": 0}, {"id": "c", "n": 0}, {"id": "d", "n": 0}]
+
+inside-a-union [same]
+  SQL    select id, (select count(*) from (select id from stdin union all select id from stdin) as u) as n from stdin order by id
+  DuckDB id VARCHAR, n BIGINT: [{"id": "a", "n": 8}, {"id": "b", "n": 8}, {"id": "c", "n": 8}, {"id": "d", "n": 8}]
+
+value-is-a-list [same]
+  SQL    select id, (select labels from stdin where id = 'a') as l from stdin order by id
+  DuckDB id VARCHAR, l VARCHAR[]: [{"id": "a", "l": ["cli", "web"]}, {"id": "b", "l": ["cli", "web"]}, {"id": "c", "l": ["cli", "web"]}, {"id": "d", "l": ["cli", "web"]}]
+
+value-is-a-list-of-every-row [same]
+  SQL    select id, (select list(id order by id) from stdin where done) as l from stdin order by id
+  DuckDB id VARCHAR, l VARCHAR[]: [{"id": "a", "l": ["b", "c"]}, {"id": "b", "l": ["b", "c"]}, {"id": "c", "l": ["b", "c"]}, {"id": "d", "l": ["b", "c"]}]
+
+name-without-an-alias [same]
+  SQL    select (select max(priority) from stdin) from stdin limit 1
+  DuckDB (SELECT max(priority) FROM "stdin") BIGINT: [{"(SELECT max(priority) FROM \"stdin\")": 100}]
+
+name-with-a-condition [same]
+  SQL    select (select priority from stdin where lane = 'done' and id <> 'b') from stdin limit 1
+  DuckDB (SELECT priority FROM "stdin" WHERE ((lane = 'done') AND (id != 'b'))) BIGINT: [{"(SELECT priority FROM \"stdin\" WHERE ((lane = 'done') AND (id != 'b')))": 40}]
+
+name-of-an-expression-around-it [same]
+  SQL    select (select max(priority) from stdin) + 1 from stdin limit 1
+  DuckDB ((SELECT max(priority) FROM "stdin") + 1) BIGINT: [{"((SELECT max(priority) FROM \"stdin\") + 1)": 101}]
+
+name-of-a-comparison [same]
+  SQL    select priority = (select max(priority) from stdin) from stdin order by id
+  DuckDB (priority = (SELECT max(priority) FROM "stdin")) BOOLEAN: [{"(priority = (SELECT max(priority) FROM \"stdin\"))": true}, {"(priority = (SELECT max(priority) FROM \"stdin\"))": false}, {"(priority = (SELECT max(priority) FROM \"stdin\"))": false}, {"(priority = (SELECT max(priority) FROM \"stdin\"))": false}]
+
+name-with-an-alias-inside [same]
+  SQL    select (select max(priority) as top from stdin) from stdin limit 1
+  DuckDB (SELECT max(priority) AS top FROM "stdin") BIGINT: [{"(SELECT max(priority) AS top FROM \"stdin\")": 100}]
+
+name-with-an-alias-of-the-table [same]
+  SQL    select (select max(priority) from stdin b) from stdin limit 1
+  DuckDB (SELECT max(priority) FROM "stdin" AS b) BIGINT: [{"(SELECT max(priority) FROM \"stdin\" AS b)": 100}]
+
+name-with-order-by-and-limit [same]
+  SQL    select (select priority from stdin order by priority desc, id limit 1 offset 1) from stdin limit 1
+  DuckDB (SELECT priority FROM "stdin" ORDER BY priority DESC, id LIMIT 1 OFFSET 1) BIGINT: [{"(SELECT priority FROM \"stdin\" ORDER BY priority DESC, id LIMIT 1 OFFSET 1)": 40}]
+
+name-with-group-by-and-having [same]
+  SQL    select (select lane from stdin group by lane having count(*) > 1) from stdin limit 1
+  DuckDB (SELECT lane FROM "stdin" GROUP BY lane HAVING (count_star() > 1)) VARCHAR: [{"(SELECT lane FROM \"stdin\" GROUP BY lane HAVING (count_star() > 1))": "done"}]
+
+name-with-distinct [same]
+  SQL    select (select distinct lane from stdin where lane = 'done') from stdin limit 1
+  DuckDB (SELECT DISTINCT lane FROM "stdin" WHERE (lane = 'done')) VARCHAR: [{"(SELECT DISTINCT lane FROM \"stdin\" WHERE (lane = 'done'))": "done"}]
+
+name-over-a-query-in-from [same]
+  SQL    select (select count(*) from (select id from stdin) t) from stdin limit 1
+  DuckDB (SELECT count_star() FROM (SELECT id FROM "stdin") AS t) BIGINT: [{"(SELECT count_star() FROM (SELECT id FROM \"stdin\") AS t)": 4}]
+
+name-with-with-inside [same]
+  SQL    select (with m as (select max(priority) as p from stdin) select p from m) from stdin limit 1
+  DuckDB (WITH m AS (SELECT max(priority) AS p FROM "stdin") SELECT p FROM m) BIGINT: [{"(WITH m AS (SELECT max(priority) AS p FROM \"stdin\") SELECT p FROM m)": 100}]
+
+name-with-a-union-inside [same]
+  SQL    select (select max(priority) from stdin union all select 1 from stdin where false) from stdin limit 1
+  DuckDB ((SELECT max(priority) FROM "stdin") UNION ALL (SELECT 1 FROM "stdin" WHERE false)) BIGINT: [{"((SELECT max(priority) FROM \"stdin\") UNION ALL (SELECT 1 FROM \"stdin\" WHERE false))": 100}]
+
+two-rows-stop [error too-many-rows]
+  SQL    select id from stdin where priority = (select priority from stdin)
+  DuckDB Invalid Input Error: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
+two-rows-stop-in-the-select-list [error too-many-rows]
+  SQL    select id, (select priority from stdin where lane = 'done') as p from stdin
+  DuckDB Invalid Input Error: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
+two-rows-of-one-value-stop [error too-many-rows]
+  SQL    select id from stdin where lane = (select lane from stdin where lane = 'done')
+  DuckDB Invalid Input Error: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
+limit-2-stops [error too-many-rows]
+  SQL    select id from stdin where priority = (select priority from stdin order by id limit 2)
+  DuckDB Invalid Input Error: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
+no-row-is-null [same]
+  SQL    select id, (select priority from stdin where id = 'zz') as p from stdin order by id
+  DuckDB id VARCHAR, p BIGINT: [{"id": "a", "p": null}, {"id": "b", "p": null}, {"id": "c", "p": null}, {"id": "d", "p": null}]
+
+no-row-equals-nothing [same]
+  SQL    select id from stdin where priority = (select priority from stdin where id = 'zz')
+  DuckDB id VARCHAR: []
+
+no-row-is-not-distinct-from-null [same]
+  SQL    select id from stdin where lane is not distinct from (select lane from stdin where id = 'zz')
+  DuckDB id VARCHAR: [{"id": "d"}]
+
+no-row-beside-not-equal-finds-nothing [same]
+  SQL    select id from stdin where priority <> (select priority from stdin where id = 'zz')
+  DuckDB id VARCHAR: []
+
+no-row-in-a-list-after-not-in-finds-nothing [same]
+  SQL    select id from stdin where priority not in ((select priority from stdin where id = 'zz'), 7)
+  DuckDB id VARCHAR: []
+
+null-of-the-one-row-equals-nothing [same]
+  SQL    select id from stdin where lane = (select lane from stdin where id = 'd')
+  DuckDB id VARCHAR: []
+
+max-of-no-row-is-null [same]
+  SQL    select id from stdin where priority = (select max(priority) from stdin where lane = 'zz')
+  DuckDB id VARCHAR: []
+
+two-columns-stop [error sql-syntax]
+  SQL    select id from stdin where priority = (select priority, id from stdin where id = 'a')
+  DuckDB Binder Error: Subquery returns 2 columns - expected 1
+
+star-stops [error sql-syntax]
+  SQL    select id from stdin where priority = (select * from stdin where id = 'a')
+  DuckDB Binder Error: Subquery returns 12 columns - expected 1
+
+text-of-a-query-equals-a-number [same]
+  SQL    select id from stdin where priority = (select '100' from stdin limit 1)
+  DuckDB id VARCHAR: [{"id": "a"}]
+
+text-of-a-query-does-not-order-a-number [error type-mismatch]
+  SQL    select id from stdin where priority > (select '50' from stdin limit 1)
+  DuckDB Binder Error: Cannot compare values of type BIGINT and type VARCHAR - an explicit cast is required
+
+text-column-of-a-query-beside-a-number-stops [error conversion]
+  SQL    select id from stdin where priority = (select max(id) from stdin)
+  DuckDB Conversion Error: Could not convert string 'd' to INT64 when casting from source column SUBQUERY
+
+text-column-of-a-query-does-not-order-a-number [error type-mismatch]
+  SQL    select id from stdin where priority > (select max(id) from stdin)
+  DuckDB Binder Error: Cannot compare values of type BIGINT and type VARCHAR - an explicit cast is required
+
+text-of-a-query-equals-a-date [same]
+  SQL    select id from stdin where due = (select '2026-12-20' from stdin limit 1)
+  DuckDB id VARCHAR: [{"id": "a"}]
+
+text-of-a-query-does-not-order-a-date [error type-mismatch]
+  SQL    select id from stdin where due > (select '2026-12-15' from stdin limit 1)
+  DuckDB Binder Error: Cannot compare values of type DATE and type VARCHAR - an explicit cast is required
+
+date-of-a-query-orders-a-date [same]
+  SQL    select id from stdin where due > (select min(due) from stdin) order by id
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "d"}]
+
+coalesce-of-a-number-and-a-text-of-a-query-stops [error type-mismatch]
+  SQL    select coalesce(priority, (select '7' from stdin limit 1)) as v from stdin
+  DuckDB Binder Error: Cannot mix values of type BIGINT and VARCHAR in COALESCE operator - an explicit cast is required
+
+coalesce-of-a-text-and-a-text-of-a-query [same]
+  SQL    select id, coalesce(lane, (select 'none' from stdin limit 1)) as l from stdin order by id
+  DuckDB id VARCHAR, l VARCHAR: [{"id": "a", "l": "ready"}, {"id": "b", "l": "done"}, {"id": "c", "l": "done"}, {"id": "d", "l": "none"}]
+
+coalesce-of-a-text-and-a-number-of-a-query-stops [error type-mismatch]
+  SQL    select coalesce(lane, (select max(priority) from stdin)) as v from stdin
+  DuckDB Binder Error: Cannot mix values of type VARCHAR and BIGINT in COALESCE operator - an explicit cast is required
+
+value-of-a-column-that-is-null-in-every-row [same]
+  SQL    select id from stdin where priority = (select max(closed) from stdin)
+  DuckDB id VARCHAR: []
+
+value-of-a-column-that-is-null-in-every-row-in-coalesce [same]
+  SQL    select id, coalesce((select max(closed) from stdin), priority) as v from stdin order by id
+  DuckDB id VARCHAR, v BIGINT: [{"id": "a", "v": 100}, {"id": "b", "v": 40}, {"id": "c", "v": 40}, {"id": "d", "v": 7}]
+
+value-of-a-column-that-mixes-types [same]
+  SQL    select id from stdin where note = (select note from stdin where id = 2)
+  DuckDB id BIGINT: [{"id": 2}]
+
+number-of-a-column-that-mixes-types-orders-a-number [same]
+  SQL    select id from stdin where id > (select note from stdin where id = 2)
+  DuckDB id BIGINT: [{"id": 3}]
+
+text-of-a-column-that-mixes-types-beside-a-number-stops [error conversion]
+  SQL    select id from stdin where id > (select note from stdin where id = 1)
+  DuckDB Conversion Error: Failed to cast value to numerical: "a" when casting from source column SUBQUERY
+
+number-past-64-bits-equals-the-largest [same]
+  SQL    select id from stdin where n = (select max(n) from stdin)
+  DuckDB id BIGINT: [{"id": 1}]
+
+number-past-64-bits-keeps-its-digits [differs D-011]
+  SQL    select id, (select max(n) from stdin) as m from stdin where id = 2
+  DuckDB id BIGINT, m DOUBLE: [{"id": 2, "m": 1e+37}]
+
+computed-where-no-row-reaches-it [error conversion]
+  SQL    select id from stdin where id > 100 and id = (select max(port::int) from stdin)
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+computed-where-no-row-reaches-it-on-the-left [error conversion]
+  SQL    select id from stdin where id = (select max(port::int) from stdin) and id > 100
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+computed-for-no-row-in-the-select-list [error conversion]
+  SQL    select id, (select max(port::int) from stdin) as m from stdin where id > 100
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+computed-beside-or [error conversion]
+  SQL    select id from stdin where id = 1 or id = (select max(port::int) from stdin)
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+computed-in-a-coalesce-that-never-needs-it [error conversion]
+  SQL    select coalesce(id, (select max(port::int) from stdin)) as v from stdin
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+computed-in-a-case-that-no-row-takes [error conversion]
+  SQL    select id, case when id > 100 then (select max(port::int) from stdin) end as m from stdin
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+computed-for-no-group [error conversion]
+  SQL    select zone, count(*) as c from stdin group by zone having count(*) > 100 and count(*) = (select max(port::int) from stdin)
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+computed-beside-an-aggregate-of-no-row [error conversion]
+  SQL    select count(*) as c, (select max(port::int) from stdin) as m from stdin where id > 100
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+computed-in-order-by-of-no-row [error conversion]
+  SQL    select id from stdin where id > 100 order by (select max(port::int) from stdin), id
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+computed-in-a-column-that-is-read [error conversion]
+  SQL    select id from (select id, (select max(port::int) from stdin) as m from stdin) as t where m > 0
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+two-rows-stop-where-no-row-reaches-it [error too-many-rows]
+  SQL    select id from stdin where id > 100 and id = (select id from stdin)
+  DuckDB Invalid Input Error: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
+not-computed-below-where-false [same]
+  SQL    select id, (select max(port::int) from stdin) as m from stdin where false
+  DuckDB id BIGINT, m INTEGER: []
+
+not-computed-beside-false-and [same]
+  SQL    select id from stdin where false and id = (select max(port::int) from stdin)
+  DuckDB id BIGINT: []
+
+not-computed-beside-true-or [same]
+  SQL    select id from stdin where true or id = (select max(port::int) from stdin) order by id
+  DuckDB id BIGINT: [{"id": 1}, {"id": 2}, {"id": 3}]
+
+not-computed-below-limit-0 [same]
+  SQL    select id, (select max(port::int) from stdin) as m from stdin limit 0
+  DuckDB id BIGINT, m INTEGER: []
+
+not-computed-in-order-by-below-limit-0 [same]
+  SQL    select id from stdin order by (select max(port::int) from stdin), id limit 0
+  DuckDB id BIGINT: []
+
+not-computed-in-a-case-when-false [same]
+  SQL    select id, case when false then (select max(port::int) from stdin) end as m from stdin order by id
+  DuckDB id BIGINT, m INTEGER: [{"id": 1, "m": null}, {"id": 2, "m": null}, {"id": 3, "m": null}]
+
+not-computed-in-a-column-that-is-not-read [same]
+  SQL    select id from (select id, (select max(port::int) from stdin) as m from stdin) as t order by id
+  DuckDB id BIGINT: [{"id": 1}, {"id": 2}, {"id": 3}]
+
+not-computed-in-a-column-that-count-star-does-not-read [same]
+  SQL    select count(*) as c from (select id, (select max(port::int) from stdin) as m from stdin) as t
+  DuckDB c BIGINT: [{"c": 3}]
+
+not-computed-in-a-query-of-with-that-is-not-read [same]
+  SQL    with t as (select (select max(port::int) from stdin) as m from stdin) select id from stdin order by id
+  DuckDB id BIGINT: [{"id": 1}, {"id": 2}, {"id": 3}]
+
+two-rows-do-not-stop-beside-true-or [same]
+  SQL    select id from stdin where true or id = (select id from stdin) order by id
+  DuckDB id BIGINT: [{"id": 1}, {"id": 2}, {"id": 3}]
+
+two-rows-do-not-stop-below-where-false [same]
+  SQL    select id, (select id from stdin) as m from stdin where false
+  DuckDB id BIGINT, m BIGINT: []
+
+row-that-fails-beside-a-side-that-drops-it [same]
+  SQL    select id from stdin where id = 1 and port::int = (select max(id) from stdin)
+  DuckDB id BIGINT: []
+
+inside-limit-1-computes-one-row [same]
+  SQL    select id, (select port::int from stdin limit 1) as p from stdin order by id
+  DuckDB id BIGINT, p INTEGER: [{"id": 1, "p": 8080}, {"id": 2, "p": 8080}, {"id": 3, "p": 8080}]
+
+inside-where-drops-the-row-that-fails [same]
+  SQL    select id, (select port::int from stdin where id = 1) as p from stdin order by id
+  DuckDB id BIGINT, p INTEGER: [{"id": 1, "p": 8080}, {"id": 2, "p": 8080}, {"id": 3, "p": 8080}]
+
+inside-order-by-computes-every-row [error conversion]
+  SQL    select id, (select port::int from stdin order by id limit 1) as p from stdin
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+inside-a-conversion-fails-before-the-rows-are-counted [error conversion]
+  SQL    select id, (select port::int from stdin) as m from stdin
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+no-row-of-the-input [same]
+  SQL    select (select count(*) from stdin) as n from stdin
+  DuckDB n BIGINT: []
+
+no-row-of-the-input-beside-an-aggregate [same]
+  SQL    select count(*) as c, (select count(*) from stdin) as n from stdin
+  DuckDB c BIGINT, n BIGINT: [{"c": 0, "n": 0}]
+
+reads-the-row-around-it-stays-unsupported [never]
+  SQL    select id from stdin a where priority = (select max(priority) from stdin b where b.lane = a.lane) order by id
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+
+reads-the-row-around-it-written-with-a-join [same]
+  SQL    select a.id from stdin a join (select lane, max(priority) as top from stdin group by lane) b on b.lane = a.lane where a.priority = b.top order by a.id
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+
+reads-the-row-around-it-written-with-a-query-of-with [same]
+  SQL    with m as (select lane, max(priority) as top from stdin group by lane) select a.id from stdin a join m on m.lane = a.lane where a.priority = m.top order by a.id
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+
+count-for-the-row-around-it-stays-unsupported [never]
+  SQL    select id, (select count(*) from stdin b where b.lane = a.lane) as peers from stdin a order by id
+  DuckDB id VARCHAR, peers BIGINT: [{"id": "a", "peers": 1}, {"id": "b", "peers": 2}, {"id": "c", "peers": 2}, {"id": "d", "peers": 0}]
+
+count-for-the-row-around-it-written-with-a-left-join [same]
+  SQL    select a.id, coalesce(b.c, 0) as peers from stdin a left join (select lane, count(*) as c from stdin group by lane) b on b.lane = a.lane order by a.id
+  DuckDB id VARCHAR, peers BIGINT: [{"id": "a", "peers": 1}, {"id": "b", "peers": 2}, {"id": "c", "peers": 2}, {"id": "d", "peers": 0}]
+
+largest-for-the-row-around-it-stays-unsupported [never]
+  SQL    select id, (select max(priority) from stdin b where b.lane = a.lane) as top from stdin a order by id
+  DuckDB id VARCHAR, top BIGINT: [{"id": "a", "top": 100}, {"id": "b", "top": 40}, {"id": "c", "top": 40}, {"id": "d", "top": null}]
+
+largest-for-the-row-around-it-written-with-a-left-join [same]
+  SQL    select a.id, b.top from stdin a left join (select lane, max(priority) as top from stdin group by lane) b on b.lane = a.lane order by a.id
+  DuckDB id VARCHAR, top BIGINT: [{"id": "a", "top": 100}, {"id": "b", "top": 40}, {"id": "c", "top": 40}, {"id": "d", "top": null}]
+
+reads-the-table-around-it-by-its-name-stays-unsupported [never]
+  SQL    select id from stdin where priority = (select max(priority) from stdin b where b.lane = stdin.lane) order by id
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+
+column-of-the-row-around-it-without-from-stays-unsupported [never]
+  SQL    select id, (select priority) as p from stdin order by id
+  DuckDB id VARCHAR, p BIGINT: [{"id": "a", "p": 100}, {"id": "b", "p": 40}, {"id": "c", "p": 40}, {"id": "d", "p": 7}]
+
+name-of-the-query-around-it-alone-stays-unsupported [never]
+  SQL    select id from (select id, priority as p from stdin) as t where p = (select max(priority) from stdin where priority < p) order by id
+  DuckDB id VARCHAR: []
+
+unnest-of-a-list-of-the-row-around-it-beside-the-table-stays-unsupported [never]
+  SQL    select id, (select count(*) from stdin b, unnest(a.labels) as t(l)) as n from stdin a order by id
+  DuckDB id VARCHAR, n BIGINT: [{"id": "a", "n": 8}, {"id": "b", "n": 0}, {"id": "c", "n": 0}, {"id": "d", "n": 4}]
+
+exists-over-the-table-stays-unsupported [never]
+  SQL    select id from stdin where exists (select 1 from stdin where lane = 'ready') order by id
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}]
+
+exists-over-the-table-written-with-a-count [same]
+  SQL    select id from stdin where (select count(*) from stdin where lane = 'ready') > 0 order by id
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}]
+
+exists-that-reads-the-row-around-it-stays-unsupported [never]
+  SQL    select id from stdin a where exists (select 1 from stdin b where b.lane = a.lane and b.id <> a.id) order by id
+  DuckDB id VARCHAR: [{"id": "b"}, {"id": "c"}]
+
+all-of-a-query-stays-unsupported [never]
+  SQL    select id from stdin where priority >= all (select priority from stdin)
+  DuckDB id VARCHAR: [{"id": "a"}]
+
+query-without-from-stays-unsupported [never]
+  SQL    select id from stdin where lane = (select 'done') order by id
+  DuckDB id VARCHAR: [{"id": "b"}, {"id": "c"}]
+
+limit-of-a-query-stays-unsupported [never]
+  SQL    select id from stdin order by id limit (select count(*) from stdin where done)
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}]
+
+offset-of-a-query-stays-unsupported [never]
+  SQL    select id from stdin order by id offset (select count(*) from stdin where done)
+  DuckDB id VARCHAR: [{"id": "c"}, {"id": "d"}]
+
+query-in-a-lambda-stops [error sql-syntax]
+  SQL    select id, list_filter(labels, lambda x: x = (select min(id) from stdin)) as l from stdin
+  DuckDB Binder Error: subqueries in lambda expressions are not supported
+
+# union
+
+union-all-has-the-rows-of-the-first-query-and-then-of-the-second [order]
+  SQL    select id from stdin where lane = 'done' union all select id from stdin where priority > 30
+  DuckDB id VARCHAR: [{"id": "b"}, {"id": "c"}, {"id": "a"}, {"id": "b"}, {"id": "c"}]
+
+union-leaves-each-row-once-where-it-comes-first [order]
+  SQL    select id from stdin where lane = 'done' union select id from stdin where priority > 30
+  DuckDB id VARCHAR: [{"id": "b"}, {"id": "a"}, {"id": "c"}]
+
+union-distinct [same]
+  SQL    select id from stdin where lane = 'done' union distinct select id from stdin where priority > 30 order by id
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+
+union-of-one-query-with-itself [order]
+  SQL    select lane from stdin union select lane from stdin
+  DuckDB lane VARCHAR: [{"lane": null}, {"lane": "done"}, {"lane": "ready"}]
+
+union-all-of-one-query-with-itself [same]
+  SQL    select id from stdin union all select id from stdin order by id
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "a"}, {"id": "b"}, {"id": "b"}, {"id": "c"}, {"id": "c"}, {"id": "d"}, {"id": "d"}]
+
+row-for-the-total [same]
+  SQL    select lane, count(*) as c from stdin group by lane union all select 'total', count(*) from stdin order by c, lane
+  DuckDB lane VARCHAR, c BIGINT: [{"lane": "ready", "c": 1}, {"lane": null, "c": 1}, {"lane": "done", "c": 2}, {"lane": "total", "c": 4}]
+
+two-columns [same]
+  SQL    select id, priority from stdin where lane = 'done' union all select id, value from stdin where lane = 'ready' order by id
+  DuckDB id VARCHAR, priority BIGINT: [{"id": "a", "priority": 3}, {"id": "b", "priority": 40}, {"id": "c", "priority": 40}]
+
+names-are-those-of-the-first-query [same]
+  SQL    select id as a, lane as b from stdin where id = 'a' union all select lane, id from stdin where id = 'b'
+  DuckDB a VARCHAR, b VARCHAR: [{"a": "a", "b": "ready"}, {"a": "done", "b": "b"}]
+
+two-columns-of-one-name [same]
+  SQL    select id, id from stdin where id = 'a' union all select lane, title from stdin where id = 'a'
+  DuckDB id VARCHAR, id VARCHAR: [["a", "a"], ["ready", "Paint the sign"]]
+
+name-without-an-alias-is-that-of-the-first-query [same]
+  SQL    select priority > 30 from stdin where id = 'a' union all select done from stdin where id = 'a'
+  DuckDB (priority > 30) BOOLEAN: [{"(priority > 30)": true}, {"(priority > 30)": false}]
+
+columns-of-star [same]
+  SQL    select * from stdin where id = 'a' union all select * from stdin where id = 'b' order by id
+  DuckDB id VARCHAR, title VARCHAR, lane VARCHAR, priority BIGINT, value BIGINT, size DOUBLE, done BOOLEAN, labels VARCHAR[], steps STRUCT("text" VARCHAR, done BOOLEAN)[], due DATE, updated TIMESTAMP WITH TIME ZONE, closed "NULL": [{"id": "a", "title": "Paint the sign", "lane": "ready", "priority": 100, "value": 3, "size": 1.5, "done": false, "labels": ["cli", "web"], "steps": [{"text": "sand it", "done": true}, {"text": "prime it", "done": false}], "due": "2026-12-20", "updated": "2026-12-16 17:10:00+09", "closed": null}, {"id": "b", "title": "特設ページを作る", "lane": "done", "priority": 40, "value": null, "size": 0.25, "done": true, "labels": [], "steps": [], "due": null, "updated": "2026-12-14 00:00:00+09", "closed": null}]
+
+other-numbers-of-columns-stop [error sql-syntax]
+  SQL    select id, lane from stdin union all select id from stdin
+  DuckDB Binder Error: Set operations can only apply to expressions with the same number of result columns
+
+other-numbers-of-columns-stop-for-star [error sql-syntax]
+  SQL    select id from stdin union all select * from stdin
+  DuckDB Binder Error: Set operations can only apply to expressions with the same number of result columns
+
+other-numbers-of-columns-stop-without-a-row [error sql-syntax]
+  SQL    select id, lane from stdin where false union select id from stdin where false
+  DuckDB Binder Error: Set operations can only apply to expressions with the same number of result columns
+
+order-by-a-name-of-the-first-query [same]
+  SQL    select id, priority from stdin union all select lane, value from stdin order by id, priority
+  DuckDB id VARCHAR, priority BIGINT: [{"id": "a", "priority": 100}, {"id": "b", "priority": 40}, {"id": "c", "priority": 40}, {"id": "d", "priority": 7}, {"id": "done", "priority": 5}, {"id": "done", "priority": null}, {"id": "ready", "priority": 3}, {"id": null, "priority": 3}]
+
+order-by-an-alias-of-the-first-query [same]
+  SQL    select id as k from stdin where id < 'c' union all select lane from stdin order by k desc nulls first
+  DuckDB k VARCHAR: [{"k": null}, {"k": "ready"}, {"k": "done"}, {"k": "done"}, {"k": "b"}, {"k": "a"}]
+
+order-by-a-name-in-other-case [same]
+  SQL    select id as k from stdin where id < 'c' union all select lane from stdin order by K
+  DuckDB k VARCHAR: [{"k": "a"}, {"k": "b"}, {"k": "done"}, {"k": "done"}, {"k": "ready"}, {"k": null}]
+
+order-by-a-number [same]
+  SQL    select id, priority from stdin union all select lane, value from stdin order by 2 desc, 1
+  DuckDB id VARCHAR, priority BIGINT: [{"id": "a", "priority": 100}, {"id": "b", "priority": 40}, {"id": "c", "priority": 40}, {"id": "d", "priority": 7}, {"id": "done", "priority": 5}, {"id": "ready", "priority": 3}, {"id": null, "priority": 3}, {"id": "done", "priority": null}]
+
+order-by-a-number-past-the-columns-stops [error column-not-found]
+  SQL    select id, priority from stdin union all select lane, value from stdin order by 3
+  DuckDB Binder Error: ORDER term out of range - should be between 1 and 2
+
+order-by-a-number-below-1-stops [error column-not-found]
+  SQL    select id, priority from stdin union all select lane, value from stdin order by -1
+  DuckDB Binder Error: ORDER term out of range - should be between 1 and 2
+
+order-by-a-text-stops [error sql-syntax]
+  SQL    select id, priority from stdin union all select lane, value from stdin order by 'id'
+  DuckDB Binder Error: ORDER BY non-integer literal has no effect.
+
+order-by-a-column-that-is-not-selected-stops [error column-not-found]
+  SQL    select id, priority from stdin union all select lane, value from stdin order by title
+  DuckDB Binder Error: Could not ORDER BY column "memory.main."stdin".title": add the expression/function to every SELECT, or move the UNION into a FROM clause.
+
+order-by-of-a-union-that-drops-rows [same]
+  SQL    select lane from stdin union select lane from stdin order by lane desc
+  DuckDB lane VARCHAR: [{"lane": "ready"}, {"lane": "done"}, {"lane": null}]
+
+limit-cuts-the-whole [same]
+  SQL    select id from stdin union all select lane from stdin order by 1 limit 3
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+
+limit-and-offset-without-order-by [order]
+  SQL    select id, priority from stdin union all select lane, value from stdin limit 2 offset 3
+  DuckDB id VARCHAR, priority BIGINT: [{"id": "d", "priority": 7}, {"id": "ready", "priority": 3}]
+
+offset-without-order-by [order]
+  SQL    select id, priority from stdin union all select lane, value from stdin offset 6
+  DuckDB id VARCHAR, priority BIGINT: [{"id": "done", "priority": 5}, {"id": null, "priority": 3}]
+
+limit-of-a-union-that-drops-rows [order]
+  SQL    select lane from stdin union select lane from stdin limit 2
+  DuckDB lane VARCHAR: [{"lane": "ready"}, {"lane": "done"}]
+
+order-by-before-union-stops [error sql-syntax]
+  SQL    select id from stdin order by id union all select id from stdin
+  DuckDB Parser Error: syntax error at or near "union"
+
+limit-before-union-stops [error sql-syntax]
+  SQL    select id from stdin limit 1 union all select id from stdin
+  DuckDB Parser Error: syntax error at or near "union"
+
+order-by-and-limit-of-each-query-in-parentheses [order]
+  SQL    (select id from stdin order by priority desc, id limit 1) union all (select id from stdin order by priority, id limit 1)
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "d"}]
+
+order-by-of-one-query-in-parentheses-and-of-the-whole [same]
+  SQL    (select id, priority from stdin order by priority desc, id limit 2) union all select id, value from stdin order by 2, 1
+  DuckDB id VARCHAR, priority BIGINT: [{"id": "a", "priority": 3}, {"id": "d", "priority": 3}, {"id": "c", "priority": 5}, {"id": "b", "priority": 40}, {"id": "a", "priority": 100}, {"id": "b", "priority": null}]
+
+order-by-an-alias-of-a-later-query-stays-unsupported [never]
+  SQL    select id, priority as p from stdin union all select lane, value as v from stdin order by v desc, id
+  DuckDB id VARCHAR, p BIGINT: [{"id": "a", "p": 100}, {"id": "b", "p": 40}, {"id": "c", "p": 40}, {"id": "d", "p": 7}, {"id": "done", "p": 5}, {"id": "ready", "p": 3}, {"id": null, "p": 3}, {"id": "done", "p": null}]
+
+order-by-a-column-of-a-later-query-stays-unsupported [never]
+  SQL    select id as k from stdin where id < 'c' union all select lane from stdin order by lane
+  DuckDB k VARCHAR: [{"k": "a"}, {"k": "b"}, {"k": "done"}, {"k": "done"}, {"k": "ready"}, {"k": null}]
+
+order-by-an-expression-stays-unsupported [never]
+  SQL    select id, priority from stdin union all select lane, value from stdin order by length(id), id
+  DuckDB id VARCHAR, priority BIGINT: [{"id": "a", "priority": 100}, {"id": "b", "priority": 40}, {"id": "c", "priority": 40}, {"id": "d", "priority": 7}, {"id": "done", "priority": null}, {"id": "done", "priority": 5}, {"id": "ready", "priority": 3}, {"id": null, "priority": 3}]
+
+order-by-an-expression-written-over-a-query-in-from [same]
+  SQL    select * from (select id, priority from stdin union all select lane, value from stdin) as u order by length(id), id
+  DuckDB id VARCHAR, priority BIGINT: [{"id": "a", "priority": 100}, {"id": "b", "priority": 40}, {"id": "c", "priority": 40}, {"id": "d", "priority": 7}, {"id": "done", "priority": null}, {"id": "done", "priority": 5}, {"id": "ready", "priority": 3}, {"id": null, "priority": 3}]
+
+order-by-a-comparison-stays-unsupported [never]
+  SQL    select id, priority from stdin union all select lane, value from stdin order by priority = 40, id
+  DuckDB id VARCHAR, priority BIGINT: [{"id": "a", "priority": 100}, {"id": "d", "priority": 7}, {"id": "done", "priority": 5}, {"id": "ready", "priority": 3}, {"id": null, "priority": 3}, {"id": "b", "priority": 40}, {"id": "c", "priority": 40}, {"id": "done", "priority": null}]
+
+order-by-a-column-with-its-table-stays-unsupported [never]
+  SQL    select id from stdin where id < 'c' union all select lane from stdin order by stdin.id
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "done"}, {"id": "done"}, {"id": "ready"}, {"id": null}]
+
+order-by-all-stays-unsupported [never]
+  SQL    select id, priority from stdin union all select lane, value from stdin order by all
+  DuckDB id VARCHAR, priority BIGINT: [{"id": "a", "priority": 100}, {"id": "b", "priority": 40}, {"id": "c", "priority": 40}, {"id": "d", "priority": 7}, {"id": "done", "priority": 5}, {"id": "done", "priority": null}, {"id": "ready", "priority": 3}, {"id": null, "priority": 3}]
+
+three-queries [order]
+  SQL    select id from stdin where id = 'a' union all select id from stdin where id = 'b' union all select id from stdin where id = 'c'
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+
+union-after-union-all-drops-the-rows-of-all-three [order]
+  SQL    select lane from stdin union all select lane from stdin union select lane from stdin
+  DuckDB lane VARCHAR: [{"lane": "ready"}, {"lane": null}, {"lane": "done"}]
+
+union-all-after-union-keeps-the-rows-of-the-third [order]
+  SQL    select lane from stdin union select lane from stdin union all select lane from stdin
+  DuckDB lane VARCHAR: [{"lane": "done"}, {"lane": null}, {"lane": "ready"}, {"lane": "ready"}, {"lane": "done"}, {"lane": "done"}, {"lane": null}]
+
+parentheses-group-the-last-two [order]
+  SQL    select lane from stdin union all (select lane from stdin union select lane from stdin)
+  DuckDB lane VARCHAR: [{"lane": "ready"}, {"lane": "done"}, {"lane": "done"}, {"lane": null}, {"lane": "done"}, {"lane": "ready"}, {"lane": null}]
+
+parentheses-around-each-query [order]
+  SQL    (select id from stdin where id = 'a') union all (select id from stdin where id = 'b')
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}]
+
+one-query-in-parentheses [same]
+  SQL    (select id from stdin where id = 'a')
+  DuckDB id VARCHAR: [{"id": "a"}]
+
+one-query-in-two-parentheses [same]
+  SQL    ((select id from stdin where id = 'a'))
+  DuckDB id VARCHAR: [{"id": "a"}]
+
+order-by-after-one-query-in-parentheses [same]
+  SQL    (select id from stdin) order by id desc limit 1
+  DuckDB id VARCHAR: [{"id": "d"}]
+
+with-in-front-is-of-the-whole [same]
+  SQL    with d as (select id from stdin where done) select id from d union all select id from d order by id
+  DuckDB id VARCHAR: [{"id": "b"}, {"id": "b"}, {"id": "c"}, {"id": "c"}]
+
+with-in-front-of-parentheses [aside: main stops with sql-syntax: expected SELECT after `done)`, found `(`]
+  SQL    with d as (select id from stdin where done) (select id from d union all select id from d) order by id
+  DuckDB id VARCHAR: [{"id": "b"}, {"id": "b"}, {"id": "c"}, {"id": "c"}]
+
+with-of-a-later-query-in-parentheses [same]
+  SQL    select id from stdin where id = 'a' union all (with d as (select id from stdin where done) select id from d) order by id
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+
+with-of-a-later-query-without-parentheses-stops [error sql-syntax]
+  SQL    select id from stdin where id = 'a' union all with d as (select id from stdin where done) select id from d
+  DuckDB Parser Error: syntax error at or near "with"
+
+in-from [same]
+  SQL    select v, count(*) as c from (select lane as v from stdin union all select id from stdin) as u group by v order by v
+  DuckDB v VARCHAR, c BIGINT: [{"v": "a", "c": 1}, {"v": "b", "c": 1}, {"v": "c", "c": 1}, {"v": "d", "c": 1}, {"v": "done", "c": 2}, {"v": "ready", "c": 1}, {"v": null, "c": 1}]
+
+in-from-without-an-alias [same]
+  SQL    select count(*) as c from (select lane from stdin union select id from stdin)
+  DuckDB c BIGINT: [{"c": 7}]
+
+in-with [same]
+  SQL    with u as (select id, priority as n from stdin union all select id, value from stdin) select id, sum(n) as s from u group by id order by id
+  DuckDB id VARCHAR, s HUGEINT: [{"id": "a", "s": "103"}, {"id": "b", "s": "40"}, {"id": "c", "s": "45"}, {"id": "d", "s": "10"}]
+
+in-a-list-after-in [same]
+  SQL    select id from stdin where id in (select id from stdin where lane = 'done' union all select id from stdin where priority > 90) order by id
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+
+in-the-place-of-a-value [same]
+  SQL    select id from stdin where priority = (select max(priority) from stdin where lane = 'done' union select max(priority) from stdin where lane = 'done')
+  DuckDB id VARCHAR: [{"id": "b"}, {"id": "c"}]
+
+in-a-query-of-from-of-one-of-its-queries [same]
+  SQL    select id from (select id from stdin where done union all select id from stdin where not done) as u union all select lane from stdin where id = 'a' order by id
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}, {"id": "ready"}]
+
+distinct-over-a-union-all [same]
+  SQL    select distinct id from (select id from stdin union all select id from stdin) as u order by id
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}]
+
+queries-that-group [same]
+  SQL    select id, count(*) as c from stdin group by id union all select lane, count(*) from stdin group by lane order by 1
+  DuckDB id VARCHAR, c BIGINT: [{"id": "a", "c": 1}, {"id": "b", "c": 1}, {"id": "c", "c": 1}, {"id": "d", "c": 1}, {"id": "done", "c": 2}, {"id": "ready", "c": 1}, {"id": null, "c": 1}]
+
+queries-that-group-keep-their-own-order [order]
+  SQL    select lane from stdin group by lane union all select lane from stdin group by lane
+  DuckDB lane VARCHAR: [{"lane": "done"}, {"lane": "ready"}, {"lane": null}, {"lane": "done"}, {"lane": null}, {"lane": "ready"}]
+
+queries-with-distinct [order]
+  SQL    select distinct lane from stdin union all select distinct lane from stdin
+  DuckDB lane VARCHAR: [{"lane": null}, {"lane": "ready"}, {"lane": "done"}, {"lane": "done"}, {"lane": null}, {"lane": "ready"}]
+
+query-with-an-unnest-in-from [same]
+  SQL    select l from stdin, unnest(labels) as t(l) union all select id from stdin where id = 'a' order by 1
+  DuckDB l VARCHAR: [{"l": "a"}, {"l": "cli"}, {"l": "web"}, {"l": "web"}]
+
+query-with-an-unnest-in-the-select-list [same]
+  SQL    select unnest(labels) as l from stdin union select id from stdin where id = 'a' order by 1
+  DuckDB l VARCHAR: [{"l": "a"}, {"l": "cli"}, {"l": "web"}]
+
+query-with-having [same]
+  SQL    select lane from stdin group by lane having count(*) > 1 union all select id from stdin where id = 'a' order by 1
+  DuckDB lane VARCHAR: [{"lane": "a"}, {"lane": "done"}]
+
+query-that-mixes-a-column-and-an-aggregate-stops [error sql-syntax]
+  SQL    select id from stdin where id = 'a' union all select lane from stdin having count(*) > 0
+  DuckDB Binder Error: column "lane" must appear in the GROUP BY clause or must be part of an aggregate function.
+
+rows-of-two-columns [same]
+  SQL    select lane, done from stdin union select lane, done from stdin order by lane, done
+  DuckDB lane VARCHAR, done BOOLEAN: [{"lane": "done", "done": true}, {"lane": "ready", "done": false}, {"lane": null, "done": false}]
+
+null-is-one-value [same]
+  SQL    select value from stdin union select value from stdin order by value
+  DuckDB value BIGINT: [{"value": 3}, {"value": 5}, {"value": null}]
+
+whole-number-and-decimal-number-of-one-value [same]
+  SQL    select value as v from stdin union select size from stdin order by v
+  DuckDB v DOUBLE: [{"v": -0.5}, {"v": 0.25}, {"v": 1.5}, {"v": 2.0}, {"v": 3.0}, {"v": 5.0}, {"v": null}]
+
+one-and-one-point-zero [same]
+  SQL    select 1 as v from stdin union select 1.0 from stdin
+  DuckDB v DECIMAL(11,1): [{"v": "1.0"}]
+
+texts-in-other-case-are-two [same]
+  SQL    select id as v from stdin where id = 'a' union select 'A' from stdin where id = 'a' order by v
+  DuckDB v VARCHAR: [{"v": "A"}, {"v": "a"}]
+
+lists [order]
+  SQL    select labels as v from stdin union select labels from stdin
+  DuckDB v VARCHAR[]: [{"v": ["cli", "web"]}, {"v": ["web"]}, {"v": []}, {"v": null}]
+
+lists-of-objects [same]
+  SQL    select steps as v from stdin where id <> 'b' union select steps from stdin where id <> 'b'
+  DuckDB v STRUCT("text" VARCHAR, done BOOLEAN)[]: [{"v": [{"text": "sand it", "done": true}, {"text": "prime it", "done": false}]}, {"v": [{"text": "find it", "done": true}]}, {"v": [{"text": "ask", "done": false}]}]
+
+dates [same]
+  SQL    select due as v from stdin union select due from stdin order by v
+  DuckDB v DATE: [{"v": "2026-12-14"}, {"v": "2026-12-20"}, {"v": "2027-01-05"}, {"v": null}]
+
+a-column-that-is-null-in-every-row [same]
+  SQL    select z as v from stdin union select z from stdin
+  DuckDB v "NULL": [{"v": null}]
+
+number-and-text-are-a-text [same]
+  SQL    select priority as v from stdin union all select id from stdin
+  DuckDB v VARCHAR: [{"v": "100"}, {"v": "40"}, {"v": "40"}, {"v": "7"}, {"v": "a"}, {"v": "b"}, {"v": "c"}, {"v": "d"}]
+
+text-and-number-are-a-text [same]
+  SQL    select id as v from stdin union all select priority from stdin
+  DuckDB v VARCHAR: [{"v": "a"}, {"v": "b"}, {"v": "c"}, {"v": "d"}, {"v": "100"}, {"v": "40"}, {"v": "40"}, {"v": "7"}]
+
+number-and-text-sort-as-texts [same]
+  SQL    select priority as v from stdin union all select id from stdin order by v
+  DuckDB v VARCHAR: [{"v": "100"}, {"v": "40"}, {"v": "40"}, {"v": "7"}, {"v": "a"}, {"v": "b"}, {"v": "c"}, {"v": "d"}]
+
+whole-number-and-decimal-number [same]
+  SQL    select priority as v from stdin union all select size from stdin
+  DuckDB v DOUBLE: [{"v": 100.0}, {"v": 40.0}, {"v": 40.0}, {"v": 7.0}, {"v": 1.5}, {"v": 0.25}, {"v": 2.0}, {"v": -0.5}]
+
+decimal-number-and-text [same]
+  SQL    select size as v from stdin union all select lane from stdin
+  DuckDB v VARCHAR: [{"v": "1.5"}, {"v": "0.25"}, {"v": "2.0"}, {"v": "-0.5"}, {"v": "ready"}, {"v": "done"}, {"v": "done"}, {"v": null}]
+
+boolean-and-number-are-a-number [same]
+  SQL    select done as v from stdin union all select priority from stdin where id = 'a'
+  DuckDB v BIGINT: [{"v": 0}, {"v": 1}, {"v": 1}, {"v": 0}, {"v": 100}]
+
+boolean-and-text-are-a-text [same]
+  SQL    select done as v from stdin union all select lane from stdin where id = 'a'
+  DuckDB v VARCHAR: [{"v": "false"}, {"v": "true"}, {"v": "true"}, {"v": "false"}, {"v": "ready"}]
+
+date-and-text-are-a-text [same]
+  SQL    select due as v from stdin union all select lane from stdin
+  DuckDB v VARCHAR: [{"v": "2026-12-20"}, {"v": null}, {"v": "2026-12-14"}, {"v": "2027-01-05"}, {"v": "ready"}, {"v": "done"}, {"v": "done"}, {"v": null}]
+
+date-and-time-with-an-offset [same]
+  SQL    select due as v from stdin union all select updated from stdin
+  DuckDB v TIMESTAMP WITH TIME ZONE: [{"v": "2026-12-20 00:00:00+09"}, {"v": null}, {"v": "2026-12-14 00:00:00+09"}, {"v": "2027-01-05 00:00:00+09"}, {"v": "2026-12-16 17:10:00+09"}, {"v": "2026-12-14 00:00:00+09"}, {"v": "2026-12-13 20:00:00+09"}, {"v": "2026-12-16 09:00:00+09"}]
+
+date-and-time-without-an-offset [same]
+  SQL    select day as v from stdin union all select seen from stdin
+  DuckDB v TIMESTAMP: [{"v": "2026-12-16 00:00:00"}, {"v": "2025-01-05 00:00:00"}, {"v": "2026-12-17 00:00:00"}, {"v": "2026-12-16 09:00:00"}, {"v": "2025-01-05 10:11:12"}, {"v": "2026-12-17 09:00:00"}]
+
+time-without-an-offset-and-text-are-a-text [same]
+  SQL    select seen as v from stdin union all select host from stdin
+  DuckDB v VARCHAR: [{"v": "2026-12-16 09:00:00"}, {"v": "2025-01-05 10:11:12"}, {"v": "2026-12-17 09:00:00"}, {"v": "alpha"}, {"v": "beta"}, {"v": "alto"}]
+
+time-of-day-and-text-are-a-text [same]
+  SQL    select clock as v from stdin union all select host from stdin
+  DuckDB v VARCHAR: [{"v": "09:00:00"}, {"v": "10:11:12"}, {"v": "09:30:00"}, {"v": "alpha"}, {"v": "beta"}, {"v": "alto"}]
+
+text-in-quotes-beside-a-number-is-a-text [same]
+  SQL    select priority as v from stdin union all select '5' from stdin where id = 'a'
+  DuckDB v VARCHAR: [{"v": "100"}, {"v": "40"}, {"v": "40"}, {"v": "7"}, {"v": "5"}]
+
+text-in-quotes-beside-a-date-is-a-text [same]
+  SQL    select due as v from stdin union all select '2026-01-01' from stdin where id = 'a'
+  DuckDB v VARCHAR: [{"v": "2026-12-20"}, {"v": null}, {"v": "2026-12-14"}, {"v": "2027-01-05"}, {"v": "2026-01-01"}]
+
+text-in-quotes-beside-a-count-is-a-text [same]
+  SQL    select count(*) as v from stdin union all select 'x' from stdin where id = 'a'
+  DuckDB v VARCHAR: [{"v": "4"}, {"v": "x"}]
+
+text-in-quotes-beside-a-boolean-is-a-text [same]
+  SQL    select done as v from stdin where id = 'a' union all select 'y' from stdin where id = 'a'
+  DuckDB v VARCHAR: [{"v": "false"}, {"v": "y"}]
+
+null-takes-the-type-of-the-other-query [same]
+  SQL    select priority as v from stdin where id = 'a' union all select null from stdin where id = 'a'
+  DuckDB v BIGINT: [{"v": 100}, {"v": null}]
+
+null-first-takes-the-type-of-the-other-query [same]
+  SQL    select null as v from stdin where id = 'a' union all select due from stdin where id = 'a'
+  DuckDB v DATE: [{"v": null}, {"v": "2026-12-20"}]
+
+null-and-null [same]
+  SQL    select null as v from stdin where id = 'a' union all select null from stdin where id = 'a'
+  DuckDB v "NULL": [{"v": null}, {"v": null}]
+
+whole-number-and-decimal-number-in-the-query [same]
+  SQL    select 1 as v from stdin where id = 'a' union all select 2.5 from stdin where id = 'a'
+  DuckDB v DECIMAL(11,1): [{"v": "1.0"}, {"v": "2.5"}]
+
+whole-numbers-and-a-decimal-number-in-the-query [same]
+  SQL    select priority as v from stdin union all select 2.5 from stdin where id = 'a'
+  DuckDB v DECIMAL(20,1): [{"v": "100.0"}, {"v": "40.0"}, {"v": "40.0"}, {"v": "7.0"}, {"v": "2.5"}]
+
+decimal-numbers-and-a-decimal-number-in-the-query [same]
+  SQL    select size as v from stdin union all select 2.5 from stdin where id = 'a'
+  DuckDB v DOUBLE: [{"v": 1.5}, {"v": 0.25}, {"v": 2.0}, {"v": -0.5}, {"v": 2.5}]
+
+third-query-decides-the-type [same]
+  SQL    select priority as v from stdin where id = 'a' union all select value from stdin where id = 'a' union all select id from stdin where id = 'a'
+  DuckDB v VARCHAR: [{"v": "100"}, {"v": "3"}, {"v": "a"}]
+
+objects-of-one-form [same]
+  SQL    select owner as v from stdin where id = 1 union all select owner from stdin where id = 2
+  DuckDB v STRUCT("name" VARCHAR, team "NULL", info JSON): [{"v": {"name": "kim", "team": null, "info": {}}}, {"v": {"name": "lee", "team": null, "info": {}}}]
+
+an-object-and-a-column-that-mixes-types [same]
+  SQL    select owner as v from stdin where id = 1 union all select extra from stdin
+  DuckDB v JSON: [{"v": {"name": "kim", "team": null, "info": {}}}, {"v": {"x": 1}}, {"v": "t"}, {"v": null}]
+
+a-column-that-is-null-in-every-row-takes-the-other-type [same]
+  SQL    select z as v from stdin union all select id from stdin
+  DuckDB v BIGINT: [{"v": null}, {"v": null}, {"v": null}, {"v": null}, {"v": null}, {"v": 1}, {"v": 2}, {"v": 3}, {"v": 4}, {"v": 5}]
+
+a-column-that-is-null-in-every-row-beside-a-text [same]
+  SQL    select z as v from stdin where id = 1 union all select t from stdin
+  DuckDB v VARCHAR: [{"v": null}, {"v": "5"}, {"v": "x"}, {"v": "7"}, {"v": null}, {"v": "5"}]
+
+a-column-that-is-null-in-every-row-beside-a-date [same]
+  SQL    select d as v from stdin union all select z from stdin where id = 1
+  DuckDB v DATE: [{"v": "2026-12-16"}, {"v": "2026-12-17"}, {"v": null}, {"v": "2026-12-16"}, {"v": "2026-12-16"}, {"v": null}]
+
+a-column-that-mixes-types-and-a-number [same]
+  SQL    select p as v from stdin union all select id from stdin
+  DuckDB v JSON: [{"v": 8080}, {"v": "web"}, {"v": 1}, {"v": true}, {"v": null}, {"v": 1}, {"v": 2}, {"v": 3}, {"v": 4}, {"v": 5}]
+
+a-column-that-mixes-types-and-a-decimal-number [same]
+  SQL    select p as v from stdin union all select f from stdin
+  DuckDB v JSON: [{"v": 8080}, {"v": "web"}, {"v": 1}, {"v": true}, {"v": null}, {"v": 1.0}, {"v": 2.5}, {"v": 3.0}, {"v": null}, {"v": 1.0}]
+
+a-column-that-mixes-types-and-a-date [same]
+  SQL    select p as v from stdin union all select d from stdin
+  DuckDB v JSON: [{"v": 8080}, {"v": "web"}, {"v": 1}, {"v": true}, {"v": null}, {"v": "2026-12-16"}, {"v": "2026-12-17"}, {"v": null}, {"v": "2026-12-16"}, {"v": "2026-12-16"}]
+
+two-columns-that-mix-types [same]
+  SQL    select p as v from stdin union all select q from stdin
+  DuckDB v JSON: [{"v": 8080}, {"v": "web"}, {"v": 1}, {"v": true}, {"v": null}, {"v": "8080"}, {"v": 443}, {"v": 1.0}, {"v": "true"}, {"v": null}]
+
+a-column-that-mixes-types-and-null [same]
+  SQL    select p as v from stdin union all select null from stdin where id = 1
+  DuckDB v JSON: [{"v": 8080}, {"v": "web"}, {"v": 1}, {"v": true}, {"v": null}, {"v": null}]
+
+numbers-past-64-bits-keep-their-digits [differs D-011]
+  SQL    select n as v from stdin union all select id from stdin where id = 1
+  DuckDB v DOUBLE: [{"v": 1e+37}, {"v": 1.0}, {"v": 0.0}, {"v": 1.8446744073709552e+19}, {"v": null}, {"v": 1.0}]
+
+numbers-past-64-bits-that-differ-stay-two-rows [differs D-011]
+  SQL    select o.k as v from stdin where id = 1 union select n from stdin where id = 4
+  DuckDB v DOUBLE: [{"v": 1.8446744073709552e+19}]
+
+list-that-is-empty-in-every-row-fits-the-other-list [differs D-009]
+  SQL    select tags as v from stdin union all select refs from stdin
+  DuckDB Conversion Error: Malformed JSON at byte 0 of input: unexpected character.  Input: "b"
+
+list-and-text-stop [error type-mismatch]
+  SQL    select labels as v from stdin union all select id from stdin
+  DuckDB Conversion Error: Type VARCHAR with value 'a' can't be cast to the destination type VARCHAR[] when casting from source column id
+
+date-and-number-stop [error type-mismatch]
+  SQL    select due as v from stdin union all select priority from stdin
+  DuckDB Conversion Error: Unimplemented type for cast (BIGINT -> DATE) when casting from source column priority
+
+list-of-texts-and-list-of-objects-stop [error type-mismatch]
+  SQL    select labels as v from stdin union all select steps from stdin
+  DuckDB Conversion Error: Type VARCHAR with value 'cli' can't be cast to the destination type STRUCT("text" VARCHAR, done BOOLEAN)
+
+date-and-number-without-a-row [open: the candidate 2]
+  SQL    select due as v from stdin where id = 'zz' union all select priority from stdin where id = 'zz'
+  DuckDB v DATE: []
+
+list-and-text-without-a-row-of-the-text [open: the candidate 2]
+  SQL    select labels as v from stdin union all select id from stdin where id = 'zz'
+  DuckDB v VARCHAR[]: [{"v": ["cli", "web"]}, {"v": []}, {"v": null}, {"v": ["web"]}]
+
+list-and-text-that-reads-as-a-list [open: the candidate 2]
+  SQL    select labels as v from stdin where id = 'a' union all select '[x, y]' from stdin where id = 'a'
+  DuckDB v VARCHAR[]: [{"v": ["cli", "web"]}, {"v": ["x", "y"]}]
+
+a-column-that-mixes-types-and-a-text-that-is-no-json [note: the candidate 1]
+  SQL    select p as v from stdin union all select t from stdin
+  DuckDB Conversion Error: Malformed JSON at byte 0 of input: unexpected character.  Input: "x" when casting from source column t
+
+a-column-that-mixes-types-and-a-text-in-quotes [note: the candidate 1]
+  SQL    select p as v from stdin union all select 'x' from stdin where id = 1
+  DuckDB Conversion Error: Malformed JSON at byte 0 of input: unexpected character.  Input: "x"
+
+a-column-that-mixes-types-and-a-text-that-is-a-number [open: the candidate 1]
+  SQL    select p as v from stdin union all select t from stdin where id = 1
+  DuckDB v JSON: [{"v": 8080}, {"v": "web"}, {"v": 1}, {"v": true}, {"v": null}, {"v": 5}]
+
+a-value-that-fails-stops [error conversion]
+  SQL    select port::int as p from stdin union all select 0 from stdin
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+a-value-that-fails-in-the-second-query-stops [error conversion]
+  SQL    select id, 0 as p from stdin union all select id, port::int from stdin
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+a-query-without-a-row-computes-nothing [same]
+  SQL    select id from stdin where id = 1 union all select port::int from stdin where id > 100
+  DuckDB id BIGINT: [{"id": 1}]
+
+a-query-below-where-false-computes-nothing [same]
+  SQL    select id from stdin where id = 1 union all select port::int from stdin where false
+  DuckDB id BIGINT: [{"id": 1}]
+
+where-of-each-query-drops-the-row-that-fails [order]
+  SQL    select port::int as p from stdin where id = 1 union all select port::int from stdin where id = 3
+  DuckDB p INTEGER: [{"p": 8080}, {"p": 443}]
+
+limit-0-computes-nothing [same]
+  SQL    select 0 as p from stdin union all select port::int from stdin limit 0
+  DuckDB p INTEGER: []
+
+order-by-and-limit-compute-every-row [error conversion]
+  SQL    select 0 as p from stdin union all select port::int from stdin order by p limit 1
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+column-that-is-not-read-is-not-computed [same]
+  SQL    select id from (select id, port::int as p from stdin union all select id, 0 from stdin) as u order by id
+  DuckDB id BIGINT: [{"id": 1}, {"id": 1}, {"id": 2}, {"id": 2}, {"id": 3}, {"id": 3}]
+
+column-that-is-not-read-is-not-computed-for-a-count [same]
+  SQL    select count(*) as c from (select id, port::int as p from stdin union all select id, 0 from stdin) as u
+  DuckDB c BIGINT: [{"c": 6}]
+
+column-that-is-not-read-is-not-computed-below-a-group [same]
+  SQL    select id, count(*) as c from (select id, port::int as p from stdin union all select id, 0 from stdin) as u group by id order by id
+  DuckDB id BIGINT, c BIGINT: [{"id": 1, "c": 2}, {"id": 2, "c": 2}, {"id": 3, "c": 2}]
+
+column-that-is-not-read-is-not-computed-in-with [same]
+  SQL    with u as (select id, port::int as p from stdin union all select id, 0 from stdin) select id from u where id = 1
+  DuckDB id BIGINT: [{"id": 1}, {"id": 1}]
+
+column-that-is-not-read-is-computed-for-union [error conversion]
+  SQL    select id from (select id, port::int as p from stdin union select id, 0 from stdin) as u order by id
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+column-that-order-by-inside-reads-is-computed [error conversion]
+  SQL    select id from (select id, port::int as p from stdin union all select id, 0 from stdin order by p) as u order by id
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+where-around-it-drops-the-row-that-fails [same]
+  SQL    select * from (select id, port::int as p from stdin union all select id, 0 from stdin) as u where id = 1 order by p
+  DuckDB id BIGINT, p INTEGER: [{"id": 1, "p": 0}, {"id": 1, "p": 8080}]
+
+where-around-it-keeps-the-row-that-fails [error conversion]
+  SQL    select * from (select id, port::int as p from stdin union all select id, 0 from stdin) as u where id = 2
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+where-around-it-drops-the-row-that-fails-below-union [same]
+  SQL    select * from (select id, port::int as p from stdin union select id, 0 from stdin) as u where id = 1 order by p
+  DuckDB id BIGINT, p INTEGER: [{"id": 1, "p": 0}, {"id": 1, "p": 8080}]
+
+where-around-it-reads-the-column-that-fails [error conversion]
+  SQL    select * from (select id, port::int as p from stdin union all select id, 0 from stdin) as u where p > 100
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+
+where-around-it-with-a-side-that-drops-the-row [same]
+  SQL    select * from (select id, port::int as p from stdin union all select id, 0 from stdin) as u where p = 0 and id = 1
+  DuckDB id BIGINT, p INTEGER: [{"id": 1, "p": 0}]
+
+where-around-it-with-a-side-that-drops-the-row-first [same]
+  SQL    select * from (select id, port::int as p from stdin union all select id, 0 from stdin) as u where id = 1 and p = 0
+  DuckDB id BIGINT, p INTEGER: [{"id": 1, "p": 0}]
+
+where-false-around-it-computes-nothing [same]
+  SQL    select * from (select id, port::int as p from stdin union all select id, 0 from stdin) as u where false
+  DuckDB id BIGINT, p INTEGER: []
+
+limit-0-around-it-computes-nothing [same]
+  SQL    select * from (select id, port::int as p from stdin union all select id, 0 from stdin) as u limit 0
+  DuckDB id BIGINT, p INTEGER: []
+
+where-around-a-union-in-a-union [same]
+  SQL    select id from (select id, p from (select id, port::int as p from stdin union all select id, 0 from stdin) as u union all select id, 1 from stdin) as v where id = 1 order by id
+  DuckDB id BIGINT: [{"id": 1}, {"id": 1}, {"id": 1}]
+
+limit-stops-duckdb-at-a-row-that-it-cuts [ahead D-049]
+  SQL    select port::int as p from stdin union all select 0 from stdin limit 1
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+  other  select try_cast(port as int) as p from stdin union all select 0 from stdin limit 1
+  DuckDB p INTEGER: [{"p": 8080}]
+
+limit-stops-duckdb-at-a-row-of-a-query-that-it-does-not-reach [ahead D-049]
+  SQL    select 0 as p from stdin union all select port::int from stdin limit 1
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+  other  select 0 as p from stdin union all select try_cast(port as int) from stdin limit 1
+  DuckDB p INTEGER: [{"p": 0}]
+
+first-column-that-is-not-read-stops-duckdb [ahead D-049]
+  SQL    select count(*) as c from (select port::int as p, id from stdin union all select 0, id from stdin) as u
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+  other  select count(*) as c from (select try_cast(port as int) as p, id from stdin union all select 0, id from stdin) as u
+  DuckDB c BIGINT: [{"c": 6}]
+
+only-column-that-is-not-read-stops-duckdb [ahead D-049]
+  SQL    select count(*) as c from (select port::int as p from stdin union all select 0 from stdin) as u
+  DuckDB Conversion Error: Could not convert string 'web' to INT32 when casting from source column port
+  other  select count(*) as c from (select try_cast(port as int) as p from stdin union all select 0 from stdin) as u
+  DuckDB c BIGINT: [{"c": 6}]
+
+except-stays-unsupported [never]
+  SQL    select id from stdin where lane = 'done' except select id from stdin where priority > 90
+  DuckDB id VARCHAR: [{"id": "b"}, {"id": "c"}]
+
+except-all-stays-unsupported [never]
+  SQL    select lane from stdin except all select lane from stdin where id = 'b'
+  DuckDB lane VARCHAR: [{"lane": "done"}, {"lane": "ready"}, {"lane": null}]
+
+intersect-stays-unsupported [never]
+  SQL    select id from stdin where lane = 'done' intersect select id from stdin where priority > 30
+  DuckDB id VARCHAR: [{"id": "b"}, {"id": "c"}]
+
+intersect-all-stays-unsupported [never]
+  SQL    select lane from stdin intersect all select lane from stdin where id = 'b'
+  DuckDB lane VARCHAR: [{"lane": "done"}]
+
+intersect-after-union-all-stays-unsupported [never]
+  SQL    select id from stdin union all select id from stdin intersect select id from stdin where done
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}, {"id": "b"}, {"id": "c"}]
+
+union-by-name-stays-unsupported [never]
+  SQL    select id, lane from stdin union by name select lane, id from stdin
+  DuckDB id VARCHAR, lane VARCHAR: [{"id": "b", "lane": "done"}, {"id": "a", "lane": "ready"}, {"id": "d", "lane": null}, {"id": "c", "lane": "done"}]
+
+union-all-by-name-stays-unsupported [never]
+  SQL    select id, lane from stdin union all by name select lane, id from stdin
+  DuckDB id VARCHAR, lane VARCHAR: [{"id": "a", "lane": "ready"}, {"id": "b", "lane": "done"}, {"id": "c", "lane": "done"}, {"id": "d", "lane": null}, {"id": "a", "lane": "ready"}, {"id": "b", "lane": "done"}, {"id": "c", "lane": "done"}, {"id": "d", "lane": null}]
+
+query-without-from-stays-unsupported [never]
+  SQL    select id from stdin union all select 'x'
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}, {"id": "x"}]
+
+query-without-from-written-with-from [order]
+  SQL    select id from stdin union all (select 'x' from stdin limit 1)
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}, {"id": "x"}]
+
+values-stays-unsupported [never]
+  SQL    select id from stdin union all values ('x'), ('y')
+  DuckDB id VARCHAR: [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}, {"id": "x"}, {"id": "y"}]
+
+table-stays-unsupported [never]
+  SQL    table stdin union all table stdin
+  DuckDB id VARCHAR, title VARCHAR, lane VARCHAR, priority BIGINT, value BIGINT, size DOUBLE, done BOOLEAN, labels VARCHAR[], steps STRUCT("text" VARCHAR, done BOOLEAN)[], due DATE, updated TIMESTAMP WITH TIME ZONE, closed "NULL": [{"id": "a", "title": "Paint the sign", "lane": "ready", "priority": 100, "value": 3, "size": 1.5, "done": false, "labels": ["cli", "web"], "steps": [{"text": "sand it", "done": true}, {"text": "prime it", "done": false}], "due": "2026-12-20", "updated": "2026-12-16 17:10:00+09", "closed": null}, {"id": "b", "title": "特設ページを作る", "lane": "done", "priority": 40, "value": null, "size": 0.25, "done": true, "labels": [], "steps": [], "due": null, "updated": "2026-12-14 00:00:00+09", "closed": null}, {"id": "c", "title": "fix: tab\tand \\ in a title", "lane": "done", "priority": 40, "value": 5, "size": 2.0, "done": true, "labels": null, "steps": [{"text": "find it", "done": true}], "due": "2026-12-14", "updated": "2026-12-13 20:00:00+09", "closed": null}, {"id": "d", "title": "", "lane": null, "priority": 7, "value": 3, "size": -0.5, "done": false, "labels": ["web"], "steps": [{"text": "ask", "done": false}], "due": "2027-01-05", "updated": "2026-12-16 09:00:00+09", "closed": null}, {"id": "a", "title": "Paint the sign", "lane": "ready", "priority": 100, "value": 3, "size": 1.5, "done": false, "labels": ["cli", "web"], "steps": [{"text": "sand it", "done": true}, {"text": "prime it", "done": false}], "due": "2026-12-20", "updated": "2026-12-16 17:10:00+09", "closed": null}, {"id": "b", "title": "特設ページを作る", "lane": "done", "priority": 40, "value": null, "size": 0.25, "done": true, "labels": [], "steps": [], "due": null, "updated": "2026-12-14 00:00:00+09", "closed": null}, {"id": "c", "title": "fix: tab\tand \\ in a title", "lane": "done", "priority": 40, "value": 5, "size": 2.0, "done": true, "labels": null, "steps": [{"text": "find it", "done": true}], "due": "2026-12-14", "updated": "2026-12-13 20:00:00+09", "closed": null}, {"id": "d", "title": "", "lane": null, "priority": 7, "value": 3, "size": -0.5, "done": false, "labels": ["web"], "steps": [{"text": "ask", "done": false}], "due": "2027-01-05", "updated": "2026-12-16 09:00:00+09", "closed": null}]
