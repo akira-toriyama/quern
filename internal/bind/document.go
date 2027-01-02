@@ -355,3 +355,33 @@ func (b *binder) documentsAsTexts(e *ast.Call, f *fn.Func, operands []fn.Operand
 	}
 	return sql
 }
+
+// asJSONs returns the query with to_json around each argument of the call e of
+// f, if f returns one of its arguments (fn.Itself), one of them is an object or
+// a list, and f takes a JSON of each, and else "". The JSON of each argument
+// keeps the one that f returns, as coalesce(to_json(meta), to_json(1)) is meta
+// as a JSON, and 1 where meta is NULL. A text of such a value is rarely what a
+// query is after, and no cast makes one in quern (asTexts).
+//
+// A NULL that the query writes stays, and so does a JSON, which is one already.
+func (b *binder) asJSONs(e *ast.Call, f *fn.Func, operands []fn.Operand) string {
+	if k := f.Keeps; k == nil || k.Shape != fn.Itself || k.Of != nil || len(operands) < 2 {
+		return ""
+	}
+	nested := func(o fn.Operand) bool { return o.Type.Kind == value.KindStruct || o.Type.Kind == value.KindList }
+	if !slices.ContainsFunc(operands, nested) {
+		return ""
+	}
+	sql, as := b.sql, slices.Clone(operands)
+	for i, o := range slices.Backward(operands) {
+		if o.Type.HoldsDocument() || o.Type.Kind == value.KindJSON || writtenNull(e.Args[i]) {
+			continue
+		}
+		sql = rewrite(sql, e.Args[i].Pos(), "to_json("+textOf(b.sql, e.Args[i].Pos())+")")
+		as[i] = fn.Operand{Type: value.DocumentType, PerRow: o.PerRow}
+	}
+	if _, err := f.Bind(as); err != nil {
+		return ""
+	}
+	return sql
+}

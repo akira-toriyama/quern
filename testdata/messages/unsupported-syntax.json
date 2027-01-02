@@ -1181,7 +1181,7 @@
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern cannot read a key in brackets in this version: write it after a dot, as in meta.owner",
-        "hint": "select meta.\"owner\" as x from stdin"
+        "hint": "select meta.owner as x from stdin"
       }
     },
     {
@@ -1191,7 +1191,7 @@
       "error": {
         "kind": "unsupported-syntax",
         "message": "quern cannot read a key in brackets in this version: write it after a dot, as in meta.owner",
-        "hint": "select meta.\"owner\" as owner, meta.size as size from stdin"
+        "hint": "select meta.owner as owner, meta.size as size from stdin"
       }
     },
     {

@@ -8,7 +8,6 @@ import (
 
 	"github.com/akira-toriyama/quern/internal/ast"
 	"github.com/akira-toriyama/quern/internal/diag"
-	"github.com/akira-toriyama/quern/internal/keyword"
 	"github.com/akira-toriyama/quern/internal/plan"
 	"github.com/akira-toriyama/quern/internal/value"
 )
@@ -550,12 +549,12 @@ func (b *binder) element(x plan.Expr, e *ast.Index) (plan.Expr, error) {
 				return nil, cannot(at, "read the empty key of "+parent+" as a field", "no name in SQL can be empty. json_extract_string("+parent+", '$.\"\"') reads it as a text")
 			}
 			err := cannot(at, "read a key in brackets", "write it after a dot, as in meta.owner")
-			return nil, err.WithHint(b.sql[:bracket] + "." + keyword.Quote(key.Text) + b.sql[e.Span.End():])
+			return nil, err.WithHint(b.sql[:bracket] + "." + afterDot(key.Text) + b.sql[e.Span.End():])
 		}
 		if t.Kind == value.KindStruct {
 			key := "name"
 			if len(t.Fields) > 0 {
-				key = written(t.Fields[0].Name)
+				key = afterDot(t.Fields[0].Name)
 			}
 			return nil, diag.Errorf(diag.TypeMismatch, "%s is an object, and only a list has a position [n]: a key of the object is after a dot, as in %s.%s", parent, parent, key).At(at)
 		}
