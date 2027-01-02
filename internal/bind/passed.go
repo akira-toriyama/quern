@@ -157,7 +157,7 @@ func (b *binder) onlyPrinted(at diag.Span, shown string, x plan.Expr, what strin
 	if len(dates) == 0 {
 		// A column of a query in FROM, the element of a list in a lambda: the
 		// coalesce is not in this expression.
-		return diag.Errorf(diag.TypeMismatch, "quern does not %s: %s a date, a time or a UUID as the input wrote it or the text beside it in a coalesce, and DuckDB has the date there, where it stops at the text or refuses it. %s By itself, the date compares and sorts as one, and ::varchar after it in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text",
+		return diag.Errorf(diag.TypeMismatch, "quern does not %s: %s a text here, a date, a time or a UUID as the input wrote it or the text beside it in a coalesce, and no text in DuckDB, which stops at that text or refuses it. %s By itself, the date compares and sorts as one, and ::varchar after it in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text",
 			fmt.Sprintf(what, shown), is, onlyPrintedUses).At(at)
 	}
 	names, types := make([]string, len(dates)), make([]value.Type, len(dates))
@@ -170,7 +170,7 @@ func (b *binder) onlyPrinted(at diag.Span, shown string, x plan.Expr, what strin
 	if len(names) > 1 {
 		them, alone, each = "them", "By themselves, "+andList(names)+" compare and sort as what they are", "each"
 	}
-	return diag.Errorf(diag.TypeMismatch, "quern does not %s: %s %s as the input wrote %s or the text beside %s, and DuckDB has %s there, where it stops at the text or refuses it. %s %s, and ::varchar after %s in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text",
+	return diag.Errorf(diag.TypeMismatch, "quern does not %s: %s a text here, %s as the input wrote %s or the text beside %s, and %s in DuckDB, which stops at that text or refuses it. %s %s, and ::varchar after %s in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text",
 		fmt.Sprintf(what, shown), is, orList(names), them, them, inDuckDB(types), onlyPrintedUses, alone, each).
 		At(at).WithOther(asTextLead, sql)
 }
@@ -224,7 +224,8 @@ func operandOf(x plan.Expr, text string) string {
 }
 
 // inDuckDB names what DuckDB has in the place of a text that coalesce made of
-// values of the types: the type that they share there, with its article.
+// values of the types: the type that they share there, with its article, or "no
+// text" where DuckDB has no such type and refuses the call.
 func inDuckDB(types []value.Type) string {
 	common := types[0].Made()
 	for _, t := range types[1:] {
@@ -234,7 +235,7 @@ func inDuckDB(types []value.Type) string {
 		}
 		common = mixed
 	}
-	return "the " + common.String()
+	return a(common)
 }
 
 // orList lists names for a message: "a, b or c".

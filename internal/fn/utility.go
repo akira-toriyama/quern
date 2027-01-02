@@ -12,7 +12,7 @@ var utilityFuncs = Group{Family: FamilyUtility, Funcs: []*Func{
 	{
 		Name:    "coalesce",
 		Usage:   "coalesce(value, ...)",
-		Summary: "the first value that is not NULL",
+		Summary: "the first value that is not NULL; of a date and a text that is none, as coalesce(due, '-'), a text to print: compare and sort coalesce(due::varchar, '-')",
 		Bind:    bindCoalesce,
 		Keeps:   &Keep{Shape: Itself},
 	},

@@ -57,22 +57,22 @@ func TestBind_UsesOfADateBesideAText(t *testing.T) {
 	}
 
 	stops := []struct{ sql, message string }{
-		{"select id from stdin where «coalesce(due, '-')» > '2026-01-1'", "quern does not compare coalesce(due, '-'): it is due as the input wrote it"},
+		{"select id from stdin where «coalesce(due, '-')» > '2026-01-1'", "quern does not compare coalesce(due, '-'): it is a text here, due as the input wrote it"},
 		{"select id from stdin where «coalesce(lower(null), due)» > '2026-01-1'", "quern does not compare coalesce(lower(null), due)"},
 		{"select id from stdin where «coalesce(lower(closed), due)» > '2026-01-1'", "quern does not compare coalesce(lower(closed), due)"},
 		{"select id from stdin where «coalesce(due, title)» = title", "quern does not compare coalesce(due, title)"},
 		{"select id from stdin where '2026-01-05' = «coalesce(due, '-')»", "quern does not compare coalesce(due, '-')"},
 		{"select id from stdin where «coalesce(due, '-')» = coalesce(start, '-')", "quern does not compare coalesce(due, '-')"},
 		{"select id from stdin where «coalesce(due, '-')» is distinct from '-'", "quern does not compare coalesce(due, '-')"},
-		{"select id from stdin where «coalesce(seen, '-')» in ('a', 'b')", "quern does not compare coalesce(seen, '-'): it is seen as the input wrote it"},
+		{"select id from stdin where «coalesce(seen, '-')» in ('a', 'b')", "quern does not compare coalesce(seen, '-'): it is a text here, seen as the input wrote it"},
 		{"select id from stdin where «coalesce(uid, '-')» not in ('a')", "quern does not compare coalesce(uid, '-')"},
 		{"select id from stdin where «coalesce(due, '-')» like '2026%'", "quern does not compare coalesce(due, '-')"},
 		{"select id from stdin where «coalesce(due, '-')» = any(days)", "quern does not compare coalesce(due, '-')"},
 		// x in list is list_contains(list, x), and its errors say so.
 		{"select id from stdin where «coalesce(due, '-')» in days", "quern does not give coalesce(due, '-') to list_contains"},
-		{"select coalesce(due, '-') as d from stdin where «d» > 'a'", "quern does not compare d: it is due as the input wrote it"},
-		{"select id from (select id, coalesce(due, '-') as d from stdin) as q where «d» > 'a'", "quern does not compare d: it is a date, a time or a UUID as the input wrote it"},
-		{"select list_filter(list(coalesce(due, '-')), lambda x: «x» > 'a') from stdin", "quern does not compare x: it is a date, a time or a UUID"},
+		{"select coalesce(due, '-') as d from stdin where «d» > 'a'", "quern does not compare d: it is a text here, due as the input wrote it"},
+		{"select id from (select id, coalesce(due, '-') as d from stdin) as q where «d» > 'a'", "quern does not compare d: it is a text here, a date, a time or a UUID as the input wrote it"},
+		{"select list_filter(list(coalesce(due, '-')), lambda x: «x» > 'a') from stdin", "quern does not compare x: it is a text here, a date, a time or a UUID"},
 		{"select [x for x in list(coalesce(due, '-')) if «x» = 'a'] from stdin", "quern does not compare x"},
 		{"select first(coalesce(due, '-')) from stdin having «last(coalesce(due, '-'))» > 'a'", "quern does not compare last(coalesce(due, '-'))"},
 		{"select id from stdin order by «coalesce(due, '-')»", "quern does not sort by coalesce(due, '-')"},
@@ -83,7 +83,7 @@ func TestBind_UsesOfADateBesideAText(t *testing.T) {
 		{"select «coalesce(due, '-')», count(*) from stdin group by all", "quern does not group by coalesce(due, '-')"},
 		{"select count(*) from stdin group by «coalesce(due, '-')»", "quern does not group by coalesce(due, '-')"},
 		{"select distinct «coalesce(due, '-')» from stdin", "quern does not tell apart rows by coalesce(due, '-')"},
-		{"select distinct «q» from (select coalesce(due, '-') as d from stdin) as q", "quern does not tell apart rows by q: it holds a date, a time or a UUID"},
+		{"select distinct «q» from (select coalesce(due, '-') as d from stdin) as q", "quern does not tell apart rows by q: it holds a text here, a date, a time or a UUID"},
 		{"select count(distinct «coalesce(due, '-')») from stdin", "quern does not tell apart the values of coalesce(due, '-') (DISTINCT)"},
 		{"select list(id order by «coalesce(due, '-')») from stdin", "quern does not sort by coalesce(due, '-')"},
 		{"select min(«coalesce(due, '-')») from stdin", "quern does not give coalesce(due, '-') to min"},
@@ -95,9 +95,9 @@ func TestBind_UsesOfADateBesideAText(t *testing.T) {
 		{"select len(«coalesce(due, '-')») from stdin", "quern does not give coalesce(due, '-') to len"},
 		{"select year(«coalesce(due, '-')») from stdin", "quern does not give coalesce(due, '-') to year"},
 		{"select to_json(«coalesce(due, '-')») from stdin", "quern does not give coalesce(due, '-') to to_json"},
-		{"select list_sort(«list(coalesce(due, '-'))») from stdin", "quern does not give list(coalesce(due, '-')) to list_sort: it holds due as the input wrote it"},
+		{"select list_sort(«list(coalesce(due, '-'))») from stdin", "quern does not give list(coalesce(due, '-')) to list_sort: it holds a text here, due as the input wrote it"},
 		{"select list_contains(«list(coalesce(due, '-'))», 'a') from stdin", "quern does not give list(coalesce(due, '-')) to list_contains"},
-		{"select to_json(«q») from (select coalesce(due, '-') as d from stdin) as q", "quern does not give q to to_json: it holds a date, a time or a UUID"},
+		{"select to_json(«q») from (select coalesce(due, '-') as d from stdin) as q", "quern does not give q to to_json: it holds a text here, a date, a time or a UUID"},
 		{"select list_transform(list(coalesce(due, '-')), lambda x: upper(«x»)) from stdin", "quern does not give x to upper"},
 		{"select «coalesce(due, '-')»::varchar from stdin", "quern does not convert coalesce(due, '-')"},
 		{"select cast(«coalesce(due, '-')» as date) from stdin", "quern does not convert coalesce(due, '-')"},
@@ -151,28 +151,28 @@ func TestBind_DateBesideATextAsAText(t *testing.T) {
 	}{
 		{
 			"select id from stdin where coalesce(due, '-') > '2026-01-1'",
-			"quern does not compare coalesce(due, '-'): it is due as the input wrote it or the text beside it, and DuckDB has the DATE there, where it stops at the text or refuses it. " +
+			"quern does not compare coalesce(due, '-'): it is a text here, due as the input wrote it or the text beside it, and a DATE in DuckDB, which stops at that text or refuses it. " +
 				"A query prints such a value, tests it with IS NULL and passes it on. " +
 				"By itself, due compares and sorts as a DATE, and ::varchar after it in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text",
 			"select id from stdin where coalesce(due::varchar, '-') > '2026-01-1'",
 		},
 		{
 			"select max(coalesce(due, seen, '-')) from stdin",
-			"quern does not give coalesce(due, seen, '-') to max: it is due or seen as the input wrote them or the text beside them, and DuckDB has the TIMESTAMP WITH TIME ZONE there, where it stops at the text or refuses it. " +
+			"quern does not give coalesce(due, seen, '-') to max: it is a text here, due or seen as the input wrote them or the text beside them, and a TIMESTAMP WITH TIME ZONE in DuckDB, which stops at that text or refuses it. " +
 				"A query prints such a value, tests it with IS NULL and passes it on. " +
 				"By themselves, due and seen compare and sort as what they are, and ::varchar after each in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text",
 			"select max(coalesce(due::varchar, seen::varchar, '-')) from stdin",
 		},
 		{
 			"select id from stdin order by coalesce(coalesce(days[1], '-'), title, uid)",
-			"quern does not sort by coalesce(coalesce(days[1], '-'), title, uid): it is days[1] or uid as the input wrote them or the text beside them, and DuckDB has no text there, where it stops at the text or refuses it. " +
+			"quern does not sort by coalesce(coalesce(days[1], '-'), title, uid): it is a text here, days[1] or uid as the input wrote them or the text beside them, and no text in DuckDB, which stops at that text or refuses it. " +
 				"A query prints such a value, tests it with IS NULL and passes it on. " +
 				"By themselves, days[1] and uid compare and sort as what they are, and ::varchar after each in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text",
 			"select id from stdin order by coalesce(coalesce(days[1]::varchar, '-'), title, uid::varchar)",
 		},
 		{
 			"select list_sort(list_transform(days, lambda x: coalesce(x, '-'))) from stdin",
-			"quern does not give list_transform(days, lambda x: coalesce(x, '-')) to list_sort: it holds x as the input wrote it or the text beside it, and DuckDB has the DATE there, where it stops at the text or refuses it. " +
+			"quern does not give list_transform(days, lambda x: coalesce(x, '-')) to list_sort: it holds a text here, x as the input wrote it or the text beside it, and a DATE in DuckDB, which stops at that text or refuses it. " +
 				"A query prints such a value, tests it with IS NULL and passes it on. " +
 				"By itself, x compares and sorts as a DATE, and ::varchar after it in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text",
 			"select list_sort(list_transform(days, lambda x: coalesce(x::varchar, '-'))) from stdin",
@@ -180,7 +180,7 @@ func TestBind_DateBesideATextAsAText(t *testing.T) {
 		{
 			// The coalesce is in another query, and this one cannot write it.
 			"select id from (select id, coalesce(due, '-') as d from stdin) as q order by d",
-			"quern does not sort by d: it is a date, a time or a UUID as the input wrote it or the text beside it in a coalesce, and DuckDB has the date there, where it stops at the text or refuses it. " +
+			"quern does not sort by d: it is a text here, a date, a time or a UUID as the input wrote it or the text beside it in a coalesce, and no text in DuckDB, which stops at that text or refuses it. " +
 				"A query prints such a value, tests it with IS NULL and passes it on. " +
 				"By itself, the date compares and sorts as one, and ::varchar after it in the coalesce makes a text of it in DuckDB too, which compares, sorts and converts as any text",
 			"",
