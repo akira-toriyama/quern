@@ -125,7 +125,8 @@
     "name": "limit-0-and-a-pattern-that-is-wrong",
     "input": [{"id": 1, "b": "no"}, {"id": 2, "b": "2026-01-08"}, {"id": 3, "b": "2026-01-09"}],
     "sql": "select id from stdin where regexp_matches(b, '(') limit 0",
-    "expect": "same"
+    "expect": "differs: D-058",
+    "error": "sql-syntax"
   },
   {
     "name": "a-constant-that-does-not-convert-in-a-condition-that-is-true-without-it",

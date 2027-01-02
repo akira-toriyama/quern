@@ -906,6 +906,24 @@
       }
     },
     {
+      "name": "pattern-that-is-not-valid-where-no-row-computes-it",
+      "input": "keys",
+      "sql": "select id from stdin where id = 'z' and regexp_matches(id, '(')",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the regular expression '(' is not valid: missing closing ): ("
+      }
+    },
+    {
+      "name": "pattern-that-is-not-valid-with-an-option",
+      "input": "keys",
+      "sql": "select regexp_replace(id, 'a)', 'b', 'gi') from stdin",
+      "error": {
+        "kind": "sql-syntax",
+        "message": "the regular expression 'a)' is not valid: unexpected ): a)"
+      }
+    },
+    {
       "name": "like-ends-with-its-escape",
       "input": "keys",
       "sql": "select id from stdin where id like 'a$' escape '$'",

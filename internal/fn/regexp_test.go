@@ -1,7 +1,9 @@
 package fn
 
 import (
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/akira-toriyama/quern/internal/diag"
@@ -115,25 +117,49 @@ var quernRegexpCases = []callCase{
 
 func TestRegexpFunctions(t *testing.T) { runCallCases(t, slices.Concat(regexpCases, quernRegexpCases)) }
 
-// DuckDB reads the options and the number of the group before any row, and so do
-// the checks of quern. It reads the pattern with the first row.
+// DuckDB reads the options, the number of the group and a pattern that the query
+// writes before any row, and so do the checks of quern. Of two mistakes, the one
+// that DuckDB reads first stops: the options, then the group, then the pattern.
+// The stops of quern alone (D-030) come after them.
 func TestRegexpFunctions_beforeAnyRow(t *testing.T) {
 	for sql, want := range map[string]string{
 		"regexp_matches(s, 'b', 'z')":    "regexp_matches has no option 'z': there are 'i' (ignore case), 'c' (do not), 's' (. matches a newline), 'l' (no special characters), 'g' in regexp_replace and 'k' in regexp_extract",
+		"regexp_matches(s, '(', 'z')":    "regexp_matches has no option 'z': there are 'i' (ignore case), 'c' (do not), 's' (. matches a newline), 'l' (no special characters), 'g' in regexp_replace and 'k' in regexp_extract",
 		"regexp_extract(s, s, 12)":       "regexp_extract has no group 12: write 0 for the whole match, or a group from 1 to 9",
+		"regexp_extract(s, '(', 12)":     "regexp_extract has no group 12: write 0 for the whole match, or a group from 1 to 9",
 		"regexp_extract(s, 'b', 1)":      "the pattern has no group, and regexp_extract asks for group 1: write 0 for the whole match, or put the part to extract in ( )",
 		"regexp_extract(s, 'b(.)', 2)":   "the pattern has 1 group, and regexp_extract asks for group 2: write 1 for it, or 0 for the whole match",
-		"regexp_extract(s, '(b(', 2)":    "",
+		"regexp_extract(s, '(b(', 2)":    "the regular expression '(b(' is not valid: missing closing ): (b(",
 		"regexp_matches(s, '^b', 'n')":   "the option 'n' of regexp_matches does not make ^ and $ match at every line, but only keeps . from matching a newline, as it does without the option: start the pattern with (?m) for every line",
+		"regexp_matches(s, '(', 'm')":    "the regular expression '(' is not valid: missing closing ): (",
+		"regexp_matches(s, '(', 'lm')":   "the option 'm' of regexp_matches does not make ^ and $ match at every line, but only keeps . from matching a newline, as it does without the option: start the pattern with (?m) for every line",
 		"regexp_extract(s, '(a)(b)', 3)": "the pattern has 2 groups, and regexp_extract asks for group 3: write a group from 1 to 2, or 0 for the whole match",
+		"regexp_matches(s, '(')":         "the regular expression '(' is not valid: missing closing ): (",
+		"regexp_matches(s, '(', 'i')":    "the regular expression '(' is not valid: missing closing ): (",
+		"regexp_matches(s, ')', 'is')":   "the regular expression ')' is not valid: unexpected ): )",
+		"regexp_matches(s, 'a**', 'i')":  "the regular expression 'a**' is not valid: invalid nested repetition operator: **",
+		"regexp_matches(none, '(')":      "the regular expression '(' is not valid: missing closing ): (",
+		"regexp_matches(null, '[')":      "the regular expression '[' is not valid: missing closing ]: [",
+		"regexp_extract(s, '(', null)":   "the regular expression '(' is not valid: missing closing ): (",
+		"regexp_extract(s, '(', 'k')":    "the regular expression '(' is not valid: missing closing ): (",
+		"regexp_replace(s, '(', null)":   "the regular expression '(' is not valid: missing closing ): (",
+		"regexp_replace(s, '*', s, 'g')": "the regular expression '*' is not valid: missing argument to repetition operator: *",
+		`regexp_matches(s, '\C')`:        `quern does not match one byte, the \C in the regular expression '\C': write . for one whole character`,
+		"regexp_matches(s, '(', 'l')":    "",
+		"regexp_matches(s, s)":           "",
+		"regexp_matches(s, null)":        "",
 	} {
 		f, args, _ := parsedCall(t, sql, callColumns)
 		got := ""
-		if _, err := f.Bind(args); err != nil {
+		_, err := f.Bind(args)
+		if err != nil {
 			got = err.Error()
 		}
 		if got != want {
 			t.Errorf("Bind of %s:\n got %s\nwant %s", sql, got, want)
+		}
+		if m, ok := errors.AsType[*Mistake](err); strings.Contains(want, "regular expression") && (!ok || m.Arg != 1) {
+			t.Errorf("Bind of %s: the error is %#v, want a Mistake at the pattern", sql, err)
 		}
 	}
 }
