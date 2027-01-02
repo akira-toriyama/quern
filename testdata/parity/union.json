@@ -1,0 +1,983 @@
+[
+  {
+    "name": "union-all-has-the-rows-of-the-first-query-and-then-of-the-second",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane = 'done' union all select id from stdin where priority > 30",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["id"], "rows": [["b"], ["c"], ["a"], ["b"], ["c"]]}
+  },
+  {
+    "name": "union-leaves-each-row-once-where-it-comes-first",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane = 'done' union select id from stdin where priority > 30",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["id"], "rows": [["b"], ["c"], ["a"]]}
+  },
+  {
+    "name": "union-distinct",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane = 'done' union distinct select id from stdin where priority > 30 order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "union-of-one-query-with-itself",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane from stdin union select lane from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["lane"], "rows": [["ready"], ["done"], [null]]}
+  },
+  {
+    "name": "union-all-of-one-query-with-itself",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin union all select id from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "row-for-the-total",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, count(*) as c from stdin group by lane union all select 'total', count(*) from stdin order by c, lane",
+    "expect": "unsupported"
+  },
+  {
+    "name": "two-columns",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, priority from stdin where lane = 'done' union all select id, value from stdin where lane = 'ready' order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "names-are-those-of-the-first-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id as a, lane as b from stdin where id = 'a' union all select lane, id from stdin where id = 'b'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "two-columns-of-one-name",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, id from stdin where id = 'a' union all select lane, title from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "name-without-an-alias-is-that-of-the-first-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select priority > 30 from stdin where id = 'a' union all select done from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "columns-of-star",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * from stdin where id = 'a' union all select * from stdin where id = 'b' order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "other-numbers-of-columns-stop",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, lane from stdin union all select id from stdin",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "other-numbers-of-columns-stop-for-star",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin union all select * from stdin",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "other-numbers-of-columns-stop-without-a-row",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, lane from stdin where false union select id from stdin where false",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "order-by-a-name-of-the-first-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, priority from stdin union all select lane, value from stdin order by id, priority",
+    "expect": "unsupported"
+  },
+  {
+    "name": "order-by-an-alias-of-the-first-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id as k from stdin where id < 'c' union all select lane from stdin order by k desc nulls first",
+    "expect": "unsupported"
+  },
+  {
+    "name": "order-by-a-name-in-other-case",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id as k from stdin where id < 'c' union all select lane from stdin order by K",
+    "expect": "unsupported"
+  },
+  {
+    "name": "order-by-a-number",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, priority from stdin union all select lane, value from stdin order by 2 desc, 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "order-by-a-number-past-the-columns-stops",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, priority from stdin union all select lane, value from stdin order by 3",
+    "expect": "unsupported",
+    "error": "column-not-found"
+  },
+  {
+    "name": "order-by-a-number-below-1-stops",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, priority from stdin union all select lane, value from stdin order by -1",
+    "expect": "unsupported",
+    "error": "column-not-found"
+  },
+  {
+    "name": "order-by-a-text-stops",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, priority from stdin union all select lane, value from stdin order by 'id'",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "order-by-a-column-that-is-not-selected-stops",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, priority from stdin union all select lane, value from stdin order by title",
+    "expect": "unsupported",
+    "error": "column-not-found"
+  },
+  {
+    "name": "order-by-of-a-union-that-drops-rows",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane from stdin union select lane from stdin order by lane desc",
+    "expect": "unsupported"
+  },
+  {
+    "name": "limit-cuts-the-whole",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin union all select lane from stdin order by 1 limit 3",
+    "expect": "unsupported"
+  },
+  {
+    "name": "limit-and-offset-without-order-by",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, priority from stdin union all select lane, value from stdin limit 2 offset 3",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["id", "priority"], "rows": [["d", 7], ["ready", 3]]}
+  },
+  {
+    "name": "offset-without-order-by",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, priority from stdin union all select lane, value from stdin offset 6",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["id", "priority"], "rows": [["done", 5], [null, 3]]}
+  },
+  {
+    "name": "limit-of-a-union-that-drops-rows",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane from stdin union select lane from stdin limit 2",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["lane"], "rows": [["ready"], ["done"]]}
+  },
+  {
+    "name": "order-by-before-union-stops",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin order by id union all select id from stdin",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "limit-before-union-stops",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin limit 1 union all select id from stdin",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "order-by-and-limit-of-each-query-in-parentheses",
+    "input": "parity/inputs/tasks.json",
+    "sql": "(select id from stdin order by priority desc, id limit 1) union all (select id from stdin order by priority, id limit 1)",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["id"], "rows": [["a"], ["d"]]}
+  },
+  {
+    "name": "order-by-of-one-query-in-parentheses-and-of-the-whole",
+    "input": "parity/inputs/tasks.json",
+    "sql": "(select id, priority from stdin order by priority desc, id limit 2) union all select id, value from stdin order by 2, 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "order-by-an-alias-of-a-later-query-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, priority as p from stdin union all select lane, value as v from stdin order by v desc, id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "order-by-a-column-of-a-later-query-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id as k from stdin where id < 'c' union all select lane from stdin order by lane",
+    "expect": "unsupported"
+  },
+  {
+    "name": "order-by-an-expression-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, priority from stdin union all select lane, value from stdin order by length(id), id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "order-by-an-expression-written-over-a-query-in-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select * from (select id, priority from stdin union all select lane, value from stdin) as u order by length(id), id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "order-by-a-comparison-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, priority from stdin union all select lane, value from stdin order by priority = 40, id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "order-by-a-column-with-its-table-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where id < 'c' union all select lane from stdin order by stdin.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "order-by-all-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, priority from stdin union all select lane, value from stdin order by all",
+    "expect": "unsupported"
+  },
+  {
+    "name": "three-queries",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where id = 'a' union all select id from stdin where id = 'b' union all select id from stdin where id = 'c'",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["id"], "rows": [["a"], ["b"], ["c"]]}
+  },
+  {
+    "name": "union-after-union-all-drops-the-rows-of-all-three",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane from stdin union all select lane from stdin union select lane from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["lane"], "rows": [["ready"], ["done"], [null]]}
+  },
+  {
+    "name": "union-all-after-union-keeps-the-rows-of-the-third",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane from stdin union select lane from stdin union all select lane from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["lane"], "rows": [["ready"], ["done"], [null], ["ready"], ["done"], ["done"], [null]]}
+  },
+  {
+    "name": "parentheses-group-the-last-two",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane from stdin union all (select lane from stdin union select lane from stdin)",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["lane"], "rows": [["ready"], ["done"], ["done"], [null], ["ready"], ["done"], [null]]}
+  },
+  {
+    "name": "parentheses-around-each-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "(select id from stdin where id = 'a') union all (select id from stdin where id = 'b')",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["id"], "rows": [["a"], ["b"]]}
+  },
+  {
+    "name": "one-query-in-parentheses",
+    "input": "parity/inputs/tasks.json",
+    "sql": "(select id from stdin where id = 'a')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "one-query-in-two-parentheses",
+    "input": "parity/inputs/tasks.json",
+    "sql": "((select id from stdin where id = 'a'))",
+    "expect": "unsupported"
+  },
+  {
+    "name": "order-by-after-one-query-in-parentheses",
+    "input": "parity/inputs/tasks.json",
+    "sql": "(select id from stdin) order by id desc limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "with-in-front-is-of-the-whole",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with d as (select id from stdin where done) select id from d union all select id from d order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "with-of-a-later-query-in-parentheses",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where id = 'a' union all (with d as (select id from stdin where done) select id from d) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "with-of-a-later-query-without-parentheses-stops",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where id = 'a' union all with d as (select id from stdin where done) select id from d",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "in-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select v, count(*) as c from (select lane as v from stdin union all select id from stdin) as u group by v order by v",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-from-without-an-alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as c from (select lane from stdin union select id from stdin)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-with",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with u as (select id, priority as n from stdin union all select id, value from stdin) select id, sum(n) as s from u group by id order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-a-list-after-in",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where id in (select id from stdin where lane = 'done' union all select id from stdin where priority > 90) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-the-place-of-a-value",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = (select max(priority) from stdin where lane = 'done' union select max(priority) from stdin where lane = 'done')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-a-query-of-from-of-one-of-its-queries",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from (select id from stdin where done union all select id from stdin where not done) as u union all select lane from stdin where id = 'a' order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "distinct-over-a-union-all",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select distinct id from (select id from stdin union all select id from stdin) as u order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "queries-that-group",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, count(*) as c from stdin group by id union all select lane, count(*) from stdin group by lane order by 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "queries-that-group-keep-their-own-order",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane from stdin group by lane union all select lane from stdin group by lane",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["lane"], "rows": [["ready"], ["done"], [null], ["ready"], ["done"], [null]]}
+  },
+  {
+    "name": "queries-with-distinct",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select distinct lane from stdin union all select distinct lane from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["lane"], "rows": [["ready"], ["done"], [null], ["ready"], ["done"], [null]]}
+  },
+  {
+    "name": "query-with-an-unnest-in-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select l from stdin, unnest(labels) as t(l) union all select id from stdin where id = 'a' order by 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "query-with-an-unnest-in-the-select-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select unnest(labels) as l from stdin union select id from stdin where id = 'a' order by 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "query-with-having",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane from stdin group by lane having count(*) > 1 union all select id from stdin where id = 'a' order by 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "query-that-mixes-a-column-and-an-aggregate-stops",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where id = 'a' union all select lane from stdin having count(*) > 0",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "rows-of-two-columns",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, done from stdin union select lane, done from stdin order by lane, done",
+    "expect": "unsupported"
+  },
+  {
+    "name": "null-is-one-value",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select value from stdin union select value from stdin order by value",
+    "expect": "unsupported"
+  },
+  {
+    "name": "whole-number-and-decimal-number-of-one-value",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select value as v from stdin union select size from stdin order by v",
+    "expect": "unsupported"
+  },
+  {
+    "name": "one-and-one-point-zero",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select 1 as v from stdin union select 1.0 from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "texts-in-other-case-are-two",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id as v from stdin where id = 'a' union select 'A' from stdin where id = 'a' order by v",
+    "expect": "unsupported"
+  },
+  {
+    "name": "lists",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select labels as v from stdin union select labels from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["v"], "rows": [[["cli", "web"]], [[]], [null], [["web"]]]}
+  },
+  {
+    "name": "lists-of-objects",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select steps as v from stdin where id <> 'b' union select steps from stdin where id <> 'b'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "dates",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select due as v from stdin union select due from stdin order by v",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-column-that-is-null-in-every-row",
+    "input": [{"id": 1, "p": 8080, "q": "8080", "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}, {"id": 2, "p": "web", "q": 443, "t": "x", "z": null, "f": 2.5, "d": "2026-12-17"}, {"id": 3, "p": 1, "q": 1.0, "t": "7", "z": null, "f": 3.0, "d": null}, {"id": 4, "p": true, "q": "true", "t": null, "z": null, "f": null, "d": "2026-12-16"}, {"id": 5, "p": null, "q": null, "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}],
+    "sql": "select z as v from stdin union select z from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "number-and-text-are-a-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select priority as v from stdin union all select id from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "text-and-number-are-a-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id as v from stdin union all select priority from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "number-and-text-sort-as-texts",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select priority as v from stdin union all select id from stdin order by v",
+    "expect": "unsupported"
+  },
+  {
+    "name": "whole-number-and-decimal-number",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select priority as v from stdin union all select size from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "decimal-number-and-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select size as v from stdin union all select lane from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "boolean-and-number-are-a-number",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select done as v from stdin union all select priority from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "boolean-and-text-are-a-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select done as v from stdin union all select lane from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "date-and-text-are-a-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select due as v from stdin union all select lane from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "date-and-time-with-an-offset",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select due as v from stdin union all select updated from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "date-and-time-without-an-offset",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select day as v from stdin union all select seen from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "time-without-an-offset-and-text-are-a-text",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select seen as v from stdin union all select host from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "time-of-day-and-text-are-a-text",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select clock as v from stdin union all select host from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "text-in-quotes-beside-a-number-is-a-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select priority as v from stdin union all select '5' from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "text-in-quotes-beside-a-date-is-a-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select due as v from stdin union all select '2026-01-01' from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "text-in-quotes-beside-a-count-is-a-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as v from stdin union all select 'x' from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "text-in-quotes-beside-a-boolean-is-a-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select done as v from stdin where id = 'a' union all select 'y' from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "null-takes-the-type-of-the-other-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select priority as v from stdin where id = 'a' union all select null from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "null-first-takes-the-type-of-the-other-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select null as v from stdin where id = 'a' union all select due from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "null-and-null",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select null as v from stdin where id = 'a' union all select null from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "whole-number-and-decimal-number-in-the-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select 1 as v from stdin where id = 'a' union all select 2.5 from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "whole-numbers-and-a-decimal-number-in-the-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select priority as v from stdin union all select 2.5 from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "decimal-numbers-and-a-decimal-number-in-the-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select size as v from stdin union all select 2.5 from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "third-query-decides-the-type",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select priority as v from stdin where id = 'a' union all select value from stdin where id = 'a' union all select id from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "objects-of-one-form",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select owner as v from stdin where id = 1 union all select owner from stdin where id = 2",
+    "expect": "unsupported"
+  },
+  {
+    "name": "an-object-and-a-column-that-mixes-types",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select owner as v from stdin where id = 1 union all select extra from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-column-that-is-null-in-every-row-takes-the-other-type",
+    "input": [{"id": 1, "p": 8080, "q": "8080", "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}, {"id": 2, "p": "web", "q": 443, "t": "x", "z": null, "f": 2.5, "d": "2026-12-17"}, {"id": 3, "p": 1, "q": 1.0, "t": "7", "z": null, "f": 3.0, "d": null}, {"id": 4, "p": true, "q": "true", "t": null, "z": null, "f": null, "d": "2026-12-16"}, {"id": 5, "p": null, "q": null, "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}],
+    "sql": "select z as v from stdin union all select id from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-column-that-is-null-in-every-row-beside-a-text",
+    "input": [{"id": 1, "p": 8080, "q": "8080", "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}, {"id": 2, "p": "web", "q": 443, "t": "x", "z": null, "f": 2.5, "d": "2026-12-17"}, {"id": 3, "p": 1, "q": 1.0, "t": "7", "z": null, "f": 3.0, "d": null}, {"id": 4, "p": true, "q": "true", "t": null, "z": null, "f": null, "d": "2026-12-16"}, {"id": 5, "p": null, "q": null, "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}],
+    "sql": "select z as v from stdin where id = 1 union all select t from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-column-that-is-null-in-every-row-beside-a-date",
+    "input": [{"id": 1, "p": 8080, "q": "8080", "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}, {"id": 2, "p": "web", "q": 443, "t": "x", "z": null, "f": 2.5, "d": "2026-12-17"}, {"id": 3, "p": 1, "q": 1.0, "t": "7", "z": null, "f": 3.0, "d": null}, {"id": 4, "p": true, "q": "true", "t": null, "z": null, "f": null, "d": "2026-12-16"}, {"id": 5, "p": null, "q": null, "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}],
+    "sql": "select d as v from stdin union all select z from stdin where id = 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-column-that-mixes-types-and-a-number",
+    "input": [{"id": 1, "p": 8080, "q": "8080", "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}, {"id": 2, "p": "web", "q": 443, "t": "x", "z": null, "f": 2.5, "d": "2026-12-17"}, {"id": 3, "p": 1, "q": 1.0, "t": "7", "z": null, "f": 3.0, "d": null}, {"id": 4, "p": true, "q": "true", "t": null, "z": null, "f": null, "d": "2026-12-16"}, {"id": 5, "p": null, "q": null, "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}],
+    "sql": "select p as v from stdin union all select id from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-column-that-mixes-types-and-a-decimal-number",
+    "input": [{"id": 1, "p": 8080, "q": "8080", "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}, {"id": 2, "p": "web", "q": 443, "t": "x", "z": null, "f": 2.5, "d": "2026-12-17"}, {"id": 3, "p": 1, "q": 1.0, "t": "7", "z": null, "f": 3.0, "d": null}, {"id": 4, "p": true, "q": "true", "t": null, "z": null, "f": null, "d": "2026-12-16"}, {"id": 5, "p": null, "q": null, "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}],
+    "sql": "select p as v from stdin union all select f from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-column-that-mixes-types-and-a-date",
+    "input": [{"id": 1, "p": 8080, "q": "8080", "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}, {"id": 2, "p": "web", "q": 443, "t": "x", "z": null, "f": 2.5, "d": "2026-12-17"}, {"id": 3, "p": 1, "q": 1.0, "t": "7", "z": null, "f": 3.0, "d": null}, {"id": 4, "p": true, "q": "true", "t": null, "z": null, "f": null, "d": "2026-12-16"}, {"id": 5, "p": null, "q": null, "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}],
+    "sql": "select p as v from stdin union all select d from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "two-columns-that-mix-types",
+    "input": [{"id": 1, "p": 8080, "q": "8080", "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}, {"id": 2, "p": "web", "q": 443, "t": "x", "z": null, "f": 2.5, "d": "2026-12-17"}, {"id": 3, "p": 1, "q": 1.0, "t": "7", "z": null, "f": 3.0, "d": null}, {"id": 4, "p": true, "q": "true", "t": null, "z": null, "f": null, "d": "2026-12-16"}, {"id": 5, "p": null, "q": null, "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}],
+    "sql": "select p as v from stdin union all select q from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-column-that-mixes-types-and-null",
+    "input": [{"id": 1, "p": 8080, "q": "8080", "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}, {"id": 2, "p": "web", "q": 443, "t": "x", "z": null, "f": 2.5, "d": "2026-12-17"}, {"id": 3, "p": 1, "q": 1.0, "t": "7", "z": null, "f": 3.0, "d": null}, {"id": 4, "p": true, "q": "true", "t": null, "z": null, "f": null, "d": "2026-12-16"}, {"id": 5, "p": null, "q": null, "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}],
+    "sql": "select p as v from stdin union all select null from stdin where id = 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "numbers-past-64-bits-keep-their-digits",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select n as v from stdin union all select id from stdin where id = 1",
+    "expect": "unsupported",
+    "then": "differs: D-011",
+    "returns": {"columns": ["v"], "rows": [[10000000000000000000000000000000000000], [1], [0], [18446744073709551617], [null], [1]]}
+  },
+  {
+    "name": "numbers-past-64-bits-that-differ-stay-two-rows",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select o.k as v from stdin where id = 1 union select n from stdin where id = 4",
+    "expect": "unsupported",
+    "then": "differs: D-011",
+    "returns": {"columns": ["v"], "rows": [[18446744073709551616], [18446744073709551617]]}
+  },
+  {
+    "name": "list-that-is-empty-in-every-row-fits-the-other-list",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select tags as v from stdin union all select refs from stdin",
+    "expect": "unsupported",
+    "then": "differs: D-009",
+    "returns": {"columns": ["v"], "rows": [[["b", "a"]], [["z"]], [["a", "c"]], [[]], [[]], [[]]]}
+  },
+  {
+    "name": "list-and-text-stop",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select labels as v from stdin union all select id from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "date-and-number-stop",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select due as v from stdin union all select priority from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "list-of-texts-and-list-of-objects-stop",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select labels as v from stdin union all select steps from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "date-and-number-without-a-row",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select due as v from stdin where id = 'zz' union all select priority from stdin where id = 'zz'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-and-text-without-a-row-of-the-text",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select labels as v from stdin union all select id from stdin where id = 'zz'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-and-text-that-reads-as-a-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select labels as v from stdin where id = 'a' union all select '[x, y]' from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-column-that-mixes-types-and-a-text-that-is-a-number",
+    "input": [{"id": 1, "p": 8080, "q": "8080", "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}, {"id": 2, "p": "web", "q": 443, "t": "x", "z": null, "f": 2.5, "d": "2026-12-17"}, {"id": 3, "p": 1, "q": 1.0, "t": "7", "z": null, "f": 3.0, "d": null}, {"id": 4, "p": true, "q": "true", "t": null, "z": null, "f": null, "d": "2026-12-16"}, {"id": 5, "p": null, "q": null, "t": "5", "z": null, "f": 1.0, "d": "2026-12-16"}],
+    "sql": "select p as v from stdin union all select t from stdin where id = 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-value-that-fails-stops",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select port::int as p from stdin union all select 0 from stdin",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "a-value-that-fails-in-the-second-query-stops",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id, 0 as p from stdin union all select id, port::int from stdin",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "a-query-without-a-row-computes-nothing",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where id = 1 union all select port::int from stdin where id > 100",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-query-below-where-false-computes-nothing",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where id = 1 union all select port::int from stdin where false",
+    "expect": "unsupported"
+  },
+  {
+    "name": "where-of-each-query-drops-the-row-that-fails",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select port::int as p from stdin where id = 1 union all select port::int from stdin where id = 3",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["p"], "rows": [[8080], [443]]}
+  },
+  {
+    "name": "limit-0-computes-nothing",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select 0 as p from stdin union all select port::int from stdin limit 0",
+    "expect": "unsupported"
+  },
+  {
+    "name": "order-by-and-limit-compute-every-row",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select 0 as p from stdin union all select port::int from stdin order by p limit 1",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "column-that-is-not-read-is-not-computed",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from (select id, port::int as p from stdin union all select id, 0 from stdin) as u order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "column-that-is-not-read-is-not-computed-for-a-count",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select count(*) as c from (select id, port::int as p from stdin union all select id, 0 from stdin) as u",
+    "expect": "unsupported"
+  },
+  {
+    "name": "column-that-is-not-read-is-not-computed-below-a-group",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id, count(*) as c from (select id, port::int as p from stdin union all select id, 0 from stdin) as u group by id order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "column-that-is-not-read-is-not-computed-in-with",
+    "input": "parity/inputs/hosts.json",
+    "sql": "with u as (select id, port::int as p from stdin union all select id, 0 from stdin) select id from u where id = 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "column-that-is-not-read-is-computed-for-union",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from (select id, port::int as p from stdin union select id, 0 from stdin) as u order by id",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "column-that-order-by-inside-reads-is-computed",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from (select id, port::int as p from stdin union all select id, 0 from stdin order by p) as u order by id",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "where-around-it-drops-the-row-that-fails",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select * from (select id, port::int as p from stdin union all select id, 0 from stdin) as u where id = 1 order by p",
+    "expect": "unsupported"
+  },
+  {
+    "name": "where-around-it-keeps-the-row-that-fails",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select * from (select id, port::int as p from stdin union all select id, 0 from stdin) as u where id = 2",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "where-around-it-drops-the-row-that-fails-below-union",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select * from (select id, port::int as p from stdin union select id, 0 from stdin) as u where id = 1 order by p",
+    "expect": "unsupported"
+  },
+  {
+    "name": "where-around-it-reads-the-column-that-fails",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select * from (select id, port::int as p from stdin union all select id, 0 from stdin) as u where p > 100",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "where-around-it-with-a-side-that-drops-the-row",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select * from (select id, port::int as p from stdin union all select id, 0 from stdin) as u where p = 0 and id = 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "where-around-it-with-a-side-that-drops-the-row-first",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select * from (select id, port::int as p from stdin union all select id, 0 from stdin) as u where id = 1 and p = 0",
+    "expect": "unsupported"
+  },
+  {
+    "name": "where-false-around-it-computes-nothing",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select * from (select id, port::int as p from stdin union all select id, 0 from stdin) as u where false",
+    "expect": "unsupported"
+  },
+  {
+    "name": "limit-0-around-it-computes-nothing",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select * from (select id, port::int as p from stdin union all select id, 0 from stdin) as u limit 0",
+    "expect": "unsupported"
+  },
+  {
+    "name": "where-around-a-union-in-a-union",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from (select id, p from (select id, port::int as p from stdin union all select id, 0 from stdin) as u union all select id, 1 from stdin) as v where id = 1 order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "limit-stops-duckdb-at-a-row-that-it-cuts",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select port::int as p from stdin union all select 0 from stdin limit 1",
+    "expect": "unsupported",
+    "then": "differs: D-049",
+    "duckdb": "select try_cast(port as int) as p from stdin union all select 0 from stdin limit 1"
+  },
+  {
+    "name": "limit-stops-duckdb-at-a-row-of-a-query-that-it-does-not-reach",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select 0 as p from stdin union all select port::int from stdin limit 1",
+    "expect": "unsupported",
+    "then": "differs: D-049",
+    "duckdb": "select 0 as p from stdin union all select try_cast(port as int) from stdin limit 1"
+  },
+  {
+    "name": "first-column-that-is-not-read-stops-duckdb",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select count(*) as c from (select port::int as p, id from stdin union all select 0, id from stdin) as u",
+    "expect": "unsupported",
+    "then": "differs: D-049",
+    "duckdb": "select count(*) as c from (select try_cast(port as int) as p, id from stdin union all select 0, id from stdin) as u"
+  },
+  {
+    "name": "only-column-that-is-not-read-stops-duckdb",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select count(*) as c from (select port::int as p from stdin union all select 0 from stdin) as u",
+    "expect": "unsupported",
+    "then": "differs: D-049",
+    "duckdb": "select count(*) as c from (select try_cast(port as int) as p from stdin union all select 0 from stdin) as u"
+  },
+  {
+    "name": "except-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane = 'done' except select id from stdin where priority > 90",
+    "expect": "unsupported"
+  },
+  {
+    "name": "except-all-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane from stdin except all select lane from stdin where id = 'b'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "intersect-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane = 'done' intersect select id from stdin where priority > 30",
+    "expect": "unsupported"
+  },
+  {
+    "name": "intersect-all-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane from stdin intersect all select lane from stdin where id = 'b'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "intersect-after-union-all-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin union all select id from stdin intersect select id from stdin where done",
+    "expect": "unsupported"
+  },
+  {
+    "name": "union-by-name-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, lane from stdin union by name select lane, id from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "union-all-by-name-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, lane from stdin union all by name select lane, id from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "query-without-from-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin union all select 'x'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "query-without-from-written-with-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin union all (select 'x' from stdin limit 1)",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["id"], "rows": [["a"], ["b"], ["c"], ["d"], ["x"]]}
+  },
+  {
+    "name": "values-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin union all values ('x'), ('y')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "table-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "table stdin union all table stdin",
+    "expect": "unsupported"
+  }
+]

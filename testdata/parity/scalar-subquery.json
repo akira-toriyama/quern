@@ -1,0 +1,819 @@
+[
+  {
+    "name": "where-equals-the-largest",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = (select max(priority) from stdin)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "share-of-all-rows",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, count(*) * 100.0 / (select count(*) from stdin) as pct from stdin group by lane order by lane",
+    "expect": "unsupported"
+  },
+  {
+    "name": "share-of-all-rows-rounded",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, round(count(*) * 100.0 / (select count(*) from stdin), 1) as pct from stdin group by lane order by lane",
+    "expect": "unsupported"
+  },
+  {
+    "name": "item-of-the-select-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select max(priority) from stdin) as top from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "item-beside-an-aggregate",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select (select max(priority) from stdin) as m, count(*) as c from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "item-beside-a-group",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, (select max(priority) from stdin) as m from stdin group by lane order by lane",
+    "expect": "unsupported"
+  },
+  {
+    "name": "added-to-an-aggregate",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, max(value) + (select max(priority) from stdin) as m from stdin group by lane order by lane",
+    "expect": "unsupported"
+  },
+  {
+    "name": "difference-from-the-smallest",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, priority - (select min(priority) from stdin) as more from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-having",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select lane, count(*) as c from stdin group by lane having count(*) = (select count(*) from stdin where done)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-order-by",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin order by priority = (select max(priority) from stdin) desc, id desc",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-group-by",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) as c from stdin group by priority = (select max(priority) from stdin) order by c",
+    "expect": "unsupported"
+  },
+  {
+    "name": "inside-an-aggregate",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select sum((select max(priority) from stdin)) as s, max((select min(priority) from stdin)) as m from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-the-filter-of-an-aggregate",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select count(*) filter (where priority = (select max(priority) from stdin)) as c from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-a-list-after-in",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority in ((select max(priority) from stdin), (select min(priority) from stdin)) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-between",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority between (select min(priority) from stdin) and 40 order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-coalesce",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, coalesce(value, (select max(value) from stdin)) as v from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-case",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, case when id = 'a' then (select max(priority) from stdin) end as m from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "condition-that-is-a-query-alone",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where (select count(*) from stdin) > 3 order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "two-queries-in-one-condition",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority < (select max(priority) from stdin) and priority > (select min(priority) from stdin) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "the-same-query-twice",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select (select count(*) from stdin) as a, (select count(*) from stdin) as b from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-equal",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority <> (select max(priority) from stdin) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "is-distinct-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane is distinct from (select lane from stdin where id = 'b') order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "a-query-inside-the-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = (select max(priority) from stdin where lane = (select lane from stdin where id = 'b')) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "over-a-query-in-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = (select max(p) from (select priority as p from stdin where lane = 'done') as t) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "reads-a-query-of-with-of-the-query-around-it",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with m as (select max(priority) as p from stdin) select id from stdin where priority = (select p from m)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "with-inside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = (with m as (select max(priority) as p from stdin) select p from m)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "inside-a-query-in-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from (select id, priority = (select max(priority) from stdin) as top from stdin) as t where top",
+    "expect": "unsupported"
+  },
+  {
+    "name": "inside-a-query-of-with",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with t as (select id, (select max(priority) from stdin) as top from stdin) select id, top from t order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "beside-an-unnest-of-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, l from stdin, unnest(labels) as t(l) where priority = (select max(priority) from stdin) order by l",
+    "expect": "unsupported"
+  },
+  {
+    "name": "beside-an-unnest-of-the-select-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, unnest(labels) as l, (select count(*) from stdin) as n from stdin order by id, l",
+    "expect": "unsupported"
+  },
+  {
+    "name": "beside-a-query-over-the-lists-of-the-row",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select count(*) from unnest(labels) as t(l)) as own, (select count(*) from stdin) as every from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-both-queries-of-a-union",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where id = (select max(id) from stdin) union all select id from stdin where id = (select min(id) from stdin)",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["id"], "rows": [[3], [1]]}
+  },
+  {
+    "name": "inside-order-by-and-limit-1",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select id from stdin order by priority desc, id limit 1) as top from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "inside-limit-1-offset-1",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select id from stdin order by priority desc, id limit 1 offset 1) as next from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "inside-distinct",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane = (select distinct lane from stdin where lane = 'done') order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "inside-group-by-and-having",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane = (select lane from stdin group by lane having count(*) > 1) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "inside-an-unnest-of-its-own-table",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select count(*) from stdin, unnest(labels) as t(l)) as n from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "inside-a-count-of-no-row",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select count(*) from stdin where lane = 'zz') as n from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "inside-a-union",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select count(*) from (select id from stdin union all select id from stdin) as u) as n from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "value-is-a-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select labels from stdin where id = 'a') as l from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "value-is-a-list-of-every-row",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select list(id order by id) from stdin where done) as l from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "name-without-an-alias",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select (select max(priority) from stdin) from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "name-with-a-condition",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select (select priority from stdin where lane = 'done' and id <> 'b') from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "name-of-an-expression-around-it",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select (select max(priority) from stdin) + 1 from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "name-of-a-comparison",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select priority = (select max(priority) from stdin) from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "name-with-an-alias-inside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select (select max(priority) as top from stdin) from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "name-with-an-alias-of-the-table",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select (select max(priority) from stdin b) from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "name-with-order-by-and-limit",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select (select priority from stdin order by priority desc, id limit 1 offset 1) from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "name-with-group-by-and-having",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select (select lane from stdin group by lane having count(*) > 1) from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "name-with-distinct",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select (select distinct lane from stdin where lane = 'done') from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "name-over-a-query-in-from",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select (select count(*) from (select id from stdin) t) from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "name-with-with-inside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select (with m as (select max(priority) as p from stdin) select p from m) from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "name-with-a-union-inside",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select (select max(priority) from stdin union all select 1 from stdin where false) from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "two-rows-stop",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = (select priority from stdin)",
+    "expect": "unsupported",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "two-rows-stop-in-the-select-list",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select priority from stdin where lane = 'done') as p from stdin",
+    "expect": "unsupported",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "two-rows-of-one-value-stop",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane = (select lane from stdin where lane = 'done')",
+    "expect": "unsupported",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "limit-2-stops",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = (select priority from stdin order by id limit 2)",
+    "expect": "unsupported",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "no-row-is-null",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select priority from stdin where id = 'zz') as p from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "no-row-equals-nothing",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = (select priority from stdin where id = 'zz')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "no-row-is-not-distinct-from-null",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane is not distinct from (select lane from stdin where id = 'zz')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "no-row-beside-not-equal-finds-nothing",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority <> (select priority from stdin where id = 'zz')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "no-row-in-a-list-after-not-in-finds-nothing",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority not in ((select priority from stdin where id = 'zz'), 7)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "null-of-the-one-row-equals-nothing",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane = (select lane from stdin where id = 'd')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "max-of-no-row-is-null",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = (select max(priority) from stdin where lane = 'zz')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "two-columns-stop",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = (select priority, id from stdin where id = 'a')",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "star-stops",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = (select * from stdin where id = 'a')",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "text-of-a-query-equals-a-number",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = (select '100' from stdin limit 1)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "text-of-a-query-does-not-order-a-number",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority > (select '50' from stdin limit 1)",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "text-column-of-a-query-beside-a-number-stops",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = (select max(id) from stdin)",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "text-column-of-a-query-does-not-order-a-number",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority > (select max(id) from stdin)",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "text-of-a-query-equals-a-date",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where due = (select '2026-12-20' from stdin limit 1)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "text-of-a-query-does-not-order-a-date",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where due > (select '2026-12-15' from stdin limit 1)",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "date-of-a-query-orders-a-date",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where due > (select min(due) from stdin) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "coalesce-of-a-number-and-a-text-of-a-query-stops",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select coalesce(priority, (select '7' from stdin limit 1)) as v from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "coalesce-of-a-text-and-a-text-of-a-query",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, coalesce(lane, (select 'none' from stdin limit 1)) as l from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "coalesce-of-a-text-and-a-number-of-a-query-stops",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select coalesce(lane, (select max(priority) from stdin)) as v from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "value-of-a-column-that-is-null-in-every-row",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = (select max(closed) from stdin)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "value-of-a-column-that-is-null-in-every-row-in-coalesce",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, coalesce((select max(closed) from stdin), priority) as v from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "value-of-a-column-that-mixes-types",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where note = (select note from stdin where id = 2)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "number-of-a-column-that-mixes-types-orders-a-number",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where id > (select note from stdin where id = 2)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "text-of-a-column-that-mixes-types-beside-a-number-stops",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where id > (select note from stdin where id = 1)",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "number-past-64-bits-equals-the-largest",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id from stdin where n = (select max(n) from stdin)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "number-past-64-bits-keeps-its-digits",
+    "input": "parity/inputs/numbers-past-64-bits.json",
+    "sql": "select id, (select max(n) from stdin) as m from stdin where id = 2",
+    "expect": "unsupported",
+    "then": "differs: D-011",
+    "returns": {"columns": ["id", "m"], "rows": [[2, 10000000000000000000000000000000000000]]}
+  },
+  {
+    "name": "computed-where-no-row-reaches-it",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where id > 100 and id = (select max(port::int) from stdin)",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "computed-where-no-row-reaches-it-on-the-left",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where id = (select max(port::int) from stdin) and id > 100",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "computed-for-no-row-in-the-select-list",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id, (select max(port::int) from stdin) as m from stdin where id > 100",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "computed-beside-or",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where id = 1 or id = (select max(port::int) from stdin)",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "computed-in-a-coalesce-that-never-needs-it",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select coalesce(id, (select max(port::int) from stdin)) as v from stdin",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "computed-in-a-case-that-no-row-takes",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id, case when id > 100 then (select max(port::int) from stdin) end as m from stdin",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "computed-for-no-group",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select zone, count(*) as c from stdin group by zone having count(*) > 100 and count(*) = (select max(port::int) from stdin)",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "computed-beside-an-aggregate-of-no-row",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select count(*) as c, (select max(port::int) from stdin) as m from stdin where id > 100",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "computed-in-order-by-of-no-row",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where id > 100 order by (select max(port::int) from stdin), id",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "computed-in-a-column-that-is-read",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from (select id, (select max(port::int) from stdin) as m from stdin) as t where m > 0",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "two-rows-stop-where-no-row-reaches-it",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where id > 100 and id = (select id from stdin)",
+    "expect": "unsupported",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "not-computed-below-where-false",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id, (select max(port::int) from stdin) as m from stdin where false",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-computed-beside-false-and",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where false and id = (select max(port::int) from stdin)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-computed-beside-true-or",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where true or id = (select max(port::int) from stdin) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-computed-below-limit-0",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id, (select max(port::int) from stdin) as m from stdin limit 0",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-computed-in-order-by-below-limit-0",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin order by (select max(port::int) from stdin), id limit 0",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-computed-in-a-case-when-false",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id, case when false then (select max(port::int) from stdin) end as m from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-computed-in-a-column-that-is-not-read",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from (select id, (select max(port::int) from stdin) as m from stdin) as t order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-computed-in-a-column-that-count-star-does-not-read",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select count(*) as c from (select id, (select max(port::int) from stdin) as m from stdin) as t",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-computed-in-a-query-of-with-that-is-not-read",
+    "input": "parity/inputs/hosts.json",
+    "sql": "with t as (select (select max(port::int) from stdin) as m from stdin) select id from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "two-rows-do-not-stop-beside-true-or",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where true or id = (select id from stdin) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "two-rows-do-not-stop-below-where-false",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id, (select id from stdin) as m from stdin where false",
+    "expect": "unsupported"
+  },
+  {
+    "name": "row-that-fails-beside-a-side-that-drops-it",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id from stdin where id = 1 and port::int = (select max(id) from stdin)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "inside-limit-1-computes-one-row",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id, (select port::int from stdin limit 1) as p from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "inside-where-drops-the-row-that-fails",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id, (select port::int from stdin where id = 1) as p from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "inside-order-by-computes-every-row",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id, (select port::int from stdin order by id limit 1) as p from stdin",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "inside-a-conversion-fails-before-the-rows-are-counted",
+    "input": "parity/inputs/hosts.json",
+    "sql": "select id, (select port::int from stdin) as m from stdin",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "no-row-of-the-input",
+    "input": [],
+    "sql": "select (select count(*) from stdin) as n from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "no-row-of-the-input-beside-an-aggregate",
+    "input": [],
+    "sql": "select count(*) as c, (select count(*) from stdin) as n from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "reads-the-row-around-it-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin a where priority = (select max(priority) from stdin b where b.lane = a.lane) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "reads-the-row-around-it-written-with-a-join",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select a.id from stdin a join (select lane, max(priority) as top from stdin group by lane) b on b.lane = a.lane where a.priority = b.top order by a.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "reads-the-row-around-it-written-with-a-query-of-with",
+    "input": "parity/inputs/tasks.json",
+    "sql": "with m as (select lane, max(priority) as top from stdin group by lane) select a.id from stdin a join m on m.lane = a.lane where a.priority = m.top order by a.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "count-for-the-row-around-it-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select count(*) from stdin b where b.lane = a.lane) as peers from stdin a order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "count-for-the-row-around-it-written-with-a-left-join",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select a.id, coalesce(b.c, 0) as peers from stdin a left join (select lane, count(*) as c from stdin group by lane) b on b.lane = a.lane order by a.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "largest-for-the-row-around-it-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select max(priority) from stdin b where b.lane = a.lane) as top from stdin a order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "largest-for-the-row-around-it-written-with-a-left-join",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select a.id, b.top from stdin a left join (select lane, max(priority) as top from stdin group by lane) b on b.lane = a.lane order by a.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "reads-the-table-around-it-by-its-name-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority = (select max(priority) from stdin b where b.lane = stdin.lane) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "column-of-the-row-around-it-without-from-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select priority) as p from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "name-of-the-query-around-it-alone-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from (select id, priority as p from stdin) as t where p = (select max(priority) from stdin where priority < p) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unnest-of-a-list-of-the-row-around-it-beside-the-table-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, (select count(*) from stdin b, unnest(a.labels) as t(l)) as n from stdin a order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "exists-over-the-table-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where exists (select 1 from stdin where lane = 'ready') order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "exists-over-the-table-written-with-a-count",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where (select count(*) from stdin where lane = 'ready') > 0 order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "exists-that-reads-the-row-around-it-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin a where exists (select 1 from stdin b where b.lane = a.lane and b.id <> a.id) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "all-of-a-query-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where priority >= all (select priority from stdin)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "query-without-from-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin where lane = (select 'done') order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "limit-of-a-query-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin order by id limit (select count(*) from stdin where done)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "offset-of-a-query-stays-unsupported",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id from stdin order by id offset (select count(*) from stdin where done)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "query-in-a-lambda-stops",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, list_filter(labels, lambda x: x = (select min(id) from stdin)) as l from stdin",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  }
+]
