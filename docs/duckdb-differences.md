@@ -1484,7 +1484,7 @@ quern   error sql-syntax
 - The object may come from `coalesce`, or from `concat` of lists, beside objects with other keys (2027-01-02):
   `json_keys(to_json(coalesce(st, st2)))` has the keys of the object that `coalesce` gives, which keeps its own keys
   ([D-006](#d-006-a-value-that-the-query-does-not-change-is-printed-as-the-input-wrote-it)). DuckDB has the keys of
-  `st2` there too.
+  both `st` and `st2` in every row.
 - It does not hold outside these functions: `meta.color` is NULL whether the key is `null` or missing, and
   `meta = other` and `distinct meta` compare the two as one value.
 
