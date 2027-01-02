@@ -82,6 +82,14 @@ distinct-on-an-alias [same]
   SQL    select distinct on (w) wf as w, id from stdin order by w, id
   DuckDB [{"w": "build", "id": 1}, {"w": "lint", "id": 3}, {"w": null, "id": 5}]
 
+distinct-on-an-alias-goes-before-a-column [same]
+  SQL    select distinct on (wf) id as wf, branch from stdin order by id
+  DuckDB [{"wf": 1, "branch": "main"}, {"wf": 2, "branch": "main"}, {"wf": 3, "branch": "main"}, {"wf": 4, "branch": "dev"}, {"wf": 5, "branch": "dev"}, {"wf": 6, "branch": "dev"}, {"wf": 7, "branch": "main"}]
+
+distinct-on-a-column-inside-an-expression-goes-before-an-alias [same]
+  SQL    select distinct on (upper(wf)) id as wf from stdin order by 1
+  DuckDB [{"wf": 1}, {"wf": 3}, {"wf": 5}]
+
 distinct-on-a-function [same]
   SQL    select distinct on (upper(wf)) wf, id from stdin order by upper(wf), id
   DuckDB [{"wf": "build", "id": 1}, {"wf": "lint", "id": 3}, {"wf": null, "id": 5}]
@@ -296,7 +304,7 @@ row-number-no-rows [same]
 
 row-number-without-order-by-keeps-the-order-of-the-input [order]
   SQL    select id, row_number() over (partition by wf order by ts desc, id) as rn from stdin
-  DuckDB [{"id": 2, "rn": 1}, {"id": 6, "rn": 2}, {"id": 1, "rn": 3}, {"id": 4, "rn": 1}, {"id": 3, "rn": 2}, {"id": 5, "rn": 1}, {"id": 7, "rn": 2}]
+  DuckDB [{"id": 5, "rn": 1}, {"id": 7, "rn": 2}, {"id": 2, "rn": 1}, {"id": 6, "rn": 2}, {"id": 1, "rn": 3}, {"id": 4, "rn": 1}, {"id": 3, "rn": 2}]
 
 row-number-sorted-the-other-way-keeps-the-order-of-the-input [order]
   SQL    select id, row_number() over (order by id desc) as rn from stdin
@@ -636,7 +644,7 @@ qualify-in-a-query-over-the-list-of-a-row [same]
 
 qualify-without-order-by-keeps-the-order-of-the-input [order]
   SQL    select id, wf from stdin qualify row_number() over (partition by wf order by ts desc, id) = 1
-  DuckDB [{"id": 2, "wf": "build"}, {"id": 5, "wf": null}, {"id": 4, "wf": "lint"}]
+  DuckDB [{"id": 4, "wf": "lint"}, {"id": 2, "wf": "build"}, {"id": 5, "wf": null}]
 
 qualify-one-row [same]
   SQL    select id from stdin qualify row_number() over (partition by wf order by n) = 1

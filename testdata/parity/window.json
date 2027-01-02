@@ -130,6 +130,18 @@
     "expect": "unsupported"
   },
   {
+    "name": "distinct-on-an-alias-goes-before-a-column",
+    "input": "parity/inputs/runs.json",
+    "sql": "select distinct on (wf) id as wf, branch from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "distinct-on-a-column-inside-an-expression-goes-before-an-alias",
+    "input": "parity/inputs/runs.json",
+    "sql": "select distinct on (upper(wf)) id as wf from stdin order by 1",
+    "expect": "unsupported"
+  },
+  {
     "name": "distinct-on-a-function",
     "input": "parity/inputs/runs.json",
     "sql": "select distinct on (upper(wf)) wf, id from stdin order by upper(wf), id",

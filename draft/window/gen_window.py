@@ -86,6 +86,8 @@ CASES = [
     ("distinct-on-the-number-of-an-item", R, "select distinct on (1) wf, id from stdin order by 1, id", "same"),
     ("distinct-on-the-number-of-the-second-item", R, "select distinct on (2) id, wf from stdin order by wf, id", "same"),
     ("distinct-on-an-alias", R, "select distinct on (w) wf as w, id from stdin order by w, id", "same"),
+    ("distinct-on-an-alias-goes-before-a-column", R, "select distinct on (wf) id as wf, branch from stdin order by id", "same"),
+    ("distinct-on-a-column-inside-an-expression-goes-before-an-alias", R, "select distinct on (upper(wf)) id as wf from stdin order by 1", "same"),
     ("distinct-on-a-function", R, "select distinct on (upper(wf)) wf, id from stdin order by upper(wf), id", "same"),
     ("distinct-on-a-column-with-its-table", R, "select distinct on (s.wf) wf, id from stdin as s order by wf, id", "same"),
     ("distinct-on-a-list", R, "select distinct on (tags) id from stdin order by id", "same"),
