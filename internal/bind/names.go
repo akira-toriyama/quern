@@ -470,6 +470,9 @@ func (b *binder) field(x plan.Expr, name ast.Ident, span diag.Span) (plan.Expr, 
 			WithCandidates(similar(names, lower(name.Name))...)
 	case value.KindList:
 		return nil, diag.Errorf(diag.TypeMismatch, "%s is a list, and a list has no fields: %s[1] is its first element", parent, parent).At(name.Span)
+	case value.KindDocument:
+		// DuckDB reads the key of a JSON that the query made (document.go).
+		return nil, b.keyOfDocument(span, parent, name)
 	}
 	return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and only an object has fields: write %s by itself", parent, a(t), parent).At(name.Span)
 }

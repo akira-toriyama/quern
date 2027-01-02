@@ -63,7 +63,6 @@ var operators = map[string]string{
 	"&": "calculate with bits (&)", "|": "calculate with bits (|)", "<<": "calculate with bits (<<)", ">>": "calculate with bits (>>)",
 	"@": "calculate (@)", "!": "calculate (!)",
 	"||": "join texts with ||",
-	"->": "read a value with ->", "->>": "read a value with ->>",
 	"&&": "test whether two lists overlap (&&)", "@>": "test whether a list holds all of another (@>)",
 	"<@": "test whether a list holds all of another (<@)", "^@": "test how a text starts with ^@",
 	"<->": "calculate a distance (<->)", "<=>": "calculate a distance (<=>)",
@@ -399,6 +398,9 @@ func (p *parser) operatorError(t token) error {
 	if t.kind != tokOp {
 		return nil
 	}
+	if t.text == "->" || t.text == "->>" {
+		return p.strayArrow(t)
+	}
 	if what := operators[t.text]; what != "" {
 		return p.unreadOperator(t, what)
 	}
@@ -722,11 +724,6 @@ func (p *parser) unreadOperator(t token, what string) *diag.Error {
 	switch t.text {
 	case "||":
 		return cannot(t.span, what, "concat(a, b) joins texts, but leaves out a NULL where || gives NULL")
-	case "->", "->>":
-		if p.isLambda() {
-			return cannot(t.span, "run an expression for each element of a list (x -> …)", withLambda)
-		}
-		return cannot(t.span, what, "json_extract_string(meta, '$.owner') is another way to write meta->>'owner', and meta.owner reads the key of an object")
 	case "&&":
 		return cannot(t.span, what, "'a' = any(tags) or 'b' = any(tags) does. To join two conditions, write AND")
 	case "@>", "<@":
@@ -759,6 +756,9 @@ var matches = map[string]string{
 // at p.end.
 func (p *parser) operatorAfter(start int) error {
 	t := p.peek()
+	if t.isOp("->") || t.isOp("->>") {
+		return nil // quantified reads them
+	}
 	bad := p.operatorError(t)
 	err, ok := bad.(*diag.Error)
 	if !ok || err == nil || err.Kind != diag.UnsupportedSyntax || t.kind != tokOp {
@@ -777,11 +777,6 @@ func (p *parser) operatorAfter(start int) error {
 		}
 		sql := p.asCall(p.since(start), false, "concat", parts...)
 		err.Message = p.orElse(err.Message, "With it", sql)
-	case "->", "->>":
-		if !p.isLambda() {
-			return p.arrows(start, err)
-		}
-		// The name in front of the arrow is a parameter, not a column.
 	case "-", "+":
 		if word := p.clock(); word != "" {
 			err.Message = cannot(t.span, operators[t.text]+" or tell the time ("+word+")", timeSpan).Message
@@ -789,7 +784,10 @@ func (p *parser) operatorAfter(start int) error {
 			p.dashed(err)
 		}
 	case "~", "!~", "~*", "!~*", "^@":
-		left, right, at, ok := p.operands(start)
+		// DuckDB reads ~ at the level of LIKE, so `a ~ meta->>'k'` matches the
+		// text of the key. ^@ is as tight as an arrow, which takes it in front:
+		// `a ^@ meta->>'k'` is `(a ^@ meta)->>'k'`.
+		left, right, at, ok := p.operands(start, !t.isOp("^@"))
 		if !ok {
 			return err
 		}
@@ -806,43 +804,6 @@ func (p *parser) operatorAfter(start int) error {
 		if !p.peekAt(1).isOp("[") {
 			err.Hint = p.rewrite(t.span, "and")
 		}
-	}
-	return err
-}
-
-// isLambda tells whether the next token is the arrow of `x -> x.a`. After the
-// arrow of `meta -> 'owner'` stands a key.
-func (p *parser) isLambda() bool {
-	key := p.peekAt(1)
-	return p.peek().isOp("->") && key.kind != tokString && key.kind != tokNumber
-}
-
-// arrows is err with the hint for `a -> 'b' ->> 'c'` after the operand that starts
-// at start.
-func (p *parser) arrows(start int, err *diag.Error) error {
-	left, path, last := p.after(start), "$", ""
-	for p.peek().isOp("->") || p.peek().isOp("->>") {
-		if last == "->>" {
-			return err // the operand would be a text
-		}
-		last = p.next().text
-		key, bad := p.primary()
-		if bad != nil {
-			return err
-		}
-		step, ok := jsonPath(key)
-		if literal, isText := key.(*ast.Literal); !ok && isText && path == "$" && last == "->>" && literal.Kind == ast.LiteralString && literal.Text != "" {
-			// A path of its own: '$.a' or '/a/b'.
-			err.Hint = p.asCall(p.since(start), false, "json_extract_string", left, quoteString(literal.Text))
-			return err
-		}
-		if !ok {
-			return err
-		}
-		path += step
-	}
-	if last == "->>" {
-		err.Hint = p.asCall(p.since(start), false, "json_extract_string", left, quoteString(path))
 	}
 	return err
 }

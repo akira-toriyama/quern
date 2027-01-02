@@ -1,0 +1,2 @@
+[{"id":1,"payload":"{\"kind\":\"push\",\"files\":[\"a.go\",\"b.go\"]}"},
+ {"id":2,"payload":"{\"kind\":\"tag\",\"files\":[]}"}]

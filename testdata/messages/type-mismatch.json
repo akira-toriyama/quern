@@ -687,6 +687,24 @@
         "kind": "type-mismatch",
         "message": "n is a BIGINT, and a BIGINT cannot hold '2.5', which would be rounded to 3: write the number without quotes. After that, the query does not group by id, so it has no single value for a group: add it to GROUP BY, or take one of its values with any_value(id)"
       }
+    },
+    {
+      "name": "json-arrow-with-a-boolean",
+      "input": "tasks",
+      "sql": "select meta->true from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "-> does not take (STRUCT(\"owner\" VARCHAR, size BIGINT), BOOLEAN): write a key, a path or the place of an element after it, as in meta -> 'owner', meta -> '$.a[0]' and tags -> 0"
+      }
+    },
+    {
+      "name": "to-json-of-two-values",
+      "input": "tasks",
+      "sql": "select to_json(id, lane) from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "to_json does not take (VARCHAR, VARCHAR): write to_json(value), with one value"
+      }
     }
   ]
 }

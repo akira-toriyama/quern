@@ -24,7 +24,27 @@ func (b *binder) expr(e ast.Expr) (plan.Expr, error) {
 // comes back as a Const of the type value.StringLiteralType, because it takes
 // the type of what it is compared or mixed with. No plan keeps that type: the
 // caller converts the Const (convert), or calls expr instead.
+//
+// A JSON that the query made stops here where the expression around e may not
+// have it (admitted in document.go).
 func (b *binder) operand(e ast.Expr) (plan.Expr, error) {
+	whole := b.whole
+	b.whole = e
+	x, err := b.bound(e)
+	b.whole = whole
+	if err != nil {
+		return nil, err
+	}
+	if x.Type().HoldsDocument() {
+		if err := b.admitted(whole, e, x); err != nil {
+			return nil, err
+		}
+	}
+	return x, nil
+}
+
+// bound is operand without the look at the expression around e.
+func (b *binder) bound(e ast.Expr) (plan.Expr, error) {
 	above := b.agg != nil && b.agg.above
 	if above {
 		if x := b.group(e); x != nil {
@@ -86,8 +106,11 @@ func (b *binder) operand(e ast.Expr) (plan.Expr, error) {
 		}
 		return nil, cannot(e.Span, "calculate (-)", elsewhere)
 	case *ast.Binary:
-		if e.Op == ast.OpAnd || e.Op == ast.OpOr {
+		switch e.Op {
+		case ast.OpAnd, ast.OpOr:
 			return b.logic(e)
+		case ast.OpArrow, ast.OpArrowText:
+			return b.arrow(e)
 		}
 		return b.compare(e)
 	case *ast.IsNull:
@@ -160,7 +183,11 @@ func (b *binder) condition(e ast.Expr) (plan.Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	return b.convert(x, value.BooleanType, nil)
+	out, err := b.convert(x, value.BooleanType, nil)
+	if err != nil && x.Type().HoldsDocument() {
+		return nil, b.orAsText(err, e)
+	}
+	return out, err
 }
 
 var logicOps = map[ast.BinaryOp]plan.LogicOp{ast.OpAnd: plan.And, ast.OpOr: plan.Or}
@@ -224,10 +251,7 @@ var castTypes = map[ast.TypeKind]value.Type{
 // cast binds CAST, :: and TRY_CAST. The conversion is left to the rows, also of
 // a constant: DuckDB fails only when a row needs the value.
 func (b *binder) cast(e *ast.Cast) (plan.Expr, error) {
-	to, ok := castTypes[e.Type.Kind]
-	if e.Type.Kind == ast.TypeDecimal {
-		to, ok = value.DecimalOf(e.Type.Width, e.Type.Scale), true
-	}
+	to, ok := castTarget(e.Type)
 	if !ok {
 		return nil, cannot(e.Type.Span, "convert to this type", elsewhere)
 	}
@@ -239,6 +263,16 @@ func (b *binder) cast(e *ast.Cast) (plan.Expr, error) {
 		return nil, err
 	}
 	return &plan.Cast{Span: e.Span, X: x, To: to, Try: e.Try}, nil
+}
+
+// castTarget returns the type that a query names in a cast, and false for one
+// that quern does not convert to.
+func castTarget(name ast.TypeName) (value.Type, bool) {
+	if name.Kind == ast.TypeDecimal {
+		return value.DecimalOf(name.Width, name.Scale), true
+	}
+	to, ok := castTypes[name.Kind]
+	return to, ok
 }
 
 // castable is the error for a conversion that cannot be planned, at the span at.
@@ -275,6 +309,11 @@ func (b *binder) convert(x plan.Expr, to value.Type, refuse func() error) (plan.
 	from := x.Type()
 	if from.Equal(to) {
 		return x, nil
+	}
+	if from.HoldsDocument() {
+		// DuckDB reads the text of the JSON where it needs another type, and no
+		// query of quern asks for that without a word (document.go).
+		return nil, cannot(x.Pos(), "read a JSON as "+a(to), documentUses)
 	}
 	switch err := value.CheckCast(from, to); {
 	case err == nil:

@@ -248,7 +248,9 @@ type Unary struct {
 type BinaryOp uint8
 
 // The infix operators. OpNe is both `<>` and `!=`; OpDistinct and
-// OpNotDistinct are `IS DISTINCT FROM` and `IS NOT DISTINCT FROM`.
+// OpNotDistinct are `IS DISTINCT FROM` and `IS NOT DISTINCT FROM`. OpArrow and
+// OpArrowText are `->` and `->>`, which read a value in a JSON: Left is the
+// JSON, and Right a key, a path or the place of an element.
 const (
 	OpEq BinaryOp = iota + 1
 	OpNe
@@ -260,6 +262,8 @@ const (
 	OpNotDistinct
 	OpAnd
 	OpOr
+	OpArrow
+	OpArrowText
 )
 
 // Binary is an infix operator and its operands. OpSpan covers the operator

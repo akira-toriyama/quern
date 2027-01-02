@@ -145,6 +145,17 @@ func switchesFromString(k Kind) bool {
 // that one never fails, and falls back on the type with the higher score.
 func maxType(a, b Type, force bool) (Type, bool) {
 	a.Allowed, b.Allowed = nil, nil
+	if a.Kind == KindDocument || b.Kind == KindDocument {
+		// DuckDB reads the other side as JSON, also a text, which then has to hold
+		// one. Here a JSON that a query makes stands beside another one or a NULL.
+		switch {
+		case a.Kind == b.Kind, b.Kind == KindNull:
+			return a, true
+		case a.Kind == KindNull:
+			return b, true
+		}
+		return Type{}, false
+	}
 	if res, ok := tryMaxType(a, b, force); ok {
 		return res, true
 	}

@@ -131,6 +131,10 @@ func Map(entries []Value) Value { return Value{kind: KindMap, elems: entries} }
 // line. JSONText gives the text of a value of the input.
 func JSON(text string) Value { return Value{kind: KindJSON, text: text} }
 
+// Document returns a JSON that a query made (KindDocument) from its text: valid
+// JSON with no space outside its strings, as DuckDB writes one.
+func Document(text string) Value { return Value{kind: KindDocument, text: text} }
+
 // WithSource returns v remembering the text it was read from. A value that
 // passes through a query unchanged is printed as that text, so a timestamp keeps
 // its offset, 12.50 its last digit, and an object its own keys in their order. A
@@ -149,7 +153,7 @@ func (v Value) WithSource(s string) Value {
 }
 
 func (v Value) textPayload() bool {
-	return v.kind == KindVarchar || v.kind == KindJSON || v.kind == KindBigNum
+	return v.kind == KindVarchar || v.kind == KindJSON || v.kind == KindBigNum || v.kind == KindDocument
 }
 
 // Kind is the kind of the value; KindNull for NULL.
@@ -228,7 +232,7 @@ func (v Value) Text() string {
 		return uint128Text(hi, lo)
 	case KindDecimal:
 		return decimalText(v.hi, v.lo, v.scale)
-	case KindVarchar, KindJSON, KindBigNum:
+	case KindVarchar, KindJSON, KindBigNum, KindDocument:
 		return v.text
 	case KindUUID:
 		return uuidText(v.Uint128())

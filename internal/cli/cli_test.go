@@ -197,10 +197,10 @@ func TestExecute_ErrorLineBytes(t *testing.T) {
 	}
 
 	stderr.Reset()
-	execute([]string{"select id->>'x' from stdin"}, strings.NewReader(board), &stdout, &stderr)
+	execute([]string{"select id from stdin where id <> 'a' and id ~ 'x'"}, strings.NewReader(board), &stdout, &stderr)
 	want = `{"error":{"kind":"unsupported-syntax","retryable":false,"exit":2,` +
-		`"message":"quern cannot read a value with ->> in this version: json_extract_string(meta, '$.owner') is another way to write meta->>'owner', and meta.owner reads the key of an object",` +
-		`"position":{"offset":9,"length":3},"hint":"select json_extract_string(id, '$.x') from stdin"}}` + "\n"
+		`"message":"quern cannot match a regular expression with ~ in this version: regexp_matches(a, b) is another way to write a ~ b",` +
+		`"position":{"offset":44,"length":1},"hint":"select id from stdin where id <> 'a' and regexp_matches(id, 'x')"}}` + "\n"
 	if got := stderr.String(); got != want {
 		t.Errorf("stderr = %s want     %s", got, want)
 	}

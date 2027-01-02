@@ -21,7 +21,7 @@ import (
 //	distinct    IS DISTINCT FROM
 //	comparison  = != < <= > >=
 //	membership  IN, LIKE and ILIKE (BetweenInLikeExpression)
-//	quantified  = ANY (OtherOperatorExpression)
+//	quantified  -> and ->>, then = ANY (OtherOperatorExpression)
 //	operand     the sign
 //	primary     a value, a name, a call, parentheses, then .field, [index] and ::type
 //
@@ -422,15 +422,18 @@ func (p *parser) quantifierAhead() bool {
 	return op.kind == tokOp && comparisons[op.text] != 0 && (word.is("any") || word.is("some") || word.is("all")) && !p.goesOn(2)
 }
 
-// quantified reads an operand and the `= any(list)` after it. DuckDB counts
-// that among the operators, which bind tighter than a comparison:
-// `n < 2 = any(flags)` is `n < (2 = any(flags))`.
+// quantified reads an operand, the arrows after it (arrow.go) and the
+// `= any(list)` after them. DuckDB counts both among the operators, which bind
+// tighter than a comparison: `n < 2 = any(flags)` is `n < (2 = any(flags))`.
 //
-// A second one right after it is an error. DuckDB reads `a = any(b) = any(c)`
-// and silently drops the `= any(c)`.
+// A second = ANY right after the first is an error. DuckDB reads
+// `a = any(b) = any(c)` and silently drops the `= any(c)`.
 func (p *parser) quantified() (ast.Expr, error) {
 	start := p.peek().span.Offset
 	x, err := p.operand()
+	if err == nil {
+		x, err = p.arrowTails(start, x)
+	}
 	if err != nil || !p.quantifierAhead() {
 		return x, err
 	}
@@ -550,7 +553,8 @@ func (p *parser) in(start int, x ast.Expr, isNot bool) (ast.Expr, error) {
 }
 
 // between is the error for BETWEEN. Its hint says the same with >= and <=. The
-// value in front of it starts at start and ends at p.end.
+// value in front of it starts at start and ends at p.end. A bound takes the
+// arrows after it, as in DuckDB: `between 'a' and meta->>'k'`.
 func (p *parser) between(start int, isNot bool) error {
 	left := p.sql[start:p.end]
 	at := p.peek().span.Offset
@@ -561,7 +565,7 @@ func (p *parser) between(start int, isNot bool) error {
 	err := cannot(p.since(at), "read BETWEEN", "a >= 1 and a <= 5 is another way to write a between 1 and 5")
 	p.accept("asymmetric")
 	at = p.peek().span.Offset
-	if _, bad := p.operand(); bad != nil {
+	if _, bad := p.quantified(); bad != nil {
 		return p.dateOr(bad, err)
 	}
 	low := p.sql[at:p.end]
@@ -569,7 +573,7 @@ func (p *parser) between(start int, isNot bool) error {
 		return err
 	}
 	at = p.peek().span.Offset
-	if _, bad := p.operand(); bad != nil {
+	if _, bad := p.quantified(); bad != nil {
 		return p.dateOr(bad, err)
 	}
 	high := p.sql[at:p.end]
@@ -640,8 +644,11 @@ func (p *parser) unclosed(open, t token, want string) error {
 	return p.unexpected(t, want)
 }
 
-func (p *parser) operand() (ast.Expr, error) {
-	start := p.peek().span.Offset
+func (p *parser) operand() (ast.Expr, error) { return p.operandFrom(p.peek().span.Offset) }
+
+// operandFrom is operand, where what an operator after it takes as its left side
+// starts at start.
+func (p *parser) operandFrom(start int) (ast.Expr, error) {
 	x, err := p.prefixed(ast.OpNeg, func(t token) bool { return t.isOp("-") }, p.primary)
 	if err != nil {
 		return nil, err
@@ -1411,6 +1418,9 @@ func (p *parser) typeName() (ast.TypeName, error) {
 	}
 	name := strings.Join(strings.Fields(p.sql[to.Span.Offset:to.Span.End()]), " ")
 	unsupported := cannot(to.Span, "convert to "+name, "it converts to "+CastTypes)
+	if strings.EqualFold(name, "json") {
+		unsupported = cannot(to.Span, "convert to "+name, "to_json(value) makes a JSON of a value, and json_extract(text, '$') reads the JSON that a text holds")
+	}
 	// DuckDB ignores the length of a text.
 	if length := strings.IndexByte(name, '('); length > 0 && castTypes[strings.ToLower(name[:length])] == ast.TypeVarchar {
 		unsupported.Hint = p.rewrite(to.Span, name[:length])

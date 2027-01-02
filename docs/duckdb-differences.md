@@ -78,6 +78,7 @@ labels under the table, and a new entry writes its Why too.
 | [D-054](#d-054-date_trunc-gives-the-first-instant-of-the-unit-and-date_diff-counts-those) | `date_trunc` gives the first instant of the unit, which is never after the time, `date_diff` counts those starts, and a date or a time without an offset is the first instant at which the clocks show it or a later time | change | the clocks of the time zone change in the unit or at its start: you cut a time to the hour in the first of two hours that they show alike, or to the day on a day that they start twice; or you compare a time with a date on such a day; or you count the days from a day that starts at 01:00; or you write a time without an offset that the clocks show twice or skip, as `'2026-11-01 01:30'` in `America/New_York`; or the year is before the year 1; or the unit is `'era'` | DuckDB defect: where the clocks change, its start of a unit can come after the time, or differ between two times of one unit, and nothing reports it |
 | [D-055](#d-055-a-parameter-of-a-lambda-with-the-name-of-a-column-is-an-error-before-a-dot) | A parameter of a lambda with the name of a column is an error before a dot | stop | you write `lambda x: x.k`, and the query has a column `x` or reads `from stdin as x` | DuckDB defect: it reads `x.k` as a field of the column in some clauses and of the element in others, so the same lambda gives other values, and nothing says so |
 | [D-056](#d-056-an-aggregate-with-a-lambda-in-it-runs-inside-another-lambda) | An aggregate with a lambda in it runs inside another lambda | add | you write `[sum(len([y for y in tags])) for x in max(tags)]` | DuckDB defect: it stops with an internal error, which follows no rule of SQL. The query has one natural answer |
+| [D-057](#d-057-an-arrow-runs-as-the-list-of-a-lambda) | `->` runs as the list of a lambda or of a list comprehension | add | you write `list_transform(meta->'$.tags[*]', lambda x: x->>'$')` | DuckDB defect: it takes the `->` there for the older form of a lambda and stops, where the same list written with `json_extract` runs. An arrow should mean the same wherever it is written |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -677,6 +678,9 @@ A null inside such a value is NULL, as it is in a column that does not mix types
 JSON value that is not NULL, so `v.o is null` finds the row only as long as no row of the column has another type. A
 whole value is compared as it is: `{"o":null}` and `{}` are two values.
 
+The rule is for the values of the input. A JSON that the query makes, with `->`, `json_extract` or `to_json`, is the
+`JSON` of DuckDB and no such column: [design.md](design.md#the-range-of-sql) says which uses of it quern runs.
+
 A time without an offset is in the time zone of the query when such a value becomes a `timestamptz`, as in a column of
 strings alone. That holds for a cast and for a comparison with a time. DuckDB takes it for UTC, so in `Asia/Tokyo` one
 number in the column moves every such time by nine hours.
@@ -1111,6 +1115,10 @@ quern   [{"id":"b"}]
 - A key that the row does not have gives no row. DuckDB gives one with `null` (change).
 - A `value` that is null is NULL, and a `json_each` of NULL has no row, as in DuckDB. So one `json_each` over the `value`
   of another has no row for a key that is null. DuckDB has one there, without a key (change).
+- A `json_each` of a JSON that the query made, as `json_each(to_json(meta))` or `json_each(meta->'ports')`, has a
+  `value` that is a JSON, as in DuckDB (2027-01-01): what is inside a JSON is a JSON. Its `null` is the `null` of JSON
+  and no NULL. It has a row for each key that the JSON has, which for `to_json` are the keys of the row
+  ([D-031](#d-031-the-json-functions-see-the-keys-of-the-row)).
 - The only columns are `key`, `value` and `type`, so `id` means the `id` of `stdin` (add). The other columns of
   DuckDB, such as `id`, `parent` and `fullkey`, are `unsupported-syntax`, and so is the table as one value, as
   `select j from stdin, json_each(deps) as j`, which has those columns in DuckDB.
@@ -1380,11 +1388,15 @@ quern   error sql-syntax
 ## D-031 The JSON functions see the keys of the row
 
 - Kind: change
-- Date: 2026-12-23
+- Date: 2026-12-23, and 2027-01-01 for `->`, `->>`, `json_extract` and `to_json`
 - Reason: DuckDB makes one type with all the keys out of the objects of a column. A function that looks into the object
   of a row then finds the keys of the other rows too, so `json_keys` gives the same list for every row.
-- It holds for `json_keys`, `json_type`, `json_extract_string` and `$.*` in a path, and for the functions of this kind
-  that quern gets later. A key whose value is `null` is there.
+- It holds for `json_keys`, `json_type`, `json_extract_string`, `json_extract`, `->`, `->>`, `to_json` and `$.*` in a
+  path, and for the functions of this kind that quern gets later. A key whose value is `null` is there.
+- `->` and `json_extract` give NULL for a key that the row does not have, and the `null` of JSON for a key whose
+  value is `null`, so `(meta->'size') is null` tells the two apart. DuckDB gives the `null` of JSON for both.
+  `to_json` writes the keys that the row has, in an object inside a list too, and so a `json_each` of it has a row for
+  each of them.
 - The object may be a row of the input as one value (2027-01-01): `json_keys(stdin)` has the keys that the row has. A
   row of a query in `FROM` has every column of that query.
 - It does not hold outside these functions: `meta.color` is NULL whether the key is `null` or missing, and
@@ -1398,6 +1410,9 @@ quern   [{"id":1,"k":["color"]},{"id":2,"k":["size"]}]
 query   select id, json_type(meta, '$.size') as t from stdin
 DuckDB  [{"id":1,"t":"NULL"},{"id":2,"t":"NULL"}]
 quern   [{"id":1,"t":null},{"id":2,"t":"NULL"}]
+query   select id, to_json(meta) as j, (meta->'size') is null as none from stdin
+DuckDB  [{"id":1,"j":{"color":"red","size":null},"none":false},{"id":2,"j":{"color":null,"size":null},"none":false}]
+quern   [{"id":1,"j":{"color":"red"},"none":true},{"id":2,"j":{"size":null},"none":false}]
 ```
 
 ## D-032 A JSON path without `$` is an error
@@ -1406,14 +1421,18 @@ quern   [{"id":1,"t":null},{"id":2,"t":"NULL"}]
 - Date: 2026-12-23
 - Reason: DuckDB reads `'owner.name'` as one key with a dot in its name, finds none, and gives NULL for every row. It
   does the same with `'.owner.name'`, the form of `jq`.
-- It covers a path in the query that starts with neither `$` nor `/` and has a `.` or a `[` in it. `'owner'` is a key,
-  as in DuckDB, and so is any path from the input. For a key with a dot in its name, write `'$."k.x"'`.
+- It covers a path in the query that starts with neither `$` nor `/` and has a `.` or a `[` in it, in a JSON function
+  and after `->` and `->>` (2027-01-01). `'owner'` is a key, as in DuckDB, and so is any path from the input. For a key
+  with a dot in its name, write `'$."k.x"'`.
 - A call whose document the query makes NULL before any row is read, such as `NULL::VARCHAR` or `lower(NULL)`, is NULL
   as in DuckDB, whatever the path.
 
 ```text
 input   [{"meta":{"owner":{"name":"bo"}}}]
 query   select json_extract_string(meta, 'owner.name') as n from stdin
+DuckDB  [{"n":null}]
+quern   error sql-syntax
+query   select meta->>'owner.name' as n from stdin
 DuckDB  [{"n":null}]
 quern   error sql-syntax
 ```
@@ -2396,4 +2415,31 @@ quern   [{"g":"a","k":[3,3]},{"g":"b","k":[]}]
 query   select g, [n for x in m] as k from (select g, max(tags) as m, sum(len([y for y in tags])) as n from stdin group by g) as t order by g
 DuckDB  [{"g":"a","k":[3,3]},{"g":"b","k":[]}]
 quern   [{"g":"a","k":[3,3]},{"g":"b","k":[]}]
+```
+
+## D-057 An arrow runs as the list of a lambda
+
+- Kind: add
+- Date: 2027-01-01
+- Reason: DuckDB 2.0.1 reads `a -> b` as the older form of a lambda before it reads it as `json_extract(a, b)`. Where
+  the list of `list_transform`, of `list_filter` or of a list comprehension is written with `->`, it takes the arrow
+  for a lambda in the wrong place and stops with a Binder Error. That follows from how it reads the query, and no rule
+  of SQL: the same list written with `json_extract` runs.
+- quern gives what DuckDB gives for the list written with `json_extract`, as in the last example. So `->` means the
+  same wherever it is written.
+- It applies where the whole list is an `->`, also a chain of them and one in parentheses. DuckDB runs the query where
+  the list ends with `->>`, which is no lambda, and where the `->` is inside another call, as
+  `coalesce(meta->'$.tags[*]', …)`. An arrow in the body of the lambda runs in both.
+
+```text
+input   [{"id":1,"meta":{"tags":["a","b"]}},{"id":2,"meta":{"tags":[]}}]
+query   select id, list_transform(meta->'$.tags[*]', lambda x: x->>'$') as k from stdin
+DuckDB  Binder Error: failed to bind function, either: No function matches the given name and argument types: 'list_transform((meta -> '$.tags[*]'), (lambda x: (x ->> '$')))'. You might need to add explicit type casts.
+quern   [{"id":1,"k":["a","b"]},{"id":2,"k":[]}]
+query   select id, [x->>'$' for x in meta->'$.tags[*]'] as k from stdin
+DuckDB  Binder Error: failed to bind function, either: No function matches the given name and argument types: 'list_apply((meta -> '$.tags[*]'), (lambda x: (x ->> '$')))'. You might need to add explicit type casts.
+quern   [{"id":1,"k":["a","b"]},{"id":2,"k":[]}]
+query   select id, list_transform(json_extract(meta, '$.tags[*]'), lambda x: x->>'$') as k from stdin
+DuckDB  [{"id":1,"k":["a","b"]},{"id":2,"k":[]}]
+quern   [{"id":1,"k":["a","b"]},{"id":2,"k":[]}]
 ```
