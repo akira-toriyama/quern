@@ -1,0 +1,9 @@
+[
+  {"id": 1, "wf": "build", "branch": "main", "status": "ok", "ts": "2026-12-01T10:00:00Z", "n": 3, "tags": ["a", "b"]},
+  {"id": 2, "wf": "build", "branch": "main", "status": "fail", "ts": "2026-12-02T10:00:00Z", "n": 5, "tags": []},
+  {"id": 3, "wf": "lint", "branch": "main", "status": "ok", "ts": "2026-12-01T11:00:00Z", "n": null, "tags": ["a"]},
+  {"id": 4, "wf": "lint", "branch": "dev", "status": "ok", "ts": "2026-12-03T09:00:00Z", "n": 5, "tags": null},
+  {"id": 5, "wf": null, "branch": "dev", "status": "fail", "ts": "2026-12-02T09:00:00Z", "n": 1, "tags": ["c"]},
+  {"id": 6, "wf": "build", "branch": "dev", "status": "ok", "ts": "2026-12-02T10:00:00Z", "n": 5, "tags": ["b"]},
+  {"id": 7, "wf": null, "branch": "main", "status": "ok", "ts": null, "n": 2, "tags": ["a"]}
+]
