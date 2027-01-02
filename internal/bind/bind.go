@@ -103,6 +103,13 @@ type Source struct {
 	// Zone is the time zone of the query, as value.Table has it: a literal
 	// without an offset that meets a TIMESTAMPTZ is read in it.
 	Zone *time.Location
+	// Folded returns an expression as DuckDB has it once it has computed the
+	// parts that read no column: each one that has a value is a constant, and
+	// one without a value stays (exec.Folded, in Zone). The binder asks it
+	// where DuckDB decides by what is left of an expression (wanted.go). It
+	// computes such a part as the executor does, so a part has the same value
+	// in both. Bind needs it.
+	Folded func(plan.Expr) plan.Expr
 }
 
 // Bind returns the plan for q over src. Function calls are resolved against
@@ -310,7 +317,7 @@ func withoutFrom(q *ast.Query, src Source, funcs *fn.Table) error {
 // over the one row without columns that DuckDB has there, and such a name stops
 // it as a column that is not found.
 func readsAColumn(q *ast.Query, src Source, funcs *fn.Table) bool {
-	b := &binder{query: q, sql: q.Text, funcs: funcs, src: Source{Zone: src.Zone}, scan: &plan.Scan{}}
+	b := &binder{query: q, sql: q.Text, funcs: funcs, src: Source{Zone: src.Zone, Folded: src.Folded}, scan: &plan.Scan{}}
 	_, err := b.bind(q)
 	return err != nil && kindOf(err) == diag.ColumnNotFound
 }

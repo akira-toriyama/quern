@@ -441,17 +441,9 @@ func subqueries(e plan.Expr) []*plan.Subquery {
 	return out
 }
 
-// folds reports whether every part of e that reads no column has a value.
-func (c compiler) folds(e plan.Expr) bool {
-	if _, ok := e.(*plan.Const); ok {
-		return true
-	}
-	if foldable(e) {
-		_, ok := c.fold(e)
-		return ok
-	}
-	return !slices.ContainsFunc(operands(e), func(x plan.Expr) bool { return !c.folds(x) })
-}
+// folds reports whether every part of e that reads no column has a value, once
+// DuckDB has computed such parts (folded).
+func (c compiler) folds(e plan.Expr) bool { return !withoutValue(c.folded(e)) }
 
 // except returns the numbers from 0 up to n that are not in left, which is in
 // order.

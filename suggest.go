@@ -45,7 +45,7 @@ func (l *loaded) read(input io.Reader, query *ast.Query, opts Options) (*load.In
 	}
 	l.src = bind.Source{
 		Name: Input, Columns: in.Table.Columns, Names: in.Names, Open: in.Open, Zone: opts.Zone,
-		Rows: len(in.Table.Rows), Inner: innerKeys(in.Inner), InnerCut: in.InnerCut,
+		Rows: len(in.Table.Rows), Inner: innerKeys(in.Inner), InnerCut: in.InnerCut, Folded: folding(opts.Zone),
 	}
 	return in, nil
 }

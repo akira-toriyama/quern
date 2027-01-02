@@ -9009,6 +9009,162 @@
     "expect": "same"
   },
   {
+    "name": "a-function-of-constants-that-fails-stays-above-the-list-which-computes-each-item",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 0 or n > 0 or strptime('zz', '%Y') is null order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-function-of-a-function-of-constants-that-fails-stays-above-the-list",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 0 or n > length(strptime('zz', '%Y')::varchar) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "coalesce-of-constants-with-a-value-before-one-that-does-not-convert-goes-below-the-list",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 0 or n > coalesce(1, 'zz'::int) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "coalesce-of-constants-without-a-value-before-one-that-does-not-convert-stays-above-the-list",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 0 or n > coalesce(null, 'zz'::int) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "coalesce-that-reads-a-column-keeps-a-constant-that-does-not-convert-after-a-value",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 0 or n > coalesce(1, n, 'zz'::int) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-function-of-coalesce-of-constants-with-a-value-goes-below-the-list",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 0 or n > length(coalesce('a', strptime('zz', '%Y')::varchar)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-in-list-with-coalesce-of-constants-with-a-value-goes-below-the-list",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 0 or n in (1, coalesce(2, 'zz'::int)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-and-of-constants-whose-first-side-is-false-goes-below-the-list",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 0 or n > 0 or (false and 'zz'::date is null) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-or-with-coalesce-of-constants-with-a-value-is-written-into-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id >= 2 or n = coalesce(1, 'zz'::int)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-or-with-a-function-of-constants-that-has-a-value-is-written-into-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id >= 2 or n = 0 or strptime('2026', '%Y') is null) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-or-with-an-and-of-constants-that-its-first-side-decides-is-written-into-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id >= 2 or n = 0 or (false and 'zz'::date is null)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-or-with-a-function-of-constants-that-fails-is-computed-whole",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id >= 2 or n = 0 or strptime('zz', '%Y') is null) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-comparison-whose-first-operand-is-null-goes-below-the-list-beside-a-constant-that-does-not-convert",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 0 or n > 0 or null::int <> 'zz'::int order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-comparison-whose-second-operand-is-null-stays-above-the-list-with-a-constant-that-does-not-convert",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 0 or n > 0 or 'zz'::int <> null::int order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-comparison-whose-first-operand-is-a-function-of-null-goes-below-the-list",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 0 or n > 0 or length(null::varchar) > 'zz'::int order by id",
+    "expect": "same"
+  },
+  {
+    "name": "the-not-of-an-or-with-a-comparison-whose-first-operand-is-null-is-written-into-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id >= 2 or n = 0 or null::int <> 'zz'::int) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-place-in-a-null-column-before-a-constant-that-does-not-convert-computes-nothing-below-a-sort",
+    "input": [{"id": 1, "nc": null}, {"id": 2, "nc": null}],
+    "sql": "select amt from (select nc, id, 'zz'::date as amt from stdin order by id) where nc.owner <> cast('2026-02-30' as date)::varchar",
+    "expect": "same"
+  },
+  {
+    "name": "a-place-in-a-null-column-after-a-constant-that-does-not-convert-stops-below-a-sort",
+    "input": [{"id": 1, "nc": null}, {"id": 2, "nc": null}],
+    "sql": "select amt from (select nc, id, 'zz'::date as amt from stdin order by id) where cast('2026-02-30' as date)::varchar <> nc.owner",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-or-with-coalesce-of-an-and-whose-first-side-fails-is-computed-whole",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id >= 2 or n = coalesce(('zz'::date is null and false)::int, 0)) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-or-with-coalesce-of-an-and-whose-first-side-fails-as-a-side-is-computed-whole",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id >= 2 or n = 0 or coalesce('zz'::date is null and false, false)) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-or-with-coalesce-of-an-and-after-its-first-value-is-written-into-it",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, marks[1]::int as n from stdin) as a where not (id >= 2 or n = coalesce(null, 0, ('zz'::date is null and false)::int)) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-null-column-before-a-constant-that-does-not-convert-stays-above-the-list",
+    "input": [{"id": 1, "nc": null, "marks": ["7"]}, {"id": 2, "nc": null, "marks": ["x"]}],
+    "sql": "select id from (select id, nc, marks[1]::int as n from stdin) as a where id > 0 or n > 0 or nc <> 'zz'::int order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-null-column-converted-before-a-pattern-that-does-not-convert-stays-above-the-list",
+    "input": [{"id": 1, "nc": null, "marks": ["7"]}, {"id": 2, "nc": null, "marks": ["x"]}],
+    "sql": "select id from (select id, nc, marks[1]::int as n from stdin) as a where id > 0 or n > 0 or nc::varchar like 'zz'::int::varchar order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "the-not-of-an-or-with-a-null-column-before-a-constant-that-does-not-convert-is-computed-whole",
+    "input": [{"id": 1, "nc": null, "marks": ["7"]}, {"id": 2, "nc": null, "marks": ["x"]}],
+    "sql": "select id from (select id, nc, marks[1]::int as n from stdin) as a where not (id >= 2 or n = 0 or nc <> 'zz'::int) order by id",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
     "name": "an-or-with-a-constant-that-does-not-convert-stays-above-the-list-which-computes-each-item",
     "input": "parity/inputs/marks.json",
     "sql": "select id from (select id, marks[1]::int as n from stdin) as a where id > 0 or n > 0 or 'zz'::int is null order by id",
