@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/akira-toriyama/quern/internal/plan"
+	"github.com/akira-toriyama/quern/internal/value"
 )
 
 // This file takes out of the plan of a query that is the table of another one
@@ -27,6 +28,23 @@ import (
 //   - An aggregate that nothing reads any more is not computed
 //     (LOGICAL_AGGREGATE_AND_GROUP_BY). What a query groups by is computed also
 //     where nothing reads it.
+//   - But an aggregate with DISTINCT is computed in two steps, and the first
+//     one, which finds the values of its arguments that differ, stays where
+//     nothing reads the aggregate: its arguments and its FILTER are computed in
+//     every row (MultiStageAggregateRewriter in
+//     src/optimizer/multi_stage_aggregate_rewriter.cpp, which runs before
+//     anything is taken out). Not of min, max, first, last, any_value, bool_and
+//     and bool_or, whose DISTINCT changes nothing and which DuckDB plans
+//     without it (staysDistinct).
+//   - Aggregates of two kinds or more (kinds) read the rows below them from a
+//     table that DuckDB makes of those rows first (LOGICAL_MATERIALIZED_CTE).
+//     Where nothing above reads a column of the aggregates, it takes none of
+//     them out (prune_rhs_outputs). And where no key of GROUP BY and no
+//     aggregate reads a column of those rows, it keeps the first column of them
+//     ("If we have no columns selected just select the first column"): the
+//     first item of the select list of the query that is the table, which is
+//     then computed in every row that comes to that list, as an item that the
+//     query reads (keepsFirst).
 //   - SELECT DISTINCT reads every column of its query (LOGICAL_DISTINCT).
 //   - A WHERE, a HAVING, an ORDER BY and an unnest read what they read, whatever
 //     reads the result.
@@ -49,7 +67,11 @@ import (
 //     row that comes to the list, also where the query around reads its value
 //     in no row. Of such an item that can fail and has no query inside, the
 //     level says so (level.stops), and the query around that takes the list
-//     computes it in each of those rows (join).
+//     computes it in each of those rows (join). A constant that has no value,
+//     as `'zz'::int`, is such an item too (failsAsWritten): DuckDB computes it
+//     in the list for each row, and stops at the first (measured, with
+//     `coalesce(id, n)` over `'zz'::int as n`, which stops, and over no row,
+//     which does not).
 //   - But DuckDB reads an item only in what is left of the place that reads it
 //     once it has taken out each side of an AND or an OR that reads no column
 //     and is TRUE or FALSE, with the other side where that side decides
@@ -86,6 +108,9 @@ func (lv *level) unread(read, listed, sure []bool) {
 	if lv.open || list == nil {
 		return
 	}
+	// kept says that the aggregates of lv that nothing reads kept their
+	// arguments, beside one with DISTINCT (unusedCalls).
+	kept := false
 	if read != nil && !hasDistinct(list.Input) {
 		lv.sure = sure
 		for i, item := range list.Items {
@@ -99,7 +124,7 @@ func (lv *level) unread(read, listed, sure []bool) {
 						lv.lazy = make([]bool, len(list.Items))
 					}
 					lv.lazy[i] = true
-				case !hasSubquery(item.Expr) && canFail(item.Expr) && sure[i]:
+				case !hasSubquery(item.Expr) && lv.b.failsAsWritten(item.Expr) && sure[i]:
 					if lv.stops == nil {
 						lv.stops = make([]bool, len(list.Items))
 					}
@@ -120,7 +145,7 @@ func (lv *level) unread(read, listed, sure []bool) {
 				list.Readers = allOf(list.Readers, inPlace(s, func(c *plan.Column) plan.Expr { return list.Items[c.Index].Expr }))
 			}
 		}
-		unusedCalls(list)
+		kept = unusedCalls(list, lv.b.made, listed)
 	}
 	if lv.table == nil {
 		return
@@ -140,7 +165,215 @@ func (lv *level) unread(read, listed, sure []bool) {
 	}
 	overRows(lv.root, see)
 	inList, whatever := lv.listed(list)
+	if len(used) > 0 && lv.b.keepsFirst(lv.root, kept) {
+		used[0], inList[0], whatever[0] = true, true, true
+	}
 	lv.table.unread(used, inList, whatever)
+}
+
+// keepsFirst reports whether DuckDB 2.0.1 computes the first column of the rows
+// of FROM of the query with the plan root for each of those rows, although the
+// query may not read it: the aggregates of the query are of two kinds or more
+// (kinds), and no key of GROUP BY and no aggregate reads a column as DuckDB has
+// them (made), as `count(distinct o.p), count(*)` and `group by o.p` over a
+// column o that is null in every row. DuckDB then has the rows below the
+// aggregates in a table of their own, from which it takes out what the
+// aggregates do not read, but for one column: the first (RemoveUnusedColumns,
+// LOGICAL_MATERIALIZED_CTE). An aggregate that nothing reads counts as it is
+// left (unusedCalls, which runs first). Where those kept their arguments (kept)
+// although DuckDB may have taken them out, one without a DISTINCT that stays
+// does not count: DuckDB computes the first column there if it took them out,
+// and so does quern.
+//
+// Measured with DuckDB 2.0.1: `select count(distinct o.p), count(*) from (select
+// x::int as k, id, o from stdin) as t` stops at an x that is no number, and with
+// `id, x::int as k` in the list, with `count(id)`, with `group by id` or without
+// the count(*) it does not.
+func (b *binder) keepsFirst(root plan.Node, kept bool) bool {
+	agg := aggregateOf(root)
+	if agg == nil || kinds(agg) < 2 {
+		return false
+	}
+	reads := func(e plan.Expr) bool { return e != nil && readsRow(b.made(e)) }
+	if slices.ContainsFunc(agg.Groups, reads) {
+		return false
+	}
+	for i := range agg.Calls {
+		call := &agg.Calls[i]
+		if kept && !staysDistinct(call) {
+			continue
+		}
+		if slices.ContainsFunc(call.Args, reads) || reads(call.Filter) ||
+			slices.ContainsFunc(call.OrderBy, func(key plan.SortKey) bool { return reads(key.Expr) }) {
+			return false
+		}
+	}
+	return true
+}
+
+// aggregateOf returns the Aggregate in the plan root of a query, or nil if the
+// query does not group.
+func aggregateOf(root plan.Node) *plan.Aggregate {
+	for n := root; ; {
+		switch x := n.(type) {
+		case *plan.Aggregate:
+			return x
+		case *plan.Limit:
+			n = x.Input
+		case *plan.Project:
+			n = x.Input
+		case *plan.Sort:
+			n = x.Input
+		case *plan.DistinctRows:
+			n = x.Input
+		case *plan.Filter:
+			n = x.Input
+		default:
+			return nil
+		}
+	}
+}
+
+// dropsDistinct are the aggregates whose DISTINCT DuckDB 2.0.1 takes away before
+// it plans them, among those that quern has: the result is the same without it
+// (AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT, which
+// DistinctAggregateOptimizer reads). Measured for each aggregate of quern.
+var dropsDistinct = map[string]bool{
+	"min": true, "max": true,
+	"first": true, "last": true, "any_value": true,
+	"bool_and": true, "bool_or": true,
+}
+
+// staysDistinct reports whether call has a DISTINCT that DuckDB 2.0.1 plans: it
+// then finds the values of the arguments that differ in a step of its own,
+// before the aggregate (dropsDistinct has the others).
+func staysDistinct(call *plan.AggCall) bool {
+	return call.Distinct && !dropsDistinct[call.Func.Name]
+}
+
+// kinds returns how many kinds the aggregates of agg are of. DuckDB 2.0.1
+// computes each kind apart, over the same rows, and joins the results
+// (MultiStageAggregateRewriter::TryRewrite): the aggregates without a DISTINCT
+// that stays (staysDistinct) are one kind, and each one with it is a kind of its
+// own.
+//
+// A list with DISTINCT that is sorted by its argument is of two kinds alone:
+// DuckDB sorts the list that the aggregate made, and puts a count(*) beside the
+// aggregate for that (ListRewriteRule in
+// src/optimizer/aggregate_function_rewriter.cpp). `select list(distinct o.p
+// order by o.p) from (select x::int as k, o from stdin) as t` stops at an x that
+// is no number, and without the ORDER BY it does not (measured).
+//
+// DuckDB computes two aggregates with DISTINCT as one kind where they have the
+// same arguments and FILTER as it has them, as count(distinct 1) and
+// sum(distinct 1), and count(distinct o.p) and list(distinct o.p), but not
+// count(distinct o.p) and sum(distinct o.p), whose NULL it converts for sum
+// (measured). kinds does not follow that: with two such aggregates and no other
+// one, over no column, quern computes the first column (keepsFirst) and DuckDB
+// does not. It is the same with a list that DuckDB does not sort so: by a number,
+// as in list(distinct o.p order by 1), or by a key of GROUP BY.
+func kinds(agg *plan.Aggregate) int {
+	distinct, plain := 0, 0
+	for i := range agg.Calls {
+		call := &agg.Calls[i]
+		if !staysDistinct(call) {
+			plain = 1
+			continue
+		}
+		distinct++
+		if call.Func.Name == "list" && call.Sorted {
+			plain = 1
+		}
+	}
+	return distinct + plain
+}
+
+// made returns e as DuckDB 2.0.1 has it where it looks which columns an
+// expression reads (keepsFirst): with a constant for each part that reads no
+// column and has a value (Source.Folded), and with a NULL for each part that its
+// binder or its optimizer makes one of before that, whatever columns the part
+// names (madeNull). So `len(o)`, `upper(o.p)` and `s like o.p` read no column
+// where o is null in every row, and `o`, `o is null` and `concat(o, s)` read
+// one.
+func (b *binder) made(e plan.Expr) plan.Expr {
+	e = b.src.Folded(rebuilt(e, b.made))
+	if madeNull(e) {
+		return null(e.Pos(), e.Type())
+	}
+	return e
+}
+
+// takesNull are the functions of quern that DuckDB 2.0.1 calls also with an
+// argument that is NULL as the query is written (madeNull): it knows the result
+// of no such call before it reads a row. Measured for each function of quern
+// and each of its arguments, with a column that is null in every row and with a
+// NULL that the query writes.
+var takesNull = map[string]bool{
+	"coalesce": true, "concat": true, "concat_ws": true,
+	"string_split": true, "split_part": true,
+	"regexp_matches": true, "regexp_extract": true, "regexp_replace": true,
+	"strptime": true, "try_strptime": true,
+	"list_contains": true, "list_sum": true, "list_min": true, "list_max": true,
+	"array_to_string": true,
+}
+
+// madeNull reports whether DuckDB 2.0.1 makes a NULL of e before it looks which
+// columns the query reads, where the operands of e are as made returns them:
+//
+//   - A call of a function with an argument that is NULL as the query is
+//     written: a NULL that reads no column, or a value of the type "NULL", as a
+//     column that is null in every row (value.Type.NullInDuckDB). DuckDB does
+//     not call the function then (FunctionBinder::BindScalarFunction, for a
+//     function with FunctionNullHandling::DEFAULT_NULL_HANDLING). LIKE is such a
+//     function in DuckDB. Those of takesNull and the ones with a lambda are not.
+//   - Of takesNull: split_part whose first argument that reads no column is a
+//     NULL, regexp_matches with a pattern that is a NULL that reads no column
+//     (RegexOptimizationRule), and list_contains of a list that is NULL as the
+//     query is written, as DuckDB has `x in o`. It calls list_contains(o, x),
+//     which is the same to quern, and quern counts that as a NULL too. DuckDB
+//     writes split_part(s, d, n) as `if(s is not null and d is not null and n is
+//     not null, …, null)`, and of an AND it looks at the first side that reads
+//     no column alone (ConjunctionSimplificationRule): it takes a TRUE out, and
+//     not a FALSE after it. So split_part(s, ',', null) reads s, and
+//     split_part(s, null, 1) and split_part(s, t, null) read no column.
+//   - A comparison with a NULL that reads no column, on either side
+//     (ComparisonSimplificationRule). Source.Folded makes a NULL of the one
+//     whose first operand is it, and leaves the other for the executor, which
+//     computes the first operand (D-038 in docs/duckdb-differences.md).
+func madeNull(e plan.Expr) bool {
+	constant := func(x plan.Expr) bool {
+		c, ok := x.(*plan.Const)
+		return ok && c.Value.IsNull()
+	}
+	written := func(x plan.Expr) bool {
+		if cast, ok := x.(*plan.Cast); ok && cast.Implicit {
+			x = cast.X
+		}
+		t := x.Type()
+		return constant(x) || t.Kind == value.KindNull && t.NullInDuckDB
+	}
+	switch e := e.(type) {
+	case *plan.Compare:
+		return e.Op != plan.Distinct && e.Op != plan.NotDistinct && (constant(e.Left) || constant(e.Right))
+	case *plan.Like:
+		return written(e.X) || written(e.Pattern)
+	case *plan.Call:
+		switch name := e.Func.Name; {
+		case e.Impl.Each != nil:
+			return false
+		case name == "split_part":
+			first := slices.IndexFunc(e.Args, foldable)
+			return first >= 0 && constant(e.Args[first])
+		case name == "regexp_matches":
+			return constant(e.Args[1])
+		case name == "list_contains":
+			return written(e.Args[0])
+		case takesNull[name]:
+			return false
+		}
+		return slices.ContainsFunc(e.Args, written)
+	}
+	return false
 }
 
 // listed says of each column of the query that is the table of lv whether DuckDB
@@ -290,7 +523,7 @@ func withoutList(root plan.Node) plan.Node {
 		for i, item := range out.Items {
 			out.Items[i].Expr = null(item.Expr.Pos(), item.Expr.Type())
 		}
-		unusedCalls(&out)
+		unusedCalls(&out, nil, nil)
 		return &out
 	}
 	return root
@@ -334,16 +567,63 @@ func ownCalls(n plan.Node) plan.Node {
 // above the Aggregate below list reads any more: DuckDB does not compute an
 // aggregate that the query around it leaves out. Such a call then gets a NULL
 // for each argument, in every row.
-func unusedCalls(list *plan.Project) {
-	readers := slices.Clone(list.Also)
-	for _, item := range list.Items {
-		readers = append(readers, item.Expr)
+//
+// A call with a DISTINCT that stays keeps them (staysDistinct): DuckDB finds the
+// values that differ whatever reads the aggregate, and computes the arguments
+// and the FILTER of the call in every row for that.
+//
+// Beside such a call, DuckDB takes the other calls out only where something
+// above reads a column of the Aggregate at all: it computes the two kinds apart
+// (kinds), and takes out of that only what is not read beside something that is
+// (prune_rhs_outputs). Something reads such a column where, in the expressions
+// as DuckDB has them (made),
+//
+//   - an item of the list that DuckDB computes there (listed), an ORDER BY of
+//     the query or another expression that it computes beside the list reads a
+//     key or an aggregate, or
+//   - a HAVING, or a side that a query around asks of the rows, reads an
+//     aggregate. One that reads keys alone goes below the Aggregate
+//     (FilterPushdown::PushdownAggregate), and reads nothing of it then.
+//
+// Where nothing does, each call keeps its arguments, and unusedCalls reports
+// that. DuckDB may still have taken the other calls out there: it reads a key
+// in places where quern has none, as for `o.p` in `select o.p, … group by o.p`
+// over an o that is null in every row, which is a NULL here. So what DuckDB
+// computes of the rows below is then what it computes with those calls or
+// without them (keepsFirst).
+//
+// Measured with DuckDB 2.0.1, over an x that is no number in a row, with the
+// outer query in front of `from (select id as g, count(distinct 1) as a,
+// count(x::int) as c from stdin group by id) as o`: `select 1 as one` stops, and
+// so does `select 1 as one … where g > 0`, whose WHERE goes below the
+// aggregates. `select g`, `select a`, `select 1 as one … where a > 0` and
+// `select 1 as one … order by g` do not. With `(1 = 1 or id > 0) as g`, which
+// is TRUE before DuckDB looks, `select g` stops. Without the count(distinct 1),
+// none of them stops, and neither does one over `max(distinct x::int)`.
+//
+// made is binder.made, and listed says of each item of the list whether DuckDB
+// computes it in the list. Both are nil for a query inside an expression whose
+// value nothing reads. DuckDB takes the other calls out of that one whatever
+// reads it: `exists (select count(distinct e), count(e::int) from unnest(tags)
+// as s(e))` does not stop at an e that is no number, and `exists (select
+// count(distinct e::int) from …)` does (measured).
+func unusedCalls(list *plan.Project, made func(plan.Expr) plan.Expr, listed []bool) (kept bool) {
+	// keyed are the readers in which a key is a column of the Aggregate for
+	// DuckDB, and asking are the ones in which only an aggregate is.
+	keyed := slices.Clone(list.Also)
+	var asking []plan.Expr
+	for i, item := range list.Items {
+		if i < len(listed) && listed[i] {
+			keyed = append(keyed, item.Expr)
+		} else {
+			asking = append(asking, item.Expr)
+		}
 	}
 	// What the queries around ask of a group reads no aggregate that the list
 	// does not read, and it is here so that this holds whatever they ask.
 	asked := func(wanted plan.Expr) {
 		if wanted != nil {
-			readers = append(readers, wanted)
+			asking = append(asking, wanted)
 		}
 	}
 	asked(list.Wanted)
@@ -357,39 +637,58 @@ func unusedCalls(list *plan.Project) {
 			n = x.Input
 		case *plan.Sort:
 			for _, key := range x.Keys {
-				readers = append(readers, key.Expr)
+				keyed = append(keyed, key.Expr)
 			}
 			asked(x.Wanted)
 			n = x.Input
 		case *plan.Filter:
-			readers = append(readers, x.Cond)
+			asking = append(asking, x.Cond)
 			asked(x.Wanted)
 			n = x.Input
 		default:
-			return
+			return false
 		}
 	}
 	used := make([]bool, len(agg.Groups)+len(agg.Calls))
+	// from is the first column of the Aggregate that counts in the reader that
+	// see looks through, and read says that see found one.
+	from, read := 0, false
 	var see func(e plan.Expr) plan.Expr
 	see = func(e plan.Expr) plan.Expr {
 		if col, ok := e.(*plan.Column); ok {
 			if col.Index < len(used) {
 				used[col.Index] = true
+				read = read || col.Index >= from
 			}
 			return e
 		}
 		rebuilt(e, see)
 		return e
 	}
-	for _, e := range readers {
+	for _, e := range slices.Concat(keyed, asking) {
 		see(e)
 	}
+	if made != nil && slices.ContainsFunc(agg.Calls, func(call plan.AggCall) bool { return staysDistinct(&call) }) {
+		was := slices.Clone(used)
+		read = false
+		for _, e := range keyed {
+			see(made(e))
+		}
+		from = len(agg.Groups)
+		for _, e := range asking {
+			see(made(e))
+		}
+		if used = was; !read {
+			return true
+		}
+	}
 	for i := range agg.Calls {
-		if call := &agg.Calls[i]; !used[len(agg.Groups)+i] {
+		if call := &agg.Calls[i]; !used[len(agg.Groups)+i] && !staysDistinct(call) {
 			for j, arg := range call.Args {
 				call.Args[j] = null(arg.Pos(), arg.Type())
 			}
 			call.Filter, call.OrderBy, call.Distinct = nil, nil, false
 		}
 	}
+	return false
 }

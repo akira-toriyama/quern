@@ -342,11 +342,15 @@
 //
 // DuckDB may compute the select list of the inner query for rows or columns that
 // the outer query does not need: beside an unnest of FROM, beside `= any(…)` or a
-// query inside an expression in the outer WHERE, beside an aggregate with
-// DISTINCT, below DISTINCT, where a star of the outer query reads the column, and
-// where the outer WHERE reads the column that the guard is for outside it. A stop
-// of DuckDB alone is D-049 there (D-029 for the last of these, whose WHERE has an
-// AND). planted says whether a case is one in which neither may compute it: the
+// query inside an expression in the outer WHERE, below DISTINCT, where a star of
+// the outer query reads the column, and where the outer WHERE reads the column
+// that the guard is for outside it. A stop of DuckDB alone is D-049 there (D-029
+// for the last of these, whose WHERE has an AND). Beside an aggregate with
+// DISTINCT and another aggregate, over no column, both compute the first column
+// of the inner query, and a case stays one of those below. It does not where the
+// two may differ there (distinctApart): with two aggregates with DISTINCT and no
+// other, or with another form for DuckDB among the keys and the aggregates.
+// planted says whether a case is one in which neither may compute it: the
 // conversion is in one of the four forms, the query has no other conversion that
 // fails, and the input is not nested. In such a case, a stop of either one is "to fix", whatever
 // listedStop says, and the report counts the cases by the form and by which one

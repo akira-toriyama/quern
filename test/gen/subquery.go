@@ -148,28 +148,74 @@ func (c *Case) planted() string {
 // computesInner reports that DuckDB may compute the select list of the query in
 // FROM or of WITH that q reads for rows or columns that q does not need (D-049).
 // It computes it for every row beside an unnest of FROM, beside `= any(…)` or a
-// query inside an expression in the WHERE of q, beside an aggregate with
-// DISTINCT, and below DISTINCT. It computes a column that a star of q reads where
-// it cannot take the WHERE into the query in FROM, as for
-// `date_trunc('quarter', x) = …`. It may compute a side of an AND of the WHERE
-// that reads the column that the guard is for before the guard (D-029).
+// query inside an expression in the WHERE of q, and below DISTINCT. It computes
+// a column that a star of q reads where it cannot take the WHERE into the query
+// in FROM, as for `date_trunc('quarter', x) = …`. It may compute a side of an AND
+// of the WHERE that reads the column that the guard is for before the guard
+// (D-029). And one of the two may compute the first column alone beside an
+// aggregate with DISTINCT (distinctApart).
 func (q *query) computesInner() bool {
 	s := q.source
 	if s == nil {
 		return false
 	}
-	distinct := false
-	outer := func(n *node) bool {
-		distinct = distinct || n.call != nil && n.call.distinct
-		return !distinct
-	}
-	for _, it := range q.items {
-		it.expr.all(outer)
-	}
-	q.having.all(outer)
-	return distinct || len(q.from) > 0 || q.where.asks() || s.read().distinct ||
+	return q.distinctApart() || len(q.from) > 0 || q.where.asks() || s.read().distinct ||
 		s.hidden != "" && q.readsColumn(s.hidden) ||
 		s.watch != "" && !q.where.all(func(n *node) bool { return n.reads != s.watch })
+}
+
+// distinctApart reports that DuckDB and quern may not compute the same columns
+// of the table of q below its aggregates. Both compute the first column of that
+// table for every row where q has an aggregate with a DISTINCT that stays
+// (keepsDistinct) beside another aggregate, and no key of GROUP BY and no
+// aggregate reads a column as DuckDB has them: they stop at the same
+// conversions there, and neither computes the column elsewhere. That is not so
+// in two forms (D-049):
+//
+//   - Two aggregates with a DISTINCT that stays and no other aggregate. DuckDB
+//     computes them as one kind where it has the same arguments and FILTER for
+//     both, and quern as two, so quern alone may compute the column.
+//   - A key, an aggregate, HAVING or ORDER BY in another form for DuckDB
+//     (node.duck). Such a form can be a constant where quern reads a column, as
+//     the word null of D-009 and D-010, so DuckDB alone may compute the column.
+func (q *query) distinctApart() bool {
+	var stays []string
+	other, differs := false, false
+	see := func(n *node) bool {
+		differs = differs || n.duck != ""
+		switch a := n.call; {
+		case a == nil:
+		case a.distinct && keepsDistinct(a.name):
+			if text := n.sql(anyLevel, false); !slices.Contains(stays, text) {
+				stays = append(stays, text)
+			}
+		default:
+			other = true
+		}
+		return true
+	}
+	for _, it := range q.items {
+		it.expr.all(see)
+	}
+	for _, k := range q.group {
+		k.expr.all(see)
+	}
+	q.having.all(see)
+	for _, o := range q.order {
+		o.value.all(see)
+	}
+	return len(stays) > 0 && (differs || len(stays) > 1 && !other)
+}
+
+// keepsDistinct reports that DuckDB 2.0.1 plans the DISTINCT of the aggregate
+// name. It takes the DISTINCT of the others away: their result is the same
+// without it.
+func keepsDistinct(name string) bool {
+	switch name {
+	case "min", "max", "first", "last", "any_value", "bool_and", "bool_or":
+		return false
+	}
+	return true
 }
 
 // inside says where the one conversion that fails in the query is, if it is in a

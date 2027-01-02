@@ -201,6 +201,10 @@ type AggCall struct {
 	// OrderBy is the order in which the rows of a group are given to the
 	// aggregate. Without it, that is the order of the input.
 	OrderBy []SortKey
+	// Sorted says that the call has an ORDER BY as the query wrote it, also one
+	// of numbers alone, which leaves no key in OrderBy: list(distinct 1 order by
+	// 1).
+	Sorted bool
 }
 
 // DistinctRows keeps the first row of each set of rows for which every

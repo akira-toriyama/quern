@@ -2005,9 +2005,9 @@ quern   [{"id":"b","d":93.853715645}]
   top of `having`, or `not b` of `not (a or b)` if `a or b` converts nothing outside the keys, as
   `not (count(*) > 5 or x < '2000-01-01')`: DuckDB writes it as `not a and not b` there.
 - The select list of a query in `from` or of `with`, for rows or columns that the outer query does not need. Beside
-  `= any` or a query inside an expression in the outer `where`, beside an aggregate with `distinct` and beside an unnest
-  of the outer `from`, DuckDB can compute it for every row of that query, also a column that the outer query does not
-  read, as `d` in `select 1 as one from (select tags, cast('zz' as date) as d from stdin) as t where 'm' = any(tags)`.
+  `= any` or a query inside an expression in the outer `where` and beside an unnest of the outer `from`, DuckDB can
+  compute it for every row of that query, also a column that the outer query does not read, as `d` in
+  `select 1 as one from (select tags, cast('zz' as date) as d from stdin) as t where 'm' = any(tags)`.
   Where it cannot take the outer `where` into that query, as for `date_trunc('quarter', x)`, it computes a column that
   the outer query reads also for a row that the outer `where` drops. Whether it does depends on its plan. Beside `= any`
   or a query inside an expression in the outer `where`, and beside an unnest of the outer `from` whose column the outer
@@ -2018,6 +2018,29 @@ quern   [{"id":"b","d":93.853715645}]
   it computes the select list of the query inside for every row, and every column of a query in `from` below it, and
   with `count(id)` it computes neither. quern computes a column only where the outer query reads it, for the rows that
   the outer `where` keeps, and so computes neither in both.
+- The first item of the select list of a query in `from` or of `with`, which the outer query does not read, below
+  aggregates that read no column (2027-01-02). DuckDB computes that item for every row where the outer query has an
+  aggregate with `distinct` beside another aggregate, and no key of `group by` and no aggregate reads a column, as in
+  `select count(distinct o.p), count(*) from (select x::int as k, o from stdin) as t`, where `o` is null in every row.
+  quern does the same there, and both stop at an `x` that is no number. In four more forms only quern computes the
+  item, and only quern stops. One is two aggregates with `distinct` and no other aggregate, which DuckDB computes as
+  one where it has the same arguments and `filter` for both, as for `count(distinct 1), sum(distinct 1)`. One is a
+  `list` with `distinct` that DuckDB does not sort after the aggregate: sorted by a number, as
+  `list(distinct o.p order by 1)`, or by a key of `group by`. One is `list_contains(o, x)` of such a column `o`:
+  DuckDB reads no column for `x in o`, and the column for the call, and the two are the same to quern. The last is an
+  `and` or an `or` with two sides that read no column, where the second of them decides it, as
+  `id > 0 or 1 = 2 or 1 = 1`: DuckDB still reads `id` there. quern does not follow how DuckDB converts each argument
+  to tell these forms apart, and a query whose aggregates read no column has the same rows without the item.
+- The aggregates that nothing reads, of a query in `from` or of `with` that has an aggregate with `distinct`
+  (2027-01-02). DuckDB computes such an aggregate with `distinct` whatever reads it, and quern does the same. It
+  computes the other aggregates of that query only where the query around reads none of its columns, as in
+  `select 1 as one from (select id as g, count(distinct 1) as a, count(x::int) as c from stdin group by id) as o`, and
+  not for `select g from` it. quern follows that, and both stop, or neither does. But DuckDB reads a key in places
+  where quern has no column: a key that is a field of a column that is null in every row, as `o.p` in
+  `select o.p as g, … group by o.p`. Where the query around reads only such a key, quern computes the other
+  aggregates, and DuckDB does not. And where the query around reads nothing of such a query, quern computes the first
+  item of the select list of the query below it as soon as no key and no aggregate with `distinct` reads a column,
+  also where another aggregate reads one, which stops DuckDB from computing it.
 - A column of a query in `from` or of `with` that a conversion computes, where only the outer `where` reads it, in a
   part that can fail too, beside a side of `and` or `or` that reads no column and does not decide the result: TRUE
   beside `and`, or FALSE beside `or`, as `1 = 1` in `where id > 0 or (1 = 1 and n::varchar::int > 0)`. DuckDB takes
@@ -2100,9 +2123,9 @@ input   [{"id":"t1","tags":["web"],"meta":null}]
 query   select 1 as one from (select tags, cast('zz' as date) as d from stdin) as t where 'm' = any(tags)
 DuckDB  Conversion Error: invalid date field format: "zz", expected format is (YYYY-MM-DD)
 quern   []
-query   select avg(distinct v.owner) as a, max(v.owner) as m from (select 'web'::int as n, meta as v from stdin) as t
-DuckDB  Conversion Error: Could not convert string 'web' to INT32
-quern   [{"a":null,"m":null}]
+query   select count(distinct v.owner) as a, count(distinct v.due) as b from (select 'web'::int as n, meta as v from stdin) as t
+DuckDB  [{"a":0,"b":0}]
+quern   error conversion
 query   select count(*) as c from (select id, 'web'::int as n, tags from stdin) as t, unnest(tags) as u(x) where x = 'm'
 DuckDB  Conversion Error: Could not convert string 'web' to INT32
 quern   [{"c":0}]

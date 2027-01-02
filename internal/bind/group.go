@@ -713,7 +713,7 @@ func (b *binder) aggCall(e *ast.Call, f *fn.Func) (*plan.AggCall, error) {
 		return nil, diag.Errorf(diag.TypeMismatch, "string_agg takes one separator for all the rows, and %s has a value for each row: write the separator as a text in quotes, as in string_agg(%s, ', ')",
 			textOf(b.sql, e.Args[1].Pos()), textOf(b.sql, e.Args[0].Pos())).At(e.Args[1].Pos())
 	}
-	call := &plan.AggCall{Span: e.Span, Func: f, Distinct: e.Distinct}
+	call := &plan.AggCall{Span: e.Span, Func: f, Distinct: e.Distinct, Sorted: len(e.OrderBy) > 0}
 	having := g.having
 	g.having = false
 	defer func() { g.having = having }()

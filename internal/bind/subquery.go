@@ -74,7 +74,7 @@ func (b *binder) subquery(e *ast.Subquery) (plan.Expr, error) {
 		for i, item := range list.Items {
 			list.Items[i].Expr = null(item.Expr.Pos(), item.Expr.Type())
 		}
-		unusedCalls(list)
+		unusedCalls(list, nil, nil)
 		return out, nil
 	}
 	if n := len(list.Items); n != 1 {

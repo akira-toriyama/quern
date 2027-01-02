@@ -172,7 +172,8 @@ type level struct {
 	lazy []bool
 	// stops says, for each item of the select list, that DuckDB computes it in the
 	// list, for every row that comes to the list, and can stop there (canFail, of
-	// the item as the query wrote it): a query around reads it in another place
+	// the item as the query wrote it, or a constant in it has no value:
+	// failsAsWritten): a query around reads it in another place
 	// than a side of through, whatever a constant in that place is (sure), and it
 	// has no query inside (unread). The query around that takes the list
 	// computes such an item in each of those rows too (join). It is nil where no
