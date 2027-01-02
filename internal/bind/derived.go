@@ -235,7 +235,7 @@ func bindQuery(q *ast.Query, src Source, funcs *fn.Table, visible []*ast.With) (
 		return top, err
 	}
 	top.want(asked{}, asked{}, nil)
-	top.unread(nil, nil, nil)
+	top.unread(nil, nil, nil, nil)
 	top.join()
 	return top, nil
 }

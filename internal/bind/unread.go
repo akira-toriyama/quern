@@ -103,7 +103,11 @@ import (
 // (bindQuery), as want does, and after it: a side of an outer WHERE says what
 // it asks in the items of the select lists as the queries wrote them, and it
 // reads no item that unread takes away.
-func (lv *level) unread(read, listed, sure []bool) {
+//
+// duck says of each column whether a query around lv reads it in its
+// expressions as DuckDB has them (level.ducked), and nil that all are so read.
+// It is for the aggregates that nothing reads (unusedCalls) alone.
+func (lv *level) unread(read, listed, sure, duck []bool) {
 	list, _ := selectList(lv.root)
 	if lv.open || list == nil {
 		return
@@ -111,6 +115,10 @@ func (lv *level) unread(read, listed, sure []bool) {
 	// kept says that the aggregates of lv that nothing reads kept their
 	// arguments, beside one with DISTINCT (unusedCalls).
 	kept := false
+	if read == nil || hasDistinct(list.Input) {
+		// The result, and SELECT DISTINCT, read every item as it is.
+		duck = nil
+	}
 	if read != nil && !hasDistinct(list.Input) {
 		lv.sure = sure
 		for i, item := range list.Items {
@@ -145,7 +153,7 @@ func (lv *level) unread(read, listed, sure []bool) {
 				list.Readers = allOf(list.Readers, inPlace(s, func(c *plan.Column) plan.Expr { return list.Items[c.Index].Expr }))
 			}
 		}
-		kept = unusedCalls(list, lv.b.made, listed)
+		kept = unusedCalls(list, lv.b.made, listed, duck)
 	}
 	if lv.table == nil {
 		return
@@ -165,10 +173,80 @@ func (lv *level) unread(read, listed, sure []bool) {
 	}
 	overRows(lv.root, see)
 	inList, whatever := lv.listed(list)
+	ducked := lv.ducked(list, duck)
 	if len(used) > 0 && lv.b.keepsFirst(lv.root, kept) {
 		used[0], inList[0], whatever[0] = true, true, true
+		if ducked != nil {
+			ducked[0] = true
+		}
 	}
-	lv.table.unread(used, inList, whatever)
+	lv.table.unread(used, inList, whatever, ducked)
+}
+
+// ducked says of each column of the query that is the table of lv whether lv
+// reads it in what is left of its expressions once DuckDB 2.0.1 has made a
+// constant of each part that it knows before it reads a row (binder.made): as a
+// NULL, as `len(o)` of a column o that is null in every row and `s like null`,
+// or as TRUE or FALSE, as `g = 1 or 1 = 1`. DuckDB reads no column in such a
+// part, and an aggregate that only such a part reads is one that nothing reads
+// (unusedCalls). duck says that of each item of the select list of lv, for the
+// query around lv, and nil that it reads every item so.
+//
+// made makes a constant of at least what DuckDB does, so a column that it says
+// is read is one that DuckDB reads. Measured with DuckDB 2.0.1, over an x that is
+// no number in a row, in front of `from (select id as g, s as h, count(distinct
+// 1) as a, count(x::int) as c from stdin group by id, s) as o`: `select g = 1 or
+// 1 = 1 as v`, `select h like null as v`, `select 1 as one … where a > 0 or 1 =
+// 1` and `select 1 as one … order by g = 1 or 1 = 1` stop, as `select 1 as one`
+// does, and `select g` does not. So do `select len(g2) as v` and `select g2 like
+// 'a' as v` over `nc as g2 … group by nc`, where nc is null in every row.
+//
+// It is nil, for every column, where no query below lv has an aggregate with a
+// DISTINCT that stays (staysDistinct): only unusedCalls of such a query reads
+// it, and made folds each operand again, which takes long over a long run of
+// AND (TestBind_LongChainOfConditionsOverAQueryInFrom).
+func (lv *level) ducked(list *plan.Project, duck []bool) []bool {
+	if !lv.distinctBelow() {
+		return nil
+	}
+	out := make([]bool, len(lv.b.scan.Cols))
+	// unasked are the items that the query around does not read so.
+	unasked := map[plan.Expr]bool{}
+	for i, item := range list.Items {
+		if i < len(duck) && !duck[i] {
+			unasked[item.Expr] = true
+		}
+	}
+	var see func(e plan.Expr) plan.Expr
+	see = func(e plan.Expr) plan.Expr {
+		if col, ok := e.(*plan.Column); ok {
+			if col.Index < len(out) {
+				out[col.Index] = true
+			}
+			return e
+		}
+		rebuilt(e, see)
+		return e
+	}
+	overRows(lv.root, func(e plan.Expr) plan.Expr {
+		if !unasked[e] {
+			see(lv.b.made(e))
+		}
+		return e
+	})
+	return out
+}
+
+// distinctBelow reports whether a query that lv reads through FROM or WITH, or
+// one that such a query reads so, has an aggregate with a DISTINCT that stays
+// (staysDistinct).
+func (lv *level) distinctBelow() bool {
+	for t := lv.table; t != nil; t = t.table {
+		if agg := aggregateOf(t.root); agg != nil && slices.ContainsFunc(agg.Calls, func(call plan.AggCall) bool { return staysDistinct(&call) }) {
+			return true
+		}
+	}
+	return false
 }
 
 // keepsFirst reports whether DuckDB 2.0.1 computes the first column of the rows
@@ -325,7 +403,9 @@ var takesNull = map[string]bool{
 //     column that is null in every row (value.Type.NullInDuckDB). DuckDB does
 //     not call the function then (FunctionBinder::BindScalarFunction, for a
 //     function with FunctionNullHandling::DEFAULT_NULL_HANDLING). LIKE is such a
-//     function in DuckDB. Those of takesNull and the ones with a lambda are not.
+//     function in DuckDB, with its ESCAPE as an argument too: `s like 'a' escape
+//     o` reads no column (measured). Those of takesNull and the ones with a
+//     lambda are not.
 //   - Of takesNull: split_part whose first argument that reads no column is a
 //     NULL, regexp_matches with a pattern that is a NULL that reads no column
 //     (RegexOptimizationRule), and list_contains of a list that is NULL as the
@@ -356,7 +436,7 @@ func madeNull(e plan.Expr) bool {
 	case *plan.Compare:
 		return e.Op != plan.Distinct && e.Op != plan.NotDistinct && (constant(e.Left) || constant(e.Right))
 	case *plan.Like:
-		return written(e.X) || written(e.Pattern)
+		return written(e.X) || written(e.Pattern) || e.Escape != nil && written(e.Escape)
 	case *plan.Call:
 		switch name := e.Func.Name; {
 		case e.Impl.Each != nil:
@@ -523,7 +603,7 @@ func withoutList(root plan.Node) plan.Node {
 		for i, item := range out.Items {
 			out.Items[i].Expr = null(item.Expr.Pos(), item.Expr.Type())
 		}
-		unusedCalls(&out, nil, nil)
+		unusedCalls(&out, nil, nil, nil)
 		return &out
 	}
 	return root
@@ -601,18 +681,29 @@ func ownCalls(n plan.Node) plan.Node {
 // is TRUE before DuckDB looks, `select g` stops. Without the count(distinct 1),
 // none of them stops, and neither does one over `max(distinct x::int)`.
 //
+// An item of the list is such a reader only where the query around reads it as
+// DuckDB has its own expressions (duck): not where it reads it only in a part of
+// which DuckDB makes a constant, as `g = 1 or 1 = 1` or `len(g)` of a key g that
+// is null in every row (level.ducked).
+//
 // made is binder.made, and listed says of each item of the list whether DuckDB
 // computes it in the list. Both are nil for a query inside an expression whose
 // value nothing reads. DuckDB takes the other calls out of that one whatever
 // reads it: `exists (select count(distinct e), count(e::int) from unnest(tags)
 // as s(e))` does not stop at an e that is no number, and `exists (select
-// count(distinct e::int) from …)` does (measured).
-func unusedCalls(list *plan.Project, made func(plan.Expr) plan.Expr, listed []bool) (kept bool) {
+// count(distinct e::int) from …)` does (measured). duck says of each item
+// whether the query around reads it so, and nil that it reads every item so.
+func unusedCalls(list *plan.Project, made func(plan.Expr) plan.Expr, listed, duck []bool) (kept bool) {
 	// keyed are the readers in which a key is a column of the Aggregate for
-	// DuckDB, and asking are the ones in which only an aggregate is.
+	// DuckDB, and asking are the ones in which only an aggregate is. unasked
+	// are the items that the query around does not read as DuckDB has them.
 	keyed := slices.Clone(list.Also)
 	var asking []plan.Expr
+	unasked := map[plan.Expr]bool{}
 	for i, item := range list.Items {
+		if i < len(duck) && !duck[i] {
+			unasked[item.Expr] = true
+		}
 		if i < len(listed) && listed[i] {
 			keyed = append(keyed, item.Expr)
 		} else {
@@ -672,11 +763,15 @@ func unusedCalls(list *plan.Project, made func(plan.Expr) plan.Expr, listed []bo
 		was := slices.Clone(used)
 		read = false
 		for _, e := range keyed {
-			see(made(e))
+			if !unasked[e] {
+				see(made(e))
+			}
 		}
 		from = len(agg.Groups)
 		for _, e := range asking {
-			see(made(e))
+			if !unasked[e] {
+				see(made(e))
+			}
 		}
 		if used = was; !read {
 			return true

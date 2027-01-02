@@ -2064,12 +2064,17 @@ quern   [{"id":"b","d":93.853715645}]
   (2027-01-02). DuckDB computes such an aggregate with `distinct` whatever reads it, and quern does the same. It
   computes the other aggregates of that query only where the query around reads none of its columns, as in
   `select 1 as one from (select id as g, count(distinct 1) as a, count(x::int) as c from stdin group by id) as o`, and
-  not for `select g from` it. quern follows that, and both stop, or neither does. But DuckDB reads a key in places
-  where quern has no column: a key that is a field of a column that is null in every row, as `o.p` in
-  `select o.p as g, … group by o.p`. Where the query around reads only such a key, quern computes the other
-  aggregates, and DuckDB does not. And where the query around reads nothing of such a query, quern computes the first
-  item of the select list of the query below it as soon as no key and no aggregate with `distinct` reads a column,
-  also where another aggregate reads one, which stops DuckDB from computing it.
+  not for `select g from` it. A column that the query around reads only in a part of which DuckDB makes a constant
+  before it reads a row is no column that it reads: `g = 1 or 1 = 1`, `left(g, null)`, or `len(g)` of a key `g` that
+  is null in every row, also through another query around it. quern follows that, and both stop, or neither does.
+  But DuckDB reads a key in places where quern has no column: a key that is a field of a column that is null in every
+  row, as `o.p` in `select o.p as g, … group by o.p`. Where the query around reads only such a key, quern computes the
+  other aggregates, and DuckDB does not. So it is where the query around reads the columns only in
+  `list_contains(g, x)` of a key of nulls, or in an `and` or an `or` whose second side that reads no column decides
+  it, as `g = 1 or 1 = 2 or 1 = 1`: two of the forms of the item above. And where the query around reads nothing of
+  such a query, quern computes the first item of the select list of the query below it as soon as no key and no
+  aggregate with `distinct` reads a column, also where another aggregate reads one, which stops DuckDB from computing
+  it.
 - A column of a query in `from` or of `with` that a conversion computes, where only the outer `where` reads it, in a
   part that can fail too, beside a side of `and` or `or` that reads no column and does not decide the result: TRUE
   beside `and`, or FALSE beside `or`, as `1 = 1` in `where id > 0 or (1 = 1 and n::varchar::int > 0)`. DuckDB takes

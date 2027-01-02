@@ -12045,5 +12045,184 @@
     ],
     "sql": "select count(distinct 1) as a, count(split_part(kind, ',', null)) as c from (select v::int as n, kind from stdin) as t",
     "expect": "same"
+  },
+  {
+    "name": "the-first-column-is-computed-where-an-aggregate-reads-a-column-only-in-like-with-a-column-of-nulls-as-the-escape",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select count(distinct 1) as a, count(kind like 'p%' escape gone) as c from (select v::int as n, id, kind, gone from stdin) as t",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-computed-beside-one-with-distinct-where-the-outer-query-reads-a-key-only-beside-a-side-of-or-that-is-true",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select g = 1 or 1 = 1 as r from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id) as o",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-computed-beside-one-with-distinct-where-the-outer-query-reads-a-key-only-in-a-call-with-a-null",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select left(k, null) as r from (select kind as k, count(distinct 1) as a, count(v::int) as c from stdin group by kind) as o",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-computed-beside-one-with-distinct-where-the-outer-where-reads-an-aggregate-only-beside-a-side-of-or-that-is-true",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select 1 as one from (select id as g, count(distinct 1) as a, count(v::int) as c from stdin group by id) as o where a > 0 or 1 = 1",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-computed-beside-one-with-distinct-where-a-query-around-reads-a-key-of-nulls-only-in-a-call-through-a-query-that-selects-it",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select len(w) as l from (select g as w from (select gone as g, count(distinct 1) as a, count(v::int) as c from stdin group by gone) as o) as p",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "an-aggregate-that-nothing-reads-is-not-computed-beside-one-with-distinct-where-a-query-around-reads-a-key-of-nulls-through-a-query-that-selects-it",
+    "input": [
+      {
+        "id": 1,
+        "v": "8080",
+        "kind": "port",
+        "gone": null,
+        "tags": [
+          "a"
+        ],
+        "marks": [
+          "7"
+        ]
+      },
+      {
+        "id": 2,
+        "v": "web",
+        "kind": "host",
+        "gone": null,
+        "tags": [],
+        "marks": [
+          "x"
+        ]
+      }
+    ],
+    "sql": "select w from (select g as w from (select gone as g, count(distinct 1) as a, count(v::int) as c from stdin group by gone) as o) as p",
+    "expect": "same"
   }
 ]
