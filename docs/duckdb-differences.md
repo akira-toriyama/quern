@@ -70,7 +70,7 @@ labels under the table, and a new entry writes its Why too.
 | [D-046](#d-046-a-column-name-in-single-quotes-is-an-error) | A column name in single quotes is an error in a condition | stop | you write `'lane' = 'ready'` | CLI and agents: single quotes make a text, so `'lane' = 'ready'` keeps no row or every row, whatever the column holds |
 | [D-047](#d-047-a-date-is-not-looked-for-among-values-that-mix-types) | A date or a time is not looked for among values that mix types | stop | you write `due = any(marks)`, and `marks` holds `["2026-12-16",1]` | JSON input: DuckDB compares the JSON texts here, and finds a date only where the input writes it as DuckDB prints it. `= any` and `list_contains` disagree too |
 | [D-048](#d-048-a-_-between-digits-never-counts-as-a-digit) | A `_` between the digits of a number never counts as a digit | change, add | a text such as `'123456789012345678901_2'` or `'93.85371564_5'` becomes a `DOUBLE` | DuckDB defect: a `_` after the twentieth digit counts as one more digit, so the number is ten times too large, and one after the eighth digit of the fraction is an error |
-| [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb) | A conversion that DuckDB computes ahead stops only DuckDB, and one after `offset` only quern | add, stop | a conversion fails in an item written twice, beside a run of `or` with two sides that read no column, in a long list after `in` or one inside an aggregate, beside a list after `in` of five constants, in `= any`, in a query inside an expression beside `1 = 1 or` or before another one in the select list of a query in `from`, in a `where` beside an unnest or a `having` beside a `group by` of one, in a query in `from` or `with` whose rows or columns the outer query does not need, or near the rows that a `limit` of 8192 or more keeps | Not copied: where DuckDB computes ahead depends on its plan. quern computes a part only where the result needs it, and gives the rows that `try_cast` gives |
+| [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb) | A conversion that DuckDB computes ahead stops only DuckDB, and one after `offset` only quern | add, stop | a conversion fails in an item or a `coalesce` default written twice, beside a run of `or` with two sides that read no column, in a long list after `in` or one inside an aggregate, beside a list after `in` of five constants, in `= any`, in a query inside an expression beside `1 = 1 or` or before another one in the select list of a query in `from`, in a `where` beside an unnest or a `having` beside a `group by` of one, in a query in `from` or `with` whose rows or columns the outer query does not need, or near the rows that a `limit` of 8192 or more keeps | Not copied: where DuckDB computes ahead depends on its plan. quern computes a part only where the result needs it, and gives the rows that `try_cast` gives |
 | [D-050](#d-050-sum-and-avg-of-a-constant-double-can-differ-in-the-last-digits) | `sum` and `avg` of a constant `DOUBLE` can differ in the last digits | change | you sum a value that reads no column, such as `0.3::double`, with `group by` over at least 128 rows, `left join unnest(…)` or a query in `from`, or over more than 2,048 rows | Not copied: the blocks of DuckDB there depend on its plan, its hash tables or its threads, and with another number of threads DuckDB itself answers otherwise |
 | [D-051](#d-051--any-runs-in-a-lambda) | `= any` runs in a lambda | add | you write `lambda x: x = any(tags)` or `[s for s in steps if 'web' = any(s.tags)]` | CLI and agents: `x in tags` and `list_contains` run in a lambda, and `= any` asks the same. A condition should not stop for the way in which it is written |
 | [D-052](#d-052-a-field-of-the-element-of-a-lambda-can-be-read-in-having) | A field of the element of a lambda can be read in `HAVING` | add | you write `having len(list_filter(labels, lambda x: x.n > 1)) > 0` | DuckDB defect: it reads the field of the element in every other clause, and in `HAVING` a column, where it stops. The same lambda should mean the same in every clause |
@@ -1971,7 +1971,7 @@ quern   [{"id":"b","d":93.853715645}]
   expression beside a side that reads no column and for a query inside the select list of a query in `from` or `with`
   beside a side of `having` that reads only the keys, and 2026-12-31 for such a query inside before another one, or in
   a query of which the queries around it read no column. The form beside a side of the outer `where` that reads no
-  column and decides nothing is of 2027-01-01
+  column and decides nothing is of 2027-01-01, and a default of `coalesce` written twice of 2027-01-02
 - Reason: in a few forms, DuckDB computes a part of the query for more rows or more elements than the result needs, and
   stops if a conversion fails there. In these forms quern computes a part only where the result needs it, and gives the
   result that DuckDB gives with `try_cast`. Where both give a result, it has the same rows. With an `offset` it is the
@@ -1982,6 +1982,21 @@ quern   [{"id":"b","d":93.853715645}]
   `nc = x::date as r, nc < x::date as q`, where `nc` is null in every row, also where an item reads the other by its
   alias, as `nc = x::date as r, not r as q`. DuckDB computes it once for every row, before the rest. If the two items
   are the same, as `r as q`, it does not.
+- A default of `coalesce` that does not convert to the type of the value, as `'-'` for a number, a date or a boolean,
+  written twice for one type in the select list, in `order by`, or in the keys and arguments of aggregates: in one
+  `coalesce`, as `coalesce(n, '-', '-')`, in one inside another, as `coalesce(coalesce(n, '-'), '-')` or
+  `coalesce(coalesce(coalesce(n, '-'), 'x'), 'x')`, or in two items, as `coalesce(n, '-') as a, coalesce(m, '-') as b`
+  or `min(coalesce(n, '-')) as lo, max(coalesce(m, '-')) as hi`, where `n` and `m` are whole numbers. DuckDB gives the
+  default the type of the value with a conversion, which cannot become a constant, because it fails. So the query has
+  that conversion twice, and DuckDB computes it for every row before the rest, as above, also on a day when no row is
+  NULL and `coalesce` needs no default. With `set disabled_optimizers = 'common_subexpressions'` it gives the result of
+  quern. A default written once, as in `coalesce(coalesce(n, '-'), 'x')`, `coalesce(n, '-', 'x')`, or
+  `coalesce(n, '-')` beside `coalesce(f, '-')` of a `DOUBLE`, DuckDB converts only for a row that is NULL, as quern
+  does for every default. So for a number or a boolean both stop on a day with a NULL, and on a day without, quern
+  gives the values of the column. For a date or a time quern answers on both days, because the `coalesce` is a text
+  there ([D-022](#d-022-coalesce-of-a-date-and-a-text-is-a-text)). Neither stops on a day without a NULL where the same
+  `coalesce` is written twice, as `coalesce(n, '-') as a, coalesce(n, '-') as b`, or where the two defaults are in
+  `where` or in a lambda, or where one is in `count(distinct …)` and the other in another aggregate.
 - A run of `or` with two sides that read no column and are TRUE or FALSE, as in
   `1 = 2 or 1 = 2 or id in ('r1', x::date::varchar)`, and such a run of `and` below `not`. DuckDB takes only one of them
   out, so the list after `in` is no first side, and DuckDB computes every element of it. quern takes both out, and
@@ -2080,6 +2095,23 @@ quern   [{"c":null}]
 query   select count(*) as c from stdin group by nc in (x::date::varchar, 'a')
 DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column x
 quern   [{"c":2}]
+
+input   [{"id":"a","n":9,"m":1,"due":"2026-12-16"},{"id":"b","n":10,"m":2,"due":"2026-12-18"}]
+query   select id, coalesce(coalesce(n, '-'), '-') as c from stdin
+DuckDB  Conversion Error: Could not convert string '-' to INT64
+quern   [{"id":"a","c":9},{"id":"b","c":10}]
+query   select id, coalesce(n, '-') as a, coalesce(m, '-') as b from stdin
+DuckDB  Conversion Error: Could not convert string '-' to INT64
+quern   [{"id":"a","a":9,"b":1},{"id":"b","a":10,"b":2}]
+query   select min(coalesce(n, '-')) as lo, max(coalesce(m, '-')) as hi from stdin
+DuckDB  Conversion Error: Could not convert string '-' to INT64
+quern   [{"lo":9,"hi":2}]
+query   select id, coalesce(coalesce(due, '-'), '-') as c from stdin
+DuckDB  Conversion Error: invalid date field format: "-", expected format is (YYYY-MM-DD)
+quern   [{"id":"a","c":"2026-12-16"},{"id":"b","c":"2026-12-18"}]
+query   select id, coalesce(coalesce(n, '-'), 'x') as c from stdin
+DuckDB  [{"id":"a","c":9},{"id":"b","c":10}]
+quern   [{"id":"a","c":9},{"id":"b","c":10}]
 
 input   [{"id":"r1","x":"no","due":[1]},{"id":"r2","x":"2026-01-08","due":[]}]
 query   select id from stdin where 1 = 1 or exists (select 1 from unnest(due) as f where x::date > '2026-01-01')
