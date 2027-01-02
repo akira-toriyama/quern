@@ -20,7 +20,8 @@ type Replacement struct {
 	// Call is Use with the arguments of a call of Name: $1 is the first of them,
 	// and $* is all of them as they are written. It is "" where the arguments of
 	// Name are not known, and where Use gives another result than Name gives in
-	// DuckDB. The binder makes the hint of it.
+	// DuckDB. The binder makes the hint of it, for a call with as many arguments
+	// as Call has.
 	Call string
 	// But says how the result of Use differs from that of Name, after "which". It
 	// is "" where the two are the same.
@@ -34,6 +35,14 @@ var replacements = byName(
 	// The first value that is not NULL.
 	renamed("ifnull", "coalesce(value, other)", true),
 	renamed("nvl", "coalesce(value, other)", false),
+
+	// A test for NULL. DuckDB 2.0.1 has ISNULL and NOTNULL only after a value, as
+	// in `n isnull`, and no function of either name. Other dialects call
+	// isnull(value) the test, and isnull(value, other) the coalesce. The test is
+	// in parentheses, because the call can stand where a comparison binds closer
+	// than IS: false = isnull(n).
+	Replacement{Name: "isnull", Use: "value is null, and coalesce(value, other) for other in place of a NULL", Call: "($1 is null)"},
+	Replacement{Name: "notnull", Use: "value is not null", Call: "($1 is not null)"},
 
 	// Texts, under the other names that DuckDB has for a function.
 	renamed("char_length", "length(text)", true),

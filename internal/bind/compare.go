@@ -214,7 +214,7 @@ func (b *binder) incomparable(c comparison, by, bad side, common value.Type) err
 	case byType.Kind == value.KindStruct && badType.Kind != value.KindStruct:
 		e = diag.Errorf(diag.TypeMismatch, "%s is an object, and %s is not: compare a field of the object", byText, badText)
 		if len(byType.Fields) > 0 {
-			e.Message += ", such as " + byText + "." + byType.Fields[0].Name
+			e.Message += ", such as " + byText + "." + afterDot(byType.Fields[0].Name)
 		} else {
 			e.Message += ". " + capital(noKeys(byText))
 		}
@@ -292,7 +292,7 @@ func (b *binder) apart(c comparison) string {
 			return ". len(" + b.text(one) + ") counts the elements of the list, and list_contains(" + b.text(one) + ", value) looks for one"
 		case one.x.Type().Kind == value.KindStruct && other.x.Type().Kind != value.KindStruct:
 			if fields := one.x.Type().Fields; len(fields) > 0 {
-				return ". Compare a field of the object, such as " + b.text(one) + "." + written(fields[0].Name)
+				return ". Compare a field of the object, such as " + b.text(one) + "." + afterDot(fields[0].Name)
 			}
 			return ". Compare a field of the object. " + capital(noKeys(b.text(one)))
 		}
@@ -817,7 +817,7 @@ func (b *binder) notText(x ast.Expr, t value.Type, is string) string {
 	case t.Kind == value.KindList:
 		return ": list_contains(" + text + ", value) looks for an element of the list"
 	case t.Kind == value.KindStruct && len(t.Fields) > 0:
-		return ": compare a field of the object, such as " + text + "." + written(t.Fields[0].Name)
+		return ": compare a field of the object, such as " + text + "." + afterDot(t.Fields[0].Name)
 	case t.NoKeys():
 		return ": " + noKeys(text)
 	}

@@ -102,6 +102,18 @@ func TestBind(t *testing.T) {
 		{"a text and a number", "coalesce", []Operand{column(value.VarcharType), whole(5)}, "coalesce cannot mix VARCHAR and INTEGER: convert one of them, for example with ::varchar"},
 		{"no argument", "coalesce", nil, "coalesce needs an argument: write coalesce(value, default)"},
 
+		// No cast makes a text of an object or a list, so the way out is a JSON of
+		// each (the binder writes the hint).
+		{"an object and a number", "coalesce", []Operand{column(one), whole(1)}, "coalesce cannot mix STRUCT(k BIGINT) and INTEGER: an object mixes only with another object. to_json makes a JSON of any value, and a JSON mixes with another one"},
+		{"a text and an object", "coalesce", []Operand{column(value.VarcharType), column(one)}, "coalesce cannot mix VARCHAR and STRUCT(k BIGINT): an object mixes only with another object. to_json makes a JSON of any value, and a JSON mixes with another one"},
+		{"an object and a list", "coalesce", []Operand{column(one), column(texts)}, "coalesce cannot mix STRUCT(k BIGINT) and VARCHAR[]: an object mixes only with another object. to_json makes a JSON of any value, and a JSON mixes with another one"},
+		{"a list and a text", "coalesce", []Operand{column(texts), column(value.VarcharType)}, "coalesce cannot mix VARCHAR[] and VARCHAR: a list mixes only with another list. to_json makes a JSON of any value, and a JSON mixes with another one"},
+		{"an object without a key and a number", "coalesce", []Operand{column(value.StructOf()), whole(1)}, "coalesce cannot mix STRUCT() and INTEGER: an object mixes only with another object. to_json makes a JSON of any value, and a JSON mixes with another one"},
+		{"two objects whose keys do not mix", "coalesce", []Operand{column(one), column(value.StructOf(value.Field{Name: "k", Type: value.VarcharType}))}, "coalesce cannot mix STRUCT(k BIGINT) and STRUCT(k VARCHAR): two objects mix only where each key of both holds values that mix. to_json makes a JSON of any value, and a JSON mixes with another one"},
+		{"two objects of other keys", "coalesce", []Operand{column(one), column(value.StructOf(value.Field{Name: "j", Type: value.VarcharType}))}, "STRUCT(k BIGINT, j VARCHAR), STRUCT(k BIGINT, j VARCHAR) -> STRUCT(k BIGINT, j VARCHAR)"},
+		{"two lists whose elements do not mix", "coalesce", []Operand{column(value.ListOf(value.BigIntType)), column(texts)}, "coalesce cannot mix BIGINT[] and VARCHAR[]: two lists mix only where their elements do. to_json makes a JSON of any value, and a JSON mixes with another one"},
+		{"two JSONs that to_json made", "coalesce", []Operand{computed(value.DocumentType), computed(value.DocumentType)}, "JSON, JSON -> JSON"},
+
 		// D-022: a date of the input beside a text that is no date.
 		{"a date and a date in quotes", "coalesce", []Operand{column(value.DateType), text("2026-12-16")}, "DATE, DATE -> DATE"},
 		{"a date and a text", "coalesce", []Operand{column(value.DateType), text("-")}, "VARCHAR, VARCHAR -> VARCHAR, as written"},

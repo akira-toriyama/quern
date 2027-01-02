@@ -80,12 +80,13 @@ func (b *binder) starColumn(name ast.Ident) (*plan.Column, error) {
 	case col == nil:
 		return nil, b.unknownParent([]ast.Ident{name})
 	case col.Typ.Kind == value.KindJSON:
-		return nil, cannot(name.Span, "list the keys of "+col.Name+" with .*, because it is not an object in every row,", "write the keys one by one, as in "+written(col.Name)+".id")
+		return nil, cannot(name.Span, "list the keys of "+written(col.Name)+" with .*, because it is not an object in every row,", "write the keys one by one, as in "+written(col.Name)+".id")
 	case col.Typ.Kind != value.KindStruct && !b.src.Open:
-		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and only an object has fields that .* can list: write %s by itself", col.Name, a(col.Typ), written(col.Name)).At(name.Span)
+		return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and only an object has fields that .* can list: write %s by itself", written(col.Name), a(col.Typ), written(col.Name)).At(name.Span)
 	case col.Typ.NoKeys() && !b.src.Open:
 		// DuckDB stops too: it has the column as a JSON (D-009).
-		return nil, diag.Errorf(diag.TypeMismatch, "%s.* is a column for each key of %s, and %s: write %s by itself", col.Name, col.Name, noKeys(col.Name), written(col.Name)).At(name.Span)
+		text := written(col.Name)
+		return nil, diag.Errorf(diag.TypeMismatch, "%s.* is a column for each key of %s, and %s: write %s by itself", text, text, noKeys(text), text).At(name.Span)
 	}
 	return col, nil
 }
@@ -117,7 +118,7 @@ func (b *binder) exclude(s *ast.Star, names []string, lists []*listTable, parent
 		case len(path) == 1:
 		case parent != nil:
 			// DuckDB drops the names in front of a field without a look at them.
-			return nil, nil, cannot(ref.Span, "read a dotted name in the EXCLUDE of "+parent.Name+".*", "write the last name alone").
+			return nil, nil, cannot(ref.Span, "read a dotted name in the EXCLUDE of "+written(parent.Name)+".*", "write the last name alone").
 				WithHint(rewrite(b.sql, ref.Span, textOf(b.sql, name.Span)))
 		case n > 0 && len(path) == n+2:
 			return nil, nil, schemaInFront(b.sql, path[0].Span, path[n])

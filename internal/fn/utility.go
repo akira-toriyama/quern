@@ -81,6 +81,9 @@ func mixArgs(args []Operand) (value.Type, error) {
 				// stops at a text that holds none.
 				return value.Type{}, diag.Errorf(diag.UnsupportedSyntax, "quern cannot mix %s and %s in coalesce in this version: DuckDB reads the other value as a JSON there, and stops at a text that holds none. ->> reads a value of a JSON as a text, and to_json makes a JSON of any value", describe(common), describe(a.Type))
 			}
+			if why := unmixedNested(common, a.Type); why != "" {
+				return value.Type{}, diag.Errorf(diag.TypeMismatch, "coalesce cannot mix %s and %s: %s. to_json makes a JSON of any value, and a JSON mixes with another one", describe(common), describe(a.Type), why)
+			}
 			return value.Type{}, diag.Errorf(diag.TypeMismatch, "coalesce cannot mix %s and %s: convert one of them, for example with ::varchar", describe(common), describe(a.Type))
 		}
 		common = mixed
@@ -89,6 +92,25 @@ func mixArgs(args []Operand) (value.Type, error) {
 		common = value.VarcharType
 	}
 	return common, nil
+}
+
+// unmixedNested says why values of the types a and b, which have no type
+// together, do not mix, where one of them is an object or a list, and is "" for
+// any other pair. No cast makes a text of such a value in quern, and a text does
+// not mix with it either, so ::varchar is no way out there. A JSON of each is:
+// the binder writes the call with to_json around the arguments (asJSONs).
+func unmixedNested(a, b value.Type) string {
+	switch {
+	case (a.Kind == value.KindStruct) != (b.Kind == value.KindStruct):
+		return "an object mixes only with another object"
+	case (a.Kind == value.KindList) != (b.Kind == value.KindList):
+		return "a list mixes only with another list"
+	case a.Kind == value.KindStruct:
+		return "two objects mix only where each key of both holds values that mix"
+	case a.Kind == value.KindList:
+		return "two lists mix only where their elements do"
+	}
+	return ""
 }
 
 // besideDouble returns the type of the argument a beside a value of the type
