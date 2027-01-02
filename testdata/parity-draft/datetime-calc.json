@@ -1,0 +1,2256 @@
+[
+  {
+    "group": "interval literal",
+    "name": "interval-literals",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select interval '1 day' as a, interval 1 day as b, interval '1' day as c, interval 7 days as d, interval '1 year 2 months 3 days 04:05:06.789' as e, interval '90 minutes' as f, interval '1 week' as g, interval '-1 day' as h, -interval '1 day' as i, interval '1 day ago' as j, interval (-1) day as k from stdin limit 1",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "a": "1 day",
+          "b": "1 day",
+          "c": "1 day",
+          "d": "7 days",
+          "e": "1 year 2 months 3 days 04:05:06.789",
+          "f": "01:30:00",
+          "g": "7 days",
+          "h": "-1 day",
+          "i": "-1 day",
+          "j": "-1 day",
+          "k": "-1 day"
+        }
+      ]
+    }
+  },
+  {
+    "group": "interval literal",
+    "name": "interval-with-a-unit-drops-the-fraction",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select interval 1.5 day as a, interval 2.5 day as b, interval 0.5 day as c, interval '1.7' day as d, interval 1.5 hour as e, interval 1.5 minute as f, interval 1.9 month as g, interval 0.9 year as h, interval 1.5 week as i, interval 1.5 microsecond as j from stdin limit 1",
+    "note": "to_days(CAST(trunc(CAST(x AS DOUBLE)) AS INTEGER)): every unit but second and millisecond cuts the fraction",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "a": "1 day",
+          "b": "2 days",
+          "c": "00:00:00",
+          "d": "1 day",
+          "e": "01:00:00",
+          "f": "00:01:00",
+          "g": "1 month",
+          "h": "00:00:00",
+          "i": "7 days",
+          "j": "00:00:00.000001"
+        }
+      ]
+    }
+  },
+  {
+    "group": "interval literal",
+    "name": "interval-of-seconds-keeps-the-fraction",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select interval 1.5 second as a, interval 1.5 millisecond as b, interval (0.0000005) second as c, interval (0.0000015) second as d, interval (1/3) second as e, interval '1.5 days' as f, interval '1.5 months' as g, interval '1.5 years' as h, interval '1.0000005 seconds' as i from stdin limit 1",
+    "note": "to_seconds(CAST(x AS DOUBLE)) rounds half to even; a text in quotes carries the fraction down to the next unit",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "a": "00:00:01.5",
+          "b": "00:00:00.0015",
+          "c": "00:00:00",
+          "d": "00:00:00.000002",
+          "e": "00:00:00.333333",
+          "f": "1 day 12:00:00",
+          "g": "1 month 15 days",
+          "h": "1 year 6 months",
+          "i": "00:00:01.000001"
+        }
+      ]
+    }
+  },
+  {
+    "group": "interval literal",
+    "name": "interval-units",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select interval 1 year as y, interval 1 quarter as q, interval 1 month as mo, interval 1 week as w, interval 1 hour as h, interval 1 minute as mi, interval 1 second as s, interval 1500 millisecond as ms, interval 1 microsecond as us, interval 1 decade as de, interval 1 century as c, interval 1 millennium as ml, interval 2 YEARS as ys from stdin limit 1",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "y": "1 year",
+          "q": "3 months",
+          "mo": "1 month",
+          "w": "7 days",
+          "h": "01:00:00",
+          "mi": "00:01:00",
+          "s": "00:00:01",
+          "ms": "00:00:01.5",
+          "us": "00:00:00.000001",
+          "de": "10 years",
+          "c": "100 years",
+          "ml": "1000 years",
+          "ys": "2 years"
+        }
+      ]
+    }
+  },
+  {
+    "group": "interval literal",
+    "name": "interval-texts",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select interval '1' as a, interval '1.5' as b, interval '1 d' as c, interval '1 h' as d, interval '1 mon' as e, interval '1 y' as f, interval '1day' as g, interval ' 1  DAY ' as h, interval '@ 1 day' as i, interval '1:30' as j, interval '-1:30' as k, interval '1 day -1:30' as l, interval '14 months' as m, interval '-14 months' as n, interval '100000 hours' as o, interval '0 days' as p from stdin limit 1",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "a": "00:00:01",
+          "b": "00:00:01.5",
+          "c": "1 day",
+          "d": "01:00:00",
+          "e": "1 month",
+          "f": "1 year",
+          "g": "1 day",
+          "h": "1 day",
+          "i": "1 day",
+          "j": "01:30:00",
+          "k": "-01:30:00",
+          "l": "1 day -01:30:00",
+          "m": "1 year 2 months",
+          "n": "-1 year -2 months",
+          "o": "100000:00:00",
+          "p": "00:00:00"
+        }
+      ]
+    }
+  },
+  {
+    "group": "interval literal",
+    "name": "interval-of-a-column",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select id, interval (priority) day as d, priority * interval 1 hour as h, interval (value) month as m, interval (size) second as s, interval (size) hour as sh from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "d": "100 days",
+          "h": "100:00:00",
+          "m": "3 months",
+          "s": "00:00:01.5",
+          "sh": "01:00:00"
+        },
+        {
+          "id": "b",
+          "d": "40 days",
+          "h": "40:00:00",
+          "m": null,
+          "s": "00:00:00.25",
+          "sh": "00:00:00"
+        },
+        {
+          "id": "c",
+          "d": "40 days",
+          "h": "40:00:00",
+          "m": "5 months",
+          "s": "00:00:02",
+          "sh": "02:00:00"
+        },
+        {
+          "id": "d",
+          "d": "7 days",
+          "h": "07:00:00",
+          "m": "3 months",
+          "s": "-00:00:00.5",
+          "sh": "00:00:00"
+        }
+      ]
+    }
+  },
+  {
+    "group": "interval literal",
+    "name": "interval-of-a-bare-column-is-no-syntax",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "sql-syntax",
+    "sql": "select interval priority day as d from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Parser Error: syntax error at or near \"day\""
+    }
+  },
+  {
+    "group": "interval literal",
+    "name": "interval-minus-number-is-no-syntax",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "sql-syntax",
+    "sql": "select interval -1 day as d from stdin",
+    "note": "interval (-1) day and interval '-1' day are the ways to write it",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Parser Error: syntax error at or near \"day\""
+    }
+  },
+  {
+    "group": "interval literal",
+    "name": "interval-text-that-is-none",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "conversion",
+    "sql": "select interval 'soon' as d from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Conversion Error: Could not convert string 'soon' to INTERVAL"
+    }
+  },
+  {
+    "group": "interval literal",
+    "name": "interval-unit-that-is-none",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "conversion",
+    "sql": "select interval '1 fortnight' as d from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Conversion Error: extract specifier \"fortnight\" not recognized ["
+    }
+  },
+  {
+    "group": "interval literal",
+    "name": "interval-text-with-a-unit-twice",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "conversion",
+    "sql": "select interval '1 day' day as d from stdin",
+    "note": "the text before a unit is read as a number",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Conversion Error: Could not convert string '1 day' to DOUBLE ["
+    }
+  },
+  {
+    "group": "interval literal",
+    "name": "interval-of-a-number-alone",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "conversion",
+    "sql": "select interval 3 as d from stdin",
+    "note": "DuckDB: Unimplemented type for cast (INTEGER -> INTERVAL). quern may say it before a row, as type-mismatch",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Conversion Error: Unimplemented type for cast (INTEGER -> INTERVAL)"
+    }
+  },
+  {
+    "group": "interval literal",
+    "name": "interval-year-to-month",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "sql-syntax",
+    "sql": "select interval '1-2' year to month as d from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Parser Error: YEAR TO MONTH is not supported"
+    }
+  },
+  {
+    "group": "interval literal",
+    "name": "interval-nanosecond",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "sql-syntax",
+    "sql": "select interval 1 nanosecond as d from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Parser Error: syntax error at or near \"as\""
+    }
+  },
+  {
+    "group": "interval literal",
+    "name": "interval-too-long",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "conversion",
+    "sql": "select interval 3000000000 day as d from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Conversion Error: Type DOUBLE with value 3000000000.0 can't be cast because the value is out of range for the destination type INT32 ["
+    }
+  },
+  {
+    "group": "interval literal",
+    "name": "interval-too-many-hours",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "conversion",
+    "sql": "select interval 2562047789 hour as d from stdin",
+    "note": "2562047788 hours is the last that fits",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Out of Range Error: Interval value 2562047789 hours out of range ["
+    }
+  },
+  {
+    "group": "interval value",
+    "name": "cast-to-an-interval",
+    "input": [
+      {
+        "id": "a",
+        "span": "1 day"
+      },
+      {
+        "id": "b",
+        "span": "36 hours"
+      },
+      {
+        "id": "c",
+        "span": "soon"
+      },
+      {
+        "id": "d",
+        "span": null
+      }
+    ],
+    "expect": "same",
+    "sql": "select id, try_cast(span as interval) as v, try_cast(span as interval)::varchar as t from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "v": "1 day",
+          "t": "1 day"
+        },
+        {
+          "id": "b",
+          "v": "36:00:00",
+          "t": "36:00:00"
+        },
+        {
+          "id": "c",
+          "v": null,
+          "t": null
+        },
+        {
+          "id": "d",
+          "v": null,
+          "t": null
+        }
+      ]
+    }
+  },
+  {
+    "group": "interval value",
+    "name": "cast-to-an-interval-stops",
+    "input": [
+      {
+        "id": "a",
+        "span": "1 day"
+      },
+      {
+        "id": "c",
+        "span": "soon"
+      }
+    ],
+    "expect": "same",
+    "error": "conversion",
+    "sql": "select id, span::interval as v from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Conversion Error: Could not convert string 'soon' to INTERVAL when casting from source column span"
+    }
+  },
+  {
+    "group": "interval value",
+    "name": "interval-to-a-number-is-no-cast",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "type-mismatch",
+    "sql": "select cast(interval 1 day as bigint) as v from stdin",
+    "note": "DuckDB: Conversion Error: Unimplemented type for cast (INTERVAL -> BIGINT), at run time",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Conversion Error: Unimplemented type for cast (INTERVAL -> BIGINT)"
+    }
+  },
+  {
+    "group": "interval value",
+    "name": "compare-intervals",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select interval '1 month' = interval '30 days' as a, interval '1 day' = interval '24 hours' as b, interval '1 year' = interval '360 days' as c, interval '1 month 1 day' > interval '30 days 25 hours' as d, interval '-1 day' < interval '0 days' as e, interval '1 day' is distinct from interval '24 hours' as f, interval 1 day = '24 hours' as g, interval 1 day < '2 days' as h, interval '1 month' in (interval '30 days') as i from stdin limit 1",
+    "note": "a month counts as 30 days and a day as 24 hours, only to compare",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "a": true,
+          "b": true,
+          "c": true,
+          "d": false,
+          "e": true,
+          "f": false,
+          "g": true,
+          "h": true,
+          "i": true
+        }
+      ]
+    }
+  },
+  {
+    "group": "interval value",
+    "name": "order-by-an-interval",
+    "input": [
+      {
+        "id": "a",
+        "span": "36 hours"
+      },
+      {
+        "id": "b",
+        "span": "1 day"
+      },
+      {
+        "id": "c",
+        "span": null
+      },
+      {
+        "id": "d",
+        "span": "1 month"
+      },
+      {
+        "id": "e",
+        "span": "-1 hour"
+      }
+    ],
+    "expect": "same",
+    "sql": "select id, span::interval as v from stdin order by v, id",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "e",
+          "v": "-01:00:00"
+        },
+        {
+          "id": "b",
+          "v": "1 day"
+        },
+        {
+          "id": "a",
+          "v": "36:00:00"
+        },
+        {
+          "id": "d",
+          "v": "1 month"
+        },
+        {
+          "id": "c",
+          "v": null
+        }
+      ]
+    }
+  },
+  {
+    "group": "interval value",
+    "name": "aggregates-of-an-interval",
+    "input": [
+      {
+        "id": "a",
+        "span": "36 hours"
+      },
+      {
+        "id": "b",
+        "span": "1 day"
+      },
+      {
+        "id": "c",
+        "span": null
+      }
+    ],
+    "expect": "same",
+    "sql": "select min(span::interval) as lo, max(span::interval) as hi, avg(span::interval) as mean, median(span::interval) as mid, count(span::interval) as c, count(distinct span::interval) as d from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "lo": "1 day",
+          "hi": "36:00:00",
+          "mean": "30:00:00",
+          "mid": "1 day 06:00:00",
+          "c": 2,
+          "d": 2
+        }
+      ]
+    }
+  },
+  {
+    "group": "interval value",
+    "name": "sum-of-an-interval-is-none",
+    "input": [
+      {
+        "id": "a",
+        "span": "36 hours"
+      }
+    ],
+    "expect": "same",
+    "error": "type-mismatch",
+    "sql": "select sum(span::interval) as s from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Binder Error: No function matches the given name and argument types 'sum(INTERVAL)'. You might need to add explicit type casts. \t"
+    }
+  },
+  {
+    "group": "interval value",
+    "name": "multiply-and-divide-an-interval",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select interval 1 day * 2 as a, 7 * interval 1 day as b, interval 1 month * 1.5 as c, interval 1 day / 2 as d, interval 1 month / 3 as e, interval 1 year / 7 as f, interval 1 month * 0.1 as g, interval '1 day' + interval '2 hours' as h, interval '1 day' - interval '2 hours' as i, interval 1 year + interval 1 month as j from stdin limit 1",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "a": "2 days",
+          "b": "7 days",
+          "c": "1 month 15 days",
+          "d": "12:00:00",
+          "e": "10 days",
+          "f": "1 month 21 days 10:17:08.5344",
+          "g": "3 days",
+          "h": "1 day 02:00:00",
+          "i": "1 day -02:00:00",
+          "j": "1 year 1 month"
+        }
+      ]
+    }
+  },
+  {
+    "group": "interval value",
+    "name": "divide-an-interval-by-zero",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "conversion",
+    "sql": "select interval 1 day / 0 as a from stdin",
+    "note": "DuckDB: Invalid Input Error: Division by zero. The kind is the one that a division of numbers by zero gets",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Invalid Input Error: Division by zero in expression ('1 day'::INTERVAL / 0.0). Use TRY(...) to return NULL for this expression, or SET error_on_division_by_zero=false to return NULL for all divisions by zero. ["
+    }
+  },
+  {
+    "group": "interval value",
+    "name": "interval-times-an-interval-is-none",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "type-mismatch",
+    "sql": "select interval 1 day * interval 1 day as a from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Binder Error: No function matches the given name and argument types '*(INTERVAL, INTERVAL)'. You might need to add explicit type casts. \t"
+    }
+  },
+  {
+    "group": "interval value",
+    "name": "interval-as-a-text-and-a-json",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select interval '1 month 2 days 03:04:05.5'::varchar as a, interval 90 minute || '' as b, to_json(interval 1 day) as c, [interval 1 day, interval 2 hour] as d, coalesce(null, interval 1 day) as e from stdin limit 1",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "a": "1 month 2 days 03:04:05.5",
+          "b": "01:30:00",
+          "c": "1 day",
+          "d": [
+            "1 day",
+            "02:00:00"
+          ],
+          "e": "1 day"
+        }
+      ]
+    }
+  },
+  {
+    "group": "interval value",
+    "name": "part-of-an-interval",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select extract(year from interval '14 months') as y, extract(month from interval '14 months') as mo, extract(day from interval '40 days 50 hours') as d, extract(hour from interval '50 hours 90 minutes') as h, extract(epoch from interval '1 month') as e, date_part('decade', interval '25 years') as de, epoch(interval '1 day 1 hour') as s, epoch_ms(interval '1 second') as ms from stdin limit 1",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "y": 1,
+          "mo": 2,
+          "d": 40,
+          "h": 51,
+          "e": 2592000.0,
+          "de": 2,
+          "s": 90000.0,
+          "ms": 1000
+        }
+      ]
+    }
+  },
+  {
+    "group": "interval value",
+    "name": "weekday-of-an-interval-is-none",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "sql-syntax",
+    "sql": "select extract(dow from interval '1 day') as d from stdin",
+    "note": "DuckDB: Not implemented Error: \"interval\" units \"dow\" not recognized. The kind is the one date_part gives today for a unit that a TIME does not have",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Not implemented Error: \"interval\" units \"dow\" not recognized"
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "date-plus-days",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select id, due + 1 as next, due - 7 as last_week, 1 + due as also from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "next": "2026-12-21",
+          "last_week": "2026-12-13",
+          "also": "2026-12-21"
+        },
+        {
+          "id": "b",
+          "next": null,
+          "last_week": null,
+          "also": null
+        },
+        {
+          "id": "c",
+          "next": "2026-12-15",
+          "last_week": "2026-12-07",
+          "also": "2026-12-15"
+        },
+        {
+          "id": "d",
+          "next": "2027-01-06",
+          "last_week": "2026-12-29",
+          "also": "2027-01-06"
+        }
+      ]
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "date-plus-a-column-of-numbers",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "type-mismatch",
+    "sql": "select id, due + priority as d from stdin",
+    "note": "DuckDB adds only an INTEGER to a DATE, and a number of JSON is a BIGINT. due + priority::integer runs in both",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Binder Error: No function matches the given name and argument types '+(DATE, BIGINT)'. You might need to add explicit type casts. \t"
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "date-plus-a-column-cast-to-integer",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select id, due + priority::integer as d from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "d": "2027-03-30"
+        },
+        {
+          "id": "b",
+          "d": null
+        },
+        {
+          "id": "c",
+          "d": "2027-01-23"
+        },
+        {
+          "id": "d",
+          "d": "2027-01-12"
+        }
+      ]
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "date-plus-an-interval-is-a-timestamp",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select id, due + interval 1 day as a, due - interval '36 hours' as b, interval 1 month + due as c from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "a": "2026-12-21 00:00:00",
+          "b": "2026-12-18 12:00:00",
+          "c": "2027-01-20 00:00:00"
+        },
+        {
+          "id": "b",
+          "a": null,
+          "b": null,
+          "c": null
+        },
+        {
+          "id": "c",
+          "a": "2026-12-15 00:00:00",
+          "b": "2026-12-12 12:00:00",
+          "c": "2027-01-14 00:00:00"
+        },
+        {
+          "id": "d",
+          "a": "2027-01-06 00:00:00",
+          "b": "2027-01-03 12:00:00",
+          "c": "2027-02-05 00:00:00"
+        }
+      ]
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "add-an-interval",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select id, updated + interval 1 day as next, due + interval 1 month as m from stdin",
+    "note": "in datetime.json today as unsupported",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "next": "2026-12-17 17:10:00+09",
+          "m": "2027-01-20 00:00:00"
+        },
+        {
+          "id": "b",
+          "next": "2026-12-15 00:00:00+09",
+          "m": null
+        },
+        {
+          "id": "c",
+          "next": "2026-12-14 20:00:00+09",
+          "m": "2027-01-14 00:00:00"
+        },
+        {
+          "id": "d",
+          "next": "2026-12-17 09:00:00+09",
+          "m": "2027-02-05 00:00:00"
+        }
+      ]
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "older-than-an-interval",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select id from stdin where updated < timestamptz '2026-12-16T18:00:00+09:00' - interval '2 days'",
+    "note": "in datetime.json today as unsupported",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "b"
+        },
+        {
+          "id": "c"
+        }
+      ]
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "difference-of-dates",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select id, due - date '2026-12-01' as days from stdin",
+    "note": "in datetime.json today as unsupported. A BIGINT, not an interval",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "days": 19
+        },
+        {
+          "id": "b",
+          "days": null
+        },
+        {
+          "id": "c",
+          "days": 13
+        },
+        {
+          "id": "d",
+          "days": 35
+        }
+      ]
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "difference-of-times",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select max(updated) - min(updated) as span from stdin",
+    "note": "in datetime.json today as unsupported",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "span": "2 days 21:10:00"
+        }
+      ]
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "difference-of-a-date-and-a-time",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select id, due - updated as a, updated - due as b, '2026-12-31' - due as c, '2026-12-31' - updated as d from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "a": "3 days 06:50:00",
+          "b": "-3 days -06:50:00",
+          "c": 11,
+          "d": "14 days 06:50:00"
+        },
+        {
+          "id": "b",
+          "a": null,
+          "b": null,
+          "c": null,
+          "d": "17 days"
+        },
+        {
+          "id": "c",
+          "a": "04:00:00",
+          "b": "-04:00:00",
+          "c": 17,
+          "d": "17 days 04:00:00"
+        },
+        {
+          "id": "d",
+          "a": "19 days 15:00:00",
+          "b": "-19 days -15:00:00",
+          "c": -5,
+          "d": "14 days 15:00:00"
+        }
+      ]
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "end-of-a-month",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select date '2026-01-31' + interval 1 month as a, date '2028-01-31' + interval 1 month as b, date '2026-03-31' - interval 1 month as c, date '2028-02-29' + interval 1 year as d, date '2026-01-31' + interval 1 month + interval 1 month as e, date '2026-01-31' + interval 2 month as f, timestamp '2026-01-31 12:00:00' + interval '1 month 1 day' as g, timestamp '2026-12-16 10:00:00' + interval '-1 month 40 days -30 hours' as h from stdin limit 1",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "a": "2026-02-28 00:00:00",
+          "b": "2028-02-29 00:00:00",
+          "c": "2026-02-28 00:00:00",
+          "d": "2029-02-28 00:00:00",
+          "e": "2026-03-28 00:00:00",
+          "f": "2026-03-31 00:00:00",
+          "g": "2026-03-01 12:00:00",
+          "h": "2026-12-25 04:00:00"
+        }
+      ]
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "time-of-day-plus-an-interval-wraps",
+    "input": [
+      {
+        "id": "a",
+        "clock": "23:30:00"
+      },
+      {
+        "id": "b",
+        "clock": "00:30:00"
+      },
+      {
+        "id": "c",
+        "clock": null
+      }
+    ],
+    "expect": "same",
+    "sql": "select id, clock + interval 1 hour as a, clock - interval 1 hour as b, clock + interval 1 day as c, clock + interval 1 month as d, clock + interval '-25 hours' as e from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "a": "00:30:00",
+          "b": "22:30:00",
+          "c": "23:30:00",
+          "d": "23:30:00",
+          "e": "22:30:00"
+        },
+        {
+          "id": "b",
+          "a": "01:30:00",
+          "b": "23:30:00",
+          "c": "00:30:00",
+          "d": "00:30:00",
+          "e": "23:30:00"
+        },
+        {
+          "id": "c",
+          "a": null,
+          "b": null,
+          "c": null,
+          "d": null,
+          "e": null
+        }
+      ]
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "date-plus-a-time-of-day",
+    "input": [
+      {
+        "id": "a",
+        "day": "2026-12-16",
+        "clock": "17:10:00"
+      },
+      {
+        "id": "b",
+        "day": "2026-12-17",
+        "clock": null
+      }
+    ],
+    "expect": "same",
+    "sql": "select id, day + clock as a, clock + day as b from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "a": "2026-12-16 17:10:00",
+          "b": "2026-12-16 17:10:00"
+        },
+        {
+          "id": "b",
+          "a": null,
+          "b": null
+        }
+      ]
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "timestamp-plus-a-number-is-none",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "type-mismatch",
+    "sql": "select id, updated + 1 as a from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Binder Error: No function matches the given name and argument types '+(TIMESTAMP WITH TIME ZONE, INTEGER_LITERAL)'. You might need to add explicit type casts. \t"
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "date-plus-a-date-is-none",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "type-mismatch",
+    "sql": "select id, due + due as a from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Binder Error: No function matches the given name and argument types '+(DATE, DATE)'. You might need to add explicit type casts. \t"
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "time-of-day-minus-a-time-of-day-is-none",
+    "input": [
+      {
+        "id": "a",
+        "clock": "23:30:00"
+      }
+    ],
+    "expect": "same",
+    "error": "type-mismatch",
+    "sql": "select id, clock - clock as a from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Binder Error: No function matches the given name and argument types '-(TIME, TIME)'. You might need to add explicit type casts. \t"
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "date-plus-a-text-in-quotes",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "type-mismatch",
+    "sql": "select id, due + '1 day' as a from stdin",
+    "note": "DuckDB cannot choose between an INTEGER and an INTERVAL. updated + '1 day' runs, see the next case",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Binder Error: Could not choose a best candidate function for the function call \"+(DATE, STRING_LITERAL)\". In order to select one, please add explicit type casts. \t"
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "timestamptz-plus-a-text-in-quotes",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select id, updated + '1 day' as a from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "a": "2026-12-17 17:10:00+09"
+        },
+        {
+          "id": "b",
+          "a": "2026-12-15 00:00:00+09"
+        },
+        {
+          "id": "c",
+          "a": "2026-12-14 20:00:00+09"
+        },
+        {
+          "id": "d",
+          "a": "2026-12-17 09:00:00+09"
+        }
+      ]
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "timestamptz-minus-a-text-in-quotes",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "type-mismatch",
+    "sql": "select id, updated - '1 day' as a from stdin",
+    "note": "an interval or a time: DuckDB cannot choose",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Binder Error: Could not choose a best candidate function for the function call \"-(TIMESTAMP WITH TIME ZONE, STRING_LITERAL)\". In order to select one, please add explicit type casts. \t"
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "date-past-the-last-date",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "conversion",
+    "sql": "select id, due + 2147483647 as a from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Out of Range Error: Date out of range ["
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "timestamp-past-the-last-time",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "conversion",
+    "sql": "select id, due + interval '1000000 years' as a from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Conversion Error: Date and time not in timestamp range ["
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "infinity-plus-an-interval",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select date 'infinity' + 1 as a, date 'infinity' + interval 1 day as b, timestamptz 'infinity' - interval 1 day as c, timestamp '-infinity' + interval 1 month as d, date 'infinity' - date '2026-01-01' as e from stdin limit 1",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "a": "infinity",
+          "b": "infinity",
+          "c": "infinity",
+          "d": "-infinity",
+          "e": 2147463193
+        }
+      ]
+    }
+  },
+  {
+    "group": "plus and minus",
+    "name": "infinity-minus-a-time",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "conversion",
+    "sql": "select timestamp 'infinity' - timestamp '2026-01-01' as a from stdin limit 1",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Invalid Input Error: Cannot subtract infinite timestamps ["
+    }
+  },
+  {
+    "group": "extract",
+    "name": "extract",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select id, extract(hour from updated) as h, date_part('month', due) as m, year(due) as y from stdin",
+    "note": "in datetime.json today as unsupported",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "h": 17,
+          "m": 12,
+          "y": 2026
+        },
+        {
+          "id": "b",
+          "h": 0,
+          "m": null,
+          "y": null
+        },
+        {
+          "id": "c",
+          "h": 20,
+          "m": 12,
+          "y": 2026
+        },
+        {
+          "id": "d",
+          "h": 9,
+          "m": 1,
+          "y": 2027
+        }
+      ]
+    }
+  },
+  {
+    "group": "extract",
+    "name": "extract-names-its-column-as-date-part",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select extract(year from due), extract(Month from due), extract('day' from due), extract(dow from due), extract(DOY from due), extract(epoch from updated), extract(days from due + 1), extract(millisecond from updated) from stdin limit 1",
+    "note": "a unit that is a word of the grammar is written in capitals and in its own spelling ('YEAR', 'DAY' of days, 'MILLISECONDS'), any other as the query wrote it",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "date_part('YEAR', due)": 2026,
+          "date_part('MONTH', due)": 12,
+          "date_part('day', due)": 20,
+          "date_part('dow', due)": 0,
+          "date_part('DOY', due)": 354,
+          "date_part('epoch', updated)": 1797408600.0,
+          "date_part('DAY', (due + 1))": 21,
+          "date_part('MILLISECONDS', updated)": 0
+        }
+      ]
+    }
+  },
+  {
+    "group": "extract",
+    "name": "extract-a-unit-that-is-none",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "sql-syntax",
+    "sql": "select extract(fortnight from due) as a from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Conversion Error: extract specifier \"fortnight\" not recognized"
+    }
+  },
+  {
+    "group": "extract",
+    "name": "extract-of-a-text",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "type-mismatch",
+    "sql": "select extract(year from title) as a from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Binder Error: No function matches the given name and argument types 'date_part(STRING_LITERAL, VARCHAR)'. You might need to add explicit type casts. \t"
+    }
+  },
+  {
+    "group": "extract",
+    "name": "extract-with-a-comma",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "sql-syntax",
+    "sql": "select extract(year, due) as a from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Parser Error: syntax error at or near \",\""
+    }
+  },
+  {
+    "group": "extract",
+    "name": "unit-that-a-function-makes",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select id, date_part(lower('YEAR'), due) as y, date_part(concat('ye', 'ar'), due) as z from stdin",
+    "note": "a BIGINT, as of 'year'. quern of 69172b4 prints 2026.0",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "y": 2026,
+          "z": 2026
+        },
+        {
+          "id": "b",
+          "y": null,
+          "z": null
+        },
+        {
+          "id": "c",
+          "y": 2026,
+          "z": 2026
+        },
+        {
+          "id": "d",
+          "y": 2027,
+          "z": 2027
+        }
+      ]
+    }
+  },
+  {
+    "group": "clock",
+    "name": "now",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "now": "2026-12-17T03:00:00Z",
+    "sql": "select id from stdin where updated > now() - interval '3 days'",
+    "duckdb": "select id from stdin where updated > timestamptz '2026-12-17T03:00:00Z' - interval '3 days'",
+    "note": "in datetime.json today as unsupported. \"now\" is a key that the harness does not have yet",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a"
+        },
+        {
+          "id": "d"
+        }
+      ]
+    }
+  },
+  {
+    "group": "clock",
+    "name": "today",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "now": "2026-12-16T15:30:00Z",
+    "sql": "select id, due - current_date as left, due < today() as late, current_date + 1 as tomorrow, today() - interval 1 month as a from stdin",
+    "duckdb": "select id, due - (timestamptz '2026-12-16T15:30:00Z')::date as \"left\", due < (timestamptz '2026-12-16T15:30:00Z')::date as late, (timestamptz '2026-12-16T15:30:00Z')::date + 1 as tomorrow, (timestamptz '2026-12-16T15:30:00Z')::date - interval 1 month as a from stdin",
+    "note": "the day is the 17th in Asia/Tokyo and the 16th in UTC and in America/New_York",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "left": 3,
+          "late": false,
+          "tomorrow": "2026-12-18",
+          "a": "2026-11-17 00:00:00"
+        },
+        {
+          "id": "b",
+          "left": null,
+          "late": null,
+          "tomorrow": "2026-12-18",
+          "a": "2026-11-17 00:00:00"
+        },
+        {
+          "id": "c",
+          "left": -3,
+          "late": true,
+          "tomorrow": "2026-12-18",
+          "a": "2026-11-17 00:00:00"
+        },
+        {
+          "id": "d",
+          "left": 19,
+          "late": false,
+          "tomorrow": "2026-12-18",
+          "a": "2026-11-17 00:00:00"
+        }
+      ]
+    }
+  },
+  {
+    "group": "clock",
+    "name": "every-name-of-now",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "now": "2026-12-16T15:30:00.25Z",
+    "sql": "select now() as a, current_timestamp as b, get_current_timestamp() as c, transaction_timestamp() as d, current_date as e, today() as f, localtimestamp as g, current_localtimestamp() as h, localtime as i, current_localtime() as j from stdin limit 1",
+    "duckdb": "select t as a, t as b, t as c, t as d, t::date as e, t::date as f, t::timestamp as g, t::timestamp as h, t::timestamp::time as i, t::timestamp::time as j from (select timestamptz '2026-12-16T15:30:00.25Z' as t) limit 1",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "a": "2026-12-17 00:30:00.25+09",
+          "b": "2026-12-17 00:30:00.25+09",
+          "c": "2026-12-17 00:30:00.25+09",
+          "d": "2026-12-17 00:30:00.25+09",
+          "e": "2026-12-17",
+          "f": "2026-12-17",
+          "g": "2026-12-17 00:30:00.25",
+          "h": "2026-12-17 00:30:00.25",
+          "i": "00:30:00.25",
+          "j": "00:30:00.25"
+        }
+      ]
+    }
+  },
+  {
+    "group": "clock",
+    "name": "a-key-named-as-the-clock-wins",
+    "input": [
+      {
+        "id": "a",
+        "current_date": "k1",
+        "now": "k2",
+        "today": "k3",
+        "current_timestamp": "k4",
+        "localtime": "k5",
+        "localtimestamp": "k6",
+        "current_time": "k7"
+      }
+    ],
+    "expect": "same",
+    "sql": "select current_date as a, now as b, today as c, current_timestamp as d, localtime as e, localtimestamp as f, current_time as g from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "a": "k1",
+          "b": "k2",
+          "c": "k3",
+          "d": "k4",
+          "e": "k5",
+          "f": "k6",
+          "g": "k7"
+        }
+      ]
+    }
+  },
+  {
+    "group": "clock",
+    "name": "time-of-day-with-an-offset",
+    "input": "parity/inputs/tasks.json",
+    "expect": "unsupported",
+    "sql": "select current_time as a from stdin limit 1",
+    "note": "a TIME WITH TIME ZONE, which quern does not have. localtime is the TIME",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "a": "21:17:41.593922+09"
+        }
+      ]
+    }
+  },
+  {
+    "group": "clock",
+    "name": "now-with-an-argument",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "type-mismatch",
+    "sql": "select now(1) as a from stdin limit 1",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Binder Error: No function matches the given name and argument types 'now(INTEGER_LITERAL)'. You might need to add explicit type casts. \t"
+    }
+  },
+  {
+    "group": "at time zone",
+    "name": "timestamptz-at-a-time-zone",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select id, updated at time zone 'UTC' as utc, updated at time zone 'America/New_York' as ny, timezone('Asia/Tokyo', updated) as tokyo, (updated at time zone 'UTC')::date as day from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "utc": "2026-12-16 08:10:00",
+          "ny": "2026-12-16 03:10:00",
+          "tokyo": "2026-12-16 17:10:00",
+          "day": "2026-12-16"
+        },
+        {
+          "id": "b",
+          "utc": "2026-12-13 15:00:00",
+          "ny": "2026-12-13 10:00:00",
+          "tokyo": "2026-12-14 00:00:00",
+          "day": "2026-12-13"
+        },
+        {
+          "id": "c",
+          "utc": "2026-12-13 11:00:00",
+          "ny": "2026-12-13 06:00:00",
+          "tokyo": "2026-12-13 20:00:00",
+          "day": "2026-12-13"
+        },
+        {
+          "id": "d",
+          "utc": "2026-12-16 00:00:00",
+          "ny": "2026-12-15 19:00:00",
+          "tokyo": "2026-12-16 09:00:00",
+          "day": "2026-12-16"
+        }
+      ]
+    }
+  },
+  {
+    "group": "at time zone",
+    "name": "timestamp-at-a-time-zone",
+    "input": [
+      {
+        "id": "a",
+        "stamp": "2026-12-16T17:10:00",
+        "day": "2026-12-17"
+      },
+      {
+        "id": "b",
+        "stamp": null,
+        "day": null
+      }
+    ],
+    "expect": "same",
+    "sql": "select id, stamp at time zone 'UTC' as a, stamp at time zone 'America/New_York' as b, day at time zone 'UTC' as c, stamp at time zone 'UTC' at time zone 'Asia/Tokyo' as d from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "a": "2026-12-17 02:10:00+09",
+          "b": "2026-12-17 07:10:00+09",
+          "c": "2026-12-17 09:00:00+09",
+          "d": "2026-12-17 02:10:00"
+        },
+        {
+          "id": "b",
+          "a": null,
+          "b": null,
+          "c": null,
+          "d": null
+        }
+      ]
+    }
+  },
+  {
+    "group": "at time zone",
+    "name": "names-of-time-zones",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select updated at time zone 'utc' as a, updated at time zone 'asia/tokyo' as b, updated at time zone 'GMT+9' as c, updated at time zone 'Etc/GMT-9' as d, updated at time zone 'EST' as e, updated at time zone lower('UTC') as f from stdin limit 1",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "a": "2026-12-16 08:10:00",
+          "b": "2026-12-16 17:10:00",
+          "c": "2026-12-16 17:10:00",
+          "d": "2026-12-16 17:10:00",
+          "e": "2026-12-16 03:10:00",
+          "f": "2026-12-16 08:10:00"
+        }
+      ]
+    }
+  },
+  {
+    "group": "at time zone",
+    "name": "time-zone-that-is-none",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "conversion",
+    "sql": "select updated at time zone 'Nowhere/Place' as a from stdin",
+    "note": "DuckDB: Not implemented Error: Unknown TimeZone, at run time. The kind is the one quern gives it; before a row if the name is in quotes",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Not implemented Error: Unknown TimeZone 'Nowhere/Place'! Candidate time zones: \"America/Belize\", \"America/Belem\", \"Europe/Prague\", \"Europe/Belgrade\", \"America/Resolute\" ["
+    }
+  },
+  {
+    "group": "at time zone",
+    "name": "offset-as-a-time-zone",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "conversion",
+    "sql": "select updated at time zone '+09:00' as a from stdin",
+    "note": "'GMT+09:00' is the name that works in both",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Not implemented Error: Unknown TimeZone '+09:00'! Candidate time zones: \"GMT0\" ["
+    }
+  },
+  {
+    "group": "at time zone",
+    "name": "time-zone-of-a-column",
+    "input": [
+      {
+        "id": "a",
+        "seen": "2026-12-16T17:10:00+09:00",
+        "zone": "UTC"
+      },
+      {
+        "id": "b",
+        "seen": "2026-12-16T17:10:00+09:00",
+        "zone": "America/New_York"
+      },
+      {
+        "id": "c",
+        "seen": "2026-12-16T17:10:00+09:00",
+        "zone": null
+      }
+    ],
+    "expect": "same",
+    "sql": "select id, seen at time zone zone as local from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "local": "2026-12-16 08:10:00"
+        },
+        {
+          "id": "b",
+          "local": "2026-12-16 03:10:00"
+        },
+        {
+          "id": "c",
+          "local": null
+        }
+      ]
+    }
+  },
+  {
+    "group": "at time zone",
+    "name": "at-time-zone-binds-before-plus",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select id, updated at time zone 'UTC' + interval 1 day as a, not updated at time zone 'UTC' is null as b, updated at time zone 'UTC' < '2026-12-15' as c from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "a": "2026-12-17 08:10:00",
+          "b": true,
+          "c": false
+        },
+        {
+          "id": "b",
+          "a": "2026-12-14 15:00:00",
+          "b": true,
+          "c": true
+        },
+        {
+          "id": "c",
+          "a": "2026-12-14 11:00:00",
+          "b": true,
+          "c": true
+        },
+        {
+          "id": "d",
+          "a": "2026-12-17 00:00:00",
+          "b": true,
+          "c": false
+        }
+      ]
+    }
+  },
+  {
+    "group": "at time zone",
+    "name": "interval-at-a-time-zone",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "type-mismatch",
+    "sql": "select updated + interval 1 day at time zone 'UTC' as a from stdin",
+    "note": "it is interval 1 day that stands before AT",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Binder Error: No function matches the given name and argument types 'timezone(STRING_LITERAL, INTERVAL)'. You might need to add explicit type casts. \t"
+    }
+  },
+  {
+    "group": "at time zone",
+    "name": "text-at-a-time-zone",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "error": "type-mismatch",
+    "sql": "select title at time zone 'UTC' as a from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Binder Error: No function matches the given name and argument types 'timezone(STRING_LITERAL, VARCHAR)'. You might need to add explicit type casts. \t"
+    }
+  },
+  {
+    "group": "functions",
+    "name": "age-of-two",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select id, age(updated, timestamptz '2026-01-31 12:00:00+09') as a, age(due, date '2026-01-31') as b, age(date '2026-01-31', due) as c, age(due, updated) as d from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "a": "10 months 16 days 05:10:00",
+          "b": "10 months 20 days",
+          "c": "-10 months -20 days",
+          "d": "3 days 06:50:00"
+        },
+        {
+          "id": "b",
+          "a": "10 months 13 days 12:00:00",
+          "b": null,
+          "c": null,
+          "d": null
+        },
+        {
+          "id": "c",
+          "a": "10 months 13 days 08:00:00",
+          "b": "10 months 14 days",
+          "c": "-10 months -14 days",
+          "d": "04:00:00"
+        },
+        {
+          "id": "d",
+          "a": "10 months 15 days 21:00:00",
+          "b": "11 months 5 days",
+          "c": "-11 months -5 days",
+          "d": "19 days 15:00:00"
+        }
+      ]
+    }
+  },
+  {
+    "group": "functions",
+    "name": "age-at-the-end-of-a-month",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select age(date '2028-02-29', date '2027-02-28') as a, age(date '2026-03-31', date '2026-02-28') as b, age(date '2026-02-28', date '2026-03-31') as c, age(timestamp '2026-03-01 00:00:00', timestamp '2026-01-31 00:00:01') as d, age(timestamp '2026-05-31', timestamp '2026-04-30') as e from stdin limit 1",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "a": "1 year 1 day",
+          "b": "1 month 3 days",
+          "c": "-1 month -3 days",
+          "d": "1 month 23:59:59",
+          "e": "1 month 1 day"
+        }
+      ]
+    }
+  },
+  {
+    "group": "functions",
+    "name": "age-of-a-timestamptz",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "now": "2026-12-19T16:00:00Z",
+    "sql": "select id, age(updated) as a from stdin",
+    "duckdb": "select id, age(date_trunc('day', timestamptz '2026-12-19T16:00:00Z'), updated) as a from stdin",
+    "note": "from the midnight of today in the time zone: the 20th in Asia/Tokyo. Measured on the day of the survey: age(updated) = age(date_trunc('day', now()), updated)",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "a": "3 days 06:50:00"
+        },
+        {
+          "id": "b",
+          "a": "6 days"
+        },
+        {
+          "id": "c",
+          "a": "6 days 04:00:00"
+        },
+        {
+          "id": "d",
+          "a": "3 days 15:00:00"
+        }
+      ]
+    }
+  },
+  {
+    "group": "functions",
+    "name": "age-of-a-date-counts-from-the-day-of-utc",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "now": "2026-12-19T16:00:00Z",
+    "sql": "select id, age(due) as a, current_date - due as days from stdin",
+    "duckdb": "select id, age(timestamp '2026-12-19 00:00:00', due) as a, date '2026-12-20' - due as days from stdin",
+    "note": "DuckDB counts age of a DATE or a TIMESTAMP from the day of UTC, the 19th, and current_date is the 20th in Asia/Tokyo. Measured in Pacific/Kiritimati on the day of the survey. From today in the time zone is a candidate for the list: to be decided",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "a": "-1 day",
+          "days": 0
+        },
+        {
+          "id": "b",
+          "a": null,
+          "days": null
+        },
+        {
+          "id": "c",
+          "a": "5 days",
+          "days": 6
+        },
+        {
+          "id": "d",
+          "a": "-17 days",
+          "days": -16
+        }
+      ]
+    }
+  },
+  {
+    "group": "functions",
+    "name": "date-add",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select id, date_add(due, interval 1 day) as a, date_add(due, 1) as b, date_add(updated, interval 1 month) as c from stdin",
+    "note": "a macro of DuckDB for a + b",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "a": "2026-12-21 00:00:00",
+          "b": "2026-12-21",
+          "c": "2027-01-16 17:10:00+09"
+        },
+        {
+          "id": "b",
+          "a": null,
+          "b": null,
+          "c": "2027-01-14 00:00:00+09"
+        },
+        {
+          "id": "c",
+          "a": "2026-12-15 00:00:00",
+          "b": "2026-12-15",
+          "c": "2027-01-13 20:00:00+09"
+        },
+        {
+          "id": "d",
+          "a": "2027-01-06 00:00:00",
+          "b": "2027-01-06",
+          "c": "2027-01-16 09:00:00+09"
+        }
+      ]
+    }
+  },
+  {
+    "group": "functions",
+    "name": "to-days-and-the-like",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select id, to_days(priority::integer) as d, to_hours(priority) as h, to_seconds(size) as s, to_months(value::integer) as m, due + to_days(value::integer) as later from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "d": "100 days",
+          "h": "100:00:00",
+          "s": "00:00:01.5",
+          "m": "3 months",
+          "later": "2026-12-23 00:00:00"
+        },
+        {
+          "id": "b",
+          "d": "40 days",
+          "h": "40:00:00",
+          "s": "00:00:00.25",
+          "m": null,
+          "later": null
+        },
+        {
+          "id": "c",
+          "d": "40 days",
+          "h": "40:00:00",
+          "s": "00:00:02",
+          "m": "5 months",
+          "later": "2026-12-19 00:00:00"
+        },
+        {
+          "id": "d",
+          "d": "7 days",
+          "h": "07:00:00",
+          "s": "-00:00:00.5",
+          "m": "3 months",
+          "later": "2027-01-08 00:00:00"
+        }
+      ]
+    }
+  },
+  {
+    "group": "functions",
+    "name": "milliseconds-to-a-time",
+    "input": [
+      {
+        "id": "a",
+        "ms": 1766000000123
+      },
+      {
+        "id": "b",
+        "ms": null
+      }
+    ],
+    "expect": "same",
+    "sql": "select id, to_timestamp(ms / 1000.0) as t from stdin",
+    "note": "what the message of epoch_ms(ms) names. epoch_ms(ms) is a TIMESTAMP in DuckDB, 2025-12-17 19:33:20.123, and this a TIMESTAMPTZ",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "t": "2025-12-18 04:33:20.123+09"
+        },
+        {
+          "id": "b",
+          "t": null
+        }
+      ]
+    }
+  },
+  {
+    "group": "change of the clocks",
+    "name": "a-day-later-keeps-the-clock",
+    "zone": "America/New_York",
+    "expect": "same",
+    "input": [
+      {
+        "id": "spring",
+        "seen": "2026-03-08T06:30:00Z"
+      },
+      {
+        "id": "fall",
+        "seen": "2026-11-01T05:30:00Z"
+      },
+      {
+        "id": "fall-second",
+        "seen": "2026-11-01T06:30:00Z"
+      },
+      {
+        "id": "winter",
+        "seen": "2026-12-16T08:10:00Z"
+      }
+    ],
+    "sql": "select id, seen + interval 1 day as day, seen + interval 24 hour as hours, seen - interval 1 day as before, seen + interval '1 day 1 hour' as both, seen + interval 1 month as month from stdin",
+    "measured": {
+      "zone": "America/New_York",
+      "duckdb": [
+        {
+          "id": "spring",
+          "day": "2026-03-09 01:30:00-04",
+          "hours": "2026-03-09 02:30:00-04",
+          "before": "2026-03-07 01:30:00-05",
+          "both": "2026-03-09 02:30:00-04",
+          "month": "2026-04-08 01:30:00-04"
+        },
+        {
+          "id": "fall",
+          "day": "2026-11-02 01:30:00-05",
+          "hours": "2026-11-02 00:30:00-05",
+          "before": "2026-10-31 01:30:00-04",
+          "both": "2026-11-02 02:30:00-05",
+          "month": "2026-12-01 01:30:00-05"
+        },
+        {
+          "id": "fall-second",
+          "day": "2026-11-02 01:30:00-05",
+          "hours": "2026-11-02 01:30:00-05",
+          "before": "2026-10-31 01:30:00-04",
+          "both": "2026-11-02 02:30:00-05",
+          "month": "2026-12-01 01:30:00-05"
+        },
+        {
+          "id": "winter",
+          "day": "2026-12-17 03:10:00-05",
+          "hours": "2026-12-17 03:10:00-05",
+          "before": "2026-12-15 03:10:00-05",
+          "both": "2026-12-17 04:10:00-05",
+          "month": "2027-01-16 03:10:00-05"
+        }
+      ]
+    }
+  },
+  {
+    "group": "change of the clocks",
+    "name": "a-day-later-is-a-time-that-the-clocks-skip",
+    "zone": "America/New_York",
+    "expect": "same",
+    "input": [
+      {
+        "id": "day-before",
+        "seen": "2026-03-07T07:30:00Z"
+      },
+      {
+        "id": "month-before",
+        "seen": "2026-02-08T07:30:00Z"
+      },
+      {
+        "id": "day-after",
+        "seen": "2026-03-09T06:30:00Z"
+      }
+    ],
+    "sql": "select id, seen + interval 1 day as a, seen + interval 1 month as b, seen - interval 1 day as c from stdin",
+    "note": "DuckDB: 03:30-04 for each 02:30 of 2026-03-08. By the rule of D-054 quern would give 03:00-04: to be decided, and the case is then differs: D-054",
+    "measured": {
+      "zone": "America/New_York",
+      "duckdb": [
+        {
+          "id": "day-before",
+          "a": "2026-03-08 03:30:00-04",
+          "b": "2026-04-07 02:30:00-04",
+          "c": "2026-03-06 02:30:00-05"
+        },
+        {
+          "id": "month-before",
+          "a": "2026-02-09 02:30:00-05",
+          "b": "2026-03-08 03:30:00-04",
+          "c": "2026-02-07 02:30:00-05"
+        },
+        {
+          "id": "day-after",
+          "a": "2026-03-10 02:30:00-04",
+          "b": "2026-04-09 02:30:00-04",
+          "c": "2026-03-08 03:30:00-04"
+        }
+      ]
+    }
+  },
+  {
+    "group": "change of the clocks",
+    "name": "a-month-later-is-a-time-that-the-clocks-show-twice",
+    "zone": "America/New_York",
+    "expect": "same",
+    "input": [
+      {
+        "id": "month-before",
+        "seen": "2026-10-01T05:30:00Z"
+      },
+      {
+        "id": "day-before",
+        "seen": "2026-10-31T05:30:00Z"
+      },
+      {
+        "id": "month-after",
+        "seen": "2026-12-01T06:30:00Z"
+      }
+    ],
+    "sql": "select id, seen + interval 1 month as a, seen + interval 31 day as b, seen + interval 1 day as c, seen - interval 1 month as d from stdin",
+    "note": "DuckDB: a month gives the second 01:30 (-05) and days give the first (-04). By the rule of D-054 quern would give the first for both: to be decided",
+    "measured": {
+      "zone": "America/New_York",
+      "duckdb": [
+        {
+          "id": "month-before",
+          "a": "2026-11-01 01:30:00-05",
+          "b": "2026-11-01 01:30:00-04",
+          "c": "2026-10-02 01:30:00-04",
+          "d": "2026-09-01 01:30:00-04"
+        },
+        {
+          "id": "day-before",
+          "a": "2026-11-30 01:30:00-05",
+          "b": "2026-12-01 01:30:00-05",
+          "c": "2026-11-01 01:30:00-04",
+          "d": "2026-09-30 01:30:00-04"
+        },
+        {
+          "id": "month-after",
+          "a": "2027-01-01 01:30:00-05",
+          "b": "2027-01-01 01:30:00-05",
+          "c": "2026-12-02 01:30:00-05",
+          "d": "2026-11-01 01:30:00-05"
+        }
+      ]
+    }
+  },
+  {
+    "group": "change of the clocks",
+    "name": "difference-of-times-over-a-change",
+    "zone": "America/New_York",
+    "expect": "same",
+    "input": [
+      {
+        "id": "spring",
+        "a": "2026-03-09T06:30:00Z",
+        "b": "2026-03-08T06:30:00Z"
+      },
+      {
+        "id": "fall",
+        "a": "2026-11-02T05:30:00Z",
+        "b": "2026-11-01T05:30:00Z"
+      },
+      {
+        "id": "winter",
+        "a": "2026-12-16T08:10:00Z",
+        "b": "2026-01-31T12:00:00Z"
+      }
+    ],
+    "sql": "select id, a - b as forward, b - a as back, age(a, b) as age from stdin",
+    "note": "1 day 01:00:00 and 24:00:00 here, and 1 day for both in UTC and in Asia/Tokyo: the days are days of the calendar of the time zone",
+    "measured": {
+      "zone": "America/New_York",
+      "duckdb": [
+        {
+          "id": "spring",
+          "forward": "1 day 01:00:00",
+          "back": "-1 day -01:00:00",
+          "age": "1 day 01:00:00"
+        },
+        {
+          "id": "fall",
+          "forward": "24:00:00",
+          "back": "-24:00:00",
+          "age": "23:00:00"
+        },
+        {
+          "id": "winter",
+          "forward": "318 days 20:10:00",
+          "back": "-318 days -20:10:00",
+          "age": "10 months 15 days 20:10:00"
+        }
+      ]
+    }
+  },
+  {
+    "group": "change of the clocks",
+    "name": "timestamp-at-a-time-zone-that-skips-it",
+    "expect": "same",
+    "input": [
+      {
+        "id": "skipped",
+        "stamp": "2026-03-08T02:30:00"
+      },
+      {
+        "id": "twice",
+        "stamp": "2026-11-01T01:30:00"
+      },
+      {
+        "id": "plain",
+        "stamp": "2026-12-16T17:10:00"
+      }
+    ],
+    "sql": "select id, stamp at time zone 'America/New_York' at time zone 'UTC' as utc from stdin",
+    "note": "DuckDB: 07:30 (03:30-04) for the skipped one and 06:30 (the second 01:30) for the one shown twice. By the rule of D-054 quern would give 07:00 and 05:30, as stamp::timestamptz does under TZ=America/New_York today: to be decided",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "skipped",
+          "utc": "2026-03-08 07:30:00"
+        },
+        {
+          "id": "twice",
+          "utc": "2026-11-01 06:30:00"
+        },
+        {
+          "id": "plain",
+          "utc": "2026-12-16 22:10:00"
+        }
+      ]
+    }
+  },
+  {
+    "group": "change of the clocks",
+    "name": "before-the-time-zones",
+    "zone": "America/New_York",
+    "expect": "same",
+    "input": [
+      {
+        "id": "a",
+        "seen": "1850-06-01T12:00:00Z"
+      },
+      {
+        "id": "b",
+        "seen": "1900-01-01T00:00:00Z"
+      }
+    ],
+    "sql": "select id, seen + interval 1 day as a, seen + interval 1 month as b, seen at time zone 'Asia/Tokyo' as c, seen at time zone 'America/New_York' as d, seen - timestamptz '1850-01-01T00:00:00Z' as e from stdin",
+    "measured": {
+      "zone": "America/New_York",
+      "duckdb": [
+        {
+          "id": "a",
+          "a": "1850-06-02 07:03:58-04:56:02",
+          "b": "1850-07-01 07:03:58-04:56:02",
+          "c": "1850-06-01 21:18:59",
+          "d": "1850-06-01 07:03:58",
+          "e": "151 days 12:00:00"
+        },
+        {
+          "id": "b",
+          "a": "1900-01-01 19:00:00-05",
+          "b": "1900-01-31 19:00:00-05",
+          "c": "1900-01-01 09:00:00",
+          "d": "1899-12-31 19:00:00",
+          "e": "18261 days 23:56:02"
+        }
+      ]
+    }
+  },
+  {
+    "group": "change of the clocks",
+    "name": "summer-time-of-1948-in-tokyo",
+    "zone": "Asia/Tokyo",
+    "expect": "same",
+    "input": [
+      {
+        "id": "a",
+        "seen": "1948-05-01T14:30:00Z"
+      }
+    ],
+    "sql": "select id, seen + interval 1 day as a, seen + interval 24 hour as b, seen at time zone 'Asia/Tokyo' as c from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "a": "1948-05-02 23:30:00+10",
+          "b": "1948-05-03 00:30:00+10",
+          "c": "1948-05-01 23:30:00"
+        }
+      ]
+    }
+  },
+  {
+    "group": "a column that is null in every row",
+    "name": "null-column-plus-an-interval",
+    "input": "parity/inputs/tasks.json",
+    "expect": "differs: D-010",
+    "error_in_duckdb": true,
+    "sql": "select id, closed + interval 1 day as a, closed - interval 1 day as b, interval 1 day + closed as c from stdin",
+    "note": "DuckDB cannot choose a form. quern: NULL, as on a day when a row has a value. The case needs \"returns\"",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Binder Error: Could not choose a best candidate function for the function call \"+(\"NULL\", INTERVAL)\". In order to select one, please add explicit type casts. \t"
+    }
+  },
+  {
+    "group": "a column that is null in every row",
+    "name": "null-column-in-the-forms-that-duckdb-chooses",
+    "input": "parity/inputs/tasks.json",
+    "expect": "same",
+    "sql": "select id, due + closed as a, due - closed as b, updated - closed as c, closed - updated as d, closed - due as e, updated at time zone closed as f, age(updated, closed) as g, interval (closed) day as h, closed::interval as i, to_days(closed) as j, closed * interval 1 day as k from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": [
+        {
+          "id": "a",
+          "a": null,
+          "b": null,
+          "c": null,
+          "d": null,
+          "e": null,
+          "f": null,
+          "g": null,
+          "h": null,
+          "i": null,
+          "j": null,
+          "k": null
+        },
+        {
+          "id": "b",
+          "a": null,
+          "b": null,
+          "c": null,
+          "d": null,
+          "e": null,
+          "f": null,
+          "g": null,
+          "h": null,
+          "i": null,
+          "j": null,
+          "k": null
+        },
+        {
+          "id": "c",
+          "a": null,
+          "b": null,
+          "c": null,
+          "d": null,
+          "e": null,
+          "f": null,
+          "g": null,
+          "h": null,
+          "i": null,
+          "j": null,
+          "k": null
+        },
+        {
+          "id": "d",
+          "a": null,
+          "b": null,
+          "c": null,
+          "d": null,
+          "e": null,
+          "f": null,
+          "g": null,
+          "h": null,
+          "i": null,
+          "j": null,
+          "k": null
+        }
+      ]
+    }
+  },
+  {
+    "group": "a column that is null in every row",
+    "name": "null-column-in-extract-and-at-time-zone",
+    "input": "parity/inputs/tasks.json",
+    "expect": "differs: D-010",
+    "error_in_duckdb": true,
+    "sql": "select id, extract(year from closed) as y, closed at time zone 'UTC' as z from stdin",
+    "measured": {
+      "zone": "Asia/Tokyo",
+      "duckdb": "Binder Error: Could not choose a best candidate function for the function call \"date_part(STRING_LITERAL, \"NULL\")\". In order to select one, please add explicit type casts. \t"
+    }
+  }
+]
