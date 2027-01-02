@@ -1,0 +1,1573 @@
+[
+  {
+    "name": "calc-whole-numbers",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, n + 1 as a, n - 1 as b, n * 2 as c, n / 2 as d, n // 2 as e, n % 2 as f from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-doubles",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, x + 1 as a, x - n as b, x * x as c, x / 2 as d, x % 2 as e from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-double-slash-of-a-double-divides",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, x // 2 as a, 7.5 // 2 as b, -7.5 // 2 as c from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-decimals",
+    "input": "parity/inputs/calc.json",
+    "sql": "select 1.5 + 1 as a, 1.5 + 1.25 as b, 1.5 * 1.25 as c, 1.5 / 2 as d, 1.5 % 2 as e, -7.5 % 2 as f, 0.1 + 0.2 as g, 0.1 * 3 as h, 0.1 + 0.2 = 0.3 as i from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-decimal-beside-a-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, n + 1.5 as a, n * 1.5 as b, n - 0.5 as c, n % 1.5 as d, x + 1.5 as e, n / 1.5 as f, big + 1.5 as g, big * 1.5 as h from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-decimal-product-of-more-than-18-digits",
+    "input": "parity/inputs/calc.json",
+    "sql": "select 1234567890.5 * 1234567890.5 as a from stdin limit 1",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "calc-decimal-product-of-more-than-38-places",
+    "input": "parity/inputs/calc.json",
+    "sql": "select 0.00000000000000000001 * 0.00000000000000000001 as a from stdin limit 1",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "calc-decimal-sum-past-38-digits",
+    "input": "parity/inputs/calc.json",
+    "sql": "select 9999999999999999999999999999999999999.9 + 0.1 as a from stdin limit 1",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "calc-precedence",
+    "input": "parity/inputs/calc.json",
+    "sql": "select 1 + 2 * 3 as a, (1 + 2) * 3 as b, 10 - 2 - 3 as c, 2 * 3 % 4 as d, 7 // 2 * 2 as e, 8 / 2 / 2 as f, -2 * 3 as g, 2 - -3 as h, 2 - - 3 as i, 2+-3 as j from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-rounds-toward-zero",
+    "input": "parity/inputs/calc.json",
+    "sql": "select 7 // 2 as a, -7 // 2 as b, 7 // -2 as c, -7 // -2 as d, 7 % 2 as e, -7 % 2 as f, 7 % -2 as g, -7 % -2 as h from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-division-by-zero-is-infinity-or-nan",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, (n / 0)::varchar as a, (x / 0)::varchar as b, (0 / 0)::varchar as c, (-1 / 0)::varchar as d from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-infinity-and-nan-compare-and-sort",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, x / 0 > 0.5 as a, x / 0 = x / 0 as b from stdin order by x / 0 desc, id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-whole-division-by-zero",
+    "input": "parity/inputs/calc.json",
+    "sql": "select n // 0 as a from stdin",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "calc-remainder-by-zero",
+    "input": "parity/inputs/calc.json",
+    "sql": "select n % 0 as a from stdin",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "calc-double-slash-of-a-double-by-zero",
+    "input": "parity/inputs/calc.json",
+    "sql": "select x // 0 as a from stdin",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "calc-whole-division-of-a-null-by-zero",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, n // 0 as a from stdin where n is null",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-whole-division-by-a-null",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, n // nullif(n, 1) as a, n % nullif(n, 0) as b from stdin where n <> 0 order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-overflow-of-an-integer",
+    "input": "parity/inputs/calc.json",
+    "sql": "select 2147483647 + 1 as a from stdin limit 1",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "calc-overflow-of-a-bigint",
+    "input": "parity/inputs/calc.json",
+    "sql": "select n * 9223372036854775807 as a from stdin where n = 2",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "calc-overflow-of-a-hugeint",
+    "input": "parity/inputs/calc.json",
+    "sql": "select 170141183460469231731687303715884105727 + 1 as a from stdin limit 1",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "calc-integers-of-two-widths",
+    "input": "parity/inputs/calc.json",
+    "sql": "select 2147483647 + 2147483648 as a, -2147483648 - 1 as b, 1 + 9223372036854775808 as c from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-hugeint",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, big + 1 as a, big * 2 as b, -big as c, big // 2 as d, big % 2 as e, big / 2 as f, big + n as g from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-minus-of-the-smallest-bigint",
+    "input": "parity/inputs/calc.json",
+    "sql": "select -(-9223372036854775807 - 1) as a from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-smallest-bigint-divided-by-minus-one",
+    "input": "parity/inputs/calc.json",
+    "sql": "select (-9223372036854775807 - 1) // -1 as a from stdin limit 1",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "calc-smallest-bigint-remainder-of-minus-one",
+    "input": "parity/inputs/calc.json",
+    "sql": "select (-9223372036854775807 - 1) % -1 as a from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-double-past-its-range-is-infinity",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, (x * 1e308 * 1e308)::varchar as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-sign-before-a-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, -n as a, -x as b, +n as c, - - n as d, -(-n) as e, - + - n as f from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-plus-before-a-text",
+    "input": "parity/inputs/calc.json",
+    "sql": "select +s as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "calc-minus-before-a-text",
+    "input": "parity/inputs/calc.json",
+    "sql": "select -s as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "calc-minus-binds-after-a-cast",
+    "input": "parity/inputs/calc.json",
+    "sql": "select -1::varchar as a from stdin limit 1",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "calc-minus-before-a-cast-to-a-number",
+    "input": "parity/inputs/calc.json",
+    "sql": "select (-1)::varchar as a, -1::bigint as b, -n::int as c from stdin where n = 2",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-text-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select t + 1 as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "calc-string-literal-beside-a-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, n + '1' as a, x + '1.5' as b, '1' + n as c, '1' + 1.5 as d from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-string-literal-that-is-no-number",
+    "input": "parity/inputs/calc.json",
+    "sql": "select n + 'a' as a from stdin",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "calc-string-literal-plus-an-integer",
+    "input": "parity/inputs/calc.json",
+    "sql": "select '1' + 1 as a from stdin limit 1",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "calc-string-literal-times-an-integer",
+    "input": "parity/inputs/calc.json",
+    "sql": "select '1' * 2 as a, '7' // 2 as b, '7' % 2 as c, 7 / '2' as d, '1.5' * 2 as e from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-boolean",
+    "input": "parity/inputs/calc.json",
+    "sql": "select b + 1 as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "calc-null",
+    "input": "parity/inputs/calc.json",
+    "sql": "select null + 1 as a, n + null as b, null / 2 as c, -null as d, nul + 1 as e, nul / 2 as f from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-mixed-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select m + 1 as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "calc-list-plus-a-number",
+    "input": "parity/inputs/calc.json",
+    "sql": "select tags + 1 as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "calc-plus-of-two-lists",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, tags + tags as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-date-times-a-number",
+    "input": "parity/inputs/calc.json",
+    "sql": "select due * 2 as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "calc-in-where",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where n * 2 > x + 1 order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-in-order-by",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin order by -n, id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-as-a-key-by-its-place",
+    "input": "parity/inputs/calc.json",
+    "sql": "select n % 2 as k, count(*) as c from stdin group by 1 order by 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-as-a-key-written-again",
+    "input": "parity/inputs/calc.json",
+    "sql": "select n % 2 as k, count(*) as c from stdin group by n % 2 order by n % 2",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-as-a-key-of-group-by-all",
+    "input": "parity/inputs/calc.json",
+    "sql": "select n % 2 as k, count(*) as c from stdin group by all order by all",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-with-aggregates",
+    "input": "parity/inputs/calc.json",
+    "sql": "select sum(n + 1) as a, sum(n) + 1 as b, count(*) * 2 as c, avg(x) * 2 as d, max(n) - min(n) as e, sum(n * x) as f, sum(n) / count(*) as g, sum(n) // count(*) as h from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-plus-before-a-number-in-group-by-is-a-value",
+    "input": "parity/inputs/calc.json",
+    "sql": "select count(*) as c from stdin group by +1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-plus-before-a-number-in-group-by-names-no-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select s, count(*) as c from stdin group by +1",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "calc-sum-in-order-by-is-a-value",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin order by 1 + 0, id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-in-limit",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin order by id limit 1 + 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-in-the-place-of-an-element",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, tags[1 + 0] as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-after-an-arrow-is-its-key",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, tags->>0 + 1 as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-product-is-rounded-before-a-sum",
+    "input": [
+      {
+        "id": "a",
+        "d": 0.1,
+        "e": 0.2
+      },
+      {
+        "id": "b",
+        "d": 0.7,
+        "e": 0.1
+      }
+    ],
+    "sql": "select id, d * 10 - 1 as a, d * e - 0.02::double as b, d * d - 0.01 as c, 1 - d * 10 as f from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-hugeint-that-duckdb-reads-as-a-double",
+    "input": [
+      {
+        "id": "a",
+        "h": 170141183460469231731687303715884105727
+      },
+      {
+        "id": "b",
+        "h": 1
+      },
+      {
+        "id": "c",
+        "h": -170141183460469231731687303715884105728
+      }
+    ],
+    "sql": "select id, h - 1 = h as a, h // 2 as b, h % 2 as c from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-double-slash-as-the-default-of-jq",
+    "input": "parity/inputs/calc.json",
+    "sql": "select s // '-' as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "calc-date-without-quotes",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where due < 2026-12-31",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "calc-key-with-a-dash",
+    "input": "parity/inputs/calc.json",
+    "sql": "select meta.dist-tags as a from stdin",
+    "expect": "unsupported",
+    "error": "column-not-found"
+  },
+  {
+    "name": "calc-names-the-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select n + 1, -n, +n, n * (x + 1), 1 - -1, -1, - 1.5, n // 2, n % 2, -(-1), 1 + 2 + 3 from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-mixes-number-types",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n > 1 then n else 1.5 end as a, case when n > 1 then n else x end as b, case when n > 1 then 1 when n = 1 then 1.5 when n = 0 then 1e0 end as c from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-number-and-string-literal",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n > 1 then n else '7' end as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-number-and-string-literal-that-is-no-number",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n > 1 then n else 'a' end as a from stdin order by id",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "case-number-and-text-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select case when n > 1 then n else s end as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "case-number-and-boolean",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n > 1 then n else b end as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-date-and-string-literal",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n > 1 then due else '2026-01-01' end as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-date-and-text-that-is-no-date",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n > 1 then due else '-' end as a from stdin order by id",
+    "expect": "unsupported",
+    "then": "differs: D-022",
+    "returns": {
+      "columns": [
+        "id",
+        "a"
+      ],
+      "rows": [
+        [
+          "a",
+          "-"
+        ],
+        [
+          "b",
+          "2026-12-31"
+        ],
+        [
+          "c",
+          "-"
+        ],
+        [
+          "d",
+          "-"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "case-date-and-timestamp",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n > 1 then seen else due end as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-null-branches",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n > 1 then null end as a, case when n > 1 then tags end as b, case when n > 1 then meta end as c, case when n > 1 then nul else 1 end as d from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-list-and-empty-list",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n > 1 then tags else [] end as a, case when n < 2 then tags else ['-'] end as b from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-list-and-text",
+    "input": "parity/inputs/calc.json",
+    "sql": "select case when n > 1 then tags else 'x' end as a from stdin",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "case-condition-of-a-number",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n then 'y' else 'n' end as a, case when x then 'y' else 'n' end as b, case when nul then 'y' else 'n' end as c, case when 'true' then 'y' else 'n' end as d from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-condition-of-a-text",
+    "input": "parity/inputs/calc.json",
+    "sql": "select case when s then 'y' else 'n' end as a from stdin",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "case-of-a-value-never-equals-null",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case n when 1 then 'one' when null then 'null' else 'other' end as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-of-a-value-compares-as-equals",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case n when '1' then 'one' else 'x' end as a, case x when n then 'same' else 'diff' end as b, case due when '2026-12-14' then 'd' end as c, case b when true then 'T' when false then 'F' end as d from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-of-a-value-string-literal-that-is-no-number",
+    "input": "parity/inputs/calc.json",
+    "sql": "select case n when 'a' then 'one' end as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "case-of-a-value-takes-the-first-that-matches",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case n when 1 then 'a' when 1 then 'b' end as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-skips-a-branch-that-fails",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n <> 0 then 10 // n end as a, case when t = 'x' then null else t::double end as b from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-constant-branch-that-fails-and-no-row-takes",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n > 100 then 1 // 0 else 1 end as a, case when true then 1 else 1 // 0 end as b from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-constant-branch-that-fails-and-no-row-that-is-kept-takes",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n > 1 then 1 else cast('a' as int) end as a from stdin where n > 1 order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-constant-branch-that-fails-and-a-row-takes",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n > 1 then 1 else cast('a' as int) end as a from stdin order by id",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "case-mixed-column-and-text",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n > 1 then m else 'x' end as a from stdin order by id",
+    "expect": "unsupported",
+    "then": "differs: D-013",
+    "returns": {
+      "columns": [
+        "id",
+        "a"
+      ],
+      "rows": [
+        [
+          "a",
+          "x"
+        ],
+        [
+          "b",
+          "one"
+        ],
+        [
+          "c",
+          "x"
+        ],
+        [
+          "d",
+          "x"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "case-mixed-column-and-number",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n > 1 then m else 1 end as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-inside-case",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n > 1 then case when s = 'bar' then 'B' else 'b' end else coalesce(s, '?') end as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-in-where",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where case when n > 1 then s = 'bar' else b end order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-as-a-key-by-its-place",
+    "input": "parity/inputs/calc.json",
+    "sql": "select case when n > 1 then 'big' else 'small' end as k, count(*) as c, sum(n) as s from stdin group by 1 order by 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-as-a-key-by-its-alias-with-having",
+    "input": "parity/inputs/calc.json",
+    "sql": "select case when n > 1 then 'big' else 'small' end as k, count(*) as c from stdin group by k having count(*) > 1 order by k",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-around-an-aggregate",
+    "input": "parity/inputs/calc.json",
+    "sql": "select b, case when count(*) > 1 then 'many' else 'one' end as a from stdin group by b order by b",
+    "expect": "unsupported"
+  },
+  {
+    "name": "case-reads-a-column-that-is-no-key",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, case when n > 1 then count(*) end as a from stdin group by id",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "case-names-the-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select case when n > 1 then 'big' else 'small' end, case n when 1 then 'one' end, case when n > 1 then 1 else n + 1 end, case when n > 1 then n else -1 end from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "if-with-a-number-as-the-condition",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, if(n, 'y', 'n') as a, if(null, 1, 2) as b, if(n > 1, 1, 1.5) as c from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "if-with-two-arguments",
+    "input": "parity/inputs/calc.json",
+    "sql": "select if(n > 1, 'a') as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "if-skips-a-branch-that-fails",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, if(n > 1, 1, 1 // 0) as a from stdin where n > 1 order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "if-number-and-text-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select if(n > 1, n, s) as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "if-date-and-text-that-is-no-date",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, if(n > 1, due, '-') as a from stdin order by id",
+    "expect": "unsupported",
+    "then": "differs: D-022",
+    "returns": {
+      "columns": [
+        "id",
+        "a"
+      ],
+      "rows": [
+        [
+          "a",
+          "-"
+        ],
+        [
+          "b",
+          "2026-12-31"
+        ],
+        [
+          "c",
+          "-"
+        ],
+        [
+          "d",
+          "-"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "iif-is-no-function",
+    "input": "parity/inputs/calc.json",
+    "sql": "select iif(n > 1, 1, 2) as a from stdin",
+    "expect": "same",
+    "error": "function-not-found"
+  },
+  {
+    "name": "ifnull",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, ifnull(s, '-') as a, ifnull(n, 0) as b, ifnull(n, 1.5) as c, ifnull(nul, 'z') as d from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "ifnull-with-three-arguments",
+    "input": "parity/inputs/calc.json",
+    "sql": "select ifnull(n, 1, 2) as a from stdin",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "ifnull-date-and-text-that-is-no-date",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, ifnull(due, '-') as a from stdin order by id",
+    "expect": "unsupported",
+    "then": "differs: D-022",
+    "returns": {
+      "columns": [
+        "id",
+        "a"
+      ],
+      "rows": [
+        [
+          "a",
+          "2026-12-14"
+        ],
+        [
+          "b",
+          "2026-12-31"
+        ],
+        [
+          "c",
+          "-"
+        ],
+        [
+          "d",
+          "2027-01-02"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "nullif-compares-as-equals",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, nullif(n, 1) as a, nullif(s, '') as b, nullif(x, 0) as c, nullif(n, x) as d, nullif(n, 1.5) as e, nullif(n, '1') as f, nullif(due, '2026-12-14') as g, nullif(b, false) as h from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "nullif-with-a-null",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, nullif(s, null) as a, nullif(null, 1) as b, nullif(nul, 1) as c from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "nullif-number-and-text-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select nullif(n, s) as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "nullif-with-one-argument",
+    "input": "parity/inputs/calc.json",
+    "sql": "select nullif(n) as a from stdin",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "nullif-of-lists",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, nullif(tags, []) as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "if-ifnull-nullif-name-the-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select if(n > 1, 'a', 'b'), ifnull(s, '-'), nullif(n, 1), IF(n>1,1,2) from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "concat-operator-with-a-null",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, s || null as a, null || s as b, 'a' || 'b' || null || 'c' as c, nul || 'a' as d from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "concat-operator-of-other-types",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, n || 'x' as a, x || 'x' as b, b || 'x' as c, due || 'x' as d, 1.50 || 'x' as e, 1e0 || 'x' as f, n || n as g, big || 'x' as h from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "concat-operator-of-a-timestamp",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, seen || 'x' as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "concat-operator-of-infinity",
+    "input": "parity/inputs/calc.json",
+    "sql": "select (1 / 0) || 'x' as a, (0 / 0) || 'x' as b from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "concat-operator-of-a-mixed-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, m || 'x' as a from stdin order by id",
+    "expect": "unsupported",
+    "then": "differs: D-013",
+    "returns": {
+      "columns": [
+        "id",
+        "a"
+      ],
+      "rows": [
+        [
+          "a",
+          "1x"
+        ],
+        [
+          "b",
+          "onex"
+        ],
+        [
+          "c",
+          null
+        ],
+        [
+          "d",
+          "2.5x"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "concat-operator-of-an-object",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, meta || 'x' as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "concat-operator-of-a-list-and-a-text",
+    "input": "parity/inputs/calc.json",
+    "sql": "select tags || 'x' as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "concat-operator-of-lists",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, tags || tags as a, tags || ['z'] as b, ['z'] || tags as c, tags || [] as d, tags || null as e from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "concat-operator-of-lists-of-numbers",
+    "input": "parity/inputs/calc.json",
+    "sql": "select [1] || [2.5] as a, [n] || [x] as b, [1] || [null] as c from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "concat-operator-of-lists-of-other-types",
+    "input": "parity/inputs/calc.json",
+    "sql": "select tags || [n] as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "concat-operator-precedence",
+    "input": "parity/inputs/calc.json",
+    "sql": "select 'a' || 1 + 2 as a, 1 + 2 || 'a' as b, 'a' || 'b' = 'ab' as c, 'a' || 'b' like 'a%' as d, 'a' || 'b' in ('ab') as e from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "concat-operator-beside-an-arrow",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, meta->>'k' || 'z' as a, (meta->>'k') || 'z' as b from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "concat-operator-names-the-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select s || '-' || id, 'a' || ('b' || 'c'), tags || ['z'] from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-literal",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, [1, 2] as a, [] as b, [n, 1] as c, [s, id] as d, [x, n] as e, [[n], [1]] as f, [null, s] as g, [b] as h, [n, b] as i from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-literal-with-array-and-a-last-comma",
+    "input": "parity/inputs/calc.json",
+    "sql": "select array[1, 2] as a, array[] as b, [1, 2,] as c, array [n] as d from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-literal-without-a-comma",
+    "input": "parity/inputs/calc.json",
+    "sql": "select [1 2] as a from stdin",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "list-literal-number-and-string-literal",
+    "input": "parity/inputs/calc.json",
+    "sql": "select [1, '2'] as a, [n, '7'] as b, [x, '1.5'] as c, [due, '2026-01-01'] as d from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-literal-string-literal-that-is-no-number",
+    "input": "parity/inputs/calc.json",
+    "sql": "select [n, 'a'] as a from stdin",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "list-literal-number-and-text-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select [n, s] as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "list-literal-date-and-text-that-is-no-date",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, [due, '-'] as a from stdin order by id",
+    "expect": "unsupported",
+    "then": "differs: D-022",
+    "duckdb": "select id, [due::varchar, '-'] as a from stdin order by id"
+  },
+  {
+    "name": "list-literal-list-and-text",
+    "input": "parity/inputs/calc.json",
+    "sql": "select [tags, 'x'] as a from stdin",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "list-literal-of-lists-and-objects",
+    "input": "parity/inputs/calc.json",
+    "sql": "select [tags, []] as a, [tags, null] as b, [meta, null] as c from stdin where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-literal-element-slice-and-functions",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, [n, 5][2] as a, [n, 5][1:1] as b, len([n, 5]) as c, len([]) as d, list_contains([1, 2], n) as e, list_sort([n, 0]) as f from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-literal-after-in",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where n in [1, 2] order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-literal-in-equals-any",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where n = any([1, 2]) order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-literal-compared",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where tags = ['x'] or tags = [] order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-literal-unnested",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, unnest([n, 0]) as u from stdin where n > 0 order by id, u",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-literal-as-a-key",
+    "input": "parity/inputs/calc.json",
+    "sql": "select [b] as k, count(*) as c from stdin group by 1 order by 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-literal-names-the-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select [1, 2], [n], array[n], [n][1], [[n]], len([n, 1]) from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-literal-in-a-query-that-reads-no-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, (select count(*) from unnest([1, 2]) as u(x)) as c from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-literal-in-a-query-that-reads-no-column-and-has-two-rows",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where id = 'zz' and (select x from unnest([1, 2]) as u(x)) > 5",
+    "expect": "unsupported",
+    "error": "too-many-rows"
+  },
+  {
+    "name": "list-literal-in-a-query-that-reads-a-column-and-no-row-is-kept",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where id = 'zz' and (select x from unnest([n, 2]) as u(x)) > 5",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, n between 1 and 2 as a, n not between 1 and 2 as b, n between 2 and 1 as c, x between -3 and 1.5 as d from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-with-a-null",
+    "input": "parity/inputs/calc.json",
+    "sql": "select 3 between 1 and null as a, 0 between 1 and null as b, 3 between null and 2 as c, 1 between null and 2 as d, 3 not between 1 and null as e, 0 not between 1 and null as f, null between 1 and 2 as g from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-symmetric",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where n between symmetric 2 and 1",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "between-asymmetric",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where n between asymmetric 1 and 2 or n not between asymmetric 0 and 5 order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-texts",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where s between 'b' and 'g' order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-dates",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where due between '2026-12-14' and '2026-12-31' order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-times",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where seen between '2026-12-14' and '2026-12-16' order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-a-date-and-a-time",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where due between date '2026-12-14' and seen order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-string-literals-for-a-number",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where n between '1' and '2' order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-a-string-literal-that-is-no-number",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where n between 'a' and 2",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "between-text-column-and-numbers",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where s between 1 and 2",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "between-number-and-text-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where n between 1 and s",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "between-compares-in-one-type-of-the-three",
+    "input": [
+      {
+        "id": "a",
+        "n": 9007199254740995,
+        "x": 1e+300
+      },
+      {
+        "id": "b",
+        "n": 5,
+        "x": 2.5
+      },
+      {
+        "id": "c",
+        "n": -9007199254740995,
+        "x": -0.0
+      }
+    ],
+    "sql": "select id from stdin where n between 9007199254740996 and x order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-mixed-column-and-texts",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, m between '1' and '3' as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-mixed-column-and-numbers",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where m between 1 and 2",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "between-then-and",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where n between 1 and 2 and s = 'foo' order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-below-not",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where not n between 1 and 2 order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-then-equals",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where n between 1 and 2 = true order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-sums",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where n + 1 between 2 and 1 + 2 order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-after-in",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where n in (1, 2) between false and true order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-twice",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where n between 1 and 2 between false and true",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "between-then-in",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where n between 1 and 2 in (true)",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "between-bound-that-fails-where-no-row-reaches-it",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where n between 5 and t::int order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-bound-that-fails-as-a-value",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, n between 5 and t::int as a from stdin order by id",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "between-bound-that-fails-below-not",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where not n between 5 and t::int order by id",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "between-in-a-filter-and-over-a-sum",
+    "input": "parity/inputs/calc.json",
+    "sql": "select count(*) filter (where n between 1 and 2) as a, sum(n) between 1 and 5 as b from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-as-a-key",
+    "input": "parity/inputs/calc.json",
+    "sql": "select n between 1 and 2 as k, count(*) as c from stdin group by 1 order by 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "between-names-the-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select n between 1 and 2, n not between 1 and 3, n between asymmetric 1 and 4 from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "regexp-operators",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, s ~ 'o' as a, s !~ 'o' as b, s ~* 'FOO' as c, s !~* 'FOO' as d, s ~ '' as e, s ~ null as f, s !~ 'fo' as g from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "regexp-operator-after-not",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where s not ~ 'f' order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "regexp-operator-of-a-number",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where n ~ '1'",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "regexp-operator-of-a-mixed-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where m ~ 'one' order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "regexp-operator-with-a-pattern-of-a-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where s ~ id order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "regexp-operator-twice",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where s ~ 'a' ~ 'b'",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "regexp-operator-then-in",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where s ~ 'f' in (true)",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "regexp-operator-then-concat",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where s ~ 'f' || 'o' order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "regexp-operator-after-concat",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where s || 'x' ~ 'ox$' order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "regexp-operator-below-not",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where not s ~ 'f' order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "regexp-operator-then-equals",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where s ~ 'f' = true order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "regexp-operator-with-a-pattern-that-is-not-valid",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where s ~ '('",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "regexp-operator-without-spaces",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where s~'f' or s !~'a' order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "regexp-operators-name-the-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select s ~ '^f', s !~ '^f', s ~* 'F', s !~* 'F' from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "number-functions-of-a-double",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, round(x) as a, round(x, 1) as b, abs(x) as c, floor(x) as d, ceil(x) as e, ceiling(x) as f from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "number-functions-of-a-whole-number",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, round(n) as a, round(n, 1) as b, round(n, -1) as c, abs(n) as d, floor(n) as e, ceil(n) as f, abs(big) as g, round(big, -2) as h, floor(big) as i from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "number-functions-of-a-decimal",
+    "input": "parity/inputs/calc.json",
+    "sql": "select round(2.5) as a, round(-2.5) as b, round(0.5) as c, round(1.45, 1) as d, round(2.55, 5) as e, round(25.5, -1) as f, round(99.5) as g, floor(2.5) as h, ceil(2.5) as i, floor(-2.5) as j, ceil(99.5) as k, abs(-2.5) as l from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "round-of-a-double-at-a-half",
+    "input": "parity/inputs/calc.json",
+    "sql": "select round(2.5::double) as a, round(-2.5::double) as b, round(0.5::double) as c, round(1.45::double, 1) as d, round(2.675::double, 2) as e, round(1.005::double, 2) as f, round(-0.4::double) as g from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "round-of-a-whole-number-to-tens",
+    "input": "parity/inputs/calc.json",
+    "sql": "select round(15, -1) as a, round(25, -1) as b, round(-15, -1) as c, round(14, -1) as d, round(1, 1) as e from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "round-to-the-places-of-a-bigint-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select round(x, n) as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "round-to-the-places-of-an-integer",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, round(x, n::int) as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "round-of-a-text",
+    "input": "parity/inputs/calc.json",
+    "sql": "select round(t) as a from stdin",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "abs-of-a-string-literal",
+    "input": "parity/inputs/calc.json",
+    "sql": "select abs('-1') as a from stdin limit 1",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "abs-of-the-smallest-bigint",
+    "input": "parity/inputs/calc.json",
+    "sql": "select abs(-9223372036854775807 - 1) as a from stdin limit 1",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "round-of-the-largest-bigint-to-tens",
+    "input": "parity/inputs/calc.json",
+    "sql": "select round(9223372036854775807, -1) as a from stdin limit 1",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "number-functions-of-a-null",
+    "input": "parity/inputs/calc.json",
+    "sql": "select round(null) as a, abs(null) as b, floor(nul) as c, round(1.5, null) as d from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "number-functions-of-infinity-and-nan",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, round(x / 0)::varchar as a, floor(x / 0)::varchar as b, abs(0 / 0)::varchar as c from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "number-functions-over-aggregates",
+    "input": "parity/inputs/calc.json",
+    "sql": "select round(avg(x), 1) as a, abs(min(x)) as b, floor(sum(x)) as c from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "number-functions-name-the-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select round(x), round(x, 1), abs(-n), floor(n / 2), ceil(-x) from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "typed-string-of-every-type",
+    "input": "parity/inputs/calc.json",
+    "sql": "select bigint '1' as a, double '1.5' as b, bool 't' as c, hugeint '1' as d, decimal(3,1) '1.55' as e, uuid '00000000-0000-0000-0000-000000000000' as f, text 'a' as g, int '1' as h, numeric '2.5' as i from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "typed-string-that-does-not-convert",
+    "input": "parity/inputs/calc.json",
+    "sql": "select integer 'a' as a from stdin limit 1",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "typed-string-before-an-operator",
+    "input": "parity/inputs/calc.json",
+    "sql": "select bigint '1' + 1 as a, - bigint '1' as b, varchar 'a' || 'b' as c from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "typed-string-names-the-column",
+    "input": "parity/inputs/calc.json",
+    "sql": "select bigint '1', decimal(3,1) '1.5', varchar 'a' from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "cast-to-a-narrow-number",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, n::smallint as a, n::tinyint as b, x::float as c, n::ubigint as d from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "cast-to-a-list",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id, tags::varchar[] as a from stdin order by id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "sum-of-a-case-that-every-row-takes",
+    "input": [
+      {
+        "id": 0,
+        "c": 0.1
+      },
+      {
+        "id": 1,
+        "c": 0.1
+      },
+      {
+        "id": 2,
+        "c": 0.1
+      },
+      {
+        "id": 3,
+        "c": 0.1
+      },
+      {
+        "id": 4,
+        "c": 0.1
+      },
+      {
+        "id": 5,
+        "c": 0.1
+      },
+      {
+        "id": 6,
+        "c": 0.1
+      },
+      {
+        "id": 7,
+        "c": 0.1
+      },
+      {
+        "id": 8,
+        "c": 0.1
+      },
+      {
+        "id": 9,
+        "c": 0.1
+      }
+    ],
+    "sql": "select sum(case when id >= 0 then 1e-1 end) as a from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "sum-of-a-double-that-a-calculation-makes-of-constants",
+    "input": [
+      {
+        "id": 0,
+        "c": 0.1
+      },
+      {
+        "id": 1,
+        "c": 0.1
+      },
+      {
+        "id": 2,
+        "c": 0.1
+      },
+      {
+        "id": 3,
+        "c": 0.1
+      },
+      {
+        "id": 4,
+        "c": 0.1
+      },
+      {
+        "id": 5,
+        "c": 0.1
+      },
+      {
+        "id": 6,
+        "c": 0.1
+      },
+      {
+        "id": 7,
+        "c": 0.1
+      },
+      {
+        "id": 8,
+        "c": 0.1
+      },
+      {
+        "id": 9,
+        "c": 0.1
+      }
+    ],
+    "sql": "select sum(1e-1 + 0) as a, sum(abs(1e-1)) as b, sum(case when true then 1e-1 end) as c, sum(if(true, 1e-1, c)) as d from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "sum-of-a-double-plus-zero-times-a-column",
+    "input": [
+      {
+        "id": 0,
+        "c": 0.1
+      },
+      {
+        "id": 1,
+        "c": 0.1
+      },
+      {
+        "id": 2,
+        "c": 0.1
+      },
+      {
+        "id": 3,
+        "c": 0.1
+      },
+      {
+        "id": 4,
+        "c": 0.1
+      },
+      {
+        "id": 5,
+        "c": 0.1
+      },
+      {
+        "id": 6,
+        "c": 0.1
+      },
+      {
+        "id": 7,
+        "c": 0.1
+      },
+      {
+        "id": 8,
+        "c": 0.1
+      },
+      {
+        "id": 9,
+        "c": 0.1
+      }
+    ],
+    "sql": "select sum(1e-1 + 0 * id) as a from stdin",
+    "expect": "unsupported"
+  }
+]

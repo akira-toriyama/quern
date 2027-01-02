@@ -1,0 +1,76 @@
+[
+ {
+  "id": "a",
+  "n": 1,
+  "x": 1.5,
+  "s": "foo",
+  "t": "10",
+  "b": true,
+  "tags": [
+   "web",
+   "api"
+  ],
+  "due": "2026-12-14",
+  "seen": "2026-12-14T10:00:00Z",
+  "big": 9223372036854775807,
+  "meta": {
+   "k": "v",
+   "n": 2
+  },
+  "nul": null,
+  "m": 1
+ },
+ {
+  "id": "b",
+  "n": 2,
+  "x": -2.25,
+  "s": "bar",
+  "t": "x",
+  "b": false,
+  "tags": [],
+  "due": "2026-12-31",
+  "seen": "2026-12-15T11:30:00+09:00",
+  "big": 1,
+  "meta": {
+   "k": "w",
+   "n": 3
+  },
+  "nul": null,
+  "m": "one"
+ },
+ {
+  "id": "c",
+  "n": null,
+  "x": null,
+  "s": null,
+  "t": null,
+  "b": null,
+  "tags": null,
+  "due": null,
+  "seen": null,
+  "big": null,
+  "meta": null,
+  "nul": null,
+  "m": null
+ },
+ {
+  "id": "d",
+  "n": 0,
+  "x": 0.0,
+  "s": "",
+  "t": "3.5",
+  "b": true,
+  "tags": [
+   "x"
+  ],
+  "due": "2027-01-02",
+  "seen": "2027-01-02T00:00:00Z",
+  "big": -5,
+  "meta": {
+   "k": null,
+   "n": null
+  },
+  "nul": null,
+  "m": 2.5
+ }
+]
