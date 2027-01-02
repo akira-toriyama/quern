@@ -1101,8 +1101,9 @@ quern   [{"id":1}]
   (`[s.due::date for s in steps]`), a cast, and a column of a query in FROM that is one of these.
 - It does not apply to a number, to a column that a schema declares as a date or a time, to a comparison (`due = '-'` is
   an error), or to text functions.
-- Without a NULL, DuckDB runs the query and gives a date. There every use that quern stops at works in DuckDB, as a
-  calculation with the result does: `year(coalesce(due, '-'))`.
+- Without a NULL, DuckDB runs the query and gives a date. There many of the uses that quern stops at work in DuckDB, as
+  a calculation with the result does: `year(coalesce(due, '-'))`. Others stop in DuckDB too, as
+  `coalesce(due, '-') = '-'` and `upper(coalesce(due, '-'))` do.
 
 ```text
 input   [{"id":"a","due":"2026-12-16"},{"id":"b","due":null}]
