@@ -42,6 +42,46 @@ func bind(t *testing.T, name string, args []Operand) (*Impl, error) {
 	return f.Bind(args)
 }
 
+// What coalesce returns of a date of the input beside a text is a text that a
+// query only prints and passes on (value.Type.Written, D-022 in
+// docs/duckdb-differences.md), and so is what it returns of such a text. Its
+// parameters have no mark: a conversion to one makes a value.
+func TestBind_CoalesceMarksADateBesideAText(t *testing.T) {
+	shown := value.VarcharType
+	shown.Written = true
+	cases := []struct {
+		name string
+		args []Operand
+		want bool
+	}{
+		{"a date and a text", []Operand{column(value.DateType), text("-")}, true},
+		{"a UUID, NULL and a text column", []Operand{column(value.UUIDType), null(), column(value.VarcharType)}, true},
+		{"such a text and a text", []Operand{computed(shown), text("x")}, true},
+		{"such a text and a date", []Operand{computed(shown), column(value.DateType)}, true},
+		{"NULL and such a text", []Operand{null(), computed(shown)}, true},
+		{"lists of such texts", []Operand{computed(value.ListOf(shown)), computed(value.ListOf(value.VarcharType))}, true},
+		{"a date and a date in quotes", []Operand{column(value.DateType), text("2026-12-16")}, false},
+		{"a computed date and a text", []Operand{computed(value.DateType), text("-")}, false},
+		{"two texts", []Operand{column(value.VarcharType), text("-")}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			impl, err := bind(t, "coalesce", c.args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := impl.Result.HoldsWritten(); got != c.want {
+				t.Errorf("the result %s has the mark: %v, want %v", impl.Result, got, c.want)
+			}
+			for i, p := range impl.Params {
+				if p.HoldsWritten() {
+					t.Errorf("the parameter %d, %s, has the mark", i, p)
+				}
+			}
+		})
+	}
+}
+
 // The types are those that typeof gives in DuckDB 2.0.1, but for the ones that
 // name a difference. What the calls compute is in TestEval of internal/exec.
 func TestBind(t *testing.T) {

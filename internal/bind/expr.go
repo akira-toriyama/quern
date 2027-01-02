@@ -26,7 +26,8 @@ func (b *binder) expr(e ast.Expr) (plan.Expr, error) {
 // caller converts the Const (convert), or calls expr instead.
 //
 // A JSON that the query made stops here where the expression around e may not
-// have it (admitted in document.go).
+// have it (admitted in document.go), and so does a text that a query only
+// prints and passes on (passed in passed.go).
 func (b *binder) operand(e ast.Expr) (plan.Expr, error) {
 	whole := b.whole
 	b.whole = e
@@ -37,6 +38,11 @@ func (b *binder) operand(e ast.Expr) (plan.Expr, error) {
 	}
 	if x.Type().HoldsDocument() {
 		if err := b.admitted(whole, e, x); err != nil {
+			return nil, err
+		}
+	}
+	if x.Type().HoldsWritten() {
+		if err := b.passed(whole, e, x); err != nil {
 			return nil, err
 		}
 	}
@@ -314,6 +320,10 @@ func (b *binder) convert(x plan.Expr, to value.Type, refuse func() error) (plan.
 		// DuckDB reads the text of the JSON where it needs another type, and no
 		// query of quern asks for that without a word (document.go).
 		return nil, cannot(x.Pos(), "read a JSON as "+a(to), documentUses)
+	}
+	if from.HoldsWritten() {
+		// DuckDB converts the date that it has there (passed.go).
+		return nil, b.onlyPrinted(x.Pos(), textOf(b.sql, x.Pos()), x, "read %s as "+a(to))
 	}
 	switch err := value.CheckCast(from, to); {
 	case err == nil:

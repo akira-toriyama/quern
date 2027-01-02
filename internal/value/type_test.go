@@ -191,3 +191,55 @@ func TestType_Made(t *testing.T) {
 		t.Error("Made copied a type without the mark")
 	}
 }
+
+// The mark of a text that a query only prints and passes on stays with the type
+// wherever it is copied, and is no part of the type.
+func TestType_Written(t *testing.T) {
+	text := VarcharType
+	text.Written = true
+	row := StructOf(Field{Name: "id", Type: BigIntType}, Field{Name: "d", Type: text})
+	byKey := MapOf(VarcharType, text)
+
+	for _, typ := range []Type{text, ListOf(text), ListOf(ListOf(text)), row, ListOf(row), byKey} {
+		if !typ.HoldsWritten() {
+			t.Errorf("%s does not hold the text", typ)
+		}
+		plain := typ.NotWritten()
+		if plain.HoldsWritten() {
+			t.Errorf("%s.NotWritten() holds the text", typ)
+		}
+		if !plain.Equal(typ) || plain.String() != typ.String() {
+			t.Errorf("%s.NotWritten() = %s, want the same type", typ, plain)
+		}
+		if !typ.HoldsWritten() {
+			t.Errorf("%s lost its mark to NotWritten", typ)
+		}
+		if made := typ.Made(); !made.HoldsWritten() {
+			t.Errorf("%s.Made() lost the mark: a function that returns the value passes it on", typ)
+		}
+		if marked := plain.WrittenAs(typ); !marked.HoldsWritten() {
+			t.Errorf("%s.WrittenAs of the type with the mark has none", plain)
+		}
+		if plain.WrittenAs(plain).HoldsWritten() {
+			t.Errorf("%s.WrittenAs of a type without the mark has one", plain)
+		}
+	}
+	for _, typ := range []Type{VarcharType, ListOf(VarcharType), StructOf(Field{Name: "d", Type: VarcharType}), DateType, NullType, JSONType} {
+		if typ.HoldsWritten() {
+			t.Errorf("%s holds the text", typ)
+		}
+	}
+
+	// Only at the same place: a field by its name, and a type of the same kind.
+	other := StructOf(Field{Name: "d", Type: VarcharType}, Field{Name: "id", Type: VarcharType})
+	marked := other.WrittenAs(row)
+	if !marked.Fields[0].Type.Written || marked.Fields[1].Type.Written {
+		t.Errorf("%s.WrittenAs(%s) marks the fields %v and %v, want the field d alone", other, row, marked.Fields[0].Type.Written, marked.Fields[1].Type.Written)
+	}
+	if other.Fields[0].Type.Written {
+		t.Error("WrittenAs changed the type that it was made from")
+	}
+	if VarcharType.WrittenAs(ListOf(text)).Written || ListOf(VarcharType).WrittenAs(text).HoldsWritten() {
+		t.Error("WrittenAs marks a type of another kind")
+	}
+}

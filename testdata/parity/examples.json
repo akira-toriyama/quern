@@ -163,6 +163,12 @@
     "returns": {"columns": ["id", "due"], "rows": [["a", "2026-12-20"], ["b", "2026-12-31"], ["c", "-"]]}
   },
   {
+    "name": "text-of-a-date-or-a-default-sorted",
+    "input": "parity/inputs/examples/events.json",
+    "sql": "select id, coalesce(due::varchar, '-') as due from stdin order by due desc",
+    "expect": "same"
+  },
+  {
     "name": "day-first-dates-sort-as-text",
     "input": "parity/inputs/examples/trips.json",
     "sql": "select id, day from stdin order by day",

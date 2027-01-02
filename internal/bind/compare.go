@@ -102,6 +102,9 @@ func (b *binder) agree(c comparison) (left, right plan.Expr, mixed bool, err err
 			// Every comparison ends here, also one that admitted does not see.
 			return nil, nil, false, b.notCompared(c.span, s.at)
 		}
+		if s.x.Type().HoldsWritten() {
+			return nil, nil, false, b.onlyPrinted(s.at.Pos(), b.text(s), s.x, "compare %s")
+		}
 	}
 	common, ok := value.CompareType(lt, rt, c.ordering)
 	if !ok {
