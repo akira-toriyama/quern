@@ -339,7 +339,7 @@ func (b *binder) convert(x plan.Expr, to value.Type, refuse func() error) (plan.
 		v, err := value.Cast(c.Value, from, to, zone)
 		switch {
 		case err == nil && !zone.Used:
-			return &plan.Const{Span: c.Span, Value: v, Typ: to}, nil
+			return &plan.Const{Span: c.Span, Value: v, Typ: to, CanFail: c.CanFail || castFails(from, to, false)}, nil
 		case err != nil && kindOf(err) == diag.UnsupportedSyntax:
 			return nil, located(err, c.Span)
 		case err != nil && quoted && refuse != nil:

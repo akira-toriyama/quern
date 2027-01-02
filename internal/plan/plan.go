@@ -47,7 +47,10 @@ type Query struct {
 // row, the executor leaves the row out. It computes Wanted only then, so a run
 // in which nothing fails is the same with and without it. The Wanted of an
 // Aggregate reads only what the query groups by, and so it is one value for the
-// rows of a group.
+// rows of a group. Where DuckDB computes a part of an operator before it tests
+// Wanted, what fails in that part counts in every row: the WHERE over an unnest
+// of FROM is such an operator, and holds the sides of Wanted that are tested
+// before that part too (Filter, First).
 type Node interface {
 	// Columns are the names and types of the rows the node produces.
 	Columns() []value.Field
@@ -155,6 +158,13 @@ type Filter struct {
 	// Wanted is what is asked of a row of Input before it is computed here, or
 	// nil (Node).
 	Wanted Expr
+	// First are the sides of Wanted that DuckDB 2.0.1 tests before it computes
+	// Cond, in a WHERE over an unnest of FROM, or nil: its planner moves them
+	// below the unnest before its optimizer runs, and the optimizer tests them
+	// before the sides of Cond (the binder says which sides are such ones). A
+	// row that one of them drops is left out where Cond fails in it, whatever of
+	// Cond DuckDB computes ahead of the rest of Wanted.
+	First Expr
 }
 
 // Aggregate makes one row for each group of the rows of its input: the rows for
@@ -400,10 +410,17 @@ type Column struct {
 // binder has already converted to the type it is compared with. A literal that
 // does not convert stays under a Cast, because DuckDB fails only when a row
 // needs the value: coalesce(due, '-') runs while no due is NULL.
+//
+// CanFail says that the binder converted the literal by a conversion that can
+// fail for another value, as that of '1' to a number. DuckDB 2.0.1 has the
+// value only once its optimizer runs. Its planner, which runs before, still has
+// the conversion, and counts the expression with it as one that can fail (the
+// binder says where that matters).
 type Const struct {
-	Span  diag.Span
-	Value value.Value
-	Typ   value.Type
+	Span    diag.Span
+	Value   value.Value
+	Typ     value.Type
+	CanFail bool
 }
 
 // Field reads the field Name of X. When X is a STRUCT, Index is the field's

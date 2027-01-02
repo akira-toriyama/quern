@@ -8165,6 +8165,174 @@
     "expect": "same"
   },
   {
+    "name": "an-in-list-of-the-outer-where-is-tested-before-the-where-over-an-unnest-of-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) where id in (1, 4, 5) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-or-of-the-outer-where-is-tested-before-the-where-over-an-unnest-of-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) where id = 1 or id = 5 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-not-like-of-the-outer-where-is-tested-before-the-where-over-an-unnest-of-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) where v not like 'w%' order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-is-distinct-from-of-the-outer-where-is-tested-before-the-where-over-an-unnest-of-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) where id is distinct from 2 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-function-of-the-outer-where-is-tested-before-the-where-over-an-unnest-of-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) where not starts_with(v, 'w') order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-the-outer-where-is-tested-before-the-where-over-an-unnest-of-from-beside-a-comparison",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) where id <> 9 and id in (1, 4, 5) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-the-outer-where-is-tested-before-the-where-over-an-unnest-of-from-beside-a-side-that-reads-the-unnest",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) where id in (1, 4, 5) and t <> 'zz' order by id",
+    "expect": "same"
+  },
+  {
+    "name": "each-side-of-the-not-of-an-or-is-tested-before-the-where-over-an-unnest-of-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) where not (v like 'w%' or id = 9) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-the-outer-where-is-tested-before-the-where-over-an-unnest-of-from-through-a-select-list",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, upper(v) as w from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) as a) as b where id in (1, 4, 5) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-the-outer-where-is-tested-before-the-where-over-an-unnest-of-from-under-another-name",
+    "input": "parity/inputs/marks.json",
+    "sql": "select k from (select id as k from stdin, unnest(tags) as u(t) where v::int > 0) where k in (1, 4, 5) order by k",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-the-outer-where-is-tested-before-the-where-over-an-unnest-of-from-through-a-where-between",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) as a where v is not null) as b where id in (1, 4, 5) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-a-where-between-is-tested-before-the-where-over-an-unnest-of-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) as a where id in (1, 4, 5)) as b where id > 0 order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-the-outer-where-is-tested-before-the-where-over-a-left-join-of-an-unnest",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin left join unnest(tags) as u(t) on true where v::int > 0) where id in (1, 3, 4, 5) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "a-side-of-the-outer-where-is-tested-before-a-comparison-with-a-date-over-an-unnest-of-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where v::date > date '2026-01-01') where id in (9) order by id",
+    "expect": "same"
+  },
+  {
+    "name": "an-in-list-of-quoted-numbers-is-tested-after-the-where-over-an-unnest-of-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) where id in ('1', '4', '5')",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-not-with-a-part-that-reads-the-unnest-is-tested-after-the-where-over-an-unnest-of-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) where not (id = 2 or t = 'zz')",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-the-outer-where-is-tested-after-the-where-over-an-unnest-of-from-above-a-constant-under-a-cast",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, '5'::int as z from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) as a) as b where id in (1, 4, 5)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-the-outer-where-is-tested-after-the-where-over-an-unnest-of-from-above-an-item-that-can-fail",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, t::int as z from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) as a) as b where id in (1, 4, 5)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-that-reads-a-computed-item-is-tested-after-the-where-over-an-unnest-of-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, upper(v) as w from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) as a) as b where w not like 'W%'",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-the-outer-where-is-tested-after-the-where-over-an-unnest-of-from-above-a-where-that-reads-a-computed-item",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id, w from (select id, upper(v) as w from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) as a) as b where w <> 'X') as c where id in (1, 4, 5)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-the-outer-where-is-tested-after-the-where-over-an-unnest-of-from-above-a-where-that-can-fail",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from (select id, v, t from stdin, unnest(tags) as u(t) where v::int > 0) as a where id > '0') as b where id in (1, 4, 5)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-the-outer-where-is-tested-after-an-in-list-that-can-fail-over-an-unnest-of-from",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where v::int in (3, 6, 8)) where id in (1, 4, 5)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-the-outer-where-is-tested-after-the-where-over-an-unnest-of-from-that-reads-the-unnest",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where v::int > 0 and t <> 'zz') where id in (1, 4, 5)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-the-outer-where-is-tested-after-the-where-over-an-unnest-of-from-below-order-by",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where v::int > 0 order by id) where id in (1, 4, 5)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-the-outer-where-is-tested-after-the-where-over-an-unnest-of-from-below-limit",
+    "input": "parity/inputs/marks.json",
+    "sql": "select id from (select id from stdin, unnest(tags) as u(t) where v::int > 0 limit 9) where id in (1, 4, 5)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
+    "name": "a-side-of-the-outer-where-is-tested-after-the-where-over-an-unnest-of-from-in-a-query-of-with",
+    "input": "parity/inputs/marks.json",
+    "sql": "with a as (select id from stdin, unnest(tags) as u(t) where v::int > 0) select id from a where id in (1, 4, 5)",
+    "expect": "same",
+    "error": "conversion"
+  },
+  {
     "name": "an-or-of-having-drops-a-row-by-its-keys-before-group-by",
     "input": "parity/inputs/hosts.json",
     "sql": "select host, zone, count(port::int) as c from stdin group by all having zone = 'x' or zone = 'al' and count(*) > 0 order by host",

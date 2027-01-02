@@ -66,7 +66,7 @@ func (b *binder) subquery(e *ast.Subquery) (plan.Expr, error) {
 	}
 	// No query around it asks anything of its rows, but the sides of its own
 	// WHERE and HAVING that read no column do (wanted.go).
-	(&level{root: root}).want(asked{}, asked{})
+	(&level{root: root}).want(asked{}, asked{}, nil)
 	out := &plan.Subquery{Span: e.Span, Exists: e.Exists, Outer: inner.params, Root: root, Typ: value.BooleanType}
 	if e.Exists {
 		// DuckDB does not compute what EXISTS does not read: the select list, and

@@ -754,7 +754,7 @@ func changed(n plan.Node, change func(plan.Expr) plan.Expr) plan.Node {
 		}
 		return &out
 	case *plan.Filter:
-		out := &plan.Filter{Input: changed(n.Input, change), Cond: change(n.Cond), Having: n.Having, Wanted: n.Wanted}
+		out := &plan.Filter{Input: changed(n.Input, change), Cond: change(n.Cond), Having: n.Having, Wanted: n.Wanted, First: n.First}
 		if n.Grouped != nil {
 			out.Grouped = change(n.Grouped)
 		}
