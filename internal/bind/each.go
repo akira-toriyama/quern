@@ -134,7 +134,7 @@ func (b *binder) liftedRow(x plan.Expr, at diag.Span) (plan.Expr, error) {
 	case g.all && g.having:
 		found = g.add(nil, x, name)
 	default:
-		return nil, b.ungrouped(&plan.Column{Name: name}, at)
+		return g.strayed(x, b.ungrouped(&plan.Column{Name: name}, at))
 	}
 	return g.ref(found, at, name), nil
 }

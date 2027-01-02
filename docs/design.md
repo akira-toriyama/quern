@@ -525,6 +525,14 @@ hint, and `message` ends with it: `concat` for `||` after `With it:`, and the qu
 after `As a text:`, which goes through the parser and the binder first, as a hint does (2027-01-02). A hint for the
 input or the command line is a command or a sentence (2026-12-24).
 
+A column that has no value for a group comes after every other mistake of its query, wherever it stands
+(2027-01-02): in `select id, count(*), n = '2.5' from stdin group by n`, quern tells `'2.5'` first, and `id` after
+`After that,`. A mistake with one correction comes before the one with two (`any_value` or `GROUP BY`), which no
+hint can choose for the reader, so the hint of the first one shows both. DuckDB 2.0.1 looks for such a column after
+it binds the select list and `ORDER BY`, and tells a mistake of a name, of a function or of the type of an argument
+there first too. It tells such a column in `HAVING` at once, before the select list. What the column itself makes is
+no other mistake: an unnest of it, which quern cannot open after the query groups, is told as the column.
+
 The hint for two columns of one name (`duplicate-column`) goes through the binder too, and is left out where its
 alias would change what ORDER BY sorts by. A hint of the parser can stop at a name that no column has, as `lane = nul`
 does for `lane is nul`. The parser then reads the query again as one without that column, and says that `nul` is close

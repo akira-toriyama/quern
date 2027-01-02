@@ -64,10 +64,12 @@
 //     `year(z)`. So is `contains('text', z)`, a BOOLEAN. `date_trunc('day', z)`,
 //     whose forms give two types, is the word null. Of an aggregate, the form is
 //     the max of that, as `max(null)`, so that the query keeps its one row
-//     without GROUP BY. epoch_ms is made of a column of nulls alone, where it is
-//     a TIMESTAMP in both. An unnest of FROM of such a value is `unnest([])`, and
-//     an unnest of a list that is empty in every row makes its elements NULLs
-//     with list_transform, which DuckDB reads as JSON.
+//     without GROUP BY. The median of a NULL that holds such a word null is its
+//     max: quern has it as that NULL, as its min, and DuckDB has the median of
+//     the word null as a DOUBLE. epoch_ms is made of a column of nulls alone,
+//     where it is a TIMESTAMP in both. An unnest of FROM of such a value is
+//     `unnest([])`, and an unnest of a list that is empty in every row makes its
+//     elements NULLs with list_transform, which DuckDB reads as JSON.
 //   - D-013: a column that mixes types is read as text or as numbers with ->>, and
 //     ORDER BY gets four keys. A null inside such a value becomes NULL, and a time
 //     without an offset is in the zone of the query. min and max of such a column
@@ -134,7 +136,8 @@
 //
 //   - a listed difference for D-029 (only DuckDB stops, and the query has an AND
 //     in its WHERE or its HAVING, also one that HAVING reads by the alias of an
-//     item, or a HAVING that reads keys beside a WHERE,
+//     item, or one below an OR in a side of HAVING that reads keys alone, which
+//     quern tests on the rows, or a HAVING that reads keys beside a WHERE,
 //     or a side of HAVING beside a WHERE that reads keys and holds the
 //     conversion, or the conversion in the WHERE of a query in FROM or of WITH
 //     beside a side of a query around it, as "Queries in a query" says),

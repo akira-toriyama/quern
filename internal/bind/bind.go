@@ -231,6 +231,13 @@ func (b *binder) bind(q *ast.Query) (plan.Node, error) {
 	if rows, err = b.limited(q, rows, items); err != nil {
 		return nil, err
 	}
+	if b.agg != nil && b.agg.stray != nil {
+		// A column that has no value for a group is told after every other
+		// mistake of the query, as DuckDB looks for one after it binds the select
+		// list and ORDER BY (strayed). The hint of the other mistake then tells
+		// this one after "After that,".
+		return nil, b.agg.stray
+	}
 	if grouped != nil {
 		b.agg.finish(grouped)
 		for _, group := range grouped.Groups {

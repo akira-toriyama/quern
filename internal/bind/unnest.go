@@ -419,13 +419,21 @@ func (b *binder) unnestCall(e *ast.Call) (plan.Expr, error) {
 	case b.agg != nil && b.within != "GROUP BY":
 		// DuckDB opens the list before it groups if the query groups by the call, and
 		// after it if the call reads an aggregate or a group. A list of a column that
-		// is neither stops both, as any such column does.
+		// is neither stops both, as any such column does. Its error comes now: it is
+		// why the unnest cannot run (strayed).
 		if len(e.Args) == 1 && !e.Star && !e.Distinct {
+			before := b.agg.stray
+			b.agg.stray = nil
 			b.opening++
 			_, err := b.expr(e.Args[0])
 			b.opening--
-			if err != nil {
+			stray := b.agg.stray
+			b.agg.stray = before
+			switch {
+			case err != nil:
 				return nil, err
+			case stray != nil:
+				return nil, stray
 			}
 		}
 		if b.hasAggregate(e) {

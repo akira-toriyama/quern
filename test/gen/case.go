@@ -248,14 +248,26 @@ var refusals = map[string]string{"D-056": "BoundReferenceExpression should not b
 // makes of `not (a or b)` (havingSides). quern computes that one for the groups,
 // after the whole WHERE, so it counts only if it holds a conversion that fails
 // (failsOnKeys): DuckDB computes that also for a row that the WHERE drops. An AND
-// that HAVING reads by the alias of an item counts too (unaliasedSides).
+// that HAVING reads by the alias of an item counts too (unaliasedSides). So does
+// an AND inside a side that reads keys alone, also below an OR and without a
+// WHERE: quern tests that side on the rows, where the AND is one of WHERE
+// (andText). DuckDB computes the sides of such an AND from the left, and stops
+// at `k = 0.25 or ('zz'::date is null and k = 2.5)` for a row with the key -2,
+// and not at `k = 0.25 or (k = 2.5 and 'zz'::date is null)` (measured with
+// DuckDB 2.0.1).
 func (q *query) andInHaving() bool {
 	if q.having == nil {
 		return false
 	}
 	and := len(q.unaliasedSides(q.having)) > 1
 	return and || q.where != nil && (slices.ContainsFunc(sides(q.having), q.readsKeysAlone) ||
-		slices.ContainsFunc(q.havingSides(), q.failsOnKeys))
+		slices.ContainsFunc(q.havingSides(), q.failsOnKeys)) ||
+		slices.ContainsFunc(sides(q.having), func(side *node) bool { return q.readsKeysAlone(side) && q.holdsAnd(side) })
+}
+
+// holdsAnd reports that n holds an AND, also in an item whose alias it reads.
+func (q *query) holdsAnd(n *node) bool {
+	return !q.through(n, func(n *node) bool { return n.form != "{0} and {1}" })
 }
 
 // beforeTheUnnest reports that a conversion fails in a side of an AND at the top
