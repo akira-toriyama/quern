@@ -218,17 +218,17 @@ func (p *parser) ends(t token) bool {
 // selectList reads SELECT and its entries.
 func (p *parser) selectList(q *ast.Query) error {
 	word := p.next()
-	if t := p.peek(); t.is("distinct") {
+	if t := p.peek(); p.keywordAt("distinct") {
 		if p.peekAt(1).is("on") {
 			return cannot(t.span, "keep one row for each value (DISTINCT ON)",
 				elsewhere+". The rows of each value are next to each other if the query sorts by it")
 		}
 		p.next()
 		q.Distinct = true
-	} else {
-		p.accept("all")
+	} else if p.keywordAt("all") {
+		p.next()
 	}
-	if t := p.peek(); t.is("from") && !p.usedAsName() || p.ends(t) {
+	if t := p.peek(); t.is("from") && !p.usedAsName(0) || p.ends(t) {
 		return diag.Errorf(diag.SQLSyntax, "SELECT names no column").
 			At(word.span).
 			WithHint(p.rewrite(diag.Span{Offset: p.end}, " *"))
@@ -292,7 +292,7 @@ func (p *parser) endsList() bool {
 	}
 	word := strings.ToLower(t.text)
 	_, read := clauseRank[word]
-	return t.kind == tokWord && (read || laterClauses[word]) && !p.usedAsName()
+	return t.kind == tokWord && (read || laterClauses[word]) && !p.usedAsName(0)
 }
 
 func (p *parser) selectItem() (ast.SelectItem, error) {
@@ -798,7 +798,8 @@ func (p *parser) clause(q *ast.Query, word string) (err error) {
 	case "order":
 		err = p.orderBy(q)
 	case "limit":
-		if p.accept("all") {
+		if p.allAt() {
+			p.next()
 			return nil
 		}
 		if t := p.peekAt(1); p.peek().kind == tokNumber && t.isOp("%") {
@@ -838,7 +839,7 @@ func (p *parser) orderBy(q *ast.Query) error {
 	if t := p.peek(); !p.accept("by") {
 		return p.unexpected(t, "BY after ORDER")
 	}
-	if t := p.peek(); t.is("all") {
+	if t := p.peek(); p.allAt() {
 		return p.orderByAll(q, t)
 	}
 	var err error
@@ -913,7 +914,8 @@ func (p *parser) groupBy(q *ast.Query) error {
 	if t := p.peek(); !p.accept("by") {
 		return p.unexpected(t, "BY after GROUP")
 	}
-	if p.accept("all") {
+	if p.allAt() {
+		p.next()
 		q.GroupByAll = true
 		return nil
 	}
