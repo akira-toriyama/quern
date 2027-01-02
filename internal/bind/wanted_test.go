@@ -162,6 +162,85 @@ func TestWanted(t *testing.T) {
 	}
 }
 
+// dumpLazy prints, for each select list of a plan that has them, the items that
+// only sides below the list read (plan.Project, Lazy) and those sides, from the
+// result to the input, with <- where the rows of another query begin.
+func dumpLazy(q *plan.Query) string {
+	var out []string
+	for n := q.Root; n != nil; {
+		switch x := n.(type) {
+		case *plan.Scan:
+			if n = x.From; n != nil {
+				out = append(out, "<-")
+			}
+		case *plan.Project:
+			var names []string
+			for i, lazy := range x.Lazy {
+				if lazy {
+					names = append(names, x.Items[i].Name)
+				}
+			}
+			if x.Lazy != nil {
+				out = append(out, strings.Join(names, ", ")+": "+dumpExpr(x.Readers))
+			}
+			n = x.Input
+		case *plan.Limit:
+			n = x.Input
+		case *plan.Sort:
+			n = x.Input
+		case *plan.DistinctRows:
+			n = x.Input
+		case *plan.Filter:
+			n = x.Input
+		case *plan.Aggregate:
+			n = x.Input
+		case *plan.Unnest:
+			n = x.Input
+		default:
+			n = nil
+		}
+	}
+	return strings.Join(out, " | ")
+}
+
+// A select list that the query around it does not take says which of its items
+// only sides read that DuckDB 2.0.1 tests below the list, and has those sides
+// with the items in the place of their columns (plan.Project, Lazy and Readers).
+// An item that another place reads too is none, and none is one above a LIMIT or
+// below a side that can fail, which DuckDB leaves above the list.
+func TestLazy(t *testing.T) {
+	for _, c := range []struct{ name, sql, want string }{
+		{"an item that a side below the list reads alone", "select k from (select id as k, lane::int as m from stdin order by n) where k = 'a' or m > 1",
+			"<- | m: ((id#0 = 'a') or (lane#1::INTEGER > 1:INTEGER))"},
+		{"with every side that goes through the list", "select k from (select id as k, lane::int as m from stdin order by n) where (k = 'a' or m > 1) and k <> 'b'",
+			"<- | m: (((id#0 = 'a') or (lane#1::INTEGER > 1:INTEGER)) and (id#0 != 'b'))"},
+		{"none that the outer select list reads too", "select k, m from (select id as k, lane::int as m from stdin order by n) where k = 'a' or m > 1", "<-"},
+		{"none that a side reads which stays above the list", "select k from (select id as k, lane::int as m from stdin order by n) where (k = 'a' or m > 1) and m::varchar::int > 1", "<-"},
+		{"none above a limit", "select k from (select id as k, lane::int as m from stdin order by n limit 5) where k = 'a' or m > 1", "<-"},
+		{"none below distinct", "select k from (select distinct id as k, lane::int as m from stdin) where k = 'a' or m > 1", "<-"},
+		{"an item over the groups", "select k from (select id as k, max(lane)::int as m from stdin group by id) where k = 'a' or m > 1",
+			"<- | m: ((id#0 = 'a') or (max(lane)#1::INTEGER > 1:INTEGER))"},
+		{"through a query between that only selects", "select k from (select k, m from (select id as k, lane::int as m from stdin order by n) as a) as b where k = 'a' or m > 1",
+			"<- | <- | m: ((id#0 = 'a') or (lane#1::INTEGER > 1:INTEGER))"},
+		{"a query between that keeps its list has the item that it took", "select k from (select k, m from (select id as k, lane::int as m from stdin) as a order by k) as b where k = 'a' or m > 1",
+			"<- | m: ((k#0 = 'a') or (lane#1::INTEGER > 1:INTEGER)) | <-"},
+		{"in both lists where both are kept", "select k from (select k, m from (select id as k, lane::int as m from stdin order by n) as a order by k) as b where k = 'a' or m > 1",
+			"<- | m: ((k#0 = 'a') or (m#1 > 1:INTEGER)) | <- | m: ((id#0 = 'a') or (lane#1::INTEGER > 1:INTEGER))"},
+		{"with the queries inside the item", "select k from (select id as k, cast((select t from unnest(tags) as u(t) limit 1) as int) as m from stdin order by n) where k = 'a' or m > 1",
+			"<- | m: ((id#0 = 'a') or ((tags#3)::INTEGER > 1:INTEGER))"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			q, _, err := bindSQL(t, c.sql, board)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := dumpLazy(q); got != c.want {
+				t.Errorf("%s\n got %s\nwant %s", c.sql, got, c.want)
+			}
+		})
+	}
+}
+
 // hosts is an input with the types of a time, and with the places that DuckDB
 // reads as a JSON or as a NULL: gone, owner.team and the elements of nones are
 // null in every row, meta and owner.extra are an object without a key in every
