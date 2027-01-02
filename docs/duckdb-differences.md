@@ -1225,7 +1225,8 @@ quern   [{"total":1}]
 - Kind: add, stop
 - Date: 2026-12-23, 2026-12-27 for `HAVING`, 2026-12-28 for an `AND` that `HAVING` reads by an alias, 2026-12-31
   for a side of the query around a query in `from` or of `with`, and for a second row of a query in the place of a
-  value, and 2027-01-01 for a part that every side of an `OR` has
+  value, 2027-01-01 for a part that every side of an `OR` has, and 2027-01-02 for the sides around an `unnest` of
+  `from`
 - Reason: one side of an `AND` often says which rows the other side can read, as in
   `kind = 'day' and v::date > '2026-01-01'`. DuckDB runs such a query for some forms of the other side and stops for
   others, in either order of the two sides. With the input below it runs if the other side is `id = 1`,
@@ -1250,6 +1251,11 @@ quern   [{"total":1}]
   The sides that come into the inner `WHERE` do not count there either if it has both `= any` and a query inside an
   expression, or a query inside an expression in another side of its `AND` than the conversion, as in
   `where v::date > '2025-01-01' and exists (…)`. Both stop in these forms.
+  Nor do they count for a side of the inner `WHERE` that does not read the elements of an `unnest` in its `from`: both
+  test such a side below the unnest, before an outer comparison with a value, so
+  `select id from (select id from stdin, unnest(tags) as u(t) where v::int > 0) where id <> 2` stops at a `v` that is
+  no number in the row with the id 2. An outer side that DuckDB tests before that side still counts there, as
+  `id in (1, 3)`: [limits.md](limits.md#a-query-in-a-query) has the forms for which quern does the same.
 - In `HAVING`, the whole of it or a side of an `AND` at its top that reads only what the query groups by is one more
   side of the `AND` of `WHERE`, on the rows. quern tests the other sides on each group one after another, first those
   that are no comparison and then the comparisons, each in the order in which they are written, and the first side
