@@ -129,7 +129,7 @@ func (q *Query) prepare(dir string, files map[string]string) error {
 	default:
 		q.differs = m[1]
 	}
-	q.sorted = sortedBy(q.oracle().SQL)
+	q.sorted = sortedBy(q.Oracle().SQL)
 	return nil
 }
 
@@ -187,8 +187,10 @@ func (q *Query) fromCase() error {
 	return nil
 }
 
-// oracle is q in the form for DuckDB.
-func (q *Query) oracle() oracle.Query {
+// Oracle is q in the form for DuckDB, in which DuckDB runs it to check it: the
+// SQL for DuckDB over the input, in no zone. The program test/gen/run asks DuckDB
+// for its plan in this form.
+func (q *Query) Oracle() oracle.Query {
 	sql := cmp.Or(q.DuckDB, q.carried, q.SQL)
 	if q.path != "" {
 		return oracle.Query{Input: q.path, SQL: sql}
@@ -314,7 +316,7 @@ func CheckQueries(ctx context.Context, db *oracle.DuckDB, engine Engine, queries
 func checkQueries(ctx context.Context, db *oracle.DuckDB, engine Engine, queries []*Query, zone string) ([]listed, error) {
 	asked := make([]oracle.Query, len(queries))
 	for i, q := range queries {
-		asked[i] = q.oracle()
+		asked[i] = q.Oracle()
 		asked[i].Zone = zone
 	}
 	right, err := db.RunAll(ctx, asked)
