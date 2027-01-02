@@ -184,7 +184,12 @@ func filters(plan []byte) ([]string, error) {
 		}
 		var condition string
 		if err := json.Unmarshal(s.Info["Expression"], &condition); err != nil {
-			return nil, fmt.Errorf("run: a FILTER of the plan of DuckDB has no Expression that is a text: %w", err)
+			// DuckDB writes a condition with a line break, as in a text, as the array of its lines.
+			var lines []string
+			if json.Unmarshal(s.Info["Expression"], &lines) != nil || len(lines) == 0 {
+				return nil, fmt.Errorf("run: a FILTER of the plan of DuckDB has no Expression that is a text or the array of the lines of one: %w", err)
+			}
+			condition = strings.Join(lines, "\n")
 		}
 		conditions = append(conditions, condition)
 	}

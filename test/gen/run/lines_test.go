@@ -84,6 +84,7 @@ func TestFilters(t *testing.T) {
 		{"the steps below one before the next", `[{"name":"JOIN","children":[{"name":"FILTER","children":[{"name":"FILTER","children":[],"extra_info":{"Expression":"(b = 2)"}}],"extra_info":{"Expression":"(a = 1)"}},{"name":"FILTER","children":[],"extra_info":{"Expression":"(c = 3)"}}],"extra_info":{}}]`,
 			[]string{"(a = 1)", "(b = 2)", "(c = 3)"}},
 		{"no FILTER", `[{"name":"EMPTY_RESULT","children":[],"extra_info":{}}]`, nil},
+		{"a line break", `[{"name":"FILTER","children":[],"extra_info":{"Expression":["((a = 7) OR (b = 'x","y'))"]}}]`, []string{"((a = 7) OR (b = 'x\ny'))"}},
 	} {
 		got, err := filters([]byte(c.plan))
 		if err != nil || !slices.Equal(got, c.want) {
@@ -92,7 +93,7 @@ func TestFilters(t *testing.T) {
 	}
 	for _, plan := range []string{
 		`[{"name":"FILTER","children":[],"extra_info":{}}]`,
-		`[{"name":"FILTER","children":[],"extra_info":{"Expression":["(a = 1)"]}}]`,
+		`[{"name":"FILTER","children":[],"extra_info":{"Expression":[]}}]`,
 		`{"name":"FILTER"}`,
 	} {
 		if got, err := filters([]byte(plan)); err == nil {
