@@ -381,6 +381,32 @@
     "expect": "unsupported"
   },
   {
+    "name": "calc-constant-that-fails-where-no-row-is-kept",
+    "input": "parity/inputs/calc.json",
+    "sql": "select 1 // 0 as a, 2147483647 + 1 as b from stdin where id = 'zz'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-side-that-fails-beside-a-side-that-drops-the-row",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where 10 // n > 0 and n > 100",
+    "expect": "unsupported"
+  },
+  {
+    "name": "calc-side-that-fails-below-not-of-or",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin where not (n > 100 or 10 // n > 0)",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "calc-minus-one-in-order-by",
+    "input": "parity/inputs/calc.json",
+    "sql": "select id from stdin order by -1",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
     "name": "calc-double-slash-as-the-default-of-jq",
     "input": "parity/inputs/calc.json",
     "sql": "select s // '-' as a from stdin",
@@ -1415,6 +1441,12 @@
     "name": "typed-string-names-the-column",
     "input": "parity/inputs/calc.json",
     "sql": "select bigint '1', decimal(3,1) '1.5', varchar 'a' from stdin limit 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "typed-string-names-the-column-as-the-type-is-written",
+    "input": "parity/inputs/calc.json",
+    "sql": "select double '1.5', bool 't', int '1', text 'a', hugeint '1', numeric '2.5', float8 '1', uuid '00000000-0000-0000-0000-000000000000' from stdin limit 1",
     "expect": "unsupported"
   },
   {
