@@ -109,6 +109,13 @@
     "returns": {"columns": ["id", "price", "meta"], "rows": [["a", 12.50, {"owner": "ann"}], ["b", 8, {}]]}
   },
   {
+    "name": "object-keeps-its-keys-beside-other-keys-in-coalesce",
+    "input": [{"id": "a", "st": {"k": 1}, "st2": {"j": "x"}}, {"id": "b", "st": null, "st2": {"j": "y"}}],
+    "sql": "select id, coalesce(st, st2) as r from stdin",
+    "expect": "differs: D-006",
+    "returns": {"columns": ["id", "r"], "rows": [["a", {"k": 1}], ["b", {"j": "y"}]]}
+  },
+  {
     "name": "groups-in-the-order-of-the-input",
     "input": [
       {"id": "a", "lane": "ready", "priority": 1, "repos": ["x", "y"], "updated": "2026-12-16T17:10:00+09:00"},
@@ -3578,6 +3585,20 @@
     "sql": "select to_json(stdin)::varchar as r from stdin",
     "expect": "differs: D-031",
     "returns": {"columns": ["r"], "rows": [["{\"id\":1,\"color\":\"red\"}"], ["{\"id\":2,\"size\":null}"], ["{\"id\":3}"]]}
+  },
+  {
+    "name": "json-keys-of-an-object-that-coalesce-gives",
+    "input": [{"id": "a", "st": {"k": 1}, "st2": {"j": "x"}}, {"id": "b", "st": null, "st2": {"j": "y"}}],
+    "sql": "select id, json_keys(to_json(coalesce(st, st2))) as k from stdin",
+    "expect": "differs: D-031",
+    "returns": {"columns": ["id", "k"], "rows": [["a", ["k"]], ["b", ["j"]]]}
+  },
+  {
+    "name": "to-json-of-a-concat-of-lists-of-objects-with-other-keys",
+    "input": [{"id": "a", "ls1": [{"k": 1}], "ls2": [{"j": "x"}]}, {"id": "b", "ls1": null, "ls2": [{"j": "y"}, {"j": "z"}]}],
+    "sql": "select id, to_json(concat(ls1, ls2))::varchar as j from stdin",
+    "expect": "differs: D-031",
+    "returns": {"columns": ["id", "j"], "rows": [["a", "[{\"k\":1},{\"j\":\"x\"}]"], ["b", "[{\"j\":\"y\"},{\"j\":\"z\"}]"]]}
   },
   {
     "name": "each-of-a-json-of-the-object-of-the-row",
