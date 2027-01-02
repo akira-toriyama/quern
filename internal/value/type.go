@@ -180,6 +180,16 @@ type Type struct {
 	// (Made). It is not part of the type: Equal and String ignore it, and no cast
 	// looks at it.
 	Inferred bool
+	// Written marks a VARCHAR that coalesce made of a date, a time or a UUID of
+	// the input and a text beside it: each value is the string that the input
+	// has, or that text (D-022 in docs/duckdb-differences.md). DuckDB has the
+	// value as the date, and stops at the text or refuses the call. So a query
+	// only prints such a value, tests it with IS NULL and passes it on, as it
+	// does with a JSON that it made (bind/passed.go). Package fn sets the mark on
+	// what coalesce returns, and a type that is copied keeps it: that of an
+	// element of a list of them, and of a column of a query in FROM. It is not
+	// part of the type: Equal and String ignore it, and no cast looks at it.
+	Written bool
 }
 
 // Made returns t as the type of a value that the query makes, such as the
@@ -302,6 +312,76 @@ func (t Type) HoldsDocument() bool {
 	return false
 }
 
+// HoldsWritten reports whether t is a text that a query only prints and passes
+// on (Written), or has one in it: in a list, in a field or in a map.
+func (t Type) HoldsWritten() bool {
+	switch t.Kind {
+	case KindVarchar:
+		return t.Written
+	case KindList:
+		return t.Elem.HoldsWritten()
+	case KindMap:
+		return t.Key.HoldsWritten() || t.Elem.HoldsWritten()
+	case KindStruct:
+		return slices.ContainsFunc(t.Fields, func(f Field) bool { return f.Type.HoldsWritten() })
+	}
+	return false
+}
+
+// WrittenAs returns t, the type of a value that is one of the values of the
+// type from, with the mark Written wherever from has it at the same place: on
+// itself, or inside a list, a map or the field of the same name. What passes a
+// value on, as coalesce does, gives its result the marks of each argument so.
+func (t Type) WrittenAs(from Type) Type {
+	if t.Kind != from.Kind || !from.HoldsWritten() {
+		return t
+	}
+	t.Written = t.Written || from.Written
+	if t.Elem != nil && from.Elem != nil {
+		elem := t.Elem.WrittenAs(*from.Elem)
+		t.Elem = &elem
+	}
+	if t.Key != nil && from.Key != nil {
+		key := t.Key.WrittenAs(*from.Key)
+		t.Key = &key
+	}
+	if t.Kind == KindStruct {
+		fields := slices.Clone(t.Fields)
+		for i, j := range pairFields(fields, from.Fields) {
+			if j >= 0 {
+				fields[i].Type = fields[i].Type.WrittenAs(from.Fields[j].Type)
+			}
+		}
+		t.Fields = fields
+	}
+	return t
+}
+
+// NotWritten returns t without the mark Written, also on the types inside it:
+// the type to which a value is converted, which is no value that is passed on.
+func (t Type) NotWritten() Type {
+	if !t.HoldsWritten() {
+		return t
+	}
+	t.Written = false
+	if t.Elem != nil {
+		elem := t.Elem.NotWritten()
+		t.Elem = &elem
+	}
+	if t.Key != nil {
+		key := t.Key.NotWritten()
+		t.Key = &key
+	}
+	if t.Fields != nil {
+		fields := slices.Clone(t.Fields)
+		for i := range fields {
+			fields[i].Type = fields[i].Type.NotWritten()
+		}
+		t.Fields = fields
+	}
+	return t
+}
+
 // NoKeys reports whether t is the type of an object that has no key in any row
 // of the input: a STRUCT without fields. It is an object as any other, so what
 // refuses an object refuses it, and it is equal to another one without a key.
@@ -334,8 +414,8 @@ func MapOf(key, val Type) Type {
 }
 
 // Equal reports whether t and u are the same type. Allowed, DoubleInDuckDB,
-// NullInDuckDB and Inferred do not count, and neither do the Fields and the Elem
-// of a JSON.
+// NullInDuckDB, Inferred and Written do not count, and neither do the Fields and
+// the Elem of a JSON.
 func (t Type) Equal(u Type) bool {
 	if t.Kind != u.Kind {
 		return false

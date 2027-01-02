@@ -2148,6 +2148,7 @@ func pickForms(c *Case) []string {
 				add("a lambda in a query inside an expression", picks(n.subquery.where))
 			}
 			add("a lambda in an aggregate", n.folds && picks(n))
+			add("a date of D-022 in a lambda", n.diff == "D-022" && strings.Contains(n.form, "lambda x:"))
 			return true
 		}
 		t := p.list.typ
@@ -2167,10 +2168,6 @@ func pickForms(c *Case) []string {
 		add("a lambda that reads the row", !n.kids[1].all(func(m *node) bool {
 			return m.reads == "" || slices.Contains(elementNames, m.reads) || slices.Contains(placeNames, m.reads)
 		}))
-		body := n.kids[1:]
-		for _, b := range body {
-			add("a date of D-022 in a lambda", !b.all(func(m *node) bool { return m.diff != "D-022" }))
-		}
 		return true
 	})
 	for _, it := range q.items {

@@ -657,10 +657,11 @@ func (g *maker) coalesce() (operand, bool) {
 		args[0], t, values = asText(o.node), scalar(kText), contents(values)
 		args = append(args, g.quotedLiteral(values))
 	case k == kDate && chance(g.r, 0.3) && o.node.place:
-		// Only this type is printed by DuckDB as every input writes it. A date that
-		// the query calculates stays a date beside a text.
-		n := call(scalar(kText), "coalesce({0+})", o.node, leaf(scalar(kText), oneOf(g.r, []string{"'-'", "''", "'none'"})))
-		return operand{node: n.inDuckDB("D-022", "coalesce({0}::varchar, {1+})"), values: values}, true
+		// A date of the input beside a text is a text that a query only prints
+		// (D-022), and shown makes that one. Here the query makes a text of the
+		// date first, as the message of quern says, and the text is one in both.
+		// Only this type is printed by DuckDB as every input writes it.
+		return operand{node: textOrDefault(g.r, o.node), values: values}, true
 	case !isScalar(k):
 		other, _ := g.find(func(p operand) bool { return p.node.typ.equal(t) })
 		args = append(args, other.node, g.nullLiteral())[:2+g.r.IntN(2)]
@@ -689,6 +690,25 @@ func (g *maker) coalesce() (operand, bool) {
 		args = append([]*node{g.nullLiteral()}, args...)
 	}
 	return operand{node: call(t, "coalesce({0+})", args...), values: values}, true
+}
+
+// defaults are the texts that stand beside a date in a coalesce, none of which
+// is a date.
+var defaults = []string{"'-'", "''", "'none'"}
+
+// textOrDefault is `coalesce(date::varchar, '-')`: the text of a date of the
+// input, or a text that is no date.
+func textOrDefault(r *rand.Rand, date *node) *node {
+	text := op(primaryLevel, scalar(kText), "{0}::varchar", []int{primaryLevel}, date)
+	return call(scalar(kText), "coalesce({0+})", text, leaf(scalar(kText), oneOf(r, defaults)))
+}
+
+// dateOrDefault is `coalesce(date, '-')` over a date of the input, which quern
+// has as the string of the input or the text, and which a query only prints and
+// passes on (D-022). DuckDB is given the date as a text.
+func dateOrDefault(r *rand.Rand, date *node) *node {
+	n := call(scalar(kText), "coalesce({0+})", date, leaf(scalar(kText), oneOf(r, defaults)))
+	return n.inDuckDB("D-022", "coalesce({0}::varchar, {1+})")
 }
 
 func (g *maker) quotedLiteral(values []value) *node {

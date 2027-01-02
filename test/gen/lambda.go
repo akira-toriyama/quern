@@ -122,7 +122,7 @@ func (g *maker) picked() (operand, bool, bool) {
 	g.expand(operand{node: elem, values: all, column: element}, 2, &scope)
 	if !l.node.place {
 		// quern converts a date of a list that the query calculates as DuckDB
-		// does, and of a place of the input in the way of D-022.
+		// does. One of a place of the input beside a text is the text of D-022.
 		for i := range scope {
 			scope[i].node = scope[i].node.change(unplaced)
 		}
@@ -307,9 +307,11 @@ func (g *maker) lambdaCondition() (*node, bool) {
 }
 
 // lambdaValue is the value of list_transform, or before FOR: a condition
-// sometimes, and a default for a date of the element, which quern converts where
-// the list is a place of the input (D-022). Few elements have a date, so the
-// value is mostly that where one has.
+// sometimes, and a default for a date of the element. Where the list is a place
+// of the input, the query makes a text of the date first: without that, the
+// value is one that a query only prints (D-022), and what picks from the list
+// goes on to read it. shown makes that one. Few elements have a date, so the
+// value is mostly a default where one has.
 func (g *maker) lambdaValue() (*node, bool) {
 	if chance(g.r, 0.15) {
 		return g.lambdaCondition()
@@ -318,8 +320,7 @@ func (g *maker) lambdaValue() (*node, bool) {
 	dates := slices.DeleteFunc(slices.Clone(g.scope), func(o operand) bool { return o.column != element || o.kind() != kDate })
 	if len(dates) > 0 && chance(g.r, 0.8) {
 		if o := oneOf(g.r, dates); o.node.place && chance(g.r, 0.85) {
-			n := call(scalar(kText), "coalesce({0+})", o.node, leaf(scalar(kText), oneOf(g.r, []string{"'-'", "''", "'none'"})))
-			return n.inDuckDB("D-022", "coalesce({0}::varchar, {1+})"), true
+			return textOrDefault(g.r, o.node), true
 		}
 		saved := g.scope
 		g.scope = dates

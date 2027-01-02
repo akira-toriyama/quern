@@ -71,20 +71,14 @@ func isArrow(e ast.Expr) bool {
 // documentArgument reports whether the function called name takes a value of the
 // type t, which is a JSON that the query made or holds one, as its argument i,
 // from 0. These are the functions that read a JSON, and the ones that pass a
-// value on without looking at it: what they return is the answer of DuckDB.
+// value on without looking at it (passesOn): what they return is the answer of
+// DuckDB.
 func documentArgument(name string, i int, t value.Type) bool {
 	switch name {
 	case "json_keys", "json_type", "json_extract_string", "json_extract", "to_json", fn.Arrow.Name, fn.ArrowText.Name:
 		return i == 0
-	case "coalesce":
-		return true
-	case "count", "list", "any_value", "first", "last", "arg_max", "arg_min", "arg_max_null", "arg_min_null":
-		return i == 0
-	case "len", "length", "list_extract", "list_filter", "list_transform":
-		// A list of them is a list as any other.
-		return i == 0 && t.Kind == value.KindList
 	}
-	return false
+	return passesOn(name, i, t)
 }
 
 // admitted is the error for part, a part of the expression whole that is bound
@@ -159,7 +153,7 @@ func (b *binder) admittedArgument(whole *ast.Call, part ast.Expr, t value.Type) 
 			return b.notCondition(part, t)
 		}
 		// A key of the ORDER BY in the call.
-		return b.orAsText(b.unordered(part.Pos(), t, "sort by"), part)
+		return b.orAsText(unorderedDocument(part.Pos(), t, "sort by"), part)
 	}
 	name := lower(whole.Name.Name)
 	if f, ok := b.funcs.Lookup(whole.Name.Name); ok {
@@ -217,11 +211,23 @@ func (b *binder) orAsText(err error, part ast.Expr) error {
 	return err
 }
 
-// unordered is the error for a key of ORDER BY or GROUP BY, or a column of
-// DISTINCT, at the span at, whose type t is a JSON that the query made or holds
-// one, and nil for any other type. what is what the query does with it: "sort
-// by".
-func (b *binder) unordered(at diag.Span, t value.Type, what string) error {
+// unordered is the error for x, a key of ORDER BY or GROUP BY or a column of
+// DISTINCT, at the span at, whose type is a JSON that the query made or a text
+// that a query only prints and passes on (passed.go), or holds one of the two,
+// and nil for any other type. what is what the query does with it: "sort by".
+func (b *binder) unordered(at diag.Span, x plan.Expr, what string) error {
+	if x.Type().HoldsWritten() {
+		shown := textOf(b.sql, x.Pos())
+		if col, ok := x.(*plan.Column); ok && strings.HasSuffix(shown, "*") {
+			shown = written(col.Name) // a column of `*` has no text of its own
+		}
+		return b.onlyPrinted(at, shown, x, what+" %s")
+	}
+	return unorderedDocument(at, x.Type(), what)
+}
+
+// unorderedDocument is unordered for the type t, and a JSON that the query made.
+func unorderedDocument(at diag.Span, t value.Type, what string) error {
 	if !t.HoldsDocument() {
 		return nil
 	}

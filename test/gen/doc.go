@@ -56,7 +56,9 @@
 // The id of the difference stands beside it:
 //
 //   - D-005, D-020, D-033, D-034, D-044, D-045, D-046, D-047, D-053: quern has to
-//     stop, and DuckDB may run the query.
+//     stop, and DuckDB may run the query. So it is with D-022 where a query reads
+//     the coalesce of a date of the input and a text, as in
+//     `coalesce(day, '-') > '2026-01-1'`: a mistake that spoil makes.
 //   - D-009, D-010: a value below an empty list or object is the word null. A
 //     function of a time of such a value or of a column of nulls, for which
 //     DuckDB cannot choose a form of the function, is a NULL of the type that
@@ -79,7 +81,13 @@
 //   - D-015: the second of two keys that differ only in case has the name of DuckDB.
 //   - D-021: `= any(user)`, `x in user` and an unnest of FROM of user name the
 //     table of the column.
-//   - D-022: coalesce of a date and a text converts the date.
+//   - D-022: coalesce of a date and a text converts the date. It is an item of
+//     the select list that goes in last (shown), where the query prints it and
+//     reads it nowhere: not in a query with DISTINCT, ORDER BY ALL or groups, and
+//     under no alias that another part reads. For a list of dates, the item is
+//     `list_transform(days, lambda x: coalesce(x, '-'))`. An operand of the
+//     grammar makes a text of the date first, `coalesce(day::varchar, '-')`,
+//     which is one in both.
 //   - D-023: `from stdin.tasks` is a subquery with unnest.
 //   - D-024: a json_each of FROM is a query for DuckDB, `lateral (select key, …
 //     as value, type from json_each(x))`, which gives the column value the type
@@ -401,8 +409,10 @@
 // query does not group by, and refuses the query. For the same reason HAVING does
 // not read the alias of an item with a pick. A list that is empty in every row is
 // `list_transform(l, lambda e: null)` for DuckDB (D-009).
-// A date of the element of a place is coalesced with a text in the way of D-022,
-// and one of a list that the query calculates as DuckDB does.
+// A date of the element of a place is coalesced with a text as the text that
+// `::varchar` makes of it, and one of a list that the query calculates as DuckDB
+// does. The coalesce of D-022, without the `::varchar`, is in an item that shown
+// adds.
 //
 // The other names of the functions, as filter, apply and array_transform, are
 // left out: quern stops them as unsupported-syntax, and says which name to write.

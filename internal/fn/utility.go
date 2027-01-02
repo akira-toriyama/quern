@@ -30,9 +30,17 @@ func bindCoalesce(args []Operand) (*Impl, error) {
 	case err != nil:
 		return nil, err
 	}
-	impl.Result = common
+	common = common.NotWritten()
 	for range args {
 		impl.Params = append(impl.Params, common)
+	}
+	// What it returns of a date of the input beside a text is a text that a
+	// query only prints and passes on (value.Type.Written). It passes its
+	// arguments on, so a result that can be such a text of one of them is one.
+	impl.Result = common
+	impl.Result.Written = impl.AsWritten
+	for _, a := range args {
+		impl.Result = impl.Result.WrittenAs(a.Type)
 	}
 	// DuckDB computes a call whose arguments are all constants before it reads a
 	// row, and a function of it then sees a NULL (Impl.Null). A column is no
