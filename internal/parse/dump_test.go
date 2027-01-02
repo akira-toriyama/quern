@@ -125,6 +125,7 @@ var typeNamesOf = map[ast.TypeKind]string{
 var opNames = map[ast.BinaryOp]string{
 	ast.OpEq: "=", ast.OpNe: "!=", ast.OpLt: "<", ast.OpLe: "<=", ast.OpGt: ">", ast.OpGe: ">=",
 	ast.OpDistinct: "distinct", ast.OpNotDistinct: "same", ast.OpAnd: "and", ast.OpOr: "or",
+	ast.OpArrow: "->", ast.OpArrowText: "->>",
 }
 
 func dumpExpr(x ast.Expr) string {

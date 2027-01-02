@@ -97,6 +97,12 @@ func (b *binder) compare(e *ast.Binary) (plan.Expr, error) {
 func (b *binder) agree(c comparison) (left, right plan.Expr, mixed bool, err error) {
 	c.left.x, c.right.x = readBeside(c.left.x, c.right.x.Type()), readBeside(c.right.x, c.left.x.Type())
 	lt, rt := c.left.x.Type(), c.right.x.Type()
+	for _, s := range [...]side{c.left, c.right} {
+		if s.x.Type().HoldsDocument() {
+			// Every comparison ends here, also one that admitted does not see.
+			return nil, nil, false, b.notCompared(c.span, s.at)
+		}
+	}
 	common, ok := value.CompareType(lt, rt, c.ordering)
 	if !ok {
 		// DuckDB refuses the pair too, whatever the rows hold.

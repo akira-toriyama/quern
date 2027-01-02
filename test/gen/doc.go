@@ -615,8 +615,13 @@
 // # A new stage
 //
 // The SQL is that of stages 1, 2 and 3 of docs/design.md, and the constant stage
-// is 3. Of stage 3, it does not make the functions of lists and of JSON, as
-// list_sum, list_sort, json_keys, -> and ->> in the SQL of quern, or to_json. To
+// is 3. Of stage 3, it does not make the functions of lists, as list_sum and
+// list_sort, nor json_keys, json_type and json_extract_string. Of the arrows and
+// to_json, it makes the text that ->> reads under a key or at a place of a list,
+// with -> and json_extract before it in a chain, and the text that ::varchar
+// makes of a to_json (json.go). It makes no JSON as an item, a key or a side of
+// a condition: quern runs few uses of one, and the JSON of an object has the keys
+// of its row alone (D-031). To
 // add one of those, add a rule with stage 3 to the lists operands,
 // conditions, itemRules, aggregates and the like. For stage 4, add its rules
 // with stage 4, and its clauses to query where g.stage is 4 or more, and raise

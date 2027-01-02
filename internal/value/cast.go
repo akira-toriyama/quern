@@ -45,6 +45,9 @@ func CheckCast(from, to Type) error {
 		return diag.Errorf(diag.TypeMismatch, "%s cannot be converted to %s: DuckDB has no such conversion either%s", withArticle(from), to, next)
 	}
 	instead := diag.Elsewhere
+	if from.Kind == KindDocument {
+		instead = "->> reads a value of a JSON as a text, and a text converts as any other. DuckDB converts the value of the JSON there, which differs for a few values: the number 2.5 becomes 2 where the text '2.5' becomes 3, true becomes 1, and a time without an offset is read in UTC"
+	}
 	if from.Kind == KindList && to.Kind == KindVarchar {
 		instead = "concat_ws(', ', list) joins the texts of a list. For the list as one text, " + diag.Elsewhere
 	}
@@ -67,6 +70,15 @@ func castable(from, to Type) castStatus {
 	fromString := from.Kind == KindVarchar || from.Kind == KindStringLiteral
 	if from.Kind == KindJSON {
 		return castableJSON(to)
+	}
+	if from.Kind == KindDocument || to.Kind == KindDocument {
+		// DuckDB converts a JSON to most types, and most types to one. Its rules
+		// for that are not those of a text: it reads a time without an offset as
+		// UTC, and true as 1.
+		if from.Kind == to.Kind || to.Kind == KindVarchar {
+			return castOK
+		}
+		return castNotYet
 	}
 	switch to.Kind {
 	case KindVarchar:
@@ -280,6 +292,8 @@ func Cast(v Value, from, to Type, z *Zone) (Value, error) {
 		return out, nil
 	}
 	switch from.Kind {
+	case KindDocument:
+		return Varchar(v.text), nil // the only type that castable lets it become
 	case KindJSON, KindVarchar, KindStringLiteral:
 		var out Value
 		var how outcome

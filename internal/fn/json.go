@@ -14,22 +14,45 @@ import (
 	"github.com/akira-toriyama/quern/internal/value"
 )
 
-// jsonFuncs is the json family: functions that look into a JSON value.
+// jsonFuncs is the json family: functions that look into a JSON value, and the
+// one that makes one.
 //
 // Such a function takes a value of any type as the JSON that it is: an object, a
 // list, a number, and a date as the string of DuckDB's form. A text is the
 // exception. It has to hold JSON itself, so a column of plain texts is an error.
+// to_json does not look into a value, and makes a string of a text.
 //
 // An object has the keys that its row has, also one whose value is null. In DuckDB
 // it has the keys of all rows (D-031 in docs/duckdb-differences.md).
+//
+// json_extract and to_json return a JSON (value.KindDocument), as DuckDB writes
+// one: without spaces, and a number as it writes the number. A null that they
+// find is a JSON too, and no NULL: only a path that finds nothing gives NULL.
 var jsonFuncs = Group{Family: FamilyJSON, Funcs: []*Func{
 	jsonFunc("json_keys(json [, path])", "the keys of an object, as a list; empty for any other value",
 		value.ListOf(value.VarcharType), jsonKeys),
 	jsonFunc("json_type(json [, path])", "OBJECT, ARRAY, VARCHAR, UBIGINT, BIGINT, DOUBLE, BOOLEAN or NULL, as a text",
 		value.VarcharType, func(n node) value.Value { return value.Varchar(n.typeName()) }),
-	jsonFunc("json_extract_string(json, path)", "the value at a path such as '$.a.b[0]' or '/a/b/0', as a text; a list of them if the path has a *",
+	jsonFunc("json_extract_string(json, path)", "the value at a path such as '$.a.b[0]' or '/a/b/0', as a text; a list of them if the path has a *. json ->> path is the same",
 		value.VarcharType, jsonString),
+	jsonFunc("json_extract(json, path)", "the value at a path, as a JSON: a text keeps its quotes, and a null is a value; a list of them if the path has a *. json -> path is the same",
+		value.DocumentType, jsonDocument),
+	{Name: "to_json", Usage: "to_json(value)", Summary: "the value as a JSON: an object with the keys of its row, a list, a text in quotes", Bind: bindToJSON},
 }}
+
+// Arrow and ArrowText are the operators -> and ->>: json_extract and
+// json_extract_string, under the names by which an error calls them. They are in
+// no Group, because a query does not call them as functions.
+var (
+	Arrow     = &Func{Name: arrow, Bind: bindJSON(arrow, arrowWant(arrow), true, value.DocumentType, jsonDocument)}
+	ArrowText = &Func{Name: arrowText, Bind: bindJSON(arrowText, arrowWant(arrowText), true, value.VarcharType, jsonString)}
+)
+
+const arrow, arrowText = "->", "->>"
+
+func arrowWant(op string) string {
+	return "write a key, a path or the place of an element after it, as in meta " + op + " 'owner', meta " + op + " '$.a[0]' and tags " + op + " 0"
+}
 
 func jsonKeys(n node) value.Value {
 	keys := []value.Value{}
@@ -51,6 +74,31 @@ func jsonString(n node) value.Value {
 	return value.Varchar(string(n.append(nil)))
 }
 
+func jsonDocument(n node) value.Value { return value.Document(string(n.append(nil))) }
+
+// bindToJSON binds to_json. Unlike the functions that look into a JSON, it takes
+// a text as the string that it is, and a whole number that the query writes.
+func bindToJSON(args []Operand) (*Impl, error) {
+	const name = "to_json"
+	if len(args) != 1 {
+		return nil, refuse(name, "write to_json(value), with one value", args)
+	}
+	typ := args[0].Type
+	if typ.Kind == value.KindStringLiteral {
+		typ = value.VarcharType
+	}
+	typ, ok := timesAsText(typ)
+	if !ok {
+		return nil, diag.Errorf(diag.UnsupportedSyntax, "quern cannot write a %s as JSON (%s) in this version: %s", args[0].Type, name, diag.Elsewhere)
+	}
+	if null := nullCall(args, value.DocumentType); null != nil {
+		return null, nil
+	}
+	return &Impl{Params: []value.Type{typ}, Result: value.DocumentType, Scalar: strict(func(args []value.Value) (value.Value, error) {
+		return jsonDocument(node{typ: typ, val: args[0]}), nil
+	})}, nil
+}
+
 // jsonFunc is a function that reads a JSON value, or the values at a path in it.
 // Its name is the one in usage, and the path can be left out where usage says so.
 // Only a function that needs a path takes the index of an element in place of
@@ -62,7 +110,13 @@ func jsonFunc(usage, summary string, result value.Type, read func(node) value.Va
 	if !needsPath {
 		want = "write " + name + "(json), or " + name + "(json, '$.a[0]')"
 	}
-	return &Func{Name: name, Usage: usage, Summary: summary, Bind: func(args []Operand) (*Impl, error) {
+	return &Func{Name: name, Usage: usage, Summary: summary, Bind: bindJSON(name, want, needsPath, result, read)}
+}
+
+// bindJSON is the Bind of a function or an operator that reads a JSON value: name
+// is what an error calls it, and want what it takes.
+func bindJSON(name, want string, needsPath bool, result value.Type, read func(node) value.Value) func([]Operand) (*Impl, error) {
+	return func(args []Operand) (*Impl, error) {
 		if len(args) > 2 || len(args) == 0 || len(args) == 1 && needsPath {
 			return nil, refuse(name, want, args)
 		}
@@ -104,7 +158,7 @@ func jsonFunc(usage, summary string, result value.Type, read func(node) value.Va
 			return found[0], nil
 		})
 		return impl, nil
-	}}
+	}
 }
 
 // documentType returns the type that the first argument is cast to: JSON for a
@@ -115,6 +169,8 @@ func documentType(name, want string, args []Operand) (value.Type, error) {
 	switch t.Kind {
 	case value.KindVarchar, value.KindStringLiteral, value.KindNull, value.KindJSON:
 		return value.JSONType, nil
+	case value.KindDocument:
+		return t, nil
 	case value.KindInteger, value.KindBigInt, value.KindHugeInt, value.KindUHugeInt:
 		if args[0].Const != nil { // DuckDB takes 1.5 and not 5
 			return t, refuse(name, want, args)
@@ -169,7 +225,7 @@ func bindPath(name, want string, takesIndex bool, args []Operand) (boundPath, er
 	case takesIndex && (a.Type.Kind == value.KindInteger || a.Type.Kind == value.KindBigInt):
 		return boundPath{param: value.BigIntType}, nil
 	case a.Type.Kind == value.KindList:
-		return boundPath{}, diag.Errorf(diag.UnsupportedSyntax, "quern cannot read a list of paths with %s in this version: call it once for each path", name)
+		return boundPath{}, diag.Errorf(diag.UnsupportedSyntax, "quern cannot read a list of paths with %s in this version: %s", name, oncePerPath(name))
 	case !isText(a.Type):
 		return boundPath{}, refuse(name, want, args)
 	case a.Type.Kind != value.KindStringLiteral || a.Const == nil || slices.ContainsFunc(args, Operand.isNull):
@@ -180,6 +236,14 @@ func bindPath(name, want string, takesIndex bool, args []Operand) (boundPath, er
 	}
 	p, err := ParsePath(a.Const.Str())
 	return boundPath{param: value.VarcharType, fixed: &p}, err
+}
+
+// oncePerPath says what to write in place of a list of paths.
+func oncePerPath(name string) string {
+	if name == arrow || name == arrowText {
+		return "write it once for each path"
+	}
+	return "call it once for each path"
 }
 
 // unrooted stops at a path that the query writes as jq does, without $ in front.
@@ -222,8 +286,9 @@ func (b boundPath) of(v value.Value) (Path, error) {
 }
 
 // node is one value inside a JSON value. Its type is JSON for a part of a JSON
-// text, which val then holds without a space around it. Any other type is that of
-// a value of the input, which is not turned into text to look into it.
+// text, which val then holds without a space around it, and so is the type of a
+// JSON that a query made (isJSONText). Any other type is that of a value of the
+// input, which is not turned into text to look into it.
 type node struct {
 	typ value.Type
 	val value.Value
@@ -234,6 +299,12 @@ func document(v value.Value, t value.Type) node {
 		v = value.JSON(strings.Trim(v.Str(), jsonSpaces))
 	}
 	return node{typ: t, val: v}
+}
+
+// isJSONText reports whether a value of the type t holds its JSON as a text: a
+// value of a column that mixes types, and a JSON that a query made.
+func isJSONText(t value.Type) bool {
+	return t.Kind == value.KindJSON || t.Kind == value.KindDocument
 }
 
 const jsonSpaces = " \t\n\r"
@@ -262,7 +333,7 @@ func (n node) shape() jsonShape {
 		return shapeArray
 	case value.KindStruct:
 		return shapeObject
-	case value.KindJSON:
+	case value.KindJSON, value.KindDocument:
 		return shapeOf(n.val.Str())
 	}
 	return shapeNumber
@@ -305,7 +376,7 @@ func (n node) children() iter.Seq2[string, node] {
 					return
 				}
 			}
-		case value.KindJSON:
+		case value.KindJSON, value.KindDocument:
 			for key, text := range jsonEntries(n.val.Str()) {
 				if !yield(key, node{typ: value.JSONType, val: value.JSON(text)}) {
 					return
@@ -335,7 +406,7 @@ func (n node) element(i uint64) (node, bool) {
 
 // text returns the characters of a string.
 func (n node) text() string {
-	if n.typ.Kind == value.KindJSON {
+	if isJSONText(n.typ) {
 		return unquoteJSON(n.val.Str())
 	}
 	return n.val.Str()
@@ -361,7 +432,7 @@ func (n node) typeName() string {
 
 // scalar returns a number or a boolean as JSON.
 func (n node) scalar() string {
-	if n.typ.Kind == value.KindJSON {
+	if isJSONText(n.typ) {
 		return n.val.Str()
 	}
 	// Without the source: DuckDB writes the value and not how the input wrote it.
@@ -371,7 +442,7 @@ func (n node) scalar() string {
 
 // append appends the value as DuckDB writes JSON.
 func (n node) append(dst []byte) []byte {
-	if n.typ.Kind == value.KindJSON && !n.val.IsNull() {
+	if isJSONText(n.typ) && !n.val.IsNull() {
 		return appendJSON(dst, n.val.Str())
 	}
 	shape := n.shape()

@@ -74,6 +74,14 @@ type Error struct {
 	Candidates []string
 	// Hint is a corrected SQL fragment or the next command to run.
 	Hint string
+	// Other is a query that gives another answer than the query asks for, and
+	// Lead says what it is the query with, as "As a text". They are for the end
+	// of the message, and not for Hint, which a reader may run without reading
+	// the message. A layer that cannot tell whether the query runs sets them, and
+	// package quern puts "<Lead>: <Other>" at the end of the message if the parser
+	// and the binder take the query, and leaves it out if not. Either way both are
+	// empty in an error that leaves package quern.
+	Other, Lead string
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -113,6 +121,15 @@ func (e *Error) WithCandidates(names ...string) *Error {
 // WithHint sets the corrected fragment or the next command.
 func (e *Error) WithHint(hint string) *Error {
 	e.Hint = hint
+	return e
+}
+
+// WithOther sets a query that gives another answer than the query asks for, and
+// what it is the query with (Error.Other). An empty sql sets nothing.
+func (e *Error) WithOther(lead, sql string) *Error {
+	if sql != "" {
+		e.Other, e.Lead = sql, lead
+	}
 	return e
 }
 

@@ -97,7 +97,10 @@ func unmatched(want [][]jsontext.Value, got [][]string, equal func([]jsontext.Va
 // which has the type t.
 func cellEqual(t *sqlType, v jsontext.Value, cell string) bool {
 	if v.Kind() == jsontext.KindNull || cell == null {
-		return v.Kind() == jsontext.KindNull && cell == null
+		// DuckDB prints the null of JSON as it prints a NULL, and quern tells the
+		// two apart. A case that has to tell them apart tests the value with IS
+		// NULL.
+		return v.Kind() == jsontext.KindNull && (cell == null || t.name == "JSON" && cell == "null")
 	}
 	switch t.name {
 	case "LIST", "STRUCT", "MAP", "JSON":
