@@ -1975,16 +1975,16 @@ quern   [{"id":"b","d":93.853715645}]
   `coalesce`, as `coalesce(n, '-', '-')`, in one inside another, as `coalesce(coalesce(n, '-'), '-')` or
   `coalesce(coalesce(coalesce(n, '-'), 'x'), 'x')`, or in two items, as `coalesce(n, '-') as a, coalesce(m, '-') as b`
   or `min(coalesce(n, '-')) as lo, max(coalesce(m, '-')) as hi`, where `n` and `m` are whole numbers. DuckDB gives the
-  default the type of the value with a conversion, which it cannot compute ahead, because it fails. So the query has
+  default the type of the value with a conversion, which cannot become a constant, because it fails. So the query has
   that conversion twice, and DuckDB computes it for every row before the rest, as above, also on a day when no row is
   NULL and `coalesce` needs no default. With `set disabled_optimizers = 'common_subexpressions'` it gives the result of
   quern. A default written once, as in `coalesce(coalesce(n, '-'), 'x')`, `coalesce(n, '-', 'x')`, or
   `coalesce(n, '-')` beside `coalesce(f, '-')` of a `DOUBLE`, DuckDB converts only for a row that is NULL, as quern
-  converts every default. So for a number or a boolean both stop on a day with a NULL, and on a day without, quern
+  does for every default. So for a number or a boolean both stop on a day with a NULL, and on a day without, quern
   gives the values of the column. For a date or a time quern answers on both days, because the `coalesce` is a text
   there ([D-022](#d-022-coalesce-of-a-date-and-a-text-is-a-text)). Neither stops on a day without a NULL where the same
   `coalesce` is written twice, as `coalesce(n, '-') as a, coalesce(n, '-') as b`, or where the two defaults are in
-  `where`, in a lambda, or beside `count(distinct …)`.
+  `where` or in a lambda, or where one is in `count(distinct …)` and the other in another aggregate.
 - A run of `or` with two sides that read no column and are TRUE or FALSE, as in
   `1 = 2 or 1 = 2 or id in ('r1', x::date::varchar)`, and such a run of `and` below `not`. DuckDB takes only one of them
   out, so the list after `in` is no first side, and DuckDB computes every element of it. quern takes both out, and
