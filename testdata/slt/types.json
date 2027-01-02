@@ -350,6 +350,7 @@
       [{"one":1}]
     ],
     "cases": [
+      {"line":13,"stage":2,"gaps":["cast to another type"],"input":0,"sql":"SELECT FIRST(NULL::DECIMAL),\n       FIRST('0.1'::DECIMAL(4,1))::VARCHAR,\n       FIRST('4938245.1'::DECIMAL(9,1))::VARCHAR,\n       FIRST('45672564564938245.1'::DECIMAL(18,1))::VARCHAR,\n       FIRST('4567645908450368043562342564564938245.1'::DECIMAL(38,1))::VARCHAR FROM stdin"},
       {"line":27,"stage":2,"gaps":["cast to another type"],"input":0,"sql":"SELECT MIN(NULL::DECIMAL),\n       MIN('0.1'::DECIMAL(4,1))::VARCHAR,\n       MIN('4938245.1'::DECIMAL(9,1))::VARCHAR,\n       MIN('45672564564938245.1'::DECIMAL(18,1))::VARCHAR,\n       MIN('4567645908450368043562342564564938245.1'::DECIMAL(38,1))::VARCHAR FROM stdin"},
       {"line":40,"stage":2,"gaps":["cast to another type"],"input":0,"sql":"SELECT MAX(NULL::DECIMAL),\n       MAX('0.1'::DECIMAL(4,1))::VARCHAR,\n       MAX('4938245.1'::DECIMAL(9,1))::VARCHAR,\n       MAX('45672564564938245.1'::DECIMAL(18,1))::VARCHAR,\n       MAX('4567645908450368043562342564564938245.1'::DECIMAL(38,1))::VARCHAR FROM stdin"},
       {"line":54,"stage":2,"gaps":["cast to another type"],"input":0,"sql":"SELECT SUM(NULL::DECIMAL),\n       SUM('0.1'::DECIMAL(4,1))::VARCHAR,\n       SUM('4938245.1'::DECIMAL(9,1))::VARCHAR,\n       SUM('45672564564938245.1'::DECIMAL(18,1))::VARCHAR,\n       SUM('4567645908450368043562342564564938245.1'::DECIMAL(38,1))::VARCHAR FROM stdin"}
@@ -1053,6 +1054,7 @@
     ],
     "cases": [
       {"line":9,"stage":1,"gaps":["cast to another type"],"input":0,"sql":"SELECT NULL::HUGEINT FROM stdin"},
+      {"line":20,"stage":2,"input":1,"sql":"SELECT id, FIRST(h), LAST(h) FROM stdin WHERE h IS NULL GROUP BY id"},
       {"line":25,"stage":2,"input":1,"ordered":true,"sql":"SELECT h, SUM(id) FROM stdin GROUP BY h ORDER BY 1"},
       {"line":32,"stage":5,"input":1,"sql":"SELECT id, h1.h, h2.h FROM stdin h1 JOIN stdin h2 USING (id) WHERE h1.h IS NULL AND h2.h IS NULL"},
       {"line":37,"stage":3,"gaps":["subquery over a table"],"input":1,"ordered":true,"sql":"SELECT (SELECT h1.h) FROM stdin h1 ORDER BY 1"},
@@ -2337,7 +2339,8 @@
       [{"i":{"x":1,"y":0}},{"i":{"x":1,"y":2}},{"i":{"x":1,"y":null}},{"i":{"x":null,"y":2}},{"i":{"x":null,"y":null}},{"i":{"x":null,"y":0}},{"i":null}]
     ],
     "cases": [
-      {"line":35,"stage":2,"input":0,"sql":"select min(i), max(i), from stdin"}
+      {"line":35,"stage":2,"input":0,"sql":"select min(i), max(i), from stdin"},
+      {"line":44,"stage":2,"input":0,"sql":"select min(i), max(i), first(i) from stdin"}
     ]
   },
   {

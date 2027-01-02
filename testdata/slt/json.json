@@ -54,13 +54,50 @@
   {
     "source": "test/sql/json/scalar/test_json_extract.test",
     "inputs": [
-      [{"one":1}]
+      [{"one":1}],
+      [{"j":"{\"a\":1,\"b\":[1,[2,3],4],\"c\":99}"}],
+      [{"x":"{\"a\":1,\"b\":2}"}],
+      [{"x":"{\"settings\":\n    {\"layer2\":\n       {\"hapax.legomenon\":\n          {\"forceDisplay\":true,\n           \"transliterate\":true,\n           \"add.footnote\":true,\n           \"summary.report\":true},\n        \"dis.legomenon\":\n          {\"forceDisplay\":true,\n           \"transliterate\":false,\n           \"add.footnote\":false,\n           \"summary.report\":true},\n        \"tris.legomenon\":\n          {\"forceDisplay\":true,\n           \"transliterate\":false,\n           \"add.footnote\":false,\n           \"summary.report\":false}\n       }\n    }\n }"}]
     ],
     "cases": [
+      {"line":15,"stage":3,"input":0,"sql":"select json_extract('{\"foo\": null}', '$.foo') FROM stdin"},
+      {"line":20,"stage":3,"input":0,"sql":"select json_extract('{\"foo\": null}', '$.foo.bar') FROM stdin"},
+      {"line":25,"stage":3,"input":0,"sql":"select json_extract('null', '$') FROM stdin"},
+      {"line":30,"stage":3,"input":0,"sql":"select json_extract('[null]', '$[0]') FROM stdin"},
+      {"line":35,"stage":3,"input":0,"sql":"select json_extract('{\"my_field\": {\"my_nested_field\": [\"goose\", \"duck\"]}}', '/my_field/my_nested_field/1') FROM stdin"},
       {"line":50,"stage":3,"input":0,"sql":"select json_extract_string('{\"my_field\": {\"my_nested_field\": [\"goose\", \"duck\"]}}', '/my_field/my_nested_field/1') FROM stdin"},
+      {"line":65,"stage":3,"input":0,"sql":"select json_extract('{\"my_field\": {\"my_nested_field\": [\"goose\", \"duckduckduckduck\"]}}', '/my_field/my_nested_field/1') FROM stdin"},
       {"line":75,"stage":3,"input":0,"sql":"select json_extract_string('{\"my_field\": {\"my_nested_field\": [\"goose\", \"duckduckduckduck\"]}}', '/my_field/my_nested_field/1') FROM stdin"},
+      {"line":85,"stage":3,"input":0,"sql":"select json_extract('[1, 2, 42]', 2) FROM stdin"},
       {"line":90,"stage":3,"input":0,"sql":"select json_extract_string('[1, 2, 42]', 2) FROM stdin"},
+      {"line":102,"stage":3,"input":0,"sql":"SELECT json_extract('{\"a\":2,\"c\":[4,5,{\"f\":7}]}', '$') FROM stdin"},
+      {"line":107,"stage":3,"input":0,"sql":"SELECT json_extract('{\"a\":2,\"c\":[4,5,{\"f\":7}]}', '$.c') FROM stdin"},
+      {"line":112,"stage":3,"input":0,"sql":"SELECT json_extract('{\"a\":2,\"c\":[4,5,{\"f\":7}]}', '$.c[2]') FROM stdin"},
+      {"line":117,"stage":3,"input":0,"sql":"SELECT json_extract('{\"a\":2,\"c\":[4,5,{\"f\":7}]}', '$.c[2].f') FROM stdin"},
+      {"line":122,"stage":3,"input":0,"sql":"SELECT json_extract('{\"a\":2,\"c\":[4,5,{\"f\":7}]}', '$.x') FROM stdin"},
+      {"line":136,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT json_extract('{\"a\":2,\"c\":[4,5],\"f\":7}', ['$.c','$.a']) FROM stdin"},
       {"line":141,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT json_extract_string('{\"s\":\"duck\",\"n\":42,\"z\":null,\"a\":[1,2]}',\n                           ['$.s', '$.n', '$.z', '$.a', '$.missing']) FROM stdin"},
+      {"line":152,"stage":4,"gaps":["list literal"],"input":0,"sql":"SELECT json_extract(NULL, ['$.x', '$.a']) FROM stdin"},
+      {"line":163,"stage":3,"input":1,"sql":"SELECT json_extract(j, '$.b[#]') FROM stdin"},
+      {"line":169,"stage":3,"input":1,"sql":"SELECT json_extract(j, '$.b[#-0]') a, a = json_extract(j, '$.b[-0]') FROM stdin"},
+      {"line":174,"stage":3,"input":1,"sql":"SELECT json_extract(j, '$.b[#-1]') a, a = json_extract(j, '$.b[-1]') FROM stdin"},
+      {"line":179,"stage":3,"input":1,"sql":"SELECT json_extract(j, '$.b[#-2]') a, a = json_extract(j, '$.b[-2]') FROM stdin"},
+      {"line":184,"stage":3,"input":1,"sql":"SELECT json_extract(j, '$.b[#-02]') a, a = json_extract(j, '$.b[-02]') FROM stdin"},
+      {"line":189,"stage":3,"input":1,"sql":"SELECT json_extract(j, '$.b[#-3]') a, a = json_extract(j, '$.b[-3]') FROM stdin"},
+      {"line":194,"stage":3,"input":1,"sql":"SELECT json_extract(j, '$.b[#-4]'), json_extract(j, '$.b[-4]') FROM stdin"},
+      {"line":199,"stage":3,"input":1,"sql":"SELECT json_extract(j, '$.b[#-2][#-1]') a, a = json_extract(j, '$.b[-2][-1]') FROM stdin"},
+      {"line":209,"stage":4,"gaps":["list literal"],"input":1,"sql":"SELECT json_extract(j, ['$.b[0]', '$.b[#-1]']) a, a = json_extract(j, ['$.b[0]', '$.b[-1]']) FROM stdin"},
+      {"line":219,"stage":3,"input":1,"sql":"SELECT json_extract(j, '$.a[#-1]'), json_extract(j, '$.a[-1]') FROM stdin"},
+      {"line":224,"stage":3,"input":1,"sql":"SELECT json_extract(j, '$.b[#-000001]') a, a = json_extract(j, '$.b[-000001]') FROM stdin"},
+      {"line":234,"stage":3,"input":1,"fails":true,"sql":"SELECT json_extract(j, '$.b[#-]') FROM stdin"},
+      {"line":238,"stage":3,"input":1,"fails":true,"sql":"SELECT json_extract(j, '$.b[-]') FROM stdin"},
+      {"line":242,"stage":3,"input":1,"fails":true,"sql":"SELECT json_extract(j, '$.b[#9]') FROM stdin"},
+      {"line":246,"stage":3,"input":1,"fails":true,"sql":"SELECT json_extract(j, '$.b[#+2]') FROM stdin"},
+      {"line":250,"stage":3,"input":1,"fails":true,"sql":"SELECT json_extract(j, '$.b[#-1') FROM stdin"},
+      {"line":254,"stage":3,"input":1,"fails":true,"sql":"SELECT json_extract(j, '$.b[#-1x]') FROM stdin"},
+      {"line":264,"stage":3,"input":2,"sql":"SELECT json_extract(x, '$.b') FROM stdin"},
+      {"line":269,"stage":3,"input":2,"sql":"SELECT json_extract(x, '$.\"b\"') FROM stdin"},
+      {"line":300,"stage":3,"input":3,"sql":"SELECT json_extract(x, '$.settings.layer2.\"tris.legomenon\".\"summary.report\"') FROM stdin"},
       {"line":328,"stage":3,"input":0,"sql":"select '{\"\\\"duck\\\"\": 42}'->'$.\"\\\"duck\\\"\"' FROM stdin"},
       {"line":333,"stage":3,"input":0,"sql":"select '{\"\\\"du\\\\ck\\\"\": 42}'->'$.\"\\\"du\\\\ck\\\"\"' FROM stdin"},
       {"line":338,"stage":3,"input":0,"sql":"select '{\"\\\"du\\\\ck\\\"\": 42}'->'$.\"\\\"du\\ck\\\"\"' FROM stdin"},
@@ -68,7 +105,8 @@
       {"line":349,"stage":3,"input":0,"sql":"select '{\"\\\"du\\nck\\\"\": 42}'->'$.\"\\\"du\\nck\\\"\"' FROM stdin"},
       {"line":355,"stage":4,"input":0,"sql":"select '{\"\\\"du\\nck\\\"\": 42}'->('$.\"\\\"du' || chr(10) || 'ck\\\"\"') FROM stdin"},
       {"line":361,"stage":3,"input":0,"sql":"select '{\"duck\":null}'->'$.duck' FROM stdin"},
-      {"line":367,"stage":3,"input":0,"sql":"select '{\"duck\":null}'->>'$.duck' FROM stdin"}
+      {"line":367,"stage":3,"input":0,"sql":"select '{\"duck\":null}'->>'$.duck' FROM stdin"},
+      {"line":375,"stage":3,"input":0,"sql":"select json_extract('{\"hello\":1}', '') FROM stdin"}
     ]
   },
   {
@@ -82,6 +120,69 @@
       {"line":18,"stage":3,"input":0,"sql":"select json_keys('[\"duck\", \"goose\"]') FROM stdin"},
       {"line":23,"stage":3,"input":0,"sql":"select json_keys(NULL) FROM stdin"},
       {"line":28,"stage":4,"gaps":["list literal"],"input":0,"sql":"select json_keys('{\"duck\": {\"key1\": 42}, \"goose\": {\"key1\": 42, \"key2\": 43}}', ['duck', 'goose']) FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/json/scalar/test_json_path.test",
+    "inputs": [
+      [{"one":1}],
+      [{"j":"{\"my_field\": {\"my_nested_field\": [\"goose\", \"duck\"]}}","q":"$.my_field.my_nested_field[0]"}]
+    ],
+    "cases": [
+      {"line":9,"stage":3,"input":0,"sql":"select json_extract('{\"my_field\": \"duck\"}', '') FROM stdin"},
+      {"line":14,"stage":3,"input":0,"sql":"select json_extract('{\"my_field\": \"duck\"}', '$.my_field') FROM stdin"},
+      {"line":19,"stage":3,"input":0,"sql":"select json_extract('[0, 1, 2]', '$[1]') FROM stdin"},
+      {"line":24,"stage":3,"input":0,"sql":"select json_extract('[[1]]', '$[0][0]') FROM stdin"},
+      {"line":36,"stage":3,"input":1,"fails":true,"sql":"select json_extract(j, '$.my_field.my_nested_field[]') from stdin"},
+      {"line":41,"stage":3,"input":1,"sql":"select json_extract(j, '$.my_field.my_nested_field[0]') from stdin"},
+      {"line":47,"stage":3,"input":1,"sql":"select json_extract(j, '$.my_field.my_nested_field[#-1]') from stdin"},
+      {"line":52,"stage":3,"input":1,"sql":"select json_extract(j, '$.my_field.my_nested_field[#-2]') from stdin"},
+      {"line":57,"stage":3,"input":1,"sql":"select json_extract(j, '$.my_field.my_nested_field[#-3]') from stdin"},
+      {"line":62,"stage":3,"input":1,"sql":"select json_extract(j, '$.my_field.my_nested_field[#]') from stdin"},
+      {"line":68,"stage":3,"input":1,"sql":"select json_extract(j, '$.my_field.my_nested_field[-1]') from stdin"},
+      {"line":73,"stage":3,"input":1,"sql":"select json_extract(j, '$.my_field.my_nested_field[-2]') from stdin"},
+      {"line":78,"stage":3,"input":1,"sql":"select json_extract(j, '$.my_field.my_nested_field[-3]') from stdin"},
+      {"line":83,"stage":3,"input":1,"sql":"select json_extract(j, q) from stdin"},
+      {"line":88,"stage":3,"input":0,"sql":"select json_extract('{\"my_field\": [{\"my_nested_field\": [\"duck\", \"goose\"]}]}', '$.my_field[0].my_nested_field[0]') FROM stdin"},
+      {"line":93,"stage":3,"input":0,"sql":"select json_extract('{\"my_field\": [{\"my_nested_field\": [\"duck\", \"goose\"]}]}', '$.my_field[#-1].my_nested_field[#-1]') FROM stdin"},
+      {"line":99,"stage":3,"input":1,"sql":"select json_extract(j, '$.my_field.my_nested_field.3') from stdin"},
+      {"line":114,"stage":3,"input":0,"fails":true,"sql":"select json_extract('{\"a\": {\"b\": \"c\"}}', '$[]') FROM stdin"},
+      {"line":118,"stage":3,"input":0,"fails":true,"sql":"select json_extract('{\"a\": {\"b\": \"c\"}}', '$[#') FROM stdin"},
+      {"line":122,"stage":3,"input":1,"fails":true,"sql":"select json_extract(j, '$.my_field[my_nested_field[#-3]') from stdin"},
+      {"line":126,"stage":3,"input":1,"fails":true,"sql":"select json_extract(j, '$.my_field.my_nested_field[!]') from stdin"},
+      {"line":130,"stage":3,"input":0,"fails":true,"sql":"select json_extract('{\"a\": {\"b\": \"c\"}}', '$.a..') FROM stdin"},
+      {"line":134,"stage":3,"input":0,"fails":true,"sql":"select json_extract('{\"a\": {\"b\": \"c\"}}', '$[[') FROM stdin"},
+      {"line":138,"stage":3,"input":0,"fails":true,"sql":"select json_extract('{\"a\": {\"b\": \"c\"}}', '$[.') FROM stdin"},
+      {"line":142,"stage":3,"input":0,"fails":true,"sql":"select json_extract('{\"a\": {\"b\": \"c\"}}', '$]') FROM stdin"},
+      {"line":147,"stage":3,"input":0,"sql":"select json_extract('[{\"duck\":42},{\"duck\":43}]', '$[*].duck') FROM stdin"},
+      {"line":152,"stage":3,"input":0,"sql":"select json_extract('{\"duck\":42, \"goose\":43}', '$.*') FROM stdin"},
+      {"line":158,"stage":3,"input":0,"fails":true,"sql":"select json_extract('[{\"duck\":42},{\"duck\":43}]', '$[*.duck') FROM stdin"},
+      {"line":163,"stage":3,"input":0,"fails":true,"sql":"select json_extract('[{\"duck\":42},{\"duck\":43}]', '$*.duck') FROM stdin"},
+      {"line":168,"stage":3,"input":0,"fails":true,"sql":"select json_extract('{\"duck\":42, \"goose\":43}', '$.[*]') FROM stdin"},
+      {"line":174,"stage":3,"input":0,"sql":"select json_extract('[{\"duck\":42},{\"duck\":43}]', '$.*') FROM stdin"},
+      {"line":179,"stage":3,"input":0,"sql":"select json_extract('{\"duck\":[42,43]}', '$.*[-1]') FROM stdin"},
+      {"line":185,"stage":3,"input":0,"sql":"select json_extract('[{\"duck\":42},{\"duck\":43}]', '$[*].*') FROM stdin"},
+      {"line":218,"stage":4,"gaps":["list literal"],"input":0,"fails":true,"sql":"select json_extract('[{\"duck\":42},{\"goose\":43}]', ['$[*].duck', '$[*].goose']) FROM stdin"},
+      {"line":231,"stage":3,"input":0,"sql":"select json_extract('[{\"duck\":null},{\"duck\":42},{\"duck\":null},{}]', '$[*].*') FROM stdin"},
+      {"line":237,"stage":3,"input":0,"sql":"select json_extract('{\"a\":{\"b\":1,\"c\":2},\"d\":[\"g\",\"h\",[{\"b\":5},{\"x\":42}]]}', '$..*') FROM stdin"},
+      {"line":243,"stage":3,"input":0,"sql":"select json_extract('{\"a\":{\"b\":1,\"c\":2},\"d\":[\"g\",\"h\",[{\"b\":5},{\"x\":42}]]}', '$.**') FROM stdin"},
+      {"line":249,"stage":3,"input":0,"sql":"select json_extract('{\"a\":{\"b\":1,\"c\":2},\"d\":[\"g\",\"h\",[{\"b\":5},{\"x\":42}]]}', '$..b') FROM stdin"},
+      {"line":254,"stage":3,"input":0,"sql":"select json_extract('{\"a\":{\"b\":1,\"c\":2},\"d\":[\"g\",\"h\",[{\"b\":5},{\"x\":42}]]}', '$..[0]') FROM stdin"},
+      {"line":275,"stage":3,"input":1,"sql":"select json_extract(j,'$..[*]') from stdin"},
+      {"line":280,"stage":3,"input":0,"sql":"select json_extract('[[{\"a\":[1,2,3]}], [{\"a\":[4,5,6]}]]','$[*]..a[*]') FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/json/scalar/test_json_path_quoted_keys.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":9,"stage":3,"input":0,"sql":"SELECT json_extract('{\"*\":1,\"b\":2}', '$.\"*\"') FROM stdin"},
+      {"line":14,"stage":3,"input":0,"sql":"SELECT json_extract('{\"*\":1,\"b\":2}', '$.*') FROM stdin"},
+      {"line":20,"stage":3,"input":0,"sql":"SELECT json_extract('{\"a b\":1,\"c\":2}', '$.\"a b\"') FROM stdin"},
+      {"line":25,"stage":3,"input":0,"sql":"SELECT json_extract('{\"a\":{\"b\":3}}', '$.\"a\".\"b\"') FROM stdin"},
+      {"line":30,"stage":3,"input":0,"sql":"SELECT json_extract('{\"a\":{\"b\":3}}', '$..b') FROM stdin"}
     ]
   },
   {
@@ -125,7 +226,10 @@
       {"line":200,"stage":3,"input":0,"sql":"SELECT json_type('{\"a\":[2,3.5,true,false,null,\"x\"]}','$.a[3]') FROM stdin"},
       {"line":205,"stage":3,"input":0,"sql":"SELECT json_type('{\"a\":[2,3.5,true,false,null,\"x\"]}','$.a[4]') FROM stdin"},
       {"line":210,"stage":3,"input":0,"sql":"SELECT json_type('{\"a\":[2,3.5,true,false,null,\"x\"]}','$.a[5]') FROM stdin"},
-      {"line":215,"stage":3,"input":0,"sql":"SELECT json_type('{\"a\":[2,3.5,true,false,null,\"x\"]}','$.a[6]') FROM stdin"}
+      {"line":215,"stage":3,"input":0,"sql":"SELECT json_type('{\"a\":[2,3.5,true,false,null,\"x\"]}','$.a[6]') FROM stdin"},
+      {"line":221,"stage":3,"input":0,"sql":"select json_type(json_extract('{\"duck\":[1,2,3]}', '$..duck')) FROM stdin"},
+      {"line":226,"stage":3,"input":0,"sql":"select json_type(json_extract('{\"a\":{\"duck\":[1]},\"b\":{\"duck\":[2,3]}}', '$..duck')) FROM stdin"},
+      {"line":231,"stage":3,"input":0,"sql":"select json_type(json_extract('{\"duck\":[1,2,3]}', '$.duck[*]')) FROM stdin"}
     ]
   },
   {
@@ -148,12 +252,35 @@
     ]
   },
   {
+    "source": "test/sql/json/test_json_bool.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":8,"stage":3,"gaps":["cast to another type"],"input":0,"sql":"SELECT json_extract('{\"key\": true}', '$.key')::BOOLEAN FROM stdin"},
+      {"line":13,"stage":3,"gaps":["cast to another type"],"input":0,"sql":"SELECT json_extract('{\"key\": false}', '$.key')::BOOLEAN FROM stdin"}
+    ]
+  },
+  {
+    "source": "test/sql/json/test_json_path_long_index.test",
+    "inputs": [
+      [{"one":1}]
+    ],
+    "cases": [
+      {"line":8,"stage":3,"input":0,"fails":true,"sql":"SELECT json_extract('[1,2]', '$[1234567890123456789') FROM stdin"},
+      {"line":13,"stage":3,"input":0,"fails":true,"sql":"SELECT json_extract('[1,2]', '$[12345678901234567890]') FROM stdin"},
+      {"line":18,"stage":3,"input":0,"fails":true,"sql":"SELECT json_extract('[1,2]', '$[#-1234567890123456789') FROM stdin"},
+      {"line":23,"stage":3,"input":0,"sql":"SELECT json_extract('[1,2]', '$[1234567890123456789]'), json_extract('[1,2]', '$[1]'), json_extract('[1,2]', '$[#-1]'), json_extract('[[1,2]]', '$[0][1]') FROM stdin"}
+    ]
+  },
+  {
     "source": "test/sql/json/test_json_sqlite.test",
     "inputs": [
       [{"x":"true"},{"x":"false"},{"x":"null"},{"x":"123"},{"x":"-234"},{"x":"34.5e+6"},{"x":"\"\""},{"x":"\"\\\"\""},{"x":"\"\\\\\""},{"x":"\"abcdefghijlmnopqrstuvwxyz\""},{"x":"[]"},{"x":"{}"},{"x":"[true,false,null,123,-234,34.5e+6,{},[]]"},{"x":"{\"a\":true,\"b\":{\"c\":false}}"}]
     ],
     "cases": [
-      {"line":20,"stage":3,"input":0,"sql":"SELECT count(*) FROM stdin WHERE json_type(x) IN ('OBJECT','ARRAY')"}
+      {"line":20,"stage":3,"input":0,"sql":"SELECT count(*) FROM stdin WHERE json_type(x) IN ('OBJECT','ARRAY')"},
+      {"line":25,"stage":3,"input":0,"sql":"  SELECT x FROM stdin\n   WHERE json_extract(x,'$')<>x\n     AND json_type(x) IN ('OBJECT','ARRAY')"}
     ]
   }
 ]
