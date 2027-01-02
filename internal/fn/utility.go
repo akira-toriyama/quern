@@ -77,9 +77,7 @@ func mixArgs(args []Operand) (value.Type, error) {
 		mixed, ok := value.MixType(common, a.Type)
 		if !ok {
 			if common.HoldsDocument() || a.Type.HoldsDocument() {
-				// DuckDB reads the other one as a JSON in the rows that reach it, and
-				// stops at a text that holds none.
-				return value.Type{}, diag.Errorf(diag.UnsupportedSyntax, "quern cannot mix %s and %s in coalesce in this version: DuckDB reads the other value as a JSON there, and stops at a text that holds none. ->> reads a value of a JSON as a text, and to_json makes a JSON of any value", describe(common), describe(a.Type))
+				return value.Type{}, unmixedDocument(common, a.Type)
 			}
 			if why := unmixedNested(common, a.Type); why != "" {
 				return value.Type{}, diag.Errorf(diag.TypeMismatch, "coalesce cannot mix %s and %s: %s. to_json makes a JSON of any value, and a JSON mixes with another one", describe(common), describe(a.Type), why)
@@ -92,6 +90,30 @@ func mixArgs(args []Operand) (value.Type, error) {
 		common = value.VarcharType
 	}
 	return common, nil
+}
+
+// unmixedDocument is the error for coalesce of values of the types a and b, of
+// which one is a JSON that the query made or holds one, and which do not mix.
+// DuckDB makes a JSON of the other value in the rows that reach it: of a text
+// the JSON that the text holds, which stops at a text that holds none, and of
+// any other value the JSON that to_json makes of it, which the binder writes in
+// the hint (asJSONs). A column that mixes types is a JSON to DuckDB as well, so
+// the message names it apart from the JSON that the query made.
+func unmixedDocument(a, b value.Type) error {
+	other := b
+	if b.Kind == value.KindDocument {
+		other = a
+	}
+	name := func(t value.Type) string {
+		if t.Kind == value.KindJSON {
+			return "a column that mixes types"
+		}
+		return describe(t)
+	}
+	if (a.Kind == value.KindDocument || b.Kind == value.KindDocument) && other.Kind != value.KindVarchar && other.Kind != value.KindStringLiteral {
+		return diag.Errorf(diag.UnsupportedSyntax, "quern cannot mix %s and %s in coalesce in this version: DuckDB makes a JSON of the other value there, as to_json does", name(a), name(b))
+	}
+	return diag.Errorf(diag.UnsupportedSyntax, "quern cannot mix %s and %s in coalesce in this version: DuckDB reads the other value as a JSON there, and stops at a text that holds none. ->> reads a value of a JSON as a text, and to_json makes a JSON of any value", name(a), name(b))
 }
 
 // unmixedNested says why values of the types a and b, which have no type

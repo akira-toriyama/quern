@@ -53,6 +53,8 @@ type comparison struct {
 	left, right side
 	// ordering is set for <, <=, > and >=.
 	ordering bool
+	// sides are X and every entry of an IN, and nil for any other comparison.
+	sides []side
 }
 
 var compareOps = map[ast.BinaryOp]plan.CompareOp{
@@ -110,12 +112,18 @@ func (b *binder) agree(c comparison) (left, right plan.Expr, mixed bool, err err
 	if !ok {
 		// DuckDB refuses the pair too, whatever the rows hold.
 		left, right := aEach(lt, rt)
-		why := ""
-		if _, plain := value.CompareType(withoutMark(lt), withoutMark(rt), c.ordering); plain {
-			why = b.asDouble([]plan.Expr{c.left.x, c.right.x}, []ast.Expr{c.left.at, c.right.at})
+		err := diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is %s: %s does not order two values of these types",
+			b.text(c.left), left, b.text(c.right), right, c.op).At(c.span)
+		if b.untypedError(err, c) {
+			// The type is the one that the rows lack, and not the form of the other
+			// side (apart).
+			return nil, nil, false, err
 		}
-		return nil, nil, false, diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is %s: %s does not order two values of these types%s%s",
-			b.text(c.left), left, b.text(c.right), right, c.op, b.apart(c), why).At(c.span)
+		err.Message += b.apart(c)
+		if _, plain := value.CompareType(withoutMark(lt), withoutMark(rt), c.ordering); plain {
+			err.Message += b.asDouble([]plan.Expr{c.left.x, c.right.x}, []ast.Expr{c.left.at, c.right.at})
+		}
+		return nil, nil, false, err
 	}
 	if common.Kind == value.KindNumber {
 		// No type of a plan holds both sides without rounding one of them.
@@ -204,6 +212,10 @@ func shaped(text string, t value.Type) bool {
 
 // incomparable is the error of D-020 for bad, a side of the comparison c that
 // cannot become a value of the type common. by is the side that has that type.
+//
+// Where a place that is null in every row gave a side its type, and a cast of
+// the place makes the sides compare, the error says so in place of the form to
+// write the other side in, and the hint is the query with the cast (untyped.go).
 func (b *binder) incomparable(c comparison, by, bad side, common value.Type) error {
 	byText, badText := b.text(by), b.text(bad)
 	var e *diag.Error
@@ -225,17 +237,20 @@ func (b *binder) incomparable(c comparison, by, bad side, common value.Type) err
 			because = " because every value of it looks like one"
 		}
 		e = diag.Errorf(diag.TypeMismatch, "%s is %s%s, and %s %s", byText, a(byType), because, badText, misfit(bad.x, common))
-		if example := literalOf(byType); example != "" {
+		_, constant := by.x.(*plan.Const)
+		switch example := literalOf(byType); {
+		case b.untypedError(e, c):
+		case example != "":
 			// As texts, the two would compare letter by letter, which orders no date
 			// that is written another way. So the hint does not choose: only the
 			// reader knows whether the column is one of dates (docs/limits.md).
 			e.Message += ": write it in the form of " + example
-			if _, constant := by.x.(*plan.Const); !constant && b.asVarchar(by) != "" {
+			if !constant && b.asVarchar(by) != "" {
 				e.Message += ", or compare texts with " + b.operandText(by.at) + "::varchar"
 			}
-		} else if _, constant := by.x.(*plan.Const); !constant {
+		case !constant:
 			e.Hint = b.asVarchar(by)
-		} else {
+		default:
 			e.Message += ": write '" + byText + "', in quotes, to compare texts"
 		}
 	default:
@@ -249,10 +264,15 @@ func (b *binder) incomparable(c comparison, by, bad side, common value.Type) err
 		if byType.Kind == value.KindStruct {
 			what = "a field that both have"
 		}
-		e = diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is %s: %s cannot be compared%s",
-			b.text(first), firstType, b.text(second), secondType, what, b.apart(c))
-		if byType.Kind == value.KindList {
+		e = diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is %s: %s cannot be compared",
+			b.text(first), firstType, b.text(second), secondType, what)
+		switch {
+		case b.untypedError(e, c):
+		case byType.Kind == value.KindList:
+			e.Message += b.apart(c)
 			e.Hint = b.listHint(c, by, bad)
+		default:
+			e.Message += b.apart(c)
 		}
 	}
 	return e.At(c.span)
@@ -503,7 +523,7 @@ func (b *binder) in(e *ast.In) (plan.Expr, error) {
 	}
 	sides = readBesideAll(sides)
 	common, ok := oneType(sides)
-	c := comparison{span: e.Span, left: sides[0], right: sides[1]}
+	c := comparison{span: e.Span, left: sides[0], right: sides[1], sides: sides}
 	out := &plan.In{Span: e.Span, Negated: e.Not, Mixed: !ok}
 	if out.Mixed {
 		if common.Kind == value.KindDecimal {
@@ -525,7 +545,7 @@ func (b *binder) in(e *ast.In) (plan.Expr, error) {
 		// string is converted here.
 		out.X = settled(sides[0].x)
 		for _, entry := range sides[1:] {
-			_, right, _, err := b.agree(comparison{span: e.Span, left: sides[0], right: entry})
+			_, right, _, err := b.agree(comparison{span: e.Span, left: sides[0], right: entry, sides: sides})
 			if err != nil {
 				return nil, err
 			}
@@ -645,6 +665,14 @@ func (b *binder) equalsAny(e *ast.EqualsAny) (plan.Expr, error) {
 	}
 	common, ok := value.CompareType(xt, elem, true)
 	if !ok {
+		if u, ok := b.untypedOf(x, func(y plan.Expr) bool {
+			_, ok := value.CompareType(y.Type(), elem, true)
+			return ok
+		}); ok {
+			xText := textOf(b.sql, e.X.Pos())
+			return nil, diag.Errorf(diag.TypeMismatch, "%s is %s, and %s is a list of %s: = ANY does not compare values of these types%s",
+				xText, a(xt), listText, elem, b.whyUntyped(u, xText)).At(e.Span).WithHint(b.castHint(u))
+		}
 		why := ""
 		if _, plain := value.CompareType(withoutMark(xt), withoutMark(elem), true); plain {
 			why = b.asDouble([]plan.Expr{x, list}, []ast.Expr{e.X, e.List})

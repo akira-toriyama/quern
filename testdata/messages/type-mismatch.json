@@ -147,6 +147,35 @@
         "done": null
       }
     ],
+    "unset": [
+      {
+        "id": "a",
+        "closed": null,
+        "n": 5,
+        "ns": [
+          1,
+          2
+        ],
+        "due": "2026-12-20",
+        "meta": {
+          "owner": "kim",
+          "x": null
+        }
+      },
+      {
+        "id": "b",
+        "closed": null,
+        "n": 7,
+        "ns": [
+          3
+        ],
+        "due": "2026-12-28",
+        "meta": {
+          "owner": "lee",
+          "x": null
+        }
+      }
+    ],
     "visits": [
       {
         "id": "a",
@@ -896,6 +925,166 @@
       "error": {
         "kind": "type-mismatch",
         "message": "id is a HUGEINT, and ok is a BOOLEAN: < does not order two values of these types. ::varchar after each compares them as texts. DuckDB has id as a DOUBLE, and not a HUGEINT, because one of its values is 2^64 or more, or below -2^63"
+      }
+    },
+    {
+      "name": "epoch-ms-of-a-column-null-in-every-row-compared",
+      "input": "unset",
+      "sql": "select id from stdin where epoch_ms(closed) > 1700000000000",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "epoch_ms(closed) is a TIMESTAMP, and 1700000000000 is a BIGINT: > does not order two values of these types. epoch_ms(closed) is a TIMESTAMP because closed is null in every row, and no value gives it a type. With a cast to the type that closed has on a day with values, as closed::timestamptz, epoch_ms(closed) is a BIGINT",
+        "hint": "select id from stdin where epoch_ms(closed::timestamptz) > 1700000000000"
+      }
+    },
+    {
+      "name": "epoch-ms-of-a-column-null-in-every-row-in-coalesce",
+      "input": "unset",
+      "sql": "select id, coalesce(epoch_ms(closed), 0) as ms from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "coalesce cannot mix TIMESTAMP and INTEGER: convert one of them, for example with ::varchar. epoch_ms(closed) is a TIMESTAMP because closed is null in every row, and no value gives it a type. With a cast to the type that closed has on a day with values, as closed::timestamptz, epoch_ms(closed) is a BIGINT",
+        "hint": "select id, coalesce(epoch_ms(closed::timestamptz), 0) as ms from stdin"
+      }
+    },
+    {
+      "name": "epoch-ms-of-a-column-null-in-every-row-in-coalesce-with-a-column",
+      "input": "unset",
+      "sql": "select id, coalesce(epoch_ms(closed), n) as ms from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "coalesce cannot mix TIMESTAMP and BIGINT: convert one of them, for example with ::varchar. epoch_ms(closed) is a TIMESTAMP because closed is null in every row, and no value gives it a type. With a cast to the type that closed has on a day with values, as closed::timestamptz, epoch_ms(closed) is a BIGINT",
+        "hint": "select id, coalesce(epoch_ms(closed::timestamptz), n) as ms from stdin"
+      }
+    },
+    {
+      "name": "epoch-ms-of-a-column-null-in-every-row-in-a-list-of-values",
+      "input": "unset",
+      "sql": "select id from stdin where epoch_ms(closed) in (1700000000000, 1800000000000)",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "epoch_ms(closed) is a TIMESTAMP, and 1700000000000 is a BIGINT: the two cannot be compared. epoch_ms(closed) is a TIMESTAMP because closed is null in every row, and no value gives it a type. With a cast to the type that closed has on a day with values, as closed::timestamptz, epoch_ms(closed) is a BIGINT",
+        "hint": "select id from stdin where epoch_ms(closed::timestamptz) in (1700000000000, 1800000000000)"
+      }
+    },
+    {
+      "name": "epoch-ms-of-a-column-null-in-every-row-equal-to-any",
+      "input": "unset",
+      "sql": "select id from stdin where epoch_ms(closed) = any(ns)",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "epoch_ms(closed) is a TIMESTAMP, and ns is a list of BIGINT: = ANY does not compare values of these types. epoch_ms(closed) is a TIMESTAMP because closed is null in every row, and no value gives it a type. With a cast to the type that closed has on a day with values, as closed::timestamptz, epoch_ms(closed) is a BIGINT",
+        "hint": "select id from stdin where epoch_ms(closed::timestamptz) = any(ns)"
+      }
+    },
+    {
+      "name": "epoch-ms-of-a-column-null-in-every-row-in-list-contains",
+      "input": "unset",
+      "sql": "select id from stdin where list_contains(ns, epoch_ms(closed))",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "list_contains cannot look for the type TIMESTAMP in a list of BIGINT: look for a value of the type of the elements. epoch_ms(closed) is a TIMESTAMP because closed is null in every row, and no value gives it a type. With a cast to the type that closed has on a day with values, as closed::timestamptz, epoch_ms(closed) is a BIGINT",
+        "hint": "select id from stdin where list_contains(ns, epoch_ms(closed::timestamptz))"
+      }
+    },
+    {
+      "name": "epoch-ms-of-a-column-null-in-every-row-beside-a-quoted-number",
+      "input": "unset",
+      "sql": "select id from stdin where epoch_ms(closed) = '1700000000000'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "epoch_ms(closed) is a TIMESTAMP, and '1700000000000' is not a date with a time. epoch_ms(closed) is a TIMESTAMP because closed is null in every row, and no value gives it a type. With a cast to the type that closed has on a day with values, as closed::timestamptz, epoch_ms(closed) is a BIGINT",
+        "hint": "select id from stdin where epoch_ms(closed::timestamptz) = '1700000000000'"
+      }
+    },
+    {
+      "name": "epoch-ms-of-a-column-null-in-every-row-in-an-aggregate",
+      "input": "unset",
+      "sql": "select max(epoch_ms(closed)) > 1700000000000 as late from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "max(epoch_ms(closed)) is a TIMESTAMP, and 1700000000000 is a BIGINT: > does not order two values of these types. max(epoch_ms(closed)) is a TIMESTAMP because closed is null in every row, and no value gives it a type. With a cast to the type that closed has on a day with values, as closed::timestamptz, max(epoch_ms(closed)) is a BIGINT",
+        "hint": "select max(epoch_ms(closed::timestamptz)) > 1700000000000 as late from stdin"
+      }
+    },
+    {
+      "name": "epoch-ms-of-a-key-null-in-every-row",
+      "input": "unset",
+      "sql": "select id from stdin where epoch_ms(meta.x) > 1700000000000",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "epoch_ms(meta.x) is a TIMESTAMP, and 1700000000000 is a BIGINT: > does not order two values of these types. epoch_ms(meta.x) is a TIMESTAMP because meta.x is null in every row, and no value gives it a type. With a cast to the type that meta.x has on a day with values, as meta.x::timestamptz, epoch_ms(meta.x) is a BIGINT",
+        "hint": "select id from stdin where epoch_ms(meta.x::timestamptz) > 1700000000000"
+      }
+    },
+    {
+      "name": "epoch-ms-of-a-column-null-in-every-row-by-its-alias",
+      "input": "unset",
+      "sql": "select id, epoch_ms(closed) as ms from stdin where ms > 1700000000000",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "ms is a TIMESTAMP, and 1700000000000 is a BIGINT: > does not order two values of these types. ms is a TIMESTAMP because closed is null in every row, and no value gives it a type. With a cast to the type that closed has on a day with values, as closed::timestamptz, ms is a BIGINT",
+        "hint": "select id, epoch_ms(closed::timestamptz) as ms from stdin where ms > 1700000000000"
+      }
+    },
+    {
+      "name": "epoch-ms-of-a-column-null-in-every-row-in-a-query-in-from",
+      "input": "unset",
+      "sql": "select id from (select id, epoch_ms(closed) as ms from stdin) where ms > 1700000000000",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "ms is a TIMESTAMP, and 1700000000000 is a BIGINT: > does not order two values of these types. ms is a TIMESTAMP because closed is null in every row, and no value gives it a type. With a cast to the type that closed has on a day with values, as closed::timestamptz, ms is a BIGINT",
+        "hint": "select id from (select id, epoch_ms(closed::timestamptz) as ms from stdin) where ms > 1700000000000"
+      }
+    },
+    {
+      "name": "epoch-ms-of-a-column-null-in-every-row-as-a-group",
+      "input": "unset",
+      "sql": "select epoch_ms(closed) as ms, count(*) as n from stdin group by ms having ms > 1700000000000",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "ms is a TIMESTAMP, and 1700000000000 is a BIGINT: > does not order two values of these types. ms is a TIMESTAMP because closed is null in every row, and no value gives it a type. With a cast to the type that closed has on a day with values, as closed::timestamptz, ms is a BIGINT",
+        "hint": "select epoch_ms(closed::timestamptz) as ms, count(*) as n from stdin group by ms having ms > 1700000000000"
+      }
+    },
+    {
+      "name": "epoch-ms-of-a-column-null-in-every-row-in-an-aggregate-of-a-query-in-from",
+      "input": "unset",
+      "sql": "select id from (select id, max(epoch_ms(closed)) as ms from stdin group by id) where ms > 1700000000000",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "ms is a TIMESTAMP, and 1700000000000 is a BIGINT: > does not order two values of these types. ms is a TIMESTAMP because closed is null in every row, and no value gives it a type. With a cast to the type that closed has on a day with values, as closed::timestamptz, ms is a BIGINT",
+        "hint": "select id from (select id, max(epoch_ms(closed::timestamptz)) as ms from stdin group by id) where ms > 1700000000000"
+      }
+    },
+    {
+      "name": "median-of-a-column-null-in-every-row-beside-a-date",
+      "input": "unset",
+      "sql": "select median(closed) > max(due) as late from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "median(closed) is a DOUBLE, and max(due) is a DATE: > does not order two values of these types. median(closed) is a DOUBLE because closed is null in every row, and no value gives it a type. With a cast to the type that closed has on a day with values, as closed::timestamptz, median(closed) is a TIMESTAMP WITH TIME ZONE",
+        "hint": "select median(closed::timestamptz) > max(due) as late from stdin"
+      }
+    },
+    {
+      "name": "median-of-a-column-null-in-every-row-beside-a-text",
+      "input": "unset",
+      "sql": "select median(closed) = 'x' as same from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "median(closed) is a DOUBLE, and 'x' is not a number. median(closed) is a DOUBLE because closed is null in every row, and no value gives it a type. With a cast to the type that closed has on a day with values, as closed::varchar, median(closed) is a text",
+        "hint": "select median(closed::varchar) = 'x' as same from stdin"
+      }
+    },
+    {
+      "name": "year-of-a-column-null-in-every-row-beside-a-text",
+      "input": "unset",
+      "sql": "select id from stdin where year(closed) = 'x'",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "year(closed) is a BIGINT, and 'x' is not a number",
+        "hint": "select id from stdin where year(closed)::varchar = 'x'"
       }
     },
     {

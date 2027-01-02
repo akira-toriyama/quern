@@ -62,15 +62,7 @@ func (b *binder) arguments(e *ast.Call, f *fn.Func) ([]plan.Expr, *fn.Impl, erro
 		if err != nil {
 			return nil, nil, err
 		}
-		args[i], operands[i] = x, fn.Operand{Type: x.Type(), Null: nullConstant(x), PerRow: !foldable(x)}
-		switch c, ok := x.(*plan.Const); {
-		case ok:
-			operands[i].Const = &c.Value
-		case inNothing(x):
-			// NULL whatever the row is, as the NULL that the query writes.
-			null := value.Null
-			operands[i].Const, operands[i].PerRow = &null, false
-		}
+		args[i], operands[i] = x, fnOperand(x)
 	}
 	if f.Name == "list_contains" && len(args) == 2 {
 		// The same search as = ANY, and the same error: it is made here, because it
@@ -93,7 +85,7 @@ func (b *binder) arguments(e *ast.Call, f *fn.Func) ([]plan.Expr, *fn.Impl, erro
 				de.Message += b.asDouble(args, e.Args)
 			}
 		}
-		return nil, nil, err
+		return nil, nil, b.besideMistake(err, e, f, args, operands)
 	}
 	if len(impl.Params) != len(args) {
 		return nil, nil, diag.Errorf(diag.Internal, "%s is bound to %d parameters for %d arguments", f.Name, len(impl.Params), len(args)).At(e.Span)
@@ -115,6 +107,45 @@ func (b *binder) arguments(e *ast.Call, f *fn.Func) ([]plan.Expr, *fn.Impl, erro
 	out := *impl
 	out.Result = kept(f, impl.Result, args)
 	return args, &out, nil
+}
+
+// fnOperand is what a function is told of its argument x before any row is read.
+func fnOperand(x plan.Expr) fn.Operand {
+	o := fn.Operand{Type: x.Type(), Null: nullConstant(x), PerRow: !foldable(x)}
+	switch c, ok := x.(*plan.Const); {
+	case ok:
+		o.Const = &c.Value
+	case inNothing(x):
+		// NULL whatever the row is, as the NULL that the query writes.
+		null := value.Null
+		o.Const, o.PerRow = &null, false
+	}
+	return o
+}
+
+// besideMistake returns err, the error of the call e of f as mistake made it,
+// with what the types of its arguments tell besides. args are the arguments
+// before any conversion, and operands what f was told of them.
+//
+//   - A type-mismatch where a place that is null in every row gave an argument
+//     its type says so, and its hint is the query with the cast of the place
+//     that f takes (untyped.go).
+//   - The unsupported-syntax of a JSON that the query made, beside a value that
+//     DuckDB makes a JSON of, has the query with to_json around that value as
+//     its hint (asJSONs).
+func (b *binder) besideMistake(err error, e *ast.Call, f *fn.Func, args []plan.Expr, operands []fn.Operand) error {
+	de, ok := errors.AsType[*diag.Error](err)
+	switch {
+	case !ok:
+	case de.Kind == diag.TypeMismatch:
+		if u, i, ok := b.untypedArg(f, args, operands); ok {
+			de.Message += b.whyUntyped(u, textOf(b.sql, e.Args[i].Pos()))
+			de.Hint = b.castHint(u)
+		}
+	case de.Kind == diag.UnsupportedSyntax && de.Hint == "" && holdDocument(operands):
+		de.Hint = b.asJSONs(e, f, operands)
+	}
+	return err
 }
 
 // kept returns result, the type of what a call of f returns, with the mark of a
