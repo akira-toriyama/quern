@@ -41,7 +41,11 @@ import (
 //     a value without it (measured). The item stays in the plan, for the side,
 //     and the level says that it is such a one (level.lazy): where the item has
 //     a query inside, the query around computes the query alone for each row
-//     (join), and no longer the expression around it.
+//     (join), and no longer the expression around it. Where the query around
+//     leaves the list, the list computes the item for each of its rows, and
+//     says which items are such ones and what sides read them (plan.Project,
+//     Lazy and Readers): the executor asks those sides in a row in which the
+//     item fails.
 //   - Any other item that a query around reads is computed in the list, in each
 //     row that comes to the list, also where the query around reads its value
 //     in no row. Of such an item that can fail and has no query inside, the
@@ -108,6 +112,14 @@ func (lv *level) unread(read, listed, sure []bool) {
 				list.Also = append(list.Also, unreadQuery(s.(*plan.Subquery)))
 			}
 			list.Items[i].Expr = null(item.Expr.Pos(), item.Expr.Type())
+		}
+		if lv.lazy != nil {
+			// The list keeps such an item where the query around does not take the
+			// list (join), and says of it what the sides that read it are.
+			list.Lazy = lv.lazy
+			for _, s := range lv.through {
+				list.Readers = allOf(list.Readers, inPlace(s, func(c *plan.Column) plan.Expr { return list.Items[c.Index].Expr }))
+			}
 		}
 		unusedCalls(list)
 	}
@@ -338,6 +350,7 @@ func unusedCalls(list *plan.Project) {
 		}
 	}
 	asked(list.Wanted)
+	asked(list.Readers)
 	var agg *plan.Aggregate
 	for n := list.Input; agg == nil; {
 		switch x := n.(type) {

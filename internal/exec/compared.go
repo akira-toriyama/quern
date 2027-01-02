@@ -784,6 +784,7 @@ func changed(n plan.Node, change func(plan.Expr) plan.Expr) plan.Node {
 	case *plan.Project:
 		out := &plan.Project{
 			Input: changed(n.Input, change), Items: slices.Clone(n.Items), Also: slices.Clone(n.Also), Wanted: n.Wanted,
+			Lazy: n.Lazy, Readers: n.Readers,
 		}
 		for i, item := range n.Items {
 			out.Items[i].Expr = change(item.Expr)
