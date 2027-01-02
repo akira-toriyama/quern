@@ -45,7 +45,9 @@ import (
 // row that reaches the operator: an error from inside it counts in every row
 // (run.within). In a filter whose condition holds such a query, it is more
 // (aheadOf). In a WHERE over an unnest of FROM, it is the sides of that WHERE
-// that DuckDB tests below the unnest (belowUnnest).
+// that DuckDB tests below the unnest (belowUnnest). There, some sides are tested
+// before even those, and drop a row whatever fails in the WHERE (plan.Filter,
+// First).
 
 // unwanted asks the Wanted of one operator of the rows that fail in it. A nil
 // one is that of an operator without Wanted, which drops nothing.
@@ -73,6 +75,10 @@ type unwanted struct {
 	// early computes below, which DuckDB computes before it asks cond too. It is
 	// nil without below.
 	early evaluator
+	// first are the sides of cond that DuckDB tests before below (plan.Filter,
+	// First), or nil, and firstly computes them.
+	first   plan.Expr
+	firstly evaluator
 }
 
 // unwanted returns what asks wanted of the rows of in, or nil without wanted.
@@ -94,6 +100,7 @@ func (u *unwanted) of(n *plan.Filter) *unwanted {
 	}
 	if !n.Having {
 		u.below = belowUnnest(n.Cond, u.in)
+		u.first = n.First
 	}
 	return u
 }
@@ -109,7 +116,9 @@ func (u *unwanted) of(n *plan.Filter) *unwanted {
 // every row before it looks at the row (run.within), and for a row in which a
 // part of the condition of a filter fails that DuckDB computes as early
 // (aheadOf, belowUnnest). The second row of such a query is no such error:
-// DuckDB looks for it in the rows that are wanted.
+// DuckDB looks for it in the rows that are wanted. A row that a side drops which
+// DuckDB tests before the sides below an unnest (plan.Filter, First) is not
+// wanted, whatever fails in those.
 func (u *unwanted) drops(err error, row []value.Value) bool {
 	if u == nil || !ofRow(err) {
 		return false
@@ -126,6 +135,11 @@ func (u *unwanted) drops(err error, row []value.Value) bool {
 	}
 	if v, err := u.eval(row); err != nil || !v.IsNull() && v.Bool() {
 		return false
+	}
+	if u.firstly != nil {
+		if v, err := u.firstly(row); err == nil && (v.IsNull() || !v.Bool()) {
+			return true
+		}
 	}
 	for _, ahead := range []evaluator{u.early, u.ahead} {
 		if ahead == nil {
@@ -258,7 +272,7 @@ func (l *lazily) compile() {
 	l.readers, l.inside = readers, inside
 }
 
-// compile makes never, eval, ahead and early of u.
+// compile makes never, eval, ahead, early and firstly of u.
 func (u *unwanted) compile() {
 	c := u.run.compiler(u.in)
 	var cond plan.Expr
@@ -295,6 +309,10 @@ func (u *unwanted) compile() {
 			return
 		}
 	}
+	if u.first != nil && u.filter == nil && !slices.ContainsFunc(filters(u.below), func(side plan.Expr) bool { return !c.folds(side) }) {
+		// Without it, the sides are asked after what is below, as the rest.
+		u.firstly, _ = c.condition(u.first)
+	}
 	u.eval = eval
 }
 
@@ -313,9 +331,16 @@ func (u *unwanted) compile() {
 // where v::int > 0) where id <> 2` stops at a v that is no number in the row
 // with the id 2. Among themselves the sides below are the sides of one AND: an
 // error counts in a row that the others keep.
-// Of the sides that the queries around ask, DuckDB tests an `or`, an `in` list,
-// `not like` and `is distinct from` first (its plan): there quern stops where
-// DuckDB does not.
+//
+// Some of the sides that the queries around ask are tested before the sides
+// below, not after them: those that the planner of DuckDB moved below the unnest
+// and that its optimizer leaves as no comparison with a value, as an `or`, an
+// `in` list, a `like` and `is distinct from`. The binder says which they are
+// (plan.Filter, First), and a row that one of them drops is left out before a
+// side below counts (unwanted.drops): `… where id in (1, 3)` around the same
+// query answers. Of the sides that DuckDB moves, quern takes as First only the
+// forms that were measured. With any other, as `lower(k) in ('a')`, it stops
+// where DuckDB does not.
 //
 // A side with a lambda is such a side too, where the lambda does not read the
 // column either. One with a query inside an expression or with = ANY is not:

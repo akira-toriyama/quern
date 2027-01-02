@@ -281,8 +281,8 @@ func TestWanted_AWhereWithAQueryInside(t *testing.T) {
 
 // A side of an inner WHERE over an UNNEST of FROM that does not read the column
 // of the last UNNEST stops the query also in a row that the outer WHERE drops:
-// DuckDB 2.0.1 tests such a side below that UNNEST, and the sides of the outer
-// WHERE after it (belowUnnest), also a side with a lambda. A side that reads the
+// DuckDB 2.0.1 tests such a side below that UNNEST, and a comparison of the
+// outer WHERE with a value after it (belowUnnest), also a side with a lambda. A side that reads the
 // column is tested with them, and so are a side with = ANY and the sides of
 // HAVING that DuckDB tests before it groups. The answers are those of DuckDB.
 func TestWanted_ASideBelowAnUnnestOfFrom(t *testing.T) {
@@ -311,6 +311,59 @@ func TestWanted_ASideBelowAnUnnestOfFrom(t *testing.T) {
 		{"select id from (select id from stdin, unnest(tags) as u(tag) where id not in (2, 5) and v::int > 0 order by id) where id > 0", "id|1|4|4", ""},
 		{"select id from (select id, count(*) as c from stdin, unnest(tags) as u(tag) group by id, v having v::int > 0) where id <> 2 order by id", "id|1|4", ""},
 		{"select id from (select id, unnest(tags) as tag from stdin where v::int > 0) where id not in (2, 5)", "id|1|4|4", ""},
+	} {
+		got, _, err := wantedText(t, c.sql)
+		if c.kind == "" {
+			if err != nil || got != c.want {
+				t.Errorf("%s\n got %s, %v\nwant %s", c.sql, got, err, c.want)
+			}
+			continue
+		}
+		failed, ok := errors.AsType[*quern.Error](err)
+		if !ok || failed.Kind != c.kind || failed.Message != c.want {
+			t.Errorf("%s\n got %v\nwant %s", c.sql, err, c.want)
+		}
+	}
+}
+
+// A side of the WHERE of a query around an UNNEST of FROM that DuckDB 2.0.1
+// moves below that UNNEST and tests before the WHERE over it drops a row before
+// that WHERE fails in it (plan.Filter, First): an IN list, an OR, a LIKE, IS
+// DISTINCT FROM, IS NULL, through select lists and a WHERE between that move as
+// well. Any other side counts only in the rows for which the WHERE does not
+// fail: a comparison with a value, a side that can fail as DuckDB binds it, as a
+// quoted string that is compared with a number, and every side above a select
+// list or a WHERE that does not let it through. The answers are those of
+// DuckDB.
+func TestWanted_ASideThatIsTestedFirstBelowAnUnnestOfFrom(t *testing.T) {
+	const (
+		web  = "row 2 of the input: in v, the string 'web' cannot be converted to INTEGER"
+		rows = "select id, lane, tag from stdin, unnest(tags) as u(tag) where v::int > 0"
+	)
+	for _, c := range []struct {
+		sql  string
+		want string
+		kind diag.Kind
+	}{
+		{"select id from (" + rows + ") where id not in (2, 5)", "id|1|4|4", ""},
+		{"select id from (" + rows + ") where id = 1 or id = 4", "id|1|4|4", ""},
+		{"select id from (" + rows + ") where lane like 'r%'", "id|1|4|4", ""},
+		{"select id from (" + rows + ") where lane is not distinct from 'ready'", "id|1|4|4", ""},
+		{"select id from (" + rows + ") where id not in (2, 5) and tag <> 'zz'", "id|1|4|4", ""},
+		{"select id from (select id from (" + rows + ") as a where lane is not null) as b where id not in (5)", "id|1|4|4", ""},
+		{"select id from (select id, upper(lane) as l from (" + rows + ") as a) as b where id not in (2, 5)", "id|1|4|4", ""},
+		{"select id from (select id from stdin left join unnest(tags) as u(tag) on true where v::int > 0) where id not in (2, 5)", "id|1|3|4|4", ""},
+		{"select id from (select id from stdin, unnest(tags) as u(tag) where size::int < 100 and v::int > 0) where id not in (2, 5)", "id|1|4|4", ""},
+
+		{"select id from (" + rows + ") where id <> 2 and id <> 5", web, diag.Conversion},
+		{"select id from (" + rows + ") where id not in ('2', '5')", web, diag.Conversion},
+		{"select id from (" + rows + ") where not (id in (2, 5) or tag = 'zz')", web, diag.Conversion},
+		{"select id from (select id, '5'::int as z from (" + rows + ") as a) as b where id not in (2, 5)", web, diag.Conversion},
+		{"select id from (select id, l from (select id, upper(lane) as l from (" + rows + ") as a) as b where l <> 'X') as c where id not in (2, 5)", web, diag.Conversion},
+		{"select id from (select id from (" + rows + ") as a where id > '0') as b where id not in (2, 5)", web, diag.Conversion},
+		{"select id from (select id from stdin, unnest(tags) as u(tag) where v::int in (22, 8080)) where id not in (2, 5)", web, diag.Conversion},
+		{"select id from (select id from stdin, unnest(tags) as u(tag) where v::int > 0 and tag <> 'zz') where id not in (2, 5)", web, diag.Conversion},
+		{"select id from (select id from stdin, unnest(tags) as u(tag) where v::int > 0 limit 9) where id not in (2, 5)", web, diag.Conversion},
 	} {
 		got, _, err := wantedText(t, c.sql)
 		if c.kind == "" {
