@@ -92,7 +92,7 @@ func TestFirst(t *testing.T) {
 		{"one with a side that can fail stays, and its other sides move", "select id from (select id from (" + rows + ") as a where zone not like 'b%' and id > '0') as b where id in (1, 3)", noneB},
 		{"one that reads no column stays", "select id from (select id from (" + rows + ") as a where 1 = 1) as b where id in (1, 3)", ""},
 		{"a function of a column that is null in every row reads none", "select id from (select id from (" + rows + ") as a where upper(gone) is null) as b where id in (1, 3)", ""},
-		{"a coalesce that quern makes a text", "select id from (select id from (" + rows + ") as a where coalesce(day, '-') <> 'x') as b where id in (1, 3)", ""},
+		{"a coalesce that quern makes a text", "select id from (select id from (" + rows + ") as a where coalesce(day, '-') is not null) as b where id in (1, 3)", ""},
 		{"one with = any stays, and its other sides move", "select id from (select id from (" + rows + ") as a where 'x' = any(tags) and zone not like 'b%') as b where id in (1, 3)", noneB},
 
 		// The WHERE over the unnest.
