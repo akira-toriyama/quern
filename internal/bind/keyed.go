@@ -132,10 +132,10 @@ func (b *binder) rowName() (string, bool) {
 // of the other keys of the objects that the query reads. The column key goes in
 // front of the first item of the select list that reads value, so that each row
 // says which key it is for, unless ORDER BY counts the columns. It returns ""
-// but for a query whose rows each come from one row of its table (rowByRow), and
-// where the select list does not read value, or the query reads another column
-// that the rows and the objects lack. path is the way to name in one of the
-// keys, whose step at is that key.
+// but for a query whose rows each come from one row of its table and are the
+// rows of the result (rowByRow), and where the select list does not read value,
+// or the query reads another column that the rows and the objects lack. path is
+// the way to name in one of the keys, whose step at is that key.
 func (b *binder) entriesQuery(name ast.Ident, path []Step, at int, object string) string {
 	if len(b.lists) > 0 || b.derived || !b.rowByRow() {
 		return ""
@@ -234,17 +234,19 @@ func (b *binder) entriesQuery(name ast.Ident, path []Step, at int, object string
 }
 
 // rowByRow reports whether each row of the query comes from one row of its
-// table, and the query gives no name of its own: the queries whose meaning the
-// hint of entriesQuery keeps. json_each makes a row of each key, and an
-// aggregate, GROUP BY, HAVING, DISTINCT, LIMIT, OFFSET or an unnest in the
-// select list would count, merge or cut those rows as if they were the rows of
-// the input: sum(n) would add n of a row once for each of its keys. An alias of
-// the select list, a lambda, a list comprehension or a query inside gives a name
-// that a column of json_each could hide, or that value.open in its place could
-// take.
+// table and is a row of the result, and the query gives no name of its own: the
+// queries whose meaning the hint of entriesQuery keeps. json_each makes a row of
+// each key, and an aggregate, GROUP BY, HAVING, DISTINCT, LIMIT, OFFSET or an
+// unnest in the select list would count, merge or cut those rows as if they
+// were the rows of the input: sum(n) would add n of a row once for each of its
+// keys. So would the query above one that is its table, in its FROM or of WITH,
+// as count(*) in `select count(*) from (select name, version from stdin)`. An
+// alias of the select list, a lambda, a list comprehension or a query inside
+// gives a name that a column of json_each could hide, or that value.open in its
+// place could take.
 func (b *binder) rowByRow() bool {
 	q := b.query
-	if q.Distinct || len(q.GroupBy) > 0 || q.GroupByAll || q.Having != nil || q.Limit != nil || q.Offset != nil {
+	if b.above || q.Distinct || len(q.GroupBy) > 0 || q.GroupByAll || q.Having != nil || q.Limit != nil || q.Offset != nil {
 		return false
 	}
 	exprs := []ast.Expr{q.Where}

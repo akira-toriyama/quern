@@ -223,15 +223,16 @@ v0.2.0. Stage 3 came in two, v0.3.0 and v0.4.0, the second with list comprehensi
   object (2027-01-02): over `{"2026-12-16": {"open": 3}, "2026-12-17": {"open": 5}}`, the hint of `select open from
   stdin` is `select key, value.open from stdin, json_each(stdin)`, and `deps.version` becomes `value.version` after
   `json_each(deps)`. The hint is only for a simple query, whose select list reads `value` and whose rows each come
-  from one row of the input. `json_each` makes a row of each key, and an aggregate, `GROUP BY`, `HAVING`, `DISTINCT`,
-  `LIMIT`, `OFFSET` or an `unnest` in the select list would count, merge or cut those rows as rows of the input:
-  `sum(n)` would add `n` of a row once for each of its keys, and `select name from stdin where deps.version = '1'`
-  would repeat `name` for two keys of version 1. An alias in the select list, a lambda, a list comprehension or a
-  query inside gives a name that a column of `json_each` could hide, or that `value.open` could take. Those queries,
-  and a query that reads another name that the rows lack, have the message without a hint (2027-01-02). The column
-  `key` goes in front of the first item that reads `value`, unless ORDER BY counts the columns, as `order by 1` and
-  `order by all` do. `len` of a column that is a list in some rows and a text in others counts with `json_each` in
-  its hint: `(select count(*) from json_each(needs))`.
+  from one row of the input and are the rows of the result. `json_each` makes a row of each key, and an aggregate,
+  `GROUP BY`, `HAVING`, `DISTINCT`, `LIMIT`, `OFFSET` or an `unnest` in the select list would count, merge or cut those
+  rows as rows of the input: `sum(n)` would add `n` of a row once for each of its keys, and `select name from stdin
+  where deps.version = '1'` would repeat `name` for two keys of version 1. So would the query around a query in its
+  `FROM` or of `WITH`, as `count(*)` in `select count(*) from (select name, version from stdin)`. An alias in the
+  select list, a lambda, a list comprehension or a query inside gives a name that a column of `json_each` could hide,
+  or that `value.open` could take. Those queries, and a query that reads another name that the rows lack, have the
+  message without a hint (2027-01-02). The column `key` goes in front of the first item that reads `value`, unless
+  ORDER BY counts the columns, as `order by 1` and `order by all` do. `len` of a column that is a list in some rows and
+  a text in others counts with `json_each` in its hint: `(select count(*) from json_each(needs))`.
 - The name of the table in the place of a value is its row as one object, with a key for each column, as in DuckDB
   (2027-01-01): `select s from stdin as s where s.n > 1`, `json_each(stdin)`, `json_keys(stdin)`. A column of that
   name goes first, as in DuckDB. A row of the input has the keys that the row has: it is printed without the others

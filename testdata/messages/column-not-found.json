@@ -644,6 +644,24 @@
       }
     },
     {
+      "name": "keys-that-are-data-in-a-query-in-from",
+      "input": "packages",
+      "sql": "select name from (select name, version from stdin) where version > '1.2'",
+      "error": {
+        "kind": "column-not-found",
+        "message": "none of the 2 rows of stdin has the key \"version\". It is inside: deps.\"left-pad\".version, deps.\"tiny-date\".version. from stdin, json_each(deps) has a row for each key of deps, with the key in key and what it holds in value"
+      }
+    },
+    {
+      "name": "keys-that-are-data-in-a-query-of-with",
+      "input": "packages",
+      "sql": "with t as (select name, version from stdin) select count(*) from t",
+      "error": {
+        "kind": "column-not-found",
+        "message": "none of the 2 rows of stdin has the key \"version\". It is inside: deps.\"left-pad\".version, deps.\"tiny-date\".version. from stdin, json_each(deps) has a row for each key of deps, with the key in key and what it holds in value"
+      }
+    },
+    {
       "name": "keys-that-are-data-beside-a-name-of-nothing",
       "input": "packages",
       "sql": "select name, version, size from stdin",
