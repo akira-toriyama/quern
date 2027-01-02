@@ -375,15 +375,28 @@ var aggregates = []rule[*aggCall]{
 // node in n as the word null (D-009, D-010), or "" if it is given none. quern has
 // n, if it is a NULL, as none that DuckDB has as a "NULL": a NULL beside such a
 // node is none either.
+//
+// A lambda or a list comprehension of a NULL is the NULL of its list in quern,
+// whatever the lambda computes, so only the list counts there: the median of
+// `[x for x, i in nc if date_trunc('doy', nc) in (2.5)]`, over a column of nulls
+// nc, is a DOUBLE in quern, although DuckDB is given the date_trunc as the word
+// null (seed 20270109, case 21701 of the generator of quern#165). One of a list
+// has what the lambda computes: an element of `[date_trunc('doy', x) for x in
+// tags]`, over lists that are empty in every row, is the NULL of the date_trunc.
 func nullWord(n *node) string {
-	id := ""
-	n.all(func(k *node) bool {
-		if k.duck == "null" {
-			id = k.diff
+	if n.duck == "null" {
+		return n.diff
+	}
+	kids := n.kids
+	if n.picks != nil && len(kids) > 1 && kids[0].typ.kind == kNull {
+		kids = kids[:1]
+	}
+	for _, k := range kids {
+		if id := nullWord(k); id != "" {
+			return id
 		}
-		return id == ""
-	})
-	return id
+	}
+	return ""
 }
 
 // adds reports that a sum of o is the same in quern and DuckDB. After an unnest
