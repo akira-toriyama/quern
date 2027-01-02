@@ -104,6 +104,13 @@ func (r *Result) Render(f Format) (*Output, error) {
 	return out, nil
 }
 
+// folding is the Folded of bind.Source for a query in zone: the binder asks the
+// executor what DuckDB computes of a part that reads no column, so that a part
+// has one value in both.
+func folding(zone *time.Location) func(plan.Expr) plan.Expr {
+	return func(e plan.Expr) plan.Expr { return exec.Folded(e, zone) }
+}
+
 // Run reads all of input as JSON and runs sql over it. The SQL is parsed
 // first, so a query that cannot be read fails without reading the input.
 func Run(input io.Reader, sql string, opts Options) (*Result, error) {
@@ -323,7 +330,7 @@ func described(at string) (*ast.Query, error) {
 		return nil, err
 	}
 	// The binder tells another table from stdin, and main.stdin from both.
-	if _, _, err := bind.Bind(query, bind.Source{Name: Input, Open: true}, fn.Builtins()); err != nil {
+	if _, _, err := bind.Bind(query, bind.Source{Name: Input, Open: true, Folded: folding(nil)}, fn.Builtins()); err != nil {
 		return nil, aboutPlace(err, query, -1)
 	}
 	return query, nil
