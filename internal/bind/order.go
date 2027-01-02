@@ -3,6 +3,7 @@ package bind
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/akira-toriyama/quern/internal/ast"
@@ -61,7 +62,11 @@ func (b *binder) sortKey(e ast.Expr, items []plan.Item) (plan.Expr, error) {
 	}
 	n := c.Value.Int64()
 	if n < 1 || n > int64(len(items)) {
-		return nil, diag.Errorf(diag.ColumnNotFound, "ORDER BY %d names no column: the result has %d, counted from 1", n, len(items)).At(c.Span)
+		err := diag.Errorf(diag.ColumnNotFound, "ORDER BY %d names no column: the result has %d, counted from 1%s", n, len(items), fromTheEnd(n)).At(c.Span)
+		if i := meant(n, len(items)); i > 0 {
+			err = err.WithHint(rewrite(b.sql, c.Span, strconv.Itoa(i)))
+		}
+		return nil, err
 	}
 	return items[n-1].Expr, nil
 }
