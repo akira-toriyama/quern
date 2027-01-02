@@ -465,9 +465,13 @@ func (b *binder) field(x plan.Expr, name ast.Ident, span diag.Span) (plan.Expr, 
 			b.spelled[f] = name
 			return f, nil
 		}
-		return nil, diag.Errorf(diag.ColumnNotFound, "no object in %s has the key %q%s", parent, name.Name, keysText("Its keys are", "Its only key is", names)).
+		err := diag.Errorf(diag.ColumnNotFound, "no object in %s has the key %q%s", parent, name.Name, keysText("Its keys are", "Its only key is", names)).
 			At(name.Span).
 			WithCandidates(similar(names, lower(name.Name))...)
+		if t.Kind == value.KindStruct {
+			b.keyedField(err, x, name)
+		}
+		return nil, err
 	case value.KindList:
 		return nil, diag.Errorf(diag.TypeMismatch, "%s is a list, and a list has no fields: %s[1] is its first element", parent, parent).At(name.Span)
 	case value.KindDocument:

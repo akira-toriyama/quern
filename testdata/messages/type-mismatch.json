@@ -20,6 +20,23 @@
         "ok": false
       }
     ],
+    "needs": [
+      {
+        "id": "a",
+        "needs": "build"
+      },
+      {
+        "id": "b",
+        "needs": [
+          "lint",
+          "test"
+        ]
+      },
+      {
+        "id": "c",
+        "needs": null
+      }
+    ],
     "none": [],
     "notes": [
       {
@@ -704,6 +721,44 @@
       "error": {
         "kind": "type-mismatch",
         "message": "to_json does not take (VARCHAR, VARCHAR): write to_json(value), with one value"
+      }
+    },
+    {
+      "name": "len-of-a-column-of-texts-and-lists",
+      "input": "needs",
+      "sql": "select id, len(needs) as n from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "len does not take a column that mixes types: it counts the elements of one list or the characters of one text. json_type tells what a value of the column is. (select count(*) from json_each(needs)) counts the elements of a list, 1 for any other value and 0 for NULL",
+        "hint": "select id, (select count(*) from json_each(needs)) as n from stdin"
+      }
+    },
+    {
+      "name": "length-of-a-column-of-texts-and-lists",
+      "input": "needs",
+      "sql": "select id from stdin where length(needs) > 1",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "length does not take a column that mixes types: it counts the characters of a text or the elements of a list. json_type tells what a value of the column is. (select count(*) from json_each(needs)) counts the elements of a list, 1 for any other value and 0 for NULL",
+        "hint": "select id from stdin where (select count(*) from json_each(needs)) > 1"
+      }
+    },
+    {
+      "name": "len-of-a-column-of-texts-and-lists-in-an-aggregate",
+      "input": "needs",
+      "sql": "select sum(len(needs)) as n from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "len does not take a column that mixes types: it counts the elements of one list or the characters of one text. json_type tells what a value of the column is. (select count(*) from json_each(needs)) counts the elements of a list, 1 for any other value and 0 for NULL. After that, quern cannot run a query inside an expression in an aggregate in this version: compute it as a column of a query in FROM, and aggregate that column, as in select sum(x) from (select (select count(*) from json_each(needs)) as x from stdin)"
+      }
+    },
+    {
+      "name": "len-of-a-column-of-texts-and-numbers",
+      "input": "notes",
+      "sql": "select id, len(v) as n from stdin",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "len does not take a column that mixes types: it counts the elements of one list or the characters of one text. json_type tells what a value of the column is"
       }
     }
   ]

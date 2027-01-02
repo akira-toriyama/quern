@@ -68,6 +68,25 @@ func (b *binder) each(t *listTable) error {
 	return nil
 }
 
+// holdsLists reports whether the call of f is len or length of a column that
+// mixes types and holds lists, as a list of names or one name alone (D-013 in
+// docs/duckdb-differences.md). Its count is then a json_each of the value:
+// `(select count(*) from json_each(needs))` has the number of elements of a
+// list, and 1 for a text.
+func holdsLists(f *fn.Func, operands []fn.Operand) bool {
+	return (f.Name == "len" || f.Name == "length") && len(operands) == 1 &&
+		operands[0].Type.Kind == value.KindJSON && operands[0].Type.Elem != nil
+}
+
+// entriesText says what a json_each of a value of the type t, a column that mixes
+// types, has a row for.
+func entriesText(t value.Type) string {
+	if len(t.Fields) > 0 {
+		return "the elements of a list and the keys of an object, 1 for any other value"
+	}
+	return "the elements of a list, 1 for any other value"
+}
+
 // documentColumn is the error for name after the table of a json_each, if it is
 // a column that only DuckDB has there, and nil for any other name.
 func (b *binder) documentColumn(name ast.Ident) *diag.Error {
