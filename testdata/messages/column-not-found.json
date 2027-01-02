@@ -92,7 +92,15 @@
             "version": "2.1.0",
             "tag": "q"
           }
-        }
+        },
+        "events": [
+          {
+            "tag": "x"
+          },
+          {
+            "tag": "yy"
+          }
+        ]
       }
     ],
     "tasks": [
@@ -658,6 +666,24 @@
       "name": "keys-that-are-data-beside-a-query-inside",
       "input": "releases",
       "sql": "select name, version from stdin where exists (select 1 from unnest(tags) as u(tag) where tag = 'x')",
+      "error": {
+        "kind": "column-not-found",
+        "message": "the one row of stdin has no key \"version\". It is inside: deps.\"left-pad\".version, deps.\"tiny-date\".version. from stdin, json_each(deps) has a row for each key of deps, with the key in key and what it holds in value"
+      }
+    },
+    {
+      "name": "keys-that-are-data-beside-a-lambda-of-the-name-of-the-table",
+      "input": "releases",
+      "sql": "select name, version, list_transform(events, lambda s: s.tag) as t from stdin as s",
+      "error": {
+        "kind": "column-not-found",
+        "message": "the one row of stdin has no key \"version\". It is inside: deps.\"left-pad\".version, deps.\"tiny-date\".version. from stdin as s, json_each(deps) has a row for each key of deps, with the key in key and what it holds in value"
+      }
+    },
+    {
+      "name": "keys-that-are-data-beside-an-alias-called-key",
+      "input": "releases",
+      "sql": "select name, version, name as key from stdin where key = 'app'",
       "error": {
         "kind": "column-not-found",
         "message": "the one row of stdin has no key \"version\". It is inside: deps.\"left-pad\".version, deps.\"tiny-date\".version. from stdin, json_each(deps) has a row for each key of deps, with the key in key and what it holds in value"

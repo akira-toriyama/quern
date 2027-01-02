@@ -129,11 +129,12 @@ func (b *binder) rowName() (string, bool) {
 
 // entriesQuery returns the query with json_each(object) after its table, and
 // value.open in the place of open, the key called name, or "" where the query
-// reads another column that the rows and the objects lack, or a name that a
-// lambda or a query inside the query can give. path is the way to name in one
-// of the keys, whose step at is that key. Where name is in the select list, the
-// column key goes in front of it, so that each row says which key it is for,
-// unless the query makes one row of several or ORDER BY counts its columns.
+// reads another column that the rows and the objects lack, a name that a lambda
+// or a query inside the query can give, or an alias that a column of json_each
+// would hide. path is the way to name in one of the keys, whose step at is that
+// key. Where name is in the select list, the column key goes in front of it, so
+// that each row says which key it is for, unless the query makes one row of
+// several or ORDER BY counts its columns.
 func (b *binder) entriesQuery(name ast.Ident, path []Step, at int, object string) string {
 	if len(b.lists) > 0 || b.derived {
 		return ""
@@ -188,11 +189,18 @@ func (b *binder) entriesQuery(name ast.Ident, path []Step, at int, object string
 		outer, _ := find(b.src.Names, first.Name)
 		key, _ := find(inner, first.Name)
 		switch {
+		case isAlias && slices.ContainsFunc(fn.EachColumns[:], func(c string) bool { return value.EqualName(c, first.Name) }):
+			// The column of json_each would take the name of the alias, as key in
+			// `where key = 'a'` after `name as key`.
+			return ""
 		case isAlias || outer >= 0:
-		case slices.ContainsFunc(given, func(g string) bool { return value.EqualName(g, first.Name) }) ||
-			slices.ContainsFunc(inside, func(s diag.Span) bool { return s.Offset <= first.Span.Offset && first.Span.End() <= s.End() }):
+		case slices.ContainsFunc(given, func(g string) bool {
+			return value.EqualName(g, first.Name) || value.EqualName(g, ref.Path[0].Name)
+		}) || slices.ContainsFunc(inside, func(s diag.Span) bool { return s.Offset <= first.Span.Offset && first.Span.End() <= s.End() }):
 			// The name can be a parameter or a column of the query inside, and
-			// value.open in its place would read another value.
+			// value.open in its place would read another value. So can a name
+			// behind a parameter that has the name of the table: s.closed in
+			// `lambda s: s.closed` after `from stdin as s`.
 			return ""
 		case first.Name == name.Name && len(ref.Path) == 1:
 			edits = append(edits, edit{span, fault})
