@@ -1,0 +1,523 @@
+join-on-equality [same]
+  SQL    select a.id, b.id as other from stdin a join stdin b on a.epic = b.epic and a.id < b.id
+  DuckDB [{"id": "a", "other": "b"}]
+
+inner-join [same]
+  SQL    select a.id, b.id as other from stdin a inner join stdin b on a.epic = b.epic and a.id < b.id
+  DuckDB [{"id": "a", "other": "b"}]
+
+left-join-keeps-a-row-without-a-match [same]
+  SQL    select a.id, b.id as other from stdin a left join stdin b on a.epic = b.epic and a.id < b.id
+  DuckDB [{"id": "a", "other": "b"}, {"id": "b", "other": null}, {"id": "c", "other": null}, {"id": "d", "other": null}]
+
+left-outer-join [same]
+  SQL    select a.id, b.id as other from stdin a left outer join stdin b on a.epic = b.epic and a.id < b.id
+  DuckDB [{"id": "a", "other": "b"}, {"id": "b", "other": null}, {"id": "c", "other": null}, {"id": "d", "other": null}]
+
+right-join-keeps-a-row-without-a-match [same]
+  SQL    select a.id, b.id as other from stdin a right join stdin b on a.epic = b.epic and a.id < b.id
+  DuckDB [{"id": "a", "other": "b"}, {"id": null, "other": "a"}, {"id": null, "other": "c"}, {"id": null, "other": "d"}]
+
+right-outer-join [same]
+  SQL    select a.id, b.id as other from stdin a right outer join stdin b on a.epic = b.epic and a.id < b.id
+  DuckDB [{"id": "a", "other": "b"}, {"id": null, "other": "a"}, {"id": null, "other": "c"}, {"id": null, "other": "d"}]
+
+full-join-keeps-the-rows-of-both [same]
+  SQL    select a.id, b.id as other from stdin a full join stdin b on a.epic = b.epic and a.id < b.id
+  DuckDB [{"id": "a", "other": "b"}, {"id": "b", "other": null}, {"id": "c", "other": null}, {"id": "d", "other": null}, {"id": null, "other": "a"}, {"id": null, "other": "d"}, {"id": null, "other": "c"}]
+
+full-outer-join [same]
+  SQL    select a.id, b.id as other from stdin a full outer join stdin b on a.epic = b.epic and a.id < b.id
+  DuckDB [{"id": "a", "other": "b"}, {"id": "b", "other": null}, {"id": "c", "other": null}, {"id": "d", "other": null}, {"id": null, "other": "a"}, {"id": null, "other": "d"}, {"id": null, "other": "c"}]
+
+cross-join [same]
+  SQL    select a.id, b.id as other from stdin a cross join stdin b
+  DuckDB [{"id": "a", "other": "a"}, {"id": "b", "other": "a"}, {"id": "c", "other": "a"}, {"id": "d", "other": "a"}, {"id": "a", "other": "b"}, {"id": "b", "other": "b"}, {"id": "c", "other": "b"}, {"id": "d", "other": "b"}, {"id": "a", "other": "c"}, {"id": "b", "other": "c"}, {"id": "c", "other": "c"}, {"id": "d", "other": "c"}, {"id": "a", "other": "d"}, {"id": "b", "other": "d"}, {"id": "c", "other": "d"}, {"id": "d", "other": "d"}]
+
+two-tables-with-a-comma [same]
+  SQL    select a.id, b.id as other from stdin a, stdin b where a.epic = b.epic and a.id < b.id
+  DuckDB [{"id": "a", "other": "b"}]
+
+three-tables-with-commas [same]
+  SQL    select count(*) as c from stdin a, stdin b, stdin c
+  DuckDB [{"c": 64}]
+
+join-after-a-comma-reads-the-first-table [same]
+  SQL    select a.id, c.id as other from stdin a, stdin b join stdin c on c.epic = a.epic where b.id = 'a' and a.id < c.id
+  DuckDB [{"id": "a", "other": "b"}]
+
+join-on-true [same]
+  SQL    select count(*) as c from stdin a join stdin b on true
+  DuckDB [{"c": 16}]
+
+left-join-on-false [same]
+  SQL    select a.id, b.id as other from stdin a left join stdin b on false
+  DuckDB [{"id": "a", "other": null}, {"id": "b", "other": null}, {"id": "c", "other": null}, {"id": "d", "other": null}]
+
+null-keys-do-not-match [same]
+  SQL    select a.id, b.id as other from stdin a join stdin b on a.n = b.n
+  DuckDB [{"id": "a", "other": "a"}, {"id": "b", "other": "b"}, {"id": "d", "other": "d"}]
+
+is-not-distinct-from-matches-null-keys [same]
+  SQL    select a.id, b.id as other from stdin a join stdin b on a.n is not distinct from b.n
+  DuckDB [{"id": "a", "other": "a"}, {"id": "b", "other": "b"}, {"id": "c", "other": "c"}, {"id": "d", "other": "d"}]
+
+on-with-less-than [same]
+  SQL    select a.id, b.id as other from stdin a join stdin b on a.n < b.n
+  DuckDB [{"id": "a", "other": "b"}, {"id": "a", "other": "d"}, {"id": "b", "other": "d"}]
+
+on-reads-a-list-of-the-left-row [same]
+  SQL    select a.id, b.title from stdin a join stdin b on list_contains(a.deps, b.id)
+  DuckDB [{"id": "a", "title": "Prime"}, {"id": "c", "title": "Prime"}, {"id": "a", "title": "Sand"}]
+
+on-any-of-a-list [same]
+  SQL    select a.id, b.title from stdin a join stdin b on b.id = any(a.deps)
+  DuckDB [{"id": "a", "title": "Prime"}, {"id": "c", "title": "Prime"}, {"id": "a", "title": "Sand"}]
+
+on-in-a-list [same]
+  SQL    select a.id, b.title from stdin a join stdin b on b.id in a.deps
+  DuckDB [{"id": "a", "title": "Prime"}, {"id": "c", "title": "Prime"}, {"id": "a", "title": "Sand"}]
+
+on-an-element-of-a-list [same]
+  SQL    select a.id, b.title from stdin a left join stdin b on b.id = a.deps[1]
+  DuckDB [{"id": "a", "title": "Prime"}, {"id": "b", "title": null}, {"id": "c", "title": "Prime"}, {"id": "d", "title": null}]
+
+left-join-condition-in-on-keeps-the-row [same]
+  SQL    select a.id, b.id as other from stdin a left join stdin b on b.epic = a.epic and b.lane = 'done'
+  DuckDB [{"id": "a", "other": "b"}, {"id": "b", "other": "b"}, {"id": "c", "other": "c"}, {"id": "d", "other": null}]
+
+left-join-condition-in-where-drops-the-row [same]
+  SQL    select a.id, b.id as other from stdin a left join stdin b on b.epic = a.epic where b.lane = 'done'
+  DuckDB [{"id": "a", "other": "b"}, {"id": "b", "other": "b"}, {"id": "c", "other": "c"}]
+
+left-join-not-equal-in-where-drops-the-added-nulls [same]
+  SQL    select a.id, b.id as other from stdin a left join stdin b on b.epic = a.epic and b.id <> a.id where b.lane <> 'ready'
+  DuckDB [{"id": "a", "other": "b"}]
+
+left-join-is-null-finds-the-rows-without-a-match [same]
+  SQL    select a.id from stdin a left join stdin b on list_contains(b.deps, a.id) where b.id is null
+  DuckDB [{"id": "a"}, {"id": "d"}]
+
+three-tables [same]
+  SQL    select a.id, b.id as via, c.id as far from stdin a join stdin b on list_contains(a.deps, b.id) join stdin c on list_contains(b.deps, c.id)
+  DuckDB [{"id": "a", "via": "c", "far": "b"}]
+
+left-join-twice [same]
+  SQL    select a.id, b.id as via, c.id as far from stdin a left join stdin b on list_contains(a.deps, b.id) left join stdin c on list_contains(b.deps, c.id)
+  DuckDB [{"id": "a", "via": "b", "far": null}, {"id": "c", "via": "b", "far": null}, {"id": "a", "via": "c", "far": "b"}, {"id": "b", "via": null, "far": null}, {"id": "d", "via": null, "far": null}]
+
+join-a-query [same]
+  SQL    select a.id, e.tasks from stdin a join (select epic, count(*) as tasks from stdin group by epic) e on e.epic = a.epic
+  DuckDB [{"id": "a", "tasks": 2}, {"id": "b", "tasks": 2}, {"id": "c", "tasks": 1}]
+
+join-a-query-without-an-alias [same]
+  SQL    select a.id, tasks from stdin a join (select epic as e, count(*) as tasks from stdin group by epic) on e = a.epic
+  DuckDB [{"id": "a", "tasks": 2}, {"id": "b", "tasks": 2}, {"id": "c", "tasks": 1}]
+
+join-a-name-of-with [same]
+  SQL    with e as (select epic, count(*) as tasks from stdin group by epic) select a.id, e.tasks from stdin a join e on e.epic = a.epic
+  DuckDB [{"id": "a", "tasks": 2}, {"id": "b", "tasks": 2}, {"id": "c", "tasks": 1}]
+
+name-of-with-joined-with-itself [same]
+  SQL    with e as (select epic, count(*) as tasks from stdin where epic is not null group by epic) select x.epic, y.epic as other from e x join e y on x.tasks > y.tasks
+  DuckDB [{"epic": "e1", "other": "e2"}]
+
+two-queries [same]
+  SQL    select x.id, y.id as other from (select * from stdin where lane = 'ready') x join (select * from stdin where lane = 'done') y on x.epic = y.epic
+  DuckDB [{"id": "a", "other": "b"}]
+
+join-after-unnest [same]
+  SQL    select a.id, b.title from stdin a, unnest(a.deps) as u(d) join stdin b on b.id = u.d
+  DuckDB [{"id": "a", "title": "Prime"}, {"id": "a", "title": "Sand"}, {"id": "c", "title": "Prime"}]
+
+left-join-after-left-unnest [same]
+  SQL    select a.id, u.d, b.title from stdin a left join unnest(a.deps) as u(d) on true left join stdin b on b.id = u.d
+  DuckDB [{"id": "a", "d": "c", "title": "Sand"}, {"id": "c", "d": "b", "title": "Prime"}, {"id": "a", "d": "b", "title": "Prime"}, {"id": "b", "d": null, "title": null}, {"id": "d", "d": null, "title": null}]
+
+unnest-after-join [same]
+  SQL    select a.id, b.id as other, u.d from stdin a join stdin b on a.epic = b.epic and a.id <> b.id, unnest(b.deps) as u(d)
+  DuckDB [{"id": "b", "other": "a", "d": "b"}, {"id": "b", "other": "a", "d": "c"}]
+
+star-has-the-columns-of-both [same]
+  SQL    select * from (select id, epic from stdin) a join (select id as other, title from stdin) b on a.id = b.other
+  DuckDB [{"id": "a", "epic": "e1", "other": "a", "title": "Paint"}, {"id": "b", "epic": "e1", "other": "b", "title": "Prime"}, {"id": "c", "epic": "e2", "other": "c", "title": "Sand"}, {"id": "d", "epic": null, "other": "d", "title": "Ask"}]
+
+star-of-one-table [same]
+  SQL    select b.* from stdin a join stdin b on list_contains(a.deps, b.id) where a.id = 'c'
+  DuckDB [{"id": "b", "title": "Prime", "lane": "done", "epic": "e1", "deps": [], "n": 2}]
+
+star-of-one-table-with-exclude [same]
+  SQL    select a.id, b.* exclude (id, deps) from stdin a join stdin b on list_contains(a.deps, b.id)
+  DuckDB [{"id": "a", "title": "Prime", "lane": "done", "epic": "e1", "n": 2}, {"id": "a", "title": "Sand", "lane": "done", "epic": "e2", "n": null}, {"id": "c", "title": "Prime", "lane": "done", "epic": "e1", "n": 2}]
+
+column-of-one-table-alone-needs-no-table [same]
+  SQL    select a.id, tasks from stdin a join (select epic as e, count(*) as tasks from stdin group by epic) x on e = epic
+  DuckDB [{"id": "a", "tasks": 2}, {"id": "b", "tasks": 2}, {"id": "c", "tasks": 1}]
+
+order-by-a-name-of-the-select-list [same]
+  SQL    select a.id, b.title from stdin a join stdin b on list_contains(a.deps, b.id) order by id, title
+  DuckDB [{"id": "a", "title": "Prime"}, {"id": "a", "title": "Sand"}, {"id": "c", "title": "Prime"}]
+
+join-in-a-query-of-from [same]
+  SQL    select id, title from (select a.id, b.title from stdin a join stdin b on list_contains(a.deps, b.id)) where id = 'a'
+  DuckDB [{"id": "a", "title": "Prime"}, {"id": "a", "title": "Sand"}]
+
+column-of-two-tables-stops [error column-not-found]
+  SQL    select id from stdin a join stdin b on a.id = b.id
+  DuckDB Binder Error: Ambiguous reference to column name "id" (use: 'a.id' or 'b.id')
+
+column-of-two-tables-stops-in-on [error column-not-found]
+  SQL    select a.id from stdin a join stdin b on a.epic = id
+  DuckDB Binder Error: Ambiguous reference to column name "id" (use: 'a.id' or 'b.id')
+
+column-of-two-tables-stops-in-order-by [error column-not-found]
+  SQL    select a.id, b.id from stdin a join stdin b on a.id = b.id order by id
+  DuckDB Binder Error: Ambiguous reference to column name "id" (use: 'a.id' or 'b.id')
+
+column-of-two-tables-stops-in-group-by [error column-not-found]
+  SQL    select count(*) as c from stdin a join stdin b on a.id = b.id group by epic
+  DuckDB Binder Error: Ambiguous reference to column name "epic" (use: 'a.epic' or 'b.epic')
+
+column-of-two-tables-of-one-name-stops [error sql-syntax]
+  SQL    select stdin.id from stdin join stdin on true
+  DuckDB Binder Error: Ambiguous reference to table ""stdin"" (duplicate alias ""stdin"", explicitly alias one of the tables using "AS my_alias")
+
+column-of-two-tables-of-one-alias-stops [error sql-syntax]
+  SQL    select a.id from stdin a join stdin a on true
+  DuckDB Binder Error: Ambiguous reference to table "a" (duplicate alias "a", explicitly alias one of the tables using "AS my_alias")
+
+join-without-on-stops [error sql-syntax]
+  SQL    select a.id from stdin a join stdin b
+  DuckDB Parser Error: syntax error at or near "b"
+
+left-join-without-on-stops [error sql-syntax]
+  SQL    select a.id from stdin a left join stdin b
+  DuckDB Parser Error: syntax error at or near "b"
+
+cross-join-with-on-stops [error sql-syntax]
+  SQL    select a.id from stdin a cross join stdin b on true
+  DuckDB Parser Error: syntax error at or near "on"
+
+using-and-on-stop [error sql-syntax]
+  SQL    select a.id from stdin a join stdin b using (id) on true
+  DuckDB Parser Error: syntax error at or near "on"
+
+outer-join-without-a-side-stops [stops sql-syntax]
+  SQL    select a.id from stdin a outer join stdin b on true
+  DuckDB Parser Error: syntax error at or near "outer"
+
+on-names-a-table-that-comes-later [error column-not-found]
+  SQL    select a.id from stdin a join stdin b on c.id = a.id join stdin c on true
+  DuckDB Binder Error: Referenced table "c" not found!
+
+on-with-an-aggregate-stops [error sql-syntax]
+  SQL    select a.id from stdin a join stdin b on count(*) > 1
+  DuckDB Binder Error: WHERE clause cannot contain aggregates!
+
+on-of-a-text-stops [error conversion]
+  SQL    select a.id from stdin a join stdin b on a.epic
+  DuckDB Conversion Error: Could not convert string 'e1' to BOOL when casting from source column epic
+
+using-one-column [same]
+  SQL    select a.id, b.id as other from stdin a join stdin b using (epic) where a.id < b.id
+  DuckDB [{"id": "a", "other": "b"}]
+
+using-two-columns [same]
+  SQL    select a.id, b.title from stdin a join stdin b using (id, epic)
+  DuckDB [{"id": "a", "title": "Paint"}, {"id": "b", "title": "Prime"}, {"id": "c", "title": "Sand"}]
+
+using-column-is-once-in-star [same]
+  SQL    select * from (select id, epic from stdin) a join (select epic, title from stdin) b using (epic)
+  DuckDB [{"id": "a", "epic": "e1", "title": "Prime"}, {"id": "b", "epic": "e1", "title": "Prime"}, {"id": "c", "epic": "e2", "title": "Sand"}, {"id": "a", "epic": "e1", "title": "Paint"}, {"id": "b", "epic": "e1", "title": "Paint"}]
+
+using-column-needs-no-table [same]
+  SQL    select epic, a.id, b.id as other from stdin a join stdin b using (epic) where a.id < b.id
+  DuckDB [{"epic": "e1", "id": "a", "other": "b"}]
+
+left-join-using [same]
+  SQL    select epic, a.id, b.title from stdin a left join (select epic, title from stdin where lane = 'done') b using (epic)
+  DuckDB [{"epic": "e1", "id": "a", "title": "Prime"}, {"epic": "e1", "id": "b", "title": "Prime"}, {"epic": "e2", "id": "c", "title": "Sand"}, {"epic": null, "id": "d", "title": null}]
+
+full-join-using-has-the-value-of-either-side [same]
+  SQL    select epic, a.id, b.id as other from (select * from stdin where lane = 'ready') a full join (select * from stdin where lane = 'done') b using (epic)
+  DuckDB [{"epic": "e1", "id": "a", "other": "b"}, {"epic": null, "id": "d", "other": null}, {"epic": "e2", "id": null, "other": "c"}]
+
+full-join-using-keeps-the-column-of-each-table [same]
+  SQL    select epic, a.epic as left_epic, b.epic as right_epic from (select * from stdin where lane = 'ready') a full join (select * from stdin where lane = 'done') b using (epic)
+  DuckDB [{"epic": "e1", "left_epic": "e1", "right_epic": "e1"}, {"epic": null, "left_epic": null, "right_epic": null}, {"epic": "e2", "left_epic": null, "right_epic": "e2"}]
+
+using-a-column-that-the-right-table-lacks [error column-not-found]
+  SQL    select * from stdin a join (select id as other from stdin) b using (id)
+  DuckDB Binder Error: Column "id" does not exist on right side of join!
+
+using-a-column-that-the-left-table-lacks [error column-not-found]
+  SQL    select * from (select id as other from stdin) a join stdin b using (id)
+  DuckDB Binder Error: Column "id" does not exist on left side of join!
+
+count-after-left-join-skips-the-added-nulls [same]
+  SQL    select a.id, count(b.id) as used_by from stdin a left join stdin b on list_contains(b.deps, a.id) group by a.id
+  DuckDB [{"id": "b", "used_by": 2}, {"id": "a", "used_by": 0}, {"id": "d", "used_by": 0}, {"id": "c", "used_by": 1}]
+
+list-after-left-join-holds-the-added-null [same]
+  SQL    select a.id, list(b.title order by b.id) as needs from stdin a left join stdin b on list_contains(a.deps, b.id) group by a.id
+  DuckDB [{"id": "c", "needs": ["Prime"]}, {"id": "a", "needs": ["Prime", "Sand"]}, {"id": "d", "needs": [null]}, {"id": "b", "needs": [null]}]
+
+distinct-after-join [same]
+  SQL    select distinct b.lane from stdin a join stdin b on list_contains(a.deps, b.id)
+  DuckDB [{"lane": "done"}]
+
+order-and-limit-after-join [same]
+  SQL    select a.id, b.id as other from stdin a cross join stdin b order by a.id desc, b.id limit 3
+  DuckDB [{"id": "d", "other": "a"}, {"id": "d", "other": "b"}, {"id": "d", "other": "c"}]
+
+in-a-query [same]
+  SQL    select id from stdin where id in (select unnest(deps) from stdin)
+  DuckDB [{"id": "b"}, {"id": "c"}]
+
+not-in-a-query [same]
+  SQL    select id from stdin where id not in (select unnest(deps) from stdin)
+  DuckDB [{"id": "a"}, {"id": "d"}]
+
+in-a-query-with-where [same]
+  SQL    select id from stdin where epic in (select epic from stdin where id = 'c')
+  DuckDB [{"id": "c"}]
+
+not-in-a-query-with-a-null-finds-no-row [same]
+  SQL    select id from stdin where epic not in (select epic from stdin where lane = 'ready')
+  DuckDB []
+
+not-in-a-query-drops-the-row-with-a-null [same]
+  SQL    select id from stdin where epic not in (select epic from stdin where id = 'c')
+  DuckDB [{"id": "a"}, {"id": "b"}]
+
+in-a-query-as-a-value [same]
+  SQL    select id, epic in (select epic from stdin where lane = 'ready') as x from stdin
+  DuckDB [{"id": "a", "x": true}, {"id": "b", "x": true}, {"id": "c", "x": null}, {"id": "d", "x": null}]
+
+not-in-a-query-as-a-value [same]
+  SQL    select id, epic not in (select epic from stdin where lane = 'ready') as x from stdin
+  DuckDB [{"id": "a", "x": false}, {"id": "b", "x": false}, {"id": "c", "x": null}, {"id": "d", "x": null}]
+
+in-a-query-without-rows [same]
+  SQL    select id, epic in (select epic from stdin where lane = 'none') as x, epic not in (select epic from stdin where lane = 'none') as y from stdin
+  DuckDB [{"id": "a", "x": false, "y": true}, {"id": "b", "x": false, "y": true}, {"id": "c", "x": false, "y": true}, {"id": "d", "x": false, "y": true}]
+
+in-a-query-beside-another-condition [same]
+  SQL    select id from stdin where lane = 'done' and id in (select unnest(deps) from stdin)
+  DuckDB [{"id": "b"}, {"id": "c"}]
+
+in-a-query-below-not [same]
+  SQL    select id from stdin where not id in (select unnest(deps) from stdin)
+  DuckDB [{"id": "a"}, {"id": "d"}]
+
+in-a-query-in-having [same]
+  SQL    select lane, count(*) as c from stdin group by lane having lane in (select lane from stdin where id = 'a')
+  DuckDB [{"lane": "ready", "c": 2}]
+
+in-a-query-with-order-and-limit [same]
+  SQL    select id from stdin where id in (select id from stdin order by id desc limit 2)
+  DuckDB [{"id": "c"}, {"id": "d"}]
+
+in-a-query-of-a-name-of-with [same]
+  SQL    with open as (select id from stdin where lane = 'ready') select id, title from stdin where id in (select id from open)
+  DuckDB [{"id": "a", "title": "Paint"}, {"id": "d", "title": "Ask"}]
+
+in-a-query-in-on [same]
+  SQL    select a.id, b.id as other from stdin a join stdin b on a.epic = b.epic and b.id in (select unnest(deps) from stdin)
+  DuckDB [{"id": "a", "other": "b"}, {"id": "b", "other": "b"}, {"id": "c", "other": "c"}]
+
+in-a-query-of-two-columns-stops [error sql-syntax]
+  SQL    select id from stdin where id in (select id, n from stdin)
+  DuckDB Binder Error: Subquery returns 2 columns - expected 1
+
+in-a-query-of-star-stops [error sql-syntax]
+  SQL    select id from stdin where id in (select * from stdin)
+  DuckDB Binder Error: Subquery returns 6 columns - expected 1
+
+in-a-query-of-another-type-stops [error type-mismatch]
+  SQL    select id from stdin where n in (select id from stdin)
+  DuckDB Binder Error: Cannot compare values of type BIGINT and VARCHAR in IN/ANY/ALL clause - an explicit cast is required
+
+two-tables-of-one-name-stay-unsupported [never]
+  SQL    select count(*) as c from stdin join stdin on true
+  DuckDB [{"c": 16}]
+
+natural-join-stays-unsupported [never]
+  SQL    select a.id from stdin a natural join (select id, title from stdin) b
+  DuckDB [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}]
+
+semi-join-stays-unsupported [never]
+  SQL    select a.id from stdin a semi join stdin b on list_contains(b.deps, a.id)
+  DuckDB [{"id": "b"}, {"id": "c"}]
+
+anti-join-stays-unsupported [never]
+  SQL    select a.id from stdin a anti join stdin b on list_contains(b.deps, a.id)
+  DuckDB [{"id": "a"}, {"id": "d"}]
+
+asof-join-stays-unsupported [never]
+  SQL    select a.id, b.id as other from stdin a asof join stdin b on a.n >= b.n
+  DuckDB [{"id": "a", "other": "a"}, {"id": "b", "other": "b"}, {"id": "d", "other": "d"}]
+
+positional-join-stays-unsupported [never]
+  SQL    select a.id, b.id as other from stdin a positional join stdin b
+  DuckDB [{"id": "a", "other": "a"}, {"id": "b", "other": "b"}, {"id": "c", "other": "c"}, {"id": "d", "other": "d"}]
+
+join-lateral-stays-unsupported [never]
+  SQL    select a.id, b.title from stdin a join lateral (select * from stdin b where b.epic = a.epic and b.id <> a.id) b on true
+  DuckDB [{"id": "b", "title": "Paint"}, {"id": "a", "title": "Prime"}]
+
+query-that-reads-the-table-beside-it-stays-unsupported [never]
+  SQL    select a.id, b.title from stdin a, (select * from stdin b where b.epic = a.epic and b.id <> a.id) b
+  DuckDB [{"id": "b", "title": "Paint"}, {"id": "a", "title": "Prime"}]
+
+join-in-parentheses-stays-unsupported [never]
+  SQL    select a.id, b.id as other from (stdin a join stdin b on a.epic = b.epic and a.id < b.id)
+  DuckDB [{"id": "a", "other": "b"}]
+
+row-in-a-query-stays-unsupported [never]
+  SQL    select id from stdin where (id, epic) in (select id, epic from stdin)
+  DuckDB [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+
+in-a-query-that-reads-the-outer-row-stays-unsupported [never]
+  SQL    select id from stdin a where id in (select b.id from stdin b where b.epic = a.epic and b.lane = 'done')
+  DuckDB [{"id": "b"}, {"id": "c"}]
+
+keys-of-a-number-and-a-text [same]
+  SQL    select a.id, b.id as other from stdin a join stdin b on a.id = b.k
+  DuckDB [{"id": 1, "other": 1}, {"id": 2, "other": 2}, {"id": 3, "other": 3}]
+
+keys-of-a-whole-number-and-a-double [same]
+  SQL    select a.id, b.id as other from stdin a join stdin b on a.f = b.id
+  DuckDB [{"id": 1, "other": 1}, {"id": 3, "other": 3}]
+
+key-that-is-no-number-stops [error conversion]
+  SQL    select a.id, b.id as other from stdin a join stdin b on a.id = b.ref
+  DuckDB Conversion Error: Could not convert string 'x' to INT64 when casting from source column ref
+
+key-with-try-cast [same]
+  SQL    select a.id, b.id as other from stdin a join stdin b on a.id = try_cast(b.ref as bigint)
+  DuckDB [{"id": 2, "other": 1}]
+
+keys-of-a-column-that-mixes-types [differs D-013]
+  SQL    select a.id, b.id as other from stdin a join stdin b on a.p = b.q order by a.id, b.id
+  DuckDB [{"id": 1, "other": 2}, {"id": 2, "other": 1}]
+
+on-conversion-fails-in-a-pair-that-the-other-sides-keep [error conversion]
+  SQL    select a.id, b.id as other from stdin a join stdin b on a.id = b.id and b.ref::int > 1
+  DuckDB Conversion Error: Could not convert string 'x' to INT32 when casting from source column ref
+
+on-conversion-beside-a-side-of-the-same-table [same]
+  SQL    select a.id, b.id as other from stdin a join stdin b on a.id = b.id and a.ref::int > 1 and a.k = '1'
+  DuckDB [{"id": 1, "other": 1}]
+
+on-conversion-in-the-key-beside-a-side-of-the-same-table [same]
+  SQL    select a.id, b.id as other from stdin a join stdin b on a.ref::int = b.id and a.k = '1'
+  DuckDB [{"id": 1, "other": 2}]
+
+left-join-on-conversion-after-a-side-of-the-left-table [same]
+  SQL    select a.id, b.id as other from stdin a left join stdin b on a.id = b.id and a.k = '1' and a.ref::int > 1
+  DuckDB [{"id": 1, "other": 1}, {"id": 2, "other": null}, {"id": 3, "other": null}]
+
+left-join-on-conversion-beside-a-side-of-the-right-table [same]
+  SQL    select a.id, b.id as other from stdin a left join stdin b on a.id = b.id and b.ref::int > 1 and b.k = '1'
+  DuckDB [{"id": 1, "other": 1}, {"id": 2, "other": null}, {"id": 3, "other": null}]
+
+on-conversion-beside-a-side-of-the-other-table [differs D-029]
+  SQL    select a.id, b.id as other from stdin a join stdin b on a.id = b.id and a.ref::int > 1 and b.k = '1'
+  DuckDB Conversion Error: Could not convert string 'x' to INT32 when casting from source column ref
+
+where-conversion-beside-a-side-of-the-other-table [differs D-029]
+  SQL    select a.id, b.id as other from stdin a join stdin b on a.id = b.id where a.ref::int > 1 and b.k = '1'
+  DuckDB Conversion Error: Could not convert string 'x' to INT32 when casting from source column ref
+
+left-join-on-conversion-before-a-side-of-the-left-table [differs D-029]
+  SQL    select a.id, b.id as other from stdin a left join stdin b on a.id = b.id and a.ref::int > 1 and a.k = '1'
+  DuckDB Conversion Error: Could not convert string 'x' to INT32 when casting from source column ref
+
+rows-follow-the-left-table-and-then-the-right [order]
+  SQL    select a.id, b.id as other from stdin a join stdin b on a.epic = b.epic
+  DuckDB [{"id": "a", "other": "b"}, {"id": "b", "other": "b"}, {"id": "c", "other": "c"}, {"id": "a", "other": "a"}, {"id": "b", "other": "a"}]
+
+left-join-keeps-a-row-without-a-match-in-its-place [order]
+  SQL    select a.id, b.id as other from stdin a left join stdin b on list_contains(a.deps, b.id)
+  DuckDB [{"id": "a", "other": "b"}, {"id": "c", "other": "b"}, {"id": "a", "other": "c"}, {"id": "b", "other": null}, {"id": "d", "other": null}]
+
+right-join-follows-the-left-table-first [order]
+  SQL    select a.id, b.id as other from stdin a right join stdin b on a.id = b.deps[1]
+  DuckDB [{"id": "b", "other": "a"}, {"id": null, "other": "b"}, {"id": "b", "other": "c"}, {"id": null, "other": "d"}]
+
+full-join-has-the-rows-of-the-right-table-alone-last [order]
+  SQL    select a.id, b.id as other from (select * from stdin where lane = 'ready') a full join (select * from stdin where lane = 'done') b on a.epic = b.epic
+  DuckDB [{"id": "a", "other": "b"}, {"id": "d", "other": null}, {"id": null, "other": "c"}]
+
+two-tables-with-a-comma-follow-the-left-table-first [order]
+  SQL    select a.id, b.id as other from stdin a, stdin b where a.lane = 'ready' and b.lane = 'done'
+  DuckDB [{"id": "a", "other": "b"}, {"id": "d", "other": "b"}, {"id": "a", "other": "c"}, {"id": "d", "other": "c"}]
+
+two-places [place]
+  SQL    select t.id, e.title from stdin.tasks t join stdin.epics e on t.epic = e.id order by t.id
+  DuckDB [{"id": "a", "title": "Sign"}, {"id": "b", "title": "Sign"}, {"id": "c", "title": "Page"}]
+
+two-places-left-join [place]
+  SQL    select t.id, e.title from stdin.tasks t left join stdin.epics e on t.epic = e.id order by t.id
+  DuckDB [{"id": "a", "title": "Sign"}, {"id": "b", "title": "Sign"}, {"id": "c", "title": "Page"}, {"id": "d", "title": null}, {"id": "e", "title": null}]
+
+two-places-right-join [place]
+  SQL    select t.id, e.title from stdin.tasks t right join stdin.epics e on t.epic = e.id order by e.title, t.id
+  DuckDB [{"id": null, "title": "Empty"}, {"id": "c", "title": "Page"}, {"id": "a", "title": "Sign"}, {"id": "b", "title": "Sign"}]
+
+two-places-full-join [place]
+  SQL    select t.id, e.id as epic from stdin.tasks t full join stdin.epics e on t.epic = e.id order by t.id, e.id
+  DuckDB [{"id": "a", "epic": "e1"}, {"id": "b", "epic": "e1"}, {"id": "c", "epic": "e2"}, {"id": "d", "epic": null}, {"id": "e", "epic": null}, {"id": null, "epic": "e3"}]
+
+two-places-with-a-comma [place]
+  SQL    select t.id, e.title from stdin.tasks t, stdin.epics e where t.epic = e.id order by t.id
+  DuckDB [{"id": "a", "title": "Sign"}, {"id": "b", "title": "Sign"}, {"id": "c", "title": "Page"}]
+
+two-places-by-their-names [place]
+  SQL    select tasks.id, epics.title from stdin.tasks join stdin.epics on tasks.epic = epics.id order by tasks.id
+  DuckDB [{"id": "a", "title": "Sign"}, {"id": "b", "title": "Sign"}, {"id": "c", "title": "Page"}]
+
+two-places-by-their-whole-names [place]
+  SQL    select stdin.tasks.id, stdin.epics.title from stdin.tasks join stdin.epics on stdin.tasks.epic = stdin.epics.id order by stdin.tasks.id
+  DuckDB [{"id": "a", "title": "Sign"}, {"id": "b", "title": "Sign"}, {"id": "c", "title": "Page"}]
+
+two-places-star [place]
+  SQL    select * from stdin.tasks t join stdin.epics e on t.epic = e.id order by t.id
+  DuckDB columns id, epic, n, id, title, n: [["a", "e1", 1, "e1", "Sign", 10], ["b", "e1", 2, "e1", "Sign", 10], ["c", "e2", null, "e2", "Page", 20]]
+
+two-places-using [place]
+  SQL    select * from stdin.tasks t left join stdin.epics e using (n) order by t.id
+  DuckDB columns id, epic, n, id, title: [["a", "e1", 1, null, null], ["b", "e1", 2, null, null], ["c", "e2", null, null, null], ["d", null, 4, null, null], ["e", "e9", 5, null, null]]
+
+two-places-count-for-each-row [place]
+  SQL    select e.title, count(t.id) as tasks from stdin.epics e left join stdin.tasks t on t.epic = e.id group by e.title order by e.title
+  DuckDB [{"title": "Empty", "tasks": 0}, {"title": "Page", "tasks": 1}, {"title": "Sign", "tasks": 2}]
+
+two-places-rows-without-a-match [place]
+  SQL    select e.id from stdin.epics e left join stdin.tasks t on t.epic = e.id where t.id is null order by e.id
+  DuckDB [{"id": "e3"}]
+
+place-beside-the-whole-input [place]
+  SQL    select t.id, s.total from stdin.tasks t cross join stdin s order by t.id
+  DuckDB [{"id": "a", "total": 5}, {"id": "b", "total": 5}, {"id": "c", "total": 5}, {"id": "d", "total": 5}, {"id": "e", "total": 5}]
+
+place-joined-with-a-query-over-a-place [place]
+  SQL    select t.id, x.title from stdin.tasks t join (select id, title from stdin.epics where n > 10) x on x.id = t.epic order by t.id
+  DuckDB [{"id": "c", "title": "Page"}]
+
+place-joined-with-a-name-of-with [place]
+  SQL    with e as (select * from stdin.epics where n is not null) select t.id, e.title from stdin.tasks t left join e on e.id = t.epic order by t.id
+  DuckDB [{"id": "a", "title": "Sign"}, {"id": "b", "title": "Sign"}, {"id": "c", "title": "Page"}, {"id": "d", "title": null}, {"id": "e", "title": null}]
+
+in-a-query-over-another-place [place]
+  SQL    select t.id from stdin.tasks t where t.epic in (select id from stdin.epics where n >= 20) order by t.id
+  DuckDB [{"id": "c"}]
+
+not-in-a-query-over-another-place [place]
+  SQL    select e.id from stdin.epics e where e.id not in (select epic from stdin.tasks where epic is not null) order by e.id
+  DuckDB [{"id": "e3"}]
+
+not-in-a-query-over-another-place-with-a-null [place]
+  SQL    select e.id from stdin.epics e where e.id not in (select epic from stdin.tasks) order by e.id
+  DuckDB []
