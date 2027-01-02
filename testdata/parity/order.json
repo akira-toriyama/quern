@@ -186,5 +186,18 @@
     "input": [{"id": "a", "due": "2026-12-16"}, {"id": "b", "due": "TBD"}, {"id": "c", "due": "2026-12-18"}],
     "sql": "select id, due::date as d from stdin limit 1 offset 2",
     "expect": "same"
+  },
+  {
+    "name": "order-by-a-negative-position",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, lane from stdin order by -1",
+    "expect": "same",
+    "error": "column-not-found"
+  },
+  {
+    "name": "order-by-a-position-with-two-minus-signs",
+    "input": "parity/inputs/tasks.json",
+    "sql": "select id, lane from stdin order by -(-1)",
+    "expect": "same"
   }
 ]
