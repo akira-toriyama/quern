@@ -169,14 +169,15 @@ Decided on 2026-12-18.
 
 ## The range of SQL
 
-Decided on 2026-12-18, and widened on 2026-12-23 and 2026-12-24. Each stage is a release: stage 1 is v0.1.0, stage 2 is
-v0.2.0 and stage 3 is v0.3.0. The order follows how often past `jq` expressions needed each feature.
+Decided on 2026-12-18, and widened on 2026-12-23 and 2026-12-24. Each stage is a release: stage 1 is v0.1.0 and stage 2 is
+v0.2.0. Stage 3 came in two, v0.3.0 and v0.4.0, the second with list comprehensions and the JSON functions, and with
+`first` and `last` of stage 2 (2027-01-02). The order follows how often past `jq` expressions needed each feature.
 
 | Stage | What it adds |
 |---|---|
 | 1. Filter and print | `SELECT` (columns, `*`, `* exclude (…)`, aliases, any value or condition), `FROM stdin` and `FROM stdin.<place>`, `WHERE` (comparisons, `AND`, `OR`, `NOT`, `IN`, `IS NULL`, `IS [NOT] TRUE`, `IS [NOT] FALSE`, `IS DISTINCT FROM`, `LIKE`, `ILIKE`, and a number, which is true unless it is 0), `ORDER BY` with `NULLS FIRST` and `NULLS LAST`, `LIMIT`, `OFFSET`, `coalesce`. `.field` and `[1]` reach into nested values, and a nested value can be printed as it is. For lists: `= any(list)`, `list_contains`, `len`. For types: `cast`, `::` and `try_cast` to `varchar`, `boolean`, `integer`, `bigint`, `hugeint`, `double`, `decimal(w, s)`, `date`, `time`, `timestamp`, `timestamptz` and `uuid` and their other names, `date '…'`, `time '…'` and `timestamp '…'`, and `strptime` and `try_strptime`. |
 | 2. Count and group | `count`, `sum`, `min`, `max`, `avg`, `list`, `string_agg`, `first`, `last`, the last four also with `order by` inside, `arg_max`, `arg_min`, `arg_max_null`, `arg_min_null`, `any_value`, `count_if`, `bool_or`, `bool_and`, `median`, `filter (where …)`, `GROUP BY`, `GROUP BY ALL`, `HAVING`, `DISTINCT`, `ORDER BY ALL` |
-| 3. Unnest and reach inside | `unnest`, also as `lateral unnest(…)` and `unnest(…) as t(a)`, `left join unnest(…) on true`, `from (select …)`, `WITH`, `exists` and scalar subqueries that read an `unnest`, slices (`tags[1:3]`), list comprehensions, `list_filter` and `list_transform` with `lambda x: …`, `list_sum`, `list_min`, `list_max`, `list_sort`, `list_distinct`, `array_to_string`, `json_each`, `json_keys`, `json_type`, `json_extract_string`, `->`, `->>`, `to_json` |
+| 3. Unnest and reach inside | `unnest`, also as `lateral unnest(…)` and `unnest(…) as t(a)`, `left join unnest(…) on true`, `from (select …)`, `WITH`, `exists` and scalar subqueries that read an `unnest`, slices (`tags[1:3]`), list comprehensions, `list_filter` and `list_transform` with `lambda x: …`, `list_sum`, `list_min`, `list_max`, `list_sort`, `list_distinct`, `array_to_string`, `json_each`, `json_keys`, `json_type`, `json_extract`, `json_extract_string`, `->`, `->>`, `to_json` |
 | 4. Strings and conditions | `CASE`, `+`, `-`, `*`, `/`, `//` and `%`, `\|\|`, a list written as `[1, 2]`, `between`, `~`, `round`, `abs`, `floor`, `ceil`, the other forms of `T '…'`, string functions, regular expressions, date and time arithmetic |
 | 5. Combine rows | `JOIN`, `in (select …)`, scalar subqueries that use no column of the outer query, `union` and `union all`, `distinct on`, `row_number() over`, `qualify` |
 
@@ -218,6 +219,12 @@ v0.2.0 and stage 3 is v0.3.0. The order follows how often past `jq` expressions 
   place from 0 as the key, any other value has one row without a key, and NULL has none. A text has to hold JSON.
   What differs from DuckDB is in [D-024](duckdb-differences.md#d-024-json_each-types-its-values-and-skips-missing-keys).
   With a path as a second argument, and as the first table of `FROM`, it stops with `unsupported-syntax`.
+  A key that no row has, but the object under each key of one object has, is an error that names `json_each` of that
+  object (2027-01-02): over `{"2026-12-16": {"open": 3}, "2026-12-17": {"open": 5}}`, the hint of `select open from
+  stdin` is `select key, value.open from stdin, json_each(stdin)`, and `deps.version` becomes `value.version` after
+  `json_each(deps)`. The column `key` goes in front where the query keeps its rows, and the hint is left out where the
+  query reads another name that the rows lack. `len` of a column that is a list in some rows and a text in others
+  counts with `json_each` in its hint: `(select count(*) from json_each(needs))`.
 - The name of the table in the place of a value is its row as one object, with a key for each column, as in DuckDB
   (2027-01-01): `select s from stdin as s where s.n > 1`, `json_each(stdin)`, `json_keys(stdin)`. A column of that
   name goes first, as in DuckDB. A row of the input has the keys that the row has: it is printed without the others
