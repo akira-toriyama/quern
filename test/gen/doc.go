@@ -64,10 +64,12 @@
 //     `year(z)`. So is `contains('text', z)`, a BOOLEAN. `date_trunc('day', z)`,
 //     whose forms give two types, is the word null. Of an aggregate, the form is
 //     the max of that, as `max(null)`, so that the query keeps its one row
-//     without GROUP BY. epoch_ms is made of a column of nulls alone, where it is
-//     a TIMESTAMP in both. An unnest of FROM of such a value is `unnest([])`, and
-//     an unnest of a list that is empty in every row makes its elements NULLs
-//     with list_transform, which DuckDB reads as JSON.
+//     without GROUP BY. The median of a NULL that holds such a word null is its
+//     max: quern has it as that NULL, as its min, and DuckDB has the median of
+//     the word null as a DOUBLE. epoch_ms is made of a column of nulls alone,
+//     where it is a TIMESTAMP in both. An unnest of FROM of such a value is
+//     `unnest([])`, and an unnest of a list that is empty in every row makes its
+//     elements NULLs with list_transform, which DuckDB reads as JSON.
 //   - D-013: a column that mixes types is read as text or as numbers with ->>, and
 //     ORDER BY gets four keys. A null inside such a value becomes NULL, and a time
 //     without an offset is in the zone of the query. min and max of such a column
@@ -102,12 +104,14 @@
 //     counts of date_diff, and its instants of a date or a time without an offset,
 //     have no second form: they leave DuckDB around a change of the clocks and
 //     before the year 1, where no time of the generator is in Asia/Tokyo, in UTC
-//     and in America/New_York. The start of the era is the one
-//     time before these zones had the clocks of today, so no date_diff counts the
-//     hours or the minutes from it or to it: the count over the change from the
-//     time of the sun is one off DuckDB's. In a zone whose clocks change by a part
-//     of an hour, such as Australia/Lord_Howe, date_diff by the hour over such a
-//     change is one more than in DuckDB, and the report has it as "to fix".
+//     and in America/New_York. Two starts are before these zones had the clocks
+//     of today: that of the era, and that of the millennium of a time before
+//     2000, in the year 1000. So no date_diff of TIMESTAMPTZs counts the hours or
+//     the minutes from one of them or to it, also by an alias or a column of a
+//     query in FROM: the count over the change from the time of the sun is one
+//     off DuckDB's (measured on 2027-01-01). In a zone whose clocks change by a
+//     part of an hour, such as Australia/Lord_Howe, date_diff by the hour over
+//     such a change is one more than in DuckDB, and the report has it as "to fix".
 //
 // D-006, D-008 and D-027 are about how a value is printed, and package compare
 // knows them.
@@ -132,7 +136,8 @@
 //
 //   - a listed difference for D-029 (only DuckDB stops, and the query has an AND
 //     in its WHERE or its HAVING, also one that HAVING reads by the alias of an
-//     item, or a HAVING that reads keys beside a WHERE,
+//     item, or one below an OR in a side of HAVING that reads keys alone, which
+//     quern tests on the rows, or a HAVING that reads keys beside a WHERE,
 //     or a side of HAVING beside a WHERE that reads keys and holds the
 //     conversion, or the conversion in the WHERE of a query in FROM or of WITH
 //     beside a side of a query around it, as "Queries in a query" says),
@@ -544,6 +549,11 @@
 //   - list, string_agg, first and last with DISTINCT and without ORDER BY. DuckDB
 //     takes the values in another order in each run. They are ordered by their
 //     argument.
+//   - sum and avg of a DOUBLE that reads no column where every key of GROUP BY
+//     is a constant in the form for DuckDB alone, as `group by cast(null as
+//     time)` for a key that reads a place of D-009. DuckDB adds such a value
+//     once for each block of the rows there, as without GROUP BY, and quern,
+//     whose key reads a column, once for each row (D-050).
 //   - GROUP BY ALL beside a key that is a constant in the form for DuckDB, which
 //     DuckDB does not group by, or beside an ORDER BY of a column that mixes types.
 //     A lambda over a list that is a constant there is one too, as

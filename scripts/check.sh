@@ -5,6 +5,8 @@
 #
 # Differences from CI:
 #   + gofmt               (in CI it is part of golangci-lint)
+#   + 30 minutes for each package of go test -race, where CI gives 10: test/gen
+#     takes minutes under -race, and more than 10 on a machine busy with other work
 #   - go-bite             (needs a pull request's base and head)
 #   - the other OS        (CI runs Linux and macOS)
 #   - govulncheck when it is not installed: it is skipped with a line that says
@@ -34,7 +36,7 @@ if [ -n "$fmt_out" ]; then
 fi
 
 echo "→ go test -race"
-go test -race ./...
+go test -race -timeout 30m ./...
 
 echo "→ parity with DuckDB"
 sh scripts/parity.sh

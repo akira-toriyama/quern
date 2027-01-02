@@ -1,7 +1,9 @@
 # Differences from DuckDB
 
 quern gives the result of DuckDB 2.0.1 for the same SQL, except in the places on this page. A difference that is not
-here is a bug in quern. Each one was decided on the date in its entry, by the user or by the rules for deciding that
+here is a bug in quern. A difference stays here only while it has a reason and a gain, which the column Why of
+[the table](#all-of-them) gives in one line, and all of them are reviewed again before v1.0.0. Each one was
+decided on the date in its entry, by the user or by the rules for deciding that
 the user set on 2026-12-31. Those rules choose what is consistent and of high quality, a rule that does not change with
 how or where the query is written; leave no debt, even at the cost of a breaking change while quern is at v0.x; and
 weigh most that Claude Code can use quern: no wrong answer in silence, an error and a hint that tell the SQL to type
@@ -15,66 +17,67 @@ runs. What no JSON tool can do, and what quern leaves out on purpose, is in [lim
 
 ## All of them
 
-A different result is a **change**. Look at those first.
+A different result is a **change**. Look at those first. The column Why says why quern differs, with one of the four
+labels under the table, and a new entry writes its Why too.
 
-| Id | What quern does | Kind | It applies when |
-|---|---|---|---|
-| [D-001](#d-001-empty-input-gives-zero-rows) | Empty input, or only `null`, gives zero rows | change | the producer found nothing |
-| [D-002](#d-002-a-key-that-only-the-schema-lists-is-a-column-of-nulls) | A key that only the schema lists is NULL | add | you pass `--schema` |
-| [D-003](#d-003-the-type-in-the-schema-wins-over-the-inferred-type) | The type in the schema wins | change | you pass `--schema` |
-| [D-004](#d-004-a-comparison-with-a-value-outside-the-schemas-list-is-an-error) | A value outside the schema's list is an error | stop | you pass `--schema` |
-| [D-005](#d-005-a-place-0-is-an-error) | `list[0]`, `text[0]`, `list_extract(…, 0)`, `split_part(…, 0)` and `substr(text, 0, n)` are errors | stop | the query has the place `0` |
-| [D-006](#d-006-a-value-that-the-query-does-not-change-is-printed-as-the-input-wrote-it) | A value that the query does not change is printed as the input wrote it | change | you print a time, a UUID, a decimal number or a nested value |
-| [D-007](#d-007-rows-have-a-fixed-order-without-order-by) | Rows have a fixed order without `ORDER BY` | add | you group or open a list in `from`, leave out `ORDER BY`, call `list_distinct`, or sort `select distinct` by a column that it leaves out |
-| [D-008](#d-008-a-computed-time-is-printed-in-rfc-3339) | A computed time is printed in RFC 3339 | change | you calculate a time |
-| [D-009](#d-009-a-place-in-an-array-or-object-that-is-empty-in-every-row-matches-any-type) | A place in an array or object that is empty in every row matches any type, and a value written beside it keeps its type. The object itself is an object, and stops where an object does | add, stop, change | no row has a tag, for example, and you write `coalesce(tags[1], '1')`, or `meta` is `{}` in every row and you write `meta = '1'` |
-| [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row, an element of it, and the `min`, `max`, `any_value`, `first`, `last` and `median` of the element, fit every function, and every list after `in`. A function of it has the type of the function | add, stop | no row has a value today |
-| [D-011](#d-011-whole-numbers-keep-every-digit-below-2127) | Whole numbers keep every digit below 2^127 | change, add | an id is 2^64 or more |
-| [D-012](#d-012-an-object-always-has-fields) | An object always has fields, and never becomes a map | change | keys are rare, or there are 200 or more |
-| [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side) | A column that mixes types compares by the type of the other side | change, add, stop | one column holds `"10"` and `9` |
-| [D-014](#d-014-only-iso-dates-are-read-as-dates) | Only ISO dates are read as dates | change | a date does not begin with a year of four digits: `22-12-2026`, `26-12-16`, or a space stands before a time with an offset |
-| [D-015](#d-015-a-key-with-the-same-spelling-is-found-first) | A key with the same spelling is found first | change, add, stop | two names differ only in case |
-| [D-016](#d-016-arrays-of-objects-one-after-another-give-all-their-elements) | Arrays of objects one after another give all their elements | change | you concatenate the output of several commands |
-| [D-017](#d-017-an-array-that-is-cut-off-is-an-error) | An array that is cut off after a comma is an error | stop | the producer was cut off |
-| [D-018](#d-018-a-byte-order-mark-before-an-array-is-skipped) | A byte order mark before an array is skipped | add, change | the input starts with one |
-| [D-019](#d-019-a-key-that-an-object-has-twice-is-always-an-error) | A key that an object has twice is always an error | stop | the column also mixes types |
-| [D-020](#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) | Types that cannot be compared stop before any row is read, and so does a text that the type of the column would change | stop | you write `priority = 'high'` or `priority > '2.5'` for a whole number, `due > '26-12-16'`, or a time with an offset for times without one |
-| [D-021](#d-021-user-is-only-a-column-name) | `user` is only a column name | stop, change, add | no row has the key `user`, or you write `= any(user)` |
-| [D-022](#d-022-coalesce-of-a-date-and-a-text-is-a-text) | `coalesce(due, '-')` works on dates | add | you give a date a default that is not a date |
-| [D-023](#d-023-from-stdintasks-reads-one-place-in-the-input) | `from stdin.tasks` reads one place in the input | add | the rows are inside an outer object |
-| [D-024](#d-024-json_each-types-its-values-and-skips-missing-keys) | `json_each` types its values and skips missing keys | change, add | the keys of an object are data |
-| [D-025](#d-025---json-is-always-standard-json) | `--json` is always standard JSON | change | a sum, a negative number, NaN or an infinity is printed |
-| [D-026](#d-026---json-stops-at-two-columns-of-one-name) | `--json` stops at two columns of one name | stop | you select `before.value, after.value` |
-| [D-027](#d-027-null-is-n-in-tsv) | NULL is `\N` in TSV | change | a result has a NULL |
-| [D-028](#d-028-one-object-may-be-larger-than-16-mib) | One object may be larger than 16 MiB, and the used values may take 1.5 GB of memory | add, stop | the input is large |
-| [D-029](#d-029-an-error-in-one-side-of-and-counts-only-if-the-other-side-keeps-the-row) | An error in one side of `AND` counts only if the other side keeps the row | add, stop | one side of an `AND` in `WHERE` or `HAVING` cannot be computed for a row or a group that the other side drops, also where the other side is in the `WHERE` of a query around a query in `from` or of `with` |
-| [D-030](#d-030-a-group-that-the-pattern-lacks-and-the-options-m-and-n-are-errors) | A group that the pattern lacks, and the options `m` and `n`, are errors | stop | you count the groups of `regexp_extract` wrong, or pass `'m'` to match at every line |
-| [D-031](#d-031-the-json-functions-see-the-keys-of-the-row) | The JSON functions see only the keys that the object of the row has | change | the objects of a column have different keys |
-| [D-032](#d-032-a-json-path-without--is-an-error) | A JSON path without `$` is an error | stop | you write `'owner.name'` for `'$.owner.name'` |
-| [D-033](#d-033-in-without-parentheses-needs-a-list) | `in` without parentheses needs a list | stop | you write `lane in 'ready'`, or `'web' in title` for a column of texts |
-| [D-034](#d-034-a-format-that-mixes-up-the-month-and-the-minute-is-an-error) | A format that mixes up the month and the minute is an error | stop | you write `'%Y-%M-%d'` in `strptime` or `strftime` |
-| [D-035](#d-035-where-types-are-mixed-a-number-in-a-list-is-found-by-its-value) | Where types are mixed, a number or a boolean in a list is found by its value, and never stops the query | change, add | you look for `10` in `["a",10.0]`, or for the values of a column that mixes types in `[10]` |
-| [D-036](#d-036-order-by-2-counts-only-the-columns-of-the-result) | `ORDER BY 2` counts only the columns of the result | stop | the number is larger than the number of columns |
-| [D-037](#d-037-the-time-zones-of-systemv-are-unknown) | The time zones of `SystemV/` are unknown | stop, change | you read `SystemV/EST5EDT` with `%Z` |
-| [D-038](#d-038-a-condition-is-not-simplified-before-it-runs) | A condition is not simplified before it runs | stop | a part of the condition cannot change the result, and a conversion fails in it |
-| [D-039](#d-039-a-key-that-is-empty-or-has-a-quote-can-be-read) | A key that is empty or has a `"` in it can be read | add | the column also mixes types |
-| [D-040](#d-040-letters-and-patterns-follow-go) | Letters and patterns follow Go | change, add | a text has a letter of Unicode 16 or 17, or a pattern has `\B` or is very large |
-| [D-041](#d-041-an-alias-of-a-condition-with-any-can-be-used-again) | An alias of a condition with `any` can be used again | add | you write `'x' = any(tags) as hit, not hit as miss` |
-| [D-042](#d-042-avg-of-a-decimal-does-not-depend-on-group-by) | `avg` of a `DECIMAL` does not depend on `GROUP BY` | change | you calculate with a number such as `0.1` inside `avg` |
-| [D-043](#d-043-the-json-functions-read-a-list-that-mixes-types-and-has-a-null) | The JSON functions read a list that mixes types and has a null | add | a list is `[1,"a",null]` |
-| [D-044](#d-044-a-comparison-with-a-written-null-is-an-error) | `=`, `<>` and `not in` with a written `NULL`, and `in` with it alone, are errors | stop | you write `lane = null` or `lane in (null)` for `lane is null` |
-| [D-045](#d-045-a-backslash-before-a-wildcard-needs-escape) | A `\` before `_` or `%` in a pattern needs `ESCAPE` | stop | you write `title like 'a\_b'` |
-| [D-046](#d-046-a-column-name-in-single-quotes-is-an-error) | A column name in single quotes is an error in a condition | stop | you write `'lane' = 'ready'` |
-| [D-047](#d-047-a-date-is-not-looked-for-among-values-that-mix-types) | A date or a time is not looked for among values that mix types | stop | you write `due = any(marks)`, and `marks` holds `["2026-12-16",1]` |
-| [D-048](#d-048-a-_-between-digits-never-counts-as-a-digit) | A `_` between the digits of a number never counts as a digit | change, add | a text such as `'123456789012345678901_2'` or `'93.85371564_5'` becomes a `DOUBLE` |
-| [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb) | A conversion that DuckDB computes ahead stops only DuckDB, and one after `offset` only quern | add, stop | a conversion fails in an item written twice, beside a run of `or` with two sides that read no column, in a long list after `in` or one inside an aggregate, beside a list after `in` of five constants, in `= any`, in a query inside an expression beside `1 = 1 or` or before another one in the select list of a query in `from`, in a `where` beside an unnest or a `having` beside a `group by` of one, in a query in `from` or `with` whose rows or columns the outer query does not need, or near the rows that a `limit` of 8192 or more keeps |
-| [D-050](#d-050-sum-and-avg-of-a-constant-double-can-differ-in-the-last-digits) | `sum` and `avg` of a constant `DOUBLE` can differ in the last digits | change | you sum a value that reads no column, such as `0.3::double`, with `group by` over at least 128 rows, `left join unnest(…)` or a query in `from`, or over more than 2,048 rows |
-| [D-051](#d-051--any-runs-in-a-lambda) | `= any` runs in a lambda | add | you write `lambda x: x = any(tags)` or `[s for s in steps if 'web' = any(s.tags)]` |
-| [D-052](#d-052-a-field-of-the-element-of-a-lambda-can-be-read-in-having) | A field of the element of a lambda can be read in `HAVING` | add | you write `having len(list_filter(labels, lambda x: x.n > 1)) > 0` |
-| [D-053](#d-053-strftime-with-the-format-first-is-an-error-for-a-timestamptz) | `strftime` with the format first is an error for a `TIMESTAMPTZ` | stop | you write `strftime('%H:%M', at)` for a time with an offset |
-| [D-054](#d-054-date_trunc-gives-the-first-instant-of-the-unit-and-date_diff-counts-those) | `date_trunc` gives the first instant of the unit, which is never after the time, `date_diff` counts those starts, and a date or a time without an offset is the first instant at which the clocks show it or a later time | change | the clocks of the time zone change in the unit or at its start: you cut a time to the hour in the first of two hours that they show alike, or to the day on a day that they start twice; or you compare a time with a date on such a day; or you count the days from a day that starts at 01:00; or you write a time without an offset that the clocks show twice or skip, as `'2026-11-01 01:30'` in `America/New_York`; or the year is before the year 1; or the unit is `'era'` |
-| [D-055](#d-055-a-parameter-of-a-lambda-with-the-name-of-a-column-is-an-error-before-a-dot) | A parameter of a lambda with the name of a column is an error before a dot | stop | you write `lambda x: x.k`, and the query has a column `x` or reads `from stdin as x` |
-| [D-056](#d-056-an-aggregate-with-a-lambda-in-it-runs-inside-another-lambda) | An aggregate with a lambda in it runs inside another lambda | add | you write `[sum(len([y for y in tags])) for x in max(tags)]` |
+| Id | What quern does | Kind | It applies when | Why |
+|---|---|---|---|---|
+| [D-001](#d-001-empty-input-gives-zero-rows) | Empty input, or only `null`, gives zero rows | change | the producer found nothing | JSON input: a command that found nothing prints `[]` or `null`, which is an answer. DuckDB makes it an error about a column that is spelled right |
+| [D-002](#d-002-a-key-that-only-the-schema-lists-is-a-column-of-nulls) | A key that only the schema lists is NULL | add | you pass `--schema` | JSON input: a producer may leave out a key that has no value. The schema proves the key, so the query runs on a day when no row has it |
+| [D-003](#d-003-the-type-in-the-schema-wins-over-the-inferred-type) | The type in the schema wins | change | you pass `--schema` | JSON input: the producer knows the type. Inference only guesses it from the values that happen to be in this input |
+| [D-004](#d-004-a-comparison-with-a-value-outside-the-schemas-list-is-an-error) | A value outside the schema's list is an error | stop | you pass `--schema` | CLI and agents: a misspelled value matches no row, and zero rows looks like an answer |
+| [D-005](#d-005-a-place-0-is-an-error) | `list[0]`, `text[0]`, `list_extract(…, 0)`, `split_part(…, 0)` and `substr(text, 0, n)` are errors | stop | the query has the place `0` | CLI and agents: JSON tools such as `jq` count from 0, and in DuckDB `[0]` silently gives NULL, an empty text or one character less |
+| [D-006](#d-006-a-value-that-the-query-does-not-change-is-printed-as-the-input-wrote-it) | A value that the query does not change is printed as the input wrote it | change | you print a time, a UUID, a decimal number or a nested value | CLI and agents: the next command copies the value, so it comes out as it went in, and not in the form of the inferred type or in the time zone of the machine |
+| [D-007](#d-007-rows-have-a-fixed-order-without-order-by) | Rows have a fixed order without `ORDER BY` | add | you group or open a list in `from`, leave out `ORDER BY`, call `list_distinct`, or sort `select distinct` by a column that it leaves out | CLI and agents: the same input and SQL print the same output. DuckDB promises no order there, so no promise of DuckDB changes |
+| [D-008](#d-008-a-computed-time-is-printed-in-rfc-3339) | A computed time is printed in RFC 3339 | change | you calculate a time | CLI and agents: JSON tools read RFC 3339, and the `17:10:00+09` of DuckDB, with a space before it, is not in that form |
+| [D-009](#d-009-a-place-in-an-array-or-object-that-is-empty-in-every-row-matches-any-type) | A place in an array or object that is empty in every row matches any type, and a value written beside it keeps its type. The object itself is an object, and stops where an object does | add, stop, change | no row has a tag, for example, and you write `coalesce(tags[1], '1')`, or `meta` is `{}` in every row and you write `meta = '1'` | JSON input: on a day when no row has an element or a key, the same query answers, or stops, as it does on the other days |
+| [D-010](#d-010-a-column-that-is-null-in-every-row-fits-every-function) | A column that is null in every row, an element of it, and the `min`, `max`, `any_value`, `first`, `last` and `median` of the element, fit every function, and every list after `in`. A function of it, or of a NULL in the query, has the type of the function, and a path with `*` of the column gives a list | add, stop | no row has a value today, or you give a text function a NULL | JSON input: on a day when no row has a value, the same query means what it means on the other days. DuckDB cannot choose between the forms of a function, and gives a text of a NULL the type beside it |
+| [D-011](#d-011-whole-numbers-keep-every-digit-below-2127) | Whole numbers keep every digit below 2^127 | change, add | an id is 2^64 or more | JSON input: large whole numbers are ids. DuckDB rounds the whole column once one of them is 2^64 or more, and different ids become equal |
+| [D-012](#d-012-an-object-always-has-fields) | An object always has fields, and never becomes a map | change | keys are rare, or there are 200 or more | JSON input: DuckDB reads an object as a `MAP` when its keys are rare, when there are 200 or more, or when one is `""`, and the result of a row then depends on the other rows |
+| [D-013](#d-013-a-column-that-mixes-types-compares-by-the-other-side) | A column that mixes types compares by the type of the other side | change, add, stop | one column holds `"10"` and `9` | JSON input: in DuckDB, one row of another type silently changes the result for all rows: `port = '10'` stops finding `"10"` |
+| [D-014](#d-014-only-iso-dates-are-read-as-dates) | Only ISO dates are read as dates | change | a date does not begin with a year of four digits: `22-12-2026`, `26-12-16`, or a space stands before a time with an offset | JSON input: JSON has no dates, and DuckDB guesses the format of `01-02-2026` from the rows before it. quern does not guess: `strptime` names the format |
+| [D-015](#d-015-a-key-with-the-same-spelling-is-found-first) | A key with the same spelling is found first | change, add, stop | two names differ only in case | JSON input: keys that differ only in case are different keys. DuckDB gives the first one for both, and refuses every query when a nested object has such keys |
+| [D-016](#d-016-arrays-of-objects-one-after-another-give-all-their-elements) | Arrays of objects one after another give all their elements | change | you concatenate the output of several commands | JSON input: a loop over several commands, or `cat a.json b.json`, prints one array after another, and DuckDB makes each array one row of one column, `json` |
+| [D-017](#d-017-an-array-that-is-cut-off-is-an-error) | An array that is cut off after a comma is an error | stop | the producer was cut off | DuckDB defect: it stops at every place where an array can be cut, except right after a comma, where `head` cuts one. A count over a part looks like an answer |
+| [D-018](#d-018-a-byte-order-mark-before-an-array-is-skipped) | A byte order mark before an array is skipped | add, change | the input starts with one | DuckDB defect: it skips the mark before an object, and before an array it reads the whole array as one row of one column, `json` |
+| [D-019](#d-019-a-key-that-an-object-has-twice-is-always-an-error) | A key that an object has twice is always an error | stop | the column also mixes types | DuckDB defect: it stops at a key that an object has twice, but in a column that mixes types it silently takes the first. Tools disagree on which one counts |
+| [D-020](#d-020-types-that-cannot-be-compared-stop-before-any-row-is-read) | Types that cannot be compared stop before any row is read, and so does a text that the type of the column would change | stop | you write `priority = 'high'` or `priority > '2.5'` for a whole number, `due > '26-12-16'`, or a time with an offset for times without one | CLI and agents: DuckDB stops only when a row reaches the comparison, so where no row does, the mistake looks like nothing found |
+| [D-021](#d-021-user-is-only-a-column-name) | `user` is only a column name | stop, change, add | no row has the key `user`, or you write `= any(user)` | JSON input: `user` is a common key, and quern has no session with a user. In DuckDB, a `user` that no row has silently compares the name `duckdb` |
+| [D-022](#d-022-coalesce-of-a-date-and-a-text-is-a-text) | `coalesce(due, '-')` works on dates | add | you give a date a default that is not a date | JSON input: in the JSON the date is a string, and `'-'` is a common default. DuckDB stops, but only on a day when a row is NULL |
+| [D-023](#d-023-from-stdintasks-reads-one-place-in-the-input) | `from stdin.tasks` reads one place in the input | add | the rows are inside an outer object | JSON input: many commands put their rows inside an outer object, next to a count or a cursor. DuckDB needs an unnest there, and `count(*)` is 1 |
+| [D-024](#d-024-json_each-types-its-values-and-skips-missing-keys) | `json_each` types its values and skips missing keys | change, add | the keys of an object are data | JSON input: `json_each` turns keys that are data into rows, and in DuckDB its `value` is JSON text, which sorts 123 before 4 |
+| [D-025](#d-025---json-is-always-standard-json) | `--json` is always standard JSON | change | a sum, a negative number, NaN or an infinity is printed | CLI and agents: the next command has to read it. `NaN`, `Infinity` and `NULL` are not JSON, and `jq` compares a number in quotes as text without an error |
+| [D-026](#d-026---json-stops-at-two-columns-of-one-name) | `--json` stops at two columns of one name | stop | you select `before.value, after.value` | CLI and agents: a JSON object holds one value for each name, and `jq`, Python and JavaScript keep the last without an error, so a column disappears |
+| [D-027](#d-027-null-is-n-in-tsv) | NULL is `\N` in TSV | change | a result has a NULL | CLI and agents: the string `NULL` and a NULL must not look the same. PostgreSQL's `COPY` writes the same form |
+| [D-028](#d-028-one-object-may-be-larger-than-16-mib) | One object may be larger than 16 MiB, and the used values may take 1.5 GB of memory | add, stop | the input is large | JSON input: rows inside an outer object make the input one object, and DuckDB refuses it above 16 MiB, although it is only long |
+| [D-029](#d-029-an-error-in-one-side-of-and-counts-only-if-the-other-side-keeps-the-row) | An error in one side of `AND` counts only if the other side keeps the row | add, stop | one side of an `AND` in `WHERE` or `HAVING` cannot be computed for a row or a group that the other side drops, also where the other side is in the `WHERE` of a query around a query in `from` or of `with`; or every side of an `OR` has the same part, one of the sides comes from a `NOT`, and the query is in one of five forms that hardly anyone writes | CLI and agents: one side of `and` often says which rows the other can read. DuckDB runs such a query for some forms of that side and stops for others |
+| [D-030](#d-030-a-group-that-the-pattern-lacks-and-the-options-m-and-n-are-errors) | A group that the pattern lacks, and the options `m` and `n`, are errors | stop | you count the groups of `regexp_extract` wrong, or pass `'m'` to match at every line | CLI and agents: DuckDB reports neither mistake, and the result looks like a pattern that does not match |
+| [D-031](#d-031-the-json-functions-see-the-keys-of-the-row) | The JSON functions see only the keys that the object of the row has | change | the objects of a column have different keys | JSON input: DuckDB makes one type with the keys of all rows, so `json_keys` gives the same list for every row |
+| [D-032](#d-032-a-json-path-without--is-an-error) | A JSON path without `$` is an error | stop | you write `'owner.name'` for `'$.owner.name'` | CLI and agents: DuckDB reads `'owner.name'`, and the `jq` form `'.owner.name'`, as one key with a dot in it, and gives NULL for every row |
+| [D-033](#d-033-in-without-parentheses-needs-a-list) | `in` without parentheses needs a list | stop | you write `lane in 'ready'`, or `'web' in title` for a column of texts | CLI and agents: without the parentheses, DuckDB looks inside the text: `lane in 'ready'` also finds `read`, and `'web' in title` finds `cobweb` |
+| [D-034](#d-034-a-format-that-mixes-up-the-month-and-the-minute-is-an-error) | A format that mixes up the month and the minute is an error | stop | you write `'%Y-%M-%d'` in `strptime` or `strftime` | CLI and agents: `%m` is the month and `%M` the minute. DuckDB takes either in the place of the other, and gives a wrong time or text without an error |
+| [D-035](#d-035-where-types-are-mixed-a-number-in-a-list-is-found-by-its-value) | Where types are mixed, a number or a boolean in a list is found by its value, and never stops the query | change, add | you look for `10` in `["a",10.0]`, or for the values of a column that mixes types in `[10]` | JSON input: `10` should find `10.0` and `1e1`. Where types are mixed, DuckDB compares JSON text and misses them |
+| [D-036](#d-036-order-by-2-counts-only-the-columns-of-the-result) | `ORDER BY 2` counts only the columns of the result | stop | the number is larger than the number of columns | DuckDB defect: it counts a column that only `ORDER BY` has, so `order by lane, 2` sorts by `lane` twice, where `order by 2` alone is out of range |
+| [D-037](#d-037-the-time-zones-of-systemv-are-unknown) | The time zones of `SystemV/` are unknown | stop, change | you read `SystemV/EST5EDT` with `%Z` | Not copied: the time zone database dropped these 13 names in 2020, and quern would have to carry their rules itself |
+| [D-038](#d-038-a-condition-is-not-simplified-before-it-runs) | A condition is not simplified before it runs | stop | a part of the condition cannot change the result, and a conversion fails in it | Not copied: DuckDB takes out a part of a condition that cannot change the result. There is no reason to write such a part, so quern does not look for one |
+| [D-039](#d-039-a-key-that-is-empty-or-has-a-quote-can-be-read) | A key that is empty or has a `"` in it can be read | add | the column also mixes types | DuckDB defect: in a column that mixes types it reads every other key through a JSON path, and stops at a key that is empty or has a `"` in it |
+| [D-040](#d-040-letters-and-patterns-follow-go) | Letters and patterns follow Go | change, add | a text has a letter of Unicode 16 or 17, or a pattern has `\B` or is very large | Not copied: quern uses the regular expressions and the Unicode tables of Go. To match DuckDB, it would carry older tables, and a `\B` that cuts a character in two |
+| [D-041](#d-041-an-alias-of-a-condition-with-any-can-be-used-again) | An alias of a condition with `any` can be used again | add | you write `'x' = any(tags) as hit, not hit as miss` | CLI and agents: DuckDB takes the alias in `where`, and says that it is "not yet supported" in another item of the select list. quern takes it in each place |
+| [D-042](#d-042-avg-of-a-decimal-does-not-depend-on-group-by) | `avg` of a `DECIMAL` does not depend on `GROUP BY` | change | you calculate with a number such as `0.1` inside `avg` | Not copied: DuckDB calculates this `avg` in two ways, and the last digit can differ. quern always calculates it in the way of a plain `avg(x)` |
+| [D-043](#d-043-the-json-functions-read-a-list-that-mixes-types-and-has-a-null) | The JSON functions read a list that mixes types and has a null | add | a list is `[1,"a",null]` | DuckDB defect: it writes the null as `NULL` when it turns the list into JSON, and then stops because that is not JSON |
+| [D-044](#d-044-a-comparison-with-a-written-null-is-an-error) | `=`, `<>` and `not in` with a written `NULL`, and `in` with it alone, are errors | stop | you write `lane = null` or `lane in (null)` for `lane is null` | CLI and agents: a comparison with NULL is NULL, so `lane = null` keeps no row, which looks like nothing found |
+| [D-045](#d-045-a-backslash-before-a-wildcard-needs-escape) | A `\` before `_` or `%` in a pattern needs `ESCAPE` | stop | you write `title like 'a\_b'` | CLI and agents: in PostgreSQL `\_` is the character `_`. DuckDB has no escape character without `ESCAPE`, so `\_` is a backslash and then any character |
+| [D-046](#d-046-a-column-name-in-single-quotes-is-an-error) | A column name in single quotes is an error in a condition | stop | you write `'lane' = 'ready'` | CLI and agents: single quotes make a text, so `'lane' = 'ready'` keeps no row or every row, whatever the column holds |
+| [D-047](#d-047-a-date-is-not-looked-for-among-values-that-mix-types) | A date or a time is not looked for among values that mix types | stop | you write `due = any(marks)`, and `marks` holds `["2026-12-16",1]` | JSON input: DuckDB compares the JSON texts here, and finds a date only where the input writes it as DuckDB prints it. `= any` and `list_contains` disagree too |
+| [D-048](#d-048-a-_-between-digits-never-counts-as-a-digit) | A `_` between the digits of a number never counts as a digit | change, add | a text such as `'123456789012345678901_2'` or `'93.85371564_5'` becomes a `DOUBLE` | DuckDB defect: a `_` after the twentieth digit counts as one more digit, so the number is ten times too large, and one after the eighth digit of the fraction is an error |
+| [D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb) | A conversion that DuckDB computes ahead stops only DuckDB, and one after `offset` only quern | add, stop | a conversion fails in an item written twice, beside a run of `or` with two sides that read no column, in a long list after `in` or one inside an aggregate, beside a list after `in` of five constants, in `= any`, in a query inside an expression beside `1 = 1 or` or before another one in the select list of a query in `from`, in a `where` beside an unnest or a `having` beside a `group by` of one, in a query in `from` or `with` whose rows or columns the outer query does not need, or near the rows that a `limit` of 8192 or more keeps | Not copied: where DuckDB computes ahead depends on its plan. quern computes a part only where the result needs it, and gives the rows that `try_cast` gives |
+| [D-050](#d-050-sum-and-avg-of-a-constant-double-can-differ-in-the-last-digits) | `sum` and `avg` of a constant `DOUBLE` can differ in the last digits | change | you sum a value that reads no column, such as `0.3::double`, with `group by` over at least 128 rows, `left join unnest(…)` or a query in `from`, or over more than 2,048 rows | Not copied: the blocks of DuckDB there depend on its plan, its hash tables or its threads, and with another number of threads DuckDB itself answers otherwise |
+| [D-051](#d-051--any-runs-in-a-lambda) | `= any` runs in a lambda | add | you write `lambda x: x = any(tags)` or `[s for s in steps if 'web' = any(s.tags)]` | CLI and agents: `x in tags` and `list_contains` run in a lambda, and `= any` asks the same. A condition should not stop for the way in which it is written |
+| [D-052](#d-052-a-field-of-the-element-of-a-lambda-can-be-read-in-having) | A field of the element of a lambda can be read in `HAVING` | add | you write `having len(list_filter(labels, lambda x: x.n > 1)) > 0` | DuckDB defect: it reads the field of the element in every other clause, and in `HAVING` a column, where it stops. The same lambda should mean the same in every clause |
+| [D-053](#d-053-strftime-with-the-format-first-is-an-error-for-a-timestamptz) | `strftime` with the format first is an error for a `TIMESTAMPTZ` | stop | you write `strftime('%H:%M', at)` for a time with an offset | DuckDB defect: it takes the time and the format in either order, and with the format first it writes a `TIMESTAMPTZ` in UTC, without saying so |
+| [D-054](#d-054-date_trunc-gives-the-first-instant-of-the-unit-and-date_diff-counts-those) | `date_trunc` gives the first instant of the unit, which is never after the time, `date_diff` counts those starts, and a date or a time without an offset is the first instant at which the clocks show it or a later time | change | the clocks of the time zone change in the unit or at its start: you cut a time to the hour in the first of two hours that they show alike, or to the day on a day that they start twice; or you compare a time with a date on such a day; or you count the days from a day that starts at 01:00; or you write a time without an offset that the clocks show twice or skip, as `'2026-11-01 01:30'` in `America/New_York`; or the year is before the year 1; or the unit is `'era'` | DuckDB defect: where the clocks change, its start of a unit can come after the time, or differ between two times of one unit, and nothing reports it |
+| [D-055](#d-055-a-parameter-of-a-lambda-with-the-name-of-a-column-is-an-error-before-a-dot) | A parameter of a lambda with the name of a column is an error before a dot | stop | you write `lambda x: x.k`, and the query has a column `x` or reads `from stdin as x` | DuckDB defect: it reads `x.k` as a field of the column in some clauses and of the element in others, so the same lambda gives other values, and nothing says so |
+| [D-056](#d-056-an-aggregate-with-a-lambda-in-it-runs-inside-another-lambda) | An aggregate with a lambda in it runs inside another lambda | add | you write `[sum(len([y for y in tags])) for x in max(tags)]` | DuckDB defect: it stops with an internal error, which follows no rule of SQL. The query has one natural answer |
 
 The three kinds say what a difference costs a reader who knows SQL. The further down this table, the more it costs, and
 the stronger the reason has to be:
@@ -84,6 +87,16 @@ the stronger the reason has to be:
 | add | Gives a meaning to something that DuckDB rejects or leaves undefined. No existing SQL changes its meaning. |
 | stop | Makes an error of something that DuckDB accepts silently. It costs one more round trip, and never gives a wrong answer. |
 | change | Returns a different result for the same SQL. |
+
+The column Why starts with one of four labels, the kind of reason for the difference, and then says in one line what is
+wrong in DuckDB or what quern gains. The line comes from the reason in the entry:
+
+| Why | The reason |
+|---|---|
+| DuckDB defect | DuckDB breaks in this place a rule that it keeps elsewhere, gives a value that is wrong on its face, or stops with an internal error. A DuckDB that corrects it takes away the reason for the difference. |
+| JSON input | The input is JSON that a command printed: it may have no rows, a key may be missing or rare, a whole number may be an id, and the values of one place may have several types. |
+| CLI and agents | The next command reads the output, or an agent writes the query: no wrong answer in silence, the same output for the same input, and one rule where DuckDB has several. |
+| Not copied | quern does not copy a part of DuckDB, such as its plan or its tables, which it would have to build and carry itself. The results differ only where that part shows. |
 
 ## What is not listed
 
@@ -95,7 +108,7 @@ the stronger the reason has to be:
 ## The examples
 
 The quern lines are what `quern --json` prints, measured on 2026-12-24, 2026-12-26, 2026-12-27, 2026-12-28,
-2026-12-29, 2026-12-31 and 2027-01-01. For a query that quern does not run yet, the line follows from the rules
+2026-12-29, 2026-12-31, 2027-01-01 and 2027-01-02. For a query that quern does not run yet, the line follows from the rules
 instead, and quern stops with `unsupported-syntax`. The examples of D-002, D-003 and D-004 follow from the rules too:
 they need [`--schema`](design.md#schema), which is not in this version.
 
@@ -455,8 +468,9 @@ quern   [{"id":"a","same":true,"keys":[]},{"id":"b","same":false,"keys":[]}]
 ## D-010 A column that is null in every row fits every function
 
 - Kind: add, stop
-- Date: 2026-12-23, 2026-12-24 for a list after `in`, 2026-12-31 for an element, and 2027-01-01 for the `median`, the
-  `first` and the `last` of an element, and for the type of a function of such a column
+- Date: 2026-12-23, 2026-12-24 for a list after `in`, 2026-12-31 for an element, 2027-01-01 for the `median`, the
+  `first` and the `last` of an element, and for the type of a function of such a column, and 2027-01-02 for a NULL in
+  the query and for a path with `*`
 - Reason: the same query should not stop on the day when no row has a value, and should mean what it means on a day
   when a row has one. DuckDB cannot choose between the forms of a function, most of which take dates and times.
 - One rule covers every function: an argument of the type `"NULL"` fits any parameter. If several forms of the function
@@ -476,10 +490,24 @@ quern   [{"id":"a","same":true,"keys":[]},{"id":"b","same":false,"keys":[]}]
 - `date_part` reads its unit for the type, as it does of a date: `date_part('year', closed)` is a `BIGINT`,
   `date_part('epoch', closed)` is a `DOUBLE`, and a unit that does not exist is the error `sql-syntax`.
 - A text that a function makes of such a column is a text, as it is on a day when a row has a value:
-  `coalesce(dayname(closed), 1)` and `coalesce(lower(closed), 1)` are the error `type-mismatch`. DuckDB computes such a
-  call before it reads a row, and the NULL that it gets takes the type of what stands beside it, as a text in quotes
-  does: both are `1`. On a day when a row has a value, DuckDB refuses both as well. This is the stop, in a form that
-  people seldom write (the rule of 2026-12-26).
+  `coalesce(dayname(closed), 1)` and `coalesce(lower(closed), 1)` are the error `type-mismatch`. So is a text that a
+  function makes of a NULL in the query, as `lower(null)` or `dayname(null::date)`, because one rule gives a function its
+  type, whether its argument is NULL or not: `coalesce(lower(null), 1)`, `lower(null) > 5` and
+  `list_extract(tags, lower(null))` are the error `type-mismatch` too. DuckDB computes such a call before it reads a
+  row, and the NULL that it gets takes the type of what stands beside it, as a text in quotes does: it answers `1`, NULL
+  and NULL. Where the argument has a value, as in `coalesce(lower(title), 1)`, DuckDB refuses each of them as well. This
+  is the stop, in a form that people seldom write (the rule of 2026-12-26). A cast, as `null::varchar`, is a text in
+  both: DuckDB makes such a NULL only of a call of a function.
+- A path with `*` gives a list, as it does on a day when a row has a value: `json_extract_string(closed, '$.*')` is a
+  `VARCHAR[]`, so `json_extract_string(closed, '$.*') = 'x'` is the error `type-mismatch`, and
+  `'x' = any(json_extract_string(closed, '$.*'))` is false. DuckDB does not read the path of a NULL, so its NULL there
+  is a `VARCHAR`, and it gives NULL and an error. On a day when a row has a value, DuckDB cannot convert `'x'` to a list
+  and stops at the first, and gives false for the second. `coalesce(json_type(closed, '$.*'), 'x')` is `x` in DuckDB.
+  quern cannot convert a text to a list in this version, and stops with `unsupported-syntax`. On a day when one row has
+  a value and another is NULL, DuckDB cannot convert `'x'` either. This is the stop, in a form that people seldom write
+  (the rule of 2026-12-26). Of a NULL in the query, as in `json_type(null, '$.*')`, and of a place in such a column,
+  as in `json_type(closed[1], '$.*')`, quern does not read the path, as DuckDB does not: the NULL is a `VARCHAR`, and a
+  wrong path is no error.
 - An element of such a column, as `closed[1]`, has the type `"NULL"` too, and so do its fields and its elements, as
   `closed[1].owner`. DuckDB gives the element the type `VARCHAR`, so it cannot choose between the forms of a function
   for dates and times there either, cannot read a field of it, and cannot open it with `unnest`. A cast of the element,
@@ -528,6 +556,12 @@ quern   [{"m":1.5}]
 query   select coalesce(first(closed[1]), 1.5) as f, last(closed[1]) > 1.5 as g from stdin
 DuckDB  Binder Error: Cannot mix values of type VARCHAR and DECIMAL(2,1) in COALESCE operator - an explicit cast is required
 quern   [{"f":1.5,"g":null}]
+query   select id, coalesce(lower(null), 1) as d from stdin
+DuckDB  [{"id":"a","d":1},{"id":"b","d":1}]
+quern   error type-mismatch
+query   select id, json_extract_string(closed, '$.*') = 'x' as x from stdin
+DuckDB  [{"id":"a","x":null},{"id":"b","x":null}]
+quern   error type-mismatch
 ```
 
 ## D-011 Whole numbers keep every digit below 2^127
@@ -1180,9 +1214,9 @@ quern   [{"total":1}]
 ## D-029 An error in one side of `AND` counts only if the other side keeps the row
 
 - Kind: add, stop
-- Date: 2026-12-23, 2026-12-27 for `HAVING`, 2026-12-28 for an `AND` that `HAVING` reads by an alias, and 2026-12-31
+- Date: 2026-12-23, 2026-12-27 for `HAVING`, 2026-12-28 for an `AND` that `HAVING` reads by an alias, 2026-12-31
   for a side of the query around a query in `from` or of `with`, and for a second row of a query in the place of a
-  value
+  value, and 2027-01-01 for a part that every side of an `OR` has
 - Reason: one side of an `AND` often says which rows the other side can read, as in
   `kind = 'day' and v::date > '2026-01-01'`. DuckDB runs such a query for some forms of the other side and stops for
   others, in either order of the two sides. With the input below it runs if the other side is `id = 1`,
@@ -1220,6 +1254,34 @@ quern   [{"total":1}]
   before a later one is computed. So either of the two can stop at a conversion for a group that the other drops.
 - An `OR` stops at the first side that is true, as in DuckDB, except beside an `= any` that fails
   ([D-049](#d-049-a-conversion-that-duckdb-computes-ahead-stops-only-duckdb)).
+- DuckDB writes an `OR` every side of which has the same part as that part `AND` the `OR` of what is left, also an
+  `OR` that it made of a `NOT`: `not ((v = 'web' or n > 100) and (id = 2 or n > 100))` is
+  `(v <> 'web' and n <= 100) or (id <> 2 and n <= 100)`, and then `n <= 100 and (v <> 'web' or id <> 2)`. Below the top
+  of a condition it computes that part first, in every row that reaches the `OR`, also in a row for which no side
+  would compute it. quern computes the part in those rows too, where one of the sides is an `AND` that DuckDB made of
+  a `NOT`, and then the sides as they are written. With `AND` and `OR` the other way round, the `AND` that DuckDB
+  makes of `not ((id <> 9 and n <= 100) or (id <> 9 and v = 'web'))` is `id = 9 or (n > 100 and v <> 'web')` to it: one
+  condition, and no two sides of `WHERE`. So quern tests the sides of that `AND` one after another, and a conversion
+  that fails in one counts whatever the other says. Where every side of the `OR` is written in the query, as in
+  `(v <> 'web' and n <= 100) or (id <> 2 and n <= 100)` below the top of a condition, the part is a side of an `AND`
+  as any other: the rule above applies to it, and quern answers where DuckDB stops at the part in a row that the other
+  side of each `AND` drops. Five forms that hardly anyone writes stop one of the two alone:
+  - Two parts that every side has. DuckDB tests them in an order that is not known (it keeps them in a set without
+    an order), and stops at the one that fails only in a row that the other keeps, or in every row. quern computes
+    both in every row that reaches the `OR`, and stops where DuckDB may answer.
+  - A part that the sides write in two ways. To quern two parts are the same where they are the same expression, with
+    the `NOT` of a comparison for the opposite comparison and `is not null` for the `NOT` of `is null`. DuckDB
+    compares them after its other rewrites. It takes `n is not null` and `not (n is null)` for two, where quern stops
+    alone, and `(n > 100) = true` or `n::bigint > 100` for `n > 100`, where DuckDB stops alone.
+  - A side that reads no column, as `or 1 = 2`, in an `OR` right below a `NOT`. DuckDB takes that side out, and does
+    not look for a part in the `OR` that is left. quern looks, and stops alone.
+  - A `NOT` at the top of `WHERE` that is one condition as above, and each side of it tests the same column alone, as
+    `id` in `id = 9 or (n > 100 and id <> 2)`. DuckDB tests what the sides say of that column, `id = 9 or id <> 2`,
+    before the rest. quern makes no such condition, and stops alone.
+  - A side that writes something else before the part, as `n > 100` in
+    `not ((n > 100 or v = 'web') and (v = 'web' or id = 2))`. DuckDB computes what is left of a side only in the rows
+    that the part does not decide. quern computes each side as it is written, and stops alone at what fails before
+    the part.
 
 ```text
 input   [{"id":1,"v":"2026-01-02","tags":["a"]},{"id":2,"v":"web","tags":[]}]
@@ -1263,6 +1325,29 @@ quern   [{"ok":true,"n":1}]
 query   select id from (select id, ok from stdin where v::date > '2025-01-01') as t where ok
 DuckDB  [{"id":1}]
 quern   [{"id":1}]
+
+input   [{"id":1,"v":"3","marks":["7"]},{"id":2,"v":"web","marks":["x"]}]
+query   select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((v = 'web' or n > 100) and (id = 2 or n > 100))
+DuckDB  Conversion Error: Could not convert string 'x' to INT32
+quern   error conversion
+query   select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or (id > 0 and ((v <> 'web' and n <= 100) or (id <> 2 and n <= 100)))
+DuckDB  Conversion Error: Could not convert string 'x' to INT32
+quern   [{"id":1}]
+query   select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((v = 'web' or n is not null) and (id = 2 or not (n is null)))
+DuckDB  []
+quern   error conversion
+query   select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((v = 'web' or n > 100) and (id = 2 or (n > 100) = true))
+DuckDB  Conversion Error: Could not convert string 'x' to INT32
+quern   [{"id":1}]
+query   select id from (select id, v, marks[1]::int as n from stdin) as a where not ((id <> 9 and n <= 100) or (id <> 9 and v = 'web') or 1 = 2)
+DuckDB  []
+quern   error conversion
+query   select id from (select id, v, marks[1]::int as n from stdin) as a where not ((id <> 9 and n <= 100) or (id <> 9 and id = 2))
+DuckDB  []
+quern   error conversion
+query   select id from (select id, v, marks[1]::int as n from stdin) as a where id = 9 or not ((n > 100 or v = 'web') and (v = 'web' or id = 2))
+DuckDB  [{"id":1}]
+quern   error conversion
 ```
 
 ## D-030 A group that the pattern lacks, and the options `m` and `n`, are errors
@@ -1780,7 +1865,8 @@ quern   [{"id":"b","d":93.853715645}]
   `having` beside a `group by` of an unnest, and 2026-12-28 for a query in `from` or `with`, for a query inside an
   expression beside a side that reads no column and for a query inside the select list of a query in `from` or `with`
   beside a side of `having` that reads only the keys, and 2026-12-31 for such a query inside before another one, or in
-  a query of which the queries around it read no column
+  a query of which the queries around it read no column. The form beside a side of the outer `where` that reads no
+  column and decides nothing is of 2027-01-01
 - Reason: in a few forms, DuckDB computes a part of the query for more rows or more elements than the result needs, and
   stops if a conversion fails there. In these forms quern computes a part only where the result needs it, and gives the
   result that DuckDB gives with `try_cast`. Where both give a result, it has the same rows. With an `offset` it is the
@@ -1839,6 +1925,12 @@ quern   [{"id":"b","d":93.853715645}]
   it computes the select list of the query inside for every row, and every column of a query in `from` below it, and
   with `count(id)` it computes neither. quern computes a column only where the outer query reads it, for the rows that
   the outer `where` keeps, and so computes neither in both.
+- A column of a query in `from` or of `with` that a conversion computes, where only the outer `where` reads it, in a
+  part that can fail too, beside a side of `and` or `or` that reads no column and does not decide the result: TRUE
+  beside `and`, or FALSE beside `or`, as `1 = 1` in `where id > 0 or (1 = 1 and n::varchar::int > 0)`. DuckDB takes
+  that side out, and leaves the condition above the select list of that query because it can fail, so it computes the
+  column for each row. quern does not know the value of such a side before it runs the query, and computes the column
+  only where a row needs it. Without the side, as in `where id > 0 or n::varchar::int > 0`, both stop.
 - A query inside the select list of a query in `from` or of `with`, beside a side of `having` that reads only what the
   outer query groups by, with or without an outer `where`, as `late` beside `lane = 'done'` in
   `… (select count(*) from unnest(due) as f where f::date > '2026-01-01') as late … group by lane having lane = 'done'`.
@@ -1942,6 +2034,11 @@ query   select one from (select 1 as one, (select e::int from unnest(marks) as s
 DuckDB  Conversion Error: Could not convert string 'x' to INT32 when casting from source column e
 quern   [{"one":1},{"one":1},{"one":1}]
 
+input   [{"id":1,"marks":["7"]},{"id":2,"marks":["x"]}]
+query   select id from (select id, marks[1]::int as n from stdin) as a where id > 0 or (1 = 1 and n::varchar::int > 0)
+DuckDB  Conversion Error: Could not convert string 'x' to INT32
+quern   [{"id":1},{"id":2}]
+
 input   [{"id":"r1","lane":"todo","due":["no"]},{"id":"r2","lane":"done","due":["2026-01-08"]}]
 query   select lane, count(*) as n from (select id, lane, (select count(*) from unnest(due) as f where f::date > '2026-01-01') as late from stdin) as t where id <> 'r3' group by lane having lane = 'done'
 DuckDB  Conversion Error: invalid date field format: "no", expected format is (YYYY-MM-DD) when casting from source column f
@@ -1966,7 +2063,7 @@ quern   error conversion
 ## D-050 `sum` and `avg` of a constant `DOUBLE` can differ in the last digits
 
 - Kind: change
-- Date: 2026-12-28
+- Date: 2026-12-28, and 2027-01-02 for `group by` whose keys are all constants
 - Reason: DuckDB adds a `DOUBLE` that reads no column, such as `0.3::double`, once for each block of up to 2,048 rows
   that it passes on together: it adds the value times the number of rows in the block. Without `group by`, its `avg` is
   that sum divided by the count. Where the blocks follow from the rows of `from`, quern counts the same blocks and gives
@@ -1978,9 +2075,17 @@ quern   error conversion
   of `with` that has no `distinct` and no `order by`. quern counts the blocks of the input, and those of an unnest of
   `from`, which DuckDB makes for each block of the input. `where`, `filter`, `limit` and `offset` keep rows of these
   blocks.
+- quern does the same where every key of `group by` is a constant, such as `null`, `1 = 1` or a constant column of a
+  query in `from`: DuckDB takes each block as one group then. It adds the rows one at a time there for a call with
+  `filter`, and where it keeps the keys in a perfect hash table: at most six keys, none `NULL`, each a whole number, a
+  decimal number of at most 18 digits, a date, a time, a timestamp or a text of one byte, as in `group by 'b'`. quern
+  does as DuckDB in these too.
 - quern differs in these forms (measured):
-  - `group by`, where a block has 128 rows or more. DuckDB may add the rows of one group in the block at once, as its
-    hash table decides. quern adds them one at a time.
+  - `group by`, where a block has 128 rows or more. Over a key that is not a constant, DuckDB may add the rows of one
+    group in the block at once, as its hash table decides, and quern adds them one at a time. Over keys that are all
+    constants, where the query has two aggregates or more that DuckDB updates in runs, such as `count(*)` beside the
+    `sum`, DuckDB adds the two halves of the block on their own, also in a perfect hash table. quern adds the whole
+    block at once, or one row at a time in a perfect hash table.
   - A constant column of a query in `from`, added after an unnest of the outer `from` that is no `left join` and that
     no `where` on the element follows. DuckDB adds it at once, and quern one row at a time.
   - A query in `from` with more than 2,048 groups. DuckDB passes the groups on in other blocks than quern counts.
@@ -1996,9 +2101,10 @@ quern   error conversion
   - With two threads of DuckDB or more: a `limit` of a query in `from` that keeps rows of an unnest of `from`. DuckDB
     then adds the constant column one row at a time, and quern as DuckDB with one thread.
 - `group by` needs a block of 128 rows, and the forms of more than 2,048 rows or groups need that many. The others can
-  show with fewer rows, as in the example below. The comments of `aggCall.repeats` and `vectorSize` in
-  [`aggregate.go`](../internal/exec/aggregate.go), of `keepsBlocks` in [`derived.go`](../internal/exec/derived.go) and
-  of `unnestBlocks` in [`unnest.go`](../internal/exec/unnest.go) say how DuckDB makes each block.
+  show with fewer rows, as in the example below. The comments of `aggCall.repeats`, `compiler.constantKeys` and
+  `vectorSize` in [`aggregate.go`](../internal/exec/aggregate.go), of `keepsBlocks` in
+  [`derived.go`](../internal/exec/derived.go) and of `unnestBlocks` in [`unnest.go`](../internal/exec/unnest.go) say
+  how DuckDB makes each block.
 
 ```text
 input   [{"id":1,"tags":["a","b","c","d","e","f"]},{"id":2,"tags":[]}]
@@ -2133,10 +2239,15 @@ quern   [{"day":"2026-12-16 09:30"}]
   | go forward over midnight | `America/Montreal`, 1919-03-31 | `date_trunc('day', '04:45')` | 05:00, after the time | 04:30 |
   | change by half an hour | `Australia/Lord_Howe`, 2026-04-04 | `date_trunc('hour', '15:15')` | 14:00, in the hour before | 15:00 |
   | | | `date_diff('hour', '2026-01-01 00:00', '2027-01-01 00:00')` | 8760 | 8761 |
+  | go back by 18 minutes and 59 seconds, from the time of the sun to that of the zone | `Asia/Tokyo`, 1888-01-01 | `date_diff('minute', '1887-12-31 14:59:30', '1887-12-31 15:00:30')` | 0 | 1 |
+  | | | `date_diff('hour', '1887-12-31 14:30', '1887-12-31 15:30')` | 1 | 2 |
+  | | | `date_diff('minute', date_trunc('millennium', date '1999-12-31'), to_timestamp(-1))` | 510170957 | 510170958 |
 
   The clocks also changed by minutes and seconds when a place went from the time of the sun to that of a zone, mostly
-  before 1925, and the first hour and the first minute after such a change start at it. The counts of the hours and of
-  the minutes from a time before it to one after it are then one more than in DuckDB, or one less.
+  before 1925, as in the last rows, and the first hour and the first minute after such a change start at it. The counts
+  of the hours and of the minutes from a time before it to one after it are then one more than in DuckDB, or one less:
+  DuckDB divides the time between its two starts by an hour or a minute, and drops the part of one that the change
+  leaves over. Both count the seconds and the days alike there.
 - A date or a time without an offset that becomes a `TIMESTAMPTZ` is the first instant at which the clocks of the time
   zone show it or a later time. Where they show it twice, that is the earlier of the two instants, and where they skip
   it, the change of the clocks that skips it. A date is its midnight, so it is the first instant of its day, the start

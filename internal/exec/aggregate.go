@@ -37,12 +37,15 @@ func (r *run) aggregate(n *plan.Aggregate) (rows, error) {
 			return rows{}, err
 		}
 	}
+	// DuckDB gives an aggregate the rows of a block of its input at once without
+	// GROUP BY, and where the keys are constants that it does not hash perfectly.
+	atOnce := len(keys) == 0 || c.constantKeys(n, keys, in.vals)
 	calls := make([]*aggCall, len(n.Calls))
 	for i := range n.Calls {
 		if calls[i], err = c.aggCall(&n.Calls[i]); err != nil {
 			return rows{}, err
 		}
-		calls[i].repeat = len(keys) == 0 && calls[i].repeats(n.Input)
+		calls[i].repeat = atOnce && calls[i].repeats(n.Input, len(keys) > 0)
 	}
 	type group struct {
 		key    []value.Value
@@ -250,28 +253,111 @@ func (c compiler) aggCall(call *plan.AggCall) (*aggCall, error) {
 }
 
 // repeats reports that DuckDB takes the rows of the call that a block of its
-// input holds at once, where it has no GROUP BY: the call has no DISTINCT and no
-// ORDER BY, and DuckDB has its arguments as constants (constantIn). sum then
-// adds a DOUBLE times the number of the rows that FILTER keeps in the block
-// (ExecuteUnaryClusteredConstantOpt in
+// input holds at once, where it has no GROUP BY or its keys are constants that
+// it does not hash perfectly (constantKeys), which grouped says: the call has no
+// DISTINCT and no ORDER BY, and DuckDB has its arguments as constants
+// (constantIn). sum then adds a DOUBLE times the number of the rows that FILTER
+// keeps in the block (ExecuteUnaryClusteredConstantOpt in
 // src/include/duckdb/common/vector_operations/aggregate_executor.hpp of DuckDB
 // 2.0.1). So does avg, which DuckDB computes as sum / count, but not with FILTER
 // (AvgRewriteRule in src/optimizer/aggregate_function_rewriter.cpp): avg itself
-// adds the value once for each row. With GROUP BY, sum does that too in a block
-// of fewer than 128 rows. In a larger one, DuckDB may take a run of the rows of
-// one group at once, as its hash table decides (ClusteredAggrState::TryBuild in
+// adds the value once for each row that FILTER keeps. Over constant keys, the
+// hash table takes the rows that FILTER keeps one at a time
+// (RowOperations::UpdateFilteredStates), and so does a sum with FILTER (measured
+// with DuckDB 2.0.1). Without FILTER, avg adds the value times the number of
+// rows there too (the ConstantOperation of NumericAverageOperation in
+// extension/core_functions/aggregate/algebraic/avg.cpp).
+//
+// Over other keys, DuckDB adds the rows of a group one at a time in a block of
+// fewer than 128 rows. In a larger one, it may take a run of the rows of one
+// group at once, as its hash table decides (ClusteredAggrState::TryBuild in
 // src/common/clustered_aggregate.cpp), which quern does not follow.
-func (a *aggCall) repeats(in plan.Node) bool {
+func (a *aggCall) repeats(in plan.Node, grouped bool) bool {
 	switch {
 	case a.plan.Distinct || len(a.plan.OrderBy) > 0:
 		return false
-	case a.plan.Filter != nil && a.plan.Func.Name == "avg":
+	case a.plan.Filter != nil && (grouped || a.plan.Func.Name == "avg"):
 		return false
 	case slices.ContainsFunc(a.plan.Args, func(e plan.Expr) bool { return !constantIn(e, in) }):
 		return false
 	}
 	_, ok := a.plan.Impl.Aggregate().(fn.Repeater)
 	return ok
+}
+
+// constantKeys reports that DuckDB finds the group of all rows of a block of the
+// input of n at once, as if n had no GROUP BY: every key of n is a constant
+// (constantIn), also where a side of an AND or an OR decides it (reduce), and
+// DuckDB does not keep the keys in a perfect hash table (perfectlyHashed). Its
+// hash table then takes the block as one group (TryAddConstantGroups in
+// src/execution/aggregate_hashtable.cpp of DuckDB 2.0.1). rows are the rows of
+// the input, whose first gives the values of the keys: a key that fails there
+// stops the query or leaves the row out before any aggregate takes a row.
+//
+// Where the query has two aggregates or more that DuckDB updates in runs, it
+// takes a block of 128 rows or more in two halves, each at once (ClusteredAggr
+// in src/common/clustered_aggregate.cpp), and after a smaller block it skips
+// that for a while (ClusteredAggrState::TryBuild), which quern does not follow
+// (D-050 in docs/duckdb-differences.md): of 129 rows, it adds 0.3 as 0.3 * 64 +
+// 0.3 * 65 beside count(*), and as 0.3 * 129 alone (measured). Most aggregates
+// are updated in runs, but not the avg of whole numbers, string_agg, median,
+// arg_max, bool_or, a call with DISTINCT or FILTER, nor a second call that is
+// written as the first (CountAggregatesClustered in
+// src/execution/base_aggregate_hashtable.cpp; measured beside a sum).
+func (c compiler) constantKeys(n *plan.Aggregate, keys []evaluator, rows [][]value.Value) bool {
+	if len(rows) == 0 {
+		return false
+	}
+	vals := make([]value.Value, len(keys))
+	for i, key := range n.Groups {
+		if !constantIn(c.reduce(key), n.Input) {
+			return false
+		}
+		var err error
+		if vals[i], err = keys[i](rows[0]); err != nil {
+			return false
+		}
+	}
+	return !perfectlyHashed(n.Groups, vals)
+}
+
+// perfectlyHashed reports that DuckDB keeps the groups of keys, constants whose
+// values are vals, in a perfect hash table, which takes the rows one at a time
+// (CanUsePerfectHashAggregate in src/execution/physical_plan/plan_aggregate.cpp
+// of DuckDB 2.0.1): there are at most six keys, none is NULL, and each is a whole
+// number, a DECIMAL of at most 18 digits, a date, a time, a timestamp, or a text
+// of one byte. DuckDB needs two bits for a constant and takes at most 12
+// (perfect_ht_threshold), and it knows the range of a text only where it makes
+// the text a whole number of one byte (GetStringCompress in
+// src/optimizer/compressed_materialization.cpp). It adds the rows at once over
+// the others, such as NULL, BOOLEAN, DOUBLE, UUID, a DECIMAL of 19 digits, a text
+// of no byte or of two, and seven whole numbers (measured). The binder has made
+// keys that are written the same one key, as DuckDB does (same). Beside another
+// aggregate, it takes the two halves of constantKeys there too (measured).
+func perfectlyHashed(keys []plan.Expr, vals []value.Value) bool {
+	if len(keys) > 6 {
+		return false
+	}
+	for i, key := range keys {
+		if vals[i].IsNull() {
+			return false
+		}
+		switch t := key.Type(); t.Kind {
+		case value.KindInteger, value.KindBigInt, value.KindHugeInt, value.KindUHugeInt,
+			value.KindDate, value.KindTime, value.KindTimestamp, value.KindTimestampTZ:
+		case value.KindDecimal:
+			if t.Width > 18 {
+				return false
+			}
+		case value.KindVarchar, value.KindJSON:
+			if len(vals[i].Str()) != 1 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // constantIn reports that DuckDB has e as a constant over the rows of in: e

@@ -27,6 +27,10 @@ type aggCall struct {
 	// average says that DuckDB computes the call as quern does only as
 	// sum(x) / count(x) (D-042).
 	average bool
+	// asMax is the id of the listed difference for which DuckDB computes the
+	// call as max, or "": the median of a NULL that DuckDB is given as the word
+	// null (nullWord).
+	asMax string
 }
 
 // build writes the call, and the form that has its result in DuckDB.
@@ -82,6 +86,8 @@ func (a *aggCall) build() operand {
 		// DOUBLEs depends on it.
 		sum := write("sum", a.distinct, args, duckKeys)
 		duck, diff = "(cast("+sum+" as double) / "+write("count", a.distinct, args, nil)+")", "D-042"
+	case a.asMax != "":
+		duck, diff = write("max", a.distinct, args, duckKeys), a.asMax
 	case a.mixed >= 0 && (a.name == "min" || a.name == "max"):
 		duck = write("arg_"+a.name, false, []string{args[0], typeKey("(" + args[0] + ")")}, duckKeys)
 	case a.mixed >= 0:
@@ -346,22 +352,59 @@ var aggregates = []rule[*aggCall]{
 		if !ok {
 			return nil, false
 		}
-		t := o.node.typ
-		switch o.kind() {
-		case kInt, kHuge, kDouble, kNull:
-			t = scalar(kDouble)
-		case kDate:
-			t = scalar(kStamp)
+		a := &aggCall{name: "median", args: []*node{o.node}, typ: o.node.typ, mixed: -1}
+		switch k := o.kind(); {
+		case k == kNull && nullWord(o.node) != "":
+			// A place that no row has, as tags[1] of lists that are empty in every
+			// row, and what a function makes of one, is a JSON in DuckDB, and its
+			// median is one of the values. In quern it is the NULL of the
+			// argument, which fits every function, as its min is (D-009 and D-010
+			// in docs/duckdb-differences.md). DuckDB is given the word null, and
+			// its median of that is a DOUBLE, so it computes max.
+			a.asMax = nullWord(o.node)
+		case k == kInt || k == kHuge || k == kDouble || k == kNull:
+			a.typ = scalar(kDouble)
+		case k == kDate:
+			a.typ = scalar(kStamp)
 		}
-		return g.modify(&aggCall{name: "median", args: []*node{o.node}, typ: t, mixed: -1}), true
+		return g.modify(a), true
 	}},
+}
+
+// nullWord returns the id of the listed difference for which DuckDB is given a
+// node in n as the word null (D-009, D-010), or "" if it is given none. quern has
+// n, if it is a NULL, as none that DuckDB has as a "NULL": a NULL beside such a
+// node is none either.
+func nullWord(n *node) string {
+	id := ""
+	n.all(func(k *node) bool {
+		if k.duck == "null" {
+			id = k.diff
+		}
+		return id == ""
+	})
+	return id
 }
 
 // adds reports that a sum of o is the same in quern and DuckDB. After an unnest
 // of FROM, DuckDB can add the rows in another order, and the last digit of a sum
 // of doubles can then differ.
+//
+// Nor is it where every key of GROUP BY is a constant in the form for DuckDB
+// alone (constantKeys) and o reads no column there: DuckDB adds such a DOUBLE as
+// the value times the rows of a block, as without GROUP BY, and quern, whose keys
+// read a column, adds it one row at a time (D-050 in docs/duckdb-differences.md).
+// The keys of a query read a column (groupKeys), and a listed difference makes
+// one the word null for DuckDB (D-009, D-010): seed 12 made
+// `sum(julian(cast('2026-12-16 09:00:00+05:30' as timestamptz)))` over
+// `group by cast(user[1] as time)`, which DuckDB was given as `group by
+// cast(null as time)`, in the zone Australia/Lord_Howe (case 13393 of the
+// generator of quern#145). The avg of such a DOUBLE is the same.
 func (g *maker) adds(o operand) bool {
-	return len(g.from) == 0 || o.kind() != kDouble
+	if o.kind() != kDouble {
+		return true
+	}
+	return len(g.from) == 0 && (!g.constantKeys || !o.node.fixed())
 }
 
 // showsOrder reports that the aggregate name takes the rows in an order that
@@ -510,6 +553,7 @@ func (g *maker) grouped(q *query) {
 	}
 	g.keys = g.groupKeys()
 	g.grouping = len(g.keys) > 0 || opens
+	g.constantKeys = !opens && len(g.keys) > 0 && !slices.ContainsFunc(g.keys, func(k operand) bool { return !k.node.fixed() })
 	// What follows GROUP BY reads the keys, the aggregates and the aliases. The
 	// values of a key that is no place are not known: those of a coalesce are of
 	// its first argument.

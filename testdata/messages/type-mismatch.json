@@ -678,6 +678,15 @@
         "kind": "type-mismatch",
         "message": "the position in list_extract is a whole number, and the first element is 1: this one has the type DECIMAL(2,1)"
       }
+    },
+    {
+      "name": "rounded-text-before-a-column-outside-the-groups",
+      "input": "tasks",
+      "sql": "select id, count(*) as c, n = '2.5' as half from stdin group by n",
+      "error": {
+        "kind": "type-mismatch",
+        "message": "n is a BIGINT, and a BIGINT cannot hold '2.5', which would be rounded to 3: write the number without quotes. After that, the query does not group by id, so it has no single value for a group: add it to GROUP BY, or take one of its values with any_value(id)"
+      }
     }
   ]
 }

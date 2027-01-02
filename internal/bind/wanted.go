@@ -366,10 +366,12 @@ func appendSidesOfAnd(out []plan.Expr, e plan.Expr) []plan.Expr {
 }
 
 // andOf returns the AND that e is, or that DuckDB makes of it where e is the NOT
-// of an OR (logicOf).
+// of an OR (logicOf). An AND that DuckDB made of the NOT of an OR out of which
+// it took a part is none: its sides are no filters of their own
+// (plan.OneFilter).
 func andOf(e plan.Expr) (*plan.Logic, bool) {
 	logic, ok := logicOf(e)
-	return logic, ok && logic.Op == plan.And
+	return logic, ok && logic.Op == plan.And && !plan.OneFilter(logic)
 }
 
 // logicOf returns the AND or the OR that e is, or that DuckDB makes of it where
@@ -579,8 +581,12 @@ func (b *binder) twoCanFail(split plan.Expr) bool {
 	if logic.Op == plan.Or {
 		return b.twoCanFail(logic.Left) || b.twoCanFail(logic.Right)
 	}
+	// Each side counts, also in an AND that is one filter to DuckDB
+	// (plan.OneFilter): the part that DuckDB took out is in every side of it,
+	// and DuckDB tests that part first. An AND that a NOT inside became is one
+	// side here, and counts its own sides in its turn.
 	fail := 0
-	for _, side := range sidesOfAnd(split) {
+	for _, side := range plan.Run(logic) {
 		if b.twoCanFail(side) {
 			return true
 		}

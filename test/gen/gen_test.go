@@ -1052,6 +1052,46 @@ func TestNew_NoAnyOfAFoldOfAPickInAPick(t *testing.T) {
 	}
 }
 
+// No date_diff of TIMESTAMPTZs counts the hours or the minutes from the start of
+// the era or of a millennium, or to it: in Asia/Tokyo and America/New_York, that
+// is before the clocks of today, which came with a change by minutes and seconds,
+// and quern counts the hour and the minute that start at such a change (D-054).
+// The start is in the date_diff or, by node.old, behind an alias or a column of a
+// query in FROM. A start of a millennium can be in 2000, which is after the
+// change, and counts too: the generator does not know the values. Without the
+// check of the millennium, case 77567 of seed 41 counts the minutes from the
+// year 1000: `select … datediff('minute', date_trunc('millennium',
+// cast('1999-12-31' as date)), to_timestamp(n)) …`, which is one more than in
+// DuckDB in Asia/Tokyo.
+func TestNew_NoHoursOrMinutesFromBeforeTheClocksOfToday(t *testing.T) {
+	word := func(unit *node) string { return strings.ToLower(strings.Trim(unit.form, "'")) }
+	start := func(n *node) bool {
+		return n.old || (strings.HasPrefix(n.form, "date_trunc(") || strings.HasPrefix(n.form, "datetrunc(")) &&
+			(word(n.kids[0]) == "era" || slices.Contains(unitNamed("millennium").words, word(n.kids[0])))
+	}
+	counted := 0
+	for i := range 100000 {
+		c := New(41, i)
+		c.query.each(func(n *node) bool {
+			if !strings.HasPrefix(n.form, "date_diff(") && !strings.HasPrefix(n.form, "datediff(") || len(n.kids) != 3 {
+				return true
+			}
+			a, b := n.kids[1], n.kids[2]
+			if a.typ.kind != kStampTZ && b.typ.kind != kStampTZ || a.all(func(m *node) bool { return !start(m) }) && b.all(func(m *node) bool { return !start(m) }) {
+				return true
+			}
+			counted++
+			if u := word(n.kids[0]); slices.Contains(unitNamed("hour").words, u) || slices.Contains(unitNamed("minute").words, u) {
+				t.Fatalf("case %d: %s", i, c.SQL())
+			}
+			return true
+		})
+	}
+	if counted == 0 {
+		t.Fatal("no date_diff of TIMESTAMPTZs counts from such a start")
+	}
+}
+
 // No select list has an alias with the name of a column beside an item that is
 // that column, in any case: DuckDB reads one or the other in ORDER BY by their
 // order and their spelling (columnNamed). Without the check, seed 5 makes such a
@@ -1299,6 +1339,50 @@ func TestFoldsNoColumn(t *testing.T) {
 	}
 }
 
+// The median of a place that no row has, as tags[1] of lists that are empty in
+// every row, is the NULL of the place in quern, which fits every function, and
+// DuckDB is given the place as the word null, whose median is a DOUBLE there. So
+// DuckDB computes its max, which is that NULL too: seed 41 made `coalesce("Total",
+// 1) not in (1, '2.5', "Total")` of such a median, and quern stopped at the '2.5'
+// that the generator took for one beside a DOUBLE (D-020). The median of a column
+// of nulls is a DOUBLE in both.
+func TestNullWord_MakesTheMedianMaxForDuckDB(t *testing.T) {
+	nc := leaf(scalar(kNull), "nc")
+	nc.reads, nc.place = "nc", true
+	tags := leaf(&typ{kind: kList, elem: scalar(kNull)}, "tags")
+	tags.reads, tags.place = "tags", true
+	first := op(primaryLevel, scalar(kNull), "{0}[1]", []int{primaryLevel}, tags).inDuckDB("D-009", "null")
+	first.place = true
+	lane := leaf(&typ{kind: kStruct}, "lane")
+	lane.reads, lane.place = "lane", true
+	owner := op(primaryLevel, scalar(kNull), "{0}.owner", []int{primaryLevel}, lane).inDuckDB("D-010", "null")
+	owner.place = true
+	filtered := call(scalar(kNull), "list_filter({0}, lambda x: true)", owner)
+	for _, tc := range []struct {
+		name, id string
+		n        *node
+	}{
+		{"an element of lists that are empty in every row", "D-009", first},
+		{"a list function of a key of objects without keys", "D-010", filtered},
+		{"a column of nulls", "", nc},
+		{"a field of a column of nulls", "", op(primaryLevel, scalar(kNull), "{0}.owner", []int{primaryLevel}, nc)},
+	} {
+		if got := nullWord(tc.n); got != tc.id {
+			t.Errorf("%s: nullWord(%s) = %q, want %q", tc.name, tc.n.sql(anyLevel, false), got, tc.id)
+		}
+	}
+	median := (&aggCall{name: "median", args: []*node{filtered}, typ: filtered.typ, mixed: -1, asMax: "D-010"}).build().node
+	if got, want := median.sql(anyLevel, true), "max(list_filter(null, lambda x: true))"; got != want {
+		t.Errorf("DuckDB is given %s, want %s", got, want)
+	}
+	if got, want := median.sql(anyLevel, false), "median(list_filter(lane.owner, lambda x: true))"; got != want {
+		t.Errorf("quern is given %s, want %s", got, want)
+	}
+	if median.diff != "D-010" || median.typ.kind != kNull {
+		t.Errorf("the median is listed as %q, of the kind %v, want D-010 and the kind of a NULL", median.diff, median.typ.kind)
+	}
+}
+
 // The select list of EXISTS reads no place that the names of its query hide, as
 // the column unnest of `from unnest(steps) as e` hides that of an unnest of FROM
 // without a name. Both programs refused unnest.unnest.tags there.
@@ -1481,6 +1565,12 @@ func TestListedStop_OnlyDuckDBStops(t *testing.T) {
 		{"HAVING reads an item that is an AND", nil, flag, []item{{expr: and(many, bad(id)), alias: "flag"}}, nil, "D-029"},
 		{"HAVING reads an item that reads an AND by its alias", nil, flag, []item{{expr: and(many, bad(id)), alias: "ok"}, {expr: ok, alias: "flag"}}, nil, "D-029"},
 		{"HAVING reads an item that is an AND below NOT", nil, flag, []item{{expr: not(and(many, bad(id))), alias: "flag"}}, nil, ""},
+		// Seed 20270112 made `k = 0.25 or flag` of `'a' in ('zz'::date::varchar, 'a')
+		// and k == 2.5 as flag` (4863).
+		{"HAVING reads keys and an AND below an OR", nil, or(is(id), and(bad(id), is(id))), []item{{expr: id}}, nil, "D-029"},
+		{"HAVING reads a key and an item that is an AND below an OR", nil, or(is(id), flag), []item{{expr: id}, {expr: and(bad(id), is(id)), alias: "flag"}}, nil, "D-029"},
+		{"HAVING reads an aggregate and an AND below an OR", nil, or(many, and(bad(id), is(id))), []item{{expr: id}}, nil, ""},
+		{"HAVING reads keys and an OR", nil, or(is(id), bad(id)), []item{{expr: id}}, nil, ""},
 		{"WHERE beside a HAVING of an aggregate", bad(id), many, []item{{expr: id}}, nil, ""},
 		{"a query inside an expression reads the row", exists(tags, bad(id)), nil, nil, nil, ""},
 		{"a query inside an expression reads an element", exists(tags, bad(e)), nil, nil, nil, ""},
