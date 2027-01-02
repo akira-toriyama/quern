@@ -1,0 +1,6 @@
+[
+  {"id": "a", "title": "Paint", "lane": "ready", "epic": "e1", "deps": ["b", "c"], "n": 1},
+  {"id": "b", "title": "Prime", "lane": "done", "epic": "e1", "deps": [], "n": 2},
+  {"id": "c", "title": "Sand", "lane": "done", "epic": "e2", "deps": ["b"], "n": null},
+  {"id": "d", "title": "Ask", "lane": "ready", "epic": null, "deps": null, "n": 4}
+]

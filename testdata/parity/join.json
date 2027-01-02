@@ -1,0 +1,861 @@
+[
+  {
+    "name": "join-on-equality",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a join stdin b on a.epic = b.epic and a.id < b.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "inner-join",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a inner join stdin b on a.epic = b.epic and a.id < b.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "left-join-keeps-a-row-without-a-match",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a left join stdin b on a.epic = b.epic and a.id < b.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "left-outer-join",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a left outer join stdin b on a.epic = b.epic and a.id < b.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "right-join-keeps-a-row-without-a-match",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a right join stdin b on a.epic = b.epic and a.id < b.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "right-outer-join",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a right outer join stdin b on a.epic = b.epic and a.id < b.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "full-join-keeps-the-rows-of-both",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a full join stdin b on a.epic = b.epic and a.id < b.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "full-outer-join",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a full outer join stdin b on a.epic = b.epic and a.id < b.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "cross-join",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a cross join stdin b",
+    "expect": "unsupported"
+  },
+  {
+    "name": "two-tables-with-a-comma",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a, stdin b where a.epic = b.epic and a.id < b.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "three-tables-with-commas",
+    "input": "parity/inputs/linked.json",
+    "sql": "select count(*) as c from stdin a, stdin b, stdin c",
+    "expect": "unsupported"
+  },
+  {
+    "name": "join-after-a-comma-reads-the-first-table",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, c.id as other from stdin a, stdin b join stdin c on c.epic = a.epic where b.id = 'a' and a.id < c.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "join-on-true",
+    "input": "parity/inputs/linked.json",
+    "sql": "select count(*) as c from stdin a join stdin b on true",
+    "expect": "unsupported"
+  },
+  {
+    "name": "left-join-on-false",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a left join stdin b on false",
+    "expect": "unsupported"
+  },
+  {
+    "name": "null-keys-do-not-match",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a join stdin b on a.n = b.n",
+    "expect": "unsupported"
+  },
+  {
+    "name": "is-not-distinct-from-matches-null-keys",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a join stdin b on a.n is not distinct from b.n",
+    "expect": "unsupported"
+  },
+  {
+    "name": "on-with-less-than",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a join stdin b on a.n < b.n",
+    "expect": "unsupported"
+  },
+  {
+    "name": "on-reads-a-list-of-the-left-row",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.title from stdin a join stdin b on list_contains(a.deps, b.id)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "on-any-of-a-list",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.title from stdin a join stdin b on b.id = any(a.deps)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "on-in-a-list",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.title from stdin a join stdin b on b.id in a.deps",
+    "expect": "unsupported"
+  },
+  {
+    "name": "on-an-element-of-a-list",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.title from stdin a left join stdin b on b.id = a.deps[1]",
+    "expect": "unsupported"
+  },
+  {
+    "name": "left-join-condition-in-on-keeps-the-row",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a left join stdin b on b.epic = a.epic and b.lane = 'done'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "left-join-condition-in-where-drops-the-row",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a left join stdin b on b.epic = a.epic where b.lane = 'done'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "left-join-not-equal-in-where-drops-the-added-nulls",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a left join stdin b on b.epic = a.epic and b.id <> a.id where b.lane <> 'ready'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "left-join-is-null-finds-the-rows-without-a-match",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id from stdin a left join stdin b on list_contains(b.deps, a.id) where b.id is null",
+    "expect": "unsupported"
+  },
+  {
+    "name": "three-tables",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as via, c.id as far from stdin a join stdin b on list_contains(a.deps, b.id) join stdin c on list_contains(b.deps, c.id)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "left-join-twice",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as via, c.id as far from stdin a left join stdin b on list_contains(a.deps, b.id) left join stdin c on list_contains(b.deps, c.id)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "join-a-query",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, e.tasks from stdin a join (select epic, count(*) as tasks from stdin group by epic) e on e.epic = a.epic",
+    "expect": "unsupported"
+  },
+  {
+    "name": "join-a-query-without-an-alias",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, tasks from stdin a join (select epic as e, count(*) as tasks from stdin group by epic) on e = a.epic",
+    "expect": "unsupported"
+  },
+  {
+    "name": "join-a-name-of-with",
+    "input": "parity/inputs/linked.json",
+    "sql": "with e as (select epic, count(*) as tasks from stdin group by epic) select a.id, e.tasks from stdin a join e on e.epic = a.epic",
+    "expect": "unsupported"
+  },
+  {
+    "name": "name-of-with-joined-with-itself",
+    "input": "parity/inputs/linked.json",
+    "sql": "with e as (select epic, count(*) as tasks from stdin where epic is not null group by epic) select x.epic, y.epic as other from e x join e y on x.tasks > y.tasks",
+    "expect": "unsupported"
+  },
+  {
+    "name": "two-queries",
+    "input": "parity/inputs/linked.json",
+    "sql": "select x.id, y.id as other from (select * from stdin where lane = 'ready') x join (select * from stdin where lane = 'done') y on x.epic = y.epic",
+    "expect": "unsupported"
+  },
+  {
+    "name": "join-after-unnest",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.title from stdin a, unnest(a.deps) as u(d) join stdin b on b.id = u.d",
+    "expect": "unsupported"
+  },
+  {
+    "name": "left-join-after-left-unnest",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, u.d, b.title from stdin a left join unnest(a.deps) as u(d) on true left join stdin b on b.id = u.d",
+    "expect": "unsupported"
+  },
+  {
+    "name": "unnest-after-join",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other, u.d from stdin a join stdin b on a.epic = b.epic and a.id <> b.id, unnest(b.deps) as u(d)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "star-has-the-columns-of-both",
+    "input": "parity/inputs/linked.json",
+    "sql": "select * from (select id, epic from stdin) a join (select id as other, title from stdin) b on a.id = b.other",
+    "expect": "unsupported"
+  },
+  {
+    "name": "star-of-one-table",
+    "input": "parity/inputs/linked.json",
+    "sql": "select b.* from stdin a join stdin b on list_contains(a.deps, b.id) where a.id = 'c'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "star-of-one-table-with-exclude",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.* exclude (id, deps) from stdin a join stdin b on list_contains(a.deps, b.id)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "column-of-one-table-alone-needs-no-table",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, tasks from stdin a join (select epic as e, count(*) as tasks from stdin group by epic) x on e = epic",
+    "expect": "unsupported"
+  },
+  {
+    "name": "order-by-a-name-of-the-select-list",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.title from stdin a join stdin b on list_contains(a.deps, b.id) order by id, title",
+    "expect": "unsupported"
+  },
+  {
+    "name": "join-in-a-query-of-from",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id, title from (select a.id, b.title from stdin a join stdin b on list_contains(a.deps, b.id)) where id = 'a'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "column-of-two-tables-stops",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id from stdin a join stdin b on a.id = b.id",
+    "expect": "unsupported",
+    "error": "column-not-found"
+  },
+  {
+    "name": "column-of-two-tables-stops-in-on",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id from stdin a join stdin b on a.epic = id",
+    "expect": "unsupported",
+    "error": "column-not-found"
+  },
+  {
+    "name": "column-of-two-tables-stops-in-order-by",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id from stdin a join stdin b on a.id = b.id order by id",
+    "expect": "unsupported",
+    "error": "column-not-found"
+  },
+  {
+    "name": "column-of-two-tables-stops-in-group-by",
+    "input": "parity/inputs/linked.json",
+    "sql": "select count(*) as c from stdin a join stdin b on a.id = b.id group by epic",
+    "expect": "unsupported",
+    "error": "column-not-found"
+  },
+  {
+    "name": "column-of-two-tables-of-one-name-stops",
+    "input": "parity/inputs/linked.json",
+    "sql": "select stdin.id from stdin join stdin on true",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "column-of-two-tables-of-one-alias-stops",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id from stdin a join stdin a on true",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "join-without-on-stops",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id from stdin a join stdin b",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "left-join-without-on-stops",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id from stdin a left join stdin b",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "cross-join-with-on-stops",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id from stdin a cross join stdin b on true",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "using-and-on-stop",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id from stdin a join stdin b using (id) on true",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "outer-join-without-a-side-stops",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id from stdin a outer join stdin b on true",
+    "expect": "same",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "on-names-a-table-that-comes-later",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id from stdin a join stdin b on c.id = a.id join stdin c on true",
+    "expect": "unsupported",
+    "error": "column-not-found"
+  },
+  {
+    "name": "on-with-an-aggregate-stops",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id from stdin a join stdin b on count(*) > 1",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "on-of-a-text-stops",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id from stdin a join stdin b on a.epic",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "using-one-column",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a join stdin b using (epic) where a.id < b.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "using-two-columns",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.title from stdin a join stdin b using (id, epic)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "using-column-is-once-in-star",
+    "input": "parity/inputs/linked.json",
+    "sql": "select * from (select id, epic from stdin) a join (select epic, title from stdin) b using (epic)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "using-column-needs-no-table",
+    "input": "parity/inputs/linked.json",
+    "sql": "select epic, a.id, b.id as other from stdin a join stdin b using (epic) where a.id < b.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "left-join-using",
+    "input": "parity/inputs/linked.json",
+    "sql": "select epic, a.id, b.title from stdin a left join (select epic, title from stdin where lane = 'done') b using (epic)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "full-join-using-has-the-value-of-either-side",
+    "input": "parity/inputs/linked.json",
+    "sql": "select epic, a.id, b.id as other from (select * from stdin where lane = 'ready') a full join (select * from stdin where lane = 'done') b using (epic)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "full-join-using-keeps-the-column-of-each-table",
+    "input": "parity/inputs/linked.json",
+    "sql": "select epic, a.epic as left_epic, b.epic as right_epic from (select * from stdin where lane = 'ready') a full join (select * from stdin where lane = 'done') b using (epic)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "using-a-column-that-the-right-table-lacks",
+    "input": "parity/inputs/linked.json",
+    "sql": "select * from stdin a join (select id as other from stdin) b using (id)",
+    "expect": "unsupported",
+    "error": "column-not-found"
+  },
+  {
+    "name": "using-a-column-that-the-left-table-lacks",
+    "input": "parity/inputs/linked.json",
+    "sql": "select * from (select id as other from stdin) a join stdin b using (id)",
+    "expect": "unsupported",
+    "error": "column-not-found"
+  },
+  {
+    "name": "count-after-left-join-skips-the-added-nulls",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, count(b.id) as used_by from stdin a left join stdin b on list_contains(b.deps, a.id) group by a.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "list-after-left-join-holds-the-added-null",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, list(b.title order by b.id) as needs from stdin a left join stdin b on list_contains(a.deps, b.id) group by a.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "distinct-after-join",
+    "input": "parity/inputs/linked.json",
+    "sql": "select distinct b.lane from stdin a join stdin b on list_contains(a.deps, b.id)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "order-and-limit-after-join",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a cross join stdin b order by a.id desc, b.id limit 3",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-a-query",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id from stdin where id in (select unnest(deps) from stdin)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-in-a-query",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id from stdin where id not in (select unnest(deps) from stdin)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-a-query-with-where",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id from stdin where epic in (select epic from stdin where id = 'c')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-in-a-query-with-a-null-finds-no-row",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id from stdin where epic not in (select epic from stdin where lane = 'ready')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-in-a-query-drops-the-row-with-a-null",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id from stdin where epic not in (select epic from stdin where id = 'c')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-a-query-as-a-value",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id, epic in (select epic from stdin where lane = 'ready') as x from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "not-in-a-query-as-a-value",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id, epic not in (select epic from stdin where lane = 'ready') as x from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-a-query-without-rows",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id, epic in (select epic from stdin where lane = 'none') as x, epic not in (select epic from stdin where lane = 'none') as y from stdin",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-a-query-beside-another-condition",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id from stdin where lane = 'done' and id in (select unnest(deps) from stdin)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-a-query-below-not",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id from stdin where not id in (select unnest(deps) from stdin)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-a-query-in-having",
+    "input": "parity/inputs/linked.json",
+    "sql": "select lane, count(*) as c from stdin group by lane having lane in (select lane from stdin where id = 'a')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-a-query-with-order-and-limit",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id from stdin where id in (select id from stdin order by id desc limit 2)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-a-query-of-a-name-of-with",
+    "input": "parity/inputs/linked.json",
+    "sql": "with open as (select id from stdin where lane = 'ready') select id, title from stdin where id in (select id from open)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-a-query-in-on",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a join stdin b on a.epic = b.epic and b.id in (select unnest(deps) from stdin)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-a-query-of-two-columns-stops",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id from stdin where id in (select id, n from stdin)",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "in-a-query-of-star-stops",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id from stdin where id in (select * from stdin)",
+    "expect": "unsupported",
+    "error": "sql-syntax"
+  },
+  {
+    "name": "in-a-query-of-another-type-stops",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id from stdin where n in (select id from stdin)",
+    "expect": "unsupported",
+    "error": "type-mismatch"
+  },
+  {
+    "name": "two-tables-of-one-name-stay-unsupported",
+    "input": "parity/inputs/linked.json",
+    "sql": "select count(*) as c from stdin join stdin on true",
+    "expect": "unsupported"
+  },
+  {
+    "name": "natural-join-stays-unsupported",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id from stdin a natural join (select id, title from stdin) b",
+    "expect": "unsupported"
+  },
+  {
+    "name": "semi-join-stays-unsupported",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id from stdin a semi join stdin b on list_contains(b.deps, a.id)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "anti-join-stays-unsupported",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id from stdin a anti join stdin b on list_contains(b.deps, a.id)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "asof-join-stays-unsupported",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a asof join stdin b on a.n >= b.n",
+    "expect": "unsupported"
+  },
+  {
+    "name": "positional-join-stays-unsupported",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a positional join stdin b",
+    "expect": "unsupported"
+  },
+  {
+    "name": "join-lateral-stays-unsupported",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.title from stdin a join lateral (select * from stdin b where b.epic = a.epic and b.id <> a.id) b on true",
+    "expect": "unsupported"
+  },
+  {
+    "name": "query-that-reads-the-table-beside-it-stays-unsupported",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.title from stdin a, (select * from stdin b where b.epic = a.epic and b.id <> a.id) b",
+    "expect": "unsupported"
+  },
+  {
+    "name": "join-in-parentheses-stays-unsupported",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from (stdin a join stdin b on a.epic = b.epic and a.id < b.id)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "row-in-a-query-stays-unsupported",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id from stdin where (id, epic) in (select id, epic from stdin)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "in-a-query-that-reads-the-outer-row-stays-unsupported",
+    "input": "parity/inputs/linked.json",
+    "sql": "select id from stdin a where id in (select b.id from stdin b where b.epic = a.epic and b.lane = 'done')",
+    "expect": "unsupported"
+  },
+  {
+    "name": "keys-of-a-number-and-a-text",
+    "input": [{"id": 1, "ref": "2", "k": "1", "f": 1.0}, {"id": 2, "ref": "x", "k": "2", "f": 2.5}, {"id": 3, "ref": null, "k": "03", "f": 3.0}],
+    "sql": "select a.id, b.id as other from stdin a join stdin b on a.id = b.k",
+    "expect": "unsupported"
+  },
+  {
+    "name": "keys-of-a-whole-number-and-a-double",
+    "input": [{"id": 1, "ref": "2", "k": "1", "f": 1.0}, {"id": 2, "ref": "x", "k": "2", "f": 2.5}, {"id": 3, "ref": null, "k": "03", "f": 3.0}],
+    "sql": "select a.id, b.id as other from stdin a join stdin b on a.f = b.id",
+    "expect": "unsupported"
+  },
+  {
+    "name": "key-that-is-no-number-stops",
+    "input": [{"id": 1, "ref": "2", "k": "1", "f": 1.0}, {"id": 2, "ref": "x", "k": "2", "f": 2.5}, {"id": 3, "ref": null, "k": "03", "f": 3.0}],
+    "sql": "select a.id, b.id as other from stdin a join stdin b on a.id = b.ref",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "key-with-try-cast",
+    "input": [{"id": 1, "ref": "2", "k": "1", "f": 1.0}, {"id": 2, "ref": "x", "k": "2", "f": 2.5}, {"id": 3, "ref": null, "k": "03", "f": 3.0}],
+    "sql": "select a.id, b.id as other from stdin a join stdin b on a.id = try_cast(b.ref as bigint)",
+    "expect": "unsupported"
+  },
+  {
+    "name": "keys-of-a-column-that-mixes-types",
+    "input": [{"id": 1, "p": 8080, "q": "8080"}, {"id": 2, "p": "8080", "q": 8080}, {"id": 3, "p": 1, "q": 1.0}, {"id": 4, "p": true, "q": "true"}, {"id": 5, "p": null, "q": null}],
+    "sql": "select a.id, b.id as other from stdin a join stdin b on a.p = b.q order by a.id, b.id",
+    "expect": "unsupported",
+    "then": "differs: D-013",
+    "returns": {"columns": ["id", "other"], "rows": [[1, 2], [2, 1], [3, 3]]}
+  },
+  {
+    "name": "on-conversion-fails-in-a-pair-that-the-other-sides-keep",
+    "input": [{"id": 1, "ref": "2", "k": "1", "f": 1.0}, {"id": 2, "ref": "x", "k": "2", "f": 2.5}, {"id": 3, "ref": null, "k": "03", "f": 3.0}],
+    "sql": "select a.id, b.id as other from stdin a join stdin b on a.id = b.id and b.ref::int > 1",
+    "expect": "unsupported",
+    "error": "conversion"
+  },
+  {
+    "name": "on-conversion-beside-a-side-of-the-same-table",
+    "input": [{"id": 1, "ref": "2", "k": "1", "f": 1.0}, {"id": 2, "ref": "x", "k": "2", "f": 2.5}, {"id": 3, "ref": null, "k": "03", "f": 3.0}],
+    "sql": "select a.id, b.id as other from stdin a join stdin b on a.id = b.id and a.ref::int > 1 and a.k = '1'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "on-conversion-in-the-key-beside-a-side-of-the-same-table",
+    "input": [{"id": 1, "ref": "2", "k": "1", "f": 1.0}, {"id": 2, "ref": "x", "k": "2", "f": 2.5}, {"id": 3, "ref": null, "k": "03", "f": 3.0}],
+    "sql": "select a.id, b.id as other from stdin a join stdin b on a.ref::int = b.id and a.k = '1'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "left-join-on-conversion-after-a-side-of-the-left-table",
+    "input": [{"id": 1, "ref": "2", "k": "1", "f": 1.0}, {"id": 2, "ref": "x", "k": "2", "f": 2.5}, {"id": 3, "ref": null, "k": "03", "f": 3.0}],
+    "sql": "select a.id, b.id as other from stdin a left join stdin b on a.id = b.id and a.k = '1' and a.ref::int > 1",
+    "expect": "unsupported"
+  },
+  {
+    "name": "left-join-on-conversion-beside-a-side-of-the-right-table",
+    "input": [{"id": 1, "ref": "2", "k": "1", "f": 1.0}, {"id": 2, "ref": "x", "k": "2", "f": 2.5}, {"id": 3, "ref": null, "k": "03", "f": 3.0}],
+    "sql": "select a.id, b.id as other from stdin a left join stdin b on a.id = b.id and b.ref::int > 1 and b.k = '1'",
+    "expect": "unsupported"
+  },
+  {
+    "name": "on-conversion-beside-a-side-of-the-other-table",
+    "input": [{"id": 1, "ref": "2", "k": "1", "f": 1.0}, {"id": 2, "ref": "x", "k": "2", "f": 2.5}, {"id": 3, "ref": null, "k": "03", "f": 3.0}],
+    "sql": "select a.id, b.id as other from stdin a join stdin b on a.id = b.id and a.ref::int > 1 and b.k = '1'",
+    "expect": "unsupported",
+    "then": "differs: D-029",
+    "returns": {"columns": ["id", "other"], "rows": [[1, 1]]}
+  },
+  {
+    "name": "where-conversion-beside-a-side-of-the-other-table",
+    "input": [{"id": 1, "ref": "2", "k": "1", "f": 1.0}, {"id": 2, "ref": "x", "k": "2", "f": 2.5}, {"id": 3, "ref": null, "k": "03", "f": 3.0}],
+    "sql": "select a.id, b.id as other from stdin a join stdin b on a.id = b.id where a.ref::int > 1 and b.k = '1'",
+    "expect": "unsupported",
+    "then": "differs: D-029",
+    "returns": {"columns": ["id", "other"], "rows": [[1, 1]]}
+  },
+  {
+    "name": "left-join-on-conversion-before-a-side-of-the-left-table",
+    "input": [{"id": 1, "ref": "2", "k": "1", "f": 1.0}, {"id": 2, "ref": "x", "k": "2", "f": 2.5}, {"id": 3, "ref": null, "k": "03", "f": 3.0}],
+    "sql": "select a.id, b.id as other from stdin a left join stdin b on a.id = b.id and a.ref::int > 1 and a.k = '1'",
+    "expect": "unsupported",
+    "then": "differs: D-029",
+    "returns": {"columns": ["id", "other"], "rows": [[1, 1], [2, null], [3, null]]}
+  },
+  {
+    "name": "rows-follow-the-left-table-and-then-the-right",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a join stdin b on a.epic = b.epic",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["id", "other"], "rows": [["a", "a"], ["a", "b"], ["b", "a"], ["b", "b"], ["c", "c"]]}
+  },
+  {
+    "name": "left-join-keeps-a-row-without-a-match-in-its-place",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a left join stdin b on list_contains(a.deps, b.id)",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["id", "other"], "rows": [["a", "b"], ["a", "c"], ["b", null], ["c", "b"], ["d", null]]}
+  },
+  {
+    "name": "right-join-follows-the-left-table-first",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a right join stdin b on a.id = b.deps[1]",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["id", "other"], "rows": [["b", "a"], ["b", "c"], [null, "b"], [null, "d"]]}
+  },
+  {
+    "name": "full-join-has-the-rows-of-the-right-table-alone-last",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from (select * from stdin where lane = 'ready') a full join (select * from stdin where lane = 'done') b on a.epic = b.epic",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["id", "other"], "rows": [["a", "b"], ["d", null], [null, "c"]]}
+  },
+  {
+    "name": "two-tables-with-a-comma-follow-the-left-table-first",
+    "input": "parity/inputs/linked.json",
+    "sql": "select a.id, b.id as other from stdin a, stdin b where a.lane = 'ready' and b.lane = 'done'",
+    "expect": "unsupported",
+    "then": "differs: D-007",
+    "returns": {"columns": ["id", "other"], "rows": [["a", "b"], ["a", "c"], ["d", "b"], ["d", "c"]]}
+  },
+  {
+    "name": "two-places",
+    "input": "parity/inputs/two-places.json",
+    "sql": "select t.id, e.title from stdin.tasks t join stdin.epics e on t.epic = e.id order by t.id",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["id", "title"], "rows": [["a", "Sign"], ["b", "Sign"], ["c", "Page"]]}
+  },
+  {
+    "name": "two-places-left-join",
+    "input": "parity/inputs/two-places.json",
+    "sql": "select t.id, e.title from stdin.tasks t left join stdin.epics e on t.epic = e.id order by t.id",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["id", "title"], "rows": [["a", "Sign"], ["b", "Sign"], ["c", "Page"], ["d", null], ["e", null]]}
+  },
+  {
+    "name": "two-places-right-join",
+    "input": "parity/inputs/two-places.json",
+    "sql": "select t.id, e.title from stdin.tasks t right join stdin.epics e on t.epic = e.id order by e.title, t.id",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["id", "title"], "rows": [[null, "Empty"], ["c", "Page"], ["a", "Sign"], ["b", "Sign"]]}
+  },
+  {
+    "name": "two-places-full-join",
+    "input": "parity/inputs/two-places.json",
+    "sql": "select t.id, e.id as epic from stdin.tasks t full join stdin.epics e on t.epic = e.id order by t.id, e.id",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["id", "epic"], "rows": [["a", "e1"], ["b", "e1"], ["c", "e2"], ["d", null], ["e", null], [null, "e3"]]}
+  },
+  {
+    "name": "two-places-with-a-comma",
+    "input": "parity/inputs/two-places.json",
+    "sql": "select t.id, e.title from stdin.tasks t, stdin.epics e where t.epic = e.id order by t.id",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["id", "title"], "rows": [["a", "Sign"], ["b", "Sign"], ["c", "Page"]]}
+  },
+  {
+    "name": "two-places-by-their-names",
+    "input": "parity/inputs/two-places.json",
+    "sql": "select tasks.id, epics.title from stdin.tasks join stdin.epics on tasks.epic = epics.id order by tasks.id",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["id", "title"], "rows": [["a", "Sign"], ["b", "Sign"], ["c", "Page"]]}
+  },
+  {
+    "name": "two-places-by-their-whole-names",
+    "input": "parity/inputs/two-places.json",
+    "sql": "select stdin.tasks.id, stdin.epics.title from stdin.tasks join stdin.epics on stdin.tasks.epic = stdin.epics.id order by stdin.tasks.id",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["id", "title"], "rows": [["a", "Sign"], ["b", "Sign"], ["c", "Page"]]}
+  },
+  {
+    "name": "two-places-star",
+    "input": "parity/inputs/two-places.json",
+    "sql": "select * from stdin.tasks t join stdin.epics e on t.epic = e.id order by t.id",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["id", "epic", "n", "id", "title", "n"], "rows": [["a", "e1", 1, "e1", "Sign", 10], ["b", "e1", 2, "e1", "Sign", 10], ["c", "e2", null, "e2", "Page", 20]]}
+  },
+  {
+    "name": "two-places-using",
+    "input": "parity/inputs/two-places.json",
+    "sql": "select * from stdin.tasks t left join stdin.epics e using (n) order by t.id",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["id", "epic", "n", "id", "title"], "rows": [["a", "e1", 1, null, null], ["b", "e1", 2, null, null], ["c", "e2", null, null, null], ["d", null, 4, null, null], ["e", "e9", 5, null, null]]}
+  },
+  {
+    "name": "two-places-count-for-each-row",
+    "input": "parity/inputs/two-places.json",
+    "sql": "select e.title, count(t.id) as tasks from stdin.epics e left join stdin.tasks t on t.epic = e.id group by e.title order by e.title",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["title", "tasks"], "rows": [["Empty", 0], ["Page", 1], ["Sign", 2]]}
+  },
+  {
+    "name": "two-places-rows-without-a-match",
+    "input": "parity/inputs/two-places.json",
+    "sql": "select e.id from stdin.epics e left join stdin.tasks t on t.epic = e.id where t.id is null order by e.id",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["id"], "rows": [["e3"]]}
+  },
+  {
+    "name": "place-beside-the-whole-input",
+    "input": "parity/inputs/two-places.json",
+    "sql": "select t.id, s.total from stdin.tasks t cross join stdin s order by t.id",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["id", "total"], "rows": [["a", 5], ["b", 5], ["c", 5], ["d", 5], ["e", 5]]}
+  },
+  {
+    "name": "place-joined-with-a-query-over-a-place",
+    "input": "parity/inputs/two-places.json",
+    "sql": "select t.id, x.title from stdin.tasks t join (select id, title from stdin.epics where n > 10) x on x.id = t.epic order by t.id",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["id", "title"], "rows": [["c", "Page"]]}
+  },
+  {
+    "name": "place-joined-with-a-name-of-with",
+    "input": "parity/inputs/two-places.json",
+    "sql": "with e as (select * from stdin.epics where n is not null) select t.id, e.title from stdin.tasks t left join e on e.id = t.epic order by t.id",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["id", "title"], "rows": [["a", "Sign"], ["b", "Sign"], ["c", "Page"], ["d", null], ["e", null]]}
+  },
+  {
+    "name": "in-a-query-over-another-place",
+    "input": "parity/inputs/two-places.json",
+    "sql": "select t.id from stdin.tasks t where t.epic in (select id from stdin.epics where n >= 20) order by t.id",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["id"], "rows": [["c"]]}
+  },
+  {
+    "name": "not-in-a-query-over-another-place",
+    "input": "parity/inputs/two-places.json",
+    "sql": "select e.id from stdin.epics e where e.id not in (select epic from stdin.tasks where epic is not null) order by e.id",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["id"], "rows": [["e3"]]}
+  },
+  {
+    "name": "not-in-a-query-over-another-place-with-a-null",
+    "input": "parity/inputs/two-places.json",
+    "sql": "select e.id from stdin.epics e where e.id not in (select epic from stdin.tasks) order by e.id",
+    "expect": "unsupported",
+    "then": "differs: D-023",
+    "returns": {"columns": ["id"], "rows": []}
+  }
+]
